@@ -1,0 +1,30 @@
+{
+  "templateKey": "warehouse-operations",
+  "version": 1,
+  "labels": {
+    "vi": "Quản lý kho",
+    "en": "Warehouse management"
+  },
+  "descriptions": {
+    "vi": "Nhập/xuất/chuyển/kiểm kê trên sổ biến động tồn, lô-hạn và gợi ý FEFO, giữ chỗ, định mức min/max và định mức nguyên vật liệu, giá trị tồn theo giá vốn bình quân khai trên bản ghi tồn. Liên kết ERP bằng mã hàng/mã kho/đơn hàng; chưa có wave picking, quét mã vạch thiết bị hay định giá FIFO tự động.",
+    "en": "Receipt/issue/transfer/count on a stock movement ledger, lot/expiry with FEFO suggestion, reservations, min/max reordering and BOM, stock value at the average cost stored on the balance record. ERP link by item/warehouse/order codes; no wave picking, device barcode scanning or automatic FIFO valuation."
+  },
+  "domainLabels": {
+    "vi": "Kho vận",
+    "en": "Warehouse"
+  },
+  "workspace": {
+    "key": "warehouseOps",
+    "labels": {
+      "vi": "Quản lý kho",
+      "en": "Warehouse management"
+    }
+  },
+  "app": {
+    "key": "warehouseOpsApp",
+    "labels": {
+      "vi": "Quản lý kho",
+      "en": "Warehouse management"
+    }
+  }
+}

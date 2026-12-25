@@ -1,0 +1,94 @@
+[
+  {
+    "key": "appr_amount_by_unit",
+    "labels": {
+      "vi": "Đề xuất theo đơn vị",
+      "en": "Amount by unit"
+    },
+    "definition": {
+      "sourceTypeKey": "appr_request",
+      "groupByField": "orgUnit",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "amount"
+        },
+        {
+          "function": "COUNT"
+        }
+      ]
+    }
+  },
+  {
+    "key": "appr_by_status",
+    "labels": {
+      "vi": "Đề xuất theo trạng thái",
+      "en": "By status"
+    },
+    "definition": {
+      "sourceTypeKey": "appr_request",
+      "groupByField": "status",
+      "measures": [
+        {
+          "function": "COUNT"
+        },
+        {
+          "function": "SUM",
+          "field": "amount"
+        }
+      ]
+    }
+  },
+  {
+    "key": "appr_by_category",
+    "labels": {
+      "vi": "Đề xuất theo hạng mục",
+      "en": "By category"
+    },
+    "definition": {
+      "sourceTypeKey": "appr_request",
+      "groupByField": "category",
+      "measures": [
+        {
+          "function": "COUNT"
+        },
+        {
+          "function": "SUM",
+          "field": "amount"
+        }
+      ]
+    }
+  },
+  {
+    "key": "appr_by_level",
+    "labels": {
+      "vi": "Đề xuất theo cấp duyệt",
+      "en": "By approval level"
+    },
+    "definition": {
+      "sourceTypeKey": "appr_request",
+      "groupByField": "approvalLevel",
+      "measures": [
+        {
+          "function": "COUNT"
+        }
+      ]
+    }
+  },
+  {
+    "key": "appr_review_by_kind",
+    "labels": {
+      "vi": "Rà soát theo loại",
+      "en": "Reviews by kind"
+    },
+    "definition": {
+      "sourceTypeKey": "appr_parallel_review",
+      "groupByField": "reviewKind",
+      "measures": [
+        {
+          "function": "COUNT"
+        }
+      ]
+    }
+  }
+]

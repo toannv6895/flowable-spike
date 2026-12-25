@@ -1,0 +1,92 @@
+[
+  {
+    "sampleKey": "appr-policy-1",
+    "typeKey": "appr_policy",
+    "data": {
+      "code": "CS-CHI-NHO",
+      "category": "EXPENSE",
+      "minAmount": "0",
+      "maxAmount": "49999999",
+      "approvalLevel": "MANAGER",
+      "approverGroup": "manager",
+      "riskLevel": "LOW"
+    },
+    "businessKey": "CS-CHI-NHO"
+  },
+  {
+    "sampleKey": "appr-policy-2",
+    "typeKey": "appr_policy",
+    "data": {
+      "code": "CS-CHI-LON",
+      "category": "EXPENSE",
+      "minAmount": "50000000",
+      "maxAmount": "499999999",
+      "approvalLevel": "FINANCE",
+      "approverGroup": "finance",
+      "riskLevel": "MEDIUM"
+    },
+    "businessKey": "CS-CHI-LON"
+  },
+  {
+    "sampleKey": "appr-policy-3",
+    "typeKey": "appr_policy",
+    "data": {
+      "code": "CS-CHI-RAT-LON",
+      "category": "CAPEX",
+      "minAmount": "500000000",
+      "approvalLevel": "DIRECTOR",
+      "approverGroup": "director",
+      "riskLevel": "HIGH"
+    },
+    "businessKey": "CS-CHI-RAT-LON"
+  },
+  {
+    "sampleKey": "appr-req-1",
+    "typeKey": "appr_request",
+    "data": {
+      "code": "DX-001",
+      "title": "Mua thiết bị văn phòng",
+      "requesterCode": "NV-001",
+      "orgUnit": "HCM-KD",
+      "branch": "HCM",
+      "category": "EXPENSE",
+      "amount": "30000000",
+      "riskLevel": "LOW",
+      "referenceType": "hr_request",
+      "referenceCode": "NP-001",
+      "dueDate": "2026-12-30"
+    },
+    "businessKey": "DX-001"
+  },
+  {
+    "sampleKey": "appr-req-2",
+    "typeKey": "appr_request",
+    "data": {
+      "code": "DX-002",
+      "title": "Đầu tư máy chủ",
+      "requesterCode": "NV-001",
+      "orgUnit": "HCM-KD",
+      "branch": "HCM",
+      "category": "CAPEX",
+      "amount": "650000000",
+      "riskLevel": "HIGH",
+      "dueDate": "2027-01-10"
+    },
+    "businessKey": "DX-002"
+  },
+  {
+    "sampleKey": "appr-deleg-1",
+    "typeKey": "appr_delegation",
+    "data": {
+      "code": "UQ-001",
+      "delegatorCode": "NV-002",
+      "delegateCode": "NV-003",
+      "orgUnit": "HCM-KD",
+      "fromDate": "2026-12-28",
+      "toDate": "2027-01-05",
+      "maxAmount": "50000000",
+      "scope": "EXPENSE"
+    },
+    "businessKey": "UQ-001"
+  }
+]

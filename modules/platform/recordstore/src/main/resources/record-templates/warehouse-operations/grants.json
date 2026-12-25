@@ -1,0 +1,1082 @@
+[
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "wh_warehouse",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "auditor",
+    "typeKey": "wh_warehouse",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "wh_warehouse",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "wh_location",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "auditor",
+    "typeKey": "wh_location",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "wh_location",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "wh_item",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "auditor",
+    "typeKey": "wh_item",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "wh_item",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "wh_lot",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "auditor",
+    "typeKey": "wh_lot",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "wh_lot",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "wh_stock_balance",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "wh_adjust_balance",
+      "wh_opening_balance"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "auditor",
+    "typeKey": "wh_stock_balance",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {
+      "unitCost": "HIDDEN"
+    },
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "wh_stock_balance",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "wh_receipt_line",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "auditor",
+    "typeKey": "wh_receipt_line",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {
+      "unitCost": "HIDDEN"
+    },
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "wh_receipt_line",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "wh_receipt",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "wh_approve_receipt",
+      "wh_cancel_receipt"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "auditor",
+    "typeKey": "wh_receipt",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "wh_receipt",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "wh_issue_line",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "auditor",
+    "typeKey": "wh_issue_line",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {
+      "unitCost": "HIDDEN"
+    },
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "wh_issue_line",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "wh_issue",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "wh_approve_issue",
+      "wh_cancel_issue"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "auditor",
+    "typeKey": "wh_issue",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "wh_issue",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "wh_transfer_line",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "auditor",
+    "typeKey": "wh_transfer_line",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {
+      "unitCost": "HIDDEN"
+    },
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "wh_transfer_line",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "wh_transfer",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "wh_approve_transfer",
+      "wh_cancel_transfer"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "auditor",
+    "typeKey": "wh_transfer",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "wh_transfer",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "wh_count_line",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "auditor",
+    "typeKey": "wh_count_line",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {
+      "unitCost": "HIDDEN"
+    },
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "wh_count_line",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "wh_count",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "wh_approve_count",
+      "wh_cancel_count"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "auditor",
+    "typeKey": "wh_count",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "wh_count",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "wh_reservation",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "wh_reserve_stock",
+      "wh_release_reservation"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "auditor",
+    "typeKey": "wh_reservation",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "wh_reservation",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "wh_reorder_rule",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "auditor",
+    "typeKey": "wh_reorder_rule",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "wh_reorder_rule",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "wh_bom",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "auditor",
+    "typeKey": "wh_bom",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "wh_bom",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "warehouse",
+    "typeKey": "wh_warehouse",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"orgUnit\", \"cmp\": \"eq\", \"subjectAttr\": \"orgUnit\"}",
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "warehouse",
+    "typeKey": "wh_location",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"orgUnit\", \"cmp\": \"eq\", \"subjectAttr\": \"orgUnit\"}",
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "warehouse",
+    "typeKey": "wh_lot",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"orgUnit\", \"cmp\": \"eq\", \"subjectAttr\": \"orgUnit\"}",
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "warehouse",
+    "typeKey": "wh_stock_balance",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"orgUnit\", \"cmp\": \"eq\", \"subjectAttr\": \"orgUnit\"}",
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "wh_adjust_balance",
+      "wh_opening_balance"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "warehouse",
+    "typeKey": "wh_receipt",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"orgUnit\", \"cmp\": \"eq\", \"subjectAttr\": \"orgUnit\"}",
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "wh_approve_receipt",
+      "wh_cancel_receipt"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "warehouse",
+    "typeKey": "wh_issue",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"orgUnit\", \"cmp\": \"eq\", \"subjectAttr\": \"orgUnit\"}",
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "wh_approve_issue",
+      "wh_cancel_issue"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "warehouse",
+    "typeKey": "wh_transfer",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"orgUnit\", \"cmp\": \"eq\", \"subjectAttr\": \"orgUnit\"}",
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "wh_approve_transfer",
+      "wh_cancel_transfer"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "warehouse",
+    "typeKey": "wh_count",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"orgUnit\", \"cmp\": \"eq\", \"subjectAttr\": \"orgUnit\"}",
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "wh_approve_count",
+      "wh_cancel_count"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "warehouse",
+    "typeKey": "wh_reservation",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"orgUnit\", \"cmp\": \"eq\", \"subjectAttr\": \"orgUnit\"}",
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "wh_reserve_stock",
+      "wh_release_reservation"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "warehouse",
+    "typeKey": "wh_reorder_rule",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"orgUnit\", \"cmp\": \"eq\", \"subjectAttr\": \"orgUnit\"}",
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "warehouse",
+    "typeKey": "wh_item",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "warehouse",
+    "typeKey": "wh_bom",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "warehouse",
+    "typeKey": "wh_receipt_line",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "warehouse",
+    "typeKey": "wh_issue_line",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "warehouse",
+    "typeKey": "wh_transfer_line",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "warehouse",
+    "typeKey": "wh_count_line",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "wh_item",
+    "operations": [
+      "READ",
+      "UPDATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {
+      "reservedQty": "WRITE"
+    },
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "wh_stock_balance",
+    "operations": [
+      "READ",
+      "UPDATE"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"orgUnit\", \"cmp\": \"eq\", \"subjectAttr\": \"orgUnit\"}",
+    "fieldDefault": "READ",
+    "fieldOverrides": {
+      "unitCost": "HIDDEN",
+      "stockValue": "HIDDEN",
+      "reservedQty": "WRITE"
+    },
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "wh_lot",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"orgUnit\", \"cmp\": \"eq\", \"subjectAttr\": \"orgUnit\"}",
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "wh_reservation",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"orgUnit\", \"cmp\": \"eq\", \"subjectAttr\": \"orgUnit\"}",
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "wh_reserve_stock",
+      "wh_release_reservation"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "wh_warehouse",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  }
+]

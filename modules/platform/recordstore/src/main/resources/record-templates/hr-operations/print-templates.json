@@ -1,0 +1,63 @@
+[
+  {
+    "key": "hr_payslip_print",
+    "labels": {
+      "vi": "In phiếu lương",
+      "en": "Print payslip"
+    },
+    "definition": {
+      "typeKey": "hr_payslip",
+      "titleField": "code",
+      "fields": [
+        "code",
+        "employeeCode",
+        "period",
+        "baseSalary",
+        "overtimePay",
+        "allowance",
+        "insuranceEmployee",
+        "taxWithheld",
+        "netPay"
+      ]
+    }
+  },
+  {
+    "key": "hr_contract_print",
+    "labels": {
+      "vi": "In hợp đồng",
+      "en": "Print contract"
+    },
+    "definition": {
+      "typeKey": "hr_contract",
+      "titleField": "code",
+      "fields": [
+        "code",
+        "employeeCode",
+        "contractType",
+        "startDate",
+        "endDate",
+        "baseSalary"
+      ]
+    }
+  },
+  {
+    "key": "hr_request_print",
+    "labels": {
+      "vi": "In đơn từ",
+      "en": "Print request"
+    },
+    "definition": {
+      "typeKey": "hr_request",
+      "titleField": "code",
+      "fields": [
+        "code",
+        "employeeCode",
+        "kind",
+        "days",
+        "amount",
+        "fromDate",
+        "toDate"
+      ]
+    }
+  }
+]

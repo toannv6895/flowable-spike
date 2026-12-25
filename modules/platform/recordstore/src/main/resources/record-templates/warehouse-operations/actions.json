@@ -1,0 +1,588 @@
+[
+  {
+    "actionKey": "wh_approve_receipt",
+    "labels": {
+      "vi": "Duyệt nhập kho",
+      "en": "Approve receipt"
+    },
+    "callerGroups": [
+      "warehouse",
+      "manager"
+    ],
+    "targetTypeKey": "wh_receipt",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "forEach",
+        "stepId": "receive_balance",
+        "source": {
+          "kind": "childCollection",
+          "childField": "lines"
+        },
+        "inner": {
+          "kind": "appendMovement",
+          "stepId": "receive_balance",
+          "targetKind": "itemReference",
+          "deltas": {
+            "qty": {
+              "kind": "expression",
+              "expression": "$item.qty"
+            }
+          },
+          "reason": {
+            "kind": "literal",
+            "value": "Nhập kho theo phiếu đã duyệt"
+          },
+          "guardOverride": false,
+          "typeKey": "wh_stock_balance",
+          "referenceField": "stockBalance"
+        }
+      },
+      {
+        "kind": "forEach",
+        "stepId": "receive_item",
+        "source": {
+          "kind": "childCollection",
+          "childField": "lines"
+        },
+        "inner": {
+          "kind": "appendMovement",
+          "stepId": "receive_item",
+          "targetKind": "itemReference",
+          "deltas": {
+            "onHand": {
+              "kind": "expression",
+              "expression": "$item.qty"
+            }
+          },
+          "reason": {
+            "kind": "literal",
+            "value": "Nhập kho theo phiếu đã duyệt"
+          },
+          "guardOverride": false,
+          "typeKey": "wh_item",
+          "referenceField": "item"
+        }
+      },
+      {
+        "kind": "transition",
+        "stepId": "approve",
+        "transitionName": "approve"
+      }
+    ],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    }
+  },
+  {
+    "actionKey": "wh_cancel_receipt",
+    "labels": {
+      "vi": "Huỷ phiếu nhập",
+      "en": "Cancel receipt"
+    },
+    "callerGroups": [
+      "warehouse",
+      "manager"
+    ],
+    "targetTypeKey": "wh_receipt",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "reverseMovementsOf",
+        "stepId": "reverse",
+        "allowEmpty": true,
+        "reason": {
+          "kind": "literal",
+          "value": "Huỷ phiếu nhập, đảo tồn"
+        },
+        "guardOverride": false
+      },
+      {
+        "kind": "transition",
+        "stepId": "cancel",
+        "transitionName": "cancel"
+      }
+    ]
+  },
+  {
+    "actionKey": "wh_approve_issue",
+    "labels": {
+      "vi": "Duyệt xuất kho",
+      "en": "Approve issue"
+    },
+    "callerGroups": [
+      "warehouse",
+      "manager"
+    ],
+    "targetTypeKey": "wh_issue",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "forEach",
+        "stepId": "issue_balance",
+        "source": {
+          "kind": "childCollection",
+          "childField": "lines"
+        },
+        "inner": {
+          "kind": "appendMovement",
+          "stepId": "issue_balance",
+          "targetKind": "itemReference",
+          "deltas": {
+            "qty": {
+              "kind": "expression",
+              "expression": "-$item.qty"
+            }
+          },
+          "reason": {
+            "kind": "literal",
+            "value": "Xuất kho theo phiếu đã duyệt"
+          },
+          "guardOverride": false,
+          "typeKey": "wh_stock_balance",
+          "referenceField": "stockBalance"
+        }
+      },
+      {
+        "kind": "forEach",
+        "stepId": "issue_item",
+        "source": {
+          "kind": "childCollection",
+          "childField": "lines"
+        },
+        "inner": {
+          "kind": "appendMovement",
+          "stepId": "issue_item",
+          "targetKind": "itemReference",
+          "deltas": {
+            "onHand": {
+              "kind": "expression",
+              "expression": "-$item.qty"
+            }
+          },
+          "reason": {
+            "kind": "literal",
+            "value": "Xuất kho theo phiếu đã duyệt"
+          },
+          "guardOverride": false,
+          "typeKey": "wh_item",
+          "referenceField": "item"
+        }
+      },
+      {
+        "kind": "transition",
+        "stepId": "approve",
+        "transitionName": "approve"
+      }
+    ],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    }
+  },
+  {
+    "actionKey": "wh_cancel_issue",
+    "labels": {
+      "vi": "Huỷ phiếu xuất",
+      "en": "Cancel issue"
+    },
+    "callerGroups": [
+      "warehouse",
+      "manager"
+    ],
+    "targetTypeKey": "wh_issue",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "reverseMovementsOf",
+        "stepId": "reverse",
+        "allowEmpty": true,
+        "reason": {
+          "kind": "literal",
+          "value": "Huỷ phiếu xuất, hoàn tồn"
+        },
+        "guardOverride": false
+      },
+      {
+        "kind": "transition",
+        "stepId": "cancel",
+        "transitionName": "cancel"
+      }
+    ]
+  },
+  {
+    "actionKey": "wh_approve_transfer",
+    "labels": {
+      "vi": "Duyệt chuyển kho",
+      "en": "Approve transfer"
+    },
+    "callerGroups": [
+      "warehouse",
+      "manager"
+    ],
+    "targetTypeKey": "wh_transfer",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "forEach",
+        "stepId": "transfer_out",
+        "source": {
+          "kind": "childCollection",
+          "childField": "lines"
+        },
+        "inner": {
+          "kind": "appendMovement",
+          "stepId": "transfer_out",
+          "targetKind": "itemReference",
+          "deltas": {
+            "qty": {
+              "kind": "expression",
+              "expression": "-$item.qty"
+            }
+          },
+          "reason": {
+            "kind": "literal",
+            "value": "Chuyển kho đi"
+          },
+          "guardOverride": false,
+          "typeKey": "wh_stock_balance",
+          "referenceField": "fromBalance"
+        }
+      },
+      {
+        "kind": "forEach",
+        "stepId": "transfer_in",
+        "source": {
+          "kind": "childCollection",
+          "childField": "lines"
+        },
+        "inner": {
+          "kind": "appendMovement",
+          "stepId": "transfer_in",
+          "targetKind": "itemReference",
+          "deltas": {
+            "qty": {
+              "kind": "expression",
+              "expression": "$item.qty"
+            }
+          },
+          "reason": {
+            "kind": "literal",
+            "value": "Chuyển kho đến"
+          },
+          "guardOverride": false,
+          "typeKey": "wh_stock_balance",
+          "referenceField": "toBalance"
+        }
+      },
+      {
+        "kind": "transition",
+        "stepId": "approve",
+        "transitionName": "approve"
+      }
+    ],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    }
+  },
+  {
+    "actionKey": "wh_cancel_transfer",
+    "labels": {
+      "vi": "Huỷ chuyển kho",
+      "en": "Cancel transfer"
+    },
+    "callerGroups": [
+      "warehouse",
+      "manager"
+    ],
+    "targetTypeKey": "wh_transfer",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "reverseMovementsOf",
+        "stepId": "reverse",
+        "allowEmpty": true,
+        "reason": {
+          "kind": "literal",
+          "value": "Huỷ chuyển kho, đảo tồn"
+        },
+        "guardOverride": false
+      },
+      {
+        "kind": "transition",
+        "stepId": "cancel",
+        "transitionName": "cancel"
+      }
+    ]
+  },
+  {
+    "actionKey": "wh_approve_count",
+    "labels": {
+      "vi": "Duyệt kiểm kê",
+      "en": "Approve count"
+    },
+    "callerGroups": [
+      "warehouse",
+      "manager"
+    ],
+    "targetTypeKey": "wh_count",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "forEach",
+        "stepId": "count_balance",
+        "source": {
+          "kind": "childCollection",
+          "childField": "lines"
+        },
+        "inner": {
+          "kind": "appendMovement",
+          "stepId": "count_balance",
+          "targetKind": "itemReference",
+          "deltas": {
+            "qty": {
+              "kind": "expression",
+              "expression": "$item.diffQty"
+            }
+          },
+          "reason": {
+            "kind": "literal",
+            "value": "Điều chỉnh tồn theo kiểm kê"
+          },
+          "guardOverride": false,
+          "typeKey": "wh_stock_balance",
+          "referenceField": "stockBalance"
+        }
+      },
+      {
+        "kind": "forEach",
+        "stepId": "count_item",
+        "source": {
+          "kind": "childCollection",
+          "childField": "lines"
+        },
+        "inner": {
+          "kind": "appendMovement",
+          "stepId": "count_item",
+          "targetKind": "itemReference",
+          "deltas": {
+            "onHand": {
+              "kind": "expression",
+              "expression": "$item.diffQty"
+            }
+          },
+          "reason": {
+            "kind": "literal",
+            "value": "Điều chỉnh tồn theo kiểm kê"
+          },
+          "guardOverride": false,
+          "typeKey": "wh_item",
+          "referenceField": "item"
+        }
+      },
+      {
+        "kind": "transition",
+        "stepId": "approve",
+        "transitionName": "approve"
+      }
+    ],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    }
+  },
+  {
+    "actionKey": "wh_cancel_count",
+    "labels": {
+      "vi": "Huỷ kiểm kê",
+      "en": "Cancel count"
+    },
+    "callerGroups": [
+      "warehouse",
+      "manager"
+    ],
+    "targetTypeKey": "wh_count",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "reverseMovementsOf",
+        "stepId": "reverse",
+        "allowEmpty": true,
+        "reason": {
+          "kind": "literal",
+          "value": "Huỷ kiểm kê, đảo điều chỉnh"
+        },
+        "guardOverride": false
+      },
+      {
+        "kind": "transition",
+        "stepId": "cancel",
+        "transitionName": "cancel"
+      }
+    ]
+  },
+  {
+    "actionKey": "wh_reserve_stock",
+    "labels": {
+      "vi": "Giữ chỗ tồn",
+      "en": "Reserve stock"
+    },
+    "callerGroups": [
+      "warehouse",
+      "manager",
+      "sales"
+    ],
+    "targetTypeKey": "wh_reservation",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "appendMovement",
+        "stepId": "reserve_balance",
+        "targetKind": "reference",
+        "deltas": {
+          "reservedQty": {
+            "kind": "expression",
+            "expression": "$record.qty"
+          }
+        },
+        "reason": {
+          "kind": "literal",
+          "value": "Giữ chỗ cho đơn hàng"
+        },
+        "guardOverride": false,
+        "typeKey": "wh_stock_balance",
+        "referenceField": "stockBalance"
+      },
+      {
+        "kind": "appendMovement",
+        "stepId": "reserve_item",
+        "targetKind": "reference",
+        "deltas": {
+          "reservedQty": {
+            "kind": "expression",
+            "expression": "$record.qty"
+          }
+        },
+        "reason": {
+          "kind": "literal",
+          "value": "Giữ chỗ cho đơn hàng"
+        },
+        "guardOverride": false,
+        "typeKey": "wh_item",
+        "referenceField": "item"
+      },
+      {
+        "kind": "transition",
+        "stepId": "activate",
+        "transitionName": "activate"
+      }
+    ]
+  },
+  {
+    "actionKey": "wh_release_reservation",
+    "labels": {
+      "vi": "Giải phóng giữ chỗ",
+      "en": "Release reservation"
+    },
+    "callerGroups": [
+      "warehouse",
+      "manager",
+      "sales"
+    ],
+    "targetTypeKey": "wh_reservation",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "reverseMovementsOf",
+        "stepId": "release_reverse",
+        "allowEmpty": true,
+        "reason": {
+          "kind": "literal",
+          "value": "Giải phóng giữ chỗ"
+        },
+        "guardOverride": false
+      },
+      {
+        "kind": "transition",
+        "stepId": "release",
+        "transitionName": "release"
+      }
+    ]
+  },
+  {
+    "actionKey": "wh_adjust_balance",
+    "labels": {
+      "vi": "Điều chỉnh tồn",
+      "en": "Adjust stock"
+    },
+    "callerGroups": [
+      "warehouse",
+      "manager"
+    ],
+    "targetTypeKey": "wh_stock_balance",
+    "inputs": [
+      {
+        "name": "qtyDelta",
+        "required": true
+      }
+    ],
+    "steps": [
+      {
+        "kind": "appendMovement",
+        "stepId": "adjust",
+        "targetKind": "self",
+        "deltas": {
+          "qty": {
+            "kind": "expression",
+            "expression": "$input.qtyDelta"
+          }
+        },
+        "reason": {
+          "kind": "literal",
+          "value": "Điều chỉnh tồn có duyệt"
+        },
+        "guardOverride": false,
+        "movementKind": "ADJUSTMENT"
+      }
+    ]
+  },
+  {
+    "actionKey": "wh_opening_balance",
+    "labels": {
+      "vi": "Tồn đầu kỳ",
+      "en": "Opening stock"
+    },
+    "callerGroups": [
+      "warehouse",
+      "manager"
+    ],
+    "targetTypeKey": "wh_stock_balance",
+    "inputs": [
+      {
+        "name": "qty",
+        "required": true
+      }
+    ],
+    "steps": [
+      {
+        "kind": "appendMovement",
+        "stepId": "opening",
+        "targetKind": "self",
+        "deltas": {
+          "qty": {
+            "kind": "expression",
+            "expression": "$input.qty"
+          }
+        },
+        "reason": {
+          "kind": "literal",
+          "value": "Tồn đầu kỳ"
+        },
+        "guardOverride": false,
+        "movementKind": "OPENING"
+      }
+    ]
+  }
+]

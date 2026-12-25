@@ -1,0 +1,923 @@
+[
+  {
+    "typeKey": "appr_policy",
+    "labels": {
+      "vi": "Chính sách duyệt",
+      "en": "Approval policy"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "requester",
+      "manager",
+      "finance",
+      "director",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "labels": {
+          "vi": "Mã chính sách",
+          "en": "Code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "category",
+        "labels": {
+          "vi": "Hạng mục",
+          "en": "Category"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "minAmount",
+        "labels": {
+          "vi": "Số tiền từ",
+          "en": "Min amount"
+        },
+        "typeRef": "decimal",
+        "minValue": "0",
+        "defaultExpression": "0",
+        "order": 3
+      },
+      {
+        "name": "maxAmount",
+        "labels": {
+          "vi": "Số tiền đến",
+          "en": "Max amount"
+        },
+        "typeRef": "decimal",
+        "minValue": "0",
+        "order": 4
+      },
+      {
+        "name": "approvalLevel",
+        "labels": {
+          "vi": "Cấp duyệt",
+          "en": "Approval level"
+        },
+        "typeRef": "string",
+        "required": true,
+        "order": 5
+      },
+      {
+        "name": "approverGroup",
+        "labels": {
+          "vi": "Nhóm duyệt",
+          "en": "Approver group"
+        },
+        "typeRef": "string",
+        "required": true,
+        "order": 6
+      },
+      {
+        "name": "riskLevel",
+        "labels": {
+          "vi": "Mức rủi ro",
+          "en": "Risk level"
+        },
+        "typeRef": "string",
+        "defaultExpression": "'LOW'",
+        "order": 7
+      }
+    ],
+    "transitions": [],
+    "constraints": [
+      {
+        "name": "policyAmountOrder",
+        "kind": "expression",
+        "expression": "maxAmount == null || maxAmount >= minAmount",
+        "messages": {
+          "vi": "Số tiền đến phải lớn hơn hoặc bằng số tiền từ",
+          "en": "Số tiền đến phải lớn hơn hoặc bằng số tiền từ"
+        }
+      }
+    ]
+  },
+  {
+    "typeKey": "appr_request",
+    "labels": {
+      "vi": "Đề xuất phê duyệt",
+      "en": "Approval request"
+    },
+    "initialStatus": "DRAFT",
+    "allowedGroups": [
+      "requester",
+      "manager",
+      "finance",
+      "director",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "labels": {
+          "vi": "Mã đề xuất",
+          "en": "Code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "title",
+        "labels": {
+          "vi": "Tiêu đề",
+          "en": "Title"
+        },
+        "typeRef": "string",
+        "required": true,
+        "searchable": true,
+        "order": 2
+      },
+      {
+        "name": "requesterCode",
+        "labels": {
+          "vi": "Người đề xuất",
+          "en": "Requester"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "orgUnit",
+        "labels": {
+          "vi": "Đơn vị",
+          "en": "Org unit"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "branch",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "order": 5
+      },
+      {
+        "name": "category",
+        "labels": {
+          "vi": "Hạng mục",
+          "en": "Category"
+        },
+        "typeRef": "string",
+        "required": true,
+        "defaultExpression": "'EXPENSE'",
+        "indexed": true,
+        "order": 6
+      },
+      {
+        "name": "amount",
+        "labels": {
+          "vi": "Số tiền",
+          "en": "Amount"
+        },
+        "typeRef": "decimal",
+        "aggregatable": true,
+        "minValue": "0",
+        "sensitive": true,
+        "projectable": false,
+        "order": 7
+      },
+      {
+        "name": "riskLevel",
+        "labels": {
+          "vi": "Mức rủi ro",
+          "en": "Risk level"
+        },
+        "typeRef": "string",
+        "defaultExpression": "'LOW'",
+        "indexed": true,
+        "order": 8
+      },
+      {
+        "name": "approvalLevel",
+        "labels": {
+          "vi": "Cấp duyệt cần thiết",
+          "en": "Required approval level"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "computedExpression": "amount >= 500000000 || riskLevel == 'HIGH' ? 'DIRECTOR' : (amount >= 50000000 ? 'FINANCE' : 'MANAGER')",
+        "projectable": false,
+        "order": 9
+      },
+      {
+        "name": "referenceType",
+        "labels": {
+          "vi": "Loại chứng từ nguồn",
+          "en": "Source type"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "order": 10
+      },
+      {
+        "name": "referenceCode",
+        "labels": {
+          "vi": "Chứng từ nguồn",
+          "en": "Source reference"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "order": 11
+      },
+      {
+        "name": "processKey",
+        "labels": {
+          "vi": "Mã quy trình",
+          "en": "Process key"
+        },
+        "typeRef": "string",
+        "order": 12
+      },
+      {
+        "name": "formKey",
+        "labels": {
+          "vi": "Mã biểu mẫu",
+          "en": "Form key"
+        },
+        "typeRef": "string",
+        "order": 13
+      },
+      {
+        "name": "dueDate",
+        "labels": {
+          "vi": "Hạn duyệt",
+          "en": "Due date"
+        },
+        "typeRef": "date",
+        "order": 14
+      },
+      {
+        "name": "delegateCode",
+        "labels": {
+          "vi": "Người duyệt thay",
+          "en": "Delegate"
+        },
+        "typeRef": "string",
+        "order": 15
+      },
+      {
+        "name": "returnReason",
+        "labels": {
+          "vi": "Lý do trả lại",
+          "en": "Return reason"
+        },
+        "typeRef": "string",
+        "sensitive": true,
+        "projectable": false,
+        "order": 16
+      },
+      {
+        "name": "description",
+        "labels": {
+          "vi": "Nội dung",
+          "en": "Description"
+        },
+        "typeRef": "string",
+        "sensitive": true,
+        "projectable": false,
+        "order": 17
+      }
+    ],
+    "transitions": [
+      {
+        "name": "submit",
+        "fromStatuses": [
+          "DRAFT",
+          "RETURNED"
+        ],
+        "toStatus": "PENDING_MANAGER",
+        "labels": {
+          "vi": "Gửi duyệt",
+          "en": "Submit"
+        },
+        "callerGroups": [
+          "requester",
+          "manager"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "approve_manager",
+        "fromStatuses": [
+          "PENDING_MANAGER"
+        ],
+        "toStatus": "PENDING_FINANCE",
+        "labels": {
+          "vi": "Quản lý duyệt",
+          "en": "Manager approve"
+        },
+        "callerGroups": [
+          "manager"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "approve_finance",
+        "fromStatuses": [
+          "PENDING_FINANCE"
+        ],
+        "toStatus": "PENDING_DIRECTOR",
+        "labels": {
+          "vi": "Tài chính duyệt",
+          "en": "Finance approve"
+        },
+        "callerGroups": [
+          "finance"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "approve_director",
+        "fromStatuses": [
+          "PENDING_DIRECTOR"
+        ],
+        "toStatus": "APPROVED",
+        "labels": {
+          "vi": "Giám đốc duyệt",
+          "en": "Director approve"
+        },
+        "callerGroups": [
+          "director"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "approve_final",
+        "fromStatuses": [
+          "PENDING_MANAGER",
+          "PENDING_FINANCE"
+        ],
+        "toStatus": "APPROVED",
+        "labels": {
+          "vi": "Duyệt cuối",
+          "en": "Final approve"
+        },
+        "callerGroups": [
+          "manager",
+          "finance",
+          "director"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "return_back",
+        "fromStatuses": [
+          "PENDING_MANAGER",
+          "PENDING_FINANCE",
+          "PENDING_DIRECTOR"
+        ],
+        "toStatus": "RETURNED",
+        "labels": {
+          "vi": "Trả lại bổ sung",
+          "en": "Return"
+        },
+        "callerGroups": [
+          "manager",
+          "finance",
+          "director"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "reject",
+        "fromStatuses": [
+          "PENDING_MANAGER",
+          "PENDING_FINANCE",
+          "PENDING_DIRECTOR"
+        ],
+        "toStatus": "REJECTED",
+        "labels": {
+          "vi": "Từ chối",
+          "en": "Reject"
+        },
+        "callerGroups": [
+          "manager",
+          "finance",
+          "director"
+        ]
+      },
+      {
+        "name": "cancel",
+        "fromStatuses": [
+          "DRAFT",
+          "RETURNED"
+        ],
+        "toStatus": "CANCELLED",
+        "labels": {
+          "vi": "Huỷ",
+          "en": "Cancel"
+        },
+        "callerGroups": [
+          "requester",
+          "manager"
+        ]
+      }
+    ],
+    "constraints": [
+      {
+        "name": "riskOk",
+        "kind": "expression",
+        "expression": "riskLevel == 'LOW' || riskLevel == 'MEDIUM' || riskLevel == 'HIGH'",
+        "messages": {
+          "vi": "Mức rủi ro không hợp lệ",
+          "en": "Mức rủi ro không hợp lệ"
+        }
+      }
+    ]
+  },
+  {
+    "typeKey": "appr_step",
+    "labels": {
+      "vi": "Bước duyệt",
+      "en": "Approval step"
+    },
+    "initialStatus": "PENDING",
+    "allowedGroups": [
+      "requester",
+      "manager",
+      "finance",
+      "director",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "labels": {
+          "vi": "Mã bước",
+          "en": "Code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "request",
+        "labels": {
+          "vi": "Đề xuất",
+          "en": "Request"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "appr_request",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "requestCode",
+        "labels": {
+          "vi": "Mã đề xuất",
+          "en": "Request code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "requesterCode",
+        "labels": {
+          "vi": "Người đề xuất",
+          "en": "Requester"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "stepName",
+        "labels": {
+          "vi": "Tên bước",
+          "en": "Step name"
+        },
+        "typeRef": "string",
+        "required": true,
+        "order": 5
+      },
+      {
+        "name": "approverGroup",
+        "labels": {
+          "vi": "Nhóm duyệt",
+          "en": "Approver group"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 6
+      },
+      {
+        "name": "approverCode",
+        "labels": {
+          "vi": "Người duyệt",
+          "en": "Approver"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "order": 7
+      },
+      {
+        "name": "orgUnit",
+        "labels": {
+          "vi": "Đơn vị",
+          "en": "Org unit"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "order": 8
+      },
+      {
+        "name": "dueDate",
+        "labels": {
+          "vi": "Hạn",
+          "en": "Due date"
+        },
+        "typeRef": "date",
+        "order": 9
+      },
+      {
+        "name": "comment",
+        "labels": {
+          "vi": "Ý kiến",
+          "en": "Comment"
+        },
+        "typeRef": "string",
+        "sensitive": true,
+        "projectable": false,
+        "order": 10
+      }
+    ],
+    "transitions": [
+      {
+        "name": "approve",
+        "fromStatuses": [
+          "PENDING"
+        ],
+        "toStatus": "APPROVED",
+        "labels": {
+          "vi": "Duyệt",
+          "en": "Approve"
+        },
+        "callerGroups": [
+          "manager",
+          "finance",
+          "director"
+        ]
+      },
+      {
+        "name": "return_back",
+        "fromStatuses": [
+          "PENDING"
+        ],
+        "toStatus": "RETURNED",
+        "labels": {
+          "vi": "Trả lại",
+          "en": "Return"
+        },
+        "callerGroups": [
+          "manager",
+          "finance",
+          "director"
+        ]
+      },
+      {
+        "name": "reject",
+        "fromStatuses": [
+          "PENDING"
+        ],
+        "toStatus": "REJECTED",
+        "labels": {
+          "vi": "Từ chối",
+          "en": "Reject"
+        },
+        "callerGroups": [
+          "manager",
+          "finance",
+          "director"
+        ]
+      }
+    ]
+  },
+  {
+    "typeKey": "appr_delegation",
+    "labels": {
+      "vi": "Uỷ quyền duyệt",
+      "en": "Approval delegation"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "requester",
+      "manager",
+      "finance",
+      "director",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "labels": {
+          "vi": "Mã uỷ quyền",
+          "en": "Code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "delegatorCode",
+        "labels": {
+          "vi": "Người uỷ quyền",
+          "en": "Delegator"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "delegateCode",
+        "labels": {
+          "vi": "Người được uỷ quyền",
+          "en": "Delegate"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "orgUnit",
+        "labels": {
+          "vi": "Đơn vị",
+          "en": "Org unit"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "fromDate",
+        "labels": {
+          "vi": "Từ ngày",
+          "en": "From"
+        },
+        "typeRef": "date",
+        "required": true,
+        "order": 5
+      },
+      {
+        "name": "toDate",
+        "labels": {
+          "vi": "Đến ngày",
+          "en": "To"
+        },
+        "typeRef": "date",
+        "required": true,
+        "order": 6
+      },
+      {
+        "name": "maxAmount",
+        "labels": {
+          "vi": "Hạn mức",
+          "en": "Max amount"
+        },
+        "typeRef": "decimal",
+        "minValue": "0",
+        "sensitive": true,
+        "projectable": false,
+        "order": 7
+      },
+      {
+        "name": "scope",
+        "labels": {
+          "vi": "Phạm vi",
+          "en": "Scope"
+        },
+        "typeRef": "string",
+        "defaultExpression": "'ALL'",
+        "order": 8
+      }
+    ],
+    "transitions": [
+      {
+        "name": "revoke",
+        "fromStatuses": [
+          "ACTIVE"
+        ],
+        "toStatus": "REVOKED",
+        "labels": {
+          "vi": "Thu hồi",
+          "en": "Revoke"
+        },
+        "callerGroups": [
+          "manager",
+          "director"
+        ]
+      },
+      {
+        "name": "expire",
+        "fromStatuses": [
+          "ACTIVE"
+        ],
+        "toStatus": "EXPIRED",
+        "labels": {
+          "vi": "Hết hạn",
+          "en": "Expire"
+        },
+        "callerGroups": [
+          "manager"
+        ]
+      }
+    ],
+    "constraints": [
+      {
+        "name": "delegationDates",
+        "kind": "expression",
+        "expression": "toDate >= fromDate",
+        "messages": {
+          "vi": "Đến ngày phải từ ngày trở đi",
+          "en": "Đến ngày phải từ ngày trở đi"
+        }
+      },
+      {
+        "name": "delegationSelf",
+        "kind": "expression",
+        "expression": "delegatorCode != delegateCode",
+        "messages": {
+          "vi": "Không uỷ quyền cho chính mình",
+          "en": "Không uỷ quyền cho chính mình"
+        }
+      }
+    ]
+  },
+  {
+    "typeKey": "appr_parallel_review",
+    "labels": {
+      "vi": "Rà soát song song",
+      "en": "Parallel review"
+    },
+    "initialStatus": "PENDING",
+    "allowedGroups": [
+      "requester",
+      "manager",
+      "finance",
+      "director",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "labels": {
+          "vi": "Mã rà soát",
+          "en": "Code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "request",
+        "labels": {
+          "vi": "Đề xuất",
+          "en": "Request"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "appr_request",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "requestCode",
+        "labels": {
+          "vi": "Mã đề xuất",
+          "en": "Request code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "reviewKind",
+        "labels": {
+          "vi": "Loại rà soát",
+          "en": "Review kind"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "defaultExpression": "'FINANCE'",
+        "order": 4
+      },
+      {
+        "name": "reviewerCode",
+        "labels": {
+          "vi": "Người rà soát",
+          "en": "Reviewer"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "order": 5
+      },
+      {
+        "name": "orgUnit",
+        "labels": {
+          "vi": "Đơn vị",
+          "en": "Org unit"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "order": 6
+      },
+      {
+        "name": "comment",
+        "labels": {
+          "vi": "Ý kiến",
+          "en": "Comment"
+        },
+        "typeRef": "string",
+        "sensitive": true,
+        "projectable": false,
+        "order": 7
+      }
+    ],
+    "transitions": [
+      {
+        "name": "approve",
+        "fromStatuses": [
+          "PENDING"
+        ],
+        "toStatus": "APPROVED",
+        "labels": {
+          "vi": "Đạt",
+          "en": "Approve"
+        },
+        "callerGroups": [
+          "finance",
+          "manager",
+          "director"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "reject",
+        "fromStatuses": [
+          "PENDING"
+        ],
+        "toStatus": "REJECTED",
+        "labels": {
+          "vi": "Không đạt",
+          "en": "Reject"
+        },
+        "callerGroups": [
+          "finance",
+          "manager",
+          "director"
+        ]
+      }
+    ],
+    "constraints": [
+      {
+        "name": "reviewKindOk",
+        "kind": "expression",
+        "expression": "reviewKind == 'FINANCE' || reviewKind == 'TECH' || reviewKind == 'LEGAL'",
+        "messages": {
+          "vi": "Loại rà soát không hợp lệ",
+          "en": "Loại rà soát không hợp lệ"
+        }
+      }
+    ]
+  }
+]

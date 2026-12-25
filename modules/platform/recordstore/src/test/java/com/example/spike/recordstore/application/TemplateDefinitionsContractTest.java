@@ -76,6 +76,27 @@ class TemplateDefinitionsContractTest {
     }
 
     @Test
+    void hrOperationsDefinitionsMatchPackage() throws Exception {
+        checkPackage("hr-operations", 15, 12);
+    }
+
+    @Test
+    void caseManagementDefinitionsMatchPackage() throws Exception {
+        checkPackage("case-management", 10, 11);
+    }
+
+    @Test
+    void approvalProcessDefinitionsMatchPackage() throws Exception {
+        checkPackage("approval-process", 5, 7);
+    }
+
+    @Test
+    void warehouseOperationsDefinitionsMatchPackage()
+            throws Exception {
+        checkPackage("warehouse-operations", 16, 12);
+    }
+
+    @Test
     void bothPackagesCoverEveryBindingKind() throws Exception {
         Set<String> seen = new HashSet<>();
         for (String pkg : new String[] {"mini-management",

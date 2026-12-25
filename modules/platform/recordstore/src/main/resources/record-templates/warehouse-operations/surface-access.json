@@ -1,0 +1,97 @@
+[
+  {
+    "group": "warehouse",
+    "labels": {
+      "vi": "Kho — thủ kho",
+      "en": "Warehouse — keeper"
+    },
+    "permissions": [
+      "work:task:view",
+      "work:task:update",
+      "work:case:view",
+      "work:document:view",
+      "data:record:view",
+      "dashboard:dashboard:view",
+      "identity:org:view",
+      "work:task:complete",
+      "work:case:update",
+      "data:record:create",
+      "data:record:update",
+      "data:record:export"
+    ]
+  },
+  {
+    "group": "manager",
+    "labels": {
+      "vi": "Kho — quản lý",
+      "en": "Warehouse — manager"
+    },
+    "permissions": [
+      "work:task:view",
+      "work:task:update",
+      "work:case:view",
+      "work:document:view",
+      "data:record:view",
+      "dashboard:dashboard:view",
+      "identity:org:view",
+      "work:task:complete",
+      "work:case:update",
+      "data:record:create",
+      "data:record:update",
+      "data:record:export",
+      "identity:user:view"
+    ]
+  },
+  {
+    "group": "accountant",
+    "labels": {
+      "vi": "Kho — kế toán",
+      "en": "Warehouse — accountant"
+    },
+    "permissions": [
+      "work:task:view",
+      "work:task:update",
+      "work:case:view",
+      "work:document:view",
+      "data:record:view",
+      "dashboard:dashboard:view",
+      "identity:org:view",
+      "data:record:export"
+    ]
+  },
+  {
+    "group": "sales",
+    "labels": {
+      "vi": "Kho — bán hàng",
+      "en": "Warehouse — sales"
+    },
+    "permissions": [
+      "work:task:view",
+      "work:task:update",
+      "work:case:view",
+      "work:document:view",
+      "data:record:view",
+      "dashboard:dashboard:view",
+      "identity:org:view",
+      "data:record:create",
+      "data:record:update"
+    ]
+  },
+  {
+    "group": "auditor",
+    "labels": {
+      "vi": "Kho — kiểm toán",
+      "en": "Warehouse — auditor"
+    },
+    "permissions": [
+      "work:task:view",
+      "work:task:update",
+      "work:case:view",
+      "work:document:view",
+      "data:record:view",
+      "dashboard:dashboard:view",
+      "identity:org:view",
+      "data:record:export"
+    ]
+  }
+]

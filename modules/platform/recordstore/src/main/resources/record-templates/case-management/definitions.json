@@ -1,0 +1,2556 @@
+{
+  "contractVersion": 1,
+  "status": "runtime",
+  "note": "Trang mẫu/Biểu mẫu hồ sơ: bảng + chi tiết placeholder + nút hành động + biểu đồ. Ghi chú nội bộ tách trường và ẩn với người yêu cầu/kiểm toán. Không tạo trang/element nguồn dữ liệu riêng.",
+  "definitions": [
+    {
+      "key": "caseDashboardPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Tổng quan hồ sơ",
+        "en": "Case overview"
+      },
+      "schema": {
+        "key": "caseDashboardPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Tổng quan hồ sơ",
+          "en": "Case overview"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "caseDashboardPageHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Tổng quan hồ sơ",
+              "en": "Case overview"
+            }
+          },
+          {
+            "id": "caseDashboardPageChart0",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "Theo trạng thái",
+              "en": "By status"
+            },
+            "reportKey": "caseops_by_status",
+            "span": 6,
+            "recordBinding": {
+              "typeKey": "caseops_case"
+            }
+          },
+          {
+            "id": "caseDashboardPageChart1",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "Theo SLA",
+              "en": "By SLA"
+            },
+            "reportKey": "caseops_by_sla",
+            "span": 6,
+            "recordBinding": {
+              "typeKey": "caseops_case"
+            }
+          },
+          {
+            "id": "caseDashboardPageChart2",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "Theo nhóm",
+              "en": "By team"
+            },
+            "reportKey": "caseops_by_team",
+            "span": 6,
+            "recordBinding": {
+              "typeKey": "caseops_case"
+            }
+          },
+          {
+            "id": "caseDashboardPageChart3",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "CSAT theo đơn vị",
+              "en": "CSAT by unit"
+            },
+            "reportKey": "caseops_csat_by_unit",
+            "span": 6,
+            "recordBinding": {
+              "typeKey": "caseops_csat"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "caseIntakePage",
+      "modelType": "page",
+      "name": {
+        "vi": "Tiếp nhận",
+        "en": "Intake"
+      },
+      "schema": {
+        "key": "caseIntakePage",
+        "modelType": "page",
+        "name": {
+          "vi": "Tiếp nhận",
+          "en": "Intake"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "caseIntakePageHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Tiếp nhận",
+              "en": "Intake"
+            }
+          },
+          {
+            "id": "caseIntakePageTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Tiếp nhận",
+              "en": "Intake"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseIntakePageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseIntakePageHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "caseops_case",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Mã hồ sơ",
+                    "en": "Code"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "title",
+                  "label": {
+                    "vi": "Tiêu đề",
+                    "en": "Title"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "category",
+                  "label": {
+                    "vi": "Loại",
+                    "en": "Category"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "priority",
+                  "label": {
+                    "vi": "Ưu tiên",
+                    "en": "Priority"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                },
+                {
+                  "name": "team",
+                  "label": {
+                    "vi": "Nhóm",
+                    "en": "Team"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "assigneeCode",
+                  "label": {
+                    "vi": "Người xử lý",
+                    "en": "Assignee"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "slaStatus",
+                  "label": {
+                    "vi": "SLA",
+                    "en": "SLA"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                },
+                {
+                  "name": "resolveDueDate",
+                  "label": {
+                    "vi": "Hạn xử lý",
+                    "en": "Due"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "localDate"
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                }
+              ],
+              "searchFields": [
+                "code",
+                "title"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedcaseIntakePageId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "caseIntakePageDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết",
+              "en": "Detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "caseops_case",
+              "recordIdVariable": "selectedcaseIntakePageId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "code",
+                  "readOnly": true
+                },
+                {
+                  "name": "title"
+                },
+                {
+                  "name": "requester"
+                },
+                {
+                  "name": "requesterCode"
+                },
+                {
+                  "name": "channel"
+                },
+                {
+                  "name": "category"
+                },
+                {
+                  "name": "impact"
+                },
+                {
+                  "name": "urgency"
+                },
+                {
+                  "name": "priorityScore",
+                  "readOnly": true
+                },
+                {
+                  "name": "priority",
+                  "readOnly": true
+                },
+                {
+                  "name": "team"
+                },
+                {
+                  "name": "branch"
+                },
+                {
+                  "name": "orgUnit"
+                },
+                {
+                  "name": "assigneeCode"
+                },
+                {
+                  "name": "responseDueDate"
+                },
+                {
+                  "name": "resolveDueDate"
+                },
+                {
+                  "name": "slaStatus"
+                },
+                {
+                  "name": "resolutionCode"
+                },
+                {
+                  "name": "reopenCount",
+                  "readOnly": true
+                },
+                {
+                  "name": "description"
+                },
+                {
+                  "name": "internalNote"
+                }
+              ]
+            }
+          },
+          {
+            "id": "caseIntakePageAction0",
+            "type": "actionButton",
+            "label": {
+              "vi": "Phân loại",
+              "en": "Triage"
+            },
+            "actionKey": "caseops_triage",
+            "variant": "primary",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "caseops_case",
+              "recordIdVariable": "selectedcaseIntakePageId",
+              "inputs": [
+                {
+                  "name": "team",
+                  "label": {
+                    "vi": "Nhóm xử lý",
+                    "en": "Team"
+                  },
+                  "required": true
+                },
+                {
+                  "name": "assigneeCode",
+                  "label": {
+                    "vi": "Người xử lý",
+                    "en": "Assignee"
+                  },
+                  "required": true
+                }
+              ]
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseIntakePageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseIntakePageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseIntakePageHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "caseIntakePageAction1",
+            "type": "actionButton",
+            "label": {
+              "vi": "Escalation",
+              "en": "Escalate"
+            },
+            "actionKey": "caseops_escalate",
+            "variant": "default",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "caseops_case",
+              "recordIdVariable": "selectedcaseIntakePageId",
+              "inputs": [
+                {
+                  "name": "reason",
+                  "label": {
+                    "vi": "Lý do",
+                    "en": "Reason"
+                  },
+                  "required": true
+                }
+              ]
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseIntakePageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseIntakePageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseIntakePageHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "caseIntakePagePrint",
+            "type": "button",
+            "label": {
+              "vi": "In",
+              "en": "Print"
+            },
+            "printTemplateKey": "caseops_case_print",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "caseops_case",
+              "recordIdVariable": "selectedcaseIntakePageId"
+            }
+          },
+          {
+            "id": "caseIntakePageChart",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "Theo trạng thái",
+              "en": "By status"
+            },
+            "reportKey": "caseops_by_status",
+            "span": 6,
+            "recordBinding": {
+              "typeKey": "caseops_case"
+            }
+          },
+          {
+            "id": "caseIntakePageHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "caseops_case",
+              "recordIdVariable": "selectedcaseIntakePageId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "caseWorkPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Hồ sơ đang xử lý",
+        "en": "Cases in progress"
+      },
+      "schema": {
+        "key": "caseWorkPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Hồ sơ đang xử lý",
+          "en": "Cases in progress"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "caseWorkPageHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Hồ sơ đang xử lý",
+              "en": "Cases in progress"
+            }
+          },
+          {
+            "id": "caseWorkPageTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Hồ sơ đang xử lý",
+              "en": "Cases in progress"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseWorkPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseWorkPageHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "caseops_case",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Mã hồ sơ",
+                    "en": "Code"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "title",
+                  "label": {
+                    "vi": "Tiêu đề",
+                    "en": "Title"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "category",
+                  "label": {
+                    "vi": "Loại",
+                    "en": "Category"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "priority",
+                  "label": {
+                    "vi": "Ưu tiên",
+                    "en": "Priority"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                },
+                {
+                  "name": "team",
+                  "label": {
+                    "vi": "Nhóm",
+                    "en": "Team"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "assigneeCode",
+                  "label": {
+                    "vi": "Người xử lý",
+                    "en": "Assignee"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "slaStatus",
+                  "label": {
+                    "vi": "SLA",
+                    "en": "SLA"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                },
+                {
+                  "name": "resolveDueDate",
+                  "label": {
+                    "vi": "Hạn xử lý",
+                    "en": "Due"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "localDate"
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                }
+              ],
+              "searchFields": [
+                "code",
+                "title"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedcaseWorkPageId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "caseWorkPageDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết",
+              "en": "Detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "caseops_case",
+              "recordIdVariable": "selectedcaseWorkPageId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "code",
+                  "readOnly": true
+                },
+                {
+                  "name": "title"
+                },
+                {
+                  "name": "requester"
+                },
+                {
+                  "name": "requesterCode"
+                },
+                {
+                  "name": "channel"
+                },
+                {
+                  "name": "category"
+                },
+                {
+                  "name": "impact"
+                },
+                {
+                  "name": "urgency"
+                },
+                {
+                  "name": "priorityScore",
+                  "readOnly": true
+                },
+                {
+                  "name": "priority",
+                  "readOnly": true
+                },
+                {
+                  "name": "team"
+                },
+                {
+                  "name": "branch"
+                },
+                {
+                  "name": "orgUnit"
+                },
+                {
+                  "name": "assigneeCode"
+                },
+                {
+                  "name": "responseDueDate"
+                },
+                {
+                  "name": "resolveDueDate"
+                },
+                {
+                  "name": "slaStatus"
+                },
+                {
+                  "name": "resolutionCode"
+                },
+                {
+                  "name": "reopenCount",
+                  "readOnly": true
+                },
+                {
+                  "name": "description"
+                },
+                {
+                  "name": "internalNote"
+                }
+              ]
+            }
+          },
+          {
+            "id": "caseWorkPageAction0",
+            "type": "actionButton",
+            "label": {
+              "vi": "Bắt đầu",
+              "en": "Start"
+            },
+            "actionKey": "caseops_start",
+            "variant": "primary",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "caseops_case",
+              "recordIdVariable": "selectedcaseWorkPageId"
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseWorkPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseWorkPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseWorkPageHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "caseWorkPageAction1",
+            "type": "actionButton",
+            "label": {
+              "vi": "Chờ người yêu cầu",
+              "en": "Wait"
+            },
+            "actionKey": "caseops_wait_requester",
+            "variant": "default",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "caseops_case",
+              "recordIdVariable": "selectedcaseWorkPageId"
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseWorkPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseWorkPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseWorkPageHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "caseWorkPageAction2",
+            "type": "actionButton",
+            "label": {
+              "vi": "Tiếp tục",
+              "en": "Resume"
+            },
+            "actionKey": "caseops_resume",
+            "variant": "default",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "caseops_case",
+              "recordIdVariable": "selectedcaseWorkPageId"
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseWorkPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseWorkPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseWorkPageHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "caseWorkPageAction3",
+            "type": "actionButton",
+            "label": {
+              "vi": "Đã giải quyết",
+              "en": "Resolve"
+            },
+            "actionKey": "caseops_resolve",
+            "variant": "default",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "caseops_case",
+              "recordIdVariable": "selectedcaseWorkPageId",
+              "inputs": [
+                {
+                  "name": "resolutionCode",
+                  "label": {
+                    "vi": "Mã nguyên nhân",
+                    "en": "Resolution code"
+                  },
+                  "required": true
+                }
+              ]
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseWorkPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseWorkPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseWorkPageHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "caseWorkPageAction4",
+            "type": "actionButton",
+            "label": {
+              "vi": "Đóng",
+              "en": "Close"
+            },
+            "actionKey": "caseops_close",
+            "variant": "default",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "caseops_case",
+              "recordIdVariable": "selectedcaseWorkPageId"
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseWorkPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseWorkPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseWorkPageHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "caseWorkPageAction5",
+            "type": "actionButton",
+            "label": {
+              "vi": "Mở lại",
+              "en": "Reopen"
+            },
+            "actionKey": "caseops_reopen",
+            "variant": "default",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "caseops_case",
+              "recordIdVariable": "selectedcaseWorkPageId",
+              "inputs": [
+                {
+                  "name": "reason",
+                  "label": {
+                    "vi": "Lý do mở lại",
+                    "en": "Reason"
+                  },
+                  "required": true
+                }
+              ]
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseWorkPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseWorkPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseWorkPageHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "caseWorkPageAction6",
+            "type": "actionButton",
+            "label": {
+              "vi": "Liên kết quy trình",
+              "en": "Process link"
+            },
+            "actionKey": "caseops_create_process_link",
+            "variant": "default",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "caseops_case",
+              "recordIdVariable": "selectedcaseWorkPageId",
+              "inputs": [
+                {
+                  "name": "processKey",
+                  "label": {
+                    "vi": "Mã quy trình",
+                    "en": "Process key"
+                  },
+                  "required": true
+                },
+                {
+                  "name": "formKey",
+                  "label": {
+                    "vi": "Mã biểu mẫu",
+                    "en": "Form key"
+                  },
+                  "required": false
+                },
+                {
+                  "name": "reportKey",
+                  "label": {
+                    "vi": "Mã báo cáo",
+                    "en": "Report key"
+                  },
+                  "required": false
+                }
+              ]
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseWorkPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseWorkPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseWorkPageHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "caseWorkPagePrint",
+            "type": "button",
+            "label": {
+              "vi": "In",
+              "en": "Print"
+            },
+            "printTemplateKey": "caseops_case_print",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "caseops_case",
+              "recordIdVariable": "selectedcaseWorkPageId"
+            }
+          },
+          {
+            "id": "caseWorkPageChart",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "Theo SLA",
+              "en": "By SLA"
+            },
+            "reportKey": "caseops_by_sla",
+            "span": 6,
+            "recordBinding": {
+              "typeKey": "caseops_case"
+            }
+          },
+          {
+            "id": "caseWorkPageHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "caseops_case",
+              "recordIdVariable": "selectedcaseWorkPageId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "caseTaskPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Việc con",
+        "en": "Case tasks"
+      },
+      "schema": {
+        "key": "caseTaskPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Việc con",
+          "en": "Case tasks"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "caseTaskPageHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Việc con",
+              "en": "Case tasks"
+            }
+          },
+          {
+            "id": "caseTaskPageTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Việc con",
+              "en": "Case tasks"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseTaskPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseTaskPageHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "caseops_task",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Mã việc",
+                    "en": "Code"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "caseCode",
+                  "label": {
+                    "vi": "Hồ sơ",
+                    "en": "Case"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "title",
+                  "label": {
+                    "vi": "Tiêu đề",
+                    "en": "Title"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "kind",
+                  "label": {
+                    "vi": "Loại",
+                    "en": "Kind"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "assigneeCode",
+                  "label": {
+                    "vi": "Người xử lý",
+                    "en": "Assignee"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "dueDate",
+                  "label": {
+                    "vi": "Hạn",
+                    "en": "Due"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "localDate"
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                }
+              ],
+              "searchFields": [
+                "code",
+                "caseCode",
+                "title"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedcaseTaskPageId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "caseTaskPageDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết",
+              "en": "Detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "caseops_task",
+              "recordIdVariable": "selectedcaseTaskPageId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "code",
+                  "readOnly": true
+                },
+                {
+                  "name": "caseRecord"
+                },
+                {
+                  "name": "caseCode"
+                },
+                {
+                  "name": "title"
+                },
+                {
+                  "name": "kind"
+                },
+                {
+                  "name": "team"
+                },
+                {
+                  "name": "orgUnit"
+                },
+                {
+                  "name": "assigneeCode"
+                },
+                {
+                  "name": "dueDate"
+                }
+              ]
+            }
+          },
+          {
+            "id": "caseTaskPageAction0",
+            "type": "actionButton",
+            "label": {
+              "vi": "Hoàn thành",
+              "en": "Complete"
+            },
+            "actionKey": "caseops_complete_task",
+            "variant": "primary",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "caseops_task",
+              "recordIdVariable": "selectedcaseTaskPageId"
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseTaskPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseTaskPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseTaskPageHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "caseTaskPageChart",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "Việc con theo trạng thái",
+              "en": "Tasks by status"
+            },
+            "reportKey": "caseops_task_by_status",
+            "span": 6,
+            "recordBinding": {
+              "typeKey": "caseops_task"
+            }
+          },
+          {
+            "id": "caseTaskPageHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "caseops_task",
+              "recordIdVariable": "selectedcaseTaskPageId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "caseSlaPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Chính sách SLA",
+        "en": "SLA policies"
+      },
+      "schema": {
+        "key": "caseSlaPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Chính sách SLA",
+          "en": "SLA policies"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "caseSlaPageHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Chính sách SLA",
+              "en": "SLA policies"
+            }
+          },
+          {
+            "id": "caseSlaPageTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Chính sách SLA",
+              "en": "SLA policies"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseSlaPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseSlaPageHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "caseops_sla_policy",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Mã",
+                    "en": "Code"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "category",
+                  "label": {
+                    "vi": "Loại",
+                    "en": "Category"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "priority",
+                  "label": {
+                    "vi": "Ưu tiên",
+                    "en": "Priority"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "responseHours",
+                  "label": {
+                    "vi": "Phản hồi (giờ)",
+                    "en": "Response"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "number"
+                },
+                {
+                  "name": "resolveHours",
+                  "label": {
+                    "vi": "Xử lý (giờ)",
+                    "en": "Resolve"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "number"
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                }
+              ],
+              "searchFields": [
+                "code",
+                "category"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedcaseSlaPageId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "caseSlaPageDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết",
+              "en": "Detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "caseops_sla_policy",
+              "recordIdVariable": "selectedcaseSlaPageId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "code",
+                  "readOnly": true
+                },
+                {
+                  "name": "category"
+                },
+                {
+                  "name": "priority"
+                },
+                {
+                  "name": "responseHours"
+                },
+                {
+                  "name": "resolveHours"
+                },
+                {
+                  "name": "businessCalendar"
+                },
+                {
+                  "name": "pauseWhenWaiting"
+                },
+                {
+                  "name": "escalationPercent"
+                }
+              ]
+            }
+          },
+          {
+            "id": "caseSlaPageHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "caseops_sla_policy",
+              "recordIdVariable": "selectedcaseSlaPageId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "caseRoutingPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Định tuyến",
+        "en": "Routing rules"
+      },
+      "schema": {
+        "key": "caseRoutingPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Định tuyến",
+          "en": "Routing rules"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "caseRoutingPageHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Định tuyến",
+              "en": "Routing rules"
+            }
+          },
+          {
+            "id": "caseRoutingPageTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Định tuyến",
+              "en": "Routing rules"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseRoutingPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseRoutingPageHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "caseops_routing_rule",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Mã",
+                    "en": "Code"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "category",
+                  "label": {
+                    "vi": "Loại",
+                    "en": "Category"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "minPriorityScore",
+                  "label": {
+                    "vi": "Điểm từ",
+                    "en": "Min score"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "number"
+                },
+                {
+                  "name": "team",
+                  "label": {
+                    "vi": "Nhóm đích",
+                    "en": "Team"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "priority",
+                  "label": {
+                    "vi": "Ưu tiên",
+                    "en": "Priority"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                }
+              ],
+              "searchFields": [
+                "code",
+                "category"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedcaseRoutingPageId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "caseRoutingPageDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết",
+              "en": "Detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "caseops_routing_rule",
+              "recordIdVariable": "selectedcaseRoutingPageId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "code",
+                  "readOnly": true
+                },
+                {
+                  "name": "category"
+                },
+                {
+                  "name": "minPriorityScore"
+                },
+                {
+                  "name": "team"
+                },
+                {
+                  "name": "priority"
+                },
+                {
+                  "name": "note"
+                }
+              ]
+            }
+          },
+          {
+            "id": "caseRoutingPageHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "caseops_routing_rule",
+              "recordIdVariable": "selectedcaseRoutingPageId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "caseEscalationPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Escalation",
+        "en": "Escalations"
+      },
+      "schema": {
+        "key": "caseEscalationPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Escalation",
+          "en": "Escalations"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "caseEscalationPageHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Escalation",
+              "en": "Escalations"
+            }
+          },
+          {
+            "id": "caseEscalationPageTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Escalation",
+              "en": "Escalations"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseEscalationPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseEscalationPageHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "caseops_escalation",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Mã",
+                    "en": "Code"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "caseCode",
+                  "label": {
+                    "vi": "Hồ sơ",
+                    "en": "Case"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "level",
+                  "label": {
+                    "vi": "Cấp",
+                    "en": "Level"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "number"
+                },
+                {
+                  "name": "reason",
+                  "label": {
+                    "vi": "Lý do",
+                    "en": "Reason"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "team",
+                  "label": {
+                    "vi": "Nhóm",
+                    "en": "Team"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                }
+              ],
+              "searchFields": [
+                "code",
+                "caseCode"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedcaseEscalationPageId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "caseEscalationPageDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết",
+              "en": "Detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "caseops_escalation",
+              "recordIdVariable": "selectedcaseEscalationPageId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "code",
+                  "readOnly": true
+                },
+                {
+                  "name": "caseRecord"
+                },
+                {
+                  "name": "caseCode"
+                },
+                {
+                  "name": "level"
+                },
+                {
+                  "name": "reason"
+                },
+                {
+                  "name": "team"
+                },
+                {
+                  "name": "orgUnit"
+                }
+              ]
+            }
+          },
+          {
+            "id": "caseEscalationPageHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "caseops_escalation",
+              "recordIdVariable": "selectedcaseEscalationPageId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "caseCsatPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Đánh giá hài lòng",
+        "en": "CSAT"
+      },
+      "schema": {
+        "key": "caseCsatPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Đánh giá hài lòng",
+          "en": "CSAT"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "caseCsatPageHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Đánh giá hài lòng",
+              "en": "CSAT"
+            }
+          },
+          {
+            "id": "caseCsatPageTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Đánh giá hài lòng",
+              "en": "CSAT"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseCsatPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseCsatPageHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "caseops_csat",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Mã",
+                    "en": "Code"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "caseCode",
+                  "label": {
+                    "vi": "Hồ sơ",
+                    "en": "Case"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "score",
+                  "label": {
+                    "vi": "Điểm",
+                    "en": "Score"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "number"
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                }
+              ],
+              "searchFields": [
+                "code",
+                "caseCode"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedcaseCsatPageId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "caseCsatPageDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết",
+              "en": "Detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "caseops_csat",
+              "recordIdVariable": "selectedcaseCsatPageId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "code",
+                  "readOnly": true
+                },
+                {
+                  "name": "caseRecord"
+                },
+                {
+                  "name": "caseCode"
+                },
+                {
+                  "name": "requesterCode"
+                },
+                {
+                  "name": "orgUnit"
+                },
+                {
+                  "name": "score"
+                },
+                {
+                  "name": "comment"
+                }
+              ]
+            }
+          },
+          {
+            "id": "caseCsatPageAction0",
+            "type": "actionButton",
+            "label": {
+              "vi": "Xem xét",
+              "en": "Review"
+            },
+            "actionKey": "caseops_review_csat",
+            "variant": "primary",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "caseops_csat",
+              "recordIdVariable": "selectedcaseCsatPageId"
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseCsatPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseCsatPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseCsatPageHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "caseCsatPageChart",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "CSAT theo đơn vị",
+              "en": "CSAT by unit"
+            },
+            "reportKey": "caseops_csat_by_unit",
+            "span": 6,
+            "recordBinding": {
+              "typeKey": "caseops_csat"
+            }
+          },
+          {
+            "id": "caseCsatPageHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "caseops_csat",
+              "recordIdVariable": "selectedcaseCsatPageId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "caseKnowledgePage",
+      "modelType": "page",
+      "name": {
+        "vi": "Kiến thức",
+        "en": "Knowledge"
+      },
+      "schema": {
+        "key": "caseKnowledgePage",
+        "modelType": "page",
+        "name": {
+          "vi": "Kiến thức",
+          "en": "Knowledge"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "caseKnowledgePageHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Kiến thức",
+              "en": "Knowledge"
+            }
+          },
+          {
+            "id": "caseKnowledgePageTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Kiến thức",
+              "en": "Knowledge"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseKnowledgePageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "caseKnowledgePageHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "caseops_knowledge",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Mã",
+                    "en": "Code"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "title",
+                  "label": {
+                    "vi": "Tiêu đề",
+                    "en": "Title"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "category",
+                  "label": {
+                    "vi": "Loại",
+                    "en": "Category"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                }
+              ],
+              "searchFields": [
+                "code",
+                "title"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedcaseKnowledgePageId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "caseKnowledgePageDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết",
+              "en": "Detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "caseops_knowledge",
+              "recordIdVariable": "selectedcaseKnowledgePageId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "code",
+                  "readOnly": true
+                },
+                {
+                  "name": "title"
+                },
+                {
+                  "name": "category"
+                },
+                {
+                  "name": "body"
+                },
+                {
+                  "name": "linkedCaseCode"
+                }
+              ]
+            }
+          },
+          {
+            "id": "caseKnowledgePageHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "caseops_knowledge",
+              "recordIdVariable": "selectedcaseKnowledgePageId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "caseForm",
+      "modelType": "form",
+      "name": {
+        "vi": "Hồ sơ",
+        "en": "Case"
+      },
+      "schema": {
+        "key": "caseForm",
+        "modelType": "form",
+        "name": {
+          "vi": "Hồ sơ",
+          "en": "Case"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "recordId",
+            "type": "hidden",
+            "label": {
+              "vi": "Bản ghi",
+              "en": "Record"
+            },
+            "variable": "recordId"
+          },
+          {
+            "id": "caseForm_code",
+            "type": "text",
+            "label": {
+              "vi": "Mã hồ sơ",
+              "en": "Code"
+            },
+            "variable": "code",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "caseops_case",
+              "recordIdVariable": "recordId",
+              "field": "code"
+            },
+            "required": true
+          },
+          {
+            "id": "caseForm_title",
+            "type": "text",
+            "label": {
+              "vi": "Tiêu đề",
+              "en": "Title"
+            },
+            "variable": "title",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "caseops_case",
+              "recordIdVariable": "recordId",
+              "field": "title"
+            },
+            "required": true
+          },
+          {
+            "id": "caseForm_requester",
+            "type": "text",
+            "label": {
+              "vi": "Người yêu cầu",
+              "en": "Requester"
+            },
+            "variable": "requester",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "caseops_case",
+              "recordIdVariable": "recordId",
+              "field": "requester"
+            },
+            "required": true
+          },
+          {
+            "id": "caseForm_requesterCode",
+            "type": "text",
+            "label": {
+              "vi": "Mã người yêu cầu",
+              "en": "Requester code"
+            },
+            "variable": "requesterCode",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "caseops_case",
+              "recordIdVariable": "recordId",
+              "field": "requesterCode"
+            },
+            "required": true
+          },
+          {
+            "id": "caseForm_channel",
+            "type": "select",
+            "label": {
+              "vi": "Kênh",
+              "en": "Channel"
+            },
+            "variable": "channel",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "caseops_case",
+              "recordIdVariable": "recordId",
+              "field": "channel"
+            },
+            "datasource": {
+              "type": "static",
+              "options": [
+                {
+                  "label": {
+                    "vi": "Tạo tay",
+                    "en": "Manual"
+                  },
+                  "value": "MANUAL"
+                },
+                {
+                  "label": {
+                    "vi": "Email",
+                    "en": "Email"
+                  },
+                  "value": "EMAIL"
+                },
+                {
+                  "label": {
+                    "vi": "Điện thoại",
+                    "en": "Phone"
+                  },
+                  "value": "PHONE"
+                },
+                {
+                  "label": {
+                    "vi": "Web",
+                    "en": "Web"
+                  },
+                  "value": "WEB"
+                },
+                {
+                  "label": {
+                    "vi": "Chat",
+                    "en": "Chat"
+                  },
+                  "value": "CHAT"
+                }
+              ]
+            }
+          },
+          {
+            "id": "caseForm_category",
+            "type": "select",
+            "label": {
+              "vi": "Loại hồ sơ",
+              "en": "Category"
+            },
+            "variable": "category",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "caseops_case",
+              "recordIdVariable": "recordId",
+              "field": "category"
+            },
+            "datasource": {
+              "type": "static",
+              "options": [
+                {
+                  "label": {
+                    "vi": "Hỗ trợ",
+                    "en": "Support"
+                  },
+                  "value": "SUPPORT"
+                },
+                {
+                  "label": {
+                    "vi": "Sự cố",
+                    "en": "Incident"
+                  },
+                  "value": "INCIDENT"
+                },
+                {
+                  "label": {
+                    "vi": "Yêu cầu dịch vụ",
+                    "en": "Service request"
+                  },
+                  "value": "REQUEST"
+                },
+                {
+                  "label": {
+                    "vi": "Khiếu nại",
+                    "en": "Complaint"
+                  },
+                  "value": "COMPLAINT"
+                }
+              ]
+            }
+          },
+          {
+            "id": "caseForm_impact",
+            "type": "number",
+            "label": {
+              "vi": "Ảnh hưởng (1-3)",
+              "en": "Impact"
+            },
+            "variable": "impact",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "caseops_case",
+              "recordIdVariable": "recordId",
+              "field": "impact"
+            }
+          },
+          {
+            "id": "caseForm_urgency",
+            "type": "number",
+            "label": {
+              "vi": "Khẩn (1-3)",
+              "en": "Urgency"
+            },
+            "variable": "urgency",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "caseops_case",
+              "recordIdVariable": "recordId",
+              "field": "urgency"
+            }
+          },
+          {
+            "id": "caseForm_team",
+            "type": "text",
+            "label": {
+              "vi": "Nhóm xử lý",
+              "en": "Team"
+            },
+            "variable": "team",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "caseops_case",
+              "recordIdVariable": "recordId",
+              "field": "team"
+            }
+          },
+          {
+            "id": "caseForm_description",
+            "type": "textarea",
+            "label": {
+              "vi": "Mô tả",
+              "en": "Description"
+            },
+            "variable": "description",
+            "span": 12,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "caseops_case",
+              "recordIdVariable": "recordId",
+              "field": "description"
+            }
+          },
+          {
+            "id": "caseFormAction",
+            "type": "work-action",
+            "label": {
+              "vi": "Bắt đầu xử lý",
+              "en": "Start"
+            },
+            "actionKey": "caseops_start",
+            "variant": "primary",
+            "recordBinding": {
+              "typeKey": "caseops_case",
+              "recordIdVariable": "recordId"
+            }
+          },
+          {
+            "id": "caseFormHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "caseops_case",
+              "recordIdVariable": "recordId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "caseTaskForm",
+      "modelType": "form",
+      "name": {
+        "vi": "Việc con",
+        "en": "Case task"
+      },
+      "schema": {
+        "key": "caseTaskForm",
+        "modelType": "form",
+        "name": {
+          "vi": "Việc con",
+          "en": "Case task"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "recordId",
+            "type": "hidden",
+            "label": {
+              "vi": "Bản ghi",
+              "en": "Record"
+            },
+            "variable": "recordId"
+          },
+          {
+            "id": "caseTaskForm_code",
+            "type": "text",
+            "label": {
+              "vi": "Mã việc",
+              "en": "Code"
+            },
+            "variable": "code",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "caseops_task",
+              "recordIdVariable": "recordId",
+              "field": "code"
+            },
+            "required": true
+          },
+          {
+            "id": "caseTaskForm_caseCode",
+            "type": "text",
+            "label": {
+              "vi": "Mã hồ sơ",
+              "en": "Case code"
+            },
+            "variable": "caseCode",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "caseops_task",
+              "recordIdVariable": "recordId",
+              "field": "caseCode"
+            },
+            "required": true
+          },
+          {
+            "id": "caseTaskForm_title",
+            "type": "text",
+            "label": {
+              "vi": "Tiêu đề",
+              "en": "Title"
+            },
+            "variable": "title",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "caseops_task",
+              "recordIdVariable": "recordId",
+              "field": "title"
+            },
+            "required": true
+          },
+          {
+            "id": "caseTaskForm_kind",
+            "type": "select",
+            "label": {
+              "vi": "Loại việc",
+              "en": "Kind"
+            },
+            "variable": "kind",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "caseops_task",
+              "recordIdVariable": "recordId",
+              "field": "kind"
+            },
+            "datasource": {
+              "type": "static",
+              "options": [
+                {
+                  "label": {
+                    "vi": "Khảo sát",
+                    "en": "Survey"
+                  },
+                  "value": "SURVEY"
+                },
+                {
+                  "label": {
+                    "vi": "Phê duyệt chi phí",
+                    "en": "Cost approval"
+                  },
+                  "value": "APPROVAL"
+                },
+                {
+                  "label": {
+                    "vi": "Nhà cung cấp",
+                    "en": "Vendor"
+                  },
+                  "value": "VENDOR"
+                },
+                {
+                  "label": {
+                    "vi": "Khác",
+                    "en": "Other"
+                  },
+                  "value": "OTHER"
+                }
+              ]
+            }
+          },
+          {
+            "id": "caseTaskForm_assigneeCode",
+            "type": "text",
+            "label": {
+              "vi": "Người xử lý",
+              "en": "Assignee"
+            },
+            "variable": "assigneeCode",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "caseops_task",
+              "recordIdVariable": "recordId",
+              "field": "assigneeCode"
+            }
+          },
+          {
+            "id": "caseTaskForm_dueDate",
+            "type": "date",
+            "label": {
+              "vi": "Hạn",
+              "en": "Due"
+            },
+            "variable": "dueDate",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "caseops_task",
+              "recordIdVariable": "recordId",
+              "field": "dueDate"
+            }
+          },
+          {
+            "id": "caseTaskFormAction",
+            "type": "work-action",
+            "label": {
+              "vi": "Hoàn thành",
+              "en": "Complete"
+            },
+            "actionKey": "caseops_complete_task",
+            "variant": "primary",
+            "recordBinding": {
+              "typeKey": "caseops_task",
+              "recordIdVariable": "recordId"
+            }
+          },
+          {
+            "id": "caseTaskFormHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "caseops_task",
+              "recordIdVariable": "recordId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

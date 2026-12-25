@@ -1,0 +1,126 @@
+[
+  {
+    "key": "caseops_by_status",
+    "labels": {
+      "vi": "Hồ sơ theo trạng thái",
+      "en": "Cases by status"
+    },
+    "definition": {
+      "sourceTypeKey": "caseops_case",
+      "groupByField": "status",
+      "measures": [
+        {
+          "function": "COUNT"
+        }
+      ]
+    }
+  },
+  {
+    "key": "caseops_by_category",
+    "labels": {
+      "vi": "Hồ sơ theo loại",
+      "en": "Cases by category"
+    },
+    "definition": {
+      "sourceTypeKey": "caseops_case",
+      "groupByField": "category",
+      "measures": [
+        {
+          "function": "COUNT"
+        },
+        {
+          "function": "SUM",
+          "field": "priorityScore"
+        }
+      ]
+    }
+  },
+  {
+    "key": "caseops_by_sla",
+    "labels": {
+      "vi": "Hồ sơ theo SLA",
+      "en": "Cases by SLA"
+    },
+    "definition": {
+      "sourceTypeKey": "caseops_case",
+      "groupByField": "slaStatus",
+      "measures": [
+        {
+          "function": "COUNT"
+        }
+      ]
+    }
+  },
+  {
+    "key": "caseops_by_team",
+    "labels": {
+      "vi": "Hồ sơ theo nhóm",
+      "en": "Cases by team"
+    },
+    "definition": {
+      "sourceTypeKey": "caseops_case",
+      "groupByField": "team",
+      "measures": [
+        {
+          "function": "COUNT"
+        }
+      ]
+    }
+  },
+  {
+    "key": "caseops_reopen_by_category",
+    "labels": {
+      "vi": "Mở lại theo loại",
+      "en": "Reopens by category"
+    },
+    "definition": {
+      "sourceTypeKey": "caseops_case",
+      "groupByField": "category",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "reopenCount"
+        },
+        {
+          "function": "COUNT"
+        }
+      ]
+    }
+  },
+  {
+    "key": "caseops_csat_by_unit",
+    "labels": {
+      "vi": "CSAT theo đơn vị",
+      "en": "CSAT by unit"
+    },
+    "definition": {
+      "sourceTypeKey": "caseops_csat",
+      "groupByField": "orgUnit",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "score"
+        },
+        {
+          "function": "COUNT"
+        }
+      ]
+    }
+  },
+  {
+    "key": "caseops_task_by_status",
+    "labels": {
+      "vi": "Việc con theo trạng thái",
+      "en": "Case tasks by status"
+    },
+    "definition": {
+      "sourceTypeKey": "caseops_task",
+      "groupByField": "status",
+      "measures": [
+        {
+          "function": "COUNT"
+        }
+      ]
+    }
+  }
+]

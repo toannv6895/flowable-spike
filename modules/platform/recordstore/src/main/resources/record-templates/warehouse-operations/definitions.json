@@ -1,0 +1,3161 @@
+{
+  "contractVersion": 1,
+  "status": "runtime",
+  "note": "Trang mẫu/Biểu mẫu kho: bảng + chi tiết placeholder master-detail + nút duyệt ghi sổ + biểu đồ. Lô gần hạn nhất xếp trước trong dữ liệu mẫu (FEFO). Không tạo trang/element nguồn dữ liệu riêng.",
+  "definitions": [
+    {
+      "key": "whDashboardPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Tổng quan kho",
+        "en": "Warehouse overview"
+      },
+      "schema": {
+        "key": "whDashboardPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Tổng quan kho",
+          "en": "Warehouse overview"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "whDashboardPageHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Tổng quan kho",
+              "en": "Warehouse overview"
+            }
+          },
+          {
+            "id": "whDashboardPageChart0",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "Tồn theo kho",
+              "en": "Stock by warehouse"
+            },
+            "reportKey": "wh_stock_by_warehouse",
+            "span": 6,
+            "recordBinding": {
+              "typeKey": "wh_stock_balance"
+            }
+          },
+          {
+            "id": "whDashboardPageChart1",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "Cảnh báo định mức",
+              "en": "Reorder alerts"
+            },
+            "reportKey": "wh_reorder_alert",
+            "span": 6,
+            "recordBinding": {
+              "typeKey": "wh_stock_balance"
+            }
+          },
+          {
+            "id": "whDashboardPageChart2",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "Nhập theo kho",
+              "en": "Receipts"
+            },
+            "reportKey": "wh_receipt_by_warehouse",
+            "span": 6,
+            "recordBinding": {
+              "typeKey": "wh_receipt"
+            }
+          },
+          {
+            "id": "whDashboardPageChart3",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "Xuất theo kho",
+              "en": "Issues"
+            },
+            "reportKey": "wh_issue_by_warehouse",
+            "span": 6,
+            "recordBinding": {
+              "typeKey": "wh_issue"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "whStockPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Tồn và lô hạn",
+        "en": "Stock and lots"
+      },
+      "schema": {
+        "key": "whStockPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Tồn và lô hạn",
+          "en": "Stock and lots"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "whStockPageHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Tồn và lô hạn",
+              "en": "Stock and lots"
+            }
+          },
+          {
+            "id": "whStockPageTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Tồn và lô hạn",
+              "en": "Stock and lots"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whStockPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whStockPageHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "wh_stock_balance",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Mã tồn",
+                    "en": "Balance"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "itemCode",
+                  "label": {
+                    "vi": "Hàng",
+                    "en": "Item"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "warehouseCode",
+                  "label": {
+                    "vi": "Kho",
+                    "en": "Warehouse"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "lotCode",
+                  "label": {
+                    "vi": "Lô",
+                    "en": "Lot"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "expiryDate",
+                  "label": {
+                    "vi": "Hạn dùng",
+                    "en": "Expiry"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "localDate"
+                },
+                {
+                  "name": "qty",
+                  "label": {
+                    "vi": "Tồn",
+                    "en": "On hand"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "number"
+                },
+                {
+                  "name": "reservedQty",
+                  "label": {
+                    "vi": "Giữ chỗ",
+                    "en": "Reserved"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "number"
+                },
+                {
+                  "name": "availableQty",
+                  "label": {
+                    "vi": "Khả dụng",
+                    "en": "Available"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "number"
+                },
+                {
+                  "name": "reorderStatus",
+                  "label": {
+                    "vi": "Định mức",
+                    "en": "Reorder"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                }
+              ],
+              "searchFields": [
+                "code",
+                "itemCode",
+                "lotCode"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedwhStockPageId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "whStockPageDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết",
+              "en": "Detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "wh_stock_balance",
+              "recordIdVariable": "selectedwhStockPageId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "code",
+                  "readOnly": true
+                },
+                {
+                  "name": "item"
+                },
+                {
+                  "name": "itemCode"
+                },
+                {
+                  "name": "warehouse"
+                },
+                {
+                  "name": "warehouseCode"
+                },
+                {
+                  "name": "orgUnit"
+                },
+                {
+                  "name": "locationCode"
+                },
+                {
+                  "name": "lotCode"
+                },
+                {
+                  "name": "expiryDate"
+                },
+                {
+                  "name": "qty",
+                  "readOnly": true
+                },
+                {
+                  "name": "reservedQty",
+                  "readOnly": true
+                },
+                {
+                  "name": "availableQty",
+                  "readOnly": true
+                },
+                {
+                  "name": "unitCost"
+                },
+                {
+                  "name": "stockValue",
+                  "readOnly": true
+                },
+                {
+                  "name": "minQty"
+                },
+                {
+                  "name": "maxQty"
+                },
+                {
+                  "name": "reorderStatus",
+                  "readOnly": true
+                }
+              ]
+            }
+          },
+          {
+            "id": "whStockPageAction0",
+            "type": "actionButton",
+            "label": {
+              "vi": "Tồn đầu kỳ",
+              "en": "Opening"
+            },
+            "actionKey": "wh_opening_balance",
+            "variant": "primary",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "wh_stock_balance",
+              "recordIdVariable": "selectedwhStockPageId",
+              "inputs": [
+                {
+                  "name": "qty",
+                  "label": {
+                    "vi": "Số lượng",
+                    "en": "Qty"
+                  },
+                  "required": true
+                }
+              ]
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whStockPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whStockPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whStockPageHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "whStockPageAction1",
+            "type": "actionButton",
+            "label": {
+              "vi": "Điều chỉnh tồn",
+              "en": "Adjust"
+            },
+            "actionKey": "wh_adjust_balance",
+            "variant": "default",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "wh_stock_balance",
+              "recordIdVariable": "selectedwhStockPageId",
+              "inputs": [
+                {
+                  "name": "qtyDelta",
+                  "label": {
+                    "vi": "Số điều chỉnh (+/-)",
+                    "en": "Delta"
+                  },
+                  "required": true
+                }
+              ]
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whStockPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whStockPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whStockPageHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "whStockPageKpi",
+            "type": "kpi",
+            "label": {
+              "vi": "Số lượng tồn",
+              "en": "Qty on hand"
+            },
+            "span": 6,
+            "recordBinding": {
+              "typeKey": "wh_stock_balance",
+              "recordIdVariable": "selectedwhStockPageId",
+              "field": "qty"
+            },
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "wh_stock_balance",
+              "recordIdVariable": "selectedwhStockPageId",
+              "field": "qty",
+              "refreshOn": [
+                "rowSelect",
+                "actionDone"
+              ]
+            }
+          },
+          {
+            "id": "whStockPageChart",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "Tồn theo kho",
+              "en": "Stock by warehouse"
+            },
+            "reportKey": "wh_stock_by_warehouse",
+            "span": 6,
+            "recordBinding": {
+              "typeKey": "wh_stock_balance"
+            }
+          },
+          {
+            "id": "whStockPageHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "wh_stock_balance",
+              "recordIdVariable": "selectedwhStockPageId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "whLotPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Lô và hạn dùng",
+        "en": "Lots and expiry"
+      },
+      "schema": {
+        "key": "whLotPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Lô và hạn dùng",
+          "en": "Lots and expiry"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "whLotPageHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Lô và hạn dùng",
+              "en": "Lots and expiry"
+            }
+          },
+          {
+            "id": "whLotPageTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Lô và hạn dùng",
+              "en": "Lots and expiry"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whLotPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whLotPageHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "wh_lot",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Mã lô",
+                    "en": "Lot"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "itemCode",
+                  "label": {
+                    "vi": "Hàng",
+                    "en": "Item"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "warehouseCode",
+                  "label": {
+                    "vi": "Kho",
+                    "en": "Warehouse"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "expiryDate",
+                  "label": {
+                    "vi": "Hạn dùng",
+                    "en": "Expiry"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "localDate"
+                },
+                {
+                  "name": "qty",
+                  "label": {
+                    "vi": "Số lượng",
+                    "en": "Qty"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "number"
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                }
+              ],
+              "searchFields": [
+                "code",
+                "itemCode"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedwhLotPageId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "whLotPageDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết",
+              "en": "Detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "wh_lot",
+              "recordIdVariable": "selectedwhLotPageId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "code",
+                  "readOnly": true
+                },
+                {
+                  "name": "item"
+                },
+                {
+                  "name": "itemCode"
+                },
+                {
+                  "name": "warehouseCode"
+                },
+                {
+                  "name": "orgUnit"
+                },
+                {
+                  "name": "manufactureDate"
+                },
+                {
+                  "name": "expiryDate"
+                },
+                {
+                  "name": "qty",
+                  "readOnly": true
+                }
+              ]
+            }
+          },
+          {
+            "id": "whLotPageChart",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "Lô theo hạn dùng",
+              "en": "Lots by expiry"
+            },
+            "reportKey": "wh_lot_by_expiry",
+            "span": 6,
+            "recordBinding": {
+              "typeKey": "wh_lot"
+            }
+          },
+          {
+            "id": "whLotPageHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "wh_lot",
+              "recordIdVariable": "selectedwhLotPageId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "whReceiptPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Nhập kho",
+        "en": "Goods receipts"
+      },
+      "schema": {
+        "key": "whReceiptPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Nhập kho",
+          "en": "Goods receipts"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "whReceiptPageHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Nhập kho",
+              "en": "Goods receipts"
+            }
+          },
+          {
+            "id": "whReceiptPageTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Nhập kho",
+              "en": "Goods receipts"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whReceiptPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whReceiptPageHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "wh_receipt",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Số phiếu",
+                    "en": "No."
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "warehouseCode",
+                  "label": {
+                    "vi": "Kho",
+                    "en": "Warehouse"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "orgUnit",
+                  "label": {
+                    "vi": "Chi nhánh",
+                    "en": "Branch"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "docDate",
+                  "label": {
+                    "vi": "Ngày",
+                    "en": "Date"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "localDate"
+                },
+                {
+                  "name": "supplierCode",
+                  "label": {
+                    "vi": "Nhà cung cấp",
+                    "en": "Supplier"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "receiptKind",
+                  "label": {
+                    "vi": "Loại nhập",
+                    "en": "Kind"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "totalQty",
+                  "label": {
+                    "vi": "Tổng SL",
+                    "en": "Total qty"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "number"
+                },
+                {
+                  "name": "totalAmount",
+                  "label": {
+                    "vi": "Tổng giá trị",
+                    "en": "Total"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                }
+              ],
+              "searchFields": [
+                "code",
+                "warehouseCode"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedwhReceiptPageId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "whReceiptPageDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết",
+              "en": "Detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "wh_receipt",
+              "recordIdVariable": "selectedwhReceiptPageId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "code",
+                  "readOnly": true
+                },
+                {
+                  "name": "warehouse"
+                },
+                {
+                  "name": "warehouseCode"
+                },
+                {
+                  "name": "orgUnit"
+                },
+                {
+                  "name": "docDate"
+                },
+                {
+                  "name": "referenceCode"
+                },
+                {
+                  "name": "supplierCode"
+                },
+                {
+                  "name": "receiptKind"
+                },
+                {
+                  "name": "lines"
+                },
+                {
+                  "name": "totalQty",
+                  "readOnly": true
+                },
+                {
+                  "name": "totalAmount",
+                  "readOnly": true
+                },
+                {
+                  "name": "note"
+                }
+              ]
+            }
+          },
+          {
+            "id": "whReceiptPageAction0",
+            "type": "actionButton",
+            "label": {
+              "vi": "Duyệt nhập",
+              "en": "Approve"
+            },
+            "actionKey": "wh_approve_receipt",
+            "variant": "primary",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "wh_receipt",
+              "recordIdVariable": "selectedwhReceiptPageId"
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whReceiptPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whReceiptPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whReceiptPageHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "whReceiptPageAction1",
+            "type": "actionButton",
+            "label": {
+              "vi": "Huỷ",
+              "en": "Cancel"
+            },
+            "actionKey": "wh_cancel_receipt",
+            "variant": "default",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "wh_receipt",
+              "recordIdVariable": "selectedwhReceiptPageId"
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whReceiptPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whReceiptPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whReceiptPageHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "whReceiptPagePrint",
+            "type": "button",
+            "label": {
+              "vi": "In",
+              "en": "Print"
+            },
+            "printTemplateKey": "wh_receipt_print",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "wh_receipt",
+              "recordIdVariable": "selectedwhReceiptPageId"
+            }
+          },
+          {
+            "id": "whReceiptPageChart",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "Nhập theo kho",
+              "en": "Receipts by warehouse"
+            },
+            "reportKey": "wh_receipt_by_warehouse",
+            "span": 6,
+            "recordBinding": {
+              "typeKey": "wh_receipt"
+            }
+          },
+          {
+            "id": "whReceiptPageHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "wh_receipt",
+              "recordIdVariable": "selectedwhReceiptPageId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "whIssuePage",
+      "modelType": "page",
+      "name": {
+        "vi": "Xuất kho",
+        "en": "Goods issues"
+      },
+      "schema": {
+        "key": "whIssuePage",
+        "modelType": "page",
+        "name": {
+          "vi": "Xuất kho",
+          "en": "Goods issues"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "whIssuePageHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Xuất kho",
+              "en": "Goods issues"
+            }
+          },
+          {
+            "id": "whIssuePageTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Xuất kho",
+              "en": "Goods issues"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whIssuePageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whIssuePageHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "wh_issue",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Số phiếu",
+                    "en": "No."
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "warehouseCode",
+                  "label": {
+                    "vi": "Kho",
+                    "en": "Warehouse"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "orgUnit",
+                  "label": {
+                    "vi": "Chi nhánh",
+                    "en": "Branch"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "docDate",
+                  "label": {
+                    "vi": "Ngày",
+                    "en": "Date"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "localDate"
+                },
+                {
+                  "name": "issueKind",
+                  "label": {
+                    "vi": "Loại xuất",
+                    "en": "Kind"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "orderCode",
+                  "label": {
+                    "vi": "Đơn hàng",
+                    "en": "Order"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "totalQty",
+                  "label": {
+                    "vi": "Tổng SL",
+                    "en": "Total qty"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "number"
+                },
+                {
+                  "name": "totalAmount",
+                  "label": {
+                    "vi": "Tổng giá trị",
+                    "en": "Total"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                }
+              ],
+              "searchFields": [
+                "code",
+                "warehouseCode",
+                "orderCode"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedwhIssuePageId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "whIssuePageDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết",
+              "en": "Detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "wh_issue",
+              "recordIdVariable": "selectedwhIssuePageId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "code",
+                  "readOnly": true
+                },
+                {
+                  "name": "warehouse"
+                },
+                {
+                  "name": "warehouseCode"
+                },
+                {
+                  "name": "orgUnit"
+                },
+                {
+                  "name": "docDate"
+                },
+                {
+                  "name": "referenceCode"
+                },
+                {
+                  "name": "issueKind"
+                },
+                {
+                  "name": "orderCode"
+                },
+                {
+                  "name": "lines"
+                },
+                {
+                  "name": "totalQty",
+                  "readOnly": true
+                },
+                {
+                  "name": "totalAmount",
+                  "readOnly": true
+                },
+                {
+                  "name": "note"
+                }
+              ]
+            }
+          },
+          {
+            "id": "whIssuePageAction0",
+            "type": "actionButton",
+            "label": {
+              "vi": "Duyệt xuất",
+              "en": "Approve"
+            },
+            "actionKey": "wh_approve_issue",
+            "variant": "primary",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "wh_issue",
+              "recordIdVariable": "selectedwhIssuePageId"
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whIssuePageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whIssuePageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whIssuePageHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "whIssuePageAction1",
+            "type": "actionButton",
+            "label": {
+              "vi": "Huỷ",
+              "en": "Cancel"
+            },
+            "actionKey": "wh_cancel_issue",
+            "variant": "default",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "wh_issue",
+              "recordIdVariable": "selectedwhIssuePageId"
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whIssuePageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whIssuePageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whIssuePageHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "whIssuePagePrint",
+            "type": "button",
+            "label": {
+              "vi": "In",
+              "en": "Print"
+            },
+            "printTemplateKey": "wh_issue_print",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "wh_issue",
+              "recordIdVariable": "selectedwhIssuePageId"
+            }
+          },
+          {
+            "id": "whIssuePageChart",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "Xuất theo kho",
+              "en": "Issues by warehouse"
+            },
+            "reportKey": "wh_issue_by_warehouse",
+            "span": 6,
+            "recordBinding": {
+              "typeKey": "wh_issue"
+            }
+          },
+          {
+            "id": "whIssuePageHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "wh_issue",
+              "recordIdVariable": "selectedwhIssuePageId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "whTransferPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Chuyển kho",
+        "en": "Transfers"
+      },
+      "schema": {
+        "key": "whTransferPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Chuyển kho",
+          "en": "Transfers"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "whTransferPageHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Chuyển kho",
+              "en": "Transfers"
+            }
+          },
+          {
+            "id": "whTransferPageTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Chuyển kho",
+              "en": "Transfers"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whTransferPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whTransferPageHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "wh_transfer",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Số phiếu",
+                    "en": "No."
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "warehouseCode",
+                  "label": {
+                    "vi": "Kho",
+                    "en": "Warehouse"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "orgUnit",
+                  "label": {
+                    "vi": "Chi nhánh",
+                    "en": "Branch"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "docDate",
+                  "label": {
+                    "vi": "Ngày",
+                    "en": "Date"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "localDate"
+                },
+                {
+                  "name": "toWarehouseCode",
+                  "label": {
+                    "vi": "Kho đến",
+                    "en": "To warehouse"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "totalQty",
+                  "label": {
+                    "vi": "Tổng SL",
+                    "en": "Total qty"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "number"
+                },
+                {
+                  "name": "totalAmount",
+                  "label": {
+                    "vi": "Tổng giá trị",
+                    "en": "Total"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                }
+              ],
+              "searchFields": [
+                "code",
+                "warehouseCode"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedwhTransferPageId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "whTransferPageDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết",
+              "en": "Detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "wh_transfer",
+              "recordIdVariable": "selectedwhTransferPageId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "code",
+                  "readOnly": true
+                },
+                {
+                  "name": "warehouse"
+                },
+                {
+                  "name": "warehouseCode"
+                },
+                {
+                  "name": "orgUnit"
+                },
+                {
+                  "name": "docDate"
+                },
+                {
+                  "name": "referenceCode"
+                },
+                {
+                  "name": "toWarehouseCode"
+                },
+                {
+                  "name": "lines"
+                },
+                {
+                  "name": "totalQty",
+                  "readOnly": true
+                },
+                {
+                  "name": "totalAmount",
+                  "readOnly": true
+                },
+                {
+                  "name": "note"
+                }
+              ]
+            }
+          },
+          {
+            "id": "whTransferPageAction0",
+            "type": "actionButton",
+            "label": {
+              "vi": "Duyệt chuyển",
+              "en": "Approve"
+            },
+            "actionKey": "wh_approve_transfer",
+            "variant": "primary",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "wh_transfer",
+              "recordIdVariable": "selectedwhTransferPageId"
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whTransferPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whTransferPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whTransferPageHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "whTransferPageAction1",
+            "type": "actionButton",
+            "label": {
+              "vi": "Huỷ",
+              "en": "Cancel"
+            },
+            "actionKey": "wh_cancel_transfer",
+            "variant": "default",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "wh_transfer",
+              "recordIdVariable": "selectedwhTransferPageId"
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whTransferPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whTransferPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whTransferPageHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "whTransferPageHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "wh_transfer",
+              "recordIdVariable": "selectedwhTransferPageId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "whCountPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Kiểm kê",
+        "en": "Stock counts"
+      },
+      "schema": {
+        "key": "whCountPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Kiểm kê",
+          "en": "Stock counts"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "whCountPageHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Kiểm kê",
+              "en": "Stock counts"
+            }
+          },
+          {
+            "id": "whCountPageTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Kiểm kê",
+              "en": "Stock counts"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whCountPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whCountPageHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "wh_count",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Số phiếu",
+                    "en": "No."
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "warehouseCode",
+                  "label": {
+                    "vi": "Kho",
+                    "en": "Warehouse"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "orgUnit",
+                  "label": {
+                    "vi": "Chi nhánh",
+                    "en": "Branch"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "docDate",
+                  "label": {
+                    "vi": "Ngày",
+                    "en": "Date"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "localDate"
+                },
+                {
+                  "name": "countTeam",
+                  "label": {
+                    "vi": "Nhóm kiểm kê",
+                    "en": "Team"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "totalQty",
+                  "label": {
+                    "vi": "Tổng SL",
+                    "en": "Total qty"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "number"
+                },
+                {
+                  "name": "totalAmount",
+                  "label": {
+                    "vi": "Tổng giá trị",
+                    "en": "Total"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                }
+              ],
+              "searchFields": [
+                "code",
+                "warehouseCode"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedwhCountPageId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "whCountPageDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết",
+              "en": "Detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "wh_count",
+              "recordIdVariable": "selectedwhCountPageId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "code",
+                  "readOnly": true
+                },
+                {
+                  "name": "warehouse"
+                },
+                {
+                  "name": "warehouseCode"
+                },
+                {
+                  "name": "orgUnit"
+                },
+                {
+                  "name": "docDate"
+                },
+                {
+                  "name": "referenceCode"
+                },
+                {
+                  "name": "countTeam"
+                },
+                {
+                  "name": "lines"
+                },
+                {
+                  "name": "totalQty",
+                  "readOnly": true
+                },
+                {
+                  "name": "totalAmount",
+                  "readOnly": true
+                },
+                {
+                  "name": "note"
+                }
+              ]
+            }
+          },
+          {
+            "id": "whCountPageAction0",
+            "type": "actionButton",
+            "label": {
+              "vi": "Duyệt kiểm kê",
+              "en": "Approve"
+            },
+            "actionKey": "wh_approve_count",
+            "variant": "primary",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "wh_count",
+              "recordIdVariable": "selectedwhCountPageId"
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whCountPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whCountPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whCountPageHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "whCountPageAction1",
+            "type": "actionButton",
+            "label": {
+              "vi": "Huỷ",
+              "en": "Cancel"
+            },
+            "actionKey": "wh_cancel_count",
+            "variant": "default",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "wh_count",
+              "recordIdVariable": "selectedwhCountPageId"
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whCountPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whCountPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whCountPageHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "whCountPagePrint",
+            "type": "button",
+            "label": {
+              "vi": "In",
+              "en": "Print"
+            },
+            "printTemplateKey": "wh_count_print",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "wh_count",
+              "recordIdVariable": "selectedwhCountPageId"
+            }
+          },
+          {
+            "id": "whCountPageHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "wh_count",
+              "recordIdVariable": "selectedwhCountPageId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "whReservationPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Giữ chỗ",
+        "en": "Reservations"
+      },
+      "schema": {
+        "key": "whReservationPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Giữ chỗ",
+          "en": "Reservations"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "whReservationPageHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Giữ chỗ",
+              "en": "Reservations"
+            }
+          },
+          {
+            "id": "whReservationPageTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Giữ chỗ",
+              "en": "Reservations"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whReservationPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whReservationPageHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "wh_reservation",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Mã giữ chỗ",
+                    "en": "Code"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "itemCode",
+                  "label": {
+                    "vi": "Hàng",
+                    "en": "Item"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "warehouseCode",
+                  "label": {
+                    "vi": "Kho",
+                    "en": "Warehouse"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "orderCode",
+                  "label": {
+                    "vi": "Đơn hàng",
+                    "en": "Order"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "qty",
+                  "label": {
+                    "vi": "Số lượng",
+                    "en": "Qty"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "number"
+                },
+                {
+                  "name": "expiryDate",
+                  "label": {
+                    "vi": "Hết hạn giữ",
+                    "en": "Expiry"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "localDate"
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                }
+              ],
+              "searchFields": [
+                "code",
+                "itemCode",
+                "orderCode"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedwhReservationPageId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "whReservationPageDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết",
+              "en": "Detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "wh_reservation",
+              "recordIdVariable": "selectedwhReservationPageId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "code",
+                  "readOnly": true
+                },
+                {
+                  "name": "item"
+                },
+                {
+                  "name": "itemCode"
+                },
+                {
+                  "name": "stockBalance"
+                },
+                {
+                  "name": "warehouseCode"
+                },
+                {
+                  "name": "orgUnit"
+                },
+                {
+                  "name": "orderCode"
+                },
+                {
+                  "name": "qty"
+                },
+                {
+                  "name": "expiryDate"
+                }
+              ]
+            }
+          },
+          {
+            "id": "whReservationPageAction0",
+            "type": "actionButton",
+            "label": {
+              "vi": "Giữ chỗ",
+              "en": "Reserve"
+            },
+            "actionKey": "wh_reserve_stock",
+            "variant": "primary",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "wh_reservation",
+              "recordIdVariable": "selectedwhReservationPageId"
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whReservationPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whReservationPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whReservationPageHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "whReservationPageAction1",
+            "type": "actionButton",
+            "label": {
+              "vi": "Giải phóng",
+              "en": "Release"
+            },
+            "actionKey": "wh_release_reservation",
+            "variant": "default",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "wh_reservation",
+              "recordIdVariable": "selectedwhReservationPageId"
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whReservationPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whReservationPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whReservationPageHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "whReservationPageChart",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "Giữ chỗ theo đơn",
+              "en": "Reservations by order"
+            },
+            "reportKey": "wh_reservation_by_order",
+            "span": 6,
+            "recordBinding": {
+              "typeKey": "wh_reservation"
+            }
+          },
+          {
+            "id": "whReservationPageHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "wh_reservation",
+              "recordIdVariable": "selectedwhReservationPageId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "whReorderPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Định mức đặt hàng",
+        "en": "Reordering rules"
+      },
+      "schema": {
+        "key": "whReorderPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Định mức đặt hàng",
+          "en": "Reordering rules"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "whReorderPageHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Định mức đặt hàng",
+              "en": "Reordering rules"
+            }
+          },
+          {
+            "id": "whReorderPageTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Định mức đặt hàng",
+              "en": "Reordering rules"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whReorderPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whReorderPageHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "wh_reorder_rule",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Mã",
+                    "en": "Code"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "itemCode",
+                  "label": {
+                    "vi": "Hàng",
+                    "en": "Item"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "warehouseCode",
+                  "label": {
+                    "vi": "Kho",
+                    "en": "Warehouse"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "minQty",
+                  "label": {
+                    "vi": "Tối thiểu",
+                    "en": "Min"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "number"
+                },
+                {
+                  "name": "maxQty",
+                  "label": {
+                    "vi": "Tối đa",
+                    "en": "Max"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "number"
+                },
+                {
+                  "name": "suggestedQty",
+                  "label": {
+                    "vi": "Đề xuất",
+                    "en": "Suggested"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "number"
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                }
+              ],
+              "searchFields": [
+                "code",
+                "itemCode"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedwhReorderPageId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "whReorderPageDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết",
+              "en": "Detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "wh_reorder_rule",
+              "recordIdVariable": "selectedwhReorderPageId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "code",
+                  "readOnly": true
+                },
+                {
+                  "name": "item"
+                },
+                {
+                  "name": "itemCode"
+                },
+                {
+                  "name": "warehouseCode"
+                },
+                {
+                  "name": "orgUnit"
+                },
+                {
+                  "name": "minQty"
+                },
+                {
+                  "name": "maxQty"
+                },
+                {
+                  "name": "leadDays"
+                },
+                {
+                  "name": "suggestedQty",
+                  "readOnly": true
+                }
+              ]
+            }
+          },
+          {
+            "id": "whReorderPageHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "wh_reorder_rule",
+              "recordIdVariable": "selectedwhReorderPageId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "whItemPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Danh mục hàng",
+        "en": "Items"
+      },
+      "schema": {
+        "key": "whItemPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Danh mục hàng",
+          "en": "Items"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "whItemPageHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Danh mục hàng",
+              "en": "Items"
+            }
+          },
+          {
+            "id": "whItemPageTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Danh mục hàng",
+              "en": "Items"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whItemPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whItemPageHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "wh_item",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Mã hàng",
+                    "en": "Code"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "name",
+                  "label": {
+                    "vi": "Tên hàng",
+                    "en": "Name"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "unit",
+                  "label": {
+                    "vi": "ĐVT",
+                    "en": "Unit"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "onHand",
+                  "label": {
+                    "vi": "Tồn",
+                    "en": "On hand"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "number"
+                },
+                {
+                  "name": "availableQty",
+                  "label": {
+                    "vi": "Khả dụng",
+                    "en": "Available"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "number"
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                }
+              ],
+              "searchFields": [
+                "code",
+                "name"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedwhItemPageId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "whItemPageDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết",
+              "en": "Detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "wh_item",
+              "recordIdVariable": "selectedwhItemPageId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "code",
+                  "readOnly": true
+                },
+                {
+                  "name": "name"
+                },
+                {
+                  "name": "unit"
+                },
+                {
+                  "name": "trackLot"
+                },
+                {
+                  "name": "shelfLifeDays"
+                },
+                {
+                  "name": "minQty"
+                },
+                {
+                  "name": "maxQty"
+                },
+                {
+                  "name": "onHand",
+                  "readOnly": true
+                },
+                {
+                  "name": "reservedQty",
+                  "readOnly": true
+                },
+                {
+                  "name": "availableQty",
+                  "readOnly": true
+                },
+                {
+                  "name": "erpItemCode"
+                },
+                {
+                  "name": "barcode"
+                }
+              ]
+            }
+          },
+          {
+            "id": "whItemPageKpi",
+            "type": "kpi",
+            "label": {
+              "vi": "Tồn kho",
+              "en": "On hand"
+            },
+            "span": 6,
+            "recordBinding": {
+              "typeKey": "wh_item",
+              "recordIdVariable": "selectedwhItemPageId",
+              "field": "onHand"
+            },
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "wh_item",
+              "recordIdVariable": "selectedwhItemPageId",
+              "field": "onHand",
+              "refreshOn": [
+                "rowSelect",
+                "actionDone"
+              ]
+            }
+          },
+          {
+            "id": "whItemPageHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "wh_item",
+              "recordIdVariable": "selectedwhItemPageId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "whWarehousePage",
+      "modelType": "page",
+      "name": {
+        "vi": "Danh mục kho",
+        "en": "Warehouses"
+      },
+      "schema": {
+        "key": "whWarehousePage",
+        "modelType": "page",
+        "name": {
+          "vi": "Danh mục kho",
+          "en": "Warehouses"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "whWarehousePageHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Danh mục kho",
+              "en": "Warehouses"
+            }
+          },
+          {
+            "id": "whWarehousePageTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Danh mục kho",
+              "en": "Warehouses"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whWarehousePageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "whWarehousePageHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "wh_warehouse",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Mã kho",
+                    "en": "Code"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "name",
+                  "label": {
+                    "vi": "Tên kho",
+                    "en": "Name"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "orgUnit",
+                  "label": {
+                    "vi": "Chi nhánh",
+                    "en": "Branch"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "managerCode",
+                  "label": {
+                    "vi": "Thủ kho",
+                    "en": "Manager"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                }
+              ],
+              "searchFields": [
+                "code",
+                "name"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedwhWarehousePageId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "whWarehousePageDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết",
+              "en": "Detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "wh_warehouse",
+              "recordIdVariable": "selectedwhWarehousePageId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "code",
+                  "readOnly": true
+                },
+                {
+                  "name": "name"
+                },
+                {
+                  "name": "orgUnit"
+                },
+                {
+                  "name": "managerCode"
+                },
+                {
+                  "name": "erpWarehouseCode"
+                }
+              ]
+            }
+          },
+          {
+            "id": "whWarehousePageHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "wh_warehouse",
+              "recordIdVariable": "selectedwhWarehousePageId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "whItemForm",
+      "modelType": "form",
+      "name": {
+        "vi": "Hàng hoá",
+        "en": "Item"
+      },
+      "schema": {
+        "key": "whItemForm",
+        "modelType": "form",
+        "name": {
+          "vi": "Hàng hoá",
+          "en": "Item"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "recordId",
+            "type": "hidden",
+            "label": {
+              "vi": "Bản ghi",
+              "en": "Record"
+            },
+            "variable": "recordId"
+          },
+          {
+            "id": "whItemForm_code",
+            "type": "text",
+            "label": {
+              "vi": "Mã hàng",
+              "en": "Code"
+            },
+            "variable": "code",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "wh_item",
+              "recordIdVariable": "recordId",
+              "field": "code"
+            },
+            "required": true
+          },
+          {
+            "id": "whItemForm_name",
+            "type": "text",
+            "label": {
+              "vi": "Tên hàng",
+              "en": "Name"
+            },
+            "variable": "name",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "wh_item",
+              "recordIdVariable": "recordId",
+              "field": "name"
+            },
+            "required": true
+          },
+          {
+            "id": "whItemForm_unit",
+            "type": "text",
+            "label": {
+              "vi": "Đơn vị tính",
+              "en": "Unit"
+            },
+            "variable": "unit",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "wh_item",
+              "recordIdVariable": "recordId",
+              "field": "unit"
+            }
+          },
+          {
+            "id": "whItemForm_minQty",
+            "type": "number",
+            "label": {
+              "vi": "Định mức tối thiểu",
+              "en": "Min qty"
+            },
+            "variable": "minQty",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "wh_item",
+              "recordIdVariable": "recordId",
+              "field": "minQty"
+            }
+          },
+          {
+            "id": "whItemForm_maxQty",
+            "type": "number",
+            "label": {
+              "vi": "Định mức tối đa",
+              "en": "Max qty"
+            },
+            "variable": "maxQty",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "wh_item",
+              "recordIdVariable": "recordId",
+              "field": "maxQty"
+            }
+          },
+          {
+            "id": "whItemForm_erpItemCode",
+            "type": "text",
+            "label": {
+              "vi": "Mã hàng ERP",
+              "en": "ERP item code"
+            },
+            "variable": "erpItemCode",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "wh_item",
+              "recordIdVariable": "recordId",
+              "field": "erpItemCode"
+            }
+          },
+          {
+            "id": "whItemFormHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "wh_item",
+              "recordIdVariable": "recordId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "whReceiptForm",
+      "modelType": "form",
+      "name": {
+        "vi": "Phiếu nhập kho",
+        "en": "Goods receipt"
+      },
+      "schema": {
+        "key": "whReceiptForm",
+        "modelType": "form",
+        "name": {
+          "vi": "Phiếu nhập kho",
+          "en": "Goods receipt"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "recordId",
+            "type": "hidden",
+            "label": {
+              "vi": "Bản ghi",
+              "en": "Record"
+            },
+            "variable": "recordId"
+          },
+          {
+            "id": "whReceiptForm_code",
+            "type": "text",
+            "label": {
+              "vi": "Số phiếu",
+              "en": "No."
+            },
+            "variable": "code",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "wh_receipt",
+              "recordIdVariable": "recordId",
+              "field": "code"
+            },
+            "required": true
+          },
+          {
+            "id": "whReceiptForm_warehouseCode",
+            "type": "lookup",
+            "label": {
+              "vi": "Mã kho",
+              "en": "Warehouse"
+            },
+            "variable": "warehouseCode",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "wh_receipt",
+              "recordIdVariable": "recordId",
+              "field": "warehouseCode"
+            },
+            "lookup": {
+              "minChars": 0,
+              "allowClear": true
+            },
+            "datasource": {
+              "type": "record",
+              "typeKey": "wh_warehouse",
+              "labelField": "name",
+              "valueField": "code",
+              "searchFields": [
+                "code",
+                "name"
+              ],
+              "limit": 20
+            }
+          },
+          {
+            "id": "whReceiptForm_orgUnit",
+            "type": "text",
+            "label": {
+              "vi": "Chi nhánh",
+              "en": "Branch"
+            },
+            "variable": "orgUnit",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "wh_receipt",
+              "recordIdVariable": "recordId",
+              "field": "orgUnit"
+            },
+            "required": true
+          },
+          {
+            "id": "whReceiptForm_docDate",
+            "type": "date",
+            "label": {
+              "vi": "Ngày chứng từ",
+              "en": "Date"
+            },
+            "variable": "docDate",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "wh_receipt",
+              "recordIdVariable": "recordId",
+              "field": "docDate"
+            }
+          },
+          {
+            "id": "whReceiptForm_supplierCode",
+            "type": "text",
+            "label": {
+              "vi": "Nhà cung cấp",
+              "en": "Supplier"
+            },
+            "variable": "supplierCode",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "wh_receipt",
+              "recordIdVariable": "recordId",
+              "field": "supplierCode"
+            }
+          },
+          {
+            "id": "whReceiptForm_receiptKind",
+            "type": "select",
+            "label": {
+              "vi": "Loại nhập",
+              "en": "Kind"
+            },
+            "variable": "receiptKind",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "wh_receipt",
+              "recordIdVariable": "recordId",
+              "field": "receiptKind"
+            },
+            "datasource": {
+              "type": "static",
+              "options": [
+                {
+                  "label": {
+                    "vi": "Nhập mua",
+                    "en": "Purchase"
+                  },
+                  "value": "PURCHASE"
+                },
+                {
+                  "label": {
+                    "vi": "Nhập thành phẩm",
+                    "en": "Production"
+                  },
+                  "value": "PRODUCTION"
+                },
+                {
+                  "label": {
+                    "vi": "Nhập trả lại",
+                    "en": "Return"
+                  },
+                  "value": "RETURN"
+                },
+                {
+                  "label": {
+                    "vi": "Điều chỉnh tăng",
+                    "en": "Adjustment"
+                  },
+                  "value": "ADJUSTMENT"
+                }
+              ]
+            }
+          },
+          {
+            "id": "whReceiptFormAction",
+            "type": "work-action",
+            "label": {
+              "vi": "Duyệt nhập",
+              "en": "Approve"
+            },
+            "actionKey": "wh_approve_receipt",
+            "variant": "primary",
+            "recordBinding": {
+              "typeKey": "wh_receipt",
+              "recordIdVariable": "recordId"
+            }
+          },
+          {
+            "id": "whReceiptFormHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "wh_receipt",
+              "recordIdVariable": "recordId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "whIssueForm",
+      "modelType": "form",
+      "name": {
+        "vi": "Phiếu xuất kho",
+        "en": "Goods issue"
+      },
+      "schema": {
+        "key": "whIssueForm",
+        "modelType": "form",
+        "name": {
+          "vi": "Phiếu xuất kho",
+          "en": "Goods issue"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "recordId",
+            "type": "hidden",
+            "label": {
+              "vi": "Bản ghi",
+              "en": "Record"
+            },
+            "variable": "recordId"
+          },
+          {
+            "id": "whIssueForm_code",
+            "type": "text",
+            "label": {
+              "vi": "Số phiếu",
+              "en": "No."
+            },
+            "variable": "code",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "wh_issue",
+              "recordIdVariable": "recordId",
+              "field": "code"
+            },
+            "required": true
+          },
+          {
+            "id": "whIssueForm_warehouseCode",
+            "type": "lookup",
+            "label": {
+              "vi": "Mã kho",
+              "en": "Warehouse"
+            },
+            "variable": "warehouseCode",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "wh_issue",
+              "recordIdVariable": "recordId",
+              "field": "warehouseCode"
+            },
+            "lookup": {
+              "minChars": 0,
+              "allowClear": true
+            },
+            "datasource": {
+              "type": "record",
+              "typeKey": "wh_warehouse",
+              "labelField": "name",
+              "valueField": "code",
+              "searchFields": [
+                "code",
+                "name"
+              ],
+              "limit": 20
+            }
+          },
+          {
+            "id": "whIssueForm_orgUnit",
+            "type": "text",
+            "label": {
+              "vi": "Chi nhánh",
+              "en": "Branch"
+            },
+            "variable": "orgUnit",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "wh_issue",
+              "recordIdVariable": "recordId",
+              "field": "orgUnit"
+            },
+            "required": true
+          },
+          {
+            "id": "whIssueForm_docDate",
+            "type": "date",
+            "label": {
+              "vi": "Ngày chứng từ",
+              "en": "Date"
+            },
+            "variable": "docDate",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "wh_issue",
+              "recordIdVariable": "recordId",
+              "field": "docDate"
+            }
+          },
+          {
+            "id": "whIssueForm_orderCode",
+            "type": "text",
+            "label": {
+              "vi": "Đơn hàng",
+              "en": "Order"
+            },
+            "variable": "orderCode",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "wh_issue",
+              "recordIdVariable": "recordId",
+              "field": "orderCode"
+            }
+          },
+          {
+            "id": "whIssueForm_issueKind",
+            "type": "select",
+            "label": {
+              "vi": "Loại xuất",
+              "en": "Kind"
+            },
+            "variable": "issueKind",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "wh_issue",
+              "recordIdVariable": "recordId",
+              "field": "issueKind"
+            },
+            "datasource": {
+              "type": "static",
+              "options": [
+                {
+                  "label": {
+                    "vi": "Xuất bán",
+                    "en": "Sale"
+                  },
+                  "value": "SALE"
+                },
+                {
+                  "label": {
+                    "vi": "Xuất sản xuất",
+                    "en": "Production"
+                  },
+                  "value": "PRODUCTION"
+                },
+                {
+                  "label": {
+                    "vi": "Xuất nội bộ",
+                    "en": "Internal"
+                  },
+                  "value": "INTERNAL"
+                },
+                {
+                  "label": {
+                    "vi": "Xuất huỷ",
+                    "en": "Scrap"
+                  },
+                  "value": "SCRAP"
+                }
+              ]
+            }
+          },
+          {
+            "id": "whIssueFormAction",
+            "type": "work-action",
+            "label": {
+              "vi": "Duyệt xuất",
+              "en": "Approve"
+            },
+            "actionKey": "wh_approve_issue",
+            "variant": "primary",
+            "recordBinding": {
+              "typeKey": "wh_issue",
+              "recordIdVariable": "recordId"
+            }
+          },
+          {
+            "id": "whIssueFormHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "wh_issue",
+              "recordIdVariable": "recordId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

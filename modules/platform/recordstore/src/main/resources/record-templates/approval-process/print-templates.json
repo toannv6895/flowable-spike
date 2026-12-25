@@ -1,0 +1,23 @@
+[
+  {
+    "key": "appr_request_print",
+    "labels": {
+      "vi": "In đề xuất",
+      "en": "Print request"
+    },
+    "definition": {
+      "typeKey": "appr_request",
+      "titleField": "code",
+      "fields": [
+        "code",
+        "title",
+        "requesterCode",
+        "orgUnit",
+        "category",
+        "amount",
+        "approvalLevel",
+        "dueDate"
+      ]
+    }
+  }
+]

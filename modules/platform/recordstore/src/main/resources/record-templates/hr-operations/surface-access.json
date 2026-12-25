@@ -1,0 +1,118 @@
+[
+  {
+    "group": "staff",
+    "labels": {
+      "vi": "Nhân sự — nhân viên",
+      "en": "HR — staff"
+    },
+    "permissions": [
+      "work:task:view",
+      "work:task:update",
+      "work:case:view",
+      "work:document:view",
+      "data:record:view",
+      "dashboard:dashboard:view",
+      "identity:org:view",
+      "data:record:create"
+    ]
+  },
+  {
+    "group": "manager",
+    "labels": {
+      "vi": "Nhân sự — quản lý",
+      "en": "HR — manager"
+    },
+    "permissions": [
+      "work:task:view",
+      "work:task:update",
+      "work:case:view",
+      "work:document:view",
+      "data:record:view",
+      "dashboard:dashboard:view",
+      "identity:org:view",
+      "work:task:complete",
+      "work:case:update",
+      "data:record:update",
+      "data:record:export",
+      "identity:user:view"
+    ]
+  },
+  {
+    "group": "hr",
+    "labels": {
+      "vi": "Nhân sự — HR",
+      "en": "HR — HR"
+    },
+    "permissions": [
+      "work:task:view",
+      "work:task:update",
+      "work:case:view",
+      "work:document:view",
+      "data:record:view",
+      "dashboard:dashboard:view",
+      "identity:org:view",
+      "work:case:update",
+      "data:record:create",
+      "data:record:update",
+      "data:record:export",
+      "identity:user:view",
+      "identity:group:view"
+    ]
+  },
+  {
+    "group": "payroll",
+    "labels": {
+      "vi": "Nhân sự — lương",
+      "en": "HR — payroll"
+    },
+    "permissions": [
+      "work:task:view",
+      "work:task:update",
+      "work:case:view",
+      "work:document:view",
+      "data:record:view",
+      "dashboard:dashboard:view",
+      "identity:org:view",
+      "data:record:create",
+      "data:record:update",
+      "data:record:export",
+      "identity:user:view"
+    ]
+  },
+  {
+    "group": "accountant",
+    "labels": {
+      "vi": "Nhân sự — kế toán",
+      "en": "HR — accountant"
+    },
+    "permissions": [
+      "work:task:view",
+      "work:task:update",
+      "work:case:view",
+      "work:document:view",
+      "data:record:view",
+      "dashboard:dashboard:view",
+      "identity:org:view",
+      "data:record:create",
+      "data:record:update",
+      "data:record:export"
+    ]
+  },
+  {
+    "group": "auditor",
+    "labels": {
+      "vi": "Nhân sự — kiểm toán",
+      "en": "HR — auditor"
+    },
+    "permissions": [
+      "work:task:view",
+      "work:task:update",
+      "work:case:view",
+      "work:document:view",
+      "data:record:view",
+      "dashboard:dashboard:view",
+      "identity:org:view",
+      "data:record:export"
+    ]
+  }
+]

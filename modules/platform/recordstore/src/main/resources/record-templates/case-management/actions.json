@@ -1,0 +1,429 @@
+[
+  {
+    "actionKey": "caseops_triage",
+    "labels": {
+      "vi": "Phân loại và định tuyến",
+      "en": "Triage and route"
+    },
+    "callerGroups": [
+      "agent",
+      "teamlead"
+    ],
+    "targetTypeKey": "caseops_case",
+    "inputs": [
+      {
+        "name": "team",
+        "required": true
+      },
+      {
+        "name": "assigneeCode",
+        "required": true
+      }
+    ],
+    "steps": [
+      {
+        "kind": "update",
+        "stepId": "assign",
+        "fieldValues": {
+          "team": {
+            "kind": "input",
+            "inputName": "team"
+          },
+          "assigneeCode": {
+            "kind": "input",
+            "inputName": "assigneeCode"
+          }
+        }
+      },
+      {
+        "kind": "transition",
+        "stepId": "triage",
+        "transitionName": "triage"
+      }
+    ]
+  },
+  {
+    "actionKey": "caseops_start",
+    "labels": {
+      "vi": "Bắt đầu xử lý",
+      "en": "Start work"
+    },
+    "callerGroups": [
+      "agent",
+      "teamlead"
+    ],
+    "targetTypeKey": "caseops_case",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "transition",
+        "stepId": "start",
+        "transitionName": "start"
+      }
+    ]
+  },
+  {
+    "actionKey": "caseops_wait_requester",
+    "labels": {
+      "vi": "Chờ người yêu cầu",
+      "en": "Wait for requester"
+    },
+    "callerGroups": [
+      "agent",
+      "teamlead"
+    ],
+    "targetTypeKey": "caseops_case",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "update",
+        "stepId": "pause_sla",
+        "fieldValues": {
+          "slaStatus": {
+            "kind": "literal",
+            "value": "PAUSED"
+          }
+        }
+      },
+      {
+        "kind": "transition",
+        "stepId": "wait",
+        "transitionName": "wait_requester"
+      }
+    ]
+  },
+  {
+    "actionKey": "caseops_resume",
+    "labels": {
+      "vi": "Tiếp tục xử lý",
+      "en": "Resume"
+    },
+    "callerGroups": [
+      "agent",
+      "teamlead"
+    ],
+    "targetTypeKey": "caseops_case",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "update",
+        "stepId": "resume_sla",
+        "fieldValues": {
+          "slaStatus": {
+            "kind": "literal",
+            "value": "ON_TRACK"
+          }
+        }
+      },
+      {
+        "kind": "transition",
+        "stepId": "resume",
+        "transitionName": "resume"
+      }
+    ]
+  },
+  {
+    "actionKey": "caseops_resolve",
+    "labels": {
+      "vi": "Đã giải quyết",
+      "en": "Resolve"
+    },
+    "callerGroups": [
+      "agent",
+      "teamlead"
+    ],
+    "targetTypeKey": "caseops_case",
+    "inputs": [
+      {
+        "name": "resolutionCode",
+        "required": true
+      }
+    ],
+    "steps": [
+      {
+        "kind": "update",
+        "stepId": "set_resolution",
+        "fieldValues": {
+          "resolutionCode": {
+            "kind": "input",
+            "inputName": "resolutionCode"
+          }
+        }
+      },
+      {
+        "kind": "transition",
+        "stepId": "resolve",
+        "transitionName": "resolve"
+      }
+    ]
+  },
+  {
+    "actionKey": "caseops_close",
+    "labels": {
+      "vi": "Đóng hồ sơ",
+      "en": "Close case"
+    },
+    "callerGroups": [
+      "agent",
+      "teamlead",
+      "requester"
+    ],
+    "targetTypeKey": "caseops_case",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "assert",
+        "stepId": "check_resolution",
+        "expression": "$record.resolutionCode != null",
+        "message": "Đóng hồ sơ cần mã nguyên nhân"
+      },
+      {
+        "kind": "transition",
+        "stepId": "close",
+        "transitionName": "close"
+      }
+    ]
+  },
+  {
+    "actionKey": "caseops_reopen",
+    "labels": {
+      "vi": "Mở lại hồ sơ",
+      "en": "Reopen case"
+    },
+    "callerGroups": [
+      "agent",
+      "teamlead",
+      "requester"
+    ],
+    "targetTypeKey": "caseops_case",
+    "inputs": [
+      {
+        "name": "reason",
+        "required": true
+      }
+    ],
+    "steps": [
+      {
+        "kind": "appendMovement",
+        "stepId": "count_reopen",
+        "targetKind": "self",
+        "deltas": {
+          "reopenCount": {
+            "kind": "expression",
+            "expression": "1"
+          }
+        },
+        "reason": {
+          "kind": "literal",
+          "value": "Mở lại hồ sơ"
+        },
+        "guardOverride": false
+      },
+      {
+        "kind": "transition",
+        "stepId": "reopen",
+        "transitionName": "reopen"
+      }
+    ]
+  },
+  {
+    "actionKey": "caseops_escalate",
+    "labels": {
+      "vi": "Escalation",
+      "en": "Escalate"
+    },
+    "callerGroups": [
+      "agent",
+      "teamlead"
+    ],
+    "targetTypeKey": "caseops_case",
+    "inputs": [
+      {
+        "name": "reason",
+        "required": true
+      }
+    ],
+    "steps": [
+      {
+        "kind": "create",
+        "stepId": "escalation_doc",
+        "typeKey": "caseops_escalation",
+        "fieldValues": {
+          "code": {
+            "kind": "expression",
+            "expression": "$record.code + '-ESC'"
+          },
+          "caseRecord": {
+            "kind": "expression",
+            "expression": "$record.id"
+          },
+          "caseCode": {
+            "kind": "expression",
+            "expression": "$record.code"
+          },
+          "level": {
+            "kind": "literal",
+            "value": 1
+          },
+          "reason": {
+            "kind": "input",
+            "inputName": "reason"
+          },
+          "team": {
+            "kind": "expression",
+            "expression": "$record.team"
+          },
+          "orgUnit": {
+            "kind": "expression",
+            "expression": "$record.orgUnit"
+          }
+        }
+      },
+      {
+        "kind": "update",
+        "stepId": "mark_risk",
+        "fieldValues": {
+          "slaStatus": {
+            "kind": "literal",
+            "value": "AT_RISK"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "actionKey": "caseops_create_process_link",
+    "labels": {
+      "vi": "Khởi tạo liên kết quy trình",
+      "en": "Create process link"
+    },
+    "callerGroups": [
+      "agent",
+      "teamlead"
+    ],
+    "targetTypeKey": "caseops_case",
+    "inputs": [
+      {
+        "name": "processKey",
+        "required": true
+      },
+      {
+        "name": "formKey",
+        "required": false
+      },
+      {
+        "name": "reportKey",
+        "required": false
+      }
+    ],
+    "steps": [
+      {
+        "kind": "create",
+        "stepId": "link_doc",
+        "typeKey": "caseops_process_link",
+        "fieldValues": {
+          "code": {
+            "kind": "expression",
+            "expression": "$record.code + '-PROC'"
+          },
+          "caseRecord": {
+            "kind": "expression",
+            "expression": "$record.id"
+          },
+          "caseCode": {
+            "kind": "expression",
+            "expression": "$record.code"
+          },
+          "processKey": {
+            "kind": "input",
+            "inputName": "processKey"
+          },
+          "formKey": {
+            "kind": "input",
+            "inputName": "formKey"
+          },
+          "reportKey": {
+            "kind": "input",
+            "inputName": "reportKey"
+          },
+          "orgUnit": {
+            "kind": "expression",
+            "expression": "$record.orgUnit"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "actionKey": "caseops_complete_task",
+    "labels": {
+      "vi": "Hoàn thành việc con",
+      "en": "Complete case task"
+    },
+    "callerGroups": [
+      "agent",
+      "teamlead"
+    ],
+    "targetTypeKey": "caseops_task",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "transition",
+        "stepId": "complete",
+        "transitionName": "complete"
+      }
+    ]
+  },
+  {
+    "actionKey": "caseops_review_csat",
+    "labels": {
+      "vi": "Xem xét CSAT",
+      "en": "Review CSAT"
+    },
+    "callerGroups": [
+      "teamlead",
+      "agent"
+    ],
+    "targetTypeKey": "caseops_csat",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "create",
+        "stepId": "escalation_doc",
+        "typeKey": "caseops_escalation",
+        "fieldValues": {
+          "code": {
+            "kind": "expression",
+            "expression": "$record.code + '-ESC'"
+          },
+          "caseRecord": {
+            "kind": "expression",
+            "expression": "$record.caseRecord.id"
+          },
+          "caseCode": {
+            "kind": "expression",
+            "expression": "$record.caseCode"
+          },
+          "level": {
+            "kind": "literal",
+            "value": 2
+          },
+          "reason": {
+            "kind": "literal",
+            "value": "CSAT thấp, trưởng nhóm xem xét"
+          },
+          "orgUnit": {
+            "kind": "expression",
+            "expression": "$record.orgUnit"
+          }
+        },
+        "when": "$record.score <= 2"
+      },
+      {
+        "kind": "transition",
+        "stepId": "review",
+        "transitionName": "review"
+      }
+    ]
+  }
+]

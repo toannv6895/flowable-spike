@@ -1,0 +1,167 @@
+[
+  {
+    "key": "hr_headcount_by_unit",
+    "labels": {
+      "vi": "Nhân sự theo đơn vị",
+      "en": "Headcount by unit"
+    },
+    "definition": {
+      "sourceTypeKey": "hr_employee",
+      "groupByField": "orgUnit",
+      "measures": [
+        {
+          "function": "COUNT"
+        }
+      ]
+    }
+  },
+  {
+    "key": "hr_leave_by_unit",
+    "labels": {
+      "vi": "Ngày phép theo đơn vị",
+      "en": "Leave days by unit"
+    },
+    "definition": {
+      "sourceTypeKey": "hr_request",
+      "groupByField": "orgUnit",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "days"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": {
+        "op": "eq",
+        "field": "status",
+        "value": "APPROVED"
+      }
+    }
+  },
+  {
+    "key": "hr_payroll_net_by_unit",
+    "labels": {
+      "vi": "Thực lĩnh theo đơn vị",
+      "en": "Net pay by unit"
+    },
+    "definition": {
+      "sourceTypeKey": "hr_payslip",
+      "groupByField": "orgUnit",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "netPay"
+        },
+        {
+          "function": "SUM",
+          "field": "grossPay"
+        },
+        {
+          "function": "COUNT"
+        }
+      ]
+    }
+  },
+  {
+    "key": "hr_insurance_by_period",
+    "labels": {
+      "vi": "Bảo hiểm theo kỳ",
+      "en": "Insurance by period"
+    },
+    "definition": {
+      "sourceTypeKey": "hr_insurance_declaration",
+      "groupByField": "period",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "employeeContribution"
+        },
+        {
+          "function": "SUM",
+          "field": "employerContribution"
+        },
+        {
+          "function": "COUNT"
+        }
+      ]
+    }
+  },
+  {
+    "key": "hr_tax_by_period",
+    "labels": {
+      "vi": "Thuế khấu trừ theo kỳ",
+      "en": "Tax by period"
+    },
+    "definition": {
+      "sourceTypeKey": "hr_tax_withholding",
+      "groupByField": "period",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "taxWithheld"
+        },
+        {
+          "function": "COUNT"
+        }
+      ]
+    }
+  },
+  {
+    "key": "hr_candidate_by_status",
+    "labels": {
+      "vi": "Ứng viên theo trạng thái",
+      "en": "Candidates by status"
+    },
+    "definition": {
+      "sourceTypeKey": "hr_candidate",
+      "groupByField": "status",
+      "measures": [
+        {
+          "function": "COUNT"
+        }
+      ]
+    }
+  },
+  {
+    "key": "hr_contract_by_status",
+    "labels": {
+      "vi": "Hợp đồng theo trạng thái",
+      "en": "Contracts by status"
+    },
+    "definition": {
+      "sourceTypeKey": "hr_contract",
+      "groupByField": "status",
+      "measures": [
+        {
+          "function": "COUNT"
+        }
+      ]
+    }
+  },
+  {
+    "key": "hr_overtime_by_unit",
+    "labels": {
+      "vi": "Tăng ca theo đơn vị",
+      "en": "Overtime by unit"
+    },
+    "definition": {
+      "sourceTypeKey": "hr_attendance",
+      "groupByField": "orgUnit",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "overtimeHours"
+        },
+        {
+          "function": "SUM",
+          "field": "workDays"
+        },
+        {
+          "function": "COUNT"
+        }
+      ]
+    }
+  }
+]

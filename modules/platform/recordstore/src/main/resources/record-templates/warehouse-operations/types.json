@@ -1,0 +1,2552 @@
+[
+  {
+    "typeKey": "wh_warehouse",
+    "labels": {
+      "vi": "Kho",
+      "en": "Warehouse"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "warehouse",
+      "manager",
+      "accountant",
+      "sales",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "labels": {
+          "vi": "Mã kho",
+          "en": "Code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "name",
+        "labels": {
+          "vi": "Tên kho",
+          "en": "Name"
+        },
+        "typeRef": "string",
+        "required": true,
+        "searchable": true,
+        "order": 2
+      },
+      {
+        "name": "orgUnit",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "managerCode",
+        "labels": {
+          "vi": "Thủ kho",
+          "en": "Manager code"
+        },
+        "typeRef": "string",
+        "order": 4
+      },
+      {
+        "name": "erpWarehouseCode",
+        "labels": {
+          "vi": "Mã kho ERP",
+          "en": "ERP warehouse code"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "order": 5
+      }
+    ],
+    "transitions": [
+      {
+        "name": "deactivate",
+        "fromStatuses": [
+          "ACTIVE"
+        ],
+        "toStatus": "INACTIVE",
+        "labels": {
+          "vi": "Ngừng dùng",
+          "en": "Deactivate"
+        },
+        "callerGroups": [
+          "manager"
+        ]
+      },
+      {
+        "name": "activate",
+        "fromStatuses": [
+          "INACTIVE"
+        ],
+        "toStatus": "ACTIVE",
+        "labels": {
+          "vi": "Kích hoạt",
+          "en": "Activate"
+        },
+        "callerGroups": [
+          "manager"
+        ]
+      }
+    ]
+  },
+  {
+    "typeKey": "wh_location",
+    "labels": {
+      "vi": "Vị trí kho",
+      "en": "Location"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "warehouse",
+      "manager",
+      "accountant",
+      "sales",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "labels": {
+          "vi": "Mã vị trí",
+          "en": "Code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "warehouse",
+        "labels": {
+          "vi": "Kho",
+          "en": "Warehouse"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "wh_warehouse",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "warehouseCode",
+        "labels": {
+          "vi": "Mã kho",
+          "en": "Warehouse code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "orgUnit",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "zone",
+        "labels": {
+          "vi": "Khu vực",
+          "en": "Zone"
+        },
+        "typeRef": "string",
+        "order": 5
+      },
+      {
+        "name": "bin",
+        "labels": {
+          "vi": "Ô kệ",
+          "en": "Bin"
+        },
+        "typeRef": "string",
+        "order": 6
+      }
+    ],
+    "transitions": []
+  },
+  {
+    "typeKey": "wh_item",
+    "labels": {
+      "vi": "Hàng hoá",
+      "en": "Item"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "warehouse",
+      "manager",
+      "accountant",
+      "sales",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "labels": {
+          "vi": "Mã hàng",
+          "en": "Code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "name",
+        "labels": {
+          "vi": "Tên hàng",
+          "en": "Name"
+        },
+        "typeRef": "string",
+        "required": true,
+        "searchable": true,
+        "order": 2
+      },
+      {
+        "name": "unit",
+        "labels": {
+          "vi": "Đơn vị tính",
+          "en": "Unit"
+        },
+        "typeRef": "string",
+        "required": true,
+        "defaultExpression": "'Cái'",
+        "order": 3
+      },
+      {
+        "name": "trackLot",
+        "labels": {
+          "vi": "Theo dõi lô/hạn",
+          "en": "Track lot/expiry"
+        },
+        "typeRef": "boolean",
+        "defaultExpression": "true",
+        "order": 4
+      },
+      {
+        "name": "shelfLifeDays",
+        "labels": {
+          "vi": "Hạn dùng (ngày)",
+          "en": "Shelf life days"
+        },
+        "typeRef": "integer",
+        "minValue": "0",
+        "order": 5
+      },
+      {
+        "name": "minQty",
+        "labels": {
+          "vi": "Định mức tối thiểu",
+          "en": "Min qty"
+        },
+        "typeRef": "decimal",
+        "minValue": "0",
+        "order": 6
+      },
+      {
+        "name": "maxQty",
+        "labels": {
+          "vi": "Định mức tối đa",
+          "en": "Max qty"
+        },
+        "typeRef": "decimal",
+        "minValue": "0",
+        "order": 7
+      },
+      {
+        "name": "onHand",
+        "labels": {
+          "vi": "Tồn kho",
+          "en": "On hand"
+        },
+        "typeRef": "decimal",
+        "movement": {
+          "scale": 3,
+          "reversalGuard": "enforce",
+          "guard": "$balanceAfter >= 0",
+          "guardMessage": "Tồn kho không được âm",
+          "minBalance": "0"
+        },
+        "order": 8
+      },
+      {
+        "name": "reservedQty",
+        "labels": {
+          "vi": "Đã giữ chỗ",
+          "en": "Reserved"
+        },
+        "typeRef": "decimal",
+        "movement": {
+          "scale": 3,
+          "reversalGuard": "enforce",
+          "guard": "$balanceAfter >= 0 && $balanceAfter <= onHand",
+          "guardMessage": "Giữ chỗ vượt tồn khả dụng",
+          "minBalance": "0"
+        },
+        "order": 9
+      },
+      {
+        "name": "availableQty",
+        "labels": {
+          "vi": "Tồn khả dụng",
+          "en": "Available"
+        },
+        "typeRef": "decimal",
+        "aggregatable": true,
+        "computedExpression": "onHand - reservedQty",
+        "order": 10
+      },
+      {
+        "name": "erpItemCode",
+        "labels": {
+          "vi": "Mã hàng ERP",
+          "en": "ERP item code"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "order": 11
+      },
+      {
+        "name": "barcode",
+        "labels": {
+          "vi": "Mã vạch",
+          "en": "Barcode"
+        },
+        "typeRef": "string",
+        "order": 12
+      }
+    ],
+    "transitions": [
+      {
+        "name": "deactivate",
+        "fromStatuses": [
+          "ACTIVE"
+        ],
+        "toStatus": "INACTIVE",
+        "labels": {
+          "vi": "Ngừng dùng",
+          "en": "Deactivate"
+        },
+        "callerGroups": [
+          "manager"
+        ]
+      },
+      {
+        "name": "activate",
+        "fromStatuses": [
+          "INACTIVE"
+        ],
+        "toStatus": "ACTIVE",
+        "labels": {
+          "vi": "Kích hoạt",
+          "en": "Activate"
+        },
+        "callerGroups": [
+          "manager"
+        ]
+      }
+    ],
+    "constraints": [
+      {
+        "name": "itemMinMax",
+        "kind": "expression",
+        "expression": "maxQty == null || minQty == null || maxQty >= minQty",
+        "messages": {
+          "vi": "Định mức tối đa phải lớn hơn hoặc bằng tối thiểu",
+          "en": "Định mức tối đa phải lớn hơn hoặc bằng tối thiểu"
+        }
+      }
+    ]
+  },
+  {
+    "typeKey": "wh_lot",
+    "labels": {
+      "vi": "Lô hàng",
+      "en": "Lot"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "warehouse",
+      "manager",
+      "accountant",
+      "sales",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "labels": {
+          "vi": "Mã lô",
+          "en": "Lot code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "item",
+        "labels": {
+          "vi": "Hàng hoá",
+          "en": "Item"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "wh_item",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "itemCode",
+        "labels": {
+          "vi": "Mã hàng",
+          "en": "Item code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "warehouseCode",
+        "labels": {
+          "vi": "Mã kho",
+          "en": "Warehouse code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "orgUnit",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "order": 5
+      },
+      {
+        "name": "manufactureDate",
+        "labels": {
+          "vi": "Ngày sản xuất",
+          "en": "Manufacture date"
+        },
+        "typeRef": "date",
+        "order": 6
+      },
+      {
+        "name": "expiryDate",
+        "labels": {
+          "vi": "Hạn dùng",
+          "en": "Expiry date"
+        },
+        "typeRef": "date",
+        "required": true,
+        "indexed": true,
+        "order": 7
+      },
+      {
+        "name": "qty",
+        "labels": {
+          "vi": "Số lượng lô",
+          "en": "Lot qty"
+        },
+        "typeRef": "decimal",
+        "movement": {
+          "scale": 3,
+          "reversalGuard": "enforce",
+          "guard": "$balanceAfter >= 0",
+          "guardMessage": "Số lượng lô không được âm",
+          "minBalance": "0"
+        },
+        "order": 8
+      }
+    ],
+    "transitions": [
+      {
+        "name": "quarantine",
+        "fromStatuses": [
+          "ACTIVE"
+        ],
+        "toStatus": "QUARANTINE",
+        "labels": {
+          "vi": "Cách ly",
+          "en": "Quarantine"
+        },
+        "callerGroups": [
+          "warehouse",
+          "manager"
+        ]
+      },
+      {
+        "name": "release",
+        "fromStatuses": [
+          "QUARANTINE"
+        ],
+        "toStatus": "ACTIVE",
+        "labels": {
+          "vi": "Giải phóng",
+          "en": "Release"
+        },
+        "callerGroups": [
+          "manager"
+        ]
+      },
+      {
+        "name": "expire",
+        "fromStatuses": [
+          "ACTIVE",
+          "QUARANTINE"
+        ],
+        "toStatus": "EXPIRED",
+        "labels": {
+          "vi": "Hết hạn",
+          "en": "Expire"
+        },
+        "callerGroups": [
+          "warehouse",
+          "manager"
+        ]
+      }
+    ],
+    "constraints": [
+      {
+        "name": "lotDates",
+        "kind": "expression",
+        "expression": "manufactureDate == null || expiryDate >= manufactureDate",
+        "messages": {
+          "vi": "Hạn dùng phải từ ngày sản xuất trở đi",
+          "en": "Hạn dùng phải từ ngày sản xuất trở đi"
+        }
+      }
+    ]
+  },
+  {
+    "typeKey": "wh_stock_balance",
+    "labels": {
+      "vi": "Tồn theo kho/lô",
+      "en": "Stock balance"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "warehouse",
+      "manager",
+      "accountant",
+      "sales",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "labels": {
+          "vi": "Mã tồn",
+          "en": "Balance code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "item",
+        "labels": {
+          "vi": "Hàng hoá",
+          "en": "Item"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "wh_item",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "itemCode",
+        "labels": {
+          "vi": "Mã hàng",
+          "en": "Item code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "warehouse",
+        "labels": {
+          "vi": "Kho",
+          "en": "Warehouse"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "wh_warehouse",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "warehouseCode",
+        "labels": {
+          "vi": "Mã kho",
+          "en": "Warehouse code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 5
+      },
+      {
+        "name": "orgUnit",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 6
+      },
+      {
+        "name": "locationCode",
+        "labels": {
+          "vi": "Vị trí",
+          "en": "Location"
+        },
+        "typeRef": "string",
+        "order": 7
+      },
+      {
+        "name": "lotCode",
+        "labels": {
+          "vi": "Mã lô",
+          "en": "Lot code"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "order": 8
+      },
+      {
+        "name": "expiryDate",
+        "labels": {
+          "vi": "Hạn dùng",
+          "en": "Expiry date"
+        },
+        "typeRef": "date",
+        "order": 9
+      },
+      {
+        "name": "qty",
+        "labels": {
+          "vi": "Số lượng tồn",
+          "en": "Qty on hand"
+        },
+        "typeRef": "decimal",
+        "movement": {
+          "scale": 3,
+          "reversalGuard": "enforce",
+          "guard": "$balanceAfter >= 0",
+          "guardMessage": "Tồn không được âm",
+          "minBalance": "0"
+        },
+        "order": 10
+      },
+      {
+        "name": "reservedQty",
+        "labels": {
+          "vi": "Đã giữ chỗ",
+          "en": "Reserved"
+        },
+        "typeRef": "decimal",
+        "movement": {
+          "scale": 3,
+          "reversalGuard": "enforce",
+          "guard": "$balanceAfter >= 0 && $balanceAfter <= qty",
+          "guardMessage": "Giữ chỗ vượt tồn khả dụng",
+          "minBalance": "0"
+        },
+        "order": 11
+      },
+      {
+        "name": "availableQty",
+        "labels": {
+          "vi": "Tồn khả dụng",
+          "en": "Available"
+        },
+        "typeRef": "decimal",
+        "aggregatable": true,
+        "computedExpression": "qty - reservedQty",
+        "order": 12
+      },
+      {
+        "name": "unitCost",
+        "labels": {
+          "vi": "Giá vốn bình quân",
+          "en": "Average cost"
+        },
+        "typeRef": "decimal",
+        "minValue": "0",
+        "sensitive": true,
+        "projectable": false,
+        "defaultExpression": "0",
+        "order": 13
+      },
+      {
+        "name": "stockValue",
+        "labels": {
+          "vi": "Giá trị tồn",
+          "en": "Stock value"
+        },
+        "typeRef": "decimal",
+        "aggregatable": true,
+        "computedExpression": "round(qty * unitCost, 0)",
+        "projectable": false,
+        "order": 14
+      },
+      {
+        "name": "minQty",
+        "labels": {
+          "vi": "Định mức tối thiểu",
+          "en": "Min qty"
+        },
+        "typeRef": "decimal",
+        "minValue": "0",
+        "order": 15
+      },
+      {
+        "name": "maxQty",
+        "labels": {
+          "vi": "Định mức tối đa",
+          "en": "Max qty"
+        },
+        "typeRef": "decimal",
+        "minValue": "0",
+        "order": 16
+      },
+      {
+        "name": "reorderStatus",
+        "labels": {
+          "vi": "Cảnh báo định mức",
+          "en": "Reorder status"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "computedExpression": "minQty != null && qty - reservedQty < minQty ? 'BELOW_MIN' : 'OK'",
+        "order": 17
+      }
+    ],
+    "transitions": []
+  },
+  {
+    "typeKey": "wh_receipt_line",
+    "labels": {
+      "vi": "Dòng nhập kho",
+      "en": "Receipt line"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "warehouse",
+      "manager",
+      "accountant",
+      "sales",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "item",
+        "labels": {
+          "vi": "Hàng hoá",
+          "en": "Item"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "wh_item",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "itemCode",
+        "labels": {
+          "vi": "Mã hàng",
+          "en": "Item code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "lotCode",
+        "labels": {
+          "vi": "Mã lô",
+          "en": "Lot code"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "expiryDate",
+        "labels": {
+          "vi": "Hạn dùng",
+          "en": "Expiry date"
+        },
+        "typeRef": "date",
+        "order": 4
+      },
+      {
+        "name": "stockBalance",
+        "labels": {
+          "vi": "Bản ghi tồn",
+          "en": "Stock balance"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "wh_stock_balance",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 5
+      },
+      {
+        "name": "lot",
+        "labels": {
+          "vi": "Lô hàng",
+          "en": "Lot"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "wh_lot",
+          "onDelete": "BLOCK"
+        },
+        "required": false,
+        "indexed": true,
+        "order": 6
+      },
+      {
+        "name": "qty",
+        "labels": {
+          "vi": "Số lượng",
+          "en": "Qty"
+        },
+        "typeRef": "decimal",
+        "required": true,
+        "minValue": "0",
+        "aggregatable": true,
+        "order": 7
+      },
+      {
+        "name": "unitCost",
+        "labels": {
+          "vi": "Đơn giá vốn",
+          "en": "Unit cost"
+        },
+        "typeRef": "decimal",
+        "minValue": "0",
+        "sensitive": true,
+        "projectable": false,
+        "defaultExpression": "0",
+        "order": 8
+      },
+      {
+        "name": "amount",
+        "labels": {
+          "vi": "Thành tiền",
+          "en": "Amount"
+        },
+        "typeRef": "decimal",
+        "aggregatable": true,
+        "computedExpression": "round(qty * unitCost, 0)",
+        "projectable": false,
+        "order": 9
+      }
+    ],
+    "transitions": [],
+    "constraints": [
+      {
+        "name": "lineQtyPositive",
+        "kind": "expression",
+        "expression": "qty > 0",
+        "messages": {
+          "vi": "Số lượng dòng phải lớn hơn 0",
+          "en": "Số lượng dòng phải lớn hơn 0"
+        }
+      }
+    ]
+  },
+  {
+    "typeKey": "wh_receipt",
+    "labels": {
+      "vi": "Phiếu nhập kho",
+      "en": "Goods receipt"
+    },
+    "initialStatus": "DRAFT",
+    "allowedGroups": [
+      "warehouse",
+      "manager",
+      "accountant",
+      "sales",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "labels": {
+          "vi": "Số phiếu",
+          "en": "Document no."
+        },
+        "typeRef": "string",
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "warehouse",
+        "labels": {
+          "vi": "Kho",
+          "en": "Warehouse"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "wh_warehouse",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "warehouseCode",
+        "labels": {
+          "vi": "Mã kho",
+          "en": "Warehouse code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "orgUnit",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "docDate",
+        "labels": {
+          "vi": "Ngày chứng từ",
+          "en": "Document date"
+        },
+        "typeRef": "date",
+        "required": true,
+        "order": 5
+      },
+      {
+        "name": "referenceCode",
+        "labels": {
+          "vi": "Chứng từ nguồn",
+          "en": "Source reference"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "order": 6
+      },
+      {
+        "name": "supplierCode",
+        "labels": {
+          "vi": "Nhà cung cấp",
+          "en": "Supplier code"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "order": 7
+      },
+      {
+        "name": "receiptKind",
+        "labels": {
+          "vi": "Loại nhập",
+          "en": "Receipt kind"
+        },
+        "typeRef": "string",
+        "defaultExpression": "'PURCHASE'",
+        "order": 8
+      },
+      {
+        "name": "lines",
+        "labels": {
+          "vi": "Dòng chứng từ",
+          "en": "Lines"
+        },
+        "kind": "CHILD_COLLECTION",
+        "projectable": false,
+        "child": {
+          "childTypeKey": "wh_receipt_line",
+          "orderBy": "amount"
+        },
+        "order": 9
+      },
+      {
+        "name": "totalQty",
+        "labels": {
+          "vi": "Tổng số lượng",
+          "en": "Total qty"
+        },
+        "typeRef": "decimal",
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "wh_receipt_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "qty",
+          "scale": 3
+        },
+        "order": 10
+      },
+      {
+        "name": "totalAmount",
+        "labels": {
+          "vi": "Tổng giá trị",
+          "en": "Total amount"
+        },
+        "typeRef": "decimal",
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "wh_receipt_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "amount",
+          "scale": 0
+        },
+        "order": 11
+      },
+      {
+        "name": "note",
+        "labels": {
+          "vi": "Ghi chú",
+          "en": "Note"
+        },
+        "typeRef": "string",
+        "order": 12
+      }
+    ],
+    "transitions": [
+      {
+        "name": "approve",
+        "fromStatuses": [
+          "DRAFT"
+        ],
+        "toStatus": "APPROVED",
+        "labels": {
+          "vi": "Duyệt ghi sổ",
+          "en": "Approve"
+        },
+        "callerGroups": [
+          "warehouse",
+          "manager"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "cancel",
+        "fromStatuses": [
+          "DRAFT",
+          "APPROVED"
+        ],
+        "toStatus": "CANCELLED",
+        "labels": {
+          "vi": "Huỷ",
+          "en": "Cancel"
+        },
+        "callerGroups": [
+          "warehouse",
+          "manager"
+        ],
+        "actionOnly": true
+      }
+    ]
+  },
+  {
+    "typeKey": "wh_issue_line",
+    "labels": {
+      "vi": "Dòng xuất kho",
+      "en": "Issue line"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "warehouse",
+      "manager",
+      "accountant",
+      "sales",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "item",
+        "labels": {
+          "vi": "Hàng hoá",
+          "en": "Item"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "wh_item",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "itemCode",
+        "labels": {
+          "vi": "Mã hàng",
+          "en": "Item code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "lotCode",
+        "labels": {
+          "vi": "Mã lô",
+          "en": "Lot code"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "expiryDate",
+        "labels": {
+          "vi": "Hạn dùng",
+          "en": "Expiry date"
+        },
+        "typeRef": "date",
+        "order": 4
+      },
+      {
+        "name": "stockBalance",
+        "labels": {
+          "vi": "Bản ghi tồn",
+          "en": "Stock balance"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "wh_stock_balance",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 5
+      },
+      {
+        "name": "lot",
+        "labels": {
+          "vi": "Lô hàng",
+          "en": "Lot"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "wh_lot",
+          "onDelete": "BLOCK"
+        },
+        "required": false,
+        "indexed": true,
+        "order": 6
+      },
+      {
+        "name": "fefoSuggested",
+        "labels": {
+          "vi": "Gợi ý FEFO",
+          "en": "FEFO suggested"
+        },
+        "typeRef": "boolean",
+        "defaultExpression": "true",
+        "order": 7
+      },
+      {
+        "name": "qty",
+        "labels": {
+          "vi": "Số lượng",
+          "en": "Qty"
+        },
+        "typeRef": "decimal",
+        "required": true,
+        "minValue": "0",
+        "aggregatable": true,
+        "order": 8
+      },
+      {
+        "name": "unitCost",
+        "labels": {
+          "vi": "Đơn giá vốn",
+          "en": "Unit cost"
+        },
+        "typeRef": "decimal",
+        "minValue": "0",
+        "sensitive": true,
+        "projectable": false,
+        "defaultExpression": "0",
+        "order": 9
+      },
+      {
+        "name": "amount",
+        "labels": {
+          "vi": "Thành tiền",
+          "en": "Amount"
+        },
+        "typeRef": "decimal",
+        "aggregatable": true,
+        "computedExpression": "round(qty * unitCost, 0)",
+        "projectable": false,
+        "order": 10
+      }
+    ],
+    "transitions": [],
+    "constraints": [
+      {
+        "name": "lineQtyPositive",
+        "kind": "expression",
+        "expression": "qty > 0",
+        "messages": {
+          "vi": "Số lượng dòng phải lớn hơn 0",
+          "en": "Số lượng dòng phải lớn hơn 0"
+        }
+      }
+    ]
+  },
+  {
+    "typeKey": "wh_issue",
+    "labels": {
+      "vi": "Phiếu xuất kho",
+      "en": "Goods issue"
+    },
+    "initialStatus": "DRAFT",
+    "allowedGroups": [
+      "warehouse",
+      "manager",
+      "accountant",
+      "sales",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "labels": {
+          "vi": "Số phiếu",
+          "en": "Document no."
+        },
+        "typeRef": "string",
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "warehouse",
+        "labels": {
+          "vi": "Kho",
+          "en": "Warehouse"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "wh_warehouse",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "warehouseCode",
+        "labels": {
+          "vi": "Mã kho",
+          "en": "Warehouse code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "orgUnit",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "docDate",
+        "labels": {
+          "vi": "Ngày chứng từ",
+          "en": "Document date"
+        },
+        "typeRef": "date",
+        "required": true,
+        "order": 5
+      },
+      {
+        "name": "referenceCode",
+        "labels": {
+          "vi": "Chứng từ nguồn",
+          "en": "Source reference"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "order": 6
+      },
+      {
+        "name": "issueKind",
+        "labels": {
+          "vi": "Loại xuất",
+          "en": "Issue kind"
+        },
+        "typeRef": "string",
+        "defaultExpression": "'SALE'",
+        "order": 7
+      },
+      {
+        "name": "orderCode",
+        "labels": {
+          "vi": "Đơn hàng",
+          "en": "Order code"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "order": 8
+      },
+      {
+        "name": "lines",
+        "labels": {
+          "vi": "Dòng chứng từ",
+          "en": "Lines"
+        },
+        "kind": "CHILD_COLLECTION",
+        "projectable": false,
+        "child": {
+          "childTypeKey": "wh_issue_line",
+          "orderBy": "amount"
+        },
+        "order": 9
+      },
+      {
+        "name": "totalQty",
+        "labels": {
+          "vi": "Tổng số lượng",
+          "en": "Total qty"
+        },
+        "typeRef": "decimal",
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "wh_issue_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "qty",
+          "scale": 3
+        },
+        "order": 10
+      },
+      {
+        "name": "totalAmount",
+        "labels": {
+          "vi": "Tổng giá trị",
+          "en": "Total amount"
+        },
+        "typeRef": "decimal",
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "wh_issue_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "amount",
+          "scale": 0
+        },
+        "order": 11
+      },
+      {
+        "name": "note",
+        "labels": {
+          "vi": "Ghi chú",
+          "en": "Note"
+        },
+        "typeRef": "string",
+        "order": 12
+      }
+    ],
+    "transitions": [
+      {
+        "name": "approve",
+        "fromStatuses": [
+          "DRAFT"
+        ],
+        "toStatus": "APPROVED",
+        "labels": {
+          "vi": "Duyệt ghi sổ",
+          "en": "Approve"
+        },
+        "callerGroups": [
+          "warehouse",
+          "manager"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "cancel",
+        "fromStatuses": [
+          "DRAFT",
+          "APPROVED"
+        ],
+        "toStatus": "CANCELLED",
+        "labels": {
+          "vi": "Huỷ",
+          "en": "Cancel"
+        },
+        "callerGroups": [
+          "warehouse",
+          "manager"
+        ],
+        "actionOnly": true
+      }
+    ]
+  },
+  {
+    "typeKey": "wh_transfer_line",
+    "labels": {
+      "vi": "Dòng chuyển kho",
+      "en": "Transfer line"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "warehouse",
+      "manager",
+      "accountant",
+      "sales",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "item",
+        "labels": {
+          "vi": "Hàng hoá",
+          "en": "Item"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "wh_item",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "itemCode",
+        "labels": {
+          "vi": "Mã hàng",
+          "en": "Item code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "lotCode",
+        "labels": {
+          "vi": "Mã lô",
+          "en": "Lot code"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "fromBalance",
+        "labels": {
+          "vi": "Tồn kho đi",
+          "en": "From balance"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "wh_stock_balance",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "toBalance",
+        "labels": {
+          "vi": "Tồn kho đến",
+          "en": "To balance"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "wh_stock_balance",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 5
+      },
+      {
+        "name": "qty",
+        "labels": {
+          "vi": "Số lượng",
+          "en": "Qty"
+        },
+        "typeRef": "decimal",
+        "required": true,
+        "minValue": "0",
+        "aggregatable": true,
+        "order": 6
+      },
+      {
+        "name": "unitCost",
+        "labels": {
+          "vi": "Đơn giá vốn",
+          "en": "Unit cost"
+        },
+        "typeRef": "decimal",
+        "minValue": "0",
+        "sensitive": true,
+        "projectable": false,
+        "defaultExpression": "0",
+        "order": 7
+      },
+      {
+        "name": "amount",
+        "labels": {
+          "vi": "Thành tiền",
+          "en": "Amount"
+        },
+        "typeRef": "decimal",
+        "aggregatable": true,
+        "computedExpression": "round(qty * unitCost, 0)",
+        "projectable": false,
+        "order": 8
+      }
+    ],
+    "transitions": [],
+    "constraints": [
+      {
+        "name": "transferQtyPositive",
+        "kind": "expression",
+        "expression": "qty > 0",
+        "messages": {
+          "vi": "Số lượng chuyển phải lớn hơn 0",
+          "en": "Số lượng chuyển phải lớn hơn 0"
+        }
+      }
+    ]
+  },
+  {
+    "typeKey": "wh_transfer",
+    "labels": {
+      "vi": "Phiếu chuyển kho",
+      "en": "Stock transfer"
+    },
+    "initialStatus": "DRAFT",
+    "allowedGroups": [
+      "warehouse",
+      "manager",
+      "accountant",
+      "sales",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "labels": {
+          "vi": "Số phiếu",
+          "en": "Document no."
+        },
+        "typeRef": "string",
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "warehouse",
+        "labels": {
+          "vi": "Kho",
+          "en": "Warehouse"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "wh_warehouse",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "warehouseCode",
+        "labels": {
+          "vi": "Mã kho",
+          "en": "Warehouse code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "orgUnit",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "docDate",
+        "labels": {
+          "vi": "Ngày chứng từ",
+          "en": "Document date"
+        },
+        "typeRef": "date",
+        "required": true,
+        "order": 5
+      },
+      {
+        "name": "referenceCode",
+        "labels": {
+          "vi": "Chứng từ nguồn",
+          "en": "Source reference"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "order": 6
+      },
+      {
+        "name": "toWarehouseCode",
+        "labels": {
+          "vi": "Kho đến",
+          "en": "To warehouse"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 7
+      },
+      {
+        "name": "lines",
+        "labels": {
+          "vi": "Dòng chứng từ",
+          "en": "Lines"
+        },
+        "kind": "CHILD_COLLECTION",
+        "projectable": false,
+        "child": {
+          "childTypeKey": "wh_transfer_line",
+          "orderBy": "amount"
+        },
+        "order": 8
+      },
+      {
+        "name": "totalQty",
+        "labels": {
+          "vi": "Tổng số lượng",
+          "en": "Total qty"
+        },
+        "typeRef": "decimal",
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "wh_transfer_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "qty",
+          "scale": 3
+        },
+        "order": 9
+      },
+      {
+        "name": "totalAmount",
+        "labels": {
+          "vi": "Tổng giá trị",
+          "en": "Total amount"
+        },
+        "typeRef": "decimal",
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "wh_transfer_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "amount",
+          "scale": 0
+        },
+        "order": 10
+      },
+      {
+        "name": "note",
+        "labels": {
+          "vi": "Ghi chú",
+          "en": "Note"
+        },
+        "typeRef": "string",
+        "order": 11
+      }
+    ],
+    "transitions": [
+      {
+        "name": "approve",
+        "fromStatuses": [
+          "DRAFT"
+        ],
+        "toStatus": "APPROVED",
+        "labels": {
+          "vi": "Duyệt ghi sổ",
+          "en": "Approve"
+        },
+        "callerGroups": [
+          "warehouse",
+          "manager"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "cancel",
+        "fromStatuses": [
+          "DRAFT",
+          "APPROVED"
+        ],
+        "toStatus": "CANCELLED",
+        "labels": {
+          "vi": "Huỷ",
+          "en": "Cancel"
+        },
+        "callerGroups": [
+          "warehouse",
+          "manager"
+        ],
+        "actionOnly": true
+      }
+    ]
+  },
+  {
+    "typeKey": "wh_count_line",
+    "labels": {
+      "vi": "Dòng kiểm kê",
+      "en": "Count line"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "warehouse",
+      "manager",
+      "accountant",
+      "sales",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "item",
+        "labels": {
+          "vi": "Hàng hoá",
+          "en": "Item"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "wh_item",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "itemCode",
+        "labels": {
+          "vi": "Mã hàng",
+          "en": "Item code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "lotCode",
+        "labels": {
+          "vi": "Mã lô",
+          "en": "Lot code"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "stockBalance",
+        "labels": {
+          "vi": "Bản ghi tồn",
+          "en": "Stock balance"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "wh_stock_balance",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "systemQty",
+        "labels": {
+          "vi": "Tồn sổ sách",
+          "en": "System qty"
+        },
+        "typeRef": "decimal",
+        "required": true,
+        "minValue": "0",
+        "order": 5
+      },
+      {
+        "name": "countedQty",
+        "labels": {
+          "vi": "Tồn thực tế",
+          "en": "Counted qty"
+        },
+        "typeRef": "decimal",
+        "required": true,
+        "minValue": "0",
+        "order": 6
+      },
+      {
+        "name": "diffQty",
+        "labels": {
+          "vi": "Chênh lệch",
+          "en": "Difference"
+        },
+        "typeRef": "decimal",
+        "aggregatable": true,
+        "computedExpression": "countedQty - systemQty",
+        "order": 7
+      },
+      {
+        "name": "qty",
+        "labels": {
+          "vi": "Số lượng đếm",
+          "en": "Counted qty (rollup)"
+        },
+        "typeRef": "decimal",
+        "aggregatable": true,
+        "computedExpression": "countedQty",
+        "order": 8
+      },
+      {
+        "name": "unitCost",
+        "labels": {
+          "vi": "Đơn giá vốn",
+          "en": "Unit cost"
+        },
+        "typeRef": "decimal",
+        "minValue": "0",
+        "sensitive": true,
+        "projectable": false,
+        "defaultExpression": "0",
+        "order": 9
+      },
+      {
+        "name": "amount",
+        "labels": {
+          "vi": "Giá trị chênh lệch",
+          "en": "Difference value"
+        },
+        "typeRef": "decimal",
+        "aggregatable": true,
+        "computedExpression": "round((countedQty - systemQty) * unitCost, 0)",
+        "projectable": false,
+        "order": 10
+      },
+      {
+        "name": "expiryDate",
+        "labels": {
+          "vi": "Hạn dùng",
+          "en": "Expiry date"
+        },
+        "typeRef": "date",
+        "order": 11
+      }
+    ],
+    "transitions": []
+  },
+  {
+    "typeKey": "wh_count",
+    "labels": {
+      "vi": "Biên bản kiểm kê",
+      "en": "Stock count"
+    },
+    "initialStatus": "DRAFT",
+    "allowedGroups": [
+      "warehouse",
+      "manager",
+      "accountant",
+      "sales",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "labels": {
+          "vi": "Số phiếu",
+          "en": "Document no."
+        },
+        "typeRef": "string",
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "warehouse",
+        "labels": {
+          "vi": "Kho",
+          "en": "Warehouse"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "wh_warehouse",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "warehouseCode",
+        "labels": {
+          "vi": "Mã kho",
+          "en": "Warehouse code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "orgUnit",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "docDate",
+        "labels": {
+          "vi": "Ngày chứng từ",
+          "en": "Document date"
+        },
+        "typeRef": "date",
+        "required": true,
+        "order": 5
+      },
+      {
+        "name": "referenceCode",
+        "labels": {
+          "vi": "Chứng từ nguồn",
+          "en": "Source reference"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "order": 6
+      },
+      {
+        "name": "countTeam",
+        "labels": {
+          "vi": "Nhóm kiểm kê",
+          "en": "Count team"
+        },
+        "typeRef": "string",
+        "order": 7
+      },
+      {
+        "name": "lines",
+        "labels": {
+          "vi": "Dòng chứng từ",
+          "en": "Lines"
+        },
+        "kind": "CHILD_COLLECTION",
+        "projectable": false,
+        "child": {
+          "childTypeKey": "wh_count_line",
+          "orderBy": "amount"
+        },
+        "order": 8
+      },
+      {
+        "name": "totalQty",
+        "labels": {
+          "vi": "Tổng số lượng",
+          "en": "Total qty"
+        },
+        "typeRef": "decimal",
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "wh_count_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "qty",
+          "scale": 3
+        },
+        "order": 9
+      },
+      {
+        "name": "totalAmount",
+        "labels": {
+          "vi": "Tổng giá trị",
+          "en": "Total amount"
+        },
+        "typeRef": "decimal",
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "wh_count_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "amount",
+          "scale": 0
+        },
+        "order": 10
+      },
+      {
+        "name": "note",
+        "labels": {
+          "vi": "Ghi chú",
+          "en": "Note"
+        },
+        "typeRef": "string",
+        "order": 11
+      }
+    ],
+    "transitions": [
+      {
+        "name": "approve",
+        "fromStatuses": [
+          "DRAFT"
+        ],
+        "toStatus": "APPROVED",
+        "labels": {
+          "vi": "Duyệt ghi sổ",
+          "en": "Approve"
+        },
+        "callerGroups": [
+          "warehouse",
+          "manager"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "cancel",
+        "fromStatuses": [
+          "DRAFT",
+          "APPROVED"
+        ],
+        "toStatus": "CANCELLED",
+        "labels": {
+          "vi": "Huỷ",
+          "en": "Cancel"
+        },
+        "callerGroups": [
+          "warehouse",
+          "manager"
+        ],
+        "actionOnly": true
+      }
+    ]
+  },
+  {
+    "typeKey": "wh_reservation",
+    "labels": {
+      "vi": "Giữ chỗ tồn",
+      "en": "Stock reservation"
+    },
+    "initialStatus": "DRAFT",
+    "allowedGroups": [
+      "warehouse",
+      "manager",
+      "accountant",
+      "sales",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "labels": {
+          "vi": "Mã giữ chỗ",
+          "en": "Code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "item",
+        "labels": {
+          "vi": "Hàng hoá",
+          "en": "Item"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "wh_item",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "itemCode",
+        "labels": {
+          "vi": "Mã hàng",
+          "en": "Item code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "stockBalance",
+        "labels": {
+          "vi": "Bản ghi tồn",
+          "en": "Stock balance"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "wh_stock_balance",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "warehouseCode",
+        "labels": {
+          "vi": "Mã kho",
+          "en": "Warehouse code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 5
+      },
+      {
+        "name": "orgUnit",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 6
+      },
+      {
+        "name": "orderCode",
+        "labels": {
+          "vi": "Đơn hàng",
+          "en": "Order code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 7
+      },
+      {
+        "name": "qty",
+        "labels": {
+          "vi": "Số lượng giữ",
+          "en": "Reserved qty"
+        },
+        "typeRef": "decimal",
+        "required": true,
+        "minValue": "0",
+        "aggregatable": true,
+        "order": 8
+      },
+      {
+        "name": "expiryDate",
+        "labels": {
+          "vi": "Hết hạn giữ",
+          "en": "Reservation expiry"
+        },
+        "typeRef": "date",
+        "order": 9
+      }
+    ],
+    "transitions": [
+      {
+        "name": "activate",
+        "fromStatuses": [
+          "DRAFT"
+        ],
+        "toStatus": "ACTIVE",
+        "labels": {
+          "vi": "Giữ chỗ",
+          "en": "Activate"
+        },
+        "callerGroups": [
+          "warehouse",
+          "manager",
+          "sales"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "release",
+        "fromStatuses": [
+          "ACTIVE"
+        ],
+        "toStatus": "RELEASED",
+        "labels": {
+          "vi": "Giải phóng",
+          "en": "Release"
+        },
+        "callerGroups": [
+          "warehouse",
+          "manager",
+          "sales"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "fulfill",
+        "fromStatuses": [
+          "ACTIVE"
+        ],
+        "toStatus": "FULFILLED",
+        "labels": {
+          "vi": "Đã xuất",
+          "en": "Fulfill"
+        },
+        "callerGroups": [
+          "warehouse",
+          "manager"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "expire",
+        "fromStatuses": [
+          "ACTIVE"
+        ],
+        "toStatus": "EXPIRED",
+        "labels": {
+          "vi": "Hết hạn giữ",
+          "en": "Expire"
+        },
+        "callerGroups": [
+          "warehouse",
+          "manager"
+        ]
+      }
+    ],
+    "constraints": [
+      {
+        "name": "reservationQtyPositive",
+        "kind": "expression",
+        "expression": "qty > 0",
+        "messages": {
+          "vi": "Số lượng giữ chỗ phải lớn hơn 0",
+          "en": "Số lượng giữ chỗ phải lớn hơn 0"
+        }
+      }
+    ]
+  },
+  {
+    "typeKey": "wh_reorder_rule",
+    "labels": {
+      "vi": "Định mức đặt hàng",
+      "en": "Reordering rule"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "warehouse",
+      "manager",
+      "accountant",
+      "sales",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "labels": {
+          "vi": "Mã định mức",
+          "en": "Code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "item",
+        "labels": {
+          "vi": "Hàng hoá",
+          "en": "Item"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "wh_item",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "itemCode",
+        "labels": {
+          "vi": "Mã hàng",
+          "en": "Item code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "warehouseCode",
+        "labels": {
+          "vi": "Mã kho",
+          "en": "Warehouse code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "orgUnit",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "order": 5
+      },
+      {
+        "name": "minQty",
+        "labels": {
+          "vi": "Tối thiểu",
+          "en": "Min qty"
+        },
+        "typeRef": "decimal",
+        "required": true,
+        "minValue": "0",
+        "order": 6
+      },
+      {
+        "name": "maxQty",
+        "labels": {
+          "vi": "Tối đa",
+          "en": "Max qty"
+        },
+        "typeRef": "decimal",
+        "required": true,
+        "minValue": "0",
+        "order": 7
+      },
+      {
+        "name": "leadDays",
+        "labels": {
+          "vi": "Thời gian chờ (ngày)",
+          "en": "Lead days"
+        },
+        "typeRef": "integer",
+        "minValue": "0",
+        "defaultExpression": "3",
+        "order": 8
+      },
+      {
+        "name": "suggestedQty",
+        "labels": {
+          "vi": "Số lượng đề xuất",
+          "en": "Suggested qty"
+        },
+        "typeRef": "decimal",
+        "aggregatable": true,
+        "computedExpression": "maxQty - minQty",
+        "order": 9
+      }
+    ],
+    "transitions": [],
+    "constraints": [
+      {
+        "name": "reorderMinMax",
+        "kind": "expression",
+        "expression": "maxQty >= minQty",
+        "messages": {
+          "vi": "Định mức tối đa phải lớn hơn hoặc bằng tối thiểu",
+          "en": "Định mức tối đa phải lớn hơn hoặc bằng tối thiểu"
+        }
+      }
+    ]
+  },
+  {
+    "typeKey": "wh_bom",
+    "labels": {
+      "vi": "Định mức nguyên vật liệu",
+      "en": "Bill of materials"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "warehouse",
+      "manager",
+      "accountant",
+      "sales",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "labels": {
+          "vi": "Mã định mức",
+          "en": "Code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "productCode",
+        "labels": {
+          "vi": "Thành phẩm",
+          "en": "Product code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "componentCode",
+        "labels": {
+          "vi": "Nguyên vật liệu",
+          "en": "Component code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "qtyPerUnit",
+        "labels": {
+          "vi": "Định mức/đơn vị",
+          "en": "Qty per unit"
+        },
+        "typeRef": "decimal",
+        "required": true,
+        "minValue": "0",
+        "order": 4
+      },
+      {
+        "name": "scrapPercent",
+        "labels": {
+          "vi": "Hao hụt (%)",
+          "en": "Scrap %"
+        },
+        "typeRef": "decimal",
+        "minValue": "0",
+        "maxValue": "100",
+        "defaultExpression": "0",
+        "order": 5
+      },
+      {
+        "name": "effectiveQty",
+        "labels": {
+          "vi": "Định mức gồm hao hụt",
+          "en": "Effective qty"
+        },
+        "typeRef": "decimal",
+        "aggregatable": true,
+        "computedExpression": "qtyPerUnit * (1 + scrapPercent / 100)",
+        "order": 6
+      }
+    ],
+    "transitions": [],
+    "constraints": [
+      {
+        "name": "bomQtyPositive",
+        "kind": "expression",
+        "expression": "qtyPerUnit > 0",
+        "messages": {
+          "vi": "Định mức phải lớn hơn 0",
+          "en": "Định mức phải lớn hơn 0"
+        }
+      }
+    ]
+  }
+]

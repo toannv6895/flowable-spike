@@ -1,0 +1,159 @@
+[
+  {
+    "sampleKey": "case-queue-1",
+    "typeKey": "caseops_queue",
+    "data": {
+      "code": "Q-HOTRO",
+      "name": "Hỗ trợ khách hàng",
+      "team": "HOTRO",
+      "branch": "HCM",
+      "responseHours": "4",
+      "resolveHours": "24"
+    },
+    "businessKey": "Q-HOTRO"
+  },
+  {
+    "sampleKey": "case-sla-high",
+    "typeKey": "caseops_sla_policy",
+    "data": {
+      "code": "SLA-HIGH",
+      "category": "INCIDENT",
+      "priority": "HIGH",
+      "responseHours": "1",
+      "resolveHours": "8",
+      "businessCalendar": "BUSINESS_HOURS",
+      "pauseWhenWaiting": "true",
+      "escalationPercent": "80"
+    },
+    "businessKey": "SLA-HIGH"
+  },
+  {
+    "sampleKey": "case-sla-med",
+    "typeKey": "caseops_sla_policy",
+    "data": {
+      "code": "SLA-MED",
+      "category": "SUPPORT",
+      "priority": "MEDIUM",
+      "responseHours": "4",
+      "resolveHours": "24",
+      "businessCalendar": "BUSINESS_HOURS",
+      "pauseWhenWaiting": "true",
+      "escalationPercent": "80"
+    },
+    "businessKey": "SLA-MED"
+  },
+  {
+    "sampleKey": "case-route-1",
+    "typeKey": "caseops_routing_rule",
+    "data": {
+      "code": "RT-INCIDENT",
+      "category": "INCIDENT",
+      "minPriorityScore": "6",
+      "team": "HOTRO",
+      "priority": "HIGH",
+      "note": "Sự cố ưu tiên cao về nhóm hỗ trợ"
+    },
+    "businessKey": "RT-INCIDENT"
+  },
+  {
+    "sampleKey": "case-1",
+    "typeKey": "caseops_case",
+    "data": {
+      "code": "HS-001",
+      "title": "Không đăng nhập được",
+      "requester": "Khách hàng mẫu",
+      "requesterCode": "KH-001",
+      "channel": "WEB",
+      "category": "INCIDENT",
+      "impact": "3",
+      "urgency": "3",
+      "team": "HOTRO",
+      "branch": "HCM",
+      "orgUnit": "HCM-KD",
+      "assigneeCode": "agent-1",
+      "responseDueDate": "2026-12-26",
+      "resolveDueDate": "2026-12-29",
+      "slaStatus": "ON_TRACK",
+      "description": "Mô tả mẫu"
+    },
+    "businessKey": "HS-001"
+  },
+  {
+    "sampleKey": "case-2",
+    "typeKey": "caseops_case",
+    "data": {
+      "code": "HS-002",
+      "title": "Hỏi hoá đơn tháng này",
+      "requester": "Khách hàng mẫu hai",
+      "requesterCode": "KH-002",
+      "channel": "EMAIL",
+      "category": "SUPPORT",
+      "impact": "1",
+      "urgency": "2",
+      "team": "HOTRO",
+      "branch": "HCM",
+      "orgUnit": "HCM-KD",
+      "assigneeCode": "agent-2",
+      "responseDueDate": "2026-12-29",
+      "resolveDueDate": "2026-12-31",
+      "slaStatus": "ON_TRACK"
+    },
+    "businessKey": "HS-002"
+  },
+  {
+    "sampleKey": "case-task-1",
+    "typeKey": "caseops_task",
+    "data": {
+      "code": "VC-001",
+      "caseRecord": "$sample:case-1",
+      "caseCode": "HS-001",
+      "title": "Khảo sát nguyên nhân",
+      "kind": "SURVEY",
+      "team": "HOTRO",
+      "orgUnit": "HCM-KD",
+      "assigneeCode": "agent-1",
+      "dueDate": "2026-12-28"
+    },
+    "businessKey": "VC-001"
+  },
+  {
+    "sampleKey": "case-comment-1",
+    "typeKey": "caseops_comment",
+    "data": {
+      "code": "TD-001",
+      "caseRecord": "$sample:case-1",
+      "caseCode": "HS-001",
+      "visibility": "PUBLIC",
+      "authorCode": "agent-1",
+      "orgUnit": "HCM-KD",
+      "body": "Đã tiếp nhận, đang kiểm tra."
+    },
+    "businessKey": "TD-001"
+  },
+  {
+    "sampleKey": "case-comment-2",
+    "typeKey": "caseops_comment",
+    "data": {
+      "code": "TD-002",
+      "caseRecord": "$sample:case-1",
+      "caseCode": "HS-001",
+      "visibility": "INTERNAL",
+      "authorCode": "agent-1",
+      "orgUnit": "HCM-KD",
+      "body": "Ghi chú nội bộ mẫu, không gửi khách."
+    },
+    "businessKey": "TD-002"
+  },
+  {
+    "sampleKey": "case-know-1",
+    "typeKey": "caseops_knowledge",
+    "data": {
+      "code": "KT-001",
+      "title": "Xử lý lỗi đăng nhập",
+      "category": "INCIDENT",
+      "body": "Các bước kiểm tra mẫu.",
+      "linkedCaseCode": "HS-001"
+    },
+    "businessKey": "KT-001"
+  }
+]

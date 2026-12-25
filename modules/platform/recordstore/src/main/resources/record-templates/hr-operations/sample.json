@@ -1,0 +1,257 @@
+[
+  {
+    "sampleKey": "hr-unit-hcm",
+    "typeKey": "hr_org_unit",
+    "data": {
+      "code": "HCM-KD",
+      "name": "Kinh doanh HCM",
+      "branch": "HCM",
+      "managerCode": "NV-002",
+      "headcountLimit": "20"
+    },
+    "businessKey": "HCM-KD"
+  },
+  {
+    "sampleKey": "hr-unit-hn",
+    "typeKey": "hr_org_unit",
+    "data": {
+      "code": "HN-KD",
+      "name": "Kinh doanh Hà Nội",
+      "branch": "HN",
+      "managerCode": "NV-003",
+      "headcountLimit": "15"
+    },
+    "businessKey": "HN-KD"
+  },
+  {
+    "sampleKey": "hr-pos-sales",
+    "typeKey": "hr_position",
+    "data": {
+      "code": "POS-KD",
+      "title": "Nhân viên kinh doanh",
+      "orgUnit": "HCM-KD",
+      "grade": "P2",
+      "headcount": "10",
+      "salaryBandMin": "12000000",
+      "salaryBandMax": "22000000"
+    },
+    "businessKey": "POS-KD"
+  },
+  {
+    "sampleKey": "hr-emp-1",
+    "typeKey": "hr_employee",
+    "data": {
+      "code": "NV-001",
+      "name": "Nhân viên mẫu một",
+      "orgUnit": "HCM-KD",
+      "branch": "HCM",
+      "managerCode": "NV-002",
+      "positionCode": "POS-KD",
+      "baseSalary": "20000000",
+      "insuranceSalary": "15000000",
+      "startDate": "2026-01-05"
+    },
+    "businessKey": "NV-001"
+  },
+  {
+    "sampleKey": "hr-emp-2",
+    "typeKey": "hr_employee",
+    "data": {
+      "code": "NV-002",
+      "name": "Quản lý mẫu",
+      "orgUnit": "HCM-KD",
+      "branch": "HCM",
+      "positionCode": "POS-KD",
+      "baseSalary": "35000000",
+      "insuranceSalary": "25000000",
+      "startDate": "2025-06-02"
+    },
+    "businessKey": "NV-002"
+  },
+  {
+    "sampleKey": "hr-emp-3",
+    "typeKey": "hr_employee",
+    "data": {
+      "code": "NV-003",
+      "name": "Nhân viên mẫu Hà Nội",
+      "orgUnit": "HN-KD",
+      "branch": "HN",
+      "managerCode": "NV-002",
+      "positionCode": "POS-KD",
+      "baseSalary": "18000000",
+      "insuranceSalary": "14000000",
+      "startDate": "2026-03-02"
+    },
+    "businessKey": "NV-003"
+  },
+  {
+    "sampleKey": "hr-contract-1",
+    "typeKey": "hr_contract",
+    "data": {
+      "code": "HD-001",
+      "employee": "$sample:hr-emp-1",
+      "employeeCode": "NV-001",
+      "orgUnit": "HCM-KD",
+      "contractType": "INDEFINITE",
+      "startDate": "2026-01-05",
+      "baseSalary": "20000000",
+      "insuranceSalary": "15000000"
+    },
+    "businessKey": "HD-001"
+  },
+  {
+    "sampleKey": "hr-cand-1",
+    "typeKey": "hr_candidate",
+    "data": {
+      "code": "UV-001",
+      "name": "Ứng viên mẫu",
+      "positionCode": "POS-KD",
+      "orgUnit": "HCM-KD",
+      "sourceChannel": "REFERRAL",
+      "expectedSalary": "19000000",
+      "score": "82"
+    },
+    "businessKey": "UV-001"
+  },
+  {
+    "sampleKey": "hr-shift-1",
+    "typeKey": "hr_shift",
+    "data": {
+      "code": "CA-HC",
+      "name": "Hành chính",
+      "startTime": "08:00",
+      "endTime": "17:30",
+      "breakMinutes": "90"
+    },
+    "businessKey": "CA-HC"
+  },
+  {
+    "sampleKey": "hr-att-1",
+    "typeKey": "hr_attendance",
+    "data": {
+      "code": "CC-202612-NV001",
+      "employee": "$sample:hr-emp-1",
+      "employeeCode": "NV-001",
+      "orgUnit": "HCM-KD",
+      "period": "2026-12",
+      "shiftCode": "CA-HC",
+      "workDays": "22",
+      "overtimeHours": "6",
+      "lateMinutes": "0",
+      "leaveDays": "1"
+    },
+    "businessKey": "CC-202612-NV001"
+  },
+  {
+    "sampleKey": "hr-req-1",
+    "typeKey": "hr_request",
+    "data": {
+      "code": "NP-001",
+      "employee": "$sample:hr-emp-1",
+      "employeeCode": "NV-001",
+      "orgUnit": "HCM-KD",
+      "kind": "LEAVE",
+      "days": "2",
+      "fromDate": "2027-01-04",
+      "toDate": "2027-01-05",
+      "period": "2027-01",
+      "reason": "Việc gia đình"
+    },
+    "businessKey": "NP-001"
+  },
+  {
+    "sampleKey": "hr-comp-1",
+    "typeKey": "hr_salary_component",
+    "data": {
+      "code": "PC-AN",
+      "name": "Phụ cấp ăn trưa",
+      "kind": "EARNING",
+      "taxable": "false",
+      "insurable": "false",
+      "defaultAmount": "730000"
+    },
+    "businessKey": "PC-AN"
+  },
+  {
+    "sampleKey": "hr-payroll-1",
+    "typeKey": "hr_payroll_period",
+    "data": {
+      "code": "LUONG-202612-HCMKD",
+      "period": "2026-12",
+      "orgUnit": "HCM-KD"
+    },
+    "businessKey": "LUONG-202612-HCMKD"
+  },
+  {
+    "sampleKey": "hr-slip-1",
+    "typeKey": "hr_payslip",
+    "data": {
+      "code": "PL-202612-NV001",
+      "employee": "$sample:hr-emp-1",
+      "employeeCode": "NV-001",
+      "orgUnit": "HCM-KD",
+      "period": "2026-12",
+      "baseSalary": "20000000",
+      "workDays": "22",
+      "overtimePay": "900000",
+      "allowance": "730000",
+      "advanceDeduction": "0",
+      "insuranceEmployee": "1575000",
+      "taxWithheld": "450000"
+    },
+    "businessKey": "PL-202612-NV001",
+    "parentSampleKey": "hr-payroll-1"
+  },
+  {
+    "sampleKey": "hr-slip-2",
+    "typeKey": "hr_payslip",
+    "data": {
+      "code": "PL-202612-NV002",
+      "employee": "$sample:hr-emp-2",
+      "employeeCode": "NV-002",
+      "orgUnit": "HCM-KD",
+      "period": "2026-12",
+      "baseSalary": "35000000",
+      "workDays": "22",
+      "overtimePay": "0",
+      "allowance": "730000",
+      "advanceDeduction": "0",
+      "insuranceEmployee": "2625000",
+      "taxWithheld": "1800000"
+    },
+    "businessKey": "PL-202612-NV002",
+    "parentSampleKey": "hr-payroll-1"
+  },
+  {
+    "sampleKey": "hr-ins-1",
+    "typeKey": "hr_insurance_declaration",
+    "data": {
+      "code": "BH-202612-NV001",
+      "employee": "$sample:hr-emp-1",
+      "employeeCode": "NV-001",
+      "orgUnit": "HCM-KD",
+      "kind": "INCREASE",
+      "period": "2026-12",
+      "insuranceSalary": "15000000",
+      "rateEmployee": "10.5",
+      "rateEmployer": "21.5"
+    },
+    "businessKey": "BH-202612-NV001"
+  },
+  {
+    "sampleKey": "hr-tax-1",
+    "typeKey": "hr_tax_withholding",
+    "data": {
+      "code": "TNCN-202612-NV001",
+      "employee": "$sample:hr-emp-1",
+      "employeeCode": "NV-001",
+      "orgUnit": "HCM-KD",
+      "period": "2026-12",
+      "taxableIncome": "21630000",
+      "dependents": "1",
+      "deductionAmount": "0",
+      "taxWithheld": "450000"
+    },
+    "businessKey": "TNCN-202612-NV001"
+  }
+]
