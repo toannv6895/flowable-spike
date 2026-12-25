@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   Button, Dropdown, Input, InputNumber, Segmented, Select, Tooltip,
 } from "antd";
@@ -22,6 +22,12 @@ import {
   type ReportElement,
 } from "./reportTypes";
 import "./reportDesigner.css";
+
+// Preview renders the server PDF through pdf.js (adopted react-pdf
+// adapter) instead of an iframe: headless/embedded shells without a
+// PDF plugin showed a blank page with no state.
+const PdfViewerAdapter = lazy(
+  () => import("../components/pdf/PdfViewerAdapter"));
 
 /**
  * Report designer (desktop): palette | A4 band canvas | properties,
@@ -497,8 +503,15 @@ export default function ReportDesigner({
                   </Button>
                 </div>
               ) : previewUrl ? (
-                <iframe title="Xem trước báo cáo" src={previewUrl}
-                  className="rd-preview-frame" />
+                <div className="rd-preview-frame">
+                  <Suspense fallback={
+                    <div className="rd-preview-skeleton"
+                      aria-label="Đang tạo bản xem trước" />}>
+                    <PdfViewerAdapter src={previewUrl} height={640}
+                      toolbar initialPage={1}
+                      label="Xem trước báo cáo" />
+                  </Suspense>
+                </div>
               ) : (
                 <div className="rd-empty rd-preview-empty">
                   <EyeOutlined aria-hidden />
