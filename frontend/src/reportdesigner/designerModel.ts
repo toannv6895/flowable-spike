@@ -688,21 +688,28 @@ export function fieldLabel(def: ReportDefinition, key?: string): string {
   return def.dataset.fields.find((f) => f.key === key)?.label ?? "Trường chưa chọn";
 }
 
-export function variableLabel(def: ReportDefinition, key?: string): string {
+export function variableLabel(
+  def: ReportDefinition,
+  key?: string,
+  seenVariables: Set<string> = new Set(),
+): string {
   const variable = def.variables?.find((v) => v.key === key);
   if (!variable) return "Biến chưa chọn";
+  if (key && seenVariables.has(key)) return "Biến vòng lặp";
+  const seen = key ? new Set(seenVariables).add(key) : seenVariables;
   const inner = variable.expression?.args?.[0] ?? variable.expression;
   const scope = variable.resetScope === "GROUP"
     ? `theo nhóm ${def.groups?.find((g) => g.key === variable.resetGroup)?.label
       ?? fieldLabel(def, def.groups?.find((g) => g.key === variable.resetGroup)?.field)}`
     : variable.resetScope === "PAGE" ? "theo trang" : "toàn báo cáo";
   return `${AGGREGATE_LABEL[variable.calculation] ?? variable.calculation} `
-    + `${expressionLabel(def, inner)} · ${scope}`;
+    + `${expressionLabel(def, inner, seen)} · ${scope}`;
 }
 
 export function expressionLabel(
   def: ReportDefinition,
   expr?: Expression | null,
+  seenVariables: Set<string> = new Set(),
 ): string {
   if (!expr) return "Chưa gắn dữ liệu";
   switch (expr.kind) {
@@ -710,24 +717,29 @@ export function expressionLabel(
     case "PARAMETER":
       return def.parameters?.find((p) => p.key === expr.ref)?.label
         ?? "Tham số chưa chọn";
-    case "VARIABLE": return variableLabel(def, expr.ref);
+    case "VARIABLE": return variableLabel(def, expr.ref, seenVariables);
     case "LITERAL":
       return expr.value == null || expr.value === "" ? "Trống" : String(expr.value);
     case "FUNCTION": {
       const fn = FUNCTION_CATALOG.find((f) => f.key === expr.function);
-      const args = (expr.args ?? []).map((a) => expressionLabel(def, a)).join(", ");
+      const args = (expr.args ?? [])
+        .map((a) => expressionLabel(def, a, seenVariables)).join(", ");
       return `${fn?.label ?? "Hàm"}(${args})`;
     }
     case "BINARY": {
       const op = OPERATOR_CATALOG.find((o) => o.key === expr.operator);
       const args = expr.args ?? [];
-      if (expr.operator === "NOT") return `Không (${expressionLabel(def, args[0])})`;
-      return `${expressionLabel(def, args[0])} ${op?.symbol ?? "?"} ${expressionLabel(def, args[1])}`;
+      if (expr.operator === "NOT") {
+        return `Không (${expressionLabel(def, args[0], seenVariables)})`;
+      }
+      return `${expressionLabel(def, args[0], seenVariables)} `
+        + `${op?.symbol ?? "?"} ${expressionLabel(def, args[1], seenVariables)}`;
     }
     case "CONDITIONAL": {
       const args = expr.args ?? [];
-      return `Nếu ${expressionLabel(def, args[0])} thì ${expressionLabel(def, args[1])}`
-        + `, không thì ${expressionLabel(def, args[2])}`;
+      return `Nếu ${expressionLabel(def, args[0], seenVariables)} `
+        + `thì ${expressionLabel(def, args[1], seenVariables)}`
+        + `, không thì ${expressionLabel(def, args[2], seenVariables)}`;
     }
     default: return "Biểu thức";
   }
@@ -775,6 +787,7 @@ function formatSample(value: string | number | boolean): string {
 function evalSample(
   def: ReportDefinition,
   expr: Expression,
+  seenVariables: Set<string> = new Set(),
 ): string | number | boolean | null {
   switch (expr.kind) {
     case "LITERAL": return expr.value ?? null;
@@ -796,10 +809,14 @@ function evalSample(
     }
     case "VARIABLE": {
       const variable = def.variables?.find((v) => v.key === expr.ref);
-      return variable ? evalSample(def, {
+      if (!variable || !expr.ref || seenVariables.has(expr.ref)) {
+        return null;
+      }
+      const seen = new Set(seenVariables).add(expr.ref);
+      return evalSample(def, {
         kind: "FUNCTION", function: variable.calculation,
         args: [variable.expression],
-      }) : null;
+      }, seen);
     }
     case "FUNCTION": {
       const arg = expr.args?.[0];
@@ -816,12 +833,12 @@ function evalSample(
           default: return null;
         }
       }
-      const inner = arg ? evalSample(def, arg) : null;
+      const inner = arg ? evalSample(def, arg, seenVariables) : null;
       if (expr.function === "ROUND") return Math.round(Number(inner) || 0);
       if (expr.function === "ABS") return Math.abs(Number(inner) || 0);
       if (expr.function === "COALESCE") {
         for (const a of expr.args ?? []) {
-          const v = evalSample(def, a);
+          const v = evalSample(def, a, seenVariables);
           if (v != null && v !== "") return v;
         }
         return null;
@@ -830,7 +847,8 @@ function evalSample(
       return inner;
     }
     case "BINARY": {
-      const [a, b] = (expr.args ?? []).map((arg) => evalSample(def, arg));
+      const [a, b] = (expr.args ?? [])
+        .map((arg) => evalSample(def, arg, seenVariables));
       switch (expr.operator) {
         case "ADD": return (Number(a) || 0) + (Number(b) || 0);
         case "SUBTRACT": return (Number(a) || 0) - (Number(b) || 0);
@@ -850,8 +868,9 @@ function evalSample(
     }
     case "CONDITIONAL": {
       const args = expr.args ?? [];
-      return evalSample(def, args[0]) ? evalSample(def, args[1])
-        : evalSample(def, args[2]);
+      return evalSample(def, args[0], seenVariables)
+        ? evalSample(def, args[1], seenVariables)
+        : evalSample(def, args[2], seenVariables);
     }
     default: return null;
   }
@@ -1317,6 +1336,64 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
     if (!param.label.trim()) {
       issues.push({ code: "PARAM_LABEL", severity: "error", property: "parameters",
         message: "Tham số chưa có nhãn hiển thị" });
+    }
+  }
+  // Dependency DAG diagnostics (server validator stays authoritative):
+  // variable cycles, aggregate placement and sensitive-data taint.
+  const variables = def.variables ?? [];
+  const refsOf = (expr: Expression | undefined, kind: string): string[] => {
+    if (!expr) return [];
+    const own = expr.kind === kind && expr.ref ? [expr.ref] : [];
+    return [...own, ...(expr.args ?? []).flatMap((a) => refsOf(a, kind))];
+  };
+  const hasAggregateFn = (expr: Expression | undefined): boolean =>
+    !!expr && ((expr.kind === "FUNCTION"
+      && (AGGREGATES as readonly string[]).includes(expr.function ?? ""))
+      || (expr.args ?? []).some(hasAggregateFn));
+  const variableByKey = new Map(variables.map((v) => [v.key, v]));
+  const visitState = new Map<string, number>();
+  const visitVariable = (key: string): boolean => {
+    const state = visitState.get(key) ?? 0;
+    if (state === 1) return true;
+    if (state === 2) return false;
+    visitState.set(key, 1);
+    const variable = variableByKey.get(key);
+    const cyclic = !!variable
+      && refsOf(variable.expression, "VARIABLE").some(visitVariable);
+    visitState.set(key, 2);
+    return cyclic;
+  };
+  if (variables.some((v) => visitVariable(v.key))) {
+    issues.push({ code: "VARIABLE_CYCLE", severity: "error",
+      property: "variables",
+      message: "Biến tính toán đang tham chiếu vòng lặp lẫn nhau" });
+  }
+  const sensitiveFields = new Set(
+    def.dataset.fields.filter((f) => f.sensitive).map((f) => f.key));
+  const taintedVariables = new Set<string>();
+  for (let round = 0; round <= variables.length; round += 1) {
+    for (const variable of variables) {
+      if (refsOf(variable.expression, "FIELD")
+            .some((f) => sensitiveFields.has(f))
+          || refsOf(variable.expression, "VARIABLE")
+            .some((v) => taintedVariables.has(v))) {
+        taintedVariables.add(variable.key);
+      }
+    }
+  }
+  for (const variable of variables) {
+    const aggregate = variable.calculation !== "NONE";
+    if (hasAggregateFn(variable.expression)) {
+      issues.push({ code: "VARIABLE_AGGREGATE", severity: "error",
+        property: "variables",
+        message: aggregate
+          ? "Biến đã khai phép tổng hợp nên biểu thức phải là giá trị theo dòng"
+          : "Biến tính toán không chứa hàm tổng hợp; hãy khai phép tổng hợp và phạm vi" });
+    }
+    if (aggregate && taintedVariables.has(variable.key)) {
+      issues.push({ code: "TAINT_AGGREGATE", severity: "error",
+        property: "variables",
+        message: "Tổng hợp từ dữ liệu nhạy cảm bị che sẽ lộ giá trị qua tổng hoặc tỷ lệ" });
     }
   }
   const seenElements = new Set<string>();

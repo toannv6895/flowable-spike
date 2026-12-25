@@ -32,6 +32,19 @@ public final class ReportDefinitionValidator {
     /** Geometry ceiling: page sizes are A4/A5/LETTER, so anything
      * near metres is a layout/compile bomb, not a report. */
     public static final double MAX_GEOMETRY_MM = 2_000;
+    /** Diagnostic codes owned by the dependency-graph gate. */
+    private static final Set<String> DAG_CODES = Set.of(
+            "REPORT_DEPENDENCY_CYCLE", "REPORT_TAINT_AGGREGATE",
+            "REPORT_TAINT_GROUP", "REPORT_TAINT_STRUCTURAL",
+            "REPORT_VARIABLE_CALCULATION", "REPORT_VARIABLE_EVALUATION",
+            "REPORT_VARIABLE_RESET", "REPORT_VARIABLE_INCREMENT",
+            "REPORT_VARIABLE_DOUBLE_AGGREGATE",
+            "REPORT_VARIABLE_AGGREGATE_EXPRESSION", "REPORT_PHASE_MIXED",
+            "REPORT_CALCULATED_FIELD_UNSUPPORTED",
+            "REPORT_COLUMN_DUPLICATE", "REPORT_EXPRESSION_KEY",
+            "REPORT_EXPRESSION_TYPE", "REPORT_EXPRESSION_COST",
+            "REPORT_EXPRESSION_AGGREGATE_OF_AGGREGATE",
+            "REPORT_EXPRESSION_BUDGET", "REPORT_EXPRESSION_DEPTH");
     private static final Pattern HEX_COLOR =
             Pattern.compile("^#[0-9A-Fa-f]{6}$");
 
@@ -176,6 +189,24 @@ public final class ReportDefinitionValidator {
         if (ctx.expressionNodes > MAX_EXPRESSION_NODES) {
             ctx.error("REPORT_EXPRESSION_BUDGET", "$",
                     "Biểu thức vượt quá giới hạn " + MAX_EXPRESSION_NODES + " nút");
+        }
+        // Dependency DAG gate: cycles, taint from sensitive data,
+        // aggregate placement, expression types/keys/cost and variable
+        // scope consistency. Codes the structural checks above already
+        // report are not repeated here.
+        for (ReportValidationError error
+                : ReportDependencyGraph.build(definition).errors()) {
+            boolean alreadyReported = ctx.errors.stream()
+                    .anyMatch(e -> e.code().equals(error.code()));
+            if (DAG_CODES.contains(error.code())
+                    && !ctx.errors.contains(error)
+                    && !(alreadyReported
+                            && (error.code().equals(
+                                    "REPORT_EXPRESSION_BUDGET")
+                                || error.code().equals(
+                                    "REPORT_EXPRESSION_DEPTH")))) {
+                ctx.errors.add(error);
+            }
         }
         return ctx.errors;
     }
@@ -346,14 +377,23 @@ public final class ReportDefinitionValidator {
     }
 
     private void validateVariables(Ctx ctx, List<Map<String, Object>> variables) {
-        Set<String> declaredBefore = new HashSet<>();
+        // Forward references are allowed: the dependency graph orders
+        // variables topologically for the compiler and reports cycles
+        // with their path, replacing the old declared-before rule.
+        for (Map<String, Object> variable : variables) {
+            String declared = str(variable.get("key"));
+            if (declared != null && KEY.matcher(declared).matches()) {
+                ctx.variables.add(declared);
+            }
+        }
+        Set<String> seen = new HashSet<>();
         for (Map<String, Object> variable : variables) {
             String key = str(variable.get("key"));
             if (key == null || !KEY.matcher(key).matches()) {
                 ctx.error("REPORT_KEY", "$.variables", "Khoá biến không hợp lệ");
                 continue;
             }
-            if (!ctx.variables.add(key)) {
+            if (!seen.add(key)) {
                 ctx.error("REPORT_KEY_DUPLICATE", "$.variables", "Khoá biến bị trùng: " + key);
             }
             String reset = str(variable.get("resetScope"));
@@ -367,15 +407,8 @@ public final class ReportDefinitionValidator {
                 ctx.error("REPORT_VARIABLE_GROUP", "$.variables",
                         "Biến tăng theo nhóm phải khai nhóm hợp lệ");
             }
-            // A variable may only reference variables declared before it:
-            // validate its expression against the earlier set, then publish.
-            Set<String> saved = new HashSet<>(ctx.variables);
-            ctx.variables.retainAll(declaredBefore);
             validateExpression(ctx, map(variable.get("expression")),
                     "$.variables." + key + ".expression", true, false, 0);
-            ctx.variables.clear();
-            ctx.variables.addAll(saved);
-            declaredBefore.add(key);
         }
     }
 
@@ -1332,7 +1365,7 @@ public final class ReportDefinitionValidator {
             case "PARAMETER" -> requireRef(ctx, ctx.parameters, expr, path,
                     "Tham số không tồn tại");
             case "VARIABLE" -> requireRef(ctx, ctx.variables, expr, path,
-                    "Biến không tồn tại hoặc khai báo sau điểm dùng");
+                    "Biến không tồn tại");
             case "FUNCTION" -> {
                 String function = str(expr.get("function"));
                 if (!in(FUNCTIONS, function)) {

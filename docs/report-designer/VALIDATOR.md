@@ -48,3 +48,12 @@
 ## Cổng spike Jasper
 
 Ba mẫu bắt buộc: hoá đơn 200 dòng, công nợ group/subtotal 2 cấp, balance sheet/expense. Kiểm tra font tiếng Việt, header lặp, hàng cao động, tổng trang, preview khớp PDF, XLSX/DOCX, 1k/10k/100k dòng, field masking, tenant isolation và golden PDF.
+
+## DAG, taint và pha đọc (P0 2026-12-25)
+
+Xem DAG-TAINT.md cùng thư mục: đồ thị phụ thuộc theo ID ổn định, phát hiện
+chu trình kèm đường đi, thứ tự topo cho biến, projection tối thiểu,
+taint sensitive/masked qua calculated/aggregate/subtotal/phần trăm/chart/
+crosstab (hiển thị in ***, cấu trúc bị taint thì từ chối), phân biệt
+aggregate trên dòng với biểu thức trên aggregate, pha đọc
+NOW/PAGE/GROUP/REPORT/AUTO và ngân sách độ sâu/nút/chi phí biểu thức.
