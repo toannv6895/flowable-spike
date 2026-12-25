@@ -1,6 +1,7 @@
 import { LocalizedText } from '../../formspike/schema';
 import {
-  NavNode, NavTargetKind, ShellAction, ShellItem, ShellItemType,
+  NavNode, NavTargetKind, PlaceholderBinding, PlaceholderTargetRef,
+  ShellAction, ShellItem, ShellItemType,
   ShellLayout, TargetModelOption, WorkspaceAppKind, WorkspaceAppLayout,
   WorkspaceAppPageMount,
 } from './api';
@@ -76,8 +77,53 @@ const HEADER_TYPES: ShellItemType[] = [
 ];
 const NAV_TYPES: NavNode['type'][] = ['menu', 'submenu', 'item', 'divider'];
 const TARGET_KINDS: NavTargetKind[] = [
-  'page', 'form', 'report', 'dashboard', 'caseList', 'action',
+  'page', 'form', 'report', 'dashboard', 'caseList', 'taskList', 'action',
 ];
+
+function normVersion(value: unknown): number | null {
+  return typeof value === 'number' && Number.isInteger(value)
+    && value >= 1 ? value : null;
+}
+
+function normTargetRef(
+  obj: Record<string, unknown>,
+): PlaceholderTargetRef {
+  return {
+    targetKind: typeof obj.targetKind === 'string'
+      && TARGET_KINDS.includes(obj.targetKind as NavTargetKind)
+      ? obj.targetKind as NavTargetKind : null,
+    targetId: typeof obj.targetId === 'string' && obj.targetId
+      ? obj.targetId : null,
+    targetKey: typeof obj.targetKey === 'string' && obj.targetKey
+      ? obj.targetKey : null,
+    targetVersion: normVersion(obj.targetVersion),
+  };
+}
+
+function normBinding(value: unknown): PlaceholderBinding | null {
+  if (!value || typeof value !== 'object') return null;
+  const obj = value as Record<string, unknown>;
+  const mode = obj.mode === 'dynamic' ? 'dynamic' : 'static';
+  const rules = Array.isArray(obj.rules)
+    ? obj.rules.flatMap((raw) => {
+      if (!raw || typeof raw !== 'object') return [];
+      const rule = raw as Record<string, unknown>;
+      const subjectType = rule.subjectType;
+      if (subjectType !== 'user' && subjectType !== 'group'
+        && subjectType !== 'role') return [];
+      if (typeof rule.subjectId !== 'string' || !rule.subjectId) {
+        return [];
+      }
+      return [{
+        subjectType: subjectType as 'user' | 'group' | 'role',
+        subjectId: rule.subjectId,
+        ...normTargetRef(rule),
+      }];
+    }) : [];
+  const fallback = obj.fallback && typeof obj.fallback === 'object'
+    ? normTargetRef(obj.fallback as Record<string, unknown>) : null;
+  return { mode, rules, fallback };
+}
 
 function normHeaderItem(raw: unknown): ShellItem | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -116,6 +162,10 @@ function normNavNode(raw: unknown): NavNode | null {
       ? obj.targetKind as NavTargetKind : null,
     targetKey: typeof obj.targetKey === 'string' && obj.targetKey
       ? obj.targetKey : null,
+    targetId: typeof obj.targetId === 'string' && obj.targetId
+      ? obj.targetId : null,
+    targetVersion: normVersion(obj.targetVersion),
+    binding: normBinding(obj.binding),
     badge: obj.badge === 'myTasks' || obj.badge === 'caseCount'
       ? obj.badge : null,
     accessGroups: normStrings(obj.accessGroups),
@@ -187,7 +237,8 @@ export function createNavNode(
 ): NavNode {
   const base: NavNode = {
     id: newShellId('nav'), type, label: label(''), icon: null,
-    path: null, targetKind: null, targetKey: null, badge: null,
+    path: null, targetKind: null, targetKey: null, targetId: null,
+    targetVersion: null, binding: null, badge: null,
     accessGroups: [], accessPermissions: [], hidden: false, children: [],
   };
   if (type === 'menu') {
@@ -206,10 +257,17 @@ export function createNavNode(
     icon: kind === 'report' ? 'file'
       : kind === 'dashboard' ? 'dashboard'
         : kind === 'form' ? 'form'
-          : kind === 'caseList' ? 'folder' : 'layout',
-    path: key ? slugify(key) : null,
+          : kind === 'caseList' ? 'folder'
+            : kind === 'taskList' ? 'check' : 'layout',
+    path: key ? slugify(key)
+      : kind === 'caseList' ? 'ho-so'
+        : kind === 'taskList' ? 'viec' : null,
     targetKind: kind,
-    targetKey: key || null,
+    targetKey: key || (kind === 'caseList' || kind === 'taskList'
+      ? 'all' : kind === 'action' ? 'createCase' : null),
+    targetId: target?.id ?? null,
+    targetVersion: null,
+    binding: null,
   };
 }
 
@@ -223,6 +281,7 @@ function pageToNavItem(page: WorkspaceAppPageMount): NavNode {
     path: normalized.urlSegment,
     targetKind: 'page',
     targetKey: normalized.pageKey,
+    targetId: null, targetVersion: null, binding: null,
     badge: null,
     accessGroups: [...(normalized.accessPermissions ?? [])],
     accessPermissions: [],
@@ -829,12 +888,101 @@ export function validateShell(
           }
           pageTargets.add(node.targetKey);
         }
+        if (node.targetVersion != null
+          && (!Number.isInteger(node.targetVersion)
+            || node.targetVersion < 1)) {
+          err('invalidTargetVersion', node.id);
+        }
+        const binding = node.binding;
+        if (binding) {
+          if (binding.mode === 'dynamic'
+            && binding.rules.length === 0) {
+            err('bindingRulesRequired', node.id);
+          }
+          if (binding.mode === 'static'
+            && binding.rules.length > 0) {
+            err('bindingRulesStatic', node.id);
+          }
+          if (binding.rules.length > 20) {
+            err('bindingTooManyRules', node.id);
+          }
+          const subjects = new Set<string>();
+          for (const rule of binding.rules) {
+            const subject = `${rule.subjectType}:${rule.subjectId}`;
+            if (!rule.subjectId?.trim()) {
+              err('bindingSubjectRequired', node.id);
+            } else if (subjects.has(subject)) {
+              // Xung đột: hai luật cùng chủ thể, server từ chối lưu.
+              err('bindingConflict', node.id);
+            }
+            subjects.add(subject);
+            if (rule.targetKind && node.targetKind
+              && rule.targetKind !== node.targetKind) {
+              err('bindingKindConflict', node.id);
+            }
+            if (!rule.targetKey && !rule.targetId) {
+              err('bindingTargetRequired', node.id);
+            }
+          }
+          const fb = binding.fallback;
+          if (fb) {
+            if (fb.targetKind && node.targetKind
+              && fb.targetKind !== node.targetKind) {
+              err('bindingKindConflict', node.id);
+            }
+            if (!fb.targetKey && !fb.targetId) {
+              err('bindingTargetRequired', node.id);
+            }
+          }
+        }
       }
       walk(node.children, depth + 1);
     });
   };
   walk(shell.navigation, 1);
   return issues;
+}
+
+/**
+ * Resolve placeholder cho một persona (bản thuần của resolver server,
+ * dùng cho preview/test designer): dynamic khớp user > group > role,
+ * không khớp dùng fallback, static/không binding giữ đích trên node.
+ */
+export function resolvePlaceholderTarget(
+  node: NavNode,
+  persona: { user?: string; groups?: string[] },
+): PlaceholderTargetRef {
+  const base: PlaceholderTargetRef = {
+    targetKind: node.targetKind, targetId: node.targetId ?? null,
+    targetKey: node.targetKey ?? null,
+    targetVersion: node.targetVersion ?? null,
+  };
+  const binding = node.binding;
+  if (!binding || binding.mode !== 'dynamic') return base;
+  const groups = new Set(persona.groups ?? []);
+  for (const subjectType of ['user', 'group', 'role'] as const) {
+    const rule = binding.rules.find((r) => r.subjectType === subjectType
+      && (subjectType === 'user'
+        ? r.subjectId === persona.user
+        : groups.has(r.subjectId)));
+    if (rule) {
+      return {
+        targetKind: rule.targetKind ?? base.targetKind,
+        targetId: rule.targetId ?? null,
+        targetKey: rule.targetKey ?? null,
+        targetVersion: rule.targetVersion ?? null,
+      };
+    }
+  }
+  if (binding.fallback) {
+    return {
+      targetKind: binding.fallback.targetKind ?? base.targetKind,
+      targetId: binding.fallback.targetId ?? null,
+      targetKey: binding.fallback.targetKey ?? null,
+      targetVersion: binding.fallback.targetVersion ?? null,
+    };
+  }
+  return base;
 }
 
 /**

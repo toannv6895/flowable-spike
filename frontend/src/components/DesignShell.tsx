@@ -934,6 +934,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
             || m.type === 'dashboardComponent')
             .map((m) => ({
               key: m.key, name: m.name, refKey: m.refKey,
+              id: m.key, version: m.version,
               type: m.type as 'page' | 'form' | 'report'
                 | 'dashboardComponent',
             }))}

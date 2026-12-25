@@ -106,7 +106,32 @@ export interface ShellItem {
 }
 
 export type NavTargetKind =
-  | 'page' | 'form' | 'report' | 'dashboard' | 'caseList' | 'action';
+  | 'page' | 'form' | 'report' | 'dashboard' | 'caseList' | 'taskList'
+  | 'action';
+
+/** Đích placeholder: ID ổn định + key runtime + version ghim (null=mới nhất). */
+export interface PlaceholderTargetRef {
+  targetKind?: NavTargetKind | null;
+  targetId?: string | null;
+  targetKey?: string | null;
+  targetVersion?: number | null;
+}
+
+export interface PlaceholderBindingRule extends PlaceholderTargetRef {
+  subjectType: 'user' | 'group' | 'role';
+  subjectId: string;
+}
+
+/**
+ * Binding placeholder: static = đích trên node; dynamic = luật persona
+ * (server resolve user > group > role, không khớp dùng fallback).
+ * Runtime client chỉ nhận fallback static, không nhận luật persona.
+ */
+export interface PlaceholderBinding {
+  mode: 'static' | 'dynamic';
+  rules: PlaceholderBindingRule[];
+  fallback?: PlaceholderTargetRef | null;
+}
 
 export interface NavNode {
   id: string;
@@ -116,6 +141,9 @@ export interface NavNode {
   path?: string | null;
   targetKind?: NavTargetKind | null;
   targetKey?: string | null;
+  targetId?: string | null;
+  targetVersion?: number | null;
+  binding?: PlaceholderBinding | null;
   badge?: string | null;
   accessGroups: string[];
   accessPermissions: string[];
@@ -136,6 +164,9 @@ export interface TargetModelOption {
   name: string;
   refKey: string;
   type: 'page' | 'form' | 'report' | 'dashboardComponent';
+  /** ID ổn định + version hiện tại của model (cho binding ghim). */
+  id?: string;
+  version?: number;
 }
 
 export interface WorkspaceAppLayout {

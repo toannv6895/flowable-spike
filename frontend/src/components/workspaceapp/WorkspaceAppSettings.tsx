@@ -119,6 +119,7 @@ const TARGET_PALETTE: { kind: NavTargetKind; labelKey: MessageKey }[] = [
   { kind: 'report', labelKey: 'workspaceApp.dTargetReport' },
   { kind: 'dashboard', labelKey: 'workspaceApp.dTargetDashboard' },
   { kind: 'caseList', labelKey: 'workspaceApp.dTargetCaseList' },
+  { kind: 'taskList', labelKey: 'workspaceApp.dTargetTaskList' },
   { kind: 'action', labelKey: 'workspaceApp.dTargetAction' },
 ];
 
@@ -277,6 +278,11 @@ export function WorkspaceAppSettings(props: {
       if (!payload.model && payload.kind === 'caseList') {
         node.label = { vi: 'Hồ sơ', en: 'Cases' };
         node.path = uniqueNavPath(shell, 'ho-so');
+      }
+      if (!payload.model && payload.kind === 'taskList') {
+        node.label = { vi: 'Việc của tôi', en: 'My tasks' };
+        node.targetKey = 'mine';
+        node.path = uniqueNavPath(shell, 'viec');
       }
       if (!payload.model && payload.kind === 'action') {
         node.label = { vi: 'Tạo hồ sơ', en: 'Create case' };
@@ -553,17 +559,8 @@ export function WorkspaceAppSettings(props: {
           <strong>{props.appName}</strong>
           {dirty && <span className="wa-designer-dot" aria-label={tr('workspaceApp.dUnsaved')} />}
         </span>
-        <span className="wa-designer-presets" role="group"
-          aria-label={tr('workspaceApp.applyPreset')}>
-          {(['erp', 'case', 'hybrid'] as WorkspaceAppKind[]).map((kind) => (
-            <Btn key={kind} variant="ghost" size="sm"
-              onClick={() => applyPreset(kind)}>
-              {tr(kind === 'erp' ? 'workspaceApp.appKindErp'
-                : kind === 'case' ? 'workspaceApp.appKindCase'
-                  : 'workspaceApp.appKindHybrid')}
-            </Btn>
-          ))}
-        </span>
+        {/* Loại ứng dụng không còn ở UI chính: preset chỉ là mẫu
+            khởi tạo khi app chưa có menu (properties của app). */}
         <span className="wa-designer-bar-actions">
           <IconBtn label={tr('workspaceApp.dUndo')} onClick={undo}>
             <UndoOutlined aria-hidden />
@@ -626,7 +623,8 @@ export function WorkspaceAppSettings(props: {
                   onDragEnd={endDrag}
                   onClick={() => {
                     setPaletteKind(kind);
-                    if (kind === 'caseList' || kind === 'action') {
+                    if (kind === 'caseList' || kind === 'taskList'
+                      || kind === 'action') {
                       addFromPalette({ source: 'palette-target', kind });
                     }
                   }}>
@@ -1260,6 +1258,181 @@ export function WorkspaceAppSettings(props: {
     );
   }
 
+
+  function renderBindingEditor(
+    node: NavNode, patch: (partial: Partial<NavNode>) => void,
+  ) {
+    const binding = node.binding ?? {
+      mode: 'static' as const, rules: [], fallback: null,
+    };
+    const kindTargets = targets.filter((t) => (node.targetKind
+      === 'dashboard' ? t.type === 'dashboardComponent'
+      : t.type === node.targetKind));
+    const targetOptions = (value: string,
+      onChange: (key: string, id: string | null) => void,
+      ariaLabel: string) => (
+      kindTargets.length ? (
+        <SelectField aria-label={ariaLabel} value={value}
+          onChange={(e) => {
+            const model = kindTargets.find(
+              (t) => (t.refKey || t.key) === e.target.value);
+            onChange(e.target.value, model?.id ?? model?.key ?? null);
+          }}>
+          <option value="">{tr('workspaceApp.dChooseTarget')}</option>
+          {kindTargets.map((model) => (
+            <option key={`${model.type}/${model.key}`}
+              value={model.refKey || model.key}>{model.name}</option>
+          ))}
+        </SelectField>
+      ) : (
+        <TextField aria-label={ariaLabel} value={value}
+          onChange={(e) => onChange(e.target.value, null)} />
+      )
+    );
+    const versionField = (value: number | null | undefined,
+      onChange: (version: number | null) => void,
+      ariaLabel: string) => (
+      <TextField aria-label={ariaLabel} type="number" min={1}
+        placeholder={tr('workspaceApp.dTargetVersionLatest')}
+        value={value ?? ''}
+        onChange={(e) => onChange(
+          e.target.value ? Number(e.target.value) : null)} />
+    );
+    return (
+      <fieldset className="field wa-binding">
+        <legend>{tr('workspaceApp.dBinding')}</legend>
+        <div className="field">
+          <label htmlFor="wa-binding-mode">
+            {tr('workspaceApp.dBinding')}
+          </label>
+          <SelectField id="wa-binding-mode" value={binding.mode}
+            onChange={(e) => patch({
+              binding: {
+                ...binding,
+                mode: e.target.value as 'static' | 'dynamic',
+                rules: e.target.value === 'dynamic'
+                  ? (binding.rules.length ? binding.rules : [{
+                    subjectType: 'group' as const, subjectId: '',
+                    targetKind: node.targetKind,
+                    targetKey: node.targetKey,
+                    targetId: node.targetId ?? null,
+                    targetVersion: null,
+                  }]) : [],
+              },
+            })}>
+            <option value="static">
+              {tr('workspaceApp.dBindingStatic')}
+            </option>
+            <option value="dynamic">
+              {tr('workspaceApp.dBindingDynamic')}
+            </option>
+          </SelectField>
+        </div>
+        <div className="field">
+          <label htmlFor="wa-target-id">
+            {tr('workspaceApp.dTargetId')}
+          </label>
+          <TextField id="wa-target-id" value={node.targetId ?? ''}
+            onChange={(e) => patch(
+              { targetId: e.target.value || null })} />
+        </div>
+        <div className="field">
+          <label htmlFor="wa-target-version">
+            {tr('workspaceApp.dTargetVersion')}
+          </label>
+          {versionField(node.targetVersion,
+            (targetVersion) => patch({ targetVersion }),
+            tr('workspaceApp.dTargetVersion'))}
+        </div>
+        {binding.mode === 'dynamic' && binding.rules.map(
+          (rule, index) => (
+            <div className="field" key={index}>
+              <label>
+                {tr('workspaceApp.dBindingRule')} {index + 1}
+              </label>
+              <span className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                <SelectField
+                  aria-label={tr('workspaceApp.dBindingSubject')}
+                  value={rule.subjectType}
+                  onChange={(e) => patch({
+                    binding: { ...binding, rules: binding.rules.map(
+                      (r, i) => i === index ? {
+                        ...r,
+                        subjectType: e.target.value as
+                          'user' | 'group' | 'role',
+                      } : r) },
+                  })}>
+                  <option value="user">user</option>
+                  <option value="group">group</option>
+                  <option value="role">role</option>
+                </SelectField>
+                <TextField
+                  aria-label={tr('workspaceApp.dBindingSubject')}
+                  value={rule.subjectId}
+                  onChange={(e) => patch({
+                    binding: { ...binding, rules: binding.rules.map(
+                      (r, i) => i === index
+                        ? { ...r, subjectId: e.target.value } : r) },
+                  })} />
+                {targetOptions(rule.targetKey ?? '', (key, id) => patch({
+                  binding: { ...binding, rules: binding.rules.map(
+                    (r, i) => i === index ? {
+                      ...r, targetKind: node.targetKind,
+                      targetKey: key || null, targetId: id,
+                    } : r) },
+                }), tr('workspaceApp.dTarget'))}
+                {versionField(rule.targetVersion, (v) => patch({
+                  binding: { ...binding, rules: binding.rules.map(
+                    (r, i) => i === index
+                      ? { ...r, targetVersion: v } : r) },
+                }), tr('workspaceApp.dTargetVersion'))}
+                <IconBtn label={tr('common.delete')}
+                  onClick={() => patch({
+                    binding: { ...binding, rules: binding.rules.filter(
+                      (_r, i) => i !== index) },
+                  })}>
+                  <DeleteOutlined aria-hidden />
+                </IconBtn>
+              </span>
+            </div>
+          ))}
+        {binding.mode === 'dynamic' && (
+          <Btn variant="ghost" size="sm" onClick={() => patch({
+            binding: { ...binding, rules: [...binding.rules, {
+              subjectType: 'group' as const, subjectId: '',
+              targetKind: node.targetKind,
+              targetKey: node.targetKey,
+              targetId: node.targetId ?? null, targetVersion: null,
+            }] },
+          })}>
+            <PlusOutlined aria-hidden />{' '}
+            {tr('workspaceApp.dBindingAddRule')}
+          </Btn>
+        )}
+        <div className="field">
+          <label>{tr('workspaceApp.dBindingFallback')}</label>
+          <span className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+            {targetOptions(binding.fallback?.targetKey ?? '',
+              (key, id) => patch({
+                binding: { ...binding, fallback: key ? {
+                  targetKind: node.targetKind, targetKey: key,
+                  targetId: id,
+                  targetVersion: binding.fallback?.targetVersion
+                    ?? null,
+                } : null },
+              }), tr('workspaceApp.dBindingFallback'))}
+            {binding.fallback && versionField(
+              binding.fallback.targetVersion, (v) => patch({
+                binding: { ...binding, fallback: {
+                  ...binding.fallback!, targetVersion: v,
+                } },
+              }), tr('workspaceApp.dTargetVersion'))}
+          </span>
+        </div>
+      </fieldset>
+    );
+  }
+
   function renderNavProps(node: NavNode) {
     if (!shell) return null;
     const patch = (partial: Partial<NavNode>) => setShell(
@@ -1310,6 +1483,7 @@ export function WorkspaceAppSettings(props: {
                       (t) => (t.refKey || t.key) === e.target.value);
                     patch({
                       targetKey: e.target.value || null,
+                      targetId: model?.id ?? model?.key ?? null,
                       label: model && !labelOf(node.label, 'vi')
                         ? { vi: model.name, en: model.name } : node.label,
                       path: node.path
@@ -1331,6 +1505,7 @@ export function WorkspaceAppSettings(props: {
               </div>
             )}
             {(node.targetKind === 'caseList'
+              || node.targetKind === 'taskList'
               || node.targetKind === 'action') && (
               <div className="field">
                 <label htmlFor="wa-nav-target-key">
@@ -1348,6 +1523,7 @@ export function WorkspaceAppSettings(props: {
                 onChange={(e) => patch(
                   { path: e.target.value || null })} />
             </div>
+            {renderBindingEditor(node, patch)}
           </>
         )}
         {node.type !== 'divider' && (
@@ -1521,6 +1697,23 @@ export function WorkspaceAppSettings(props: {
             onChange={(e) => patchConfig(
               { order: Number(e.target.value) || 0 })} />
         </div>
+        {shell.navigation.length === 0 && (
+          <div className="field">
+            <label>{tr('workspaceApp.dPresetAtCreate')}</label>
+            <span className="row" role="group"
+              aria-label={tr('workspaceApp.applyPreset')}>
+              {(['erp', 'case', 'hybrid'] as WorkspaceAppKind[])
+                .map((kind) => (
+                  <Btn key={kind} variant="ghost" size="sm"
+                    onClick={() => applyPreset(kind)}>
+                    {tr(kind === 'erp' ? 'workspaceApp.appKindErp'
+                      : kind === 'case' ? 'workspaceApp.appKindCase'
+                        : 'workspaceApp.appKindHybrid')}
+                  </Btn>
+                ))}
+            </span>
+          </div>
+        )}
         <AccessEditor
           value={config.appAccess ?? accessFromLegacy([], [])}
           onChange={patchAppAccess}
