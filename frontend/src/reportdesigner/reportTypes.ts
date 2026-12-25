@@ -239,6 +239,25 @@ export type ReportStyle = {
   border?: boolean;
 };
 
+/** Pageless (continuous scroll) view: sections reference existing bands
+ * by key. Additive frontend extension; bands stay the single source for
+ * paged render/export, so enabling it cannot drift the printed layout. */
+export type PagelessSection = {
+  key: string;
+  title?: string;
+  bandKeys: string[];
+  hidden?: boolean;
+};
+
+export type PagelessView = {
+  enabled: boolean;
+  sections: PagelessSection[];
+};
+
+export type ReportViews = {
+  pageless?: PagelessView;
+};
+
 export type ReportDefinition = {
   schemaVersion: 1;
   key: string;
@@ -266,6 +285,7 @@ export type ReportDefinition = {
   variables?: ReportVariable[];
   styles?: ReportStyle[];
   bands: ReportBand[];
+  views?: ReportViews;
 };
 
 export const mm = (value: number): Length => ({ value, unit: "mm" });

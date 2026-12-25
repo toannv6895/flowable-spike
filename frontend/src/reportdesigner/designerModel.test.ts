@@ -7,9 +7,13 @@ import {
   createEmptyReport,
   defaultElement,
   duplicateElements,
+  ensurePagelessView,
   expressionLabel,
+  moveBand,
   moveElement,
   normalizeSearch,
+  parseSampleJson,
+  setPagelessEnabled,
   patchElementStyle,
   previewExpression,
   removeElement,
@@ -229,5 +233,51 @@ describe("designerModel", () => {
     expect(codes).toContain("HYPERLINK_URL");
     expect(codes).toContain("MATRIX_FIELDS");
     expect(codes).toContain("GAUGE_RANGE");
+  });
+
+  it("moveBand giu TITLE dau va PAGE_FOOTER cuoi", () => {
+    const def = createEmptyReport("r", "R");
+    const moved = moveBand(def, "summary", 1);
+    expect(moved.bands.map((b) => b.key)).toEqual(
+      ["title", "summary", "detail", "pageFooter"]);
+    expect(moveBand(def, "title", 3).bands[0].key).toBe("title");
+    expect(moveBand(def, "pageFooter", 0).bands.at(-1)?.key)
+      .toBe("pageFooter");
+    expect(moveBand(def, "detail", 99).bands.at(-1)?.key)
+      .toBe("pageFooter");
+  });
+
+  it("pageless additive: bands giu nguyen tham chieu", () => {
+    const def = createEmptyReport("r", "R");
+    const withView = ensurePagelessView(def);
+    expect(withView.bands).toBe(def.bands);
+    expect(withView.views?.pageless?.enabled).toBe(true);
+    expect(withView.views?.pageless?.sections.length)
+      .toBeGreaterThan(0);
+    const off = setPagelessEnabled(withView, false);
+    expect(off.views?.pageless?.enabled).toBe(false);
+    expect(off.bands).toBe(def.bands);
+  });
+
+  it("parseSampleJson inference + tu choi JSON sai", () => {
+    const ok = parseSampleJson(
+      '[{"ten":"An","so_tien":1250000,"ngay":"2026-12-05",'
+      + '"luc":"2026-12-05T09:30:00","da_thu":true,'
+      + '"nested":{"x":1},"bad-key":1}]');
+    expect(ok.ok).toBe(true);
+    if (ok.ok) {
+      expect(ok.rows).toHaveLength(1);
+      expect(ok.rows[0]).not.toHaveProperty("nested");
+      expect(ok.rows[0]).not.toHaveProperty("bad-key");
+      const byKey = Object.fromEntries(
+        ok.fields.map((f) => [f.key, f.type]));
+      expect(byKey).toEqual({
+        ten: "STRING", so_tien: "NUMBER", ngay: "DATE",
+        luc: "DATETIME", da_thu: "BOOLEAN",
+      });
+    }
+    expect(parseSampleJson("khong phai json").ok).toBe(false);
+    expect(parseSampleJson("[]").ok).toBe(false);
+    expect(parseSampleJson('{"ten":"An"}').ok).toBe(true);
   });
 });

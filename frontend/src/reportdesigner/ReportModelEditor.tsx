@@ -152,6 +152,31 @@ export function ReportModelEditor({ identity, model, saveTabId,
     }
   }, [identity]);
 
+  const samplePreview = useCallback(async (
+    def: ReportDefinition, rows: Record<string, unknown>[],
+  ) => {
+    setPreviewLoading(true);
+    setPreviewError(null);
+    try {
+      const blob = await renderReport(
+        identity, "preview/sample",
+        { ...def, page: { ...def.page,
+          watermark: def.page.watermark ?? "MẪU" } },
+        "PDF", {}, rows);
+      if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
+      const url = URL.createObjectURL(blob);
+      previewUrlRef.current = url;
+      setPreviewUrl(url);
+    } catch (e) {
+      const message = e instanceof Error
+        ? e.message : "Không tạo được bản xem trước mẫu";
+      setPreviewError(message);
+      toastError(message);
+    } finally {
+      setPreviewLoading(false);
+    }
+  }, [identity]);
+
   const exportReport = useCallback(async (
     def: ReportDefinition, format: ReportExportFormat,
     parameters: Record<string, unknown> = {},
@@ -235,6 +260,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
       dirty={dirty}
       saving={saving}
       onPreview={(def, parameters) => void preview(def, parameters)}
+      onSamplePreview={(def, rows) => void samplePreview(def, rows)}
       onExport={(def, format, parameters) =>
         void exportReport(def, format, parameters)}
       onPrint={(def, parameters) => void printReport(def, parameters)}

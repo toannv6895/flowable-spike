@@ -12,6 +12,7 @@ import {
   type ReportBand,
   type ReportDefinition,
   type ReportElement,
+  type PagelessSection,
   type ReportGroup,
   type ReportStyle,
   type ReportVariable,
@@ -422,6 +423,155 @@ export function orderBands(def: ReportDefinition): ReportDefinition {
     return a.type === "GROUP_FOOTER" ? bi - ai : ai - bi;
   });
   return { ...def, bands };
+}
+
+/** Reorder a band by dragging its pill. TITLE stays first and
+ * PAGE_FOOTER stays last: those anchors are layout invariants. Bands
+ * of the same canonical order keep working because orderBands is only
+ * applied on add, not on an explicit user reorder. */
+export function moveBand(
+  def: ReportDefinition,
+  bandKey: string,
+  targetIndex: number,
+): ReportDefinition {
+  const from = def.bands.findIndex((b) => b.key === bandKey);
+  if (from < 0) return def;
+  const band = def.bands[from];
+  if (band.type === "PAGE_FOOTER" || band.type === "TITLE") return def;
+  const bands = def.bands.filter((b) => b.key !== bandKey);
+  let to = Math.max(0, Math.min(targetIndex, bands.length));
+  const titleAt = bands.findIndex((b) => b.type === "TITLE");
+  if (titleAt >= 0 && to <= titleAt) to = titleAt + 1;
+  const footerAt = bands.findIndex((b) => b.type === "PAGE_FOOTER");
+  if (footerAt >= 0 && to > footerAt) to = footerAt;
+  bands.splice(to, 0, band);
+  return { ...def, bands };
+}
+
+/** Default pageless sections derived from bands: header / repeating
+ * detail / summary / closing footer as scroll sections. */
+export function derivePagelessSections(
+  def: ReportDefinition,
+): PagelessSection[] {
+  const sections: PagelessSection[] = [];
+  const head = def.bands
+    .filter((b) => b.type === "TITLE" || b.type === "PAGE_HEADER")
+    .map((b) => b.key);
+  if (head.length) {
+    sections.push({ key: "head", title: "Đầu báo cáo", bandKeys: head });
+  }
+  for (const band of def.bands) {
+    if (band.type === "GROUP_HEADER" || band.type === "DETAIL"
+      || band.type === "GROUP_FOOTER") {
+      sections.push({
+        key: `band-${band.key}`,
+        title: band.type === "DETAIL" ? "Chi tiết" : undefined,
+        bandKeys: [band.key],
+      });
+    }
+  }
+  const tail = def.bands
+    .filter((b) => b.type === "SUMMARY" || b.type === "NO_DATA")
+    .map((b) => b.key);
+  if (tail.length) {
+    sections.push({ key: "tail", title: "Tổng kết", bandKeys: tail });
+  }
+  const footer = def.bands.filter((b) => b.type === "PAGE_FOOTER")
+    .map((b) => b.key);
+  if (footer.length) sections.push({ key: "foot", bandKeys: footer });
+  return sections;
+}
+
+/** Additive: the `bands` array reference is preserved, so a paged
+ * render/export of the same definition cannot drift. */
+export function ensurePagelessView(
+  def: ReportDefinition,
+): ReportDefinition {
+  if (def.views?.pageless) return def;
+  return {
+    ...def,
+    views: {
+      ...def.views,
+      pageless: { enabled: true, sections: derivePagelessSections(def) },
+    },
+  };
+}
+
+export function setPagelessEnabled(
+  def: ReportDefinition,
+  enabled: boolean,
+): ReportDefinition {
+  const base = ensurePagelessView(def);
+  return {
+    ...base,
+    views: {
+      ...base.views,
+      pageless: { ...base.views!.pageless!, enabled },
+    },
+  };
+}
+
+export type SampleParseResult =
+  | { ok: true; rows: Record<string, unknown>[]; fields: DatasetField[] }
+  | { ok: false; error: string };
+
+const SAMPLE_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/** Infer dataset fields from sample rows (first non-null value wins).
+ * Keys that are not safe identifiers are skipped, never renamed
+ * silently, so a binding can never point at a phantom field. */
+export function inferSampleFields(
+  rows: Record<string, unknown>[],
+): DatasetField[] {
+  const fields: DatasetField[] = [];
+  const seen = new Set<string>();
+  for (const row of rows.slice(0, 50)) {
+    for (const [key, value] of Object.entries(row)) {
+      if (seen.has(key) || !SAMPLE_KEY.test(key)) continue;
+      seen.add(key);
+      let type: DatasetField["type"] = "STRING";
+      if (typeof value === "number") type = "NUMBER";
+      else if (typeof value === "boolean") type = "BOOLEAN";
+      else if (typeof value === "string"
+        && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value)) {
+        type = "DATETIME";
+      } else if (typeof value === "string"
+        && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+        type = "DATE";
+      }
+      fields.push({ key, label: key, type });
+    }
+  }
+  return fields;
+}
+
+/** Parse pasted/uploaded sample JSON: an array of row objects, or a
+ * single row object. Sample rows are design-time only; the caller must
+ * label them as sample and never send them to print/export. */
+export function parseSampleJson(text: string): SampleParseResult {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { ok: false, error: "JSON không hợp lệ" };
+  }
+  const rows = Array.isArray(parsed) ? parsed : [parsed];
+  if (rows.length === 0
+    || rows.some((r) => r == null || typeof r !== "object"
+      || Array.isArray(r))) {
+    return { ok: false, error: "Cần một mảng các dòng dữ liệu mẫu" };
+  }
+  const clean = (rows as Record<string, unknown>[]).slice(0, 200)
+    .map((row) => Object.fromEntries(
+      Object.entries(row).filter(([key, value]) =>
+        SAMPLE_KEY.test(key)
+        && (value == null || ["string", "number", "boolean"]
+          .includes(typeof value)))));
+  const fields = inferSampleFields(clean);
+  if (fields.length === 0) {
+    return { ok: false, error: "Không tìm thấy trường dữ liệu mẫu" };
+  }
+  return { ok: true, rows: clean, fields };
 }
 
 /** Per-element style entry (bold/size/colour compile server-side). */
