@@ -32,6 +32,10 @@ export interface RecordTemplateSummary {
   menuCount?: number;
   appKey?: string | null;
   installedVersion?: number | null;
+  rollbackAvailable?: boolean;
+  rollbackVersion?: number | null;
+  personaLabels?: Record<string, string>[];
+  installedCloneSuffixes?: string[];
 }
 
 export type TemplateItemAction =
@@ -55,6 +59,7 @@ export interface TemplateInstallPreview {
   }[];
   sampleRowCount: number;
   warnings: string[];
+  previewToken: string;
 }
 
 export interface TemplateInstallResult {
@@ -77,6 +82,7 @@ export interface TemplateInstallRequest {
   cloneSuffix?: string;
   includeSample?: boolean;
   includeDependencies?: boolean;
+  previewToken?: string;
 }
 
 async function request<T>(

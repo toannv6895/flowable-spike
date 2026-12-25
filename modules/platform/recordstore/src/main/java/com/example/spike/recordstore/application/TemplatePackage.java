@@ -285,6 +285,8 @@ public record TemplatePackage(String templateKey, int version,
                 models.size(), personas.size(),
                 menuCount(appShell),
                 workspaceApp == null ? null
-                        : workspaceApp.appKey());
+                        : workspaceApp.appKey())
+                .withPersonaLabels(personas.stream()
+                        .map(Persona::labels).toList());
     }
 }

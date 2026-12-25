@@ -67,45 +67,42 @@ public class JdbcTemplateItemLedgerRepository
                        int packageVersion, String contentHash,
                        String contentJson, Instant now) {
         String suffix = cloneSuffix == null ? "" : cloneSuffix;
-        Optional<ItemRecord> existing = find(tenantId, templateKey,
-                suffix, kind, itemKey);
-        if (existing.isEmpty()) {
-            jdbc.update("""
-                    insert into record_template_item
-                        (id, tenant_id, template_key, clone_suffix,
-                         kind, item_key, package_version, content_hash,
-                         content_json, created_at, updated_at)
-                    values (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?)
-                    """, UUID.randomUUID(), tenantId, templateKey,
-                    suffix, kind, itemKey, packageVersion, contentHash,
-                    contentJson, Timestamp.from(now),
-                    Timestamp.from(now));
-            return;
-        }
-        ItemRecord current = existing.get();
-        if (current.contentHash().equals(contentHash)) {
-            jdbc.update("""
-                    update record_template_item
-                    set package_version = ?, updated_at = ?
-                    where tenant_id = ? and template_key = ?
-                      and clone_suffix = ? and kind = ?
-                      and item_key = ?
-                    """, packageVersion, Timestamp.from(now), tenantId,
-                    templateKey, suffix, kind, itemKey);
-            return;
-        }
+        // Một câu upsert atomic: nội dung cũ thành revision trước
+        // chỉ khi hash thật sự đổi; cài lại đúng nội dung giữ nguyên
+        // previous (rollback không bị ghi đè bởi lần cài no-op).
+        // Không còn find-rồi-ghi đua nhau mất previous_*.
         jdbc.update("""
-                update record_template_item
-                set package_version = ?, content_hash = ?,
-                    content_json = ?::jsonb, previous_hash = ?,
-                    previous_json = ?::jsonb, previous_version = ?,
-                    updated_at = ?
-                where tenant_id = ? and template_key = ?
-                  and clone_suffix = ? and kind = ? and item_key = ?
-                """, packageVersion, contentHash, contentJson,
-                current.contentHash(), current.contentJson(),
-                current.packageVersion(), Timestamp.from(now), tenantId,
-                templateKey, suffix, kind, itemKey);
+                insert into record_template_item
+                    (id, tenant_id, template_key, clone_suffix,
+                     kind, item_key, package_version, content_hash,
+                     content_json, created_at, updated_at)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?)
+                on conflict (tenant_id, template_key, clone_suffix,
+                             kind, item_key)
+                do update set
+                    package_version = excluded.package_version,
+                    previous_hash = case
+                        when record_template_item.content_hash
+                                <> excluded.content_hash
+                        then record_template_item.content_hash
+                        else record_template_item.previous_hash end,
+                    previous_json = case
+                        when record_template_item.content_hash
+                                <> excluded.content_hash
+                        then record_template_item.content_json
+                        else record_template_item.previous_json end,
+                    previous_version = case
+                        when record_template_item.content_hash
+                                <> excluded.content_hash
+                        then record_template_item.package_version
+                        else record_template_item.previous_version end,
+                    content_hash = excluded.content_hash,
+                    content_json = excluded.content_json,
+                    updated_at = excluded.updated_at
+                """, UUID.randomUUID(), tenantId, templateKey,
+                suffix, kind, itemKey, packageVersion, contentHash,
+                contentJson, Timestamp.from(now),
+                Timestamp.from(now));
     }
 
     private static ItemRecord map(java.sql.ResultSet rs)

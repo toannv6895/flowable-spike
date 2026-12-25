@@ -133,3 +133,37 @@ runtime Workspace App, valueSource `system`/`custom` trên field của Page.
 - Nâng cấp version thật (gói v2) chứng minh bằng unit test
   upgrade/rollback với fake publisher; chưa có gói v2 thật trên
   catalog để test nâng cấp end-to-end trên tenant.
+
+## UI Gate / Senior QA fix — 2026-12-25 (branch marketplace-uigate-20261225)
+
+Nền `main 37f51cee`. Adopt-vs-build: giữ Ant Design/component-token
+hiện có của dự án (`Btn/Chip/TextField/SelectField/CheckboxField`,
+MIT qua stack hiện tại), học pattern catalog card + detail của
+VS Code Marketplace/Atlassian/Odoo Apps (chỉ pattern, không sao chép
+code/asset); không adopt Backstage (Apache-2.0 nhưng framework portal
+riêng, bundle/vận hành không tương xứng một màn catalog) và không
+thêm thư viện virtualization/search khi catalog còn nhỏ. Phần tự tạo
+là nghiệp vụ gói: trạng thái cài, preflight, preview token, rollback,
+audit, persona policy.
+
+- Catalog card grid + detail: toolbar tìm (bỏ dấu, phạm vi rõ) +
+  lọc loại/trạng thái + sắp xếp + tổng số + xoá lọc; card chỉ tên,
+  mô tả ngắn, version, loại/lĩnh vực, trạng thái, phụ thuộc thiếu,
+  2 số liệu, CTA theo trạng thái; metadata đếm, phụ thuộc, vai trò,
+  lịch sử cài thật ở detail. Empty/no-result/loading/error/
+  no-permission/readonly tách riêng, VI/EN, keyboard/focus/aria.
+- Preview gắn đúng gói + version + tuỳ chọn ở FE và preview token
+  SHA-256 phía server (diff + trạng thái đã cài): đổi gói/checkbox
+  hoặc trạng thái đổi giữa preview và install là chặn, xem trước lại.
+- Dependency chưa thoả chặn cả khi tắt cài kèm; minVersion bắc cầu
+  lấy max mọi cạnh; hạ cấp version chặn; rollback chỉ khi sổ hạng
+  mục có revision trước, xác nhận phạm vi, version đích ghi đúng
+  trạng thái đang chạy; bản sao không giả danh bản chính.
+- Quyền theo permission RBAC `marketplace:template:view|preview|
+  install` (role hệ thống template-admin/designer/viewer map group
+  cũ cho tenant đã seed; deny tường minh thắng cầu nối legacy).
+  Preview/install/rollback/deny ghi audit hash-chain dùng chung.
+- Claim theo (tenant, gói, hậu tố) thay vì theo version (Flyway
+  V80 — integrator renumber nếu trùng branch khác); `finish=false`
+  trả PARTIAL không báo thành công; sổ hạng mục ghi một câu upsert
+  atomic, previous chỉ đổi khi hash đổi.

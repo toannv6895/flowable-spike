@@ -57,6 +57,12 @@ public final class RbacSystemRoles {
             "directory-reader";
     public static final String ORG_READER = "org-reader";
     public static final String SCHEDULE_MANAGER = "schedule-manager";
+    // Marketplace mẫu có sẵn (2026-12-25): role RIÊNG để tenant đã
+    // seed vẫn nhận permission mới qua mapping group cũ.
+    public static final String TEMPLATE_ADMIN = "template-admin";
+    public static final String TEMPLATE_DESIGNER =
+            "template-designer";
+    public static final String TEMPLATE_VIEWER = "template-viewer";
 
     /** Một role hệ thống: khoá + định nghĩa published khi seed. */
     public record SystemRole(String roleKey,
@@ -80,7 +86,7 @@ public final class RbacSystemRoles {
                         "audit:*:*", "data:*:*", "dashboard:*:*", "sla:*:*",
                         "report:*:*", "allocation:*:*",
                         "datagraph:*:*", "schedule:*:*",
-                        "ledger:*:*")),
+                        "ledger:*:*", "marketplace:*:*")),
                 new SystemRole(MODELER, definition("Người thiết kế",
                         "Thiết kế và phát hành mô hình, ứng dụng",
                         "design:*:*", "report:*:*", "datagraph:*:*")),
@@ -225,6 +231,21 @@ public final class RbacSystemRoles {
                                 "identity:user:view",
                                 "identity:group:view",
                                 "identity:org:view")),
+                new SystemRole(TEMPLATE_ADMIN, definition(
+                        "Quản trị mẫu có sẵn",
+                        "Xem, xem trước, cài/nâng cấp/hoàn tác mẫu",
+                        "marketplace:template:view",
+                        "marketplace:template:preview",
+                        "marketplace:template:install")),
+                new SystemRole(TEMPLATE_DESIGNER, definition(
+                        "Thiết kế mẫu có sẵn",
+                        "Xem và xem trước mẫu, không cài",
+                        "marketplace:template:view",
+                        "marketplace:template:preview")),
+                new SystemRole(TEMPLATE_VIEWER, definition(
+                        "Người xem mẫu có sẵn",
+                        "Chỉ xem danh mục mẫu",
+                        "marketplace:template:view")),
                 new SystemRole(ORG_READER,
                         definition("Người đọc tổ chức",
                                 "Chỉ xem cơ cấu tổ chức",
@@ -302,6 +323,15 @@ public final class RbacSystemRoles {
                 mapping(ORG_READER, "access-hub-readonly",
                         Scope.tenant()),
                 mapping(ORG_READER, "access-slas",
+                        Scope.tenant()),
+                mapping(TEMPLATE_ADMIN, "admin", Scope.tenant()),
+                mapping(TEMPLATE_DESIGNER, "designer",
+                        Scope.tenant()),
+                mapping(TEMPLATE_DESIGNER, "access-modeling-write",
+                        Scope.tenant()),
+                mapping(TEMPLATE_VIEWER, "access-design",
+                        Scope.tenant()),
+                mapping(TEMPLATE_VIEWER, "access-modeling",
                         Scope.tenant()));
     }
 
