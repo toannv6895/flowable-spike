@@ -60,7 +60,7 @@ tools/arch/check-index --check
 | `secrets` | platform | Danh tính, bảo mật & kiểm toán | Resolve `secret://` reference qua vault lookup và HTTP transport có gắn secret; tenant secret store, bound-secret resolution và OAuth2 client registry theo tenant (chỉ giữ reference) và thu hồi token đã mint khi disable/rotate (denylist + RFC 7009) | Access policy (`security`); cấu hình IdP (`identity`) | `com.example.spike.secrets` | [`modules/platform/secrets/`](platform/secrets/) |
 | `audit` | platform | Danh tính, bảo mật & kiểm toán | Ghi/đọc/tìm audit trail hợp nhất: outbox, mirror, index projection, app-log capture | Lịch sử nghiệp vụ/housekeeping (`history`); bề mặt HTTP vận hành audit (`hub`) | `com.example.spike.audit` | [`modules/platform/audit/`](platform/audit/) |
 
-## Platform — Dữ liệu, nội dung & truy vấn (10)
+## Platform — Dữ liệu, nội dung & truy vấn (11)
 
 | Module | Tầng | Nhóm | Trách nhiệm | Không chịu / dễ nhầm với | Package | Đường dẫn |
 |---|---|---|---|---|---|---|
@@ -74,6 +74,7 @@ tools/arch/check-index --check
 | `expression` | platform | Dữ liệu, nội dung & truy vấn | AST, parser, type-checker và evaluator biểu thức có kiểu phía server; đặc tả ngữ nghĩa và corpus chung là hợp đồng với browser. | Lưu trữ và schema bản ghi cụ thể (recordmodel/recordstore); dịch biểu thức xuống SQL ngoài tập con đã chứng minh. | `com.example.spike.expression` | [`modules/platform/expression/`](platform/expression/) |
 | `recordmodel` | platform | Dữ liệu, nội dung & truy vấn | Định nghĩa loại bản ghi và trường có kiểu (mở rộng dictionary), vòng đời draft/publish đóng băng, phân loại tương thích, validator định nghĩa. | Lưu instance và truy vấn (recordstore); đăng ký model type trong Design và builder UI (GĐ6, không phải model-type). | `com.example.spike.recordmodel` | [`modules/platform/recordmodel/`](platform/recordmodel/) |
 | `recordstore` | platform | Dữ liệu, nội dung & truy vấn | Lưu trữ bản ghi JSONB + promotion slot + chỉ mục khai báo, CRUD có version/xoá mềm, truy vấn đẩy xuống DB, change log, executor hành động khai báo GĐ2 (một giao dịch, execution record, idempotency, ADR-0003). | Định nghĩa hành động publish/builder (cụm A/GĐ6), phân quyền hàng/trường đầy đủ (GĐ5; sàn giao nhau fail-closed), sự kiện/outbox relay (GĐ4). | `com.example.spike.recordstore` | [`modules/platform/recordstore/`](platform/recordstore/) |
+| `datagraph` | platform | Dữ liệu, nội dung & truy vấn | Graph du lieu generic co kieu: node/edge versioned theo node cha, effective-date, explosion nhieu cap co quantity/factor, where-used, snapshot va impact. | Graph BPMN/CMMN (bpmn/cmmn), ban ghi nghiep vu (recordstore), master data lookup (masterdata). | `com.example.spike.datagraph` | [`modules/platform/datagraph/`](platform/datagraph/) |
 
 ## Platform — Tích hợp & kênh (4)
 
@@ -182,7 +183,7 @@ bãi chứa, charter chốt, folder nhóm không pom.
 <!-- generated:deps -->
 <!-- Sinh từ dependency nội bộ khai trong pom từng module (Maven graph) bằng `tools/arch/check-index --write`. Không sửa tay đoạn này; `--check` so khớp từng dòng. Mũi tên A --> B nghĩa là A phụ thuộc B. -->
 
-Tổng: 42 module, 245 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 42 module).
+Tổng: 43 module, 250 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 43 module).
 
 ```mermaid
 flowchart LR
@@ -203,6 +204,7 @@ flowchart LR
     content
     dashboard
     datadictionary
+    datagraph
     dataobject
     decisionservice
     eventregistry
@@ -274,6 +276,9 @@ flowchart LR
   dashboard --> web
   datadictionary --> kernel
   datadictionary --> security
+  datagraph --> audit
+  datagraph --> kernel
+  datagraph --> security
   dataobject --> audit
   dataobject --> datadictionary
   dataobject --> kernel
@@ -481,6 +486,8 @@ flowchart LR
   workspaceapp --> governance
   workspaceapp --> kernel
   workspaceapp --> page
+  workspaceapp --> recordstore
+  workspaceapp --> security
 ```
 
 | Module | Phụ thuộc nội bộ trực tiếp |
@@ -497,6 +504,7 @@ flowchart LR
 | `content` | `assignment`, `audit`, `engineshared`, `identity`, `kernel`, `web` |
 | `dashboard` | `engineshared`, `form`, `kernel`, `page`, `security`, `web` |
 | `datadictionary` | `kernel`, `security` |
+| `datagraph` | `audit`, `kernel`, `security` |
 | `dataobject` | `audit`, `datadictionary`, `kernel`, `recordmodel`, `recordstore`, `security`, `serviceregistry` |
 | `decisionservice` | `dmn`, `engineshared`, `form`, `history`, `kernel`, `page`, `security`, `web` |
 | `eventregistry` | `audit`, `cmmn`, `form`, `kernel`, `secrets`, `web` |
@@ -526,6 +534,6 @@ flowchart LR
 | `testmodel` | `bpmn`, `cmmn`, `design`, `dmn`, `form`, `kernel` |
 | `usermodel` | `design`, `kernel` |
 | `work` | `assignment`, `audit`, `bpmn`, `cmmn`, `content`, `engineshared`, `form`, `identity`, `kernel`, `notification`, `org`, `page`, `recordstore`, `search`, `security`, `sla`, `web` |
-| `workspaceapp` | `design`, `engineshared`, `governance`, `kernel`, `page` |
-| `app` (assembly, ngoài 42) | `kernel`, `bpmn`, `cmmn`, `dmn`, `engineshared`, `action`, `assignment`, `audit`, `comments`, `content`, `dashboard`, `datadictionary`, `dataobject`, `decisionservice`, `eventregistry`, `expression`, `form`, `history`, `identity`, `masterdata`, `notification`, `org`, `page`, `query`, `recordmodel`, `recordstore`, `report`, `search`, `secrets`, `security`, `serviceregistry`, `sla`, `web`, `businessapimodel`, `design`, `governance`, `hub`, `inspect`, `testmodel`, `usermodel`, `work`, `workspaceapp` |
+| `workspaceapp` | `design`, `engineshared`, `governance`, `kernel`, `page`, `recordstore`, `security` |
+| `app` (assembly, ngoài 43) | `kernel`, `bpmn`, `cmmn`, `dmn`, `engineshared`, `action`, `assignment`, `audit`, `comments`, `content`, `dashboard`, `datadictionary`, `datagraph`, `dataobject`, `decisionservice`, `eventregistry`, `expression`, `form`, `history`, `identity`, `masterdata`, `notification`, `org`, `page`, `query`, `recordmodel`, `recordstore`, `report`, `search`, `secrets`, `security`, `serviceregistry`, `sla`, `web`, `businessapimodel`, `design`, `governance`, `hub`, `inspect`, `testmodel`, `usermodel`, `work`, `workspaceapp` |
 <!-- /generated:deps -->

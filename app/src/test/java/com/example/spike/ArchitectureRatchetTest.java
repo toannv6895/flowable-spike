@@ -329,7 +329,9 @@ class ArchitectureRatchetTest {
                     // at S0, surface tripwire from birth.
                     "expression", "recordmodel", "recordstore",
                     // Report designer 2026-12-25.
-                    "report");
+                    "report",
+                    // P0 graph 2026-12-25 (ADR-0013).
+                    "datagraph");
     // Edges cut in steps 4-5 stay absent absolutely, baseline cannot
     // reopen. Step 7d adds the core boundary: every core module to
     // every platform/surface module (tier rule made hard), bpmn and
@@ -372,7 +374,8 @@ class ArchitectureRatchetTest {
                     "masterdata", "notification", "org", "page",
                     "query", "search", "secrets", "security",
                     "serviceregistry", "sla", "web",
-                    "expression", "recordmodel", "recordstore")) {
+                    "expression", "recordmodel", "recordstore", "report",
+                    "datagraph")) {
                 edges.add(core + "->" + platform);
             }
             for (String surface : List.of("design", "work", "hub",
@@ -626,7 +629,7 @@ class ArchitectureRatchetTest {
                             "dataobject", "design", "eventregistry", "form",
                             "governance", "history", "hub", "identity",
                             "inspect", "page", "recordstore", "report",
-                            "security", "sla", "work")),
+                            "security", "sla", "work", "datagraph")),
             Map.entry("com.example.spike.audit.api.AuditTrailReader",
                     Set.of("audit", "hub", "inspect")),
             Map.entry("com.example.spike.audit.api.AuditSearch",
@@ -878,7 +881,9 @@ class ArchitectureRatchetTest {
                 // Core generic GĐ1 (ADR-0002): three platform modules.
                 "expression", "recordmodel", "recordstore",
                 // Report designer 2026-12-25: platform module 42.
-                "report")) {
+                "report",
+                // P0 graph 2026-12-25 (ADR-0013): platform module 43.
+                "datagraph")) {
             tier.put(module, 2);
         }
         for (String module : List.of("design", "work", "hub", "inspect",
