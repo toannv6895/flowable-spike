@@ -77,7 +77,7 @@ public final class RbacSystemRoles {
                         "hub:*:*", "hub:*:*:*", "identity:*:*", "design:*:*",
                         "work:*:*", "inspect:*:*", "governance:*:*",
                         "audit:*:*", "data:*:*", "dashboard:*:*", "sla:*:*",
-                        "report:*:*")),
+                        "report:*:*", "allocation:*:*")),
                 new SystemRole(MODELER, definition("Người thiết kế",
                         "Thiết kế và phát hành mô hình, ứng dụng",
                         "design:*:*", "report:*:*")),

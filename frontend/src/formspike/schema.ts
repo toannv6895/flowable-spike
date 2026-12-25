@@ -86,7 +86,10 @@ export type ComponentType =
   // Toolbar/navigation supplement (own-decision): commandBar là
   // toolbar/menubar hợp nhất theo variant; sidePanel là container
   // trái/phải, không tạo toolbar/menubar/leftPanel rời trùng shell.
-  | 'commandBar' | 'sidePanel';
+  | 'commandBar' | 'sidePanel'
+  // Allocation P0 (ADR-0014): panel pool/giữ chỗ/cấn trừ bind API thật,
+  // display-only, không vào payload submit.
+  | 'allocationPanel';
 
 export const DISPLAY_COMPONENT_TYPES: readonly ComponentType[] = [
   'heading', 'label', 'divider', 'image', 'badge', 'progress', 'panel', 'tabs',
@@ -101,6 +104,7 @@ export const DISPLAY_COMPONENT_TYPES: readonly ComponentType[] = [
   'activityTimeline', 'auditDiff', 'notificationCenter',
   'miniChart', 'orgChart', 'a11yToolbar',
   'kanban', 'calendar', 'recordSummary', 'commandBar', 'sidePanel',
+  'allocationPanel',
 ];
 
 export const PAGE_ONLY_COMPONENT_TYPES: readonly ComponentType[] = [
@@ -1240,6 +1244,21 @@ export interface OperationItem {
 export interface OperationsPanelConfig {
   mode?: 'approval' | 'bulk' | 'jobs' | 'versions' | 'duplicates';
   items?: OperationItem[]; selectable?: boolean; maxVisible?: number;
+  /** Mode approval bind thật: khai báo duyệt + biến chứa mã bản ghi. */
+  approvalBindingKey?: string; recordIdVariable?: string;
+}
+
+export interface AllocationPanelConfig {
+  poolKey?: string;
+  /** Nhiều pool cách nhau dấu phẩy: giữ xuyên pool theo sortAt. */
+  poolKeys?: string;
+  /** Nhãn chiến lược template: FIFO ngày nhập, FEFO hạn dùng. */
+  strategy?: 'FIFO' | 'FEFO';
+  demandTypeKey?: string;
+  demandRef?: string;
+  /** Biến form/page chứa tham chiếu demand (ưu tiên hơn demandRef). */
+  demandRefVariable?: string;
+  matchGroupKey?: string;
 }
 
 export interface FormComponent {
@@ -1524,6 +1543,8 @@ export interface FormComponent {
   mediaViewer?: MediaViewerConfig;
   operationsPanel?: OperationsPanelConfig;
   commandBar?: CommandBarConfig;
+  /** Element allocationPanel: bind pool/demand/nhóm cấn trừ (ADR-0014). */
+  allocationPanel?: AllocationPanelConfig;
   sidePanel?: SidePanelConfig;
   /** Layout lưới 12 cột: bề rộng component (1-12, mặc định 12 = cả hàng)
    *  và số cột trống phía trước (0-11). Adapter đóng các component liên

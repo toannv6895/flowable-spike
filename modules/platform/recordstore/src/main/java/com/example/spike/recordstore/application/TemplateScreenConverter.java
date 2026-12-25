@@ -64,6 +64,7 @@ final class TemplateScreenConverter {
             "maxFiles", "minFiles", "previewType", "placeholder",
             "tooltip", "description", "visibleWhen",
             "permissionGroups", "repeat", "grid", "src", "fileIds",
+            "allocationPanel",
             "height", "imageFit", "previewable", "detailComponents",
             "triggerLabel", "offset");
 
@@ -221,6 +222,17 @@ final class TemplateScreenConverter {
                             component, binding));
                 }
                 out.add(button);
+            }
+            case "allocationPanel" -> {
+                // Element phân bổ/giữ chỗ: cấu hình bind pool/demand/
+                // nhóm đối chiếu mang nguyên trạng, runtime gọi API
+                // allocation thật (ADR-0014 + lát dọc 1).
+                ObjectNode panel = base(component, "allocationPanel");
+                if (component.hasNonNull("allocationPanel")) {
+                    panel.set("allocationPanel",
+                            component.get("allocationPanel").deepCopy());
+                }
+                out.add(panel);
             }
             case "kpi" -> {
                 ObjectNode balances = base(component, "record");

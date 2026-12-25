@@ -1827,5 +1827,52 @@
       "post_fund_transfer",
       "cancel_fund_transfer"
     ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "warehouse",
+    "typeKey": "erp_stock_lot",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "AGGREGATE",
+      "EXPORT",
+      "TRANSITION"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "erp_stock_lot",
+    "operations": [
+      "READ",
+      "AGGREGATE",
+      "EXPORT"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "erp_stock_lot",
+    "operations": [
+      "READ",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
   }
 ]

@@ -21,6 +21,7 @@ import {
 import { requestJson } from '../../formspike/api';
 import type { Identity } from '../../api/types';
 import { t as tr } from '../../i18n';
+import { BoundApprovalPanel } from './BoundApprovalPanel';
 
 // Adapter antd P1 bổ sung — lazy-load. Adopt Ant Design MIT sẵn có
 // (Breadcrumb/Dropdown/Avatar/Rate/Timeline/Table), schema riêng là
@@ -527,6 +528,20 @@ function OperationsPanelField(props: P1SupplementFieldProps) {
   const items = useMemo(() => config?.items ?? [], [config]);
   const selected = Array.isArray(props.value)
     ? props.value.filter((v): v is string => typeof v === 'string') : [];
+  if (mode === 'approval' && config?.approvalBindingKey) {
+    const recordId = config.recordIdVariable
+      ? props.values?.[config.recordIdVariable] : undefined;
+    return (
+      <section data-testid="p1s-operations" style={FRAME}
+        aria-label={resolveLabel(c.label, locale)}>
+        <BoundApprovalPanel identity={props.identity}
+          bindingKey={config.approvalBindingKey}
+          recordId={typeof recordId === 'string' && recordId
+            ? recordId : undefined}
+          disabled={props.disabled} />
+      </section>
+    );
+  }
   if (!items.length) return <EmptyBox testId="p1s-operations" />;
   const toggle = (id: string) => {
     if (props.disabled || !config?.selectable) return;

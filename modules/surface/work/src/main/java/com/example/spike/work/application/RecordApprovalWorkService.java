@@ -28,7 +28,9 @@ import com.example.spike.org.api.OrgDirectory;
 import com.example.spike.recordstore.api.ActorContext;
 import com.example.spike.recordstore.api.RecordApprovalActions;
 import com.example.spike.recordstore.api.RecordApprovalBinding;
+import com.example.spike.recordstore.api.ErrorCodes;
 import com.example.spike.recordstore.api.RecordApprovalBindings;
+import com.example.spike.recordstore.api.RecordApprovals;
 import com.example.spike.recordstore.api.RecordCommands;
 import com.example.spike.recordstore.api.RecordQuery;
 import com.example.spike.recordstore.api.RecordStore;
@@ -64,13 +66,14 @@ public class RecordApprovalWorkService implements InitializingBean {
     private final InAppNotifications inbox;
     private final OrgDirectory org;
     private final GroupMembers groupMembers;
+    private final RecordApprovals approvals;
 
     public RecordApprovalWorkService(TaskService taskService,
             JdbcTemplate jdbc, RecordStore store,
             RecordApprovalBindings bindings,
             RecordApprovalActions actions,
             InAppNotifications inbox, OrgDirectory org,
-            GroupMembers groupMembers) {
+            GroupMembers groupMembers, RecordApprovals approvals) {
         this.taskService = taskService;
         this.jdbc = jdbc;
         this.store = store;
@@ -79,6 +82,7 @@ public class RecordApprovalWorkService implements InitializingBean {
         this.inbox = inbox;
         this.org = org;
         this.groupMembers = groupMembers;
+        this.approvals = approvals;
     }
 
     @Override
@@ -170,8 +174,12 @@ public class RecordApprovalWorkService implements InitializingBean {
             Set<String> pendingIds = new LinkedHashSet<>();
             for (RecordView record : pending) {
                 pendingIds.add(record.id().toString());
-                if (link(tenant, binding.bindingKey(),
-                        record.id().toString()) == null) {
+                Map<String, Object> existing = link(tenant,
+                        binding.bindingKey(), record.id().toString());
+                if (existing == null
+                        || "CLOSED".equals(existing.get("state"))) {
+                    // Gửi lại sau request-changes/hết hạn: việc mới +
+                    // snapshot version mới ở lõi duyệt.
                     createTask(tenant, binding, record);
                     created++;
                 }
@@ -215,8 +223,49 @@ public class RecordApprovalWorkService implements InitializingBean {
                         "CANCELLED", record.updatedBy());
             }
         }
+        sweepApprovals(tenant);
         return Map.of("tenantId", tenant, "created", created,
                 "closed", closed);
+    }
+
+    /** Escalation/hết hạn từ lõi duyệt → thông báo nội bộ. */
+    private void sweepApprovals(String tenant) {
+        try {
+            for (RecordApprovals.SweepEvent event
+                    : approvals.sweep(tenant)) {
+                RecordApprovalBinding binding = bindings.find(tenant,
+                        event.bindingKey()).orElse(null);
+                if (binding == null) {
+                    continue;
+                }
+                Set<String> targets = new LinkedHashSet<>(
+                        event.notifyUsers());
+                for (String group : event.notifyGroups()) {
+                    targets.addAll(groupMembers.members(tenant,
+                            GroupMembers.KIND_GROUP, group));
+                    targets.addAll(groupMembers.members(tenant,
+                            GroupMembers.KIND_ROLE, group));
+                }
+                boolean expired = "EXPIRED".equals(event.kind());
+                for (String target : targets) {
+                    inbox.notify(tenant, target,
+                            "RECORD_APPROVAL_" + event.kind(),
+                            binding.label("vi") + (expired
+                                    ? " đã hết hạn duyệt"
+                                    : " quá hạn duyệt, cần xử lý"),
+                            expired ? "Yêu cầu duyệt đã đóng do "
+                                    + "hết hạn."
+                                    : "Yêu cầu duyệt đã quá hạn.",
+                            "record", event.recordId(),
+                            "approval-" + event.kind().toLowerCase()
+                                    + ":" + event.requestId() + ":"
+                                    + target);
+                }
+            }
+        } catch (RuntimeException e) {
+            LOG.warn("record-approval sweep tenant={} failed: {}",
+                    tenant, e.getMessage());
+        }
     }
 
     public boolean isApprovalTask(String taskId) {
@@ -255,17 +304,49 @@ public class RecordApprovalWorkService implements InitializingBean {
                 "OPEN".equals(link.get("state"))));
         view.put("record", record == null ? null : recordView(
                 binding, record));
-        view.put("canApprove", record != null
-                && binding.pendingStatuses()
-                        .contains(record.status()));
-        view.put("canReject", record != null
-                && binding.rejectTransition() != null
-                && binding.pendingStatuses()
-                        .contains(record.status()));
+        boolean pending = record != null && binding.pendingStatuses()
+                .contains(record.status());
+        RecordApprovals.View core = approvals.view(actor,
+                binding.bindingKey(),
+                UUID.fromString((String) link.get("record_id")))
+                .orElse(null);
+        if (core != null) {
+            view.put("snapshotVersion", core.snapshotVersion());
+            view.put("snapshotHash", core.snapshotHash());
+            view.put("snapshotStale", core.snapshotStale());
+            view.put("snapshotFields", core.snapshotFields());
+            view.put("quorumMode", core.quorumMode());
+            view.put("quorumRequired", core.quorumRequired());
+            view.put("approvals", core.approvals());
+            view.put("approvers", core.approvers());
+            view.put("makerId", core.makerId());
+            view.put("decideBlocker", core.decideBlocker());
+            view.put("votes", core.votes().stream().map(vote -> {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("seatUser", vote.seatUser());
+                row.put("voterUser", vote.voterUser());
+                row.put("onBehalfOf", vote.onBehalfOf());
+                row.put("decision", vote.decision());
+                row.put("note", vote.note());
+                row.put("votedAt", vote.votedAt() == null ? null
+                        : vote.votedAt().toString());
+                return row;
+            }).toList());
+        }
+        boolean canDecide = pending && (core == null
+                || core.canDecide());
+        view.put("canApprove", canDecide);
+        view.put("canReject", canDecide
+                && binding.rejectTransition() != null);
+        view.put("canRequestChanges", canDecide
+                && binding.policy().requestChangesTransition()
+                        != null);
         view.put("canCancel", record != null
                 && binding.cancelTransition() != null
                 && !binding.cancelledStatuses()
-                        .contains(record.status()));
+                        .contains(record.status())
+                && (core == null || core.canCancel()
+                        || userId.equals(record.createdBy())));
         return view;
     }
 
@@ -278,6 +359,19 @@ public class RecordApprovalWorkService implements InitializingBean {
     @Transactional
     public Map<String, Object> decide(String tenantId, String userId,
             Set<String> groups, String taskId, String decision) {
+        return decide(tenantId, userId, groups, taskId, decision,
+                null, null);
+    }
+
+    /**
+     * Quyết định qua lõi duyệt (snapshot/quorum/SoD/uỷ quyền/
+     * idempotency ở recordstore): phiếu chưa đủ quorum giữ việc mở;
+     * kết quả cuối mới đóng việc + thông báo người tạo.
+     */
+    @Transactional
+    public Map<String, Object> decide(String tenantId, String userId,
+            Set<String> groups, String taskId, String decision,
+            String note, String idempotencyKey) {
         String tenant = effectiveTenant(tenantId);
         Map<String, Object> link = linkByTask(taskId);
         if (link == null || !tenant.equals(link.get("tenant_id"))) {
@@ -291,69 +385,58 @@ public class RecordApprovalWorkService implements InitializingBean {
         UUID recordId = UUID.fromString(
                 (String) link.get("record_id"));
         ActorContext actor = actor(tenant, userId, groups);
-        RecordView record = store.get(actor, binding.typeKey(),
-                recordId).orElseThrow(() -> new WorkException(
-                        "TASK_NOT_FOUND", 404,
-                        "Không tìm thấy bản ghi cần duyệt"));
-        String outcome;
+        RecordApprovals.DecideResult result;
         try {
-            switch (decision == null ? "" : decision) {
-                case "approve" -> {
-                    if (binding.approveActionKey() != null
-                            && !binding.approveActionKey()
-                                    .isBlank()) {
-                        actions.execute(actor,
-                                binding.approveActionKey(), recordId,
-                                "work-approval:" + taskId
-                                        + ":approve");
-                    } else {
-                        store.transition(actor,
-                                new RecordCommands
-                                        .TransitionRecordCommand(
-                                                recordId,
-                                                record.rowVersion(),
-                                                binding
-                                                        .approveTransition()));
-                    }
-                    outcome = "APPROVED";
-                }
-                case "reject" -> {
-                    requireTransition(binding.rejectTransition(),
-                            "từ chối");
-                    store.transition(actor, new RecordCommands
-                            .TransitionRecordCommand(recordId,
-                                    record.rowVersion(),
-                                    binding.rejectTransition()));
-                    outcome = "REJECTED";
-                }
-                case "cancel" -> {
-                    requireTransition(binding.cancelTransition(),
-                            "huỷ");
-                    store.transition(actor, new RecordCommands
-                            .TransitionRecordCommand(recordId,
-                                    record.rowVersion(),
-                                    binding.cancelTransition()));
-                    outcome = "CANCELLED";
-                }
-                default -> throw new WorkException("TASK_INVALID",
-                        400, "Quyết định duyệt không hợp lệ");
-            }
+            result = approvals.decide(actor, binding.bindingKey(),
+                    recordId, decision, note,
+                    idempotencyKey == null || idempotencyKey.isBlank()
+                            ? "work-approval:" + taskId + ":"
+                                    + decision + ":" + userId
+                            : idempotencyKey);
         } catch (RecordStoreException e) {
-            throw new WorkException(e.errorCode(), 422, e.getMessage());
+            throw new WorkException(e.errorCode(),
+                    httpStatusFor(e.errorCode()), e.getMessage());
         }
-        RecordView after = store.get(systemActor(tenant),
-                binding.typeKey(), recordId).orElse(record);
-        completeTask(taskId, userId);
-        updateLink(tenant, binding.bindingKey(),
-                recordId.toString(), "CLOSED", after.status());
-        notifyOutcome(tenant, binding, link, after, outcome, userId);
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("taskId", taskId);
         view.put("decision", decision);
-        view.put("outcome", outcome);
-        view.put("recordStatus", after.status());
+        view.put("outcome", result.finalOutcome());
+        view.put("recordStatus", result.recordStatus());
+        view.put("approvals", result.approvals());
+        view.put("quorumRequired", result.quorumRequired());
+        view.put("replayed", result.replayed());
+        if (result.finalOutcome() == null) {
+            view.put("completed", false);
+            return view;
+        }
+        RecordView after = store.get(systemActor(tenant),
+                binding.typeKey(), recordId).orElse(null);
+        completeTask(taskId, userId);
+        updateLink(tenant, binding.bindingKey(),
+                recordId.toString(), "CLOSED",
+                after == null ? result.recordStatus()
+                        : after.status());
+        if (after != null) {
+            notifyOutcome(tenant, binding, link, after,
+                    result.finalOutcome(), userId);
+        }
         view.put("completed", true);
         return view;
+    }
+
+    private static int httpStatusFor(String errorCode) {
+        return switch (errorCode) {
+            case ErrorCodes.APPROVAL_FORBIDDEN,
+                    ErrorCodes.APPROVAL_SOD_VIOLATION,
+                    ErrorCodes.ACCESS_FORBIDDEN -> 403;
+            case ErrorCodes.APPROVAL_SNAPSHOT_STALE,
+                    ErrorCodes.APPROVAL_ALREADY_VOTED,
+                    ErrorCodes.APPROVAL_CLOSED,
+                    ErrorCodes.APPROVAL_EXPIRED,
+                    ErrorCodes.VERSION_CONFLICT -> 409;
+            case ErrorCodes.NOT_FOUND -> 404;
+            default -> 422;
+        };
     }
 
     // ---- tạo/đóng việc ----
@@ -394,16 +477,32 @@ public class RecordApprovalWorkService implements InitializingBean {
                 "recordTypeKey", binding.typeKey(),
                 "recordId", record.id().toString()));
         Timestamp now = Timestamp.from(Instant.now());
-        jdbc.update("INSERT INTO record_approval_task (tenant_id, "
-                + "binding_key, record_id, task_id, state, "
-                + "last_record_status, creator_id, approver_users, "
-                + "due_at, created_at, updated_at) VALUES "
-                + "(?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?, ?)",
-                tenant, binding.bindingKey(),
-                record.id().toString(), task.getId(),
-                record.status(), record.createdBy(),
-                String.join(",", approvers),
-                Timestamp.from(dueAt), now, now);
+        int updated = jdbc.update("UPDATE record_approval_task SET "
+                + "task_id = ?, state = 'OPEN', "
+                + "last_record_status = ?, creator_id = ?, "
+                + "approver_users = ?, due_at = ?, updated_at = ? "
+                + "WHERE tenant_id = ? AND binding_key = ? "
+                + "AND record_id = ?",
+                task.getId(), record.status(), record.createdBy(),
+                String.join(",", approvers), Timestamp.from(dueAt),
+                now, tenant, binding.bindingKey(),
+                record.id().toString());
+        if (updated == 0) {
+            jdbc.update("INSERT INTO record_approval_task (tenant_id, "
+                    + "binding_key, record_id, task_id, state, "
+                    + "last_record_status, creator_id, "
+                    + "approver_users, due_at, created_at, "
+                    + "updated_at) VALUES "
+                    + "(?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?, ?)",
+                    tenant, binding.bindingKey(),
+                    record.id().toString(), task.getId(),
+                    record.status(), record.createdBy(),
+                    String.join(",", approvers),
+                    Timestamp.from(dueAt), now, now);
+        }
+        // Đóng băng snapshot + seat ở lõi duyệt (idempotent).
+        approvals.open(systemActor(tenant), binding, record,
+                approvers, dueAt);
         String title = titleOf(binding, record);
         for (String approver : notifyTargets(tenant, binding,
                 approvers)) {
@@ -429,6 +528,9 @@ public class RecordApprovalWorkService implements InitializingBean {
     private void closeLink(String tenant,
             RecordApprovalBinding binding, Map<String, Object> link,
             RecordView record, String outcome, String actorId) {
+        approvals.closeExternal(tenant, binding.bindingKey(),
+                UUID.fromString((String) link.get("record_id")),
+                outcome, actorId);
         completeTask((String) link.get("task_id"), actorId);
         updateLink(tenant, binding.bindingKey(),
                 (String) link.get("record_id"), "CLOSED",
@@ -465,6 +567,8 @@ public class RecordApprovalWorkService implements InitializingBean {
             case "APPROVED" -> "đã được duyệt";
             case "REJECTED" -> "đã bị từ chối";
             case "CANCELLED" -> "đã bị huỷ";
+            case "CHANGES_REQUESTED" -> "cần sửa lại";
+            case "EXPIRED" -> "đã hết hạn duyệt";
             default -> "đã đóng";
         };
         String creator = (String) link.get("creator_id");

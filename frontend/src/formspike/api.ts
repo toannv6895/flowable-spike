@@ -218,11 +218,29 @@ export const workApi = {
     requestJson<Record<string, unknown>>(
       identity, `${taskDetailUrl(taskId)}/approval`),
   taskApprovalDecision: (identity: Identity, taskId: string,
-    decision: string) =>
+    decision: string, note?: string) =>
     requestJson<Record<string, unknown>>(
       identity,
       `${taskDetailUrl(taskId)}/approval/${encodeURIComponent(decision)}`,
-      { method: 'POST' }),
+      { method: 'POST',
+        body: JSON.stringify({ note,
+          idempotencyKey: `ui:${taskId}:${decision}:`
+            + `${identity.user}:${Date.now()}` }) }),
+  recordApprovalByRecord: (identity: Identity, bindingKey: string,
+    recordId: string) =>
+    requestJson<Record<string, unknown>>(identity,
+      '/api/record-approvals/by-record?bindingKey='
+      + `${encodeURIComponent(bindingKey)}&recordId=`
+      + encodeURIComponent(recordId)),
+  recordApprovalDecide: (identity: Identity, bindingKey: string,
+    recordId: string, decision: string, note?: string) =>
+    requestJson<Record<string, unknown>>(identity,
+      '/api/record-approvals/decide', {
+        method: 'POST',
+        body: JSON.stringify({ bindingKey, recordId, decision,
+          note, idempotencyKey: `ui:${bindingKey}:${recordId}:`
+            + `${decision}:${identity.user}:${Date.now()}` }),
+      }),
   notificationInbox: (identity: Identity) =>
     requestJson<Record<string, unknown>>(
       identity, '/api/notifications/inbox?limit=50'),

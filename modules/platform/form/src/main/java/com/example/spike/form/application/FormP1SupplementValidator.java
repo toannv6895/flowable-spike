@@ -399,7 +399,9 @@ final class FormP1SupplementValidator {
     private static void validateOperations(JsonNode component,
                                            List<ValidationProblem> problems) {
         JsonNode cfg = config(component, ComponentTypes.OPERATIONS_PANEL,
-                Set.of("mode", "items", "selectable", "maxVisible"), problems);
+                Set.of("mode", "items", "selectable", "maxVisible",
+                        "approvalBindingKey", "recordIdVariable"),
+                problems);
         if (cfg == null) {
             return;
         }
@@ -407,6 +409,10 @@ final class FormP1SupplementValidator {
                 Set.of("approval", "bulk", "jobs", "versions", "duplicates"),
                 ComponentTypes.OPERATIONS_PANEL, problems);
         boolOk(cfg, "selectable", ComponentTypes.OPERATIONS_PANEL, problems);
+        textOk(cfg, "approvalBindingKey", 128,
+                ComponentTypes.OPERATIONS_PANEL, problems);
+        textOk(cfg, "recordIdVariable", 128,
+                ComponentTypes.OPERATIONS_PANEL, problems);
         intRange(cfg, "maxVisible", 1, 100,
                 ComponentTypes.OPERATIONS_PANEL, problems);
         for (JsonNode item : items(cfg, "items", 500,

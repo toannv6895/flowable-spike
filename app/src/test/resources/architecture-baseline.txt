@@ -1,3 +1,8 @@
+# Vertical1 2026-12-25: hop nhat main+allocation+approval, module 44,
+# allocation->recordstore 4->6 (RecordStore/MovementApi cho consume
+# gan movement cung giao dich), recordstore->audit 4->5 + work->recordstore
+# 9->11 (approval SoD), api allocation 14->21, recordstore 52/160->54/171.
+# Exact re-measure, no buffer.
 # Merge-all integrator 2026-12-25 exact re-measure: persona (security api 10/59->11/66,
 # security->audit 8->10, security->web 3->4) + typed contract (design api 12/29->13/46,
 # design->engineshared 43->46) + template/datasource (recordstore->recordmodel 93->95);
@@ -14,6 +19,7 @@
 # Data Source custom providers 2026-12-25 (ADR-0013): 5 edge provider -> datasource.api (recordstore/dataobject/datadictionary/masterdata/serviceregistry), moduleEdges 217->222, recordmodel api +listCurrent. Exact import counts re-measured by ratchet in QA gate.
 # Data Source system providers 2026-12-25 (ADR-0013): 6 edge provider/gate -> datasource.api (work/identity/org/content/audit/security), moduleEdges 211->217. Exact import counts re-measured by ratchet in QA gate.
 # Data Source registry 2026-12-25 (ADR-0013): module platform 43 datasource (kernel+web only), edge datasource->web=1, modules 42->43, moduleEdges 210->211. Exact counts re-measured by ArchitectureRatchetTest in this branch.
+# Allocation P0 2026-12-25 (ADR-0014): module platform allocation, canh allocation->audit=1/recordstore=4/security=4, cross +12, kernel +3, apiSurfaceAllocation tripwire tu dau. Exact, no buffer.
 # Application permission sync 2026-12-25 (integrator): workspaceapp->recordstore/security managed grant sync + recordstore->audit, cross 1182->1198, moduleEdges 208->210, recordstore api 51/159->52/160 (ManagedDataGrantSync). Exact, no buffer; removal: move sync behind design port.
 # Branch review merge 2026-12-25: apiSurfaceFormPublicMembers 287->289 exact do 2 hang schema FieldWrapper ACCESSIBILITY_TEXT/HEADING_LEVEL (sailwind-learnings), khong canh/module moi, khong buffer.
 # Grid full integrator 2026-12-25 (ADR-0012): grid backend trong
@@ -602,9 +608,9 @@
 # platform thu 42, edge report->audit/recordmodel/recordstore/web,
 # kernelImports +1 (ApiHeaders), apiSurfaceDesign +1 (model type
 # Bao cao), apiSurfaceReport tripwire tu dau. Exact, no buffer.
-metric.modules=43
-metric.crossModuleImports=1329
-metric.moduleEdges=224
+metric.modules=44
+metric.crossModuleImports=1343
+metric.moduleEdges=227
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
 metric.nonApiCrossPairs=9
@@ -612,7 +618,7 @@ metric.tierViolationPairs=0
 metric.tierViolationEdges=0
 metric.domainFrameworkImports=11
 metric.apiOwnInfrastructureImports=0
-metric.kernelImports=143
+metric.kernelImports=146
 metric.kernelClasses=7
 metric.kernelPublicMembers=43
 metric.apiSurfaceContentClasses=12
@@ -621,7 +627,7 @@ metric.frameworkApiContent=4
 metric.apiSurfaceFormClasses=16
 # P0 elements giai đoạn 1 A+B+C: 259; giai đoạn 2 lát D kanban/calendar +2, lát E richText/queryBuilder/wizard +4 = 265 exact, ratchet xác nhận.
 # Toolbar/navigation 2026-12-25: main sach 285 (P1 supplement +4 chua cap baseline), +2 hang commandBar/sidePanel = 287 exact, khong canh/module moi.
-metric.apiSurfaceFormPublicMembers=292
+metric.apiSurfaceFormPublicMembers=293
 metric.frameworkApiForm=11
 metric.apiSurfacePageClasses=7
 metric.apiSurfacePagePublicMembers=10
@@ -710,19 +716,25 @@ metric.frameworkApiExpression=0
 metric.apiSurfaceRecordmodelClasses=14
 metric.apiSurfaceRecordmodelPublicMembers=67
 metric.frameworkApiRecordmodel=9
-metric.apiSurfaceRecordstoreClasses=52
-metric.apiSurfaceRecordstorePublicMembers=160
-metric.frameworkApiRecordstore=7
+metric.apiSurfaceRecordstoreClasses=54
+metric.apiSurfaceRecordstorePublicMembers=171
+metric.frameworkApiRecordstore=8
 metric.apiSurfaceDatasourceClasses=18
 metric.apiSurfaceDatasourcePublicMembers=28
 metric.frameworkApiDatasource=0
 metric.apiSurfaceReportClasses=2
 metric.apiSurfaceReportPublicMembers=6
 metric.frameworkApiReport=0
+metric.apiSurfaceAllocationClasses=3
+metric.apiSurfaceAllocationPublicMembers=21
+metric.frameworkApiAllocation=0
 edge.action->cmmn=2
 edge.action->engineshared=2
 edge.action->form=2
 edge.action->web=1
+edge.allocation->audit=1
+edge.allocation->recordstore=6
+edge.allocation->security=4
 edge.assignment->audit=2
 edge.assignment->engineshared=3
 edge.assignment->identity=2
@@ -869,7 +881,7 @@ edge.query->web=1
 edge.recordmodel->datadictionary=11
 edge.recordmodel->expression=12
 edge.recordstore->expression=14
-edge.recordstore->audit=4
+edge.recordstore->audit=5
 edge.recordstore->org=3
 edge.recordstore->recordmodel=95
 edge.recordstore->engineshared=3
@@ -919,7 +931,7 @@ edge.work->identity=5
 edge.work->notification=1
 edge.work->org=1
 edge.work->page=1
-edge.work->recordstore=9
+edge.work->recordstore=11
 edge.work->search=2
 edge.work->security=5
 edge.work->sla=9

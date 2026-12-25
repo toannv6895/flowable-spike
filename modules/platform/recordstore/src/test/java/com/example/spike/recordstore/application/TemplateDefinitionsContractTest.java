@@ -67,7 +67,7 @@ class TemplateDefinitionsContractTest {
 
     @Test
     void erpDefinitionsMatchPackage() throws Exception {
-        checkPackage("erp", 31, 30);
+        checkPackage("erp", 32, 30);
     }
 
     @Test

@@ -67,7 +67,19 @@
       "partner",
       "totalAmount",
       "status"
-    ]
+    ],
+    "policy": {
+      "quorumMode": "ANY",
+      "snapshotFields": [
+        "code",
+        "partner",
+        "totalAmount",
+        "status"
+      ],
+      "makerChecker": true,
+      "allowDelegation": true,
+      "requireNoteOnReject": true
+    }
   },
   {
     "bindingKey": "erp_goods_receipt_approval",
@@ -102,7 +114,19 @@
       "partner",
       "totalAmount",
       "status"
-    ]
+    ],
+    "policy": {
+      "quorumMode": "ANY",
+      "snapshotFields": [
+        "code",
+        "partner",
+        "totalAmount",
+        "status"
+      ],
+      "makerChecker": true,
+      "allowDelegation": true,
+      "requireNoteOnReject": true
+    }
   },
   {
     "bindingKey": "erp_goods_issue_approval",
@@ -137,7 +161,19 @@
       "partner",
       "totalAmount",
       "status"
-    ]
+    ],
+    "policy": {
+      "quorumMode": "ANY",
+      "snapshotFields": [
+        "code",
+        "partner",
+        "totalAmount",
+        "status"
+      ],
+      "makerChecker": true,
+      "allowDelegation": true,
+      "requireNoteOnReject": true
+    }
   },
   {
     "bindingKey": "erp_purchase_invoice_approval",
@@ -172,7 +208,19 @@
       "partner",
       "totalAmount",
       "status"
-    ]
+    ],
+    "policy": {
+      "quorumMode": "ANY",
+      "snapshotFields": [
+        "code",
+        "partner",
+        "totalAmount",
+        "status"
+      ],
+      "makerChecker": true,
+      "allowDelegation": true,
+      "requireNoteOnReject": true
+    }
   },
   {
     "bindingKey": "erp_sales_invoice_approval",

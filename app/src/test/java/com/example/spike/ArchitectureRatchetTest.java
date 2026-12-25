@@ -335,7 +335,9 @@ class ArchitectureRatchetTest {
                     // Report designer 2026-12-25.
                     "report",
                     // Data Source registry 2026-12-25 (ADR-0013).
-                    "datasource");
+                    "datasource",
+                    // Allocation P0 2026-12-25 (ADR-0014).
+                    "allocation");
     // Edges cut in steps 4-5 stay absent absolutely, baseline cannot
     // reopen. Step 7d adds the core boundary: every core module to
     // every platform/surface module (tier rule made hard), bpmn and
@@ -631,7 +633,7 @@ class ArchitectureRatchetTest {
                     Set.of("audit", "assignment", "comments", "content",
                             "dataobject", "design", "eventregistry", "form",
                             "governance", "history", "hub", "identity",
-                            "inspect", "page", "recordstore", "report",
+                            "inspect", "page", "recordstore", "report", "allocation",
                             "security", "sla", "work")),
             Map.entry("com.example.spike.audit.api.AuditTrailReader",
                     Set.of("audit", "hub", "inspect")),
@@ -885,9 +887,10 @@ class ArchitectureRatchetTest {
                 "expression", "recordmodel", "recordstore",
                 // Report designer 2026-12-25: platform module 42.
                 "report",
-                // Data Source registry 2026-12-25 (ADR-0013):
-                // platform module 43, depends kernel+web only.
-                "datasource")) {
+                // Data Source registry 2026-12-25 (ADR-0013): depends kernel+web only.
+                "datasource",
+                // Allocation P0 2026-12-25 (ADR-0014).
+                "allocation")) {
             tier.put(module, 2);
         }
         for (String module : List.of("design", "work", "hub", "inspect",
@@ -2046,7 +2049,7 @@ class ArchitectureRatchetTest {
                 "class X { com.example.spike.work.api.ApiPaths p; }",
                 "form", "application");
         assertTrue(isTierViolation("form", "work"), "tier FQCN inline");
-        assertEquals(43, TIER.size(), "tier map covers every module");
+        assertEquals(44, TIER.size(), "tier map covers every module");
         assertEquals(2, TIER.get("content"));
         assertEquals(3, TIER.get("work"));
         // Forbidden edges stay absent in every spelling, including a
