@@ -20,6 +20,7 @@ const RRULE_PRESETS = [
   'FREQ=DAILY', 'FREQ=WEEKLY;BYDAY=MO,WE,FR',
   'FREQ=MONTHLY;BYMONTHDAY=-1', 'FREQ=HOURLY',
 ];
+const fmtLocal = (v: string) => v.replace('T', ' ').slice(0, 16);
 const STATUS_COLOR: Record<string, string> = {
   ACTIVE: 'green', PAUSED: 'gold', CANCELLED: 'default',
   PENDING: 'blue', CLAIMED: 'purple', RETRY: 'orange',
@@ -96,7 +97,7 @@ export function SchedulePanel({ identity }: { identity: Identity }) {
     <div className="schedule-grid">
       <div className="schedule-col">
         <div className="schedule-toolbar">
-          <strong>{tr('schedule.schedules')}</strong>
+          <span />
           <IconBtn label={tr('common.refresh')} icon={<CanonicalIcon action="refresh" />} dataIcon="refresh"
             onClick={() => void refresh()} />
         </div>
@@ -109,10 +110,10 @@ export function SchedulePanel({ identity }: { identity: Identity }) {
                 { title: tr('schedule.name'), dataIndex: 'name' },
                 { title: tr('schedule.status'), dataIndex: 'status',
                   render: (v: string) =>
-                    <Tag color={STATUS_COLOR[v]}>{v}</Tag> },
+                    <Tag color={STATUS_COLOR[v]}>{tr(`schedule.status.${v}` as never)}</Tag> },
                 { title: tr('schedule.rrule'), dataIndex: 'rrule',
                   ellipsis: true },
-                { title: '', key: 'ops', render: (_: unknown,
+                { title: '', key: 'ops', width: 230, render: (_: unknown,
                     r: ScheduleDef) => (
                   <span className="schedule-ops">
                     {r.status === 'ACTIVE'
@@ -180,7 +181,7 @@ export function SchedulePanel({ identity }: { identity: Identity }) {
             <ul className="schedule-preview">
               {preview.map((p) => (
                 <li key={p.scheduledFor}>
-                  {p.localWall} ({p.offset})</li>))}
+                  {fmtLocal(p.localWall)} ({p.offset})</li>))}
             </ul>)}
         </div>
       </div>
@@ -192,10 +193,11 @@ export function SchedulePanel({ identity }: { identity: Identity }) {
               rowKey="id" dataSource={occurrences}
               columns={[
                 { title: tr('schedule.localTime'),
-                  dataIndex: 'localWall' },
+                  dataIndex: 'localWall',
+                  render: (v: string) => fmtLocal(v) },
                 { title: tr('schedule.status'), dataIndex: 'status',
                   render: (v: string) =>
-                    <Tag color={STATUS_COLOR[v]}>{v}</Tag> },
+                    <Tag color={STATUS_COLOR[v]}>{tr(`schedule.status.${v}` as never)}</Tag> },
                 { title: tr('schedule.attempts'),
                   dataIndex: 'attempts' },
                 { title: '', key: 'ops', render: (_: unknown,
@@ -215,14 +217,15 @@ export function SchedulePanel({ identity }: { identity: Identity }) {
               ]} />}
         <strong>{tr('schedule.dlq')}</strong>
         {dlq.length === 0
-          ? <Empty description={tr('schedule.empty')} />
+          ? <div className="schedule-empty">{tr('schedule.empty')}</div>
           : <Table size="small" pagination={false} rowKey="id"
               dataSource={dlq}
               columns={[
                 { title: tr('schedule.name'),
                   dataIndex: 'scheduleKey' },
                 { title: tr('schedule.localTime'),
-                  dataIndex: 'localWall' },
+                  dataIndex: 'localWall',
+                  render: (v: string) => fmtLocal(v) },
                 { title: tr('schedule.error'), dataIndex: 'lastError',
                   ellipsis: true },
                 { title: '', key: 'ops', render: (_: unknown,
@@ -239,7 +242,6 @@ export function SchedulePanel({ identity }: { identity: Identity }) {
   const calendarTab = (
     <div className="schedule-grid">
       <div className="schedule-col">
-        <strong>{tr('schedule.calendars')}</strong>
         {calendars.length === 0
           ? <Empty description={tr('schedule.empty')} />
           : <Table size="small" pagination={false} rowKey="key"

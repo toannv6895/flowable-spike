@@ -25,6 +25,7 @@ public class ScheduleAccess {
             String permission) {
         boolean allowed;
         try {
+            rbac.ensureSeeded(tenant);
             allowed = rbac.decide(tenant, user, groups, permission,
                     List.of(Scope.tenant())).allowed();
         } catch (RuntimeException e) {

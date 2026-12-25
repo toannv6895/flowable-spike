@@ -6862,5 +6862,7 @@ html[data-a11y-focus="strong"] :focus-visible {
 .schedule-col{min-width:0;display:flex;flex-direction:column;gap:10px}
 .schedule-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .schedule-form{display:flex;flex-direction:column;gap:8px;border:1px solid var(--ds-border,#e5e7eb);border-radius:8px;padding:12px}
-.schedule-ops{display:inline-flex;gap:4px;flex-wrap:wrap}
+.schedule-ops{display:inline-flex;gap:2px;flex-wrap:nowrap;white-space:nowrap}
+.schedule-empty{color:var(--ds-text-muted,#6b7280);padding:8px 0}
+.schedule-form .ds-btn{align-self:flex-start}
 .schedule-preview{margin:0;padding-left:18px}
