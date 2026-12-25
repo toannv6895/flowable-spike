@@ -37,12 +37,15 @@ public final class ModelTypes {
     public static final String USER = "user";
     public static final String BUSINESS_API = "businessApi";
     public static final String TEST = "test";
+    // Report designer (own-decision, 2026-12-25): banded report
+    // definition stored as model content, rendered server-side.
+    public static final String REPORT = "report";
 
     public static final List<String> ALL = List.of(FORM, PAGE, SERVICE, DATA_DICTIONARY,
             DATA_OBJECT, MASTER_DATA, SLA, BPMN, CMMN, DMN, EVENT, CHANNEL, DOCUMENT, TEMPLATE,
             ACTION, QUERY, SECURITY, SEQUENCE,
             DASHBOARD_COMPONENT, NOTIFICATION, DECISION_SERVICE,
-            USER, BUSINESS_API, TEST);
+            USER, BUSINESS_API, TEST, REPORT);
 
     private ModelTypes() {
     }

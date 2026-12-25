@@ -29,10 +29,12 @@ public final class AuditDefaults {
     public static final String VIEW = "VIEW";
     /** Data leaving the system (CSV/JSON/package export, download). */
     public static final String EXPORT = "EXPORT";
+    /** Report designer render/preview/print/export/validate. */
+    public static final String REPORT = "REPORT";
     public static final Set<String> CATEGORIES = Set.of(LOGIN, LOGOUT,
             DENIED, CONFIG, SYNC, DEPROVISION, RESOLVE, AUTHORITY, ABAC,
             SESSION, SECRET, CONTENT, HUB, INSPECT, GOVERNANCE, BUSINESS,
-            VIEW, EXPORT);
+            VIEW, EXPORT, REPORT);
     // Canonical action verbs (docs/audit-hash-chain-status.md taxonomy):
     // category names the domain, the action verb names what happened.
     // Existing dotted actions (oidc.login, secret.put, ...) stay valid;
@@ -89,10 +91,16 @@ public final class AuditDefaults {
     public static final String DENY = "DENY";
     public static final String SUCCESS = "SUCCESS";
     public static final String FAILURE = "FAILURE";
+    /** Invalid input refused before any effect (report render). */
+    public static final String INVALID = "INVALID";
+    /** System error; the requested effect did not complete. */
+    public static final String ERROR = "ERROR";
     /** Every outcome value audit rows can carry; a filter outside
-     * this set is a caller error (400), not an empty result. */
+     * this set is a caller error (400), not an empty result. DENY
+     * stays accepted as a filter alias of DENIED (rows are stored
+     * as DENIED only). */
     public static final Set<String> OUTCOMES = Set.of(SUCCESS,
-            FAILURE, DENIED, ALLOW, DENY);
+            FAILURE, DENIED, ALLOW, DENY, INVALID, ERROR);
     public static final int MAX_LIMIT = 500;
     public static final int MAX_EXPORT = 10000;
     public static final int DEFAULT_LIMIT = 100;
@@ -125,7 +133,7 @@ public final class AuditDefaults {
             throw new IllegalArgumentException(
                     "Unknown audit outcome: " + outcome.trim());
         }
-        return value;
+        return DENY.equals(value) ? DENIED : value;
     }
 
     /**

@@ -4,7 +4,7 @@
 Step 8c (step8-design.md section 6/7). Stdlib only, no network.
 
 Checks (all failures are collected and reported, exit 1 if any):
-  coverage   root pom <modules> = app + 41 modules/<tier>/<name>; every one
+  coverage   root pom <modules> = app + 42 modules/<tier>/<name>; every one
              has exactly one index row, no extra/duplicate rows; no orphan
              module directory on disk; no intermediate pom in modules/ or a
              tier folder.
@@ -90,6 +90,7 @@ GROUPS = {
     "workspaceapp": "Vận hành & bề mặt người dùng",
     "expression": "Dữ liệu, nội dung & truy vấn",
     "recordmodel": "Dữ liệu, nội dung & truy vấn",
+    "report": "Trình bày & biểu mẫu",
     "recordstore": "Dữ liệu, nội dung & truy vấn",
 }
 
@@ -201,8 +202,8 @@ def main():
     names = [n for n, _, _ in modules]
     if len(names) != len(set(names)):
         errors.append("tên module trùng trong root pom")
-    if len(modules) != 41:
-        errors.append(f"root pom có {len(modules)} module (kỳ vọng 41; "
+    if len(modules) != 42:
+        errors.append(f"root pom có {len(modules)} module (kỳ vọng 42; "
                       f"thêm/bớt module phải cập nhật cả kỳ vọng này, "
                       f"taxonomy GROUPS và index)")
 

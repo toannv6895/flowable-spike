@@ -1,0 +1,384 @@
+package com.example.spike.report.http;
+
+import java.io.IOException;
+import java.util.List;
+import java.util.Map;
+
+import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
+
+import com.example.spike.kernel.http.ApiHeaders;
+import com.example.spike.report.application.JasperReportRenderer;
+import com.example.spike.report.application.ReportDatasetResolver;
+import com.example.spike.report.application.ReportRenderService;
+import com.example.spike.web.api.HeaderAccessService;
+
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * API render Bao cao tren prefix rieng /api/report-templates
+ * (khong dung /api/reports cua search-reports). RBAC interceptor
+ * map tung endpoint: preview=report:report:view,
+ * preview/sample+validate=report:report:update (OR
+ * design:model:update), print/export=report:report:export,
+ * datasets=view. Rows client chi o preview/sample; print/export
+ * tu choi sample mode. Body co the gui reportKey thay definition
+ * de render ban published nap tu server (kiem hash); preview
+ * khong EXPORT tra mau tong hop kem X-Report-Mode: sample. Gioi han: body 2MB, definition 256KB,
+ * output 20MB (renderer), Cache-Control no-store moi phan hoi.
+ */
+@RestController
+@RequestMapping("/api/report-templates")
+public class ReportRenderController {
+
+    static final int MAX_BODY_BYTES = 2 * 1024 * 1024;
+    static final int MAX_DEFINITION_BYTES = 256 * 1024;
+
+    private final ReportRenderService service;
+    private final HeaderAccessService access;
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    public ReportRenderController(ReportRenderService service,
+                                  HeaderAccessService access) {
+        this.service = service;
+        this.access = access;
+    }
+
+    @PostMapping("/preview")
+    public ResponseEntity<byte[]> preview(
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups,
+            @RequestBody(required = false) byte[] rawBody) {
+        return render(user, tenant, groups, rawBody,
+                JasperReportRenderer.Format.PDF, "preview", false);
+    }
+
+    @PostMapping("/preview/sample")
+    public ResponseEntity<byte[]> previewSample(
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups,
+            @RequestBody(required = false) byte[] rawBody) {
+        return render(user, tenant, groups, rawBody,
+                JasperReportRenderer.Format.PDF, "preview.sample",
+                false);
+    }
+
+    @PostMapping("/print")
+    public ResponseEntity<byte[]> print(
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups,
+            @RequestBody(required = false) byte[] rawBody) {
+        return render(user, tenant, groups, rawBody,
+                JasperReportRenderer.Format.PDF, "print", false);
+    }
+
+    @PostMapping("/export")
+    public ResponseEntity<byte[]> export(
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups,
+            @RequestBody(required = false) byte[] rawBody) {
+        JsonNode body = parseBody(rawBody);
+        String format = body.path("format").asText("PDF")
+                .toUpperCase();
+        JasperReportRenderer.Format parsed;
+        try {
+            parsed = JasperReportRenderer.Format.valueOf(format);
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Định dạng xuất không hỗ trợ");
+        }
+        return render(user, tenant, groups, body, parsed, "export",
+                true);
+    }
+
+    @PostMapping("/validate")
+    public ResponseEntity<Map<String, Object>> validate(
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups,
+            @RequestBody(required = false) byte[] rawBody) {
+        var identity = identity(user, tenant, groups);
+        JsonNode body = parseBody(rawBody);
+        Map<String, Object> definition = definition(body);
+        var errors = service.validate(identity.effectiveTenant(),
+                identity.userId(), definition);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(Map.of("valid", errors.isEmpty(),
+                        "errors", errors.stream().map(error -> Map.of(
+                                "code", error.code(),
+                                "path", error.path(),
+                                "message", error.message()))
+                                .toList()));
+    }
+
+    @GetMapping("/datasets/{sourceKey}")
+    public ResponseEntity<Map<String, Object>> dataset(
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups,
+            @PathVariable String sourceKey,
+            @RequestParam(defaultValue = "RECORD_TYPE")
+            String sourceType) {
+        var identity = identity(user, tenant, groups);
+        ReportDatasetResolver.Catalog catalog = service.catalog(
+                identity.effectiveTenant(), identity.userId(),
+                identity.groups(), sourceType, sourceKey);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(Map.of(
+                        "sourceType", catalog.sourceType(),
+                        "sourceKey", catalog.sourceKey(),
+                        "fields", catalog.fields().stream()
+                                .map(field -> Map.of(
+                                        "key", field.key(),
+                                        "label", field.label(),
+                                        "type", field.type(),
+                                        "sensitive", field.sensitive(),
+                                        "masked", field.masked()))
+                                .toList()));
+    }
+
+    private ResponseEntity<byte[]> render(
+            String user, String tenant, String groups, byte[] rawBody,
+            JasperReportRenderer.Format format, String action,
+            boolean attachment) {
+        return render(user, tenant, groups, parseBody(rawBody),
+                format, action, attachment);
+    }
+
+    private ResponseEntity<byte[]> render(
+            String user, String tenant, String groups, JsonNode body,
+            JasperReportRenderer.Format format, String action,
+            boolean attachment) {
+        var identity = identity(user, tenant, groups);
+        boolean storedKey = !body.path("definition").isObject()
+                && body.path("reportKey").isTextual();
+        Map<String, Object> definition = storedKey ? null
+                : definition(body);
+        String reportKey = storedKey
+                ? body.path("reportKey").asText() : null;
+        if (body.has("parameters")
+                && !body.path("parameters").isObject()
+                && !body.path("parameters").isNull()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Tham số báo cáo không hợp lệ");
+        }
+        Map<String, Object> parameters =
+                body.path("parameters").isObject()
+                        ? objectMapper.convertValue(
+                                body.path("parameters"),
+                                new TypeReference<
+                                        Map<String, Object>>() { })
+                        : Map.of();
+        boolean sampleAction = "preview.sample".equals(action);
+        if (storedKey && sampleAction) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Xem trước nháp cần định nghĩa báo cáo");
+        }
+        boolean sample = sampleAction
+                || body.path("sample").asBoolean(false)
+                || "sample".equalsIgnoreCase(
+                        body.path("mode").asText(""))
+                || body.has("rows");
+        List<Map<String, Object>> sampleRows = null;
+        if (body.has("rows")) {
+            if (!body.path("rows").isArray()) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "Dữ liệu mẫu phải là danh sách dòng");
+            }
+            try {
+                sampleRows = objectMapper.convertValue(
+                        body.path("rows"),
+                        new TypeReference<
+                                List<Map<String, Object>>>() { });
+            } catch (RuntimeException e) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "Dữ liệu mẫu phải là danh sách dòng");
+            }
+        } else if (sampleAction) {
+            sampleRows = List.of();
+        }
+        ReportRenderService.RenderResult result = storedKey
+                ? service.renderStored(
+                        identity.effectiveTenant(),
+                        identity.userId(), identity.groups(),
+                        reportKey, parameters, format, action)
+                : service.render(
+                        identity.effectiveTenant(),
+                        identity.userId(), identity.groups(),
+                        definition, parameters, format, action,
+                        sample, sampleRows);
+        String fileName = sanitizeFileName(storedKey ? reportKey
+                : String.valueOf(definition.getOrDefault("key",
+                        "bao-cao")))
+                + "." + format.name().toLowerCase();
+        MediaType mediaType = switch (format) {
+            case PDF -> MediaType.APPLICATION_PDF;
+            case XLSX -> MediaType.parseMediaType(
+                    "application/vnd.openxmlformats-officedocument"
+                            + ".spreadsheetml.sheet");
+            case DOCX -> MediaType.parseMediaType(
+                    "application/vnd.openxmlformats-officedocument"
+                            + ".wordprocessingml.document");
+        };
+        ResponseEntity.BodyBuilder response = ResponseEntity.ok()
+                .contentType(mediaType)
+                .cacheControl(CacheControl.noStore())
+                .header("X-Report-Rows",
+                        String.valueOf(result.rowCount()))
+                .header("X-Report-Total",
+                        String.valueOf(result.totalCount()))
+                .header("X-Report-Truncated",
+                        String.valueOf(result.truncated()))
+                .header("X-Report-Sample",
+                        String.valueOf(result.sample()))
+                .header("X-Report-Mode", result.mode())
+                .header("X-Report-Version",
+                        String.valueOf(result.version()))
+                .header("X-Report-Hash", result.contentHash());
+        if (attachment) {
+            response.header(HttpHeaders.CONTENT_DISPOSITION,
+                    ContentDisposition.attachment()
+                            .filename(fileName).build().toString());
+        } else if ("print".equals(action) || result.sample()) {
+            response.header(HttpHeaders.CONTENT_DISPOSITION,
+                    ContentDisposition.inline()
+                            .filename(fileName).build().toString());
+        }
+        return response.body(result.bytes());
+    }
+
+    private HeaderAccessService.Identity identity(
+            String user, String tenant, String groups) {
+        var identity = access.identity(user, tenant, groups);
+        if (identity.userId() == null
+                || identity.userId().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Cần đăng nhập để xem báo cáo");
+        }
+        return identity;
+    }
+
+    private JsonNode parseBody(byte[] rawBody) {
+        if (rawBody == null || rawBody.length == 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Thiếu nội dung yêu cầu");
+        }
+        if (rawBody.length > MAX_BODY_BYTES) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONTENT_TOO_LARGE,
+                    "Nội dung yêu cầu vượt giới hạn 2MB");
+        }
+        try {
+            JsonNode body = objectMapper.readTree(rawBody);
+            if (body == null || !body.isObject()) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "Nội dung yêu cầu không hợp lệ");
+            }
+            return body;
+        } catch (ResponseStatusException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Nội dung yêu cầu không hợp lệ");
+        }
+    }
+
+    private Map<String, Object> definition(JsonNode body) {
+        JsonNode definition = body.path("definition");
+        if (!definition.isObject()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Thiếu định nghĩa báo cáo");
+        }
+        try {
+            byte[] bytes = objectMapper.writeValueAsBytes(definition);
+            if (bytes.length > MAX_DEFINITION_BYTES) {
+                throw new ResponseStatusException(
+                        HttpStatus.CONTENT_TOO_LARGE,
+                        "Định nghĩa báo cáo vượt giới hạn 256KB");
+            }
+        } catch (ResponseStatusException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Định nghĩa báo cáo không hợp lệ");
+        }
+        return objectMapper.convertValue(definition,
+                new TypeReference<Map<String, Object>>() { });
+    }
+
+    /** Ten file an toan: chi chu/so/._-, khong path traversal. */
+    static String sanitizeFileName(String key) {
+        String cleaned = key == null ? ""
+                : key.replaceAll("[^A-Za-z0-9._-]", "-")
+                        .replaceAll("^[.-]+", "")
+                        .replaceAll("[.-]+$", "");
+        if (cleaned.isBlank()) {
+            cleaned = "bao-cao";
+        }
+        return cleaned.length() > 80
+                ? cleaned.substring(0, 80) : cleaned;
+    }
+
+    @ExceptionHandler(ReportRenderService.RenderRefused.class)
+    public ResponseEntity<Map<String, String>> refused(
+            ReportRenderService.RenderRefused refused) {
+        return ResponseEntity.status(refused.status())
+                .cacheControl(CacheControl.noStore())
+                .body(Map.of("errorCode", "REPORT_REFUSED",
+                        "message", refused.getMessage()));
+    }
+
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<Map<String, String>> status(
+            ResponseStatusException exception) {
+        String message = exception.getReason() == null
+                ? "Yêu cầu không hợp lệ" : exception.getReason();
+        return ResponseEntity.status(exception.getStatusCode())
+                .cacheControl(CacheControl.noStore())
+                .body(Map.of("errorCode", "REPORT_REFUSED",
+                        "message", message));
+    }
+}

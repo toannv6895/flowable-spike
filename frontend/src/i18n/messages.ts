@@ -5,6 +5,7 @@
 export const messages = {
   vi: {
     'api.dashboardComponent': "Thành phần tổng quan",
+    'api.report': "Báo cáo",
     'api.dataDictionary': "Từ điển dữ liệu",
     'api.dataObject': "Đối tượng dữ liệu",
     'api.decisionDMN': "Quyết định (DMN)",
@@ -4943,6 +4944,7 @@ export const messages = {
   },
   en: {
     'api.dashboardComponent': "Dashboard Component",
+    'api.report': "Report",
     'api.dataDictionary': "Data Dictionary",
     'api.dataObject': "Data Object",
     'api.decisionDMN': "Decision (DMN)",

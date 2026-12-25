@@ -1,0 +1,1392 @@
+package com.example.spike.report.domain;
+
+import net.sf.jasperreports.charts.design.JRDesignCategoryDataset;
+import net.sf.jasperreports.charts.design.JRDesignCategorySeries;
+import net.sf.jasperreports.charts.design.JRDesignChart;
+import net.sf.jasperreports.charts.design.JRDesignDataRange;
+import net.sf.jasperreports.charts.design.JRDesignMeterPlot;
+import net.sf.jasperreports.charts.design.JRDesignPieDataset;
+import net.sf.jasperreports.charts.design.JRDesignScatterPlot;
+import net.sf.jasperreports.charts.design.JRDesignValueDataset;
+import net.sf.jasperreports.charts.design.JRDesignValueDisplay;
+import net.sf.jasperreports.charts.design.JRDesignXyDataset;
+import net.sf.jasperreports.charts.design.JRDesignXySeries;
+import net.sf.jasperreports.charts.type.ChartTypeEnum;
+import net.sf.jasperreports.charts.util.JRMeterInterval;
+import net.sf.jasperreports.crosstabs.design.JRDesignCellContents;
+import net.sf.jasperreports.crosstabs.design.JRDesignCrosstab;
+import net.sf.jasperreports.crosstabs.design.JRDesignCrosstabBucket;
+import net.sf.jasperreports.crosstabs.design.JRDesignCrosstabCell;
+import net.sf.jasperreports.crosstabs.design.JRDesignCrosstabColumnGroup;
+import net.sf.jasperreports.crosstabs.design.JRDesignCrosstabDataset;
+import net.sf.jasperreports.crosstabs.design.JRDesignCrosstabMeasure;
+import net.sf.jasperreports.crosstabs.design.JRDesignCrosstabRowGroup;
+import net.sf.jasperreports.crosstabs.type.CrosstabTotalPositionEnum;
+import net.sf.jasperreports.engine.JRException;
+import net.sf.jasperreports.engine.design.JRDesignBand;
+import net.sf.jasperreports.engine.design.JRDesignBreak;
+import net.sf.jasperreports.engine.design.JRDesignElement;
+import net.sf.jasperreports.engine.design.JRDesignElementDataset;
+import net.sf.jasperreports.engine.design.JRDesignExpression;
+import net.sf.jasperreports.engine.design.JRDesignField;
+import net.sf.jasperreports.engine.design.JRDesignFont;
+import net.sf.jasperreports.engine.design.JRDesignFrame;
+import net.sf.jasperreports.engine.design.JRDesignGroup;
+import net.sf.jasperreports.engine.design.JRDesignImage;
+import net.sf.jasperreports.engine.design.JRDesignLine;
+import net.sf.jasperreports.engine.design.JRDesignParameter;
+import net.sf.jasperreports.engine.design.JRDesignRectangle;
+import net.sf.jasperreports.engine.design.JRDesignSection;
+import net.sf.jasperreports.engine.design.JRDesignSortField;
+import net.sf.jasperreports.engine.design.JRDesignStaticText;
+import net.sf.jasperreports.engine.design.JRDesignStyle;
+import net.sf.jasperreports.engine.design.JRDesignTextField;
+import net.sf.jasperreports.engine.design.JRDesignVariable;
+import net.sf.jasperreports.engine.design.JasperDesign;
+import net.sf.jasperreports.engine.type.BreakTypeEnum;
+import net.sf.jasperreports.engine.type.CalculationEnum;
+import net.sf.jasperreports.engine.type.DatasetResetTypeEnum;
+import net.sf.jasperreports.engine.type.EvaluationTimeEnum;
+import net.sf.jasperreports.engine.type.HorizontalImageAlignEnum;
+import net.sf.jasperreports.engine.type.HorizontalTextAlignEnum;
+import net.sf.jasperreports.engine.type.HyperlinkTargetEnum;
+import net.sf.jasperreports.engine.type.HyperlinkTypeEnum;
+import net.sf.jasperreports.engine.type.IncrementTypeEnum;
+import net.sf.jasperreports.engine.type.ModeEnum;
+import net.sf.jasperreports.engine.type.OnErrorTypeEnum;
+import net.sf.jasperreports.engine.type.ResetTypeEnum;
+import net.sf.jasperreports.engine.type.ScaleImageEnum;
+import net.sf.jasperreports.engine.type.SortFieldTypeEnum;
+import net.sf.jasperreports.engine.type.SortOrderEnum;
+import net.sf.jasperreports.engine.type.SplitTypeEnum;
+import net.sf.jasperreports.engine.type.VerticalImageAlignEnum;
+import net.sf.jasperreports.engine.type.WhenNoDataTypeEnum;
+
+import java.awt.Color;
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Compiles a validated {@code ReportDefinition} into a {@link JasperDesign}
+ * through the JasperReports API. Building the design object directly (not
+ * JRXML text) keeps the adapter independent of JRXML format changes between
+ * JasperReports versions; the canonical schema stays the source of truth.
+ *
+ * <p>Element catalog (23 types): text/field/line/shape/page-number/table
+ * flattened as before; image (embedded data only, see
+ * {@link ReportImageSource}), chart bar/line/area/pie/doughnut, barcode
+ * CODE128/EAN13 and QR (ZXing, see {@link ReportBarcodeRenderer}), matrix
+ * as a real Jasper crosstab, rich text (sanitised styled markup),
+ * container frame with offset children, page break, checkbox, gauge
+ * meter, sparkline, date-time, hyperlink, signature, and map as a
+ * coordinate scatter (no basemap tiles: fetching tiles would be an
+ * external call from the renderer). Lat render 2026-12-25 bo sung
+ * CROSSTAB (bang cheo that, canh MATRIX), TOC entries (khong bia so
+ * trang), SUBREPORT that qua hidden parameter do server phan giai,
+ * sparkline/map dang anh tong hop tu dong da phan quyen, watermark
+ * trang. Hidden parameter (__spark_/__map_/__sub_/__subdata_) chi
+ * renderer dien; tac gia template khong gui duoc (allowlist).
+ */
+public final class JasperDesignCompiler {
+
+    public static final String FONT_FAMILY = "DejaVu Sans";
+    private static final double MM_TO_PT = 72.0 / 25.4;
+    private static final Map<String, double[]> PAGE_MM = Map.of(
+            "A4", new double[]{210, 297},
+            "A5", new double[]{148, 210},
+            "LETTER", new double[]{216, 279});
+    private static final String DOMAIN = "com.example.spike.report.domain.";
+
+    private final JasperExpressionCompiler expressions = new JasperExpressionCompiler();
+
+    /**
+     * Table element height is the canvas block height in the designer
+     * (wizard default 30mm); the printed row/header/footer height is one
+     * text line. Capping keeps FE-created definitions from printing
+     * 30mm-tall rows while leaving row-height definitions (6mm) intact.
+     */
+    private static final int TABLE_ROW_MAX_PT = 18;
+
+    /** Synthetic footer aggregate variables, keyed by function+argument. */
+    private final Map<String, String> footerVariables = new LinkedHashMap<>();
+
+    private record Ctx(JasperDesign design, Map<String, String> fieldTypes) {
+    }
+
+    public JasperDesign compile(Map<String, Object> definition) throws JRException {
+        JasperDesign design = new JasperDesign();
+        design.setName(str(definition.get("key")));
+        design.setWhenNoDataType(WhenNoDataTypeEnum.NO_DATA_SECTION);
+        applyPage(design, map(definition.get("page")));
+        addStyles(design, list(definition.get("styles")));
+        Map<String, Object> dataset = map(definition.get("dataset"));
+        addFields(design, dataset);
+        addSortFields(design, dataset);
+        addParameters(design, list(definition.get("parameters")));
+        addHiddenParameters(design, definition);
+        applyWatermark(design, definition);
+        Map<String, JRDesignGroup> groups = addGroups(design, list(definition.get("groups")));
+        addVariables(design, list(definition.get("variables")));
+        Map<String, String> fieldTypes = new LinkedHashMap<>();
+        for (Map<String, Object> field : list(dataset.get("fields"))) {
+            fieldTypes.put(str(field.get("key")), str(field.get("type")));
+        }
+        applyBands(new Ctx(design, fieldTypes), definition, groups);
+        return design;
+    }
+
+    private void applyPage(JasperDesign design, Map<String, Object> page) {
+        double[] size = PAGE_MM.getOrDefault(str(page.get("size")), PAGE_MM.get("A4"));
+        boolean landscape = "LANDSCAPE".equals(str(page.get("orientation")));
+        int width = pt(landscape ? size[1] : size[0]);
+        int height = pt(landscape ? size[0] : size[1]);
+        Map<String, Object> margins = map(page.get("margins"));
+        int left = pt(lengthMm(map(margins.get("left"))));
+        int right = pt(lengthMm(map(margins.get("right"))));
+        design.setPageWidth(width);
+        design.setPageHeight(height);
+        design.setLeftMargin(left);
+        design.setRightMargin(right);
+        design.setTopMargin(pt(lengthMm(map(margins.get("top")))));
+        design.setBottomMargin(pt(lengthMm(map(margins.get("bottom")))));
+        design.setColumnWidth(width - left - right);
+    }
+
+    private void addStyles(JasperDesign design, List<Map<String, Object>> styles)
+            throws JRException {
+        JRDesignStyle base = new JRDesignStyle();
+        base.setName("base");
+        base.setFontName(FONT_FAMILY);
+        base.setFontSize(10f);
+        base.setPdfFontName(FONT_FAMILY);
+        base.setPdfEncoding("UTF-8");
+        design.addStyle(base);
+        for (Map<String, Object> style : styles) {
+            JRDesignStyle jr = new JRDesignStyle();
+            jr.setName(str(style.get("key")));
+            jr.setFontName(FONT_FAMILY);
+            jr.setPdfFontName(FONT_FAMILY);
+            jr.setPdfEncoding("UTF-8");
+            if (style.get("fontSizePt") instanceof Number n) {
+                jr.setFontSize(n.floatValue());
+            }
+            jr.setBold(Boolean.TRUE.equals(style.get("bold")));
+            jr.setItalic(Boolean.TRUE.equals(style.get("italic")));
+            if (str(style.get("color")) != null) {
+                jr.setForecolor(Color.decode(str(style.get("color"))));
+            }
+            if (str(style.get("backgroundColor")) != null) {
+                jr.setBackcolor(Color.decode(str(style.get("backgroundColor"))));
+                jr.setMode(ModeEnum.OPAQUE);
+            }
+            design.addStyle(jr);
+        }
+    }
+
+    private void addFields(JasperDesign design, Map<String, Object> dataset)
+            throws JRException {
+        for (Map<String, Object> field : list(dataset.get("fields"))) {
+            JRDesignField jr = new JRDesignField();
+            jr.setName(str(field.get("key")));
+            jr.setValueClass(valueClass(str(field.get("type"))));
+            design.addField(jr);
+        }
+    }
+
+    private static Class<?> valueClass(String type) {
+        return switch (type == null ? "STRING" : type) {
+            case "NUMBER", "MONEY" -> BigDecimal.class;
+            case "BOOLEAN" -> Boolean.class;
+            case "DATE" -> java.time.LocalDate.class;
+            case "DATETIME" -> java.time.LocalDateTime.class;
+            default -> String.class;
+        };
+    }
+
+    private void addSortFields(JasperDesign design, Map<String, Object> dataset)
+            throws JRException {
+        for (Map<String, Object> sort : list(dataset.get("sort"))) {
+            JRDesignSortField jr = new JRDesignSortField();
+            jr.setName(str(sort.get("field")));
+            jr.setType(SortFieldTypeEnum.FIELD);
+            jr.setOrder("DESC".equals(str(sort.get("direction")))
+                    ? SortOrderEnum.DESCENDING : SortOrderEnum.ASCENDING);
+            design.addSortField(jr);
+        }
+    }
+
+    private void addParameters(JasperDesign design, List<Map<String, Object>> parameters)
+            throws JRException {
+        for (Map<String, Object> parameter : parameters) {
+            JRDesignParameter jr = new JRDesignParameter();
+            jr.setName(str(parameter.get("key")));
+            jr.setValueClass(switch (str(parameter.get("type")) == null
+                    ? "STRING" : str(parameter.get("type"))) {
+                case "NUMBER" -> BigDecimal.class;
+                case "BOOLEAN" -> Boolean.class;
+                case "DATE" -> java.time.LocalDate.class;
+                case "DATETIME" -> java.time.LocalDateTime.class;
+                default -> String.class;
+            });
+            design.addParameter(jr);
+        }
+    }
+
+    private Map<String, JRDesignGroup> addGroups(JasperDesign design,
+                                                 List<Map<String, Object>> groups)
+            throws JRException {
+        Map<String, JRDesignGroup> byKey = new LinkedHashMap<>();
+        for (Map<String, Object> group : groups) {
+            JRDesignGroup jr = new JRDesignGroup();
+            jr.setName(str(group.get("key")));
+            jr.setExpression(expression("$F{" + str(group.get("field")) + "}"));
+            jr.setReprintHeaderOnEachPage(
+                    !Boolean.FALSE.equals(group.get("repeatHeader")));
+            jr.setStartNewPage(Boolean.TRUE.equals(group.get("startNewPage")));
+            design.addGroup(jr);
+            byKey.put(str(group.get("key")), jr);
+        }
+        return byKey;
+    }
+
+    private void addVariables(JasperDesign design, List<Map<String, Object>> variables)
+            throws JRException {
+        for (Map<String, Object> variable : variables) {
+            JRDesignVariable jr = new JRDesignVariable();
+            jr.setName(str(variable.get("key")));
+            jr.setValueClass(BigDecimal.class);
+            jr.setCalculation(switch (str(variable.get("calculation")) == null
+                    ? "NONE" : str(variable.get("calculation"))) {
+                case "SUM" -> CalculationEnum.SUM;
+                case "COUNT" -> CalculationEnum.COUNT;
+                case "AVERAGE" -> CalculationEnum.AVERAGE;
+                case "MIN" -> CalculationEnum.LOWEST;
+                case "MAX" -> CalculationEnum.HIGHEST;
+                default -> CalculationEnum.NOTHING;
+            });
+            jr.setExpression(expression(expressions.compile(map(variable.get("expression")))));
+            jr.setInitialValueExpression(expression("java.math.BigDecimal.ZERO"));
+            switch (str(variable.get("resetScope")) == null
+                    ? "REPORT" : str(variable.get("resetScope"))) {
+                case "PAGE" -> jr.setResetType(ResetTypeEnum.PAGE);
+                case "GROUP" -> {
+                    jr.setResetType(ResetTypeEnum.GROUP);
+                    jr.setResetGroup(str(variable.get("resetGroup")));
+                }
+                default -> jr.setResetType(ResetTypeEnum.REPORT);
+            }
+            design.addVariable(jr);
+        }
+    }
+
+    private void applyBands(Ctx ctx, Map<String, Object> definition,
+                            Map<String, JRDesignGroup> groups) {
+        JasperDesign design = ctx.design();
+        List<Map<String, Object>> bands = list(definition.get("bands"));
+        Map<String, Object> table = findTable(bands);
+        boolean hasPageHeader = bands.stream()
+                .anyMatch(b -> "PAGE_HEADER".equals(str(b.get("type"))));
+        boolean hasSummary = bands.stream()
+                .anyMatch(b -> "SUMMARY".equals(str(b.get("type"))));
+        if (table != null && !hasPageHeader) {
+            design.setPageHeader(tableHeaderBand(table));
+        }
+        for (Map<String, Object> band : bands) {
+            JRDesignBand jr = band(ctx, band);
+            switch (str(band.get("type"))) {
+                case "TITLE" -> design.setTitle(jr);
+                case "PAGE_HEADER" -> design.setPageHeader(mergeHeader(jr, table));
+                case "PAGE_FOOTER" -> design.setPageFooter(jr);
+                case "SUMMARY" -> design.setSummary(mergeSummary(ctx, jr, table));
+                case "NO_DATA" -> design.setNoData(jr);
+                case "DETAIL" -> ((JRDesignSection) design.getDetailSection()).addBand(jr);
+                case "GROUP_HEADER" -> ((JRDesignSection) groups
+                        .get(str(band.get("groupKey"))).getGroupHeaderSection()).addBand(jr);
+                case "GROUP_FOOTER" -> ((JRDesignSection) groups
+                        .get(str(band.get("groupKey"))).getGroupFooterSection()).addBand(jr);
+                default -> throw new IllegalArgumentException(
+                        "Loại dải không hỗ trợ: " + band.get("type"));
+            }
+        }
+        if (table != null && !hasSummary && hasFooter(table)) {
+            design.setSummary(tableFooterBand(ctx, table));
+        }
+    }
+
+    private JRDesignBand band(Ctx ctx, Map<String, Object> band) {
+        JRDesignBand jr = new JRDesignBand();
+        jr.setHeight(Math.max(1, pt(lengthMm(map(band.get("height"))))));
+        jr.setSplitType(switch (str(band.get("splitType")) == null
+                ? "STRETCH" : str(band.get("splitType"))) {
+            case "PREVENT" -> SplitTypeEnum.PREVENT;
+            case "IMMEDIATE" -> SplitTypeEnum.IMMEDIATE;
+            default -> SplitTypeEnum.STRETCH;
+        });
+        if (band.get("printWhen") != null) {
+            jr.setPrintWhenExpression(expression(
+                    expressions.compile(map(band.get("printWhen")))));
+        }
+        for (Map<String, Object> element : list(band.get("elements"))) {
+            addElement(ctx, jr::addElement, element);
+        }
+        int contentBottom = 0;
+        for (net.sf.jasperreports.engine.JRElement element : jr.getElements()) {
+            int bottom = element.getY() + element.getHeight();
+            contentBottom = Math.max(contentBottom, bottom);
+            if (bottom > jr.getHeight()) {
+                jr.setHeight(bottom);
+            }
+        }
+        // A detail band holding a table repeats once per row: its height
+        // is the row height, so shrink the canvas band height to content.
+        boolean detailWithTable = "DETAIL".equals(str(band.get("type")))
+                && list(band.get("elements")).stream()
+                        .anyMatch(e -> "TABLE".equals(str(e.get("type"))));
+        if (detailWithTable && contentBottom > 0) {
+            jr.setHeight(contentBottom);
+        }
+        return jr;
+    }
+
+    private void addElement(Ctx ctx,
+                            java.util.function.Consumer<JRDesignElement> group,
+                            Map<String, Object> element) {
+        String type = str(element.get("type"));
+        int x = pt(lengthMm(map(element.get("x"))));
+        int y = pt(lengthMm(map(element.get("y"))));
+        int width = Math.max(1, pt(lengthMm(map(element.get("width")))));
+        int height = Math.max(1, pt(lengthMm(map(element.get("height")))));
+        String style = str(element.get("styleKey")) == null
+                ? "base" : str(element.get("styleKey"));
+        switch (type == null ? "" : type) {
+            case "TEXT" -> {
+                JRDesignStaticText text = new JRDesignStaticText();
+                text.setText(str(element.get("text")) == null ? "" : str(element.get("text")));
+                place(text, x, y, width, height, style, element);
+                group.accept(text);
+            }
+            case "SIGNATURE" -> {
+                if (height < 36) {
+                    // Khung thap: mot dong nhan/ten, khong cat chu.
+                    if (element.get("expression") != null
+                            && str(element.get("text")) == null) {
+                        group.accept(textField(
+                                expressions.compile(map(
+                                        element.get("expression"))),
+                                x, y, width, height, style, null, null,
+                                element));
+                    } else {
+                        JRDesignStaticText text =
+                                new JRDesignStaticText();
+                        text.setText(str(element.get("text")) == null
+                                ? "Ký tên" : str(element.get("text")));
+                        place(text, x, y, width, height, style,
+                                element);
+                        group.accept(text);
+                    }
+                    break;
+                }
+                // Nhan ky, duong ky, ten nguoi ky ben duoi.
+                JRDesignStaticText label = new JRDesignStaticText();
+                label.setText(str(element.get("text")) == null
+                        ? "Ký tên" : str(element.get("text")));
+                place(label, x, y, width, Math.max(10, height / 3),
+                        style, element);
+                group.accept(label);
+                JRDesignLine line = new JRDesignLine();
+                place(line, x, y + height * 2 / 3, width, 1, style,
+                        element);
+                group.accept(line);
+                if (element.get("expression") != null) {
+                    group.accept(textField(
+                            expressions.compile(
+                                    map(element.get("expression"))),
+                            x, y + height * 2 / 3 + 2, width,
+                            Math.max(10, height / 3), style, null,
+                            "CENTER", element));
+                }
+            }
+            case "FIELD" -> group.accept(textField(
+                    expressions.compile(map(element.get("expression"))),
+                    x, y, width, height, style, str(element.get("format")), null, element));
+            case "PAGE_NUMBER" -> group.accept(textField(
+                    "\"Trang \" + $V{PAGE_NUMBER}", x, y, width, height, style,
+                    null, null, element));
+            case "LINE" -> {
+                JRDesignLine line = new JRDesignLine();
+                boolean vertical =
+                        "VERTICAL".equals(str(element.get("direction")));
+                place(line, x, y, vertical ? 1 : width,
+                        vertical ? height : Math.max(1, height),
+                        style, element);
+                group.accept(line);
+            }
+            case "SHAPE" -> {
+                String kind = str(element.get("shapeKind"));
+                if ("ELLIPSE".equals(kind)) {
+                    var ellipse = new net.sf.jasperreports.engine
+                            .design.JRDesignEllipse(null);
+                    place(ellipse, x, y, width, height, style,
+                            element);
+                    group.accept(ellipse);
+                } else {
+                    JRDesignRectangle rect = new JRDesignRectangle();
+                    if ("ROUNDED_RECTANGLE".equals(kind)) {
+                        rect.setRadius(12);
+                    }
+                    place(rect, x, y, width, height, style, element);
+                    group.accept(rect);
+                }
+            }
+            case "TABLE" -> addTableColumns(group, element);
+            case "IMAGE" -> group.accept(imageElement(ctx, element, x, y, width, height,
+                    style, DOMAIN + "ReportImageSource.toRenderable("
+                            + expressions.compile(map(element.get("expression"))) + ")",
+                    ScaleImageEnum.RETAIN_SHAPE));
+            case "BARCODE", "QR_CODE" -> {
+                Map<String, Object> barcode = map(element.get("barcode"));
+                String symbology = str(barcode.get("symbology")) == null
+                        ? ("QR_CODE".equals(type) ? "QR" : "CODE128")
+                        : str(barcode.get("symbology"));
+                boolean showText = !Boolean.FALSE.equals(barcode.get("showText"));
+                group.accept(imageElement(ctx, element, x, y, width, height, style,
+                        DOMAIN + "ReportBarcodeRenderer.render("
+                                + expressions.compile(map(element.get("expression")))
+                                + ", \"" + symbology + "\", " + showText + ")",
+                        "QR".equals(symbology)
+                                ? ScaleImageEnum.RETAIN_SHAPE
+                                : ScaleImageEnum.FILL_FRAME));
+            }
+            case "CHART" -> group.accept(chartElement(ctx, element, x, y, width, height, style));
+            case "SPARKLINE" -> group.accept(
+                    map(element.get("sparkline")).get("valueField") != null
+                            ? hiddenImage(ctx, element, "__spark_", x, y,
+                                    width, height, style)
+                            : sparklineElement(ctx, element, x, y, width,
+                                    height, style));
+            case "GAUGE" -> group.accept(gaugeElement(ctx, element, x, y, width, height, style));
+            case "MAP" -> group.accept(
+                    map(element.get("map")).get("regionField") != null
+                            ? hiddenImage(ctx, element, "__map_", x, y,
+                                    width, height, style)
+                            : mapElement(ctx, element, x, y, width, height,
+                                    style));
+            case "MATRIX" -> group.accept(matrixElement(ctx, element, x, y, width, height, style));
+            case "CROSSTAB" -> group.accept(
+                    crosstabElement(ctx, element, x, y, width, height,
+                            style));
+            case "RICH_TEXT" -> {
+                JRDesignTextField field = textField(
+                        literal(ReportRichTextSanitizer.sanitize(str(element.get("text")))),
+                        x, y, width, height, style, null, null, element);
+                field.setMarkup("styled");
+                group.accept(field);
+            }
+            case "CONTAINER" -> group.accept(containerElement(ctx, element, x, y, width, height, style));
+            case "PAGE_BREAK" -> {
+                JRDesignBreak pageBreak = new JRDesignBreak(ctx.design());
+                pageBreak.setType(BreakTypeEnum.PAGE);
+                place(pageBreak, x, y, width, Math.max(1, height), style, element);
+                group.accept(pageBreak);
+            }
+            case "CHECKBOX" -> {
+                String label = str(map(element.get("checkbox")).get("label"));
+                if (label == null) {
+                    label = str(element.get("text"));
+                }
+                group.accept(textField(
+                        DOMAIN + "ReportMath.checkboxText("
+                                + expressions.compile(map(element.get("expression")))
+                                + ", " + literal(label == null ? "" : label) + ")",
+                        x, y, width, height, style, null, null, element));
+            }
+            case "DATE_TIME" -> {
+                String format = str(element.get("format")) == null
+                        ? "dd/MM/yyyy HH:mm" : str(element.get("format"));
+                String value = element.get("expression") != null
+                        ? expressions.compile(map(element.get("expression")))
+                        : "new java.util.Date()";
+                group.accept(textField(
+                        DOMAIN + "ReportMath.formatDateTime(" + value + ", "
+                                + literal(format) + ")",
+                        x, y, width, height, style, null, null, element));
+            }
+            case "HYPERLINK" -> {
+                JRDesignTextField field = textField(
+                        literal(str(element.get("text")) == null ? "" : str(element.get("text"))),
+                        x, y, width, height, style, null, null, element);
+                field.setHyperlinkType(HyperlinkTypeEnum.REFERENCE);
+                field.setHyperlinkTarget(HyperlinkTargetEnum.BLANK);
+                field.setHyperlinkReferenceExpression(expression(
+                        literal(str(map(element.get("hyperlink")).get("url")))));
+                field.setForecolor(Color.decode("#0e7490"));
+                field.setUnderline(Boolean.TRUE);
+                group.accept(field);
+            }
+            case "TOC" -> {
+                // Entries only: page numbers are not known at design
+                // time, so none are fabricated.
+                List<Map<String, Object>> entries =
+                        list(map(element.get("toc")).get("entries"));
+                int lineHeight = Math.max(12, height
+                        / Math.max(1, entries.size()));
+                int lineY = y;
+                for (Map<String, Object> entry : entries) {
+                    int level = entry.get("level") instanceof Number n
+                            ? Math.max(1, Math.min(3, n.intValue())) : 1;
+                    JRDesignStaticText text = new JRDesignStaticText();
+                    text.setText(str(entry.get("label")) == null
+                            ? "" : str(entry.get("label")));
+                    text.setBold(level == 1);
+                    place(text, x + (level - 1) * 18, lineY,
+                            Math.max(1, width - (level - 1) * 18),
+                            lineHeight, style, element);
+                    group.accept(text);
+                    lineY += lineHeight;
+                }
+            }
+            case "SUBREPORT" -> {
+                var sub = new net.sf.jasperreports.engine.design
+                        .JRDesignSubreport(null);
+                String key = str(element.get("key"));
+                sub.setExpression(expression("$P{__sub_" + key + "}"));
+                sub.setDataSourceExpression(
+                        expression("$P{__subdata_" + key + "}"));
+                for (Map<String, Object> mapping
+                        : list(map(element.get("subreport"))
+                                .get("parameters"))) {
+                    var parameter = new net.sf.jasperreports.engine
+                            .design.JRDesignSubreportParameter();
+                    parameter.setName(str(mapping.get("key")));
+                    parameter.setExpression(expression(expressions
+                            .compile(map(mapping.get("expression")))));
+                    try {
+                        sub.addParameter(parameter);
+                    } catch (JRException e) {
+                        throw new IllegalArgumentException(
+                                "Tham số báo cáo con bị trùng", e);
+                    }
+                }
+                place(sub, x, y, width, height, style, element);
+                group.accept(sub);
+            }
+            default -> throw new IllegalArgumentException(
+                    "REPORT_ELEMENT_TYPE: loại phần tử không hỗ trợ: " + type);
+        }
+    }
+
+    private JRDesignImage imageElement(Ctx ctx, Map<String, Object> element,
+                                       int x, int y, int width, int height,
+                                       String style, String expressionText,
+                                       ScaleImageEnum scale) {
+        JRDesignImage image = new JRDesignImage(ctx.design());
+        image.setExpression(expression(expressionText));
+        image.setScaleImage(scale);
+        image.setHorizontalImageAlign(HorizontalImageAlignEnum.CENTER);
+        image.setVerticalImageAlign(VerticalImageAlignEnum.MIDDLE);
+        image.setOnErrorType(OnErrorTypeEnum.ERROR);
+        place(image, x, y, width, height, style, element);
+        return image;
+    }
+
+    private JRDesignChart chartElement(Ctx ctx, Map<String, Object> element,
+                                       int x, int y, int width, int height,
+                                       String style) {
+        Map<String, Object> chart = map(element.get("chart"));
+        String chartType = str(chart.get("chartType")) == null
+                ? "BAR" : str(chart.get("chartType"));
+        String title = str(chart.get("title"));
+        ChartTypeEnum jrType = switch (chartType) {
+            case "LINE" -> ChartTypeEnum.LINE;
+            case "AREA" -> ChartTypeEnum.AREA;
+            case "PIE", "DOUGHNUT" -> ChartTypeEnum.PIE;
+            default -> ChartTypeEnum.BAR;
+        };
+        JRDesignChart jr = newChart(ctx, element, jrType, x, y, width, height, style);
+        jr.setShowLegend("PIE".equals(chartType) || "DOUGHNUT".equals(chartType));
+        if (title != null && !title.isBlank()) {
+            jr.setTitleExpression(expression(literal(title)));
+        }
+        String category = expressions.compile(map(chart.get("categoryExpression")));
+        String value = expressions.compile(map(chart.get("valueExpression")));
+        if (jrType == ChartTypeEnum.PIE) {
+            JRDesignPieDataset dataset = new JRDesignPieDataset(null);
+            aggregateDataset(dataset);
+            dataset.setKeyExpression(expression(category));
+            dataset.setValueExpression(expression(value));
+            dataset.setLabelExpression(expression(category));
+            jr.setDataset(dataset);
+            if ("DOUGHNUT".equals(chartType)) {
+                jr.setCustomizerClass(DOMAIN + "ReportChartCustomizers$Doughnut");
+            }
+        } else {
+            jr.setDataset(categoryDataset(category, value,
+                    title == null || title.isBlank() ? "Giá trị" : title));
+        }
+        return jr;
+    }
+
+    private JRDesignChart sparklineElement(Ctx ctx, Map<String, Object> element,
+                                           int x, int y, int width, int height,
+                                           String style) {
+        Map<String, Object> sparkline = map(element.get("sparkline"));
+        JRDesignChart jr = newChart(ctx, element, ChartTypeEnum.LINE,
+                x, y, width, height, style);
+        jr.setShowLegend(Boolean.FALSE);
+        jr.setCustomizerClass(DOMAIN + "ReportChartCustomizers$Sparkline");
+        jr.setDataset(categoryDataset(
+                expressions.compile(map(sparkline.get("categoryExpression"))),
+                expressions.compile(map(sparkline.get("valueExpression"))),
+                "Giá trị"));
+        return jr;
+    }
+
+    private JRDesignCategoryDataset categoryDataset(String category, String value,
+                                                    String seriesName) {
+        JRDesignCategoryDataset dataset = new JRDesignCategoryDataset(null);
+        aggregateDataset(dataset);
+        JRDesignCategorySeries series = new JRDesignCategorySeries();
+        series.setSeriesExpression(expression(literal(seriesName)));
+        series.setCategoryExpression(expression(category));
+        series.setValueExpression(expression(value));
+        series.setLabelExpression(expression(category));
+        dataset.addCategorySeries(series);
+        return dataset;
+    }
+
+    private JRDesignChart gaugeElement(Ctx ctx, Map<String, Object> element,
+                                       int x, int y, int width, int height,
+                                       String style) {
+        Map<String, Object> gauge = map(element.get("gauge"));
+        double min = gauge.get("min") instanceof Number n ? n.doubleValue() : 0;
+        double max = gauge.get("max") instanceof Number n ? n.doubleValue() : 100;
+        JRDesignChart jr = newChart(ctx, element, ChartTypeEnum.METER,
+                x, y, width, height, style);
+        jr.setShowLegend(Boolean.FALSE);
+        jr.setEvaluationTime(EvaluationTimeEnum.NOW);
+        JRDesignValueDataset dataset = new JRDesignValueDataset(null);
+        dataset.setValueExpression(expression(
+                expressions.compile(map(element.get("expression")))));
+        jr.setDataset(dataset);
+        if (jr.getPlot() instanceof JRDesignMeterPlot plot) {
+            try {
+                JRDesignDataRange range = new JRDesignDataRange(null);
+                range.setLowExpression(expression(numberLiteral(min)));
+                range.setHighExpression(expression(numberLiteral(max)));
+                plot.setDataRange(range);
+                double third = (max - min) / 3.0;
+                plot.addInterval(meterInterval(min, min + third, "#fca5a5"));
+                plot.addInterval(meterInterval(min + third, min + 2 * third, "#fde68a"));
+                plot.addInterval(meterInterval(min + 2 * third, max, "#86efac"));
+            } catch (JRException e) {
+                throw new IllegalStateException(
+                        "REPORT_GAUGE_COMPILE: không dựng được đồng hồ đo", e);
+            }
+            plot.setUnits("");
+            plot.setTickCount(6);
+            plot.setTickInterval((max - min) / 5.0);
+            JRDesignValueDisplay display = new JRDesignValueDisplay(null, jr);
+            display.setMask(str(element.get("format")) == null
+                    ? "#,##0.##" : str(element.get("format")));
+            display.setFont(font(12f, true));
+            plot.setValueDisplay(display);
+        }
+        return jr;
+    }
+
+    private JRMeterInterval meterInterval(double low, double high, String color) {
+        JRMeterInterval interval = new JRMeterInterval();
+        JRDesignDataRange range = new JRDesignDataRange(null);
+        range.setLowExpression(expression(numberLiteral(low)));
+        range.setHighExpression(expression(numberLiteral(high)));
+        interval.setDataRange(range);
+        interval.setBackgroundColor(Color.decode(color));
+        interval.setAlpha(0.55);
+        return interval;
+    }
+
+    /**
+     * MAP renders the true coordinates as a scatter plot (x=longitude,
+     * y=latitude, series=label). There is deliberately no basemap:
+     * tile fetching from the renderer would be an external network
+     * call driven by report data.
+     */
+    private JRDesignChart mapElement(Ctx ctx, Map<String, Object> element,
+                                     int x, int y, int width, int height,
+                                     String style) {
+        Map<String, Object> mapProps = map(element.get("map"));
+        JRDesignChart jr = newChart(ctx, element, ChartTypeEnum.SCATTER,
+                x, y, width, height, style);
+        jr.setShowLegend(Boolean.TRUE);
+        jr.setCustomizerClass(DOMAIN + "ReportChartCustomizers$CoordinateMap");
+        JRDesignXyDataset dataset = new JRDesignXyDataset(null);
+        aggregateDataset(dataset);
+        JRDesignXySeries series = new JRDesignXySeries();
+        series.setSeriesExpression(expression(
+                "$F{" + str(mapProps.get("labelField")) + "}"));
+        series.setXValueExpression(expression(
+                "$F{" + str(mapProps.get("longitudeField")) + "}"));
+        series.setYValueExpression(expression(
+                "$F{" + str(mapProps.get("latitudeField")) + "}"));
+        series.setLabelExpression(expression(
+                "$F{" + str(mapProps.get("labelField")) + "}"));
+        dataset.addXySeries(series);
+        jr.setDataset(dataset);
+        if (jr.getPlot() instanceof JRDesignScatterPlot plot) {
+            plot.setXAxisLabelExpression(expression(literal("Kinh độ")));
+            plot.setYAxisLabelExpression(expression(literal("Vĩ độ")));
+        }
+        return jr;
+    }
+
+    private JRDesignChart newChart(Ctx ctx, Map<String, Object> element,
+                                   ChartTypeEnum type, int x, int y,
+                                   int width, int height, String style) {
+        JRDesignChart chart = new JRDesignChart(ctx.design(), type);
+        chart.setEvaluationTime(EvaluationTimeEnum.REPORT);
+        chart.setTitleFont(font(12f, true));
+        chart.setLegendFont(font(10f, false));
+        place(chart, x, y, width, height, style, element);
+        return chart;
+    }
+
+    private static void aggregateDataset(JRDesignElementDataset dataset) {
+        dataset.setIncrementType(IncrementTypeEnum.REPORT);
+        dataset.setResetType(DatasetResetTypeEnum.REPORT);
+    }
+
+    private static JRDesignFont font(float size, boolean bold) {
+        JRDesignFont font = new JRDesignFont(null);
+        font.setFontName(FONT_FAMILY);
+        font.setFontSize(size);
+        font.setBold(bold);
+        return font;
+    }
+
+    /**
+     * MATRIX as a real Jasper crosstab over the main dataset: row and
+     * column buckets from the named fields, one measure with the
+     * declared aggregation, row/column/grand totals. Column count is
+     * data-driven; the crosstab paginates columns when they overflow.
+     */
+    private JRDesignCrosstab matrixElement(Ctx ctx, Map<String, Object> element,
+                                           int x, int y, int width, int height,
+                                           String style) {
+        Map<String, Object> matrix = map(element.get("matrix"));
+        String rowField = str(matrix.get("rowField"));
+        String colField = str(matrix.get("colField"));
+        int headerHeight = 18;
+        int rowHeaderWidth = Math.max(70, Math.min(150, width / 4));
+        int cellWidth = Math.max(60, (width - rowHeaderWidth) / 4);
+        try {
+            JRDesignCrosstab crosstab = new JRDesignCrosstab(ctx.design());
+            JRDesignCrosstabDataset dataset = new JRDesignCrosstabDataset();
+            // Crosstab collects every main-dataset record as it flows
+            // (increment NONE) and resets per report; increment REPORT
+            // would starve it until the end and print nothing.
+            dataset.setIncrementType(IncrementTypeEnum.NONE);
+            dataset.setResetType(DatasetResetTypeEnum.REPORT);
+            crosstab.setDataset(dataset);
+            crosstab.setRepeatColumnHeaders(true);
+            crosstab.setRepeatRowHeaders(true);
+
+            JRDesignCrosstabRowGroup rowGroup = new JRDesignCrosstabRowGroup();
+            rowGroup.setName("row");
+            rowGroup.setWidth(rowHeaderWidth);
+            rowGroup.setBucket(bucket(ctx, rowField));
+            rowGroup.setHeader(cellContents(
+                    textField("$V{row}", 0, 0, rowHeaderWidth, headerHeight,
+                            "base", null, null, null), true));
+            rowGroup.setTotalPosition(CrosstabTotalPositionEnum.END);
+            rowGroup.setTotalHeader(cellContents(
+                    staticText("Tổng", rowHeaderWidth, headerHeight, true), true));
+            crosstab.addRowGroup(rowGroup);
+
+            JRDesignCrosstabColumnGroup colGroup = new JRDesignCrosstabColumnGroup();
+            colGroup.setName("col");
+            colGroup.setHeight(headerHeight);
+            colGroup.setBucket(bucket(ctx, colField));
+            colGroup.setHeader(cellContents(
+                    textField("$V{col}", 0, 0, cellWidth, headerHeight,
+                            "base", null, "CENTER", null), true));
+            colGroup.setTotalPosition(CrosstabTotalPositionEnum.END);
+            colGroup.setTotalHeader(cellContents(
+                    staticText("Tổng", cellWidth, headerHeight, true), true));
+            colGroup.setCrosstabHeader(cellContents(
+                    staticText(rowField == null ? "" : rowField,
+                            rowHeaderWidth, headerHeight, true), true));
+            crosstab.addColumnGroup(colGroup);
+
+            JRDesignCrosstabMeasure measure = new JRDesignCrosstabMeasure();
+            measure.setName("value");
+            measure.setValueClassName(BigDecimal.class.getName());
+            measure.setCalculation(switch (str(matrix.get("aggregation")) == null
+                    ? "SUM" : str(matrix.get("aggregation"))) {
+                case "COUNT" -> CalculationEnum.COUNT;
+                case "AVERAGE" -> CalculationEnum.AVERAGE;
+                case "MIN" -> CalculationEnum.LOWEST;
+                case "MAX" -> CalculationEnum.HIGHEST;
+                default -> CalculationEnum.SUM;
+            });
+            measure.setValueExpression(expression(
+                    expressions.compile(map(matrix.get("valueExpression")))));
+            crosstab.addMeasure(measure);
+
+            crosstab.addCell(matrixCell(cellWidth, headerHeight, null, null, false));
+            crosstab.addCell(matrixCell(cellWidth, headerHeight, "row", null, true));
+            crosstab.addCell(matrixCell(cellWidth, headerHeight, null, "col", true));
+            crosstab.addCell(matrixCell(cellWidth, headerHeight, "row", "col", true));
+
+            place(crosstab, x, y, width, Math.max(height, headerHeight * 2),
+                    style, element);
+            return crosstab;
+        } catch (JRException e) {
+            throw new IllegalStateException(
+                    "REPORT_MATRIX_COMPILE: không dựng được ma trận", e);
+        }
+    }
+
+    private JRDesignCrosstabBucket bucket(Ctx ctx, String field) {
+        JRDesignCrosstabBucket bucket = new JRDesignCrosstabBucket();
+        bucket.setExpression(expression("$F{" + field + "}"));
+        bucket.setValueClassName(
+                valueClass(ctx.fieldTypes().get(field)).getName());
+        return bucket;
+    }
+
+    private JRDesignCrosstabCell matrixCell(int width, int height,
+                                            String rowTotalGroup,
+                                            String colTotalGroup, boolean bold) {
+        JRDesignCrosstabCell cell = new JRDesignCrosstabCell();
+        cell.setWidth(width);
+        cell.setHeight(height);
+        cell.setRowTotalGroup(rowTotalGroup);
+        cell.setColumnTotalGroup(colTotalGroup);
+        JRDesignTextField field = textField("$V{value}", 0, 0, width, height,
+                "base", "#,##0.##", "RIGHT", null);
+        field.setBold(bold);
+        cell.setContents(cellContents(field, false));
+        return cell;
+    }
+
+    private JRDesignCellContents cellContents(JRDesignElement content, boolean header) {
+        JRDesignCellContents contents = new JRDesignCellContents();
+        contents.setStyleNameReference("base");
+        if (header) {
+            contents.setMode(ModeEnum.OPAQUE);
+            contents.setBackcolor(Color.decode("#e2e8f0"));
+        }
+        contents.getLineBox().getPen().setLineWidth(0.5f);
+        contents.getLineBox().getPen().setLineColor(Color.decode("#94a3b8"));
+        contents.addElement(content);
+        return contents;
+    }
+
+    private JRDesignStaticText staticText(String text, int width, int height,
+                                          boolean bold) {
+        JRDesignStaticText label = new JRDesignStaticText();
+        label.setText(text);
+        label.setX(0);
+        label.setY(0);
+        label.setWidth(width);
+        label.setHeight(height);
+        label.setStyleNameReference("base");
+        label.setBold(bold);
+        return label;
+    }
+
+    private JRDesignFrame containerElement(Ctx ctx, Map<String, Object> element,
+                                           int x, int y, int width, int height,
+                                           String style) {
+        JRDesignFrame frame = new JRDesignFrame(ctx.design());
+        place(frame, x, y, width, height, style, element);
+        JRDesignRectangle border = new JRDesignRectangle();
+        border.setX(0);
+        border.setY(0);
+        border.setWidth(width);
+        border.setHeight(height);
+        border.setStyleNameReference("base");
+        frame.addElement(border);
+        List<Map<String, Object>> children =
+                list(map(element.get("container")).get("children"));
+        if (children.isEmpty()) {
+            children = list(map(element.get("container"))
+                    .get("elements"));
+        }
+        for (Map<String, Object> child : children) {
+            addElement(ctx, frame::addElement, child);
+        }
+        return frame;
+    }
+
+    private void addTableColumns(java.util.function.Consumer<JRDesignElement> group,
+                                 Map<String, Object> element) {
+        int x = pt(lengthMm(map(element.get("x"))));
+        int y = pt(lengthMm(map(element.get("y"))));
+        int height = Math.min(TABLE_ROW_MAX_PT,
+                Math.max(1, pt(lengthMm(map(element.get("height"))))));
+        for (Map<String, Object> column : list(map(element.get("table")).get("columns"))) {
+            int width = Math.max(1, pt(lengthMm(map(column.get("width")))));
+            group.accept(textField(
+                    expressions.compile(map(column.get("expression"))),
+                    x, y, width, height, "base", str(column.get("format")),
+                    str(column.get("align")), element));
+            x += width;
+        }
+    }
+
+    private JRDesignBand tableHeaderBand(Map<String, Object> tableElement) {
+        JRDesignBand band = new JRDesignBand();
+        int height = Math.min(TABLE_ROW_MAX_PT,
+                Math.max(14, pt(lengthMm(map(tableElement.get("height"))))));
+        band.setHeight(height);
+        int x = pt(lengthMm(map(tableElement.get("x"))));
+        for (Map<String, Object> column : list(map(tableElement.get("table")).get("columns"))) {
+            int width = Math.max(1, pt(lengthMm(map(column.get("width")))));
+            JRDesignStaticText label = new JRDesignStaticText();
+            label.setText(str(column.get("label")));
+            label.setX(x);
+            label.setY(0);
+            label.setWidth(width);
+            label.setHeight(height);
+            label.setStyleNameReference("base");
+            label.setBold(true);
+            label.setHorizontalTextAlign(align(str(column.get("align"))));
+            band.addElement(label);
+            x += width;
+        }
+        return band;
+    }
+
+    private JRDesignBand tableFooterBand(Ctx ctx, Map<String, Object> tableElement) {
+        JRDesignBand band = new JRDesignBand();
+        int height = Math.min(TABLE_ROW_MAX_PT,
+                Math.max(14, pt(lengthMm(map(tableElement.get("height"))))));
+        band.setHeight(height);
+        int x = pt(lengthMm(map(tableElement.get("x"))));
+        for (Map<String, Object> column : list(map(tableElement.get("table")).get("columns"))) {
+            int width = Math.max(1, pt(lengthMm(map(column.get("width")))));
+            if (column.get("footerExpression") != null) {
+                band.addElement(textField(
+                        expressions.compile(map(column.get("footerExpression")),
+                                aggregate -> footerVariable(ctx, aggregate)),
+                        x, 0, width, height, "base", str(column.get("format")),
+                        str(column.get("align")), null));
+            }
+            x += width;
+        }
+        return band;
+    }
+
+    /**
+     * Binds a footer aggregate (SUM(field) from the table wizard) to a
+     * synthetic report variable. The validator allows aggregates only in
+     * variables and table footers; without this the wizard's grand total
+     * validated but refused at render time.
+     */
+    private String footerVariable(Ctx ctx, Map<String, Object> aggregate) {
+        String function = str(aggregate.get("function"));
+        List<Map<String, Object>> args = list(aggregate.get("args"));
+        String argument = args.isEmpty() ? "null" : expressions.compile(args.get(0));
+        String cacheKey = function + "(" + argument + ")";
+        String existing = footerVariables.get(cacheKey);
+        if (existing != null) {
+            return "$V{" + existing + "}";
+        }
+        String base = "footer_" + function.toLowerCase(java.util.Locale.ROOT)
+                + "_" + argument.replaceAll("[^A-Za-z0-9_]", "_");
+        if (base.length() > 56) {
+            base = base.substring(0, 56);
+        }
+        String name = base;
+        int suffix = 2;
+        while (ctx.design().getVariablesMap().containsKey(name)) {
+            name = base + "_" + suffix;
+            suffix += 1;
+        }
+        JRDesignVariable variable = new JRDesignVariable();
+        variable.setName(name);
+        variable.setValueClass(BigDecimal.class);
+        variable.setCalculation(switch (function == null ? "SUM" : function) {
+            case "COUNT" -> CalculationEnum.COUNT;
+            case "AVERAGE" -> CalculationEnum.AVERAGE;
+            case "MIN" -> CalculationEnum.LOWEST;
+            case "MAX" -> CalculationEnum.HIGHEST;
+            default -> CalculationEnum.SUM;
+        });
+        variable.setExpression(expression(argument));
+        variable.setInitialValueExpression(expression("java.math.BigDecimal.ZERO"));
+        variable.setResetType(ResetTypeEnum.REPORT);
+        try {
+            ctx.design().addVariable(variable);
+        } catch (JRException e) {
+            throw new IllegalStateException(
+                    "Không tạo được biến tổng hợp chân bảng", e);
+        }
+        footerVariables.put(cacheKey, name);
+        return "$V{" + name + "}";
+    }
+
+    private JRDesignBand mergeHeader(JRDesignBand existing, Map<String, Object> table) {
+        if (table == null) {
+            return existing;
+        }
+        JRDesignBand header = tableHeaderBand(table);
+        header.setHeight(existing.getHeight() + header.getHeight());
+        for (Object element : existing.getElements()) {
+            header.addElement((net.sf.jasperreports.engine.JRElement) element);
+        }
+        return header;
+    }
+
+    private JRDesignBand mergeSummary(Ctx ctx, JRDesignBand existing,
+                                      Map<String, Object> table) {
+        if (table == null || !hasFooter(table)) {
+            return existing;
+        }
+        JRDesignBand footer = tableFooterBand(ctx, table);
+        int offset = existing.getHeight();
+        footer.setHeight(offset + footer.getHeight());
+        for (Object element : existing.getElements()) {
+            footer.addElement((net.sf.jasperreports.engine.JRElement) element);
+        }
+        return footer;
+    }
+
+    private JRDesignTextField textField(String expressionText, int x, int y, int width,
+                                        int height, String style, String format,
+                                        String align, Map<String, Object> source) {
+        JRDesignTextField field = new JRDesignTextField();
+        field.setExpression(expression(expressionText));
+        field.setX(x);
+        field.setY(y);
+        field.setWidth(width);
+        field.setHeight(height);
+        field.setStyleNameReference(style);
+        field.setTextAdjust(net.sf.jasperreports.engine.type.TextAdjustEnum.STRETCH_HEIGHT);
+        field.setBlankWhenNull(true);
+        if (format != null) {
+            field.setPattern(format);
+        }
+        field.setHorizontalTextAlign(align(align));
+        if (source != null && source.get("printWhen") != null) {
+            field.setPrintWhenExpression(expression(
+                    expressions.compile(map(source.get("printWhen")))));
+        }
+        return field;
+    }
+
+    private void place(JRDesignElement element, int x, int y, int width, int height,
+                       String style, Map<String, Object> source) {
+        element.setX(x);
+        element.setY(y);
+        element.setWidth(width);
+        element.setHeight(height);
+        element.setStyleNameReference(style);
+        if (source != null && source.get("printWhen") != null) {
+            element.setPrintWhenExpression(expression(
+                    expressions.compile(map(source.get("printWhen")))));
+        }
+    }
+
+    private HorizontalTextAlignEnum align(String align) {
+        return switch (align == null ? "LEFT" : align) {
+            case "CENTER" -> HorizontalTextAlignEnum.CENTER;
+            case "RIGHT" -> HorizontalTextAlignEnum.RIGHT;
+            case "JUSTIFY" -> HorizontalTextAlignEnum.JUSTIFIED;
+            default -> HorizontalTextAlignEnum.LEFT;
+        };
+    }
+
+    private JRDesignImage hiddenImage(Ctx ctx,
+                                      Map<String, Object> element,
+                                      String prefix, int x, int y,
+                                      int width, int height,
+                                      String style) {
+        return imageElement(ctx, element, x, y, width, height, style,
+                "$P{" + prefix + str(element.get("key")) + "}",
+                ScaleImageEnum.RETAIN_SHAPE);
+    }
+
+    /** Real Jasper crosstab over the main dataset (summary band). */
+    private JRDesignCrosstab crosstabElement(
+            Ctx ctx, Map<String, Object> element, int x, int y,
+            int width, int height, String style) {
+        Map<String, Object> spec = map(element.get("crosstab"));
+        String aggregation = str(spec.get("aggregation")) == null
+                ? "SUM" : str(spec.get("aggregation"));
+        String format = str(spec.get("format")) == null
+                ? "#,##0" : str(spec.get("format"));
+        boolean totals = !Boolean.FALSE.equals(spec.get("showTotals"));
+        int headerHeight = 18;
+        int rowHeaderWidth = Math.max(70, Math.min(150, width / 4));
+        int cellWidth = Math.max(60, (width - rowHeaderWidth) / 4);
+        try {
+            JRDesignCrosstab crosstab = new JRDesignCrosstab(ctx.design());
+            JRDesignCrosstabDataset dataset =
+                    new JRDesignCrosstabDataset();
+            dataset.setIncrementType(IncrementTypeEnum.NONE);
+            dataset.setResetType(DatasetResetTypeEnum.REPORT);
+            dataset.setDataPreSorted(false);
+            crosstab.setDataset(dataset);
+            crosstab.setRepeatColumnHeaders(true);
+            crosstab.setRepeatRowHeaders(true);
+
+            JRDesignCrosstabRowGroup rowGroup =
+                    new JRDesignCrosstabRowGroup();
+            rowGroup.setName("rowGroup");
+            rowGroup.setWidth(rowHeaderWidth);
+            rowGroup.setBucket(bucket(ctx, str(spec.get("rowField"))));
+            rowGroup.setHeader(cellContents(
+                    textField("$V{rowGroup}", 0, 0, rowHeaderWidth,
+                            headerHeight, "base", null, null, null),
+                    true));
+            rowGroup.setTotalPosition(totals
+                    ? CrosstabTotalPositionEnum.END
+                    : CrosstabTotalPositionEnum.NONE);
+            rowGroup.setTotalHeader(cellContents(
+                    staticText("Tổng", rowHeaderWidth, headerHeight,
+                            true), true));
+            crosstab.addRowGroup(rowGroup);
+
+            JRDesignCrosstabColumnGroup colGroup =
+                    new JRDesignCrosstabColumnGroup();
+            colGroup.setName("columnGroup");
+            colGroup.setHeight(headerHeight);
+            colGroup.setBucket(bucket(ctx,
+                    str(spec.get("columnField"))));
+            colGroup.setHeader(cellContents(
+                    textField("$V{columnGroup}", 0, 0, cellWidth,
+                            headerHeight, "base", null, "CENTER",
+                            null), true));
+            colGroup.setTotalPosition(totals
+                    ? CrosstabTotalPositionEnum.END
+                    : CrosstabTotalPositionEnum.NONE);
+            colGroup.setTotalHeader(cellContents(
+                    staticText("Tổng", cellWidth, headerHeight, true),
+                    true));
+            colGroup.setCrosstabHeader(cellContents(
+                    staticText(str(spec.get("rowLabel")) == null
+                            ? "" : str(spec.get("rowLabel")),
+                            rowHeaderWidth, headerHeight, true), true));
+            crosstab.addColumnGroup(colGroup);
+
+            JRDesignCrosstabMeasure measure =
+                    new JRDesignCrosstabMeasure();
+            measure.setName("measure");
+            measure.setValueClassName(BigDecimal.class.getName());
+            measure.setCalculation(switch (aggregation) {
+                case "COUNT" -> CalculationEnum.COUNT;
+                case "AVERAGE" -> CalculationEnum.AVERAGE;
+                case "MIN" -> CalculationEnum.LOWEST;
+                case "MAX" -> CalculationEnum.HIGHEST;
+                default -> CalculationEnum.SUM;
+            });
+            measure.setValueExpression(expression(
+                    "COUNT".equals(aggregation)
+                            ? "java.math.BigDecimal.ONE"
+                            : "$F{" + str(spec.get("measureField"))
+                                    + "}"));
+            crosstab.addMeasure(measure);
+
+            crosstab.addCell(crosstabCell(cellWidth, headerHeight,
+                    null, null, format, false));
+            if (totals) {
+                crosstab.addCell(crosstabCell(cellWidth, headerHeight,
+                        "rowGroup", null, format, true));
+                crosstab.addCell(crosstabCell(cellWidth, headerHeight,
+                        null, "columnGroup", format, true));
+                crosstab.addCell(crosstabCell(cellWidth, headerHeight,
+                        "rowGroup", "columnGroup", format, true));
+            }
+            place(crosstab, x, y, width,
+                    Math.max(height, headerHeight * 2), style, element);
+            return crosstab;
+        } catch (JRException e) {
+            throw new IllegalStateException(
+                    "REPORT_CROSSTAB_COMPILE: không dựng được bảng chéo",
+                    e);
+        }
+    }
+
+    private JRDesignCrosstabCell crosstabCell(
+            int width, int height, String rowTotalGroup,
+            String colTotalGroup, String format, boolean bold) {
+        JRDesignCrosstabCell cell = new JRDesignCrosstabCell();
+        cell.setWidth(width);
+        cell.setHeight(height);
+        cell.setRowTotalGroup(rowTotalGroup);
+        cell.setColumnTotalGroup(colTotalGroup);
+        JRDesignTextField field = textField("$V{measure}", 0, 0,
+                width, height, "base", format, "RIGHT", null);
+        field.setBold(bold);
+        cell.setContents(cellContents(field, false));
+        return cell;
+    }
+
+    /** Declares renderer-filled hidden parameters for catalog elements. */
+    private void addHiddenParameters(JasperDesign design,
+                                     Map<String, Object> definition)
+            throws JRException {
+        for (Map<String, Object> element : allElements(definition)) {
+            String type = str(element.get("type"));
+            String key = str(element.get("key"));
+            if (key == null) {
+                continue;
+            }
+            if ("SPARKLINE".equals(type)
+                    && map(element.get("sparkline"))
+                            .get("valueField") != null) {
+                addHidden(design, "__spark_" + key,
+                        java.awt.image.BufferedImage.class);
+            } else if ("MAP".equals(type)
+                    && map(element.get("map")).get("regionField")
+                            != null) {
+                addHidden(design, "__map_" + key,
+                        java.awt.image.BufferedImage.class);
+            } else if ("SUBREPORT".equals(type)) {
+                addHidden(design, "__sub_" + key,
+                        net.sf.jasperreports.engine.JasperReport.class);
+                addHidden(design, "__subdata_" + key,
+                        net.sf.jasperreports.engine.JRDataSource.class);
+            }
+        }
+    }
+
+    private void addHidden(JasperDesign design, String name,
+                           Class<?> valueClass) throws JRException {
+        JRDesignParameter parameter = new JRDesignParameter();
+        parameter.setName(name);
+        parameter.setValueClass(valueClass);
+        parameter.setForPrompting(false);
+        design.addParameter(parameter);
+    }
+
+    /** All elements including container children, in band order. */
+    public static List<Map<String, Object>> allElements(
+            Map<String, Object> definition) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Map<String, Object> band : list(definition.get("bands"))) {
+            collectElements(list(band.get("elements")), out);
+        }
+        return out;
+    }
+
+    private static void collectElements(
+            List<Map<String, Object>> elements,
+            List<Map<String, Object>> out) {
+        for (Map<String, Object> element : elements) {
+            out.add(element);
+            if ("CONTAINER".equals(str(element.get("type")))) {
+                List<Map<String, Object>> children =
+                        list(map(element.get("container"))
+                                .get("children"));
+                if (children.isEmpty()) {
+                    children = list(map(element.get("container"))
+                            .get("elements"));
+                }
+                collectElements(children, out);
+            }
+        }
+    }
+
+    /** Background watermark band (page.watermark / forced sample mark). */
+    private void applyWatermark(JasperDesign design,
+                                Map<String, Object> definition) {
+        String watermark = str(map(definition.get("page"))
+                .get("watermark"));
+        if (watermark == null || watermark.isBlank()) {
+            return;
+        }
+        JRDesignBand background = new JRDesignBand();
+        background.setHeight(design.getPageHeight()
+                - design.getTopMargin() - design.getBottomMargin());
+        JRDesignStaticText text = new JRDesignStaticText();
+        text.setText(watermark);
+        text.setX(0);
+        text.setY(background.getHeight() / 2 - 30);
+        text.setWidth(design.getColumnWidth());
+        text.setHeight(60);
+        text.setStyleNameReference("base");
+        text.setFontSize(42f);
+        text.setBold(true);
+        text.setForecolor(new Color(0xE2, 0xE8, 0xF0));
+        text.setHorizontalTextAlign(HorizontalTextAlignEnum.CENTER);
+        background.addElement(text);
+        design.setBackground(background);
+    }
+
+    private Map<String, Object> findTable(List<Map<String, Object>> bands) {
+        for (Map<String, Object> band : bands) {
+            for (Map<String, Object> element : list(band.get("elements"))) {
+                if ("TABLE".equals(str(element.get("type")))) {
+                    return element;
+                }
+            }
+        }
+        return null;
+    }
+
+    private boolean hasFooter(Map<String, Object> tableElement) {
+        return list(map(tableElement.get("table")).get("columns")).stream()
+                .anyMatch(c -> c.get("footerExpression") != null);
+    }
+
+    private String literal(String value) {
+        Map<String, Object> expr = new LinkedHashMap<>();
+        expr.put("kind", "LITERAL");
+        expr.put("value", value);
+        return expressions.compile(expr);
+    }
+
+    private String numberLiteral(double value) {
+        Map<String, Object> expr = new LinkedHashMap<>();
+        expr.put("kind", "LITERAL");
+        expr.put("value", BigDecimal.valueOf(value));
+        return expressions.compile(expr);
+    }
+
+    private JRDesignExpression expression(String text) {
+        JRDesignExpression expression = new JRDesignExpression();
+        expression.setText(text);
+        return expression;
+    }
+
+    private static int pt(double mm) {
+        return (int) Math.round(mm * MM_TO_PT);
+    }
+
+    private static double lengthMm(Map<String, Object> length) {
+        if (length == null || !(length.get("value") instanceof Number n)) {
+            return 0;
+        }
+        return "pt".equals(str(length.get("unit")))
+                ? n.doubleValue() * 25.4 / 72.0 : n.doubleValue();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> map(Object value) {
+        return value instanceof Map ? (Map<String, Object>) value : Map.of();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> list(Object value) {
+        if (!(value instanceof List<?> raw)) {
+            return List.of();
+        }
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Object item : raw) {
+            if (item instanceof Map) {
+                out.add((Map<String, Object>) item);
+            }
+        }
+        return out;
+    }
+
+    private static String str(Object value) {
+        return value instanceof String s ? s : null;
+    }
+}

@@ -1,0 +1,280 @@
+import {
+  useCallback, useEffect, useMemo, useRef, useState,
+} from "react";
+import { designApi, DesignModel } from "../api/design";
+import { Identity } from "../api/types";
+import { recordBuilderApi } from "../api/recordBuilder";
+import { EditorLoading, toastApiError, toastError, toastSuccess }
+  from "../components/ui";
+import { usePublishEditorVersion } from "../components/editorVersion";
+import { useSaveAllRegistration } from "../components/saveAll";
+import ReportDesigner, { type ReportExportFormat } from "./ReportDesigner";
+import { createEmptyReport } from "./designerModel";
+import {
+  downloadBlob, fetchReportDataset, parseReportDefinition,
+  printBlob, renderReport, renderReportWithMeta,
+} from "./reportApi";
+import { sampleValue } from "./designerModel";
+import type { DatasetField, ReportDefinition } from "./reportTypes";
+
+/**
+ * Host Báo cáo trong Design shell: definition lưu ở content của
+ * model registry (expectedVersion chống ghi đè), nguồn dữ liệu là
+ * Loại bản ghi thật, preview/export gọi API server (RBAC + audit).
+ */
+
+const FIELD_TYPE: Record<string, DatasetField["type"]> = {
+  string: "STRING", text: "STRING", number: "NUMBER",
+  decimal: "MONEY", money: "MONEY", boolean: "BOOLEAN",
+  date: "DATE", datetime: "DATETIME",
+};
+
+export function ReportModelEditor({ identity, model, saveTabId,
+  onDirtyChange }: {
+  identity: Identity;
+  model: DesignModel;
+  saveTabId?: string;
+  onDirtyChange?: (dirty: boolean) => void;
+}) {
+  const [definition, setDefinition] = useState<ReportDefinition | null>(null);
+  const [version, setVersion] = useState(model.version);
+  const [savedJson, setSavedJson] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [previewMode, setPreviewMode] = useState<string | null>(null);
+  const [dataSources, setDataSources] =
+    useState<{ key: string; label: string }[]>([]);
+  const previewUrlRef = useRef<string | null>(null);
+  usePublishEditorVersion(`${model.type}/${model.key}`, version);
+
+  useEffect(() => {
+    let cancelled = false;
+    designApi.getModel(identity, model.key, model.type)
+      .then((full) => {
+        if (cancelled) return;
+        const parsed = parseReportDefinition(
+          full.content, model.refKey, model.name)
+          ?? createEmptyReport(model.refKey, model.name);
+        setDefinition(parsed);
+        setVersion(full.version);
+        setSavedJson(JSON.stringify(parsed));
+      })
+      .catch((e: unknown) => {
+        if (cancelled) return;
+        const empty = createEmptyReport(model.refKey, model.name);
+        setDefinition(empty);
+        setSavedJson(JSON.stringify(empty));
+        toastApiError(e);
+      });
+    recordBuilderApi.listTypes(identity)
+      .then((defs) => {
+        if (cancelled) return;
+        setDataSources(defs
+          .filter((d) => d.status === "PUBLISHED")
+          .map((d) => ({
+            key: d.typeKey,
+            label: d.labels?.vi ?? d.labels?.en ?? d.typeKey,
+          })));
+      })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [identity, model.key, model.type, model.refKey, model.name]);
+
+  useEffect(() => () => {
+    if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
+  }, []);
+
+  const dirty = useMemo(
+    () => definition != null && JSON.stringify(definition) !== savedJson,
+    [definition, savedJson]);
+  useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
+
+  const save = useCallback(async () => {
+    if (!definition) return;
+    setSaving(true);
+    try {
+      const saved = await designApi.saveModelContent(
+        identity, model, JSON.stringify(definition), version);
+      setVersion(saved.version);
+      setSavedJson(JSON.stringify(definition));
+      toastSuccess("Đã lưu");
+    } catch (e) {
+      toastApiError(e);
+      throw e;
+    } finally {
+      setSaving(false);
+    }
+  }, [definition, identity, model, version]);
+
+  useSaveAllRegistration(saveTabId, model.name, dirty, save);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        if (dirty && !saving) void save().catch(() => undefined);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [dirty, saving, save]);
+
+  const preview = useCallback(async (
+    def: ReportDefinition, parameters: Record<string, unknown> = {},
+  ) => {
+    setPreviewLoading(true);
+    setPreviewError(null);
+    try {
+      // Chua chon nguon/truong: preview mau (quyen update, rows mau
+      // sinh tu truong da khai). Co nguon that: preview du lieu
+      // that (quyen view), server resolve + masking.
+      const useSample = !def.dataset.sourceKey
+        || def.dataset.fields.length === 0;
+      const sampleRows = useSample
+        ? [0, 1, 2].map((row) => Object.fromEntries(
+          def.dataset.fields.map((f) => [f.key, sampleValue(f, row)])))
+        : undefined;
+      const result = await renderReportWithMeta(
+        identity, useSample ? "preview/sample" : "preview",
+        def, "PDF", parameters, sampleRows);
+      // Server may fall back to synthetic rows (no EXPORT grant):
+      // X-Report-Mode: sample must reach the UI label.
+      setPreviewMode(result.sample ? "sample" : result.mode);
+      if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
+      const url = URL.createObjectURL(result.blob);
+      previewUrlRef.current = url;
+      setPreviewUrl(url);
+    } catch (e) {
+      const message = e instanceof Error
+        ? e.message : "Không tạo được bản xem trước";
+      setPreviewError(message);
+      toastError(message);
+    } finally {
+      setPreviewLoading(false);
+    }
+  }, [identity]);
+
+  const samplePreview = useCallback(async (
+    def: ReportDefinition, rows: Record<string, unknown>[],
+  ) => {
+    setPreviewLoading(true);
+    setPreviewError(null);
+    try {
+      const result = await renderReportWithMeta(
+        identity, "preview/sample",
+        { ...def, page: { ...def.page,
+          watermark: def.page.watermark ?? "MẪU" } },
+        "PDF", {}, rows);
+      setPreviewMode("sample");
+      if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
+      const url = URL.createObjectURL(result.blob);
+      previewUrlRef.current = url;
+      setPreviewUrl(url);
+    } catch (e) {
+      const message = e instanceof Error
+        ? e.message : "Không tạo được bản xem trước mẫu";
+      setPreviewError(message);
+      toastError(message);
+    } finally {
+      setPreviewLoading(false);
+    }
+  }, [identity]);
+
+  const exportReport = useCallback(async (
+    def: ReportDefinition, format: ReportExportFormat,
+    parameters: Record<string, unknown> = {},
+  ) => {
+    try {
+      const blob = await renderReport(
+        identity, "export", def, format, parameters);
+      downloadBlob(blob, `${def.key}.${format.toLowerCase()}`);
+    } catch (e) {
+      toastError(e instanceof Error ? e.message : "Không xuất được báo cáo");
+    }
+  }, [identity]);
+
+  const printReport = useCallback(async (
+    def: ReportDefinition,
+    parameters: Record<string, unknown> = {},
+  ) => {
+    try {
+      const blob = await renderReport(
+        identity, "print", def, "PDF", parameters);
+      printBlob(blob);
+    } catch (e) {
+      toastError(e instanceof Error ? e.message : "Không in được báo cáo");
+    }
+  }, [identity]);
+
+  const onDataSourceChange = useCallback(async (sourceKey: string) => {
+    try {
+      // Catalog server: sensitive/masked suy tu record type + RBAC,
+      // khong tin khai bao client. Loi thi fallback record builder.
+      const catalog = await fetchReportDataset(identity, sourceKey)
+        .catch(() => null);
+      if (catalog && catalog.length > 0) {
+        setDefinition((current) => current ? {
+          ...current,
+          dataset: {
+            ...current.dataset,
+            sourceType: "RECORD_TYPE",
+            sourceKey,
+            fields: catalog.map((f) => ({
+              key: f.key,
+              label: f.label,
+              type: (FIELD_TYPE[f.type.toLowerCase()]
+                ?? f.type) as DatasetField["type"],
+              sensitive: f.sensitive || undefined,
+            })),
+          },
+        } : current);
+        return;
+      }
+      const def = await recordBuilderApi.getType(identity, sourceKey);
+      setDefinition((current) => current ? {
+        ...current,
+        dataset: {
+          ...current.dataset,
+          sourceType: "RECORD_TYPE",
+          sourceKey,
+          fields: def.fields
+            .filter((f) => f.kind === "SCALAR")
+            .map((f) => ({
+              key: f.name,
+              label: f.labels?.vi ?? f.labels?.en ?? f.name,
+              type: FIELD_TYPE[(f.typeRef ?? "string").toLowerCase()]
+                ?? "STRING",
+              sensitive: f.sensitive || undefined,
+            })),
+        },
+      } : current);
+    } catch (e) {
+      toastApiError(e);
+    }
+  }, [identity]);
+
+  if (!definition) return <EditorLoading centered />;
+
+  return (
+    <ReportDesigner
+      value={definition}
+      onChange={setDefinition}
+      onSave={() => void save().catch(() => undefined)}
+      dirty={dirty}
+      saving={saving}
+      onPreview={(def, parameters) => void preview(def, parameters)}
+      onSamplePreview={(def, rows) => void samplePreview(def, rows)}
+      onExport={(def, format, parameters) =>
+        void exportReport(def, format, parameters)}
+      onPrint={(def, parameters) => void printReport(def, parameters)}
+      previewUrl={previewUrl}
+      previewMode={previewMode}
+      previewLoading={previewLoading}
+      previewError={previewError}
+      dataSources={dataSources}
+      onDataSourceChange={(key) => void onDataSourceChange(key)}
+    />
+  );
+}

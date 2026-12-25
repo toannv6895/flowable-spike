@@ -1,0 +1,312 @@
+/** Canonical report schema v1 (contracts/report/report-definition.schema.json).
+ * The designer edits this shape only; JRXML is a server-side compile output. */
+
+export type Length = { value: number; unit: "mm" | "pt" };
+
+export type Expression = {
+  kind: "LITERAL" | "PARAMETER" | "FIELD" | "VARIABLE" | "FUNCTION" | "BINARY" | "CONDITIONAL";
+  ref?: string;
+  value?: string | number | boolean | null;
+  function?: string;
+  operator?: string;
+  args?: Expression[];
+};
+
+export type BandType =
+  | "TITLE" | "PAGE_HEADER" | "GROUP_HEADER" | "DETAIL"
+  | "GROUP_FOOTER" | "SUMMARY" | "PAGE_FOOTER" | "NO_DATA";
+
+/** Element catalog (23 canonical types + CROSSTAB lat render), grouped in the palette as
+ * Chữ / Dữ liệu / Biểu đồ / Mã / Trang. */
+export type ElementType =
+  | "TEXT" | "RICH_TEXT" | "FIELD" | "IMAGE" | "LINE" | "SHAPE"
+  | "CONTAINER" | "TABLE" | "MATRIX" | "CHART" | "SPARKLINE" | "GAUGE"
+  | "MAP" | "BARCODE" | "QR_CODE" | "CHECKBOX" | "SIGNATURE" | "HYPERLINK"
+  | "DATE_TIME" | "PAGE_NUMBER" | "PAGE_BREAK" | "TOC" | "SUBREPORT"
+  | "CROSSTAB";
+
+export const ELEMENT_TYPES: ElementType[] = [
+  "TEXT", "RICH_TEXT", "FIELD", "IMAGE", "LINE", "SHAPE", "CONTAINER",
+  "TABLE", "MATRIX", "CHART", "SPARKLINE", "GAUGE", "MAP", "BARCODE",
+  "QR_CODE", "CHECKBOX", "SIGNATURE", "HYPERLINK", "DATE_TIME",
+  "PAGE_NUMBER", "PAGE_BREAK", "TOC", "SUBREPORT", "CROSSTAB",
+];
+
+/** Short Vietnamese label per element type (palette, status, validation). */
+export const ELEMENT_LABELS: Record<ElementType, string> = {
+  TEXT: "Nhãn",
+  RICH_TEXT: "Đoạn văn",
+  FIELD: "Trường",
+  IMAGE: "Ảnh",
+  LINE: "Đường kẻ",
+  SHAPE: "Hình",
+  CONTAINER: "Khung chứa",
+  TABLE: "Bảng",
+  MATRIX: "Ma trận",
+  CHART: "Biểu đồ",
+  SPARKLINE: "Xu hướng",
+  GAUGE: "Mức đo",
+  MAP: "Bản đồ",
+  BARCODE: "Mã vạch",
+  QR_CODE: "Mã QR",
+  CHECKBOX: "Ô chọn",
+  SIGNATURE: "Chữ ký",
+  HYPERLINK: "Liên kết",
+  DATE_TIME: "Ngày giờ",
+  PAGE_NUMBER: "Số trang",
+  PAGE_BREAK: "Ngắt trang",
+  TOC: "Mục lục",
+  SUBREPORT: "Báo cáo con",
+  CROSSTAB: "Bảng chéo",
+};
+
+export type ChartType = "BAR" | "COLUMN" | "LINE" | "AREA" | "PIE" | "DONUT";
+export const CHART_TYPES: ChartType[] = [
+  "COLUMN", "BAR", "LINE", "AREA", "PIE", "DONUT",
+];
+
+// Contract (contracts/report/report-definition.schema.json + server
+// validator): barcode accepts CODE128/EAN13 (QR only via QR_CODE).
+export type BarcodeSymbology = "CODE128" | "EAN13";
+export const BARCODE_SYMBOLOGIES: BarcodeSymbology[] = ["CODE128", "EAN13"];
+
+// Contract: matrix aggregation is SUM/COUNT/AVERAGE only.
+export type MatrixAggregation = "SUM" | "COUNT" | "AVERAGE";
+export const MATRIX_AGGREGATIONS: MatrixAggregation[] = [
+  "SUM", "COUNT", "AVERAGE",
+];
+
+export type ChartProps = {
+  chartType: ChartType;
+  categoryExpression?: Expression;
+  valueExpression?: Expression;
+  title?: string;
+};
+
+export type BarcodeProps = { symbology: BarcodeSymbology; showText: boolean };
+
+export type MatrixProps = {
+  rowField: string;
+  colField: string;
+  valueExpression?: Expression;
+  aggregation: MatrixAggregation;
+};
+
+export type ContainerProps = {
+  children?: ReportElement[];
+  elements?: ReportElement[];
+};
+
+export type CrosstabProps = {
+  rowField: string;
+  columnField: string;
+  measureField: string;
+  aggregation: MatrixAggregation;
+  rowLabel?: string;
+  format?: string;
+  showTotals?: boolean;
+};
+
+export type SubreportProps = {
+  reportKey: string;
+  parameters: { key: string; expression?: Expression }[];
+};
+
+export type TocProps = {
+  maxLevel?: number;
+  entries?: { label: string; level?: 1 | 2 | 3 }[];
+};
+
+export type CheckboxProps = { label: string };
+
+export type GaugeProps = { min: number; max: number; label?: string };
+
+export type SparklineProps = {
+  categoryExpression?: Expression;
+  valueExpression?: Expression;
+  valueField?: string;
+};
+
+export type MapProps = {
+  latitudeField?: string;
+  longitudeField?: string;
+  labelField?: string;
+  regionField?: string;
+  valueField?: string;
+  aggregation?: "SUM" | "COUNT";
+};
+
+/** url must be https (validated locally and server-side). */
+export type HyperlinkProps = { url: string };
+
+export type TableColumn = {
+  key: string;
+  label: string;
+  width: Length;
+  align?: "LEFT" | "CENTER" | "RIGHT";
+  format?: string;
+  expression: Expression;
+  footerExpression?: Expression;
+};
+
+export type ReportElement = {
+  key: string;
+  type: ElementType;
+  x: Length;
+  y: Length;
+  width: Length;
+  height: Length;
+  text?: string;
+  expression?: Expression;
+  format?: string;
+  styleKey?: string;
+  printWhen?: Expression;
+  table?: { columns: TableColumn[]; repeatHeader: boolean };
+  chart?: ChartProps;
+  barcode?: BarcodeProps;
+  matrix?: MatrixProps;
+  crosstab?: CrosstabProps;
+  shapeKind?: "RECTANGLE" | "ELLIPSE" | "ROUNDED_RECTANGLE";
+  direction?: "HORIZONTAL" | "VERTICAL";
+  container?: ContainerProps;
+  subreport?: SubreportProps;
+  toc?: TocProps;
+  checkbox?: CheckboxProps;
+  gauge?: GaugeProps;
+  sparkline?: SparklineProps;
+  map?: MapProps;
+  hyperlink?: HyperlinkProps;
+};
+
+export type ReportBand = {
+  key: string;
+  type: BandType;
+  groupKey?: string;
+  height: Length;
+  elements: ReportElement[];
+  splitType?: "STRETCH" | "PREVENT" | "IMMEDIATE";
+  printWhen?: Expression;
+  repeatOnNewPage?: boolean;
+  keepTogether?: boolean;
+  breakBefore?: boolean;
+  breakAfter?: boolean;
+};
+
+export type DatasetField = {
+  key: string;
+  label: string;
+  type: "STRING" | "NUMBER" | "MONEY" | "BOOLEAN" | "DATE" | "DATETIME" | "IMAGE_REF";
+  format?: string;
+  sensitive?: boolean;
+};
+
+export type ReportParameter = {
+  key: string;
+  label: string;
+  type: string;
+  required: boolean;
+  defaultValue?: string | number | boolean | null;
+  options?: { value: string | number | boolean; label: string }[];
+  sensitive?: boolean;
+  filter?: { field: string; op: string };
+};
+
+export type ReportGroup = {
+  key: string;
+  field: string;
+  label?: string;
+  repeatHeader?: boolean;
+  startNewPage?: boolean;
+};
+
+export type ReportVariable = {
+  key: string;
+  calculation: string;
+  resetScope: string;
+  resetGroup?: string;
+  evaluationTime: string;
+  expression: Expression;
+};
+
+export type ReportStyle = {
+  key: string;
+  fontSizePt?: number;
+  bold?: boolean;
+  italic?: boolean;
+  color?: string;
+  backgroundColor?: string;
+  align?: "LEFT" | "CENTER" | "RIGHT" | "JUSTIFY";
+  border?: boolean;
+};
+
+/** Pageless (continuous scroll) view: sections reference existing bands
+ * by key. Additive frontend extension; bands stay the single source for
+ * paged render/export, so enabling it cannot drift the printed layout. */
+export type PagelessSection = {
+  key: string;
+  title?: string;
+  bandKeys: string[];
+  hidden?: boolean;
+};
+
+export type PagelessView = {
+  enabled: boolean;
+  sections: PagelessSection[];
+};
+
+export type ReportViews = {
+  pageless?: PagelessView;
+};
+
+export type ReportDefinition = {
+  schemaVersion: 1;
+  key: string;
+  version?: number;
+  status?: "draft" | "published";
+  contentHash?: string;
+  name: string;
+  description?: string;
+  locale: string;
+  page: {
+    size: "A4" | "A5" | "LETTER";
+    orientation: "PORTRAIT" | "LANDSCAPE";
+    margins: { top: Length; right: Length; bottom: Length; left: Length };
+    watermark?: string;
+  };
+  dataset: {
+    sourceType: "RECORD_TYPE" | "GRID_VIEW" | "SAVED_QUERY" | "DATA_OBJECT" | "SAMPLE";
+    sourceKey: string;
+    maxRows: number;
+    fields: DatasetField[];
+    sort?: { field: string; direction: "ASC" | "DESC" }[];
+  };
+  parameters?: ReportParameter[];
+  groups?: ReportGroup[];
+  variables?: ReportVariable[];
+  styles?: ReportStyle[];
+  bands: ReportBand[];
+  views?: ReportViews;
+};
+
+export const mm = (value: number): Length => ({ value, unit: "mm" });
+
+export const PAGE_MM: Record<string, [number, number]> = {
+  A4: [210, 297],
+  A5: [148, 210],
+  LETTER: [216, 279],
+};
+
+export function pageSizeMm(def: ReportDefinition): [number, number] {
+  const [w, h] = PAGE_MM[def.page.size] ?? PAGE_MM.A4;
+  return def.page.orientation === "LANDSCAPE" ? [h, w] : [w, h];
+}
+
+export function printableWidthMm(def: ReportDefinition): number {
+  const [pageWidth] = pageSizeMm(def);
+  return pageWidth - def.page.margins.left.value - def.page.margins.right.value;
+}
+
+export function printableHeightMm(def: ReportDefinition): number {
+  const [, pageHeight] = pageSizeMm(def);
+  return pageHeight - def.page.margins.top.value - def.page.margins.bottom.value;
+}

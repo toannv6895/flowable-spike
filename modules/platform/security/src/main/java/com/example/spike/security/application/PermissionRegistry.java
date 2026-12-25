@@ -256,6 +256,14 @@ public class PermissionRegistry {
                 def("design:model:update", "Sửa mô hình"),
                 def("design:model:delete", "Xoá mô hình"),
                 def("design:model:publish", "Phát hành mô hình"),
+                def("design:report:view", "Xem trước báo cáo"),
+                def("design:report:export", "Xuất/in báo cáo"),
+                // Report template render (/api/report-templates):
+                // view = preview dữ liệu thật, update = preview
+                // nháp với rows mẫu, export = in/xuất file.
+                def("report:report:view", "Xem trước báo cáo"),
+                def("report:report:update", "Thiết kế báo cáo"),
+                def("report:report:export", "Xuất/in báo cáo"),
                 // Work.
                 def("work:case:view", "Xem hồ sơ"),
                 def("work:case:create", "Tạo hồ sơ"),

@@ -1,0 +1,726 @@
+package com.example.spike.report.application;
+
+import java.io.ByteArrayOutputStream;
+import java.util.jar.JarFile;
+import java.util.ArrayList;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.Path;
+import java.nio.file.Files;
+import java.io.InputStream;
+import java.io.File;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.TimeZone;
+
+import com.example.spike.report.api.ReportValidationError;
+import com.example.spike.report.domain.ElementImages;
+import com.example.spike.report.domain.JasperDesignCompiler;
+import com.example.spike.report.domain.ReportDefinitionValidator;
+
+import net.sf.jasperreports.engine.DefaultJasperReportsContext;
+import net.sf.jasperreports.engine.JRException;
+import net.sf.jasperreports.engine.JRParameter;
+import net.sf.jasperreports.engine.JasperCompileManager;
+import net.sf.jasperreports.engine.JasperFillManager;
+import net.sf.jasperreports.engine.JasperPrint;
+import net.sf.jasperreports.engine.JasperReport;
+import net.sf.jasperreports.engine.data.JRMapCollectionDataSource;
+import net.sf.jasperreports.engine.design.JasperDesign;
+import net.sf.jasperreports.engine.export.ooxml.JRDocxExporter;
+import net.sf.jasperreports.engine.export.ooxml.JRXlsxExporter;
+import net.sf.jasperreports.engine.fill.JRSwapFileVirtualizer;
+import net.sf.jasperreports.engine.util.JRSwapFile;
+import net.sf.jasperreports.export.SimpleDocxReportConfiguration;
+import net.sf.jasperreports.export.SimpleExporterInput;
+import net.sf.jasperreports.export.SimpleOutputStreamExporterOutput;
+import net.sf.jasperreports.export.SimpleXlsxReportConfiguration;
+import net.sf.jasperreports.governors.MaxPagesGovernor;
+import net.sf.jasperreports.governors.TimeoutGovernor;
+import net.sf.jasperreports.pdf.JRPdfExporter;
+import net.sf.jasperreports.pdf.SimplePdfExporterConfiguration;
+
+/**
+ * Render definition da validate bang rows da phan quyen. PDF la
+ * canonical preview/print; XLSX la xuat du lieu; DOCX best-effort.
+ * Gioi han cung: governor max-pages + timeout cua JasperReports
+ * (max-pages chi ap PDF/DOCX; XLSX la xuat du lieu khong phan
+ * trang nen chi bi tran dong/timeout/output, khong bi tran trang
+ * chan oan o 10k dong), virtualizer swap-file khi nhieu dong,
+ * output cap byte. Tham so
+ * chi nhan khoa da khai trong definition (allowlist o
+ * ReportParameters, kiem lai tai day); tham so he thong do
+ * renderer tu dat sau cung, client khong de duoc.
+ */
+public final class JasperReportRenderer {
+
+    public enum Format {
+        PDF, XLSX, DOCX
+    }
+
+    /** Gioi han render; mac dinh cho duong dong bo. */
+    public record Limits(int maxPages, long timeoutMillis,
+                         int maxOutputBytes,
+                         int virtualizerThresholdRows) {
+        public static Limits defaults() {
+            return new Limits(200, 30_000L, 20 * 1024 * 1024, 1_000);
+        }
+    }
+
+    /** Definition khong qua validator. */
+    public static final class InvalidDefinition extends RuntimeException {
+        private final List<ReportValidationError> errors;
+
+        public InvalidDefinition(List<ReportValidationError> errors) {
+            super("Định nghĩa báo cáo không hợp lệ: " + errors);
+            this.errors = errors;
+        }
+
+        public List<ReportValidationError> errors() {
+            return errors;
+        }
+    }
+
+    /**
+     * Server-resolved subreport: definition + authorised rows supplied
+     * by the service layer after tenant/RBAC checks on that report.
+     * A definition never embeds another definition, so a template
+     * cannot smuggle an unreviewed report past the validator.
+     */
+    public record SubreportInput(Map<String, Object> definition,
+                                 List<Map<String, Object>> rows) {
+    }
+
+    public static final String SAMPLE_WATERMARK = "DỮ LIỆU MẪU";
+    private static final int MAX_SUBREPORT_DEPTH = 2;
+
+    /** Output vuot cap byte. */
+    public static final class OutputTooLarge extends RuntimeException {
+        public OutputTooLarge(int cap) {
+            super("Báo cáo vượt giới hạn kích thước " + cap + " byte");
+        }
+    }
+
+    private final ReportDefinitionValidator validator =
+            new ReportDefinitionValidator();
+    private final JasperDesignCompiler compiler =
+            new JasperDesignCompiler();
+    private final Limits limits;
+
+    // Compiled-report cache theo hash dinh nghia + governor limits
+    // (giu tu report-designer 4503e956, them tran 64 entry): preview
+    // lap lai khong compile JRXML + javac moi lan.
+    private static final int COMPILE_CACHE_MAX = 64;
+    private static final java.util.concurrent.ConcurrentHashMap<String,
+            JasperReport> COMPILE_CACHE =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    public JasperReportRenderer() {
+        this(Limits.defaults());
+    }
+
+    public JasperReportRenderer(Limits limits) {
+        this.limits = limits;
+    }
+
+    public Limits limits() {
+        return limits;
+    }
+
+    static {
+        ensureCompilerClasspath();
+    }
+
+    /**
+     * JasperReports compiles report expressions with javac, which
+     * cannot see jars nested inside the Spring Boot fat jar
+     * (BOOT-INF/lib). Extract the JasperReports jar once and point
+     * the compiler classpath at it; on a plain classpath (tests,
+     * exploded deployment) the code source is already a real file.
+     */
+    private static void ensureCompilerClasspath() {
+        try {
+            var source = JasperReport.class.getProtectionDomain()
+                    .getCodeSource();
+            if (source == null || source.getLocation() == null) {
+                return;
+            }
+            String location = source.getLocation().toString();
+            String classpath = null;
+            if (location.contains("BOOT-INF/lib/")) {
+                // jar:file:/app.jar!/BOOT-INF/lib/x.jar!/ (Boot 3)
+                // jar:nested:/app.jar/!BOOT-INF/lib/x.jar!/ (Boot 4)
+                int boot = location.indexOf("BOOT-INF/lib/");
+                String outer = location.substring(0, boot)
+                        .replaceFirst("^jar:(file:|nested:)", "")
+                        .replaceAll("[!/]+$", "");
+                classpath = extractBootClasspath(Path.of(outer));
+            } else if (location.startsWith("file:")
+                    && location.endsWith(".jar")) {
+                classpath = Path.of(source.getLocation().toURI())
+                        .toString();
+            }
+            if (classpath != null && !classpath.isEmpty()) {
+                String existing = System.getProperty("java.class.path", "");
+                DefaultJasperReportsContext.getInstance().setProperty(
+                        "net.sf.jasperreports.compiler.classpath",
+                        classpath + File.pathSeparator + existing);
+            }
+        } catch (Exception ignored) {
+            // Plain-classpath runs compile without this; a failure here
+            // surfaces as the usual Jasper compile error at render.
+        }
+    }
+
+    /**
+     * Extracts what the Jasper expression compiler (javac) must see
+     * from a Spring Boot fat jar: the JasperReports jars, the chart
+     * engine and ZXing (barcode), plus this module's domain classes
+     * that generated expressions call (ReportMath, barcode/image
+     * runtime gates, chart customisers). Nested jars and
+     * BOOT-INF/classes are invisible to javac otherwise.
+     */
+    static String extractBootClasspath(Path outerJar) throws java.io.IOException {
+        Path dir = Files.createTempDirectory("jasperreports-compiler-");
+        dir.toFile().deleteOnExit();
+        List<String> entries = new ArrayList<>();
+        Path classesDir = dir.resolve("classes");
+        boolean classesAdded = false;
+        try (JarFile jar = new JarFile(outerJar.toFile())) {
+            var jarEntries = jar.entries();
+            while (jarEntries.hasMoreElements()) {
+                var entry = jarEntries.nextElement();
+                String name = entry.getName();
+                if (entry.isDirectory()) {
+                    continue;
+                }
+                if (name.startsWith("BOOT-INF/lib/")
+                        && name.endsWith(".jar")
+                        && isCompilerJar(name.substring("BOOT-INF/lib/".length()))) {
+                    Path extracted = dir.resolve(
+                            Path.of(name).getFileName().toString());
+                    try (InputStream in = jar.getInputStream(entry)) {
+                        Files.copy(in, extracted,
+                                StandardCopyOption.REPLACE_EXISTING);
+                    }
+                    extracted.toFile().deleteOnExit();
+                    entries.add(extracted.toString());
+                } else if (name.startsWith(
+                        "BOOT-INF/classes/com/example/spike/report/domain/")
+                        && name.endsWith(".class")) {
+                    Path target = classesDir.resolve(
+                            name.substring("BOOT-INF/classes/".length()));
+                    Files.createDirectories(target.getParent());
+                    try (InputStream in = jar.getInputStream(entry)) {
+                        Files.copy(in, target,
+                                StandardCopyOption.REPLACE_EXISTING);
+                    }
+                    target.toFile().deleteOnExit();
+                    if (!classesAdded) {
+                        entries.add(classesDir.toString());
+                        classesAdded = true;
+                    }
+                }
+            }
+        }
+        return String.join(File.pathSeparator, entries);
+    }
+
+    private static boolean isCompilerJar(String fileName) {
+        return fileName.startsWith("jasperreports")
+                || fileName.startsWith("jfreechart")
+                // ZXing core artifact name is plain "core-<version>.jar".
+                || fileName.matches("core-3\\..*\\.jar");
+    }
+
+    public JasperPrint fill(Map<String, Object> definition,
+                            List<Map<String, Object>> rows,
+                            Map<String, Object> parameters)
+            throws JRException {
+        return fillInternal(definition, rows, parameters, false,
+                Format.PDF, Map.of(), false, 0,
+                new java.util.HashSet<>()).print();
+    }
+
+    public JasperPrint fill(Map<String, Object> definition,
+                            List<Map<String, Object>> rows,
+                            Map<String, Object> parameters,
+                            Map<String, SubreportInput> subreports)
+            throws JRException {
+        return fillInternal(definition, rows, parameters, false,
+                Format.PDF,
+                subreports == null ? Map.of() : subreports, false, 0,
+                new java.util.HashSet<>()).print();
+    }
+
+    /**
+     * Spreadsheet formula injection guard for XLSX cells (OWASP
+     * CSV injection): a cell whose first meaningful character is
+     * =, +, -, @ (or a full-width variant), possibly after leading
+     * tab/CR/LF/space, is neutralised with a leading apostrophe.
+     * Plain numbers spelled as text stay untouched so sums keep
+     * working; typed numeric cells never reach here as strings.
+     * Applies to row values and parameter values alike.
+     */
+    static Object sanitizeCell(Object value) {
+        if (!(value instanceof String text) || text.isEmpty()) {
+            return value;
+        }
+        int i = 0;
+        while (i < text.length()
+                && " \t\r\n".indexOf(text.charAt(i)) >= 0) {
+            i++;
+        }
+        if (i >= text.length()) {
+            return value;
+        }
+        char first = text.charAt(i);
+        boolean trigger = "=+-@\uFF1D\uFF0B\uFF0D\uFF20"
+                .indexOf(first) >= 0;
+        if (!trigger || isPlainNumber(text.trim())) {
+            return value;
+        }
+        return "'" + text;
+    }
+
+    private static boolean isPlainNumber(String text) {
+        try {
+            new java.math.BigDecimal(text);
+            return true;
+        } catch (NumberFormatException e) {
+            return false;
+        }
+    }
+
+    private static List<Map<String, Object>> sanitizeRows(
+            List<Map<String, Object>> rows) {
+        if (rows == null) {
+            return rows;
+        }
+        return rows.stream().map(row -> {
+            Map<String, Object> copy = new HashMap<>();
+            row.forEach((k, v) -> copy.put(k, sanitizeCell(v)));
+            return copy;
+        }).toList();
+    }
+
+    private static Map<String, Object> sanitizeParameters(
+            Map<String, Object> parameters) {
+        if (parameters == null) {
+            return parameters;
+        }
+        Map<String, Object> copy = new HashMap<>();
+        parameters.forEach((k, v) -> copy.put(k,
+                sanitizeCell(v)));
+        return copy;
+    }
+
+    private record Filled(JasperPrint print,
+                          JRSwapFileVirtualizer virtualizer) {
+    }
+
+    private Filled fillInternal(Map<String, Object> definition,
+                                List<Map<String, Object>> rows,
+                                Map<String, Object> parameters,
+                                boolean draftSample, Format format,
+                                Map<String, SubreportInput> subreports,
+                                boolean sampleSource, int depth,
+                                java.util.Set<String> chain)
+            throws JRException {
+        String sourceType = definition.get("dataset")
+                instanceof Map<?, ?> ds
+                ? String.valueOf(ds.get("sourceType")) : "";
+        if (!draftSample && sampleSource
+                != "SAMPLE".equals(sourceType)) {
+            // Hard separation: sample data never renders through the
+            // real path and real sources never render as sample.
+            throw new InvalidDefinition(List.of(
+                    new ReportValidationError("REPORT_SAMPLE_SOURCE",
+                            "$.dataset.sourceType",
+                            sampleSource
+                                    ? "Xem mẫu chỉ nhận nguồn dữ liệu mẫu"
+                                    : "Dữ liệu mẫu không xuất được như"
+                                            + " báo cáo thật")));
+        }
+        if (depth > MAX_SUBREPORT_DEPTH
+                || !chain.add(String.valueOf(definition.get("key")))) {
+            throw new InvalidDefinition(List.of(
+                    new ReportValidationError("REPORT_SUBREPORT_CYCLE",
+                            "$.bands",
+                            "Báo cáo con lồng quá sâu hoặc vòng lặp")));
+        }
+        List<ReportValidationError> errors =
+                validator.validate(definition, draftSample);
+        if (!errors.isEmpty()) {
+            throw new InvalidDefinition(errors);
+        }
+        JasperReport report = compiledReport(definition, format);
+        Map<String, Object> bound = ReportParameters.bind(
+                definition, parameters);
+        Map<String, Object> params = new HashMap<>(bound);
+        String locale = String.valueOf(
+                definition.getOrDefault("locale", "vi-VN"));
+        params.put(JRParameter.REPORT_LOCALE,
+                Locale.forLanguageTag(locale));
+        params.put(JRParameter.REPORT_TIME_ZONE,
+                TimeZone.getTimeZone("Asia/Ho_Chi_Minh"));
+        JRSwapFileVirtualizer virtualizer = null;
+        if (rows != null
+                && rows.size() > limits.virtualizerThresholdRows()) {
+            String dir = System.getProperty("java.io.tmpdir");
+            virtualizer = new JRSwapFileVirtualizer(10,
+                    new JRSwapFile(dir, 4096, 100), true);
+            params.put(JRParameter.REPORT_VIRTUALIZER, virtualizer);
+        }
+        addCatalogParameters(params, definition, rows, subreports,
+                sampleSource, depth, chain, format);
+        @SuppressWarnings("unchecked")
+        Collection<Map<String, ?>> data =
+                (Collection<Map<String, ?>>) (Collection<?>) rows;
+        try {
+            JasperPrint print = JasperFillManager.fillReport(
+                    report, params,
+                    new JRMapCollectionDataSource(data));
+            if (format != Format.XLSX
+                    && print.getPages().size() > limits.maxPages()) {
+                throw new JRException("Báo cáo vượt giới hạn "
+                        + limits.maxPages() + " trang");
+            }
+            return new Filled(print, virtualizer);
+        } catch (JRException | RuntimeException e) {
+            if (virtualizer != null) {
+                virtualizer.cleanup();
+            }
+            throw e;
+        }
+    }
+
+    /** Tran trang hieu luc: XLSX khong phan trang (0 = tat). */
+    private int effectiveMaxPages(Format format) {
+        return format == Format.XLSX ? 0 : limits.maxPages();
+    }
+
+    private JasperReport compiledReport(
+            Map<String, Object> definition, Format format)
+            throws JRException {
+        String cacheKey = compileCacheKey(definition, format);
+        JasperReport cached = COMPILE_CACHE.get(cacheKey);
+        if (cached != null) {
+            return cached;
+        }
+        JasperDesign design = compiler.compile(definition);
+        applyGovernors(design, format);
+        JasperReport report =
+                JasperCompileManager.compileReport(design);
+        int maxPages = effectiveMaxPages(format);
+        report.getPropertiesMap().setProperty(
+                MaxPagesGovernor.PROPERTY_MAX_PAGES_ENABLED,
+                String.valueOf(maxPages > 0));
+        report.getPropertiesMap().setProperty(
+                MaxPagesGovernor.PROPERTY_MAX_PAGES,
+                String.valueOf(Math.max(maxPages, 1)));
+        report.getPropertiesMap().setProperty(
+                TimeoutGovernor.PROPERTY_TIMEOUT_ENABLED, "true");
+        report.getPropertiesMap().setProperty(
+                TimeoutGovernor.PROPERTY_TIMEOUT,
+                String.valueOf(limits.timeoutMillis()));
+        if (COMPILE_CACHE.size() >= COMPILE_CACHE_MAX) {
+            COMPILE_CACHE.clear();
+        }
+        COMPILE_CACHE.put(cacheKey, report);
+        return report;
+    }
+
+    private String compileCacheKey(Map<String, Object> definition,
+                                   Format format) {
+        // Canonical content hash: Map.toString collides for crafted
+        // string values ({x="1, y=2"} vs {x="1", y="2"}), which
+        // would serve another definition's compiled report.
+        return com.example.spike.report.domain.ReportContentHash
+                .of(definition)
+                + ":" + effectiveMaxPages(format)
+                + ":" + limits.timeoutMillis();
+    }
+
+    private void applyGovernors(JasperDesign design,
+                                Format format) {
+        int maxPages = effectiveMaxPages(format);
+        design.getPropertiesMap().setProperty(
+                MaxPagesGovernor.PROPERTY_MAX_PAGES_ENABLED,
+                String.valueOf(maxPages > 0));
+        design.getPropertiesMap().setProperty(
+                MaxPagesGovernor.PROPERTY_MAX_PAGES,
+                String.valueOf(Math.max(maxPages, 1)));
+        design.getPropertiesMap().setProperty(
+                TimeoutGovernor.PROPERTY_TIMEOUT_ENABLED, "true");
+        design.getPropertiesMap().setProperty(
+                TimeoutGovernor.PROPERTY_TIMEOUT,
+                String.valueOf(limits.timeoutMillis()));
+    }
+
+    public byte[] render(Map<String, Object> definition,
+                         List<Map<String, Object>> rows,
+                         Map<String, Object> parameters,
+                         Format format) throws JRException {
+        return render(definition, rows, parameters, format, false);
+    }
+
+    public byte[] render(Map<String, Object> definition,
+                         List<Map<String, Object>> rows,
+                         Map<String, Object> parameters,
+                         Format format,
+                         Map<String, SubreportInput> subreports)
+            throws JRException {
+        return renderInternal(definition, rows, parameters, format,
+                false, subreports == null ? Map.of() : subreports,
+                false);
+    }
+
+    /**
+     * Sample export/preview: definition must declare sourceType
+     * SAMPLE, watermark is forced (template cannot remove it) and the
+     * caller audits {@code sample=true}. There is no flag that turns
+     * this into a real export.
+     */
+    public byte[] renderSample(Map<String, Object> definition,
+                               List<Map<String, Object>> rows,
+                               Map<String, Object> parameters,
+                               Format format) throws JRException {
+        Map<String, Object> marked = new HashMap<>(definition);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> page = definition.get("page")
+                instanceof Map<?, ?> raw
+                ? new HashMap<>((Map<String, Object>) raw)
+                : new HashMap<>();
+        page.put("watermark", SAMPLE_WATERMARK);
+        marked.put("page", page);
+        return renderInternal(marked, rows, parameters, format, false,
+                Map.of(), true);
+    }
+
+    /** draftSample: chi cho preview/sample chua chon nguon du lieu. */
+    public byte[] render(Map<String, Object> definition,
+                         List<Map<String, Object>> rows,
+                         Map<String, Object> parameters,
+                         Format format, boolean draftSample)
+            throws JRException {
+        return renderInternal(definition, rows, parameters, format,
+                draftSample, Map.of(), false);
+    }
+
+    private byte[] renderInternal(Map<String, Object> definition,
+                                  List<Map<String, Object>> rows,
+                                  Map<String, Object> parameters,
+                                  Format format, boolean draftSample,
+                                  Map<String, SubreportInput> subreports,
+                                  boolean sampleSource)
+            throws JRException {
+        boolean xlsx = format == Format.XLSX;
+        Filled filled = fillInternal(definition,
+                xlsx ? sanitizeRows(rows) : rows,
+                xlsx ? sanitizeParameters(parameters) : parameters,
+                draftSample, format, subreports, sampleSource, 0,
+                new java.util.HashSet<>());
+        BoundedOutputStream out = new BoundedOutputStream(
+                limits.maxOutputBytes());
+        try {
+            JasperPrint print = filled.print();
+            switch (format) {
+                case PDF -> {
+                    JRPdfExporter exporter = new JRPdfExporter();
+                    exporter.setExporterInput(
+                            new SimpleExporterInput(print));
+                    exporter.setExporterOutput(
+                            new SimpleOutputStreamExporterOutput(out));
+                    SimplePdfExporterConfiguration config =
+                            new SimplePdfExporterConfiguration();
+                    config.setMetadataTitle(safeTitle(definition));
+                    exporter.setConfiguration(config);
+                    exporter.exportReport();
+                }
+                case XLSX -> {
+                    JRXlsxExporter exporter = new JRXlsxExporter();
+                    exporter.setExporterInput(
+                            new SimpleExporterInput(print));
+                    exporter.setExporterOutput(
+                            new SimpleOutputStreamExporterOutput(out));
+                    SimpleXlsxReportConfiguration config =
+                            new SimpleXlsxReportConfiguration();
+                    config.setOnePagePerSheet(false);
+                    // detectCellType=true bien text bat dau bang
+                    // =/+/-/@ thanh cong thuc Excel (formula
+                    // injection tu du lieu); tat de giu text.
+                    config.setDetectCellType(false);
+                    config.setWhitePageBackground(false);
+                    exporter.setConfiguration(config);
+                    exporter.exportReport();
+                }
+                case DOCX -> {
+                    JRDocxExporter exporter = new JRDocxExporter();
+                    exporter.setExporterInput(
+                            new SimpleExporterInput(print));
+                    exporter.setExporterOutput(
+                            new SimpleOutputStreamExporterOutput(out));
+                    exporter.setConfiguration(
+                            new SimpleDocxReportConfiguration());
+                    exporter.exportReport();
+                }
+            }
+            return out.toByteArray();
+        } catch (OutputTooLarge tooLarge) {
+            throw tooLarge;
+        } catch (JRException | RuntimeException e) {
+            // Exporter co the boc OutputTooLarge vao exception
+            // rieng (ExceptionConverter) lam mat cause chain.
+            if (out.exceeded) {
+                throw new OutputTooLarge(limits.maxOutputBytes());
+            }
+            throw e;
+        } finally {
+            if (filled.virtualizer() != null) {
+                filled.virtualizer().cleanup();
+            }
+        }
+    }
+
+    /**
+     * Fills renderer-owned hidden parameters: sparkline/map images
+     * aggregated from authorised rows and compiled subreports. A
+     * subreport element without a server-resolved input is refused,
+     * never rendered blank or fetched by key here.
+     */
+    private void addCatalogParameters(
+            Map<String, Object> params, Map<String, Object> definition,
+            List<Map<String, Object>> rows,
+            Map<String, SubreportInput> subreports, boolean sampleSource,
+            int depth, java.util.Set<String> chain, Format format)
+            throws JRException {
+        for (Map<String, Object> element
+                : JasperDesignCompiler.allElements(definition)) {
+            String type = String.valueOf(element.get("type"));
+            String key = String.valueOf(element.get("key"));
+            switch (type) {
+                case "SPARKLINE" -> {
+                    Map<String, Object> spec = specOf(element,
+                            "sparkline");
+                    if (spec.get("valueField") != null) {
+                        String field = String.valueOf(
+                                spec.get("valueField"));
+                        List<java.math.BigDecimal> series = rows.stream()
+                                .map(row -> row.get(field)
+                                        instanceof java.math.BigDecimal bd
+                                        ? bd
+                                        : row.get(field)
+                                                instanceof Number n
+                                                ? new java.math
+                                                        .BigDecimal(
+                                                                n.toString())
+                                                : null)
+                                .toList();
+                        params.put("__spark_" + key,
+                                ElementImages.sparkline(series));
+                    }
+                }
+                case "MAP" -> {
+                    Map<String, Object> spec = specOf(element, "map");
+                    if (spec.get("regionField") != null) {
+                        params.put("__map_" + key,
+                                ElementImages.tileMap(ElementImages
+                                        .aggregateByRegion(rows,
+                                                String.valueOf(spec.get(
+                                                        "regionField")),
+                                                String.valueOf(spec.get(
+                                                        "valueField")),
+                                                String.valueOf(spec.get(
+                                                        "aggregation")))));
+                    }
+                }
+                case "SUBREPORT" -> {
+                    Map<String, Object> spec = specOf(element,
+                            "subreport");
+                    String reportKey = String.valueOf(
+                            spec.get("reportKey"));
+                    SubreportInput input = subreports.get(reportKey);
+                    if (input == null) {
+                        throw new InvalidDefinition(List.of(
+                                new ReportValidationError(
+                                        "REPORT_SUBREPORT_UNRESOLVED",
+                                        "$.bands",
+                                        "Báo cáo con chưa được máy chủ"
+                                                + " phân giải: "
+                                                + reportKey)));
+                    }
+                    // Compile (validates) the nested definition and
+                    // refuse cycles before Jasper sees it.
+                    fillInternal(input.definition(), input.rows(),
+                            Map.of(), false, format, subreports,
+                            sampleSource, depth + 1,
+                            new java.util.HashSet<>(chain));
+                    params.put("__sub_" + key,
+                            compiledReport(input.definition(), format));
+                    @SuppressWarnings("unchecked")
+                    Collection<Map<String, ?>> data =
+                            (Collection<Map<String, ?>>)
+                                    (Collection<?>) input.rows();
+                    params.put("__subdata_" + key,
+                            new JRMapCollectionDataSource(data));
+                }
+                default -> {
+                }
+            }
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> specOf(
+            Map<String, Object> element, String name) {
+        return element.get(name) instanceof Map<?, ?> map
+                ? (Map<String, Object>) map : Map.of();
+    }
+
+    private String safeTitle(Map<String, Object> definition) {
+        String name = String.valueOf(
+                definition.getOrDefault("name", "Báo cáo"));
+        return name.length() > 200 ? name.substring(0, 200) : name;
+    }
+
+    /** ByteArrayOutputStream chan vuot cap trong luc ghi. */
+    private static final class BoundedOutputStream
+            extends OutputStream {
+        private final ByteArrayOutputStream delegate =
+                new ByteArrayOutputStream();
+        private final int cap;
+        private boolean exceeded;
+
+        BoundedOutputStream(int cap) {
+            this.cap = cap;
+        }
+
+        @Override
+        public void write(int b) {
+            if (delegate.size() + 1 > cap) {
+                exceeded = true;
+                throw new OutputTooLarge(cap);
+            }
+            delegate.write(b);
+        }
+
+        @Override
+        public void write(byte[] b, int off, int len)
+                throws IOException {
+            if (delegate.size() + len > cap) {
+                exceeded = true;
+                throw new OutputTooLarge(cap);
+            }
+            delegate.write(b, off, len);
+        }
+
+        byte[] toByteArray() {
+            return delegate.toByteArray();
+        }
+    }
+}

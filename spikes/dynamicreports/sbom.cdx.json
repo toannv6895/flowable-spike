@@ -1,0 +1,3122 @@
+{
+  "bomFormat" : "CycloneDX",
+  "specVersion" : "1.6",
+  "serialNumber" : "urn:uuid:e3f3ba82-135c-3e2e-8b01-3fbc1e70048e",
+  "version" : 1,
+  "metadata" : {
+    "timestamp" : "2026-12-25T03:20:21Z",
+    "lifecycles" : [
+      {
+        "phase" : "build"
+      }
+    ],
+    "tools" : {
+      "components" : [
+        {
+          "type" : "library",
+          "author" : "OWASP Foundation",
+          "group" : "org.cyclonedx",
+          "name" : "cyclonedx-maven-plugin",
+          "version" : "2.9.1",
+          "description" : "CycloneDX Maven plugin",
+          "hashes" : [
+            {
+              "alg" : "MD5",
+              "content" : "9c7a565cf28cce58557d0c621c5ea4b1"
+            },
+            {
+              "alg" : "SHA-1",
+              "content" : "be882d5a22050bfa9d19090b1420c188617d0e1c"
+            },
+            {
+              "alg" : "SHA-256",
+              "content" : "698e0f37184a5b28c245c4065fd036dfce253b52f82fbb7113d81d36326cc249"
+            },
+            {
+              "alg" : "SHA-512",
+              "content" : "c0f0b11026858166f872a2eb54719492e5cecaa0bc9cd6b30b3ecb4a174eed220f4a1b5829d18d6734128e778d3cb3db7ffed177c92866133129cb29081814a0"
+            },
+            {
+              "alg" : "SHA-384",
+              "content" : "d80964707dfe5caca8c70521d5066f57589304c0a657e6fbc7c0614ea0fc7b3b3dbe7778361eee0f54ba111e9cb0ffcb"
+            },
+            {
+              "alg" : "SHA3-384",
+              "content" : "80bc3a275d9514bc457461ff52a72add8c7ecbbc01d8912efce57139016c544ee776981851be0a58fa977ab4221f703f"
+            },
+            {
+              "alg" : "SHA3-256",
+              "content" : "142317d6f245390f4fd2d0c100b16281b8dfc5c0c2cff86943bdcc97039cb699"
+            },
+            {
+              "alg" : "SHA3-512",
+              "content" : "af0fb9137c90b65d1a07f72e4d51ae509956cdb8800f35c961b037cdda1fe4a14ce3b496cef71ba85f1621affcfe29cd42704ae4191ff0b090a9602087c8997b"
+            }
+          ]
+        }
+      ]
+    },
+    "component" : {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/com.example.spike/dynamicreports-spike@0.1.0-SNAPSHOT?type=jar",
+      "group" : "com.example.spike",
+      "name" : "dynamicreports-spike",
+      "version" : "0.1.0-SNAPSHOT",
+      "description" : "Parent pom providing dependency and plugin management for applications built with Maven",
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/com.example.spike/dynamicreports-spike@0.1.0-SNAPSHOT?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://spring.io/projects/spring-boot/dynamicreports-spike"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://github.com/spring-projects/spring-boot/dynamicreports-spike"
+        }
+      ]
+    },
+    "properties" : [
+      {
+        "name" : "maven.goal",
+        "value" : "makeAggregateBom"
+      },
+      {
+        "name" : "maven.scopes",
+        "value" : "compile,provided,runtime,system"
+      }
+    ]
+  },
+  "components" : [
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/ch.unibas.medizin/dynamicreports-core@7.1.1?type=jar",
+      "group" : "ch.unibas.medizin",
+      "name" : "dynamicreports-core",
+      "version" : "7.1.1",
+      "description" : "DynamicReports is an open source Java reporting library based on JasperReports. It allows to create dynamic report designs, and it doesn't need a visual report designer. You can very quickly create reports and produce documents that can be displayed, printed or exported into many popular formats such as PDF, Excel, Word and others.",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "963aafccba126c4c027c676530f64d67"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "814d06ef0b7bd2d46475a090919a1ed73fd836ac"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "71281413569156e8853ac2e0a99d903c10b34f2b70eaaa609e0a15ba211c5533"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "b5bfbfcbb5ae59fbbacb254385d4ab6910108e067e12c774db12b1b78028bdc38628fa90898765ddc61d836e7ef7cd3daafaadce4e454ddb56ff840b3bf34c9d"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "d9c5215ed6e288f4c6843fe37a937decd7baf0bb2d243b41dc7a96ccfe48f8f340816d77b83c7666d18212e169fab952"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "eeaa03200135a94ccf56a16985a35853d40153db7a7c3fb8236c718ada8e1862340dc16c125d24d6d50b9fde2be8cfc2"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "3e654a203d40408661f5ee40bb0368bb3604daee6ebae874967b7f7eeaec9ee4"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "be7d663885691946d9072fe9f03b5fcacee7e8164b2c77f2abd63ba07938dd0599cb3aed6b82ff8b54d2574a51a0ddb34a7b3d4df3f741827589b061c7c6d39d"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "name" : "GNU Lesser General Public License",
+            "url" : "https://www.gnu.org/licenses/lgpl-3.0.txt"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/ch.unibas.medizin/dynamicreports-core@7.1.1?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://github.com/unibas-medfak/dynamicreports-core"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://github.com/unibas-medfak/dynamicreports-core"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/jakarta.xml.bind/jakarta.xml.bind-api@4.0.5?type=jar",
+      "publisher" : "Eclipse Foundation",
+      "group" : "jakarta.xml.bind",
+      "name" : "jakarta.xml.bind-api",
+      "version" : "4.0.5",
+      "description" : "Jakarta XML Binding API",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "935053b2c792f34c7ea3a238ea96f3ac"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "161811f36cad3c65991502e80317f2f6703361df"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "5e489b6c874c4119e003ff1403db523ee3a8959ec499f3de29e77245efccf216"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "3f3e522bd716ab6842ba2eed8bd44fc7d859ca5a3798e5adf2447eabde1c5d3b74b6f58d217d6cd772cbb034e4f003d9f9e10fafa15f4e108ea802548d1e5044"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "0030a82d345127efdf52273c7ed5939deb67163821d73ba6050f51d5b6d918539c43a8c1e04594afce16e0b47b4576aa"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "9161e41f583009e64c236660b561acb1c04e3f46adde5383cb0006a31a71884c6580548ba583530460d04801507447a9"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "f5490e1ab440817067b53e3c381c7d6eb4fa86d8eeed297f89ae1b7e5f31424a"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "4f4d18ab8edf47e5debf05fdd52f92f2d18d4089e7d705300830be0964bba93c6ff810e308bad2f5e4875e5588cab171221027c4704315388ca4668b195d25eb"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/jakarta.xml.bind/jakarta.xml.bind-api@4.0.5?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://github.com/jakartaee/jaxb-api/jakarta.xml.bind-api"
+        },
+        {
+          "type" : "distribution-intake",
+          "url" : "https://jakarta.oss.sonatype.org/service/local/staging/deploy/maven2/"
+        },
+        {
+          "type" : "issue-tracker",
+          "url" : "https://github.com/jakartaee/jaxb-api/issues"
+        },
+        {
+          "type" : "mailing-list",
+          "url" : "https://dev.eclipse.org/mhonarc/lists/jaxb-dev"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://github.com/jakartaee/jaxb-api.git/jakarta.xml.bind-api"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/jakarta.activation/jakarta.activation-api@2.1.4?type=jar",
+      "publisher" : "Eclipse Foundation",
+      "group" : "jakarta.activation",
+      "name" : "jakarta.activation-api",
+      "version" : "2.1.4",
+      "description" : "Jakarta Activation API 2.1 Specification",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "bc1602eee7bc61a0b86f14bbbb0cc794"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "9e5c2a0d75dde71a0bedc4dbdbe47b78a5dc50f8"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "c9db52100ce6c8aac95cc39075f95720d2e561b11f8051b81c121ad4effd7004"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "cd078772acb5ebf1f90f7c737f372b7e86a5ce31b995ed759526a9eee73fd89f97e506f9a208ba3b73e757cb78830b829733411cf7989680aea2272abba7323b"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "0b9a413939a024f562c15e60b11f85c336620987441fb053645499704960464d01ae83e9989b43ae6cd4f2164eb0cebe"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "d2fa51a3e18ced20f097ae019982cbd945942103df59327f319c64eeef1c109d6262d1de332fa2b6dfde41c98a9e7b2c"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "b259d17f48ae1f357a28b9c33b66fbcae50eaa86d61ac3c8cbc5184e7914d2d5"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "aae6a55fe1fa397b13b1bcb5a05ccc3e4e87049865233482dc09a8ab2af3eb128646394e3ef529609031e7c6c2215c91ffd27de06cd97ca9ae7e07bd4b9595bd"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/jakarta.activation/jakarta.activation-api@2.1.4?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://github.com/jakartaee/jaf-api"
+        },
+        {
+          "type" : "distribution-intake",
+          "url" : "https://jakarta.oss.sonatype.org/service/local/staging/deploy/maven2/"
+        },
+        {
+          "type" : "issue-tracker",
+          "url" : "https://github.com/jakartaee/jaf-api/issues/"
+        },
+        {
+          "type" : "mailing-list",
+          "url" : "https://dev.eclipse.org/mhonarc/lists/jakarta.ee-community/"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://github.com/jakartaee/jaf-api"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/commons-io/commons-io@2.22.0?type=jar",
+      "publisher" : "The Apache Software Foundation",
+      "group" : "commons-io",
+      "name" : "commons-io",
+      "version" : "2.22.0",
+      "description" : "The Apache Commons IO library contains utility classes, stream implementations, file filters, file comparators, endian transformation classes, and much more.",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "f91d54bd47c42456b4a5ae62eed85565"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "5b1e18bc0ad651ed878029d83f88d9c8189fd51e"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "2b9a7b1f726fb86216dbd2c8321eabe0221dbd5b1be81c18e1cb53811b104758"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "fca0b4ae70e531bee74413e0b865981aa8b60a9390f789b63997203dae67be65362e95a0c35b9d4b072fbb0810114783415dd22b92fb42e5594b10992f632bc5"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "e1fbf3729c4d2d77b036d90234d9e2ed3fe0c2f5379d333a695c1cb0037f63d288c8b62de05022da0f612da65835fee0"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "02acc6e7f614d8684e7104a52123573152a2e1b651bc6a5be12d4b58861c757d6c56f51105bb97c92309d126059232ea"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "134157813629f4d9b97044602e1fa2f61c14c3be1f641490b3e06ac941ff3315"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "47832f3b7abe375f3b0ed169996d9776b2a0007b073ab3f06438dce67be9bda45e8aac84737cc639ada4424b13c7614d8c9fcb23779868f7421414777cc0946a"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0",
+            "url" : "https://www.apache.org/licenses/LICENSE-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/commons-io/commons-io@2.22.0?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://commons.apache.org/proper/commons-io/"
+        },
+        {
+          "type" : "build-system",
+          "url" : "https://github.com/apache/commons-io/actions"
+        },
+        {
+          "type" : "distribution-intake",
+          "url" : "https://repository.apache.org/service/local/staging/deploy/maven2"
+        },
+        {
+          "type" : "issue-tracker",
+          "url" : "https://issues.apache.org/jira/browse/IO"
+        },
+        {
+          "type" : "mailing-list",
+          "url" : "https://mail-archives.apache.org/mod_mbox/commons-user/"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://gitbox.apache.org/repos/asf?p=commons-io.git/commons-io"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/org.apache.commons/commons-lang3@3.19.0?type=jar",
+      "publisher" : "The Apache Software Foundation",
+      "group" : "org.apache.commons",
+      "name" : "commons-lang3",
+      "version" : "3.19.0",
+      "description" : "Apache Commons Lang, a package of Java utility classes for the classes that are in java.lang's hierarchy, or are considered to be so standard as to justify existence in java.lang. The code is tested using the latest revision of the JDK for supported LTS releases: 8, 11, 17 and 21 currently. See https://github.com/apache/commons-lang/blob/master/.github/workflows/maven.yml Please ensure your build environment is up-to-date and kindly report any build issues.",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "2ac2db154e365d55d167ec1215125a3a"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "d6524b169a6574cd253760c472d419b47bfd37e6"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "32733ab4bc90b45b63eb72677d886961003fd4ed113e07b1028f9877cb2ac735"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "24cf9bfc7c32736277d2a1e82a455d004ec7d4989e8d0dc2831c910a04b6ff8b30ca9c49ec25562cf0b7f1ffc27726e7510a54bb99e75a3be83ddf6030c37978"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "90c567c8f42b58d0f3f24233260258e7e3bae1f8284ee33f9730e1cecc4fe2c98b7d6ebbba2a6598b50d444ddfa70722"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "397a7aafd4f66cdec80cf4682a72db0873b3fc6a3db3cdd7be747b24ae13804dfc290e2441a115d50b0add9ce76af2dd"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "4c0809e7ff0474603b0a1bcdf2f745cec9233ffdc6c652b077d93f2630d52f8b"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "25564027878618e00dc24ea5caf8365a9396c25597aaf4ea8a37997fd699dabdf4b6f9ce4c1c9f86abedb4afa26041ac234d238c63ffecc207ce2068a6271956"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0",
+            "url" : "https://www.apache.org/licenses/LICENSE-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/org.apache.commons/commons-lang3@3.19.0?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://commons.apache.org/proper/commons-lang/"
+        },
+        {
+          "type" : "build-system",
+          "url" : "https://github.com/apache/commons-lang/actions"
+        },
+        {
+          "type" : "distribution-intake",
+          "url" : "https://repository.apache.org/service/local/staging/deploy/maven2"
+        },
+        {
+          "type" : "issue-tracker",
+          "url" : "https://issues.apache.org/jira/browse/LANG"
+        },
+        {
+          "type" : "mailing-list",
+          "url" : "https://mail-archives.apache.org/mod_mbox/commons-user/"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://gitbox.apache.org/repos/asf/commons-lang.git"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/net.sf.jasperreports/jasperreports@7.1.1?type=jar",
+      "publisher" : "Actian Corporation, a division of HCL Software",
+      "group" : "net.sf.jasperreports",
+      "name" : "jasperreports",
+      "version" : "7.1.1",
+      "description" : "Free Java Reporting Library",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "30efdd52293f5eaf6d21485fb248a993"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "e30b7b01a68d9c80a9462d701ba138dee2e49e77"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "6c2346f8b7b486e35e0fecb8573c1cfa90202188b802353fed73a8450b574899"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "5d8da73097650ff98218a50654da804e55ec55ce0b5aa7ae5597d14f589000b9cdb197de3577d18da5a86c7f6e710f72880b0c74b361eda3cf3c92160e975fed"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "a26c8fe953f4fdbfa5ca64aee23c08b3de56e6f2aa64a305c8b08c1424bdfe3377f9b178827b5cedd0bef999251b6a23"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "3834d7c7b3d0384ed36bc472eabb332c13876557fb2aeee4a7961ee9e5378f08604ba181265931a84365708a1158caf8"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "4f513de7aa8ef0cd95e8c32b80b144c08fa82021c852c4c249194e4adc19c339"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "829b4c50d98af362f346474131d07a70577bc33eb9f8ec950f647db5d3de33000df2e8fee617e8567ba9939a2fb4353f3ffbd59969e2f5b1a4f0da5cd7734072"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "name" : "GNU Lesser General Public License",
+            "url" : "http://jasperreports.sourceforge.net/license.html"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/net.sf.jasperreports/jasperreports@7.1.1?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "http://jasperreports.sourceforge.net"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://github.com/Jaspersoft/jasperreports"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/commons-logging/commons-logging@1.3.6?type=jar",
+      "publisher" : "The Apache Software Foundation",
+      "group" : "commons-logging",
+      "name" : "commons-logging",
+      "version" : "1.3.6",
+      "description" : "Apache Commons Logging is a thin adapter allowing configurable bridging to other, well-known logging systems.",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "fe0ccbe8971fed954a0ad6528fe3ef24"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "63e78ca6cd446c0ad166d14f03ed99e7efb3896d"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "f8ead8943401081dea0aa824b5b1ba40a0e4ed297a572a0f02258150a0b62357"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "5aaa082507e2f5031df7653e5feae7bda7a5fc4913e87ca5f7a202ee2d81e7b33c9f8d4419c4abe34f6dc56a0a85833340ae832f0630c23157ea6860c4273df5"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "4b1d12ca87349e1dfa72ea6781d7107c446814f796805bdf20d251b14384e281c8b325aa7c833aede577570dd1aa1cd5"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "c3397f7065b350dff865a8ac054c995237d51bfb6e46d5a05c81ebfe77c897a0826eef3c6be63b95cacbd571754c6393"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "8954c3daddea14224e55ee21ca11e8c5a3454a9e12059de6429646108416f0f1"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "f7042e83035f90c56df777d894fd15689f6aee6eeb67b024687314eb4a33c75affe6840940dda4e2c88d690ed1679303d75071462444cae3b2b80fb425ac35d0"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0",
+            "url" : "https://www.apache.org/licenses/LICENSE-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/commons-logging/commons-logging@1.3.6?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://commons.apache.org/proper/commons-logging/"
+        },
+        {
+          "type" : "build-system",
+          "url" : "https://github.com/apache/commons-logging/actions"
+        },
+        {
+          "type" : "distribution-intake",
+          "url" : "https://repository.apache.org/service/local/staging/deploy/maven2"
+        },
+        {
+          "type" : "issue-tracker",
+          "url" : "https://issues.apache.org/jira/browse/LOGGING"
+        },
+        {
+          "type" : "mailing-list",
+          "url" : "https://mail-archives.apache.org/mod_mbox/commons-user/"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://gitbox.apache.org/repos/asf/commons-logging"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/org.apache.commons/commons-collections4@4.5.0?type=jar",
+      "publisher" : "The Apache Software Foundation",
+      "group" : "org.apache.commons",
+      "name" : "commons-collections4",
+      "version" : "4.5.0",
+      "description" : "The Apache Commons Collections package contains types that extend and augment the Java Collections Framework.",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "d564105594035b363b193d8ce3c18b98"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "e5cf89f0c6e132fc970bd9a465fdcb8dbe94f75a"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "00f93263c267be201b8ae521b44a7137271b16688435340bf629db1bac0a5845"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "ee43c513ac9dcbd7dd23b5cbb4ea5f65a2e10cdfbb403d080b87e778b3b45062315522297c41eca514a9a946228ad7650f0a572d5b78effb8260dd8084131988"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "73db8eb3e79569b3fa62aefdce413e6ea250b9853953cb75b9d5ce0f2f35b59b6e86ef708326a608ff20d95bdade8522"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "7a9c035fa846cdcebd4331eb86ed31a67595518299a8bee54597c1eb663aee63214553a561a510b929035266c2a4800b"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "614c41bfd8f9c6c1c1e5667c5be45587c3021b780937ad62f54d17051f425086"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "3cfd12ec2d03ed29b682123cedae422a4c6dc459034a7e0ab5f00ccd422cb9a2ec423a08b953119c426569b888157a6d80aa0e0c63debea50c5c54c481e2eff5"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0",
+            "url" : "https://www.apache.org/licenses/LICENSE-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/org.apache.commons/commons-collections4@4.5.0?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://commons.apache.org/proper/commons-collections/"
+        },
+        {
+          "type" : "build-system",
+          "url" : "https://github.com/apache/commons-parent/actions"
+        },
+        {
+          "type" : "distribution-intake",
+          "url" : "https://repository.apache.org/service/local/staging/deploy/maven2"
+        },
+        {
+          "type" : "issue-tracker",
+          "url" : "https://issues.apache.org/jira/browse/COLLECTIONS"
+        },
+        {
+          "type" : "mailing-list",
+          "url" : "https://mail-archives.apache.org/mod_mbox/commons-user/"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://gitbox.apache.org/repos/asf?p=commons-collections.git"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/com.fasterxml.jackson.core/jackson-core@2.21.8?type=jar",
+      "publisher" : "FasterXML",
+      "group" : "com.fasterxml.jackson.core",
+      "name" : "jackson-core",
+      "version" : "2.21.8",
+      "description" : "Core Jackson processing abstractions (aka Streaming API), implementation for JSON",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "7a0e2423b9aaed68f0ad866c98074edc"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "6343fa08a059a4f5afa7411c8c04652f2880d69b"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "604ef7765013daf5cde192e40bc4c8412c4ca93f4aaf7bf8e9a62fad1e1026bb"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "afdde0d5cf8ea50c34968e02c4cfbf2c79cef2498bec3eaa4c85e2ac69bcd4b30884ebbbf22d52de35fae19095a2d624d3602e5c6b5c514a4ea9a6a8e4e97f10"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "72f45be7cb7e58420ff4fa56e66c282bd5363bec8fc2185cad0f212b82bcc563bcb6f1cb218a31248be51b2f449aac99"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "5ffea2feb3825ce754ea9663227f766382784cc4d0c0b4d418d58f723b394bde4050c85f53fd76bd724a4bf0c9545f1d"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "7ef384753658e3ee321000d7efe46071e07b33634a7e04be956bb9556fdc779e"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "984eb369143729072d6cc699b532eaacd5d630013240a255513a204139850f7f4f6617a65e102e45848bf22a2763652b5aa1d285f09708cc2c0fa191e53953f4"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/com.fasterxml.jackson.core/jackson-core@2.21.8?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://github.com/FasterXML/jackson-core"
+        },
+        {
+          "type" : "distribution-intake",
+          "url" : "https://central.sonatype.com/api/v1/publisher"
+        },
+        {
+          "type" : "issue-tracker",
+          "url" : "https://github.com/FasterXML/jackson-core/issues"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://github.com/FasterXML/jackson-core"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/com.fasterxml.jackson.core/jackson-annotations@2.21?type=jar",
+      "publisher" : "FasterXML",
+      "group" : "com.fasterxml.jackson.core",
+      "name" : "jackson-annotations",
+      "version" : "2.21",
+      "description" : "Core annotations used for value types, used by Jackson data binding package.",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "e0d0c3e7300954f73e43c67d933aaea4"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "b1bc1868bf02dc0bd6c7836257a036a331005309"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "53ca085f4a150f703f49e1aabd935bd03b43e1ea3d55d135438292af22cef56b"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "d832a99867acc2d5afb2596da760c50e6a6b54c1bbc8e6c4186f267a16e1d55c7a916ef8b034ad6b277c41e3342b91dcdc2e3dcea8bdccfe89e7c147894591be"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "30b15d68f8da6f6c26aa9f6c95d09152b6c1a8092cd976cf600d63d1751509a73865f937e0ad97d8d55bf20f6a749b44"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "5205b51f6ed689cf31b58b98a61ca9e17a439c15d669dcb408ec4d430e77ac9ac57d39d5ca1f9973e8d184f6dd57ec4f"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "d6782d188a72b2bb96e4b595343e783012b3f98c30f7b9950244c21739334509"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "b648f1e9ffe818227d53fbde409e61858ac22d3f78705eaf08065587ed512c9b33b0f5e2222356bfb33fb2973bb5a3184e31d2a7099f8fc8d2fd23eb4612a4bf"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/com.fasterxml.jackson.core/jackson-annotations@2.21?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://github.com/FasterXML/jackson"
+        },
+        {
+          "type" : "distribution-intake",
+          "url" : "https://central.sonatype.com/api/v1/publisher"
+        },
+        {
+          "type" : "issue-tracker",
+          "url" : "https://github.com/FasterXML/jackson-annotations/issues"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://github.com/FasterXML/jackson-annotations"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/com.fasterxml.jackson.core/jackson-databind@2.21.8?type=jar",
+      "publisher" : "FasterXML",
+      "group" : "com.fasterxml.jackson.core",
+      "name" : "jackson-databind",
+      "version" : "2.21.8",
+      "description" : "General data-binding functionality for Jackson: works on core streaming API",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "eacb44f3b4e1b133d743d0166af82e97"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "c3ebe92d2efdba6ebf85d0eaa05a3a1724dab67e"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "ad77f2285717e2f34c319d988b7c85783a47d0b33f33a501d1fcbf196e61bbaa"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "c59dd9b44473a279ac1d558257df10c121adc910d125e045ae72aa5df441b9512f3a57e659cfe0b74f027191b8b6adca8139ad58325f49e48d2f9a37cb4f40b7"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "98936b955bb08444b1825d64ad120e348c186aadb5da2ab40902bcd9833bcfdc85e05bb1216576c73a4eda251b742771"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "39d8c68b48ee703859589c397abd7f133b83e9327aef52cedf53aec859c1963ccbf66bcbbee8da6b61a21c0d5517b349"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "748a9c128f2e179cebab92f91444a57906e5e42e4ad2b1d296fc12d4bed548c6"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "a146da179c78eaebde367936799b7b59cad214daca47c66256aaf4d3a36c43cf65752fc8283c6d3c5d7d65b221eb42f07d6634b26f4d2cb090bdcf8cb66de7a0"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/com.fasterxml.jackson.core/jackson-databind@2.21.8?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://github.com/FasterXML/jackson"
+        },
+        {
+          "type" : "distribution-intake",
+          "url" : "https://central.sonatype.com/api/v1/publisher"
+        },
+        {
+          "type" : "issue-tracker",
+          "url" : "https://github.com/FasterXML/jackson-databind/issues"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://github.com/FasterXML/jackson-databind"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/com.fasterxml.jackson.dataformat/jackson-dataformat-xml@2.21.8?type=jar",
+      "publisher" : "FasterXML",
+      "group" : "com.fasterxml.jackson.dataformat",
+      "name" : "jackson-dataformat-xml",
+      "version" : "2.21.8",
+      "description" : "Data format extension for Jackson to offer alternative support for serializing POJOs as XML and deserializing XML as POJOs.",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "0b25c052d4f94f7aee581e99d2b0f77b"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "c871c06d356e579d43dec3068a801c2a6fb02f8a"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "0285fed528d3a7f73aeef5c4f5c3380810936c62094a56afe6c604657c682d84"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "ae06ade29908f863238d49ccd6de6a49123768b35662171b0478659234c1caaf146b699388063b58245bd16350f4eedd8593db5234f2e682d322aca7945bcd28"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "efb06aa30985523d32aee7d19eddc2356587f1fec0306bd547420b1acb00125458a8e7bcb0d320505934380aa87dda66"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "67bcce1bcbcaebd550c9e57a6995fe073267726ef64cd4ae3a1263beeec0000ad463a43d5f9897f28ec192fff8173d2d"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "1f5163fa2a7cf09fe8527a1caf4239084981b5a0b0e690ef8a316c8992731759"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "c92408605a1d2ac27dfccff451488c1b3d924ad1ba659b501c3eb6ecbd157615e8f04aab9cdb01f3a508bb4a968ff5eb689ba78f875830cef1948ce63c426151"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/com.fasterxml.jackson.dataformat/jackson-dataformat-xml@2.21.8?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://github.com/FasterXML/jackson-dataformat-xml"
+        },
+        {
+          "type" : "distribution-intake",
+          "url" : "https://central.sonatype.com/api/v1/publisher"
+        },
+        {
+          "type" : "issue-tracker",
+          "url" : "https://github.com/FasterXML/jackson-dataformat-xml/issues"
+        },
+        {
+          "type" : "vcs",
+          "url" : "http://github.com/FasterXML/jackson-dataformat-xml"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/org.codehaus.woodstox/stax2-api@4.2.2?type=jar",
+      "publisher" : "fasterxml.com",
+      "group" : "org.codehaus.woodstox",
+      "name" : "stax2-api",
+      "version" : "4.2.2",
+      "description" : "Stax2 API is an extension to basic Stax 1.0 API that adds significant new functionality, such as full-featured bi-direction validation interface and high-performance Typed Access API.",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "6949cace015c0f408f0b846e3735d301"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "b0d746cadea928e5264f2ea294ea9a1bf815bbde"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "a61c48d553efad78bc01fffc4ac528bebbae64cbaec170b2a5e39cf61eb51abe"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "1c0587ecb4c5a659ce2ae1fe36ffc12636a8ecba549a29f2cf91cb4d1d36a335c05f35776f480488d40d894230389f76aeeb363887026c6ef5c565995c17b7c6"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "3b617db8307a081df858a4110f5b8fec51c06355762506cbc4be5557fb06959f0499f7e672103d46f71c66bae472a7bd"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "22a3150713f7072962e26c286a1ef97d849b10d7f1251c56ae34252f247127b56dd189daa758c64776b4196ee0060517"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "174868c81672068b42ccde35310d4dad60f457b795101e99588c28b0eebdefc2"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "c88de5a2137e3b63b632ef24799a677c998b76e736407f1e8c6af85d1b6a94c76bc20d26e6cac847d8383ab6760f1b5c2ae7574fba21e1e6a96de7cdd38f0e39"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "BSD-2-Clause"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/org.codehaus.woodstox/stax2-api@4.2.2?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "http://github.com/FasterXML/stax2-api"
+        },
+        {
+          "type" : "distribution-intake",
+          "url" : "https://oss.sonatype.org/service/local/staging/deploy/maven2/"
+        },
+        {
+          "type" : "issue-tracker",
+          "url" : "https://github.com/FasterXML/stax2-api/issues"
+        },
+        {
+          "type" : "vcs",
+          "url" : "http://github.com/FasterXML/stax2-api"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/com.fasterxml.woodstox/woodstox-core@7.1.1?type=jar",
+      "publisher" : "FasterXML",
+      "group" : "com.fasterxml.woodstox",
+      "name" : "woodstox-core",
+      "version" : "7.1.1",
+      "description" : "Woodstox is a high-performance XML processor that implements Stax (JSR-173), SAX2 and Stax2 APIs",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "971ff236679f7b35a7c13c0d02c0170e"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "76baad1b94513ea896e0a17388890a4c81edd0e0"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "02b9d022e9d47704ff8a7a859a0dbfd3b2882a8311eb7ff1e180f760ccda2712"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "28105d6409766966123d4e212dba555c4776bfeb538093d3739ef113de5c6d6e92453aabc16915bfb76124a5dcc82b57f3cd13b42ea2e4038a4495285c642d3a"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "ca02f505f335a975e71c4a549bc3707c35b3592d2ac2fc2cf8887dfde44ae76b753ad2174e4971bb33bb1ab6c8c6b3c7"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "1efac262497c761e493337361dbc388ac01634dbda5322a8ee7742b0b25a26cc039c3e3653bf2302fbc31883c8030703"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "10a216995fc4e318dcb0be7b9ae00c07536fbc81e6119f0bf1e36716146f674d"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "924b1cb6ba79666c4fc13f1b057b376de471cfe60e68daca71ed51355abbd0de6799441ddd81df786317dd2c533cc1d3a9671f759e3a480d99c2d772eaa5ddda"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/com.fasterxml.woodstox/woodstox-core@7.1.1?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://github.com/FasterXML/woodstox"
+        },
+        {
+          "type" : "distribution-intake",
+          "url" : "https://central.sonatype.com/api/v1/publisher"
+        },
+        {
+          "type" : "issue-tracker",
+          "url" : "https://github.com/FasterXML/woodstox/issues"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://github.com/FasterXML/woodstox"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/org.apache.xmlgraphics/batik-anim@1.19?type=jar",
+      "publisher" : "Apache Software Foundation",
+      "group" : "org.apache.xmlgraphics",
+      "name" : "batik-anim",
+      "version" : "1.19",
+      "description" : "Batik animation engine",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "9c5ca16b8310539b1a1dd63bdf88fcb8"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "bb8f0cdbe47ff94afeab7b6e569d7dab11928ddb"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "9b3f6f8c84c0efd88174012a8fbac4427697e5854aef194d57c5f0910c15280a"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "d82acdd447fa50bc9bb1c5f982a352a7043f0d9258291bc257f7323c4b865567e7fa4bbad59dba3fe1dee441f5b1ad888c82c0fa5c53c3ac3899eb820449e0e4"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "a4a1beeeb7825b2796e0131f5e545f537004ed106278019e7debf9ba4073eb7de8ca8cbe037efe21ce08fb7ee60ff5f7"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "52f88c8a6636aa8354cbd028122113ddc70256d04a901b985c7f6302dd6a275fa70f99e6cd7f0be347ff693d918265e1"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "437d969e7a4488ec64eba2500dc55e411893b9645bb9f7a5b866a6e532335020"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "4cb86d6d587a5f7d19b8e4b5747b39d17826178347c6ae13b1d85e33cff9d595ba391328f3a0863db1b123882377efaef4f7d5384dc77865e67bfdd7aefc40f2"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/org.apache.xmlgraphics/batik-anim@1.19?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "http://xmlgraphics.apache.org/batik/batik-anim/"
+        },
+        {
+          "type" : "mailing-list",
+          "url" : "http://mail-archives.apache.org/mod_mbox/xmlgraphics-batik-users/"
+        },
+        {
+          "type" : "vcs",
+          "url" : "scm:svn:https://svn.apache.org/repos/asf/xmlgraphics/batik/trunk/batik-anim/"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/org.apache.xmlgraphics/batik-css@1.19?type=jar",
+      "publisher" : "Apache Software Foundation",
+      "group" : "org.apache.xmlgraphics",
+      "name" : "batik-css",
+      "version" : "1.19",
+      "description" : "Batik CSS engine",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "87bbcb48331c213e654fbfcb1e010cee"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "5fd19312a31e1b61c5d9595d65a085b81af30e6b"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "c66afd6ac61d630e62e859db03670fa7a4f7241daaee29b531614e6900b9c6a9"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "4c2c509886a6929e3c15dec18d2e7de9926462ba805f221b6be8d180bc3ee2f0dea0deb4c83ca10fd100fba8635ab54a3f9ab17d5e27ff77a19bf885bdc9ea45"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "8206ce509d0c657ba3c71c72c9fd18f9d098ee39eea711d024a97aacf1388bfa03db04718e1c9fc2dba355f384489b06"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "669ed0f97883908505ed202c1a3b0c30054fe16aa57292a77182b398d863388f448e4b82d5742f1cd741d53c668e47f6"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "9fb61f9d9a5654050c117e56b37be8e7a3561f3d4a682778e8e3f3c3cb65ce77"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "6f1417241dd00f43d6bac125d01d3e2731a81cd7bb119777e9483df2dd7b2ec40e3afcee4d40d8453f19144d8afe9c89bc797faf385bb062d39cdb9808904ef2"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/org.apache.xmlgraphics/batik-css@1.19?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "http://xmlgraphics.apache.org/batik/batik-css/"
+        },
+        {
+          "type" : "mailing-list",
+          "url" : "http://mail-archives.apache.org/mod_mbox/xmlgraphics-batik-users/"
+        },
+        {
+          "type" : "vcs",
+          "url" : "scm:svn:https://svn.apache.org/repos/asf/xmlgraphics/batik/trunk/batik-css/"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/org.apache.xmlgraphics/batik-ext@1.19?type=jar",
+      "publisher" : "Apache Software Foundation",
+      "group" : "org.apache.xmlgraphics",
+      "name" : "batik-ext",
+      "version" : "1.19",
+      "description" : "Batik external code",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "d84e93dc8f1f86ce9566fdfbd5a6d070"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "7e73d5c6378a53b53fa9421ae9fd75916a6c2979"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "e6264faa65d00d187eed932dff96e40da80e17fea66a1d92af4776ddb7811256"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "91971b41b349c9d8135797f3b77ea9b6c8f97f4d923f12ed112c95f8e94bf0072299ec53c414eea69bfd38439c6a44ff2bbb4e22af50fed66fad9e9d4582d770"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "25209e26aa7e0274e788a7cd6d98f8c05774d176ffae2d8d0e2b4b531cd34c50f76400856ddd5f54bbb479b7268618db"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "000ee1f89a1b9820d993e39dc16fab09531ecbf658db7dc7d8dbf398fff16bdc7d77377f1dc3748721bfd6b683afe168"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "01ad22d5e1db22538bb04a8e4b29729c491b19a1e7df595e58d96edf67acc2a2"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "2c46ccd659db39e18dd5c48d5b6ad4e4120f812435f8925530672b24638e3ce1da03500475eb7a28b9615a6c91eb964fd61d576ee0a95fb9a174bed7b67a59bd"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/org.apache.xmlgraphics/batik-ext@1.19?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "http://xmlgraphics.apache.org/batik/batik-ext/"
+        },
+        {
+          "type" : "mailing-list",
+          "url" : "http://mail-archives.apache.org/mod_mbox/xmlgraphics-batik-users/"
+        },
+        {
+          "type" : "vcs",
+          "url" : "scm:svn:https://svn.apache.org/repos/asf/xmlgraphics/batik/trunk/batik-ext/"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/org.apache.xmlgraphics/batik-shared-resources@1.19?type=jar",
+      "publisher" : "Apache Software Foundation",
+      "group" : "org.apache.xmlgraphics",
+      "name" : "batik-shared-resources",
+      "version" : "1.19",
+      "description" : "Batik Shared Resources",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "4636f1106af5cc9cafe69fea61a9888d"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "db8a1ad3a24f747f5170f623ccd785a95145b724"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "e2dad47cfeff5c7d686e97787996accf85a5b19f602acb30b83fce9c247deecd"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "8a05b8aae08e913a9836b0f3e55ba79fa0a5b8c9185070386af47b0e7824555593ad557088fc4d60c9cdaa8d8be9240882eb1bc5484137b89882002e96a78a3d"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "aa8c60736cf203a43ef518d9e03b2882d4d925c019bffc74b1cc780868f66b0aa1941fca1859f1336d2f4d04cdd3ccf2"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "0eb8b5beab6aee9bf9c2a4088fc7b678dbc540d21ac9907b580fa29c02f825e812bc3788f9466d0ae38571ea8edded5a"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "76cd5db2b03a8c4e288c383a8abd7afb55a24f6f8daec534f02a545c0cce9e4f"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "39ce82077ea3e51c8d38bc6dd05fd90a5d2008ac22e73b03d70a2453e72c868df3305fef33cdd9d5cbcbd8ca6eac746d7760c6a3e0ab0f1690e19bd2a365279a"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/org.apache.xmlgraphics/batik-shared-resources@1.19?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "http://xmlgraphics.apache.org/batik/batik-shared-resources/"
+        },
+        {
+          "type" : "mailing-list",
+          "url" : "http://mail-archives.apache.org/mod_mbox/xmlgraphics-batik-users/"
+        },
+        {
+          "type" : "vcs",
+          "url" : "scm:svn:https://svn.apache.org/repos/asf/xmlgraphics/batik/trunk/batik-shared-resources/"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/org.apache.xmlgraphics/batik-bridge@1.19?type=jar",
+      "publisher" : "Apache Software Foundation",
+      "group" : "org.apache.xmlgraphics",
+      "name" : "batik-bridge",
+      "version" : "1.19",
+      "description" : "Batik bridge",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "c84127e23c3fcd543e1d841f1a62f2cd"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "9b32c6c36a6c104e6b8611b09df07ed875e58eb8"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "9ae79c592efbab0804923de85363d524a2cb36ebdc1f27faeec10c1907427e26"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "7e56417e5574bd715777e62fd48009e29fa8a2697161cae1b39e09ae40801d5bca5491797fa7dc7ab15f630593acc26a2fca547d2f922eccfc0e2f8fa886d289"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "31f74e93dad68b8c656c021dc4104d1ad2c2591947817103f599ca84095d5388e3a65b539e7c6e832e16673062476dd0"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "a7f2fcbdd612d1ad97ed4a43710017038f7790a6ff0179581e0dab2e44cdc721dbded70f5cfdbea6b294afe6a7422045"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "394678ceaf746b62e4154b6b223b915331ec2d110b6fe86e0fea1928ae03e788"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "6eac44507865881451079da06885d3879e26b41b2dd7506618630ed5155b6f8a6d09d7342e715fef190b1b59b454e833422885d73d10c4154c867965ffc6c34f"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/org.apache.xmlgraphics/batik-bridge@1.19?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "http://xmlgraphics.apache.org/batik/batik-bridge/"
+        },
+        {
+          "type" : "mailing-list",
+          "url" : "http://mail-archives.apache.org/mod_mbox/xmlgraphics-batik-users/"
+        },
+        {
+          "type" : "vcs",
+          "url" : "scm:svn:https://svn.apache.org/repos/asf/xmlgraphics/batik/trunk/batik-bridge/"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/org.apache.xmlgraphics/batik-script@1.19?type=jar",
+      "publisher" : "Apache Software Foundation",
+      "group" : "org.apache.xmlgraphics",
+      "name" : "batik-script",
+      "version" : "1.19",
+      "description" : "Batik script language support",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "89762a4aade14871ee3cb2c947fca75f"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "ef523f9c7399b75cf94dcb3828d60124a8f09a85"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "1aacf6445f85d1e029c5691d55505ca1ba140414cba2c9620d7f82fc6aee55f3"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "c77966bc64bc757225d0e867d3f46d3c8c988c3213fceb7c15d861326d3c2f5854ae53d4ed39aba25b243f9bd09b9588f03f039e721a59ac9855f40deffb7141"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "a8f85d4415801e70dc51eb97d3de45610a462f4ef2c181044a5329a36670a97155c80e2f04912d08be72bb66fd260656"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "17e8d1f6724e4096329af3db124af320b2ed3d08bf2b513913ebe8ccd1b16f1e7cf19442f3fd08e19bf174609ee790f1"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "e86cc9ac29900ab5e086cde4ab092b3946887b05f1b3332bc5beed5a113984a8"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "06d0cb99da83ae73e88229de10fea9a916c0faacd70be9b53b1b78069787972a926739303731287394407494331eab8f0baf31dface55f6a988392d735827705"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/org.apache.xmlgraphics/batik-script@1.19?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "http://xmlgraphics.apache.org/batik/batik-script/"
+        },
+        {
+          "type" : "mailing-list",
+          "url" : "http://mail-archives.apache.org/mod_mbox/xmlgraphics-batik-users/"
+        },
+        {
+          "type" : "vcs",
+          "url" : "scm:svn:https://svn.apache.org/repos/asf/xmlgraphics/batik/trunk/batik-script/"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/org.apache.xmlgraphics/batik-xml@1.19?type=jar",
+      "publisher" : "Apache Software Foundation",
+      "group" : "org.apache.xmlgraphics",
+      "name" : "batik-xml",
+      "version" : "1.19",
+      "description" : "Batik XML utilities",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "a19f14fecfa7522fb7610be5d64f8837"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "bf37203619e48844d4d25e336b745501b50cbd76"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "9b9364f7dec75c41c4a611596bd4dcbf08b51b753b6726573b542998addec6a5"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "3ad264f6548d7cee846248262862308b2f65f6b364866568a00086bc3b1d65054a02d9120d8907fe73ffb9cad8dc237476ca30fdc582d9a710fce71643633178"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "fc8b7d8b407911dd806e2971fd06af48e8f6e4c2b0b2eb89d12a0756c9a76d3cad3be20699629a49d48330ce3a1ff498"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "1c627ff993d6a50d48e663902afd29eb1b6b942f9ea3ced58646aaefa41597bb37837f675f27c4494bd8dd6387b0cd6c"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "268fbaa768e0c442ab1ee51738228d532529637de6990b2d10c9ab479111a037"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "7082e0b63930dbcb1858be9e50e5abb4792e3d38d3b4d656dc247f2cc4c7cbcd7d90f548b9115056b8eb224aa392c3c6d0b4b6fde0f17f27688a2235395c070f"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/org.apache.xmlgraphics/batik-xml@1.19?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "http://xmlgraphics.apache.org/batik/batik-xml/"
+        },
+        {
+          "type" : "mailing-list",
+          "url" : "http://mail-archives.apache.org/mod_mbox/xmlgraphics-batik-users/"
+        },
+        {
+          "type" : "vcs",
+          "url" : "scm:svn:https://svn.apache.org/repos/asf/xmlgraphics/batik/trunk/batik-xml/"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/org.apache.xmlgraphics/xmlgraphics-commons@2.11?type=jar",
+      "publisher" : "Apache Software Foundation",
+      "group" : "org.apache.xmlgraphics",
+      "name" : "xmlgraphics-commons",
+      "version" : "2.11",
+      "description" : "XML Graphics Common Support",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "3de3b70187202c0a2812e93c0fa81a9b"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "4adc636cc7051d40f859f53287ae268684ab6a80"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "1a37948ebfedab0cd292cfc5007e65c2fa16a701b94c206152720d3a738561bc"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "59f74788fe09f6f91fdcda2057294e1eb772eb32f40cee07b4810bc4cb1adfda1552bb7afa07c56dbd7bc73769efbbcf0f806d8a45aba62815d465c2efd44d7a"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "fdb9743ccae8cf02fbc6238301557b88eeb8d475b6c2e45bc0dd20ae2f08d79fbc234e5f826bd2621e5ae766013866fe"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "47d1b10fa867686712f5aebabb9f77a57f28fbc8303c57b8a286460e4d311d28eb1ba7e6d553b84aa2029599aed4b348"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "04b96e80fec2c62f9d56ad9f316d326cdc158ff3ff42557e0bab4fd205d7f59e"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "a29255f0341da17af28a2c9d26dd05e0b27dd97c2844b34765ab4401765ae4150737125b8196eb239fc4af6f3640387c7c5d8129ccf1fc88482f00eccaf20db7"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/org.apache.xmlgraphics/xmlgraphics-commons@2.11?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "http://xmlgraphics.apache.org/commons/"
+        },
+        {
+          "type" : "vcs",
+          "url" : "scm:git:https://gitbox.apache.org/repos/asf/xmlgraphics-commons.git"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/org.apache.xmlgraphics/batik-svg-dom@1.19?type=jar",
+      "publisher" : "Apache Software Foundation",
+      "group" : "org.apache.xmlgraphics",
+      "name" : "batik-svg-dom",
+      "version" : "1.19",
+      "description" : "Batik SVG DOM implementation",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "51cf0e3b0f85c0c5cfc42e8c892d9882"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "7958ef79eecf535061c48caabc49b0425945d7e7"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "f5cc6730ce1b6c552e9ccc0c41b4e4c233cc6260b6c3a10038ad41ea21364c2a"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "fd9e5d73a487122306e01c98addef6187e00627c9b65c85c2e52dfe6c00f3b28d3150ac892a833ca97b921eed41eb358076075c539a9f65bc6887d7f50ff7328"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "488c12f9641b1974231165a1d0cf7e63c2a78df663fd992c49ef04c279b75bf701292f64259706391d59db1e1b566d62"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "42acc98f8cea1f84796db15d21991670cada8b05370b8629c84912fdc3df630860d7019157e3a1b9b1e5a310afa6bc35"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "d3cddc1cd57ae57a931eaf161fff99c10b24e4a655c60652ed0b86a99699ba8b"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "2c9c45085ec5aa657b7ccbde50bab9c5e184e2a4771c944e473bde43034f4bb831fb821a7141a1941ea9960b18bc185173606b14cb722564bba8ac78f2d691cb"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/org.apache.xmlgraphics/batik-svg-dom@1.19?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "http://xmlgraphics.apache.org/batik/batik-svg-dom/"
+        },
+        {
+          "type" : "mailing-list",
+          "url" : "http://mail-archives.apache.org/mod_mbox/xmlgraphics-batik-users/"
+        },
+        {
+          "type" : "vcs",
+          "url" : "scm:svn:https://svn.apache.org/repos/asf/xmlgraphics/batik/trunk/batik-svg-dom/"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/org.apache.xmlgraphics/batik-awt-util@1.19?type=jar",
+      "publisher" : "Apache Software Foundation",
+      "group" : "org.apache.xmlgraphics",
+      "name" : "batik-awt-util",
+      "version" : "1.19",
+      "description" : "Batik AWT utilities",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "574294aeb9a9973cf5383e9b6d2f05db"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "858ea4772e2299af37cb2753202307a5c089602c"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "c9ac9ed24e0b20984e7c65ce2fbe4915003c67f9ae96177bc32bef901b557a9a"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "a530b5e6d5108c8436991e4962776ded1fddedf86421aeb99bccfc732767cdbf0473a575e7a26cff3875958609c5e173f976cdf3820ab1218426b0f24b7aefa0"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "68792f1620e36c2eab0377094c7291884450057e3c7f6894a10472fc1c7aaf6a1d93a3f1be6acddc2b4414c004506607"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "aec0b6cb6e15e03ed25f1afee1bf60dd2f3e68abf3fbe09f1f9cd9cc83d113fdd7dfa64699fe6d006798928d5b46f222"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "fac289eac38ed5062f70d117b5dc48db8a46d068839cf5c70d6edd87c4d0cbd0"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "93a66be617f8e6e053f279021b9b5a46db3a4d128e8413de7842050f98712c74d725c4a5ccf906dc2b2a676ba161921f8a25eba0c18205cece4f11e80bab3475"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/org.apache.xmlgraphics/batik-awt-util@1.19?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "http://xmlgraphics.apache.org/batik/batik-awt-util/"
+        },
+        {
+          "type" : "mailing-list",
+          "url" : "http://mail-archives.apache.org/mod_mbox/xmlgraphics-batik-users/"
+        },
+        {
+          "type" : "vcs",
+          "url" : "scm:svn:https://svn.apache.org/repos/asf/xmlgraphics/batik/trunk/batik-awt-util/"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/org.apache.xmlgraphics/batik-gvt@1.19?type=jar",
+      "publisher" : "Apache Software Foundation",
+      "group" : "org.apache.xmlgraphics",
+      "name" : "batik-gvt",
+      "version" : "1.19",
+      "description" : "Batik Graphics Vector Tree (GVT)",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "6ae96f1c52eff42ae801126bc645c0c9"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "19b27455ef1e23c79fce748be07a84c70dc5db8a"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "c8b1ea700d1c26dffe3a08a543efcaadc5fb77d5949e6a9a300c5e35c289c915"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "fb23cb210f403f5da6f0be7b5f7096b60a81a22f2bdd986c03cfa91c7d7b0dc8dd5cdd650eee66204efbec262d2455c06014d7b8a42fc6d54c59865b6ba99a4b"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "42d2b30110fde3702fcf281f33807cdb5e1dfe778b13f9f6933e224b2e09b6731a1d944b0ae1229b5a5cf167eaf3b1cc"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "fcdbe4754c56ac2c1df27431b8a534cdc81475ab9f1fba93ce3d48ea7eee0038bd5377f12b0d3aa1f956a44512c28348"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "5db055831147cb524efe5db58b1bbb5d76193d3f847eb474288e05cd6905404a"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "56b9b7963ea42b267186b31e61c098b0b78e34612449fcb2d1f0302b04a95dc3721c4ce03b1109bb747f0828994d1a13f16a8aaebb7f64e115556d539a6f2a0b"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/org.apache.xmlgraphics/batik-gvt@1.19?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "http://xmlgraphics.apache.org/batik/batik-gvt/"
+        },
+        {
+          "type" : "mailing-list",
+          "url" : "http://mail-archives.apache.org/mod_mbox/xmlgraphics-batik-users/"
+        },
+        {
+          "type" : "vcs",
+          "url" : "scm:svn:https://svn.apache.org/repos/asf/xmlgraphics/batik/trunk/batik-gvt/"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/org.apache.xmlgraphics/batik-util@1.19?type=jar",
+      "publisher" : "Apache Software Foundation",
+      "group" : "org.apache.xmlgraphics",
+      "name" : "batik-util",
+      "version" : "1.19",
+      "description" : "Batik utility library",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "5f16461ba3616ae928c73849850b6808"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "0f246bb0e8b645a552697a7a507e24536af764fc"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "3f1389bbdbed3c4659a58a50ce12166fd31e3d066994dd63b5144d9245fd3db6"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "5dd06c8951d9ec7db312e3d4753f781c73f685e37ba4fff78a29d2847f8927b86c19d623b670abc13fcee33c1890664e534c790b97de56e06cc217821cf504a8"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "689ecd5c2532aecd608754534ac30b8f6f8be25af58a1721539ffd7265916b50a546472c81c69ae0db563dae866ae019"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "9ffe8fc31752727a58452559c0dd08d1e69e0bf6c7276edb780882b270c9dd4cf2af1b8fc91e914812899bc459d2a137"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "5e17568127d3c9259f90570a52c1f30d6f617f1e577cc299498688fae44d85d5"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "c4e775f1f9a675f941845c27f3fb27348ee0fb26ad045ff5f800c654bb3a0bb8d6e55979c59ebece67418e959f697335e8a94b1574661237c40cbe4691eab195"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/org.apache.xmlgraphics/batik-util@1.19?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "http://xmlgraphics.apache.org/batik/batik-util/"
+        },
+        {
+          "type" : "mailing-list",
+          "url" : "http://mail-archives.apache.org/mod_mbox/xmlgraphics-batik-users/"
+        },
+        {
+          "type" : "vcs",
+          "url" : "scm:svn:https://svn.apache.org/repos/asf/xmlgraphics/batik/trunk/batik-util/"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/org.apache.xmlgraphics/batik-constants@1.19?type=jar",
+      "publisher" : "Apache Software Foundation",
+      "group" : "org.apache.xmlgraphics",
+      "name" : "batik-constants",
+      "version" : "1.19",
+      "description" : "Batik constants library",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "4c945d0ce1bbf25ae44306271228c0c3"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "00aef5a746a204f8597a3f7c0c5e28a0192c1f3e"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "e1d42c4da56dd8b7a3a794285fe3ed05f932d0a2b5ce3face198f02cc501331f"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "a3b500085c28f20a221e6ec5b27c54fab1405c239765a42c50fd2d1dc4eaaeb093bb8688aed3e5be9478a3a0a04a0d88990e43b253b38636b5f9100946962691"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "58b534eee3115bb1e3eb1d00b9c1fdb7facb6b876c73f5b4d5f93cfceb1ae6bcf76860a901e9692146fd72c1047c7c5f"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "17a459aec0dd6adc3322867ca9cfd6724335a29e6ca7857556908866637fdb553da7d79da1ec4628fb3043d86d15229d"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "b6c944f3973861369c8a50d2636b972da8c88a32e4298aeddc22fa5bb4ad256b"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "9bf1b6caa8cf0cb82464a851e54c3bef027b11bb72fabda76ec23dded7ca04fbd14356d5d12cd1ecc69a8449cf2e577dcce5153458be4b8a99522d6d5c3f87ef"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/org.apache.xmlgraphics/batik-constants@1.19?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "http://xmlgraphics.apache.org/batik/batik-constants/"
+        },
+        {
+          "type" : "mailing-list",
+          "url" : "http://mail-archives.apache.org/mod_mbox/xmlgraphics-batik-users/"
+        },
+        {
+          "type" : "vcs",
+          "url" : "scm:svn:https://svn.apache.org/repos/asf/xmlgraphics/batik/trunk/batik-constants/"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/org.apache.xmlgraphics/batik-i18n@1.19?type=jar",
+      "publisher" : "Apache Software Foundation",
+      "group" : "org.apache.xmlgraphics",
+      "name" : "batik-i18n",
+      "version" : "1.19",
+      "description" : "Batik i18n library",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "0d42916c958b0cd7c36a51bba5d6e101"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "9df77dbefde9120a1c0c4edaa287fa7fe2263cd6"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "eb95e07c29feb276cf91aca9cf5362b43fe17601395aab5d8a6147a6d0859716"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "bbeec8f5336bc631f3531ea112f018e569fcfdb8997f01f2bf0b5af7bc5658255f63a0e140496bc271c0dd329e38bfa5354254ad7eef4daa366dd2eee891efdc"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "4733eba919767cb9b8a810880aeae9d25a908032ee8b20c1ab330e779f2a2191d40ec08a55c3d22c42347fb980ae6e9a"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "10481eaee0cb41b990e67923088f68b83c63418ac3f5d6866d721ff243e3cbb444d4dd315b59b8ddce34ae169f9005f3"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "37e448826eb43d39f5e9e07e2482a5ca2041a000daa5a0024be05d1432379a6c"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "e987ec6d9899cf5c785f1b40dfcd0e708246561e1b1439d1ddf6ef4518e64d5efe9e5ddc4d8c725449d4fffb29406f1f8ced5f498951111d6094d7308d7f9c8f"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/org.apache.xmlgraphics/batik-i18n@1.19?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "http://xmlgraphics.apache.org/batik/batik-i18n/"
+        },
+        {
+          "type" : "mailing-list",
+          "url" : "http://mail-archives.apache.org/mod_mbox/xmlgraphics-batik-users/"
+        },
+        {
+          "type" : "vcs",
+          "url" : "scm:svn:https://svn.apache.org/repos/asf/xmlgraphics/batik/trunk/batik-i18n/"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/org.apache.xmlgraphics/batik-parser@1.19?type=jar",
+      "publisher" : "Apache Software Foundation",
+      "group" : "org.apache.xmlgraphics",
+      "name" : "batik-parser",
+      "version" : "1.19",
+      "description" : "Batik SVG microsyntax parser",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "a881f20655403ea2de58851fdc1829e1"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "4f5f83767ab48fb5aa92c794f7eb3531cc946715"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "602e331c1c79de4a04525d75266dadbaf969524841155105d31ad54a7731de20"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "13531f810da4068275c43584457b13f4d73353b8aa49d24038747866afe4cfc87a249402ee574839bf9e4d254a905fa01b7605eff04016be7461057955acc125"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "8636735db4aae717e954b78a64d716cca0c0ea48d21d82e7ae3b2dc3f66205f14f3247a8ccc1a275fc3865c469734af7"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "98fec211246bbde7eff7217bde808a869a3d81210cae50d76c829588f3e6d56d54064154ef9fb9494eb5bc38ff62aee2"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "e38229bd71cb4c11831824b40b787c1a6c196c20403aa323792fdf5bc2613c6e"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "1fb140ba089e2f9e3a7d0c5650f624eb45ba7ef6e2aae4358461bc246615f73b55fb5e01836f18d0d299b673c958bc5b9d1d74c84198c8215ffeddd4ee26a33d"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/org.apache.xmlgraphics/batik-parser@1.19?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "http://xmlgraphics.apache.org/batik/batik-parser/"
+        },
+        {
+          "type" : "mailing-list",
+          "url" : "http://mail-archives.apache.org/mod_mbox/xmlgraphics-batik-users/"
+        },
+        {
+          "type" : "vcs",
+          "url" : "scm:svn:https://svn.apache.org/repos/asf/xmlgraphics/batik/trunk/batik-parser/"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/xml-apis/xml-apis-ext@1.3.04?type=jar",
+      "publisher" : "Apache Software Foundation",
+      "group" : "xml-apis",
+      "name" : "xml-apis-ext",
+      "version" : "1.3.04",
+      "description" : "xml-commons provides an Apache-hosted set of DOM, SAX, and JAXP interfaces for use in other xml-based projects. Our hope is that we can standardize on both a common version and packaging scheme for these critical XML standards interfaces to make the lives of both our developers and users easier. The External Components portion of xml-commons contains interfaces that are defined by external standards organizations. For DOM, that's the W3C; for SAX it's David Megginson and sax.sourceforge.net; for JAXP it's Sun.",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "bcb07d3b8d2397db7a3013b6465d347b"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "41a8b86b358e87f3f13cf46069721719105aff66"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "d0b4887dc34d57de49074a58affad439a013d0baffa1a8034f8ef2a5ea191646"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "ac0896b9a3fea71644330daef4eccb33005b5b7ac1e1d1d73eed2b2a1f4b2282057f3c0f3698b899e1c76b19c09c69bf4cd0ee548427b9bcc676b791db5c36bc"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "b41128c5a90ed02edb4fb902e6bb64fb9cddb5939764b281a953ad6af56510705ff40a9ae960d5574e0187f1652a75fd"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "dc9b68500d2c845967652f5e04883a6ba3146c51bbfcd7d14cbaf0eaa44df3240e41af8d03b63aa536f4c21d503b4a79"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "7d3d773a1d7c1cd6cb37a98985f1e119574844a31fa48e890c2fa1f1d0fae72a"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "d7da19e6fe75a236e7be635927d32f9d0aaf864ad648f831414d0f296c9cdbdcabeb9886d190d3eaaf8bcaea24a417f71de13e8e9cd21513b83f0a671c339f36"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/xml-apis/xml-apis-ext@1.3.04?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "http://xml.apache.org/commons/components/external/"
+        },
+        {
+          "type" : "distribution-intake",
+          "url" : "scp://people.apache.org/www/people.apache.org/repo/m2-ibiblio-rsync-repository"
+        },
+        {
+          "type" : "issue-tracker",
+          "url" : "http://issues.apache.org/bugzilla/"
+        },
+        {
+          "type" : "mailing-list",
+          "url" : "http://mail-archives.apache.org/mod_mbox/xml-commons-dev/"
+        },
+        {
+          "type" : "vcs",
+          "url" : "http://svn.apache.org/viewvc/xml/commons/tags/xml-commons-external-1_3_04/"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/org.apache.commons/commons-beanutils2@2.0.0-M2?type=jar",
+      "publisher" : "The Apache Software Foundation",
+      "group" : "org.apache.commons",
+      "name" : "commons-beanutils2",
+      "version" : "2.0.0-M2",
+      "description" : "Apache Commons BeanUtils provides an easy-to-use but flexible wrapper around reflection and introspection.",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "df0b8f11eeef86d6f656cd8b02a6b707"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "51a76b49be5c57072805e46901adf152e368336f"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "26585474cd416c838c712603e7b4f1c81a988c48fee4af32d650e8eaa509d960"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "44bc5a5517d21810862f9702d35cc6d8ccae2a058b92ada3bc80cf1d42bf776ec91b651cf27177e38449644981ab8a70df107d3741dd0dc232f1cbe4a88fed9d"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "880df7fb9ee25a4a8b77ad758a265107404c4239dea22e7458e972c3ee5fc8b58a42022e3c498fdfc4900435661a736b"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "3abc1ef3c96392f447350864805a0ca44b612b744cc450ca979e2208d518297b346d3a0f1c47ce5c8403d4ff5c27a014"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "5ebf17e8161dd0657741641fff5a241acde733ef5b3296bc9629b147a7778868"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "ced1eec14824d7686ab31e52ef91be9e4eab05aba1f3ded93d067a958916a8b2e335dbdbfa0e8c5ca4732069a26ec8e42810979b0d719c0e869b99dd8d983306"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0",
+            "url" : "https://www.apache.org/licenses/LICENSE-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/org.apache.commons/commons-beanutils2@2.0.0-M2?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://commons.apache.org/proper/commons-beanutils/"
+        },
+        {
+          "type" : "build-system",
+          "url" : "https://github.com/apache/commons-parent/actions"
+        },
+        {
+          "type" : "distribution-intake",
+          "url" : "https://repository.apache.org/service/local/staging/deploy/maven2"
+        },
+        {
+          "type" : "issue-tracker",
+          "url" : "https://issues.apache.org/jira/browse/BEANUTILS"
+        },
+        {
+          "type" : "mailing-list",
+          "url" : "https://mail-archives.apache.org/mod_mbox/commons-user/"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://gitbox.apache.org/repos/asf?p=commons-beanutils.git"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/net.sf.jasperreports/jasperreports-charts@7.1.1?type=jar",
+      "publisher" : "Actian Corporation, a division of HCL Software",
+      "group" : "net.sf.jasperreports",
+      "name" : "jasperreports-charts",
+      "version" : "7.1.1",
+      "description" : "JasperReports Charts",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "e27cc0a14bc66fd512846b165a3f7f7a"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "efa1b3bd3d5ef7d85220e165c13ec17f62e41715"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "08fc84f5f06ac508296811a3f0122a4102c5bdc3408dd84a4f19607906315b15"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "fed781d245a24aadf4c5df4c21ef65da9cb56569dadd230ad0c29df721db09780221d04211fea52ed55cd78b36afbecc83c09066650ae2a142e755aec2012e8d"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "12c1dfe4f97c4fac860adc64233b10ef58a2324087ebe41e43f46a12ac67fa5183e0dbeab3a37da7def7ddb35d131b6d"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "f2627ac8f6e8eb938c82cb1e340fc9cdf69327fb52f4cb704ada13e8bcc651a299c76b73bd0713717e13ae441b122781"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "8f9ca0bf0ae8a411a5201496f1eb0cbc8d45ee8beb1ab1ce8d28289a5be2b760"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "66e00d346d3f8eadc398f52fe865edcfef980f9e3f86242610a68c5d8a7334ac035ef58bc156870016486d2434b7b4f056269fb2d1c363c5ef5c9aa6e3203b95"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "name" : "GNU Lesser General Public License",
+            "url" : "http://jasperreports.sourceforge.net/license.html"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/net.sf.jasperreports/jasperreports-charts@7.1.1?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "http://jasperreports.sourceforge.net"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://github.com/Jaspersoft/jasperreports"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/org.jfree/jfreechart@1.5.6?type=jar",
+      "publisher" : "JFree.org",
+      "group" : "org.jfree",
+      "name" : "jfreechart",
+      "version" : "1.5.6",
+      "description" : "JFreeChart is a class library, written in Java, for generating charts. Utilising the Java2D API, it supports a wide range of chart types including bar charts, pie charts, line charts, XY-plots, time series plots, Sankey charts and more.",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "393c0464c4ad60efecedc7827b527547"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "561b4c7cec7a562aca8248111460eda0b4ed24af"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "be7ae6310ca005ac98eceb74fa514af88cad098c808845786f762ca08a5b4bb3"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "50ff814c6df7f9635340733e34eeb5b03516cac0bb7b4d68412cf0b70d303842aded467edb0dc8e1ab358495dcc2dee02b89fc4afba93c48eb308416f8525298"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "124baa32db2d10b2fdccbb040276b3ad6ee3cb991d7e454300a6f7fedba15de10489f1a6d9c7314f1b254997cb3150c1"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "fb00c3c998cdc4d797c13352c4004761ae7dea75e4d0402a609262ac17cadcac270e4ba4395f19ef51da268815a40b5b"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "729dc209dc3c5ec5b0c3ce50683232ef15be49f5c24ede40e49849c2fccfee63"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "7d8e6ae426145aed44d6cbaae20f3792dfa8921837f4521bbdbbb802d7a53991dc22c5c72102f3d4475102e1e5cda444f31d7c7d94b1ebded955d29b92b11b13"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "name" : "GNU Lesser General Public Licence",
+            "url" : "http://www.gnu.org/licenses/lgpl.txt"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/org.jfree/jfreechart@1.5.6?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://www.jfree.org/jfreechart/"
+        },
+        {
+          "type" : "distribution-intake",
+          "url" : "https://central.sonatype.com"
+        },
+        {
+          "type" : "issue-tracker",
+          "url" : "https://github.com/jfree/jfreechart/issues"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://github.com/jfree/jfreechart"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/org.apache.xmlgraphics/batik-dom@1.19?type=jar",
+      "publisher" : "Apache Software Foundation",
+      "group" : "org.apache.xmlgraphics",
+      "name" : "batik-dom",
+      "version" : "1.19",
+      "description" : "Batik DOM implementation",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "b6448b3cb7da750bd92dac850c498c2b"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "46dae3cde886b023d92b18e7237d7bb37360b206"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "1dabf83687b2ec5a4ccd4a55e3520f7cd8863a4c23ba7f5e54ef3f882819997a"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "fb57f023d09a569881e1086427671317f9c1bf64707b82da672e03c1cb54f60d5dc67b74404488119f78530e12c65f87ef2b9e24bb6c9d77a4fa1110a4ea3493"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "725b68971c31db2c21a2f2160e1a15ce82300f753fb6fd3b4c4d2f8108b649ac1a1f2af52e803eb9c28afd128f7302f3"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "27a273eb389e68cafd7bfac0378c080691cf072b24d5ee8cd9e18706506f74f9b7725d16c72ba9946e943ad5999a8fca"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "0aefda0704faf992da1e79715213afadae1e7f53efd9004717bb2337689190d0"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "2adfd7e8820dc079c8ff0df3b0a0459d42784564e58359d0f15613e857c0be634ffb1325407ce4424a3ce5eda8f88e7c779af5dba2b088e3974002a3c8697414"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/org.apache.xmlgraphics/batik-dom@1.19?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "http://xmlgraphics.apache.org/batik/batik-dom/"
+        },
+        {
+          "type" : "mailing-list",
+          "url" : "http://mail-archives.apache.org/mod_mbox/xmlgraphics-batik-users/"
+        },
+        {
+          "type" : "vcs",
+          "url" : "scm:svn:https://svn.apache.org/repos/asf/xmlgraphics/batik/trunk/batik-dom/"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/org.apache.xmlgraphics/batik-svggen@1.19?type=jar",
+      "publisher" : "Apache Software Foundation",
+      "group" : "org.apache.xmlgraphics",
+      "name" : "batik-svggen",
+      "version" : "1.19",
+      "description" : "Batik Java2D SVG generator",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "661a6194f64cfb8053ee092d6b39c58d"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "9f27bd3f13be9cf0c7a15ed449a84201e709c23d"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "6bf89ede81483da574b25d8645e512e030965e8fbe5605e2938bccaa87ebb6a6"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "a089c758ff21d2eaf31732b588a8aa520d791b8b4b0abb0a3495c7b57501d48962a47527b660400192ea7f8c1b9a2bf9ce4bc603a3fea51b980f8c24cd13db18"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "69310d2ad0984e5f65593c187ef807a02148ce098a01bc31aacb8c05fff639bc58b9cdfec49beae5494486c036459372"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "65fc2b092d334ef047d7fc8669aff494246a8c9f2fdd6cbb2fc67f14ea9475f13e20fb76e658550ebda054f2357f233a"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "e02e59c809c842911818ccd8b41aa78a0889b60c3201e5864787a015dfcacffa"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "5aaae1bf7f8dcbfc3a2721bc209126119e488a3034af81370cf5a61bdf1df8dcc377ad0ff39ae643ff7cce7194a1a0e105aaf61079bea36e7ed48fa5d4b4c436"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/org.apache.xmlgraphics/batik-svggen@1.19?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "http://xmlgraphics.apache.org/batik/batik-svggen/"
+        },
+        {
+          "type" : "mailing-list",
+          "url" : "http://mail-archives.apache.org/mod_mbox/xmlgraphics-batik-users/"
+        },
+        {
+          "type" : "vcs",
+          "url" : "scm:svn:https://svn.apache.org/repos/asf/xmlgraphics/batik/trunk/batik-svggen/"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/net.sf.jasperreports/jasperreports-fonts@7.1.1?type=jar",
+      "publisher" : "Actian Corporation, a division of HCL Software",
+      "group" : "net.sf.jasperreports",
+      "name" : "jasperreports-fonts",
+      "version" : "7.1.1",
+      "description" : "JasperReports Font Extension",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "f6a492b6c0b23dadf8136a9ae6c997b1"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "cbb56c60412b729e9e535776b82e9b9dbe7def87"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "b1e327d594f67830c6f671e63f57dddd33e228a2bc18a21905ad412297b07377"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "592df651ac4575648c85fb62abe99b9fba84fc204335d0b04f72e8bf0fa9bdc629e7dc312388e09ab70ba9377b9fbb61ced969bbe814280970feb567eae0badd"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "3f483466d3edd487ce5d7d03a59ee5dd208cf0d86835f61dbc61d6fc5a1a9b51a5e474e0d2787d4f2e4b1e995d5f4c3f"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "340b6b5fea9493cd4ca165654364ae5baa28bab0e357ad132a4ac7d87d6e258bf3c11b8bf7d8f445c1210bbb243a823d"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "12c352dd1bd343111eb3ca66051535d4fc398024d2eba9c8833aa08e9176a26b"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "4d0e9e715a36a17d163ab04f4746f7e869bc229e93ac692563799eadf1eb9724295b1e92d6deaa04c2f7f9ea8a28b68f475f20587ad9d4fe517dd67381c231cb"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "name" : "GNU Lesser General Public License",
+            "url" : "http://jasperreports.sourceforge.net/license.html"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/net.sf.jasperreports/jasperreports-fonts@7.1.1?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "http://jasperreports.sourceforge.net"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://github.com/Jaspersoft/jasperreports"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/net.sf.jasperreports/jasperreports-pdf@7.1.1?type=jar",
+      "publisher" : "Actian Corporation, a division of HCL Software",
+      "group" : "net.sf.jasperreports",
+      "name" : "jasperreports-pdf",
+      "version" : "7.1.1",
+      "description" : "JasperReports OpenPDF Classic",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "104a7263d5d5bc2b29da1124b7a64e61"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "fbbcbd5728a3915721f1ff90a197fde8c8f14bbb"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "672f60b1a5bf74da888a62a1b40c89dcbbcdfb102b5847974348221bf18604a7"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "65bd68b19f835c8deaa9f9986f0c4cd466260bd3d11441debd33636fcf470c2832ae7db305181c58c988adb86de05f9134a29ae8c274e29e768ea7bc7162701e"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "a66a3b001db1e3b95e2c3bfd5a1db6dce3513e253ad703870687cc15dd896cb0c5673516a31b65acbbf65bfea8009520"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "5cb07871e5b2b854e7a942dd5305f44de681b2c4e0c64f8c22293be3461524d923e43f6e9cef0ff05b24b8c1e32c844f"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "343ad17a46545060caa297d16e2e1bfae5ad0dc1252c5bd2c1626d2a63b35fb0"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "f64be5220a75834e88a06bb188b26ffbb91984353bcd40bcac074e4d5428c72bbe15389fe6bda7c64165a89a43a762721eb17ab40d144e06ee47d526d4d838ec"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "name" : "GNU Lesser General Public License",
+            "url" : "http://jasperreports.sourceforge.net/license.html"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/net.sf.jasperreports/jasperreports-pdf@7.1.1?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "http://jasperreports.sourceforge.net"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://github.com/Jaspersoft/jasperreports"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/net.sf.jasperreports/jasperreports-pdf-core@7.1.1?type=jar",
+      "publisher" : "Actian Corporation, a division of HCL Software",
+      "group" : "net.sf.jasperreports",
+      "name" : "jasperreports-pdf-core",
+      "version" : "7.1.1",
+      "description" : "JasperReports PDF Core",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "96955c5ed04dc7ee4025373986e686e1"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "4529b85452eaea6961aa4ee838a1656eab80e972"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "51548c1869112f754a603d634ffe8fa78879ced179570eae8816d0fd80a5c10a"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "b9477315fc6e19442ffd4ddf83764d1ce0da53ed19fe0bb6e727bccc48ad9441626e04d953f0dd446abb321c56bb2b97d5769d9a6a9a17d2288907bf3f9ee989"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "fb0ea258d303eedf3e69c46817b5331583c29a328090a684f6dd48671dd8b801f486f28dccc4fbf9ae9f540ea40e17e7"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "35a9415464c1a87d26c4a0914694d1ffcaa9cdecd1ec1950d71f6d7e7d9df6ca665b73b18a4f547a3842cf001ce2a661"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "b80e357e5877fb8e051a06e49591901e2202e600e15da996b07ba294eb289081"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "4a177bad0b5daa35982d747ab740e6eed56859f00fe2fe615f7e2c3302a053beaf017ccc97d3cd50b70da8cdbeebed545a9765c433f163adbbd026325546490e"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "name" : "GNU Lesser General Public License",
+            "url" : "http://jasperreports.sourceforge.net/license.html"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/net.sf.jasperreports/jasperreports-pdf-core@7.1.1?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "http://jasperreports.sourceforge.net"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://github.com/Jaspersoft/jasperreports"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/com.github.librepdf/openpdf@1.3.43.jaspersoft.2?type=jar",
+      "group" : "com.github.librepdf",
+      "name" : "openpdf",
+      "version" : "1.3.43.jaspersoft.2",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "947f32e790c2e6c9a4ba2d0362a8a4c9"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "2583544f268d26889f2a5e3da40f2ac5900b5602"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "c8f2b3262b8128029f94fe9a789486bd252eddc06d475198c90583d94e7b7909"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "e29829f8cf1048e3461e79f255ded692463b6d23c53c6cbc610478eb2162303da8ac0ee244dce9e51d8a6ba6af1e4933c0fd436578d5cbc716a768e8eb2d77d4"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "eefdc7de4e2459e0432ae15a86e63a143a14affaef9dbc02f4f222602a24371aa72a37c68cd904774d4dd88ebd77f47a"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "6ad6e6ce1e05626f4209ddd27b9b0f630a64eec0a2ec92458742a1f50b7a9c16425e98c193a181d3ad818d52237d6e16"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "cf5f6a21df921cfe48a42e3f6f7f5cd91fd4b474f89eb79b24d1a14651565364"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "a4ca66a0e051ce95a13d0179671cba9c63d3cb94e8b2fb7ee263f2c74e01a0e97b3191a502cf7b99f22b59af794333fdb943be56a0ae7e3d119abefbf02623a6"
+        }
+      ],
+      "purl" : "pkg:maven/com.github.librepdf/openpdf@1.3.43.jaspersoft.2?type=jar"
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/com.adobe.xmp/xmpcore@6.1.11?type=jar",
+      "group" : "com.adobe.xmp",
+      "name" : "xmpcore",
+      "version" : "6.1.11",
+      "description" : "The Adobe XMP Core library",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "37892425fcfeffe88554b3d66dd084ca"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "852f14101381e527e6d43339d7db1698c970436c"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "8f7033c579b99fa0d9d6ddcb9448875b5e4b577c350002278ce46997d678b737"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "772311927a7ec76639c758e9ab13948f636c36d5bcac52cec5f8a7bc2993176bbbf94634a66d86191fe83458609c27626eca4aa9d660070b39cc23ab344f9499"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "6a7a01b439f8caa682325d5eb30a499e297f5180cb934a19fd143d707da06421f92b31390640dd960b3b026e57f319a4"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "b0296c304a163d30c74853643b9db193ff9c232b1c7cff1fcee8af4ef07b59510c2011c6a2112cc1185be729aefb6cff"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "dc5ea0bf952f9d3176e2f52558064c631e05ef31aa1d6405643e650a2f74667c"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "4509d28efafe45fde92951f29c98ea2512b812f8579086bb796ded5676d6449f6b713784a28f358c8d3b6f9121b2801e8fda6ffac73f3f85d69b665156f3ef20"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "BSD-3-Clause",
+            "url" : "https://opensource.org/licenses/BSD-3-Clause"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/com.adobe.xmp/xmpcore@6.1.11?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://www.adobe.com/devnet/xmp/library/eula-xmp-library-java.html"
+        },
+        {
+          "type" : "distribution-intake",
+          "url" : "https://oss.sonatype.org/service/local/staging/deploy/maven2/"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://git.corp.adobe.com/coretech/xmp-java/tree/mvncentral/core"
+        }
+      ]
+    }
+  ],
+  "dependencies" : [
+    {
+      "ref" : "pkg:maven/com.example.spike/dynamicreports-spike@0.1.0-SNAPSHOT?type=jar",
+      "dependsOn" : [
+        "pkg:maven/ch.unibas.medizin/dynamicreports-core@7.1.1?type=jar",
+        "pkg:maven/net.sf.jasperreports/jasperreports@7.1.1?type=jar",
+        "pkg:maven/net.sf.jasperreports/jasperreports-charts@7.1.1?type=jar",
+        "pkg:maven/net.sf.jasperreports/jasperreports-fonts@7.1.1?type=jar",
+        "pkg:maven/net.sf.jasperreports/jasperreports-pdf@7.1.1?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/ch.unibas.medizin/dynamicreports-core@7.1.1?type=jar",
+      "dependsOn" : [
+        "pkg:maven/net.sf.jasperreports/jasperreports@7.1.1?type=jar",
+        "pkg:maven/net.sf.jasperreports/jasperreports-charts@7.1.1?type=jar",
+        "pkg:maven/jakarta.xml.bind/jakarta.xml.bind-api@4.0.5?type=jar",
+        "pkg:maven/commons-io/commons-io@2.22.0?type=jar",
+        "pkg:maven/org.apache.commons/commons-lang3@3.19.0?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/net.sf.jasperreports/jasperreports@7.1.1?type=jar",
+      "dependsOn" : [
+        "pkg:maven/commons-logging/commons-logging@1.3.6?type=jar",
+        "pkg:maven/org.apache.commons/commons-collections4@4.5.0?type=jar",
+        "pkg:maven/com.fasterxml.jackson.core/jackson-core@2.21.8?type=jar",
+        "pkg:maven/com.fasterxml.jackson.core/jackson-annotations@2.21?type=jar",
+        "pkg:maven/com.fasterxml.jackson.core/jackson-databind@2.21.8?type=jar",
+        "pkg:maven/com.fasterxml.jackson.dataformat/jackson-dataformat-xml@2.21.8?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-anim@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-bridge@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-svg-dom@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-awt-util@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-gvt@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-util@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-parser@1.19?type=jar",
+        "pkg:maven/xml-apis/xml-apis-ext@1.3.04?type=jar",
+        "pkg:maven/org.apache.commons/commons-beanutils2@2.0.0-M2?type=jar",
+        "pkg:maven/org.apache.commons/commons-lang3@3.19.0?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/commons-logging/commons-logging@1.3.6?type=jar",
+      "dependsOn" : [ ]
+    },
+    {
+      "ref" : "pkg:maven/org.apache.commons/commons-collections4@4.5.0?type=jar",
+      "dependsOn" : [ ]
+    },
+    {
+      "ref" : "pkg:maven/com.fasterxml.jackson.core/jackson-core@2.21.8?type=jar",
+      "dependsOn" : [ ]
+    },
+    {
+      "ref" : "pkg:maven/com.fasterxml.jackson.core/jackson-annotations@2.21?type=jar",
+      "dependsOn" : [ ]
+    },
+    {
+      "ref" : "pkg:maven/com.fasterxml.jackson.core/jackson-databind@2.21.8?type=jar",
+      "dependsOn" : [
+        "pkg:maven/com.fasterxml.jackson.core/jackson-annotations@2.21?type=jar",
+        "pkg:maven/com.fasterxml.jackson.core/jackson-core@2.21.8?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/com.fasterxml.jackson.dataformat/jackson-dataformat-xml@2.21.8?type=jar",
+      "dependsOn" : [
+        "pkg:maven/com.fasterxml.jackson.core/jackson-core@2.21.8?type=jar",
+        "pkg:maven/com.fasterxml.jackson.core/jackson-annotations@2.21?type=jar",
+        "pkg:maven/com.fasterxml.jackson.core/jackson-databind@2.21.8?type=jar",
+        "pkg:maven/org.codehaus.woodstox/stax2-api@4.2.2?type=jar",
+        "pkg:maven/com.fasterxml.woodstox/woodstox-core@7.1.1?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/org.codehaus.woodstox/stax2-api@4.2.2?type=jar",
+      "dependsOn" : [ ]
+    },
+    {
+      "ref" : "pkg:maven/com.fasterxml.woodstox/woodstox-core@7.1.1?type=jar",
+      "dependsOn" : [
+        "pkg:maven/org.codehaus.woodstox/stax2-api@4.2.2?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/org.apache.xmlgraphics/batik-anim@1.19?type=jar",
+      "dependsOn" : [
+        "pkg:maven/org.apache.xmlgraphics/batik-awt-util@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-css@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-dom@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-ext@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-parser@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-shared-resources@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-svg-dom@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-util@1.19?type=jar",
+        "pkg:maven/xml-apis/xml-apis-ext@1.3.04?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/org.apache.xmlgraphics/batik-awt-util@1.19?type=jar",
+      "dependsOn" : [
+        "pkg:maven/org.apache.xmlgraphics/batik-shared-resources@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-util@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/xmlgraphics-commons@2.11?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/org.apache.xmlgraphics/batik-shared-resources@1.19?type=jar",
+      "dependsOn" : [ ]
+    },
+    {
+      "ref" : "pkg:maven/org.apache.xmlgraphics/batik-util@1.19?type=jar",
+      "dependsOn" : [
+        "pkg:maven/org.apache.xmlgraphics/batik-constants@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-i18n@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-shared-resources@1.19?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/org.apache.xmlgraphics/batik-constants@1.19?type=jar",
+      "dependsOn" : [
+        "pkg:maven/org.apache.xmlgraphics/batik-shared-resources@1.19?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/org.apache.xmlgraphics/batik-i18n@1.19?type=jar",
+      "dependsOn" : [
+        "pkg:maven/org.apache.xmlgraphics/batik-shared-resources@1.19?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/org.apache.xmlgraphics/xmlgraphics-commons@2.11?type=jar",
+      "dependsOn" : [
+        "pkg:maven/commons-io/commons-io@2.22.0?type=jar",
+        "pkg:maven/commons-logging/commons-logging@1.3.6?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/commons-io/commons-io@2.22.0?type=jar",
+      "dependsOn" : [ ]
+    },
+    {
+      "ref" : "pkg:maven/org.apache.xmlgraphics/batik-css@1.19?type=jar",
+      "dependsOn" : [
+        "pkg:maven/org.apache.xmlgraphics/batik-shared-resources@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-util@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/xmlgraphics-commons@2.11?type=jar",
+        "pkg:maven/xml-apis/xml-apis-ext@1.3.04?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/xml-apis/xml-apis-ext@1.3.04?type=jar",
+      "dependsOn" : [ ]
+    },
+    {
+      "ref" : "pkg:maven/org.apache.xmlgraphics/batik-dom@1.19?type=jar",
+      "dependsOn" : [
+        "pkg:maven/org.apache.xmlgraphics/batik-css@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-ext@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-shared-resources@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-util@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-xml@1.19?type=jar",
+        "pkg:maven/xml-apis/xml-apis-ext@1.3.04?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/org.apache.xmlgraphics/batik-ext@1.19?type=jar",
+      "dependsOn" : [
+        "pkg:maven/org.apache.xmlgraphics/batik-shared-resources@1.19?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/org.apache.xmlgraphics/batik-xml@1.19?type=jar",
+      "dependsOn" : [
+        "pkg:maven/org.apache.xmlgraphics/batik-shared-resources@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-util@1.19?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/org.apache.xmlgraphics/batik-parser@1.19?type=jar",
+      "dependsOn" : [
+        "pkg:maven/org.apache.xmlgraphics/batik-awt-util@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-shared-resources@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-util@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-xml@1.19?type=jar",
+        "pkg:maven/xml-apis/xml-apis-ext@1.3.04?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/org.apache.xmlgraphics/batik-svg-dom@1.19?type=jar",
+      "dependsOn" : [
+        "pkg:maven/org.apache.xmlgraphics/batik-awt-util@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-css@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-dom@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-ext@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-parser@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-shared-resources@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-util@1.19?type=jar",
+        "pkg:maven/xml-apis/xml-apis-ext@1.3.04?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/org.apache.xmlgraphics/batik-bridge@1.19?type=jar",
+      "dependsOn" : [
+        "pkg:maven/org.apache.xmlgraphics/batik-anim@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-awt-util@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-css@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-dom@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-gvt@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-parser@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-script@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-shared-resources@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-svg-dom@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-util@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-xml@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/xmlgraphics-commons@2.11?type=jar",
+        "pkg:maven/xml-apis/xml-apis-ext@1.3.04?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/org.apache.xmlgraphics/batik-gvt@1.19?type=jar",
+      "dependsOn" : [
+        "pkg:maven/org.apache.xmlgraphics/batik-awt-util@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-shared-resources@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-util@1.19?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/org.apache.xmlgraphics/batik-script@1.19?type=jar",
+      "dependsOn" : [
+        "pkg:maven/org.apache.xmlgraphics/batik-anim@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-shared-resources@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-util@1.19?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/org.apache.commons/commons-beanutils2@2.0.0-M2?type=jar",
+      "dependsOn" : [
+        "pkg:maven/commons-logging/commons-logging@1.3.6?type=jar",
+        "pkg:maven/org.apache.commons/commons-lang3@3.19.0?type=jar",
+        "pkg:maven/org.apache.commons/commons-collections4@4.5.0?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/org.apache.commons/commons-lang3@3.19.0?type=jar",
+      "dependsOn" : [ ]
+    },
+    {
+      "ref" : "pkg:maven/net.sf.jasperreports/jasperreports-charts@7.1.1?type=jar",
+      "dependsOn" : [
+        "pkg:maven/com.fasterxml.jackson.core/jackson-annotations@2.21?type=jar",
+        "pkg:maven/com.fasterxml.jackson.core/jackson-databind@2.21.8?type=jar",
+        "pkg:maven/com.fasterxml.jackson.dataformat/jackson-dataformat-xml@2.21.8?type=jar",
+        "pkg:maven/org.jfree/jfreechart@1.5.6?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-dom@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-svggen@1.19?type=jar",
+        "pkg:maven/net.sf.jasperreports/jasperreports@7.1.1?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/org.jfree/jfreechart@1.5.6?type=jar",
+      "dependsOn" : [ ]
+    },
+    {
+      "ref" : "pkg:maven/org.apache.xmlgraphics/batik-svggen@1.19?type=jar",
+      "dependsOn" : [
+        "pkg:maven/org.apache.xmlgraphics/batik-awt-util@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-shared-resources@1.19?type=jar",
+        "pkg:maven/org.apache.xmlgraphics/batik-util@1.19?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/jakarta.xml.bind/jakarta.xml.bind-api@4.0.5?type=jar",
+      "dependsOn" : [
+        "pkg:maven/jakarta.activation/jakarta.activation-api@2.1.4?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/jakarta.activation/jakarta.activation-api@2.1.4?type=jar",
+      "dependsOn" : [ ]
+    },
+    {
+      "ref" : "pkg:maven/net.sf.jasperreports/jasperreports-fonts@7.1.1?type=jar",
+      "dependsOn" : [ ]
+    },
+    {
+      "ref" : "pkg:maven/net.sf.jasperreports/jasperreports-pdf@7.1.1?type=jar",
+      "dependsOn" : [
+        "pkg:maven/net.sf.jasperreports/jasperreports-pdf-core@7.1.1?type=jar",
+        "pkg:maven/commons-logging/commons-logging@1.3.6?type=jar",
+        "pkg:maven/com.github.librepdf/openpdf@1.3.43.jaspersoft.2?type=jar",
+        "pkg:maven/com.adobe.xmp/xmpcore@6.1.11?type=jar",
+        "pkg:maven/net.sf.jasperreports/jasperreports@7.1.1?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/net.sf.jasperreports/jasperreports-pdf-core@7.1.1?type=jar",
+      "dependsOn" : [
+        "pkg:maven/commons-logging/commons-logging@1.3.6?type=jar",
+        "pkg:maven/net.sf.jasperreports/jasperreports@7.1.1?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/com.github.librepdf/openpdf@1.3.43.jaspersoft.2?type=jar",
+      "dependsOn" : [ ]
+    },
+    {
+      "ref" : "pkg:maven/com.adobe.xmp/xmpcore@6.1.11?type=jar",
+      "dependsOn" : [ ]
+    }
+  ]
+}

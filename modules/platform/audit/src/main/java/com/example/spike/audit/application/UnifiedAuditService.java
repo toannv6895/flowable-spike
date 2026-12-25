@@ -909,10 +909,15 @@ public class UnifiedAuditService
     private static String normalizeOutcome(String outcome) {
         String value = upper(outcome);
         return switch (value == null ? "" : value) {
-            case AuditDefaults.ALLOW, AuditDefaults.DENY,
-                    AuditDefaults.SUCCESS, AuditDefaults.FAILURE -> value;
+            case AuditDefaults.ALLOW, AuditDefaults.SUCCESS,
+                    AuditDefaults.FAILURE, AuditDefaults.DENIED,
+                    AuditDefaults.INVALID, AuditDefaults.ERROR ->
+                    value;
             case "OK", "ALLOWED" -> AuditDefaults.SUCCESS;
-            case "DENIED", "REJECTED" -> AuditDefaults.DENY;
+            // One stored deny outcome: DENIED. Legacy DENY and
+            // REJECTED writers normalise to it, never the reverse.
+            case AuditDefaults.DENY, "REJECTED" ->
+                    AuditDefaults.DENIED;
             default -> AuditDefaults.SUCCESS;
         };
     }

@@ -1,0 +1,3432 @@
+import {
+  Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState,
+} from "react";
+import {
+  Button, Checkbox, DatePicker, Dropdown, Input, InputNumber, Modal, Segmented,
+  Select, Switch, Tooltip,
+} from "antd";
+import {
+  AlignCenterOutlined, AlignLeftOutlined, AlignRightOutlined,
+  AreaChartOutlined, BorderOuterOutlined, CheckSquareOutlined,
+  DashboardOutlined, EnvironmentOutlined, FileTextOutlined,
+  LinkOutlined, OrderedListOutlined, PrinterOutlined,
+  ApartmentOutlined, AppstoreOutlined, BarcodeOutlined, BoldOutlined,
+  BorderOutlined, CalculatorOutlined, CalendarOutlined, CheckOutlined,
+  CloseCircleOutlined, CopyOutlined, DownOutlined, RightOutlined, DatabaseOutlined, DeleteOutlined,
+  DownloadOutlined, EditOutlined, EyeOutlined, FontSizeOutlined,
+  FunctionOutlined, HolderOutlined, ItalicOutlined, LayoutOutlined,
+  LineChartOutlined, LockOutlined, MinusOutlined, NumberOutlined,
+  PictureOutlined, PlusOutlined, QrcodeOutlined, RedoOutlined,
+  ReloadOutlined, SaveOutlined, ScissorOutlined, SearchOutlined,
+  SnippetsOutlined, TableOutlined, UndoOutlined, UploadOutlined, VerticalAlignBottomOutlined,
+  VerticalAlignMiddleOutlined, VerticalAlignTopOutlined, WarningOutlined,
+  ZoomInOutlined, ZoomOutOutlined,
+} from "@ant-design/icons";
+import {
+  AGGREGATE_LABEL, TEMPLATE_LABEL, addBand, addElement, addTotal,
+  applyTemplate, defaultElement, duplicateElements, elementDisplayName,
+  elementStyle, expressionLabel, fieldLabel, moveElements,
+  ensurePagelessView, moveBand, normalizeSearch, patchElementStyle,
+  parseSampleJson, previewExpression, removeBand, setPagelessEnabled,
+  removeElements, removeTotal, resetElementStyle, resizeElement,
+  sampleValue, setGroups, snapRect, updateBand, updateElement,
+  validateLocal, type Aggregate, type ElementRef, type Guide,
+  type LocalIssue, type ResizeHandle, type TemplateKey,
+} from "./designerModel";
+import {
+  AGGREGATION_LABEL, BAND_ADDABLE, BAND_LABEL, CHART_TYPE_LABEL,
+  ELEMENT_LABEL, EXPORT_LABEL,
+  FIELD_TYPE_LABEL, FORMAT_PRESETS, PARAM_TYPE_LABEL,
+  type ReportExportFormat,
+} from "./designerUi";
+import dayjs from "dayjs";
+import { ExpressionBuilder } from "./ExpressionBuilder";
+import { TableWizard } from "./TableWizard";
+import PagelessViewer from "./PagelessViewer";
+import {
+  ELEMENT_GROUPS, filterCatalog,
+} from "./elementCatalog";
+import {
+  BARCODE_SYMBOLOGIES, CHART_TYPES, MATRIX_AGGREGATIONS,
+  mm, pageSizeMm, printableHeightMm, printableWidthMm,
+  type ElementType, type Expression, type ReportBand,
+  type ReportDefinition, type ReportElement, type ReportParameter,
+} from "./reportTypes";
+import "./reportDesigner.css";
+
+const PreviewPane = lazy(() => import("./PreviewPane"));
+
+/**
+ * Report designer (desktop): contextual toolbar, left rail
+ * Phần tử/Dữ liệu/Cấu trúc/Mẫu, band canvas (pill dải, không cột
+ * nhãn ngoài rìa) with ruler/margin/grid/snap, pageless scroll view,
+ * right Thuộc tính Cơ bản/Nâng cao with fx + reset, Error List
+ * click-to-fix, status bar. Preview is the server-rendered PDF.
+ * Edits the canonical schema only; dataset resolution, RBAC and audit
+ * stay server-side. Dashboard (Tổng quan) is a separate surface.
+ */
+
+const BASE_PX_PER_MM = 3.2;
+export type { ReportExportFormat };
+
+export type ReportDesignerProps = {
+  value: ReportDefinition;
+  onChange: (next: ReportDefinition) => void;
+  onPreview?: (def: ReportDefinition,
+    parameters: Record<string, unknown>) => void;
+  /** Design-time sample preview (rows labelled sample, watermarked);
+   * never used for print/export. */
+  onSamplePreview?: (def: ReportDefinition,
+    rows: Record<string, unknown>[]) => void;
+  onExport?: (def: ReportDefinition, format: ReportExportFormat,
+    parameters: Record<string, unknown>) => void;
+  onPrint?: (def: ReportDefinition,
+    parameters: Record<string, unknown>) => void;
+  onSave?: (def: ReportDefinition) => void;
+  dirty?: boolean;
+  saving?: boolean;
+  readOnly?: boolean;
+  permissionDenied?: boolean;
+  previewUrl?: string | null;
+  /** Server X-Report-Mode: "sample" when preview fell back to
+   * synthetic rows (no EXPORT grant / sample rows); labelled in UI. */
+  previewMode?: string | null;
+  previewLoading?: boolean;
+  previewError?: string | null;
+  dataSources?: { key: string; label: string }[];
+  onDataSourceChange?: (sourceKey: string) => void;
+};
+
+type Mode = "design" | "pageless" | "preview";
+type LeftTab = "add" | "data" | "structure" | "templates";
+type PropTab = "content" | "data" | "layout" | "format";
+
+const ELEMENT_ICON: Record<ElementType, React.ReactNode> = {
+  TEXT: <FontSizeOutlined aria-hidden />,
+  RICH_TEXT: <FileTextOutlined aria-hidden />,
+  SIGNATURE: <EditOutlined aria-hidden />,
+  HYPERLINK: <LinkOutlined aria-hidden />,
+  DATE_TIME: <CalendarOutlined aria-hidden />,
+  FIELD: <DatabaseOutlined aria-hidden />,
+  TABLE: <TableOutlined aria-hidden />,
+  MATRIX: <AppstoreOutlined aria-hidden />,
+  CROSSTAB: <TableOutlined aria-hidden />,
+  CHECKBOX: <CheckSquareOutlined aria-hidden />,
+  CHART: <LineChartOutlined aria-hidden />,
+  SPARKLINE: <AreaChartOutlined aria-hidden />,
+  GAUGE: <DashboardOutlined aria-hidden />,
+  MAP: <EnvironmentOutlined aria-hidden />,
+  BARCODE: <BarcodeOutlined aria-hidden />,
+  QR_CODE: <QrcodeOutlined aria-hidden />,
+  IMAGE: <PictureOutlined aria-hidden />,
+  LINE: <MinusOutlined aria-hidden />,
+  SHAPE: <BorderOutlined aria-hidden />,
+  CONTAINER: <BorderOuterOutlined aria-hidden />,
+  PAGE_NUMBER: <NumberOutlined aria-hidden />,
+  PAGE_BREAK: <ScissorOutlined aria-hidden />,
+  TOC: <OrderedListOutlined aria-hidden />,
+  SUBREPORT: <SnippetsOutlined aria-hidden />,
+};
+
+const HANDLES: ResizeHandle[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
+
+function footerSample(def: ReportDefinition, column: {
+  label: string; footerExpression?: Expression;
+}): string {
+  const expr = column.footerExpression;
+  if (!expr?.function) return "";
+  const field = def.dataset.fields.find(
+    (f) => f.key === expr.args?.[0]?.ref);
+  if (expr.function === "COUNT") return "3";
+  if (!field) return "";
+  const values = [0, 1, 2].map((row) =>
+    Number(sampleValue(field, row).replace(/\./g, "").replace(",", ".")) || 0);
+  const value = expr.function === "SUM" ? values.reduce((a, b) => a + b, 0)
+    : expr.function === "AVERAGE"
+      ? values.reduce((a, b) => a + b, 0) / values.length
+      : expr.function === "MIN" ? Math.min(...values) : Math.max(...values);
+  return new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 })
+    .format(value);
+}
+
+export default function ReportDesigner({
+  value, onChange, onPreview, onSamplePreview, onExport, onPrint, onSave,
+  dirty = false, saving = false, readOnly = false,
+  permissionDenied = false,
+  previewUrl = null, previewLoading = false, previewError = null,
+  previewMode = null,
+  dataSources = [], onDataSourceChange,
+}: ReportDesignerProps) {
+  const locked = readOnly || permissionDenied;
+  const [mode, setMode] = useState<Mode>("design");
+  const [leftTab, setLeftTab] = useState<LeftTab>("add");
+  const [propTab, setPropTab] = useState<PropTab>("content");
+  const [selection, setSelection] = useState<ElementRef[]>([]);
+  const [bandKey, setBandKey] = useState<string | null>(null);
+  const [zoom, setZoom] = useState(1);
+  const [grid, setGrid] = useState(true);
+  const [snap, setSnap] = useState(true);
+  const [rulers, setRulers] = useState(true);
+  const [guides, setGuides] = useState<Guide[]>([]);
+  const [marquee, setMarquee] = useState<{
+    x: number; y: number; width: number; height: number;
+  } | null>(null);
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [collapsedGroups, setCollapsedGroups] =
+    useState<Set<string>>(new Set());
+  const [dropBandKey, setDropBandKey] = useState<string | null>(null);
+  const [editing, setEditing] = useState<{
+    bandKey: string; elementKey: string; text: string;
+  } | null>(null);
+  const [fieldQuery, setFieldQuery] = useState("");
+  const [addQuery, setAddQuery] = useState("");
+  const [structureQuery, setStructureQuery] = useState("");
+  const [propQuery, setPropQuery] = useState("");
+  const [exportFormat, setExportFormat] =
+    useState<ReportExportFormat>("PDF");
+  const [exportOpen, setExportOpen] = useState(false);
+  const [sampleText, setSampleText] = useState("");
+  const [sampleRows, setSampleRows] =
+    useState<Record<string, unknown>[] | null>(null);
+  const [sampleError, setSampleError] = useState<string | null>(null);
+  const [undoStack, setUndoStack] = useState<ReportDefinition[]>([]);
+  const [redoStack, setRedoStack] = useState<ReportDefinition[]>([]);
+  const [showErrors, setShowErrors] = useState(false);
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [totalOpen, setTotalOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [jumpOpen, setJumpOpen] = useState(false);
+  const [jumpQuery, setJumpQuery] = useState("");
+  const [templatePending, setTemplatePending] =
+    useState<TemplateKey | null>(null);
+  const [paramDraft, setParamDraft] = useState<ReportParameter | null>(null);
+  const [exprTarget, setExprTarget] = useState<{
+    title: string; initial?: Expression | null; allowAggregate?: boolean;
+    apply: (expr: Expression | undefined) => void;
+  } | null>(null);
+  const [paramValues, setParamValues] = useState<Record<string, unknown>>(
+    () => Object.fromEntries((value.parameters ?? [])
+      .map((p) => [p.key, p.defaultValue ?? ""])));
+  const clipboardRef = useRef<ReportElement[]>([]);
+  const canvasRef = useRef<HTMLElement>(null);
+  const dragRef = useRef<{
+    kind: "move" | "resize" | "band" | "marquee";
+    before: ReportDefinition;
+    startX: number; startY: number;
+    refs?: ElementRef[]; handle?: ResizeHandle; bandKey?: string;
+    origHeight?: number; moved?: boolean;
+    marqueeStart?: { x: number; y: number };
+  } | null>(null);
+
+  const issues = useMemo(() => validateLocal(value), [value]);
+  const errorCount = issues.filter((i) => i.severity === "error").length;
+  const printable = printableWidthMm(value);
+  const [sheetWmm, sheetHmm] = pageSizeMm(value);
+  const pxPerMm = BASE_PX_PER_MM * zoom;
+  const sheetW = sheetWmm * pxPerMm;
+  const marginL = value.page.margins.left.value * pxPerMm;
+  const marginR = value.page.margins.right.value * pxPerMm;
+  const marginT = value.page.margins.top.value * pxPerMm;
+  const marginB = value.page.margins.bottom.value * pxPerMm;
+
+  const primaryRef = selection[selection.length - 1];
+  const primaryBand = primaryRef
+    ? value.bands.find((b) => b.key === primaryRef.bandKey) : undefined;
+  const primary = primaryRef
+    ? primaryBand?.elements.find((e) => e.key === primaryRef.elementKey)
+    : undefined;
+  const selectedBand = !primary
+    ? value.bands.find((b) => b.key === bandKey) : undefined;
+  const activeBandKey = primaryRef?.bandKey ?? bandKey
+    ?? value.bands.find((b) => b.type === "DETAIL")?.key
+    ?? value.bands[0]?.key;
+
+  const emit = useCallback((next: ReportDefinition, history = true) => {
+    if (locked) return;
+    if (history) {
+      setUndoStack((s) => [...s.slice(-49), value]);
+      setRedoStack([]);
+    }
+    onChange(next);
+  }, [locked, onChange, value]);
+
+  const undo = useCallback(() => {
+    const prev = undoStack[undoStack.length - 1];
+    if (!prev || locked) return;
+    setUndoStack((s) => s.slice(0, -1));
+    setRedoStack((s) => [...s, value]);
+    onChange(prev);
+  }, [undoStack, value, onChange, locked]);
+  const redo = useCallback(() => {
+    const next = redoStack[redoStack.length - 1];
+    if (!next || locked) return;
+    setRedoStack((s) => s.slice(0, -1));
+    setUndoStack((s) => [...s, value]);
+    onChange(next);
+  }, [redoStack, value, onChange, locked]);
+
+  const selectElement = (ref: ElementRef, additive: boolean) => {
+    setBandKey(ref.bandKey);
+    setSelection((current) => {
+      if (!additive) return [ref];
+      const exists = current.some((r) => r.bandKey === ref.bandKey
+        && r.elementKey === ref.elementKey);
+      return exists
+        ? current.filter((r) => !(r.bandKey === ref.bandKey
+          && r.elementKey === ref.elementKey))
+        : [...current, ref];
+    });
+  };
+
+  const addToBand = (targetBand: string, type: ElementType,
+    fieldKey?: string) => {
+    if (type === "TABLE") {
+      setWizardOpen(true);
+      return;
+    }
+    const element = defaultElement(
+      type, value, fieldKey ?? value.dataset.fields[0]?.key);
+    emit(addElement(value, targetBand, element));
+    setSelection([{ bandKey: targetBand, elementKey: element.key }]);
+    setBandKey(targetBand);
+    setPropTab("content");
+  };
+
+  const patchPrimary = (patch: Partial<ReportElement>) => {
+    if (!primaryRef) return;
+    emit(updateElement(value, primaryRef.bandKey,
+      primaryRef.elementKey, patch));
+  };
+
+  const deleteSelection = useCallback(() => {
+    if (selection.length === 0) return;
+    emit(removeElements(value, selection));
+    setSelection([]);
+  }, [emit, selection, value]);
+
+  const duplicateSelection = useCallback(() => {
+    if (selection.length === 0) return;
+    const { def: next, refs } = duplicateElements(value, selection);
+    emit(next);
+    setSelection(refs);
+  }, [emit, selection, value]);
+
+  const copySelection = useCallback((cut: boolean) => {
+    clipboardRef.current = selection.flatMap((ref) => {
+      const element = value.bands.find((b) => b.key === ref.bandKey)
+        ?.elements.find((e) => e.key === ref.elementKey);
+      return element
+        ? [JSON.parse(JSON.stringify(element)) as ReportElement] : [];
+    });
+    if (cut) deleteSelection();
+  }, [selection, value, deleteSelection]);
+
+  const pasteClipboard = useCallback(() => {
+    if (!activeBandKey || clipboardRef.current.length === 0) return;
+    let next = value;
+    const refs: ElementRef[] = [];
+    for (const item of clipboardRef.current) {
+      const copy: ReportElement = JSON.parse(JSON.stringify(item));
+      copy.key = `${item.type.toLowerCase()}_${Date.now().toString(36)}`
+        + `${refs.length}`;
+      copy.x = mm(Math.min(item.x.value + 4,
+        Math.max(0, printable - item.width.value)));
+      next = addElement(next, activeBandKey, copy);
+      refs.push({ bandKey: activeBandKey, elementKey: copy.key });
+    }
+    emit(next);
+    setSelection(refs);
+  }, [activeBandKey, emit, printable, value]);
+
+  const alignSelection = (where: "left" | "center" | "right"
+    | "top" | "middle" | "bottom") => {
+    if (selection.length === 0) return;
+    let next = value;
+    const elements = selection.flatMap((ref) => {
+      const band = value.bands.find((b) => b.key === ref.bandKey);
+      const element = band?.elements.find((e) => e.key === ref.elementKey);
+      return element && band ? [{ ref, band, element }] : [];
+    });
+    const minX = Math.min(...elements.map((e) => e.element.x.value));
+    const maxX = Math.max(
+      ...elements.map((e) => e.element.x.value + e.element.width.value));
+    for (const { ref, band, element } of elements) {
+      const patch: Partial<ReportElement> = {};
+      if (where === "left") patch.x = mm(selection.length > 1 ? minX : 0);
+      if (where === "right") {
+        patch.x = mm((selection.length > 1 ? maxX : printable)
+          - element.width.value);
+      }
+      if (where === "center") {
+        patch.x = mm(((selection.length > 1 ? minX + maxX : printable)
+          - element.width.value) / 2);
+      }
+      if (where === "top") patch.y = mm(0);
+      if (where === "bottom") {
+        patch.y = mm(Math.max(0, band.height.value - element.height.value));
+      }
+      if (where === "middle") {
+        patch.y = mm(Math.max(0,
+          (band.height.value - element.height.value) / 2));
+      }
+      next = updateElement(next, ref.bandKey, ref.elementKey, patch);
+    }
+    emit(next);
+  };
+
+  const distributeSelection = () => {
+    if (selection.length < 3) return;
+    const items = selection.flatMap((ref) => {
+      const element = value.bands.find((b) => b.key === ref.bandKey)
+        ?.elements.find((e) => e.key === ref.elementKey);
+      return element ? [{ ref, element }] : [];
+    }).sort((a, b) => a.element.x.value - b.element.x.value);
+    const first = items[0].element;
+    const last = items[items.length - 1].element;
+    const span = last.x.value + last.width.value - first.x.value;
+    const totalWidth = items.reduce((s, i) => s + i.element.width.value, 0);
+    const gap = (span - totalWidth) / (items.length - 1);
+    let next = value;
+    let x = first.x.value;
+    for (const { ref, element } of items) {
+      next = updateElement(next, ref.bandKey, ref.elementKey,
+        { x: mm(Math.round(x * 10) / 10) });
+      x += element.width.value + gap;
+    }
+    emit(next);
+  };
+
+  const zOrder = (front: boolean) => {
+    if (!primaryRef) return;
+    const band = value.bands.find((b) => b.key === primaryRef.bandKey);
+    if (!band) return;
+    const element = band.elements.find(
+      (e) => e.key === primaryRef.elementKey);
+    if (!element) return;
+    const rest = band.elements.filter((e) => e.key !== element.key);
+    emit(updateBand(value, band.key, {
+      elements: front ? [...rest, element] : [element, ...rest],
+    }));
+  };
+
+  const fitZoom = useCallback(() => {
+    const width = canvasRef.current?.clientWidth ?? 860;
+    const fit = (width - 72) / (sheetWmm * BASE_PX_PER_MM);
+    setZoom(Math.max(0.5, Math.min(1.6, Math.round(fit * 20) / 20)));
+  }, [sheetWmm]);
+
+  const switchMode = (next: Mode) => {
+    setMode(next);
+    if (next === "preview") onPreview?.(value, paramValues);
+    if (next === "pageless" && !locked && !value.views?.pageless) {
+      emit(ensurePagelessView(value), false);
+    }
+  };
+
+  const focusIssue = (issue: LocalIssue) => {
+    if (issue.bandKey && issue.elementKey) {
+      setSelection([{
+        bandKey: issue.bandKey, elementKey: issue.elementKey,
+      }]);
+      setBandKey(issue.bandKey);
+      setPropTab(issue.property === "expression" ? "data" : "content");
+      document.querySelector(
+        `[data-element="${issue.elementKey}"]`)
+        ?.scrollIntoView({ block: "center", behavior: "smooth" });
+    } else if (issue.bandKey) {
+      setSelection([]);
+      setBandKey(issue.bandKey);
+    } else if (issue.property === "dataset"
+      || issue.property === "parameters") {
+      setLeftTab("data");
+    } else if (issue.property === "groups") {
+      setSelection([]);
+      setBandKey(null);
+      setPropTab("data");
+    }
+  };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement;
+      const typing = target.tagName === "INPUT"
+        || target.tagName === "TEXTAREA" || target.isContentEditable;
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setJumpOpen(true);
+        return;
+      }
+      if (typing) return;
+      if (e.key === "?" && !mod) {
+        setShortcutsOpen(true);
+        return;
+      }
+      if (mod && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        if (e.shiftKey) redo(); else undo();
+      } else if (mod && e.key.toLowerCase() === "y") {
+        e.preventDefault(); redo();
+      } else if (mod && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        if (dirty && !saving && !locked) onSave?.(value);
+      } else if (mod && e.key.toLowerCase() === "p") {
+        e.preventDefault(); switchMode("preview");
+      } else if (mod && e.key === "0") {
+        e.preventDefault(); fitZoom();
+      } else if (mod && (e.key === "=" || e.key === "+")) {
+        e.preventDefault();
+        setZoom((z) => Math.min(1.6, Math.round((z + 0.1) * 10) / 10));
+      } else if (mod && e.key === "-") {
+        e.preventDefault();
+        setZoom((z) => Math.max(0.5, Math.round((z - 0.1) * 10) / 10));
+      } else if (mod && e.key.toLowerCase() === "c") {
+        copySelection(false);
+      } else if (mod && e.key.toLowerCase() === "x") {
+        copySelection(true);
+      } else if (mod && e.key.toLowerCase() === "v") {
+        pasteClipboard();
+      } else if (mod && e.key.toLowerCase() === "d") {
+        e.preventDefault(); duplicateSelection();
+      } else if (mod && e.key.toLowerCase() === "a") {
+        e.preventDefault();
+        const band = value.bands.find((b) => b.key === activeBandKey);
+        setSelection((band?.elements ?? []).map((el) => ({
+          bandKey: band!.key, elementKey: el.key,
+        })));
+      } else if ((e.key === "Delete" || e.key === "Backspace")
+        && selection.length > 0) {
+        e.preventDefault(); deleteSelection();
+      } else if (e.key === "Escape") {
+        if (editing) setEditing(null);
+        else if (selection.length > 0) setSelection([]);
+        else setBandKey(null);
+      } else if (e.key === "F2" && primary && primaryRef
+        && (primary.type === "TEXT" || primary.type === "SIGNATURE")) {
+        e.preventDefault();
+        setEditing({
+          bandKey: primaryRef.bandKey, elementKey: primaryRef.elementKey,
+          text: primary.text ?? "",
+        });
+      } else if (e.key === "Tab" && mode === "design") {
+        const all = value.bands.flatMap((b) => b.elements.map((el) => ({
+          bandKey: b.key, elementKey: el.key,
+        })));
+        if (all.length === 0) return;
+        e.preventDefault();
+        const index = primaryRef ? all.findIndex((r) =>
+          r.bandKey === primaryRef.bandKey
+          && r.elementKey === primaryRef.elementKey) : -1;
+        const next = all[(index + (e.shiftKey ? -1 : 1) + all.length)
+          % all.length];
+        setSelection([next]);
+        setBandKey(next.bandKey);
+      } else if (e.key.startsWith("Arrow") && selection.length > 0
+        && !locked) {
+        e.preventDefault();
+        const step = e.altKey ? 0.1 : 1;
+        const dx = e.key === "ArrowLeft" ? -step
+          : e.key === "ArrowRight" ? step : 0;
+        const dy = e.key === "ArrowUp" ? -step
+          : e.key === "ArrowDown" ? step : 0;
+        if (e.shiftKey && primary && primaryRef) {
+          emit(resizeElement(value, primaryRef.bandKey,
+            primaryRef.elementKey, "se", dx, dy));
+        } else {
+          emit(moveElements(value, selection, dx, dy));
+        }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  const fields = value.dataset.fields.filter((f) => !fieldQuery
+    || normalizeSearch(`${f.label} ${f.key}`)
+      .includes(normalizeSearch(fieldQuery)));
+
+  const renderElementBody = (element: ReportElement) => {
+    const style = elementStyle(value, element);
+    if (editing?.elementKey === element.key) {
+      return (
+        <Input size="small" autoFocus className="rd-inline-edit"
+          aria-label="Sửa nội dung" value={editing.text}
+          onChange={(e) => setEditing({ ...editing, text: e.target.value })}
+          onBlur={() => {
+            emit(updateElement(value, editing.bandKey, editing.elementKey,
+              { text: editing.text }));
+            setEditing(null);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+            if (e.key === "Escape") setEditing(null);
+            e.stopPropagation();
+          }} />
+      );
+    }
+    switch (element.type) {
+      case "LINE": return <span className="rd-line" />;
+      case "PAGE_NUMBER": return <span>Trang 1 / 1</span>;
+      case "IMAGE":
+        return (
+          <span className="rd-placeholder">
+            <PictureOutlined aria-hidden /> Hình ảnh
+          </span>
+        );
+      case "CHART":
+        return (
+          <span className="rd-chart" aria-hidden>
+            {[42, 68, 54, 86, 62].map((h, i) => (
+              <span key={i} style={{ height: `${h}%` }} />
+            ))}
+          </span>
+        );
+      case "BARCODE": return <span className="rd-barcode" aria-hidden />;
+      case "QR_CODE":
+        return <span className="rd-qr" aria-hidden><i /></span>;
+      case "SIGNATURE":
+        return (
+          <span className="rd-signature">
+            <span className="rd-signature-line" />
+            {element.text ?? "Người ký"}
+          </span>
+        );
+      case "FIELD": {
+        const preview = previewExpression(value, element.expression);
+        return (
+          <span className={`rd-field-value${preview.error ? " error" : ""}`}
+            title={expressionLabel(value, element.expression)}>
+            <DatabaseOutlined aria-hidden />
+            <span className="rd-field-value-text">
+              {preview.error ? expressionLabel(value, element.expression)
+                : preview.text}
+            </span>
+          </span>
+        );
+      }
+      case "TABLE": {
+        const columns = element.table?.columns ?? [];
+        const total = columns.reduce((s, c) => s + c.width.value, 0) || 1;
+        const hasFooter = columns.some((c) => c.footerExpression);
+        return (
+          <span className="rd-table">
+            <span className="rd-table-row rd-table-head">
+              {columns.map((c) => (
+                <span key={c.key} title={c.label}
+                  style={{
+                    width: `${(c.width.value / total) * 100}%`,
+                    textAlign: (c.align ?? "LEFT").toLowerCase() as
+                      "left" | "center" | "right",
+                  }}>
+                  {c.label}
+                </span>
+              ))}
+            </span>
+            {[0, 1, 2].map((row) => (
+              <span key={row} className="rd-table-row rd-table-sample">
+                {columns.map((c) => {
+                  const field = value.dataset.fields.find(
+                    (f) => f.key === c.expression.ref);
+                  return (
+                    <span key={c.key}
+                      style={{
+                        width: `${(c.width.value / total) * 100}%`,
+                        textAlign: (c.align ?? "LEFT").toLowerCase() as
+                          "left" | "center" | "right",
+                      }}>
+                      {field ? sampleValue(field, row)
+                        : previewExpression(value, c.expression).text}
+                    </span>
+                  );
+                })}
+              </span>
+            ))}
+            {hasFooter && (
+              <span className="rd-table-row rd-table-foot">
+                {columns.map((c, i) => (
+                  <span key={c.key}
+                    style={{
+                      width: `${(c.width.value / total) * 100}%`,
+                      textAlign: (c.align ?? "LEFT").toLowerCase() as
+                        "left" | "center" | "right",
+                    }}>
+                    {c.footerExpression ? footerSample(value, c)
+                      : i === 0 ? "Tổng cộng" : ""}
+                  </span>
+                ))}
+              </span>
+            )}
+          </span>
+        );
+      }
+      case "RICH_TEXT":
+        return <span className="rd-mock-rich">{element.text
+          ?? "Đoạn văn bản"}</span>;
+      case "MATRIX":
+        return (
+          <span className="rd-mock-matrix" aria-hidden>
+            <span /><span /><span /><span /><span /><span />
+            <span /><span /><span />
+          </span>
+        );
+      case "SPARKLINE":
+        return (
+          <span className="rd-mock-spark" aria-hidden>
+            <svg viewBox="0 0 100 32" preserveAspectRatio="none">
+              <polyline points="0,24 20,14 40,20 60,8 80,16 100,6"
+                fill="none" stroke="currentColor" strokeWidth="2" />
+            </svg>
+          </span>
+        );
+      case "GAUGE": {
+        const min = element.gauge?.min ?? 0;
+        const max = element.gauge?.max ?? 100;
+        return (
+          <span className="rd-mock-gauge">
+            <DashboardOutlined aria-hidden />
+            <span>{min} – {max}</span>
+          </span>
+        );
+      }
+      case "MAP":
+        return (
+          <span className="rd-placeholder">
+            <EnvironmentOutlined aria-hidden /> Bản đồ
+          </span>
+        );
+      case "CHECKBOX":
+        return (
+          <span className="rd-mock-checkbox">
+            <CheckSquareOutlined aria-hidden />
+            {element.checkbox?.label ?? "Ô chọn"}
+          </span>
+        );
+      case "HYPERLINK":
+        return (
+          <span className="rd-mock-link">
+            <LinkOutlined aria-hidden />
+            {element.text ?? "Liên kết"}
+          </span>
+        );
+      case "DATE_TIME": {
+        const preview = previewExpression(value, element.expression);
+        return (
+          <span className="rd-mock-datetime">
+            <CalendarOutlined aria-hidden />
+            {preview.error ? "Ngày giờ" : preview.text}
+          </span>
+        );
+      }
+      case "PAGE_BREAK":
+        return <span className="rd-mock-pagebreak" aria-hidden>
+          <ScissorOutlined aria-hidden />
+        </span>;
+      case "TOC":
+        return (
+          <span className="rd-mock-toc" aria-hidden>
+            <span>Mục 1</span><span>Mục 2</span><span>Mục 3</span>
+          </span>
+        );
+      case "SUBREPORT":
+        return (
+          <span className="rd-placeholder">
+            <SnippetsOutlined aria-hidden />
+            {element.subreport?.reportKey || "Báo cáo con"}
+          </span>
+        );
+      case "CONTAINER":
+        return (
+          <span className="rd-mock-container">
+            {element.container?.children?.length
+              ? `${element.container.children.length} phần tử`
+              : "Khung chứa"}
+          </span>
+        );
+      default:
+        return (
+          <span className="rd-text-value" style={{
+            fontWeight: style?.bold ? 700 : undefined,
+            fontStyle: style?.italic ? "italic" : undefined,
+          }}>
+            {element.text ?? ELEMENT_LABEL[element.type]}
+          </span>
+        );
+    }
+  };
+
+  const iconBtn = (
+    label: string, icon: React.ReactNode, onClick: () => void,
+    opts: { disabled?: boolean; active?: boolean; danger?: boolean } = {},
+  ) => (
+    <Tooltip title={label}>
+      <Button type="text" size="small" aria-label={label} title={label}
+        danger={opts.danger}
+        className={`rd-icon-btn${opts.active ? " active" : ""}`}
+        icon={icon} disabled={opts.disabled} onClick={onClick} />
+    </Tooltip>
+  );
+
+  const primaryStyle = primary ? elementStyle(value, primary) : undefined;
+  const patchStyle = (patch: Parameters<typeof patchElementStyle>[3]) => {
+    if (!primaryRef) return;
+    emit(patchElementStyle(value, primaryRef.bandKey,
+      primaryRef.elementKey, patch));
+  };
+
+  const toolbar = (
+    <div className="rd-toolbar">
+      <div className="rd-toolbar-group rd-toolbar-title">
+        <strong title={value.name}>{value.name}</strong>
+        <span className={`rd-save-state${dirty ? " dirty" : ""}`}>
+          <span className="rd-dot" aria-hidden />
+          {permissionDenied ? "Không có quyền"
+            : readOnly ? "Chỉ xem"
+              : saving ? "Đang lưu" : dirty ? "Chưa lưu" : "Đã lưu"}
+        </span>
+      </div>
+      <div className="rd-toolbar-group rd-toolbar-context">
+        <Segmented size="small" value={mode}
+          onChange={(v) => switchMode(v as Mode)}
+          options={[
+            { value: "design", label: "Thiết kế" },
+            { value: "pageless", label: "Cuộn dài" },
+            { value: "preview", label: "Xem trước" },
+          ]} />
+        {mode === "design" && (
+          <>
+            <span className="rd-divider" aria-hidden />
+            {iconBtn("Hoàn tác (Ctrl+Z)", <UndoOutlined aria-hidden />,
+              undo, { disabled: undoStack.length === 0 || locked })}
+            {iconBtn("Làm lại (Ctrl+Y)", <RedoOutlined aria-hidden />,
+              redo, { disabled: redoStack.length === 0 || locked })}
+            {selection.length > 0 && (
+              <>
+                <span className="rd-divider" aria-hidden />
+                {iconBtn("Nhân bản (Ctrl+D)", <CopyOutlined aria-hidden />,
+                  duplicateSelection, { disabled: locked })}
+                {iconBtn("Cắt (Ctrl+X)", <ScissorOutlined aria-hidden />,
+                  () => copySelection(true), { disabled: locked })}
+                {iconBtn("Dán (Ctrl+V)", <SnippetsOutlined aria-hidden />,
+                  pasteClipboard, { disabled: locked })}
+                {iconBtn("Xoá (Delete)", <DeleteOutlined aria-hidden />,
+                  deleteSelection, { disabled: locked, danger: true })}
+              </>
+            )}
+            {primary && primary.type !== "TABLE" && (
+              <>
+                <span className="rd-divider" aria-hidden />
+                {iconBtn("Đậm", <BoldOutlined aria-hidden />,
+                  () => patchStyle({ bold: !primaryStyle?.bold }),
+                  { disabled: locked, active: primaryStyle?.bold })}
+                {iconBtn("Nghiêng", <ItalicOutlined aria-hidden />,
+                  () => patchStyle({ italic: !primaryStyle?.italic }),
+                  { disabled: locked, active: primaryStyle?.italic })}
+              </>
+            )}
+            {selection.length > 0 && (
+              <>
+                <span className="rd-divider" aria-hidden />
+                {iconBtn("Căn trái", <AlignLeftOutlined aria-hidden />,
+                  () => alignSelection("left"), { disabled: locked })}
+                {iconBtn("Căn giữa", <AlignCenterOutlined aria-hidden />,
+                  () => alignSelection("center"), { disabled: locked })}
+                {iconBtn("Căn phải", <AlignRightOutlined aria-hidden />,
+                  () => alignSelection("right"), { disabled: locked })}
+                {selection.length >= 3 && iconBtn("Giãn đều ngang",
+                  <HolderOutlined aria-hidden />, distributeSelection,
+                  { disabled: locked })}
+              </>
+            )}
+            {primary?.type === "TABLE" && (
+              <>
+                <span className="rd-divider" aria-hidden />
+                <Button size="small" disabled={locked}
+                  icon={<TableOutlined aria-hidden />}
+                  onClick={() => setWizardOpen(true)}>
+                  Cột & nhóm
+                </Button>
+                <Button size="small" disabled={locked}
+                  icon={<CalculatorOutlined aria-hidden />}
+                  onClick={() => setTotalOpen(true)}>
+                  Thêm tổng
+                </Button>
+              </>
+            )}
+            <span className="rd-divider" aria-hidden />
+            {iconBtn("Lưới 5 mm", <BorderOutlined aria-hidden />,
+              () => setGrid((v) => !v), { active: grid })}
+            {iconBtn("Bắt điểm", <HolderOutlined aria-hidden />,
+              () => setSnap((v) => !v), { active: snap })}
+            {iconBtn("Thước đo", <LayoutOutlined aria-hidden />,
+              () => setRulers((v) => !v), { active: rulers })}
+          </>
+        )}
+      </div>
+      <div className="rd-toolbar-group">
+        {issues.length > 0 && (
+          <button type="button" className="rd-issue-badge"
+            title="Mở danh sách lỗi"
+            onClick={() => setShowErrors((v) => !v)}>
+            {errorCount > 0
+              ? <CloseCircleOutlined aria-hidden />
+              : <WarningOutlined aria-hidden />}
+            {issues.length}
+          </button>
+        )}
+        {mode === "design" && (
+          <>
+            {iconBtn("Thu nhỏ", <ZoomOutOutlined aria-hidden />,
+              () => setZoom((z) =>
+                Math.max(0.5, Math.round((z - 0.1) * 10) / 10)))}
+            <button type="button" className="rd-zoom" title="Vừa trang"
+              onClick={fitZoom}>
+              {Math.round(zoom * 100)}%
+            </button>
+            {iconBtn("Phóng to", <ZoomInOutlined aria-hidden />,
+              () => setZoom((z) =>
+                Math.min(1.6, Math.round((z + 0.1) * 10) / 10)))}
+          </>
+        )}
+        {onPrint && (
+          <Button size="small" icon={<PrinterOutlined aria-hidden />}
+            disabled={permissionDenied}
+            onClick={() => onPrint(value, paramValues)}>
+            In
+          </Button>
+        )}
+        <Button size="small" icon={<DownloadOutlined aria-hidden />}
+          disabled={permissionDenied}
+          onClick={() => setExportOpen(true)}>
+          Xuất
+        </Button>
+        {onSave && (
+          <Button size="small" type="primary" loading={saving}
+            disabled={!dirty || locked}
+            icon={dirty ? <SaveOutlined aria-hidden />
+              : <CheckOutlined aria-hidden />}
+            onClick={() => onSave(value)}>
+            Lưu
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+
+  const leftRail = (
+    <div className="rd-rail" role="tablist" aria-label="Panel trái">
+      {([
+        ["add", "Phần tử", <AppstoreOutlined aria-hidden />],
+        ["data", "Dữ liệu", <DatabaseOutlined aria-hidden />],
+        ["structure", "Cấu trúc", <ApartmentOutlined aria-hidden />],
+        ["templates", "Mẫu", <LayoutOutlined aria-hidden />],
+      ] as [LeftTab, string, React.ReactNode][]).map(([key, label, icon]) => (
+        <button key={key} type="button" role="tab"
+          aria-selected={leftTab === key} title={label}
+          className={`rd-rail-btn${leftTab === key ? " active" : ""}`}
+          onClick={() => setLeftTab(key)}>
+          {icon}
+          <span>{label}</span>
+        </button>
+      ))}
+    </div>
+  );
+
+  const addPanel = (
+    <div className="rd-panel-body">
+      <div className="rd-palette-search">
+        <Input size="small" allowClear
+          prefix={<SearchOutlined aria-hidden />}
+          placeholder="Tìm…" aria-label="Tìm phần tử"
+          value={addQuery} onChange={(e) => setAddQuery(e.target.value)} />
+        <Dropdown disabled={locked} menu={{
+          items: BAND_ADDABLE
+            .filter((type) => type === "GROUP_HEADER"
+              || type === "GROUP_FOOTER"
+              || !value.bands.some((b) => b.type === type))
+            .map((type) => ({
+              key: type, label: BAND_LABEL[type],
+              onClick: () => emit(addBand(value, type)),
+            })),
+        }}>
+          <Button size="small" disabled={locked}
+            icon={<PlusOutlined aria-hidden />}>
+            Dải
+          </Button>
+        </Dropdown>
+      </div>
+      {ELEMENT_GROUPS.map((group) => {
+        const entries = filterCatalog(
+          addQuery, (t) => ELEMENT_LABEL[t])
+          .filter((e) => e.group === group.key);
+        if (entries.length === 0) return null;
+        const folded = !addQuery && collapsedGroups.has(group.key);
+        return (
+          <div key={group.key} className="rd-palette-group">
+            <button type="button" className="rd-group-head"
+              aria-expanded={!folded}
+              onClick={() => setCollapsedGroups((current) => {
+                const next = new Set(current);
+                if (next.has(group.key)) next.delete(group.key);
+                else next.add(group.key);
+                return next;
+              })}>
+              {folded
+                ? <RightOutlined aria-hidden />
+                : <DownOutlined aria-hidden />}
+              <span>{group.label}</span>
+              <small>{entries.length}</small>
+            </button>
+            {!folded && (
+              <div className="rd-palette-grid">
+                {entries.map((entry) => (
+                  <button key={entry.type} type="button"
+                    draggable={!locked} disabled={locked}
+                    className="rd-tile"
+                    title={entry.type === "TABLE"
+                      ? "Tạo bảng bằng trình hướng dẫn"
+                      : `Thêm ${ELEMENT_LABEL[entry.type].toLowerCase()} vào dải đang chọn`}
+                    onDragStart={(e) => e.dataTransfer.setData(
+                      "text/report-element", entry.type)}
+                    onClick={() => activeBandKey
+                      && addToBand(activeBandKey, entry.type)}>
+                    <span className="rd-tile-icon">
+                      {ELEMENT_ICON[entry.type]}
+                    </span>
+                    <span className="rd-tile-label">
+                      {ELEMENT_LABEL[entry.type]}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+
+  const dataPanel = (
+    <div className="rd-panel-body">
+      <div className="rd-group-title">Nguồn thật · Loại bản ghi</div>
+      {dataSources.length > 0 ? (
+        <Select size="small" showSearch className="rd-full"
+          aria-label="Nguồn dữ liệu" placeholder="Chọn nguồn dữ liệu"
+          disabled={locked}
+          value={value.dataset.sourceKey || undefined}
+          options={dataSources.map((s) => ({ value: s.key, label: s.label }))}
+          onChange={(key) => {
+            emit({ ...value, dataset: { ...value.dataset, sourceKey: key } });
+            onDataSourceChange?.(key);
+          }} />
+      ) : (
+        <div className="rd-source-name"
+          title={value.dataset.sourceKey || undefined}>
+          <DatabaseOutlined aria-hidden />
+          <span>{value.dataset.sourceKey
+            ? "Nguồn đã chọn" : "Chưa chọn nguồn"}</span>
+        </div>
+      )}
+      <div className="rd-group-title rd-group-title-row">
+        <span>Trường ({value.dataset.fields.length})</span>
+      </div>
+      {value.dataset.fields.length > 6 && (
+        <Input size="small" allowClear
+          prefix={<SearchOutlined aria-hidden />}
+          placeholder="Tìm trường" aria-label="Tìm trường"
+          value={fieldQuery}
+          onChange={(e) => setFieldQuery(e.target.value)} />
+      )}
+      <div className="rd-fields">
+        {fields.length === 0 ? (
+          <div className="rd-empty">
+            <DatabaseOutlined aria-hidden />
+            <span>{value.dataset.fields.length === 0
+              ? "Chưa có trường dữ liệu" : "Không có trường phù hợp"}</span>
+          </div>
+        ) : fields.map((field) => (
+          <div key={field.key} className="rd-field"
+            draggable={!locked} title="Kéo vào dải, hoặc nhấp đúp để thêm"
+            onDragStart={(e) => e.dataTransfer.setData(
+              "text/report-field", field.key)}
+            onDoubleClick={() => activeBandKey
+              && addToBand(activeBandKey, "FIELD", field.key)}>
+            <HolderOutlined aria-hidden className="rd-grip" />
+            {field.type === "DATE" || field.type === "DATETIME"
+              ? <CalendarOutlined aria-hidden />
+              : <DatabaseOutlined aria-hidden />}
+            <span className="rd-field-name" title={field.label}>
+              {field.label}
+            </span>
+            {field.sensitive && (
+              <LockOutlined aria-label="Trường nhạy cảm"
+                className="rd-sensitive" />
+            )}
+            <span className="rd-field-type">
+              {FIELD_TYPE_LABEL[field.type] ?? field.type}
+            </span>
+          </div>
+        ))}
+      </div>
+      <div className="rd-sample-box">
+        <div className="rd-group-title rd-group-title-row">
+          <span>Dữ liệu mẫu</span>
+          <span className="rd-sample-tag">Mẫu</span>
+        </div>
+        <Input.TextArea size="small" rows={4} disabled={locked}
+          className="rd-sample-textarea"
+          aria-label="JSON dữ liệu mẫu"
+          placeholder='[{"ten": "An", "so_tien": 1250000}]'
+          value={sampleText}
+          onChange={(e) => setSampleText(e.target.value)} />
+        {sampleError && (
+          <p className="rd-export-warn" role="alert">{sampleError}</p>
+        )}
+        {sampleRows && (
+          <p className="rd-muted">
+            Đang dùng {sampleRows.length} dòng mẫu
+            {value.dataset.sourceKey
+              ? " (không thay nguồn thật)" : ""}.
+          </p>
+        )}
+        <div className="rd-inline rd-prop-actions">
+          <Button size="small" disabled={locked || !sampleText.trim()}
+            onClick={() => {
+              const parsed = parseSampleJson(sampleText);
+              if (!parsed.ok) {
+                setSampleError(parsed.error);
+                return;
+              }
+              setSampleError(null);
+              setSampleRows(parsed.rows);
+              if (!value.dataset.sourceKey) {
+                emit({
+                  ...value,
+                  dataset: { ...value.dataset, fields: parsed.fields },
+                });
+              }
+            }}>
+            Áp dụng mẫu
+          </Button>
+          <label className="rd-upload-btn">
+            <UploadOutlined aria-hidden /> Tải JSON
+            <input type="file" accept=".json,application/json" hidden
+              disabled={locked}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) {
+                  void file.text().then((text) => setSampleText(text));
+                }
+                e.target.value = "";
+              }} />
+          </label>
+          {sampleRows && (
+            <>
+              <Button size="small" type="primary"
+                icon={<EyeOutlined aria-hidden />}
+                onClick={() => {
+                  setMode("preview");
+                  onSamplePreview?.({
+                    ...value,
+                    page: {
+                      ...value.page,
+                      watermark: value.page.watermark ?? "MẪU",
+                    },
+                  }, sampleRows);
+                }}>
+                Xem trước mẫu
+              </Button>
+              <Button size="small" disabled={locked}
+                onClick={() => {
+                  setSampleRows(null);
+                  setSampleError(null);
+                }}>
+                Xoá mẫu
+              </Button>
+            </>
+          )}
+        </div>
+      </div>
+      <div className="rd-group-title rd-group-title-row">
+        <span>Tham số ({(value.parameters ?? []).length})</span>
+        <Tooltip title="Thêm tham số">
+          <Button type="text" size="small" aria-label="Thêm tham số"
+            icon={<PlusOutlined aria-hidden />} disabled={locked}
+            onClick={() => setParamDraft({
+              key: `tham_so_${(value.parameters ?? []).length + 1}`,
+              label: "", type: "STRING", required: false,
+            })} />
+        </Tooltip>
+      </div>
+      {(value.parameters ?? []).length === 0 ? (
+        <p className="rd-muted">Chưa có tham số</p>
+      ) : (value.parameters ?? []).map((param) => (
+        <div key={param.key} className="rd-field rd-param-row">
+          <span className="rd-field-name" title={param.label}>
+            {param.label}{param.required ? " *" : ""}
+          </span>
+          <span className="rd-field-type">
+            {PARAM_TYPE_LABEL[param.type] ?? param.type}
+          </span>
+          <Tooltip title="Sửa tham số">
+            <Button type="text" size="small" aria-label="Sửa tham số"
+              icon={<EditOutlined aria-hidden />} disabled={locked}
+              onClick={() => setParamDraft({ ...param })} />
+          </Tooltip>
+          <Tooltip title="Xoá tham số">
+            <Button type="text" size="small" danger
+              aria-label="Xoá tham số"
+              icon={<DeleteOutlined aria-hidden />} disabled={locked}
+              onClick={() => emit({
+                ...value,
+                parameters: (value.parameters ?? [])
+                  .filter((p) => p.key !== param.key),
+              })} />
+          </Tooltip>
+        </div>
+      ))}
+      {(value.variables ?? []).length > 0 && (
+        <>
+          <div className="rd-group-title">Biến tổng</div>
+          {(value.variables ?? []).map((variable) => (
+            <div key={variable.key} className="rd-field"
+              title={expressionLabel(value,
+                { kind: "VARIABLE", ref: variable.key })}>
+              <CalculatorOutlined aria-hidden />
+              <span className="rd-field-name">
+                {expressionLabel(value,
+                  { kind: "VARIABLE", ref: variable.key })}
+              </span>
+            </div>
+          ))}
+        </>
+      )}
+    </div>
+  );
+
+  const structurePanel = (
+    <div className="rd-panel-body">
+      <Input size="small" allowClear prefix={<SearchOutlined aria-hidden />}
+        placeholder="Tìm dải hoặc phần tử" aria-label="Tìm trong cấu trúc"
+        value={structureQuery}
+        onChange={(e) => setStructureQuery(e.target.value)} />
+      <div className="rd-tree" role="tree" aria-label="Cấu trúc báo cáo">
+        {value.bands.map((band) => {
+          const bandIssues = issues.filter((i) => i.bandKey === band.key);
+          const elements = band.elements.filter((el) => !structureQuery
+            || normalizeSearch(elementDisplayName(value, el))
+              .includes(normalizeSearch(structureQuery)));
+          if (structureQuery && elements.length === 0
+            && !normalizeSearch(BAND_LABEL[band.type])
+              .includes(normalizeSearch(structureQuery))) return null;
+          return (
+            <div key={band.key} className="rd-tree-band">
+              <button type="button" role="treeitem"
+                aria-selected={bandKey === band.key && selection.length === 0}
+                className={`rd-tree-row rd-tree-band-row${bandKey === band.key && selection.length === 0 ? " active" : ""}`}
+                onClick={() => { setSelection([]); setBandKey(band.key); }}>
+                <span className="rd-field-name">
+                  {BAND_LABEL[band.type]}
+                  {band.groupKey
+                    ? ` · ${fieldLabel(value, value.groups?.find(
+                      (g) => g.key === band.groupKey)?.field)}` : ""}
+                </span>
+                {bandIssues.length > 0 && (
+                  <span className="rd-tree-badge">{bandIssues.length}</span>
+                )}
+                <small>{band.height.value} mm</small>
+              </button>
+              {elements.map((element) => {
+                const active = selection.some((r) =>
+                  r.bandKey === band.key && r.elementKey === element.key);
+                return (
+                  <button key={element.key} type="button" role="treeitem"
+                    aria-selected={active}
+                    className={`rd-tree-row rd-tree-element${active ? " active" : ""}`}
+                    title={elementDisplayName(value, element)}
+                    onClick={(e) => selectElement(
+                      { bandKey: band.key, elementKey: element.key },
+                      e.shiftKey || e.metaKey || e.ctrlKey)}>
+                    <span className="rd-field-name">
+                      {elementDisplayName(value, element)}
+                    </span>
+                    <small>{ELEMENT_LABEL[element.type]}</small>
+                  </button>
+                );
+              })}
+            </div>
+          );
+        })}
+      </div>
+      <div className="rd-prop-section rd-prop-summary">
+        <div className="rd-group-title">Tóm tắt</div>
+        <dl className="rd-summary-list">
+          <div><dt>Dải</dt><dd>{value.bands.length}</dd></div>
+          <div><dt>Phần tử</dt><dd>
+            {value.bands.reduce((sum, b) => sum + b.elements.length, 0)}
+          </dd></div>
+          <div><dt>Vấn đề</dt><dd>
+            {issues.length === 0 ? "Không có"
+              : errorCount + " lỗi · "
+                + (issues.length - errorCount) + " cảnh báo"}
+          </dd></div>
+        </dl>
+      </div>
+    </div>
+  );
+
+  const templatesPanel = (
+    <div className="rd-panel-body">
+      {(Object.keys(TEMPLATE_LABEL) as TemplateKey[]).map((key) => (
+        <button key={key} type="button" className="rd-template"
+          disabled={locked || value.dataset.fields.length === 0}
+          title={value.dataset.fields.length === 0
+            ? "Chọn nguồn dữ liệu trước" : `Áp dụng mẫu ${TEMPLATE_LABEL[key]}`}
+          onClick={() => setTemplatePending(key)}>
+          <span className="rd-template-thumb" aria-hidden>
+            <span className="rd-thumb-title" />
+            <span className="rd-thumb-row" />
+            <span className="rd-thumb-row short" />
+            <span className="rd-thumb-row" />
+            <span className="rd-thumb-total" />
+          </span>
+          <span className="rd-template-name">{TEMPLATE_LABEL[key]}</span>
+        </button>
+      ))}
+      {value.dataset.fields.length === 0 && (
+        <p className="rd-muted">Chọn nguồn dữ liệu ở panel Dữ liệu trước.</p>
+      )}
+    </div>
+  );
+
+  const leftPanel = mode === "design" && (
+    <aside className="rd-left" aria-label="Panel thiết kế">
+      {leftRail}
+      <div className="rd-panel rd-left-panel">
+        <div className="rd-panel-head">
+          {{ add: "Phần tử", data: "Dữ liệu", structure: "Cấu trúc",
+            templates: "Mẫu" }[leftTab]}
+        </div>
+        {{ add: addPanel, data: dataPanel, structure: structurePanel,
+          templates: templatesPanel }[leftTab]}
+      </div>
+    </aside>
+  );
+
+  const bandOffsets = useMemo(() => {
+    const offsets = new Map<string, number>();
+    let y = 0;
+    for (const band of value.bands) {
+      offsets.set(band.key, y);
+      y += collapsed.has(band.key) ? 7 : band.height.value;
+    }
+    return offsets;
+  }, [value.bands, collapsed]);
+
+  const onElementPointerDown = (
+    e: React.PointerEvent, band: ReportBand, element: ReportElement,
+  ) => {
+    e.stopPropagation();
+    const additive = e.shiftKey || e.metaKey || e.ctrlKey;
+    selectElement({ bandKey: band.key, elementKey: element.key }, additive);
+    if (locked || editing?.elementKey === element.key) return;
+    const refs = additive
+      ? [...selection.filter((r) => !(r.bandKey === band.key
+        && r.elementKey === element.key)),
+        { bandKey: band.key, elementKey: element.key }]
+      : selection.some((r) => r.bandKey === band.key
+        && r.elementKey === element.key) ? selection
+        : [{ bandKey: band.key, elementKey: element.key }];
+    dragRef.current = {
+      kind: "move", before: value,
+      startX: e.clientX, startY: e.clientY, refs,
+    };
+    try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
+  };
+
+  const onElementPointerMove = (e: React.PointerEvent) => {
+    const drag = dragRef.current;
+    if (!drag || drag.kind !== "move" || !drag.refs) return;
+    let dx = (e.clientX - drag.startX) / pxPerMm;
+    let dy = (e.clientY - drag.startY) / pxPerMm;
+    if (Math.abs(dx) < 0.2 && Math.abs(dy) < 0.2) return;
+    drag.moved = true;
+    if (snap && drag.refs.length === 1) {
+      const ref = drag.refs[0];
+      const band = drag.before.bands.find((b) => b.key === ref.bandKey);
+      const element = band?.elements.find((el) => el.key === ref.elementKey);
+      if (band && element) {
+        const others = band.elements
+          .filter((el) => el.key !== element.key)
+          .map((el) => ({
+            x: el.x.value, y: el.y.value,
+            width: el.width.value, height: el.height.value,
+          }));
+        const snapped = snapRect({
+          x: element.x.value + dx, y: element.y.value + dy,
+          width: element.width.value, height: element.height.value,
+        }, others, printable);
+        dx = snapped.x - element.x.value;
+        dy = snapped.y - element.y.value;
+        setGuides(snapped.guides.map((g) => g.axis === "y"
+          ? { ...g, at: g.at + (bandOffsets.get(band.key) ?? 0) } : g));
+        if (snapped.guides.length === 0) {
+          dx = Math.round(element.x.value + dx) - element.x.value;
+          dy = Math.round(element.y.value + dy) - element.y.value;
+        }
+      }
+    } else if (snap) {
+      dx = Math.round(dx);
+      dy = Math.round(dy);
+    }
+    onChange(moveElements(drag.before, drag.refs, dx, dy));
+  };
+
+  const endDrag = () => {
+    const drag = dragRef.current;
+    if (drag?.moved) {
+      setUndoStack((s) => [...s.slice(-49), drag.before]);
+      setRedoStack([]);
+    }
+    dragRef.current = null;
+    setGuides([]);
+    setMarquee(null);
+  };
+
+  const canvas = (
+    <section className="rd-canvas" aria-label="Trang báo cáo" ref={canvasRef}
+      onPointerDown={(e) => {
+        if (e.target === e.currentTarget) {
+          setSelection([]);
+          setBandKey(null);
+        }
+      }}>
+      {permissionDenied ? (
+        <div className="rd-empty rd-canvas-empty" role="alert">
+          <LockOutlined aria-hidden />
+          <span>Không có quyền xem báo cáo này</span>
+        </div>
+      ) : (
+        <div className="rd-sheet-wrap"
+          style={{ width: sheetW + (rulers ? 28 : 0) }}>
+          {rulers && (
+            <div className="rd-ruler rd-ruler-x"
+              style={{ width: sheetW, marginLeft: 28 }} aria-hidden>
+              {Array.from({ length: Math.floor(sheetWmm / 10) + 1 },
+                (_, i) => (
+                  <span key={i}
+                    className={i % 5 === 0 ? "major" : "minor"}
+                    style={{ left: i * 10 * pxPerMm }}>
+                    {i % 5 === 0 ? i * 10 : ""}
+                  </span>
+                ))}
+            </div>
+          )}
+          <div className="rd-sheet-row">
+            {rulers && (
+              <div className="rd-ruler rd-ruler-y" aria-hidden
+                style={{ height: Math.max(560, sheetHmm * pxPerMm * 0.72) }}>
+                {Array.from({ length: Math.floor(sheetHmm / 10) + 1 },
+                  (_, i) => (
+                    <span key={i}
+                      className={i % 5 === 0 ? "major" : "minor"}
+                      style={{ top: i * 10 * pxPerMm }}>
+                      {i % 5 === 0 ? i * 10 : ""}
+                    </span>
+                  ))}
+              </div>
+            )}
+            <div className="rd-sheet" style={{
+              width: sheetW,
+              minHeight: Math.max(560, sheetHmm * pxPerMm * 0.72),
+            }}>
+              {value.page.watermark && (
+                <span className="rd-watermark" aria-hidden>
+                  {value.page.watermark}
+                </span>
+              )}
+              <div className="rd-margin-guide" aria-hidden style={{
+                left: marginL, right: marginR, top: marginT, bottom: marginB,
+              }} />
+              <div className="rd-printable"
+                style={{
+                  marginLeft: marginL, marginRight: marginR,
+                  marginTop: marginT, marginBottom: marginB,
+                  backgroundSize: grid
+                    ? `${5 * pxPerMm}px ${5 * pxPerMm}px` : undefined,
+                }}
+                data-grid={grid || undefined}
+                onPointerDown={(e) => {
+                  if (locked) return;
+                  const rect = (e.currentTarget as HTMLElement)
+                    .getBoundingClientRect();
+                  dragRef.current = {
+                    kind: "marquee", before: value,
+                    startX: e.clientX, startY: e.clientY,
+                    marqueeStart: {
+                      x: (e.clientX - rect.left) / pxPerMm,
+                      y: (e.clientY - rect.top) / pxPerMm,
+                    },
+                  };
+                  try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
+                }}
+                onPointerMove={(e) => {
+                  const drag = dragRef.current;
+                  if (!drag || drag.kind !== "marquee"
+                    || !drag.marqueeStart) return;
+                  const rect = (e.currentTarget as HTMLElement)
+                    .getBoundingClientRect();
+                  const x = (e.clientX - rect.left) / pxPerMm;
+                  const y = (e.clientY - rect.top) / pxPerMm;
+                  if (Math.abs(x - drag.marqueeStart.x) < 1
+                    && Math.abs(y - drag.marqueeStart.y) < 1) return;
+                  drag.moved = true;
+                  setMarquee({
+                    x: Math.min(x, drag.marqueeStart.x),
+                    y: Math.min(y, drag.marqueeStart.y),
+                    width: Math.abs(x - drag.marqueeStart.x),
+                    height: Math.abs(y - drag.marqueeStart.y),
+                  });
+                }}
+                onPointerUp={(e) => {
+                  const drag = dragRef.current;
+                  if (drag?.kind === "marquee" && drag.moved && marquee) {
+                    const refs: ElementRef[] = [];
+                    for (const band of value.bands) {
+                      const offset = bandOffsets.get(band.key) ?? 0;
+                      for (const element of band.elements) {
+                        const top = offset + element.y.value;
+                        if (element.x.value < marquee.x + marquee.width
+                          && element.x.value + element.width.value > marquee.x
+                          && top < marquee.y + marquee.height
+                          && top + element.height.value > marquee.y) {
+                          refs.push({
+                            bandKey: band.key, elementKey: element.key,
+                          });
+                        }
+                      }
+                    }
+                    setSelection(refs);
+                    if (refs[0]) setBandKey(refs[0].bandKey);
+                  } else if (drag?.kind === "marquee") {
+                    const bandEl = (e.target as HTMLElement)
+                      .closest("[data-band]");
+                    setSelection([]);
+                    setBandKey(bandEl?.getAttribute("data-band") ?? null);
+                  }
+                  endDrag();
+                }}>
+                {guides.map((guide, i) => (
+                  <span key={i} aria-hidden
+                    className={`rd-guide rd-guide-${guide.axis}`}
+                    style={guide.axis === "x"
+                      ? { left: guide.at * pxPerMm }
+                      : { top: guide.at * pxPerMm }} />
+                ))}
+                {marquee && (
+                  <span className="rd-marquee" aria-hidden style={{
+                    left: marquee.x * pxPerMm, top: marquee.y * pxPerMm,
+                    width: marquee.width * pxPerMm,
+                    height: marquee.height * pxPerMm,
+                  }} />
+                )}
+                {value.bands.map((band, bandIndex) => {
+                  const isBandSelected = bandKey === band.key
+                    && selection.length === 0;
+                  const isCollapsed = collapsed.has(band.key);
+                  const contentMm = band.elements.reduce(
+                    (max, el) => Math.max(max,
+                      el.y.value + el.height.value), 0);
+                  const bandH = isCollapsed ? 7 * pxPerMm
+                    : Math.max(34, band.height.value * pxPerMm,
+                      contentMm * pxPerMm);
+                  const bandIssues = issues.filter(
+                    (i) => i.bandKey === band.key && !i.elementKey);
+                  return (
+                    <div key={band.key} data-band={band.key}
+                      className={`rd-band${isBandSelected ? " selected" : ""}${band.type === "PAGE_FOOTER" ? " footer" : ""}${band.type === "DETAIL" && !isCollapsed ? " detail" : ""}${dropBandKey === band.key ? " drop" : ""}`}
+                      style={{ height: bandH }}
+                      onPointerDown={() => {
+                        setBandKey(band.key);
+                        if (selection.length === 0) return;
+                      }}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        if (e.dataTransfer.types
+                          .includes("text/report-band")) {
+                          setDropBandKey(band.key);
+                        }
+                      }}
+                      onDragLeave={() => setDropBandKey((k) =>
+                        k === band.key ? null : k)}
+                      onDrop={(e) => {
+                        setDropBandKey(null);
+                        if (locked) return;
+                        const draggedBand = e.dataTransfer.getData(
+                          "text/report-band");
+                        if (draggedBand) {
+                          emit(moveBand(value, draggedBand, bandIndex));
+                          setSelection([]);
+                          setBandKey(draggedBand);
+                          return;
+                        }
+                        const fieldKey = e.dataTransfer.getData(
+                          "text/report-field");
+                        const type = e.dataTransfer.getData(
+                          "text/report-element") as ElementType;
+                        if (fieldKey) addToBand(band.key, "FIELD", fieldKey);
+                        else if (type) addToBand(band.key, type);
+                      }}>
+                      <button type="button"
+                        className={`rd-band-pill${isBandSelected ? " selected" : ""}`}
+                        draggable={!locked}
+                        aria-label={`Dải ${BAND_LABEL[band.type]}`}
+                        title={`${BAND_LABEL[band.type]} · ${band.height.value} mm — kéo để đổi thứ tự, nhấp đúp để ${isCollapsed ? "mở" : "thu gọn"}`}
+                        onDragStart={(e) => {
+                          e.dataTransfer.setData(
+                            "text/report-band", band.key);
+                          e.dataTransfer.effectAllowed = "move";
+                        }}
+                        onKeyDown={(e) => {
+                          if (locked) return;
+                          if (e.key === "ArrowUp") {
+                            e.preventDefault();
+                            emit(moveBand(value, band.key, bandIndex - 1));
+                          } else if (e.key === "ArrowDown") {
+                            e.preventDefault();
+                            emit(moveBand(value, band.key, bandIndex + 1));
+                          }
+                        }}
+                        onClick={() => {
+                          setSelection([]);
+                          setBandKey(band.key);
+                        }}
+                        onDoubleClick={() => setCollapsed((current) => {
+                          const next = new Set(current);
+                          if (next.has(band.key)) next.delete(band.key);
+                          else next.add(band.key);
+                          return next;
+                        })}>
+                        <HolderOutlined aria-hidden />
+                        <span>{BAND_LABEL[band.type]}</span>
+                        {bandIssues.length > 0 && (
+                          <WarningOutlined aria-label="Dải có lỗi"
+                            className="rd-band-warn" />
+                        )}
+                        <small>
+                          {band.groupKey
+                            ? `${fieldLabel(value, value.groups?.find(
+                              (g) => g.key === band.groupKey)?.field)} · `
+                            : ""}
+                          {band.height.value} mm
+                        </small>
+                      </button>
+                      {!isCollapsed && band.elements.length === 0
+                        && band.type !== "DETAIL" && (
+                        <span className="rd-band-empty" aria-hidden>
+                          Kéo phần tử vào đây
+                        </span>
+                      )}
+                      {!isCollapsed && band.elements.length === 0
+                        && band.type === "DETAIL" && (
+                        <div className="rd-detail-empty">
+                          <TableOutlined aria-hidden />
+                          <span>Dải chi tiết trống</span>
+                          {!locked && (
+                            <span className="rd-inline">
+                              <Button size="small"
+                                onClick={() => setWizardOpen(true)}>
+                                Thêm bảng
+                              </Button>
+                              {!value.dataset.sourceKey && (
+                                <Button size="small"
+                                  onClick={() => setLeftTab("data")}>
+                                  Chọn nguồn dữ liệu
+                                </Button>
+                              )}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      {!isCollapsed && band.elements.map((element) => {
+                        const isSelected = selection.some((r) =>
+                          r.bandKey === band.key
+                          && r.elementKey === element.key);
+                        const isPrimary = primaryRef?.bandKey === band.key
+                          && primaryRef.elementKey === element.key;
+                        const style = elementStyle(value, element);
+                        return (
+                          <div key={element.key} data-element={element.key}
+                            role="button" tabIndex={0}
+                            aria-label={elementDisplayName(value, element)}
+                            aria-pressed={isSelected}
+                            title={elementDisplayName(value, element)}
+                            className={`rd-element type-${element.type.toLowerCase()}${isSelected ? " selected" : ""}${locked ? " locked" : ""}`}
+                            style={{
+                              left: element.x.value * pxPerMm,
+                              top: element.y.value * pxPerMm,
+                              width: element.width.value * pxPerMm,
+                              height: Math.max(18,
+                                element.height.value * pxPerMm),
+                              color: style?.color,
+                              background: style?.backgroundColor,
+                              border: style?.border
+                                ? "1px solid var(--ds-border-mid)" : undefined,
+                              textAlign: style?.align?.toLowerCase() as
+                                "left" | "center" | "right" | undefined,
+                              fontSize: style?.fontSizePt
+                                ? style.fontSizePt * zoom * 1.12 : undefined,
+                            }}
+                            onPointerDown={(e) =>
+                              onElementPointerDown(e, band, element)}
+                            onPointerMove={onElementPointerMove}
+                            onPointerUp={endDrag}
+                            onDoubleClick={() => {
+                              if (locked) return;
+                              if (element.type === "TEXT"
+                                || element.type === "SIGNATURE") {
+                                setEditing({
+                                  bandKey: band.key,
+                                  elementKey: element.key,
+                                  text: element.text ?? "",
+                                });
+                              } else if (element.type === "TABLE") {
+                                setWizardOpen(true);
+                              } else if (element.type === "FIELD") {
+                                setExprTarget({
+                                  title: "Biểu thức trường dữ liệu",
+                                  initial: element.expression,
+                                  apply: (expr) => emit(updateElement(
+                                    value, band.key, element.key,
+                                    { expression: expr })),
+                                });
+                              }
+                            }}>
+                            {renderElementBody(element)}
+                            {isPrimary && selection.length === 1
+                              && !locked && HANDLES.map((handle) => (
+                              <span key={handle} aria-hidden
+                                className={`rd-handle ${handle}`}
+                                onPointerDown={(e) => {
+                                  e.stopPropagation();
+                                  dragRef.current = {
+                                    kind: "resize", before: value,
+                                    startX: e.clientX, startY: e.clientY,
+                                    refs: [{
+                                      bandKey: band.key,
+                                      elementKey: element.key,
+                                    }],
+                                    handle,
+                                  };
+                                  try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
+                                }}
+                                onPointerMove={(e) => {
+                                  const drag = dragRef.current;
+                                  if (!drag || drag.kind !== "resize"
+                                    || !drag.handle || !drag.refs) return;
+                                  drag.moved = true;
+                                  let dx = (e.clientX - drag.startX)
+                                    / pxPerMm;
+                                  let dy = (e.clientY - drag.startY)
+                                    / pxPerMm;
+                                  if (snap) {
+                                    dx = Math.round(dx);
+                                    dy = Math.round(dy);
+                                  }
+                                  onChange(resizeElement(
+                                    drag.before, drag.refs[0].bandKey,
+                                    drag.refs[0].elementKey, drag.handle,
+                                    dx, dy));
+                                }}
+                                onPointerUp={endDrag} />
+                            ))}
+                          </div>
+                        );
+                      })}
+                      {!isCollapsed && band.type === "DETAIL" && (() => {
+                        const table = band.elements.find(
+                          (e) => e.type === "TABLE" && e.table);
+                        if (!table?.table) return null;
+                        const cols = table.table.columns;
+                        const totalW = cols.reduce(
+                          (sum, c) => sum + c.width.value, 0) || 1;
+                        return (
+                          <span className="rd-detail-ghost rd-table"
+                            aria-hidden style={{
+                              left: table.x.value * pxPerMm,
+                              top: (table.y.value + table.height.value)
+                                * pxPerMm,
+                              width: table.width.value * pxPerMm,
+                            }}>
+                            {Array.from({ length: Math.min(5,
+                              Math.max(0, Math.floor((
+                                printableHeightMm(value)
+                                - value.bands
+                                  .filter((b) => b.type !== "DETAIL")
+                                  .reduce((sum, b) =>
+                                    sum + b.height.value, 0)
+                                - table.y.value - table.height.value)
+                                / 6))) },
+                              (_, i) => i + 3).map((row) => (
+                              <span key={row}
+                                className="rd-table-row rd-table-sample">
+                                {cols.map((c) => {
+                                  const field = value.dataset.fields
+                                    .find((f) => f.key === c.expression.ref);
+                                  return (
+                                    <span key={c.key} style={{
+                                      width: `${(c.width.value / totalW) * 100}%`,
+                                      textAlign: (c.align ?? "LEFT")
+                                        .toLowerCase() as "left",
+                                    }}>
+                                      {field ? sampleValue(field, row) : ""}
+                                    </span>
+                                  );
+                                })}
+                              </span>
+                            ))}
+                          </span>
+                        );
+                      })()}
+                      {!locked && !isCollapsed && (
+                        <span className="rd-band-resize" aria-hidden
+                          title="Kéo để đổi chiều cao dải"
+                          onPointerDown={(e) => {
+                            e.stopPropagation();
+                            dragRef.current = {
+                              kind: "band", before: value,
+                              startX: e.clientX, startY: e.clientY,
+                              bandKey: band.key,
+                              origHeight: band.height.value,
+                            };
+                            try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
+                          }}
+                          onPointerMove={(e) => {
+                            const drag = dragRef.current;
+                            if (!drag || drag.kind !== "band"
+                              || drag.bandKey !== band.key) return;
+                            drag.moved = true;
+                            const height = Math.max(4, Math.round(
+                              (drag.origHeight ?? band.height.value)
+                              + (e.clientY - drag.startY) / pxPerMm));
+                            onChange(updateBand(drag.before, band.key,
+                              { height: mm(height) }));
+                          }}
+                          onPointerUp={endDrag} />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+
+  const propRow = (label: string, control: React.ReactNode,
+    extra?: React.ReactNode) => {
+    if (propQuery && !normalizeSearch(label)
+      .includes(normalizeSearch(propQuery))) return null;
+    return (
+      <div key={label} className="rd-row">
+        <span>{label}</span>
+        <span className="rd-inline">{control}{extra}</span>
+      </div>
+    );
+  };
+
+  const fxButton = (title: string, initial: Expression | null | undefined,
+    apply: (expr: Expression | undefined) => void,
+    allowAggregate = false) => (
+    <Tooltip title={title}>
+      <Button size="small" className="rd-fx-btn" aria-label={title}
+        disabled={locked} icon={<FunctionOutlined aria-hidden />}
+        onClick={() => setExprTarget({
+          title, initial, allowAggregate, apply,
+        })} />
+    </Tooltip>
+  );
+
+  const resetButton = (label: string, onReset: () => void,
+    disabled = false) => (
+    <Tooltip title={label}>
+      <Button type="text" size="small" aria-label={label} title={label}
+        icon={<ReloadOutlined aria-hidden />}
+        disabled={locked || disabled} onClick={onReset} />
+    </Tooltip>
+  );
+
+  const expressionRow = (label: string,
+    expr: Expression | null | undefined,
+    apply: (next: Expression | undefined) => void,
+    allowAggregate = false) => propRow(label, (
+    <span className={`rd-expr-chip${expr ? "" : " empty"}`}
+      title={expressionLabel(value, expr)}>
+      {expressionLabel(value, expr)}
+    </span>
+  ), (
+    <>
+      {fxButton(`Sửa biểu thức ${label.toLowerCase()}`, expr, apply,
+        allowAggregate)}
+      {resetButton(`Bỏ gắn ${label.toLowerCase()}`,
+        () => apply(undefined), !expr)}
+    </>
+  ));
+
+  const groupSortEditor = (
+    <div className="rd-prop-section">
+      <div className="rd-group-title">Nhóm & sắp xếp</div>
+      {[0, 1].map((level) => propRow(`Nhóm cấp ${level + 1}`, (
+        <Select size="small" allowClear showSearch className="rd-grow"
+          aria-label={`Nhóm cấp ${level + 1}`} placeholder="Không nhóm"
+          disabled={locked}
+          value={(value.groups ?? [])[level]?.field}
+          options={value.dataset.fields
+            .filter((f) => !(value.groups ?? [])
+              .some((g, i) => g.field === f.key && i !== level))
+            .map((f) => ({ value: f.key, label: f.label }))}
+          onChange={(fieldKey) => {
+            const fields = (value.groups ?? []).map((g) => g.field);
+            if (fieldKey) fields[level] = fieldKey;
+            else fields.splice(level, 1);
+            const sort = (value.dataset.sort ?? []).find(
+              (s) => !fields.includes(s.field));
+            emit(setGroups(value, fields.filter(Boolean),
+              sort?.field, sort?.direction ?? "ASC"));
+          }} />
+      )))}
+      {propRow("Sắp xếp theo", (
+        <>
+          <Select size="small" allowClear showSearch className="rd-grow"
+            aria-label="Sắp xếp theo" placeholder="Thứ tự gốc"
+            disabled={locked}
+            value={(value.dataset.sort ?? []).find(
+              (s) => !(value.groups ?? [])
+                .some((g) => g.field === s.field))?.field}
+            options={value.dataset.fields
+              .filter((f) => !(value.groups ?? [])
+                .some((g) => g.field === f.key))
+              .map((f) => ({ value: f.key, label: f.label }))}
+            onChange={(fieldKey) => emit(setGroups(value,
+              (value.groups ?? []).map((g) => g.field), fieldKey,
+              (value.dataset.sort ?? []).at(-1)?.direction ?? "ASC"))} />
+          <Segmented size="small" disabled={locked}
+            value={(value.dataset.sort ?? []).find(
+              (s) => !(value.groups ?? [])
+                .some((g) => g.field === s.field))?.direction ?? "ASC"}
+            onChange={(dir) => {
+              const sort = (value.dataset.sort ?? []).find(
+                (s) => !(value.groups ?? [])
+                  .some((g) => g.field === s.field));
+              emit(setGroups(value,
+                (value.groups ?? []).map((g) => g.field), sort?.field,
+                dir as "ASC" | "DESC"));
+            }}
+            options={[
+              { value: "ASC", label: "Tăng" },
+              { value: "DESC", label: "Giảm" },
+            ]} />
+        </>
+      ))}
+      {(value.groups ?? []).map((group) => (
+        <div key={group.key} className="rd-checks">
+          <Checkbox disabled={locked} checked={group.repeatHeader ?? true}
+            onChange={(e) => emit({
+              ...value,
+              groups: (value.groups ?? []).map((g) => g.key === group.key
+                ? { ...g, repeatHeader: e.target.checked } : g),
+            })}>
+            Lặp đầu nhóm {fieldLabel(value, group.field)}
+          </Checkbox>
+          <Checkbox disabled={locked} checked={group.startNewPage ?? false}
+            onChange={(e) => emit({
+              ...value,
+              groups: (value.groups ?? []).map((g) => g.key === group.key
+                ? { ...g, startNewPage: e.target.checked } : g),
+            })}>
+            Sang trang mới
+          </Checkbox>
+        </div>
+      ))}
+    </div>
+  );
+
+  const elementProps = primary && primaryRef && (
+    <>
+      {propTab === "content" && (
+          <div className="rd-prop-section">
+            <div className="rd-group-title">Nội dung</div>
+            {(primary.type === "TEXT" || primary.type === "SIGNATURE")
+              && propRow("Nội dung", (
+                <Input size="small" className="rd-grow" disabled={locked}
+                  value={primary.text ?? ""} placeholder="Nhập nội dung"
+                  onChange={(e) => patchPrimary({ text: e.target.value })} />
+              ))}
+            {primary.type === "FIELD" && expressionRow("Dữ liệu",
+              primary.expression,
+              (expr) => patchPrimary({ expression: expr }))}
+            {primary.type === "TABLE" && primary.table && (
+              <>
+                <div className="rd-columns">
+                  {primary.table.columns.map((col, i) => (
+                    <div key={col.key} className="rd-column">
+                      <Input size="small" value={col.label} disabled={locked}
+                        aria-label={`Tên cột ${i + 1}`}
+                        title={fieldLabel(value, col.expression.ref)}
+                        onChange={(e) => patchPrimary({
+                          table: {
+                            ...primary.table!,
+                            columns: primary.table!.columns.map((c, j) =>
+                              j === i ? { ...c, label: e.target.value } : c),
+                          },
+                        })} />
+                      <InputNumber size="small" min={5} disabled={locked}
+                        value={col.width.value}
+                        aria-label={`Rộng cột ${i + 1} (mm)`} addonAfter="mm"
+                        onChange={(v) => patchPrimary({
+                          table: {
+                            ...primary.table!,
+                            columns: primary.table!.columns.map((c, j) =>
+                              j === i ? { ...c, width: mm(v ?? 5) } : c),
+                          },
+                        })} />
+                      <Select size="small" value={col.align ?? "LEFT"}
+                        disabled={locked}
+                        aria-label={`Căn cột ${i + 1}`}
+                        options={[
+                          { value: "LEFT", label: "Trái" },
+                          { value: "CENTER", label: "Giữa" },
+                          { value: "RIGHT", label: "Phải" },
+                        ]}
+                        onChange={(align) => patchPrimary({
+                          table: {
+                            ...primary.table!,
+                            columns: primary.table!.columns.map((c, j) =>
+                              j === i ? { ...c, align } : c),
+                          },
+                        })} />
+                      {fxButton(`Biểu thức cột ${col.label}`,
+                        col.expression,
+                        (expr) => expr && patchPrimary({
+                          table: {
+                            ...primary.table!,
+                            columns: primary.table!.columns.map((c, j) =>
+                              j === i ? { ...c, expression: expr } : c),
+                          },
+                        }))}
+                    </div>
+                  ))}
+                </div>
+                <div className="rd-inline rd-prop-actions">
+                  <Button size="small" disabled={locked}
+                    icon={<TableOutlined aria-hidden />}
+                    onClick={() => setWizardOpen(true)}>
+                    Cột & nhóm
+                  </Button>
+                  <Button size="small" disabled={locked}
+                    icon={<CalculatorOutlined aria-hidden />}
+                    onClick={() => setTotalOpen(true)}>
+                    Thêm tổng
+                  </Button>
+                </div>
+                <label className="rd-switch-row">
+                  <span>Lặp tiêu đề cột mỗi trang</span>
+                  <Switch size="small" disabled={locked} aria-label="Lặp tiêu đề cột mỗi trang"
+                    checked={primary.table.repeatHeader}
+                    onChange={(repeatHeader) => patchPrimary({
+                      table: { ...primary.table!, repeatHeader },
+                    })} />
+                </label>
+              </>
+            )}
+            {(primary.type === "RICH_TEXT" || primary.type === "HYPERLINK")
+              && propRow("Nội dung", (
+                <Input.TextArea size="small" className="rd-grow"
+                  disabled={locked} rows={3}
+                  value={primary.text ?? ""} placeholder="Nhập nội dung"
+                  onChange={(e) => patchPrimary({ text: e.target.value })} />
+              ))}
+            {primary.type === "HYPERLINK" && propRow("Địa chỉ", (
+              <Input size="small" className="rd-grow" disabled={locked}
+                value={primary.hyperlink?.url ?? ""}
+                placeholder="https://…"
+                onChange={(e) => patchPrimary({
+                  hyperlink: { url: e.target.value },
+                })} />
+            ))}
+            {(primary.type === "IMAGE" || primary.type === "DATE_TIME"
+              || primary.type === "BARCODE" || primary.type === "QR_CODE"
+              || primary.type === "GAUGE" || primary.type === "CHECKBOX")
+              && expressionRow("Dữ liệu", primary.expression,
+                (expr) => patchPrimary({ expression: expr }))}
+            {primary.type === "BARCODE" && (
+              <>
+                {propRow("Chuẩn mã", (
+                  <Select size="small" className="rd-grow" disabled={locked}
+                    value={primary.barcode?.symbology ?? "CODE128"}
+                    options={BARCODE_SYMBOLOGIES.map((x) => ({
+                      value: x, label: x,
+                    }))}
+                    onChange={(symbology) => patchPrimary({
+                      barcode: {
+                        symbology,
+                        showText: primary.barcode?.showText ?? true,
+                      },
+                    })} />
+                ))}
+                <label className="rd-switch-row">
+                  <span>Hiện chữ dưới mã</span>
+                  <Switch size="small" disabled={locked} aria-label="Hiện chữ dưới mã"
+                    checked={primary.barcode?.showText ?? true}
+                    onChange={(showText) => patchPrimary({
+                      barcode: {
+                        symbology: primary.barcode?.symbology ?? "CODE128",
+                        showText,
+                      },
+                    })} />
+                </label>
+              </>
+            )}
+            {primary.type === "CHECKBOX" && propRow("Nhãn", (
+              <Input size="small" className="rd-grow" disabled={locked}
+                value={primary.checkbox?.label ?? ""}
+                onChange={(e) => patchPrimary({
+                  checkbox: { label: e.target.value },
+                })} />
+            ))}
+            {primary.type === "GAUGE" && (
+              <>
+                {propRow("Nhỏ nhất", (
+                  <InputNumber size="small" className="rd-grow"
+                    disabled={locked} value={primary.gauge?.min ?? 0}
+                    onChange={(v) => patchPrimary({
+                      gauge: { min: v ?? 0, max: primary.gauge?.max ?? 100 },
+                    })} />
+                ))}
+                {propRow("Lớn nhất", (
+                  <InputNumber size="small" className="rd-grow"
+                    disabled={locked} value={primary.gauge?.max ?? 100}
+                    onChange={(v) => patchPrimary({
+                      gauge: { min: primary.gauge?.min ?? 0, max: v ?? 100 },
+                    })} />
+                ))}
+              </>
+            )}
+            {primary.type === "CHART" && (
+              <>
+                {propRow("Dạng biểu đồ", (
+                  <Select size="small" className="rd-grow" disabled={locked}
+                    value={primary.chart?.chartType ?? "COLUMN"}
+                    options={CHART_TYPES.map((x) => ({
+                      value: x, label: CHART_TYPE_LABEL[x] ?? x,
+                    }))}
+                    onChange={(chartType) => patchPrimary({
+                      chart: { ...primary.chart, chartType },
+                    })} />
+                ))}
+                {propRow("Tiêu đề", (
+                  <Input size="small" className="rd-grow" disabled={locked}
+                    value={primary.chart?.title ?? ""}
+                    onChange={(e) => patchPrimary({
+                      chart: {
+                        chartType: primary.chart?.chartType ?? "COLUMN",
+                        ...primary.chart, title: e.target.value,
+                      },
+                    })} />
+                ))}
+                {expressionRow("Nhóm theo",
+                  primary.chart?.categoryExpression,
+                  (expr) => patchPrimary({
+                    chart: {
+                      chartType: primary.chart?.chartType ?? "COLUMN",
+                      ...primary.chart, categoryExpression: expr,
+                    },
+                  }))}
+                {expressionRow("Giá trị",
+                  primary.chart?.valueExpression,
+                  (expr) => patchPrimary({
+                    chart: {
+                      chartType: primary.chart?.chartType ?? "COLUMN",
+                      ...primary.chart, valueExpression: expr,
+                    },
+                  }))}
+              </>
+            )}
+            {primary.type === "SPARKLINE" && (
+              <>
+                {expressionRow("Nhóm theo",
+                  primary.sparkline?.categoryExpression,
+                  (expr) => patchPrimary({
+                    sparkline: { ...primary.sparkline,
+                      categoryExpression: expr },
+                  }))}
+                {expressionRow("Giá trị",
+                  primary.sparkline?.valueExpression,
+                  (expr) => patchPrimary({
+                    sparkline: { ...primary.sparkline,
+                      valueExpression: expr },
+                  }))}
+              </>
+            )}
+            {primary.type === "MATRIX" && (
+              <>
+                {propRow("Trường hàng", (
+                  <Select size="small" className="rd-grow" showSearch
+                    disabled={locked}
+                    value={primary.matrix?.rowField || undefined}
+                    placeholder="Chọn trường"
+                    options={value.dataset.fields.map((f) => ({
+                      value: f.key, label: f.label,
+                    }))}
+                    onChange={(rowField) => patchPrimary({
+                      matrix: {
+                        rowField, colField: primary.matrix?.colField ?? "",
+                        valueExpression: primary.matrix?.valueExpression,
+                        aggregation: primary.matrix?.aggregation ?? "SUM",
+                      },
+                    })} />
+                ))}
+                {propRow("Trường cột", (
+                  <Select size="small" className="rd-grow" showSearch
+                    disabled={locked}
+                    value={primary.matrix?.colField || undefined}
+                    placeholder="Chọn trường"
+                    options={value.dataset.fields.map((f) => ({
+                      value: f.key, label: f.label,
+                    }))}
+                    onChange={(colField) => patchPrimary({
+                      matrix: {
+                        rowField: primary.matrix?.rowField ?? "",
+                        colField,
+                        valueExpression: primary.matrix?.valueExpression,
+                        aggregation: primary.matrix?.aggregation ?? "SUM",
+                      },
+                    })} />
+                ))}
+                {propRow("Tổng hợp", (
+                  <Select size="small" className="rd-grow" disabled={locked}
+                    value={primary.matrix?.aggregation ?? "SUM"}
+                    options={MATRIX_AGGREGATIONS.map((x) => ({
+                      value: x, label: AGGREGATION_LABEL[x] ?? x,
+                    }))}
+                    onChange={(aggregation) => patchPrimary({
+                      matrix: {
+                        rowField: primary.matrix?.rowField ?? "",
+                        colField: primary.matrix?.colField ?? "",
+                        valueExpression: primary.matrix?.valueExpression,
+                        aggregation,
+                      },
+                    })} />
+                ))}
+                {expressionRow("Giá trị",
+                  primary.matrix?.valueExpression,
+                  (expr) => patchPrimary({
+                    matrix: {
+                      rowField: primary.matrix?.rowField ?? "",
+                      colField: primary.matrix?.colField ?? "",
+                      valueExpression: expr,
+                      aggregation: primary.matrix?.aggregation ?? "SUM",
+                    },
+                  }))}
+              </>
+            )}
+            {primary.type === "MAP" && (
+              <>
+                {propRow("Vĩ độ", (
+                  <Select size="small" className="rd-grow" showSearch
+                    disabled={locked}
+                    value={primary.map?.latitudeField || undefined}
+                    placeholder="Chọn trường"
+                    options={value.dataset.fields.map((f) => ({
+                      value: f.key, label: f.label,
+                    }))}
+                    onChange={(latitudeField) => patchPrimary({
+                      map: {
+                        latitudeField,
+                        longitudeField: primary.map?.longitudeField ?? "",
+                        labelField: primary.map?.labelField,
+                      },
+                    })} />
+                ))}
+                {propRow("Kinh độ", (
+                  <Select size="small" className="rd-grow" showSearch
+                    disabled={locked}
+                    value={primary.map?.longitudeField || undefined}
+                    placeholder="Chọn trường"
+                    options={value.dataset.fields.map((f) => ({
+                      value: f.key, label: f.label,
+                    }))}
+                    onChange={(longitudeField) => patchPrimary({
+                      map: {
+                        latitudeField: primary.map?.latitudeField ?? "",
+                        longitudeField,
+                        labelField: primary.map?.labelField,
+                      },
+                    })} />
+                ))}
+                {propRow("Nhãn điểm", (
+                  <Select size="small" className="rd-grow" showSearch
+                    allowClear disabled={locked}
+                    value={primary.map?.labelField || undefined}
+                    placeholder="Không nhãn"
+                    options={value.dataset.fields.map((f) => ({
+                      value: f.key, label: f.label,
+                    }))}
+                    onChange={(labelField) => patchPrimary({
+                      map: {
+                        latitudeField: primary.map?.latitudeField ?? "",
+                        longitudeField: primary.map?.longitudeField ?? "",
+                        labelField,
+                      },
+                    })} />
+                ))}
+              </>
+            )}
+            {primary.type === "TOC" && propRow("Cấp tối đa", (
+              <InputNumber size="small" className="rd-grow" min={1} max={3}
+                disabled={locked} value={primary.toc?.maxLevel ?? 3}
+                onChange={(v) => patchPrimary({
+                  toc: { maxLevel: v ?? 3 },
+                })} />
+            ))}
+            {primary.type === "SUBREPORT" && propRow("Báo cáo con", (
+              <Input size="small" className="rd-grow" disabled={locked}
+                value={primary.subreport?.reportKey ?? ""}
+                placeholder="Mã báo cáo"
+                onChange={(e) => patchPrimary({
+                  subreport: {
+                    reportKey: e.target.value,
+                    parameters: primary.subreport?.parameters ?? [],
+                  },
+                })} />
+            ))}
+            {primary.type === "CONTAINER" && (
+              <p className="rd-muted">
+                {primary.container?.children?.length ?? 0} phần tử con
+              </p>
+            )}
+            {(primary.type === "LINE" || primary.type === "SHAPE"
+              || primary.type === "PAGE_NUMBER"
+              || primary.type === "PAGE_BREAK")
+              && <p className="rd-muted">{ELEMENT_LABEL[primary.type]}</p>}
+          </div>
+      )}
+      {propTab === "format" && (
+          <div className="rd-prop-section">
+            <div className="rd-group-title rd-group-title-row">
+              <span>Định dạng</span>
+              {resetButton("Đặt lại định dạng", () => {
+                emit(resetElementStyle(value, primaryRef.bandKey,
+                  primaryRef.elementKey));
+                patchPrimary({ format: undefined });
+              }, !primary.styleKey && !primary.format)}
+            </div>
+            {propRow("Hiển thị", (
+              <Select size="small" className="rd-grow" disabled={locked}
+                value={primary.format ?? ""} options={FORMAT_PRESETS}
+                onChange={(format) => patchPrimary({
+                  format: format || undefined,
+                })} />
+            ))}
+            {propRow("Chữ", (
+              <>
+                {iconBtn("Đậm", <BoldOutlined aria-hidden />,
+                  () => patchStyle({ bold: !primaryStyle?.bold }),
+                  { disabled: locked, active: primaryStyle?.bold })}
+                {iconBtn("Nghiêng", <ItalicOutlined aria-hidden />,
+                  () => patchStyle({ italic: !primaryStyle?.italic }),
+                  { disabled: locked, active: primaryStyle?.italic })}
+                <InputNumber size="small" min={7} max={36} disabled={locked}
+                  aria-label="Cỡ chữ (pt)" addonAfter="pt"
+                  value={primaryStyle?.fontSizePt ?? 11}
+                  onChange={(v) => patchStyle({ fontSizePt: v ?? 11 })} />
+              </>
+            ))}
+            {propRow("Căn chữ", (
+              <Segmented size="small" disabled={locked}
+                value={primaryStyle?.align ?? "LEFT"}
+                onChange={(align) => patchStyle({
+                  align: align as "LEFT" | "CENTER" | "RIGHT",
+                })}
+                options={[
+                  { value: "LEFT", icon: <AlignLeftOutlined aria-hidden /> },
+                  { value: "CENTER", icon: <AlignCenterOutlined aria-hidden /> },
+                  { value: "RIGHT", icon: <AlignRightOutlined aria-hidden /> },
+                ]} />
+            ))}
+            {propRow("Màu chữ", (
+              <input type="color" className="rd-color" disabled={locked}
+                aria-label="Màu chữ"
+                value={primaryStyle?.color ?? "#1f2937"}
+                onChange={(e) => patchStyle({ color: e.target.value })} />
+            ), resetButton("Bỏ màu chữ",
+              () => patchStyle({ color: undefined }),
+              !primaryStyle?.color))}
+            {propRow("Màu nền", (
+              <input type="color" className="rd-color" disabled={locked}
+                aria-label="Màu nền"
+                value={primaryStyle?.backgroundColor ?? "#ffffff"}
+                onChange={(e) => patchStyle({
+                  backgroundColor: e.target.value,
+                })} />
+            ), resetButton("Bỏ màu nền",
+              () => patchStyle({ backgroundColor: undefined }),
+              !primaryStyle?.backgroundColor))}
+            <Checkbox disabled={locked}
+              checked={primaryStyle?.border ?? false}
+              onChange={(e) => patchStyle({ border: e.target.checked })}>
+              Viền quanh
+            </Checkbox>
+          </div>
+      )}
+      {propTab === "layout" && (
+          <div className="rd-prop-section">
+            <div className="rd-group-title">Bố cục</div>
+            <div className="rd-grid2">
+              {([
+                ["X (mm)", primary.x.value,
+                  (v: number) => patchPrimary({ x: mm(v) })],
+                ["Y (mm)", primary.y.value,
+                  (v: number) => patchPrimary({ y: mm(v) })],
+                ["Rộng (mm)", primary.width.value,
+                  (v: number) => patchPrimary({ width: mm(v) })],
+                ["Cao (mm)", primary.height.value,
+                  (v: number) => patchPrimary({ height: mm(v) })],
+              ] as [string, number, (v: number) => void][])
+                .map(([label, val, set]) => (
+                  <label key={label} className="rd-row rd-row-col">
+                    <span>{label}</span>
+                    <InputNumber size="small" min={0} step={1}
+                      disabled={locked} value={val}
+                      onChange={(v) => set(v ?? 0)} />
+                  </label>
+                ))}
+            </div>
+            <div className="rd-inline">
+              {iconBtn("Căn trên", <VerticalAlignTopOutlined aria-hidden />,
+                () => alignSelection("top"), { disabled: locked })}
+              {iconBtn("Căn giữa dọc",
+                <VerticalAlignMiddleOutlined aria-hidden />,
+                () => alignSelection("middle"), { disabled: locked })}
+              {iconBtn("Căn dưới",
+                <VerticalAlignBottomOutlined aria-hidden />,
+                () => alignSelection("bottom"), { disabled: locked })}
+            </div>
+          </div>
+      )}
+      {propTab === "layout" && (
+        <>
+          <div className="rd-prop-section">
+            <div className="rd-group-title">Hiển thị khi in</div>
+            {expressionRow("Chỉ in khi", primary.printWhen,
+              (expr) => patchPrimary({ printWhen: expr }))}
+          </div>
+          <div className="rd-prop-section">
+            <div className="rd-group-title">Thứ tự lớp</div>
+            <div className="rd-inline">
+              <Button size="small" disabled={locked}
+                onClick={() => zOrder(true)}>
+                Đưa lên trên
+              </Button>
+              <Button size="small" disabled={locked}
+                onClick={() => zOrder(false)}>
+                Đưa xuống dưới
+              </Button>
+            </div>
+          </div>
+          {primary.type === "TABLE" && groupSortEditor}
+        </>
+      )}
+      {propTab === "data" && (
+        <div className="rd-prop-section">
+          <div className="rd-group-title rd-group-title-row">
+            <span>Gắn dữ liệu</span>
+            {sampleRows && !value.dataset.sourceKey && (
+              <span className="rd-sample-tag">Mẫu</span>
+            )}
+          </div>
+          <p className="rd-muted">
+            {value.dataset.sourceKey
+              ? "Nguồn thật · Loại bản ghi"
+              : sampleRows
+                ? `Dữ liệu mẫu · ${sampleRows.length} dòng`
+                : "Chưa chọn nguồn dữ liệu"}
+          </p>
+          {primary.type === "FIELD" && (
+            <label className="rd-row rd-row-col">
+              <span>Trường</span>
+              <Select size="small" className="rd-full" showSearch
+                disabled={locked} aria-label="Trường gắn dữ liệu"
+                placeholder="Chọn trường"
+                value={primary.expression?.ref}
+                options={value.dataset.fields.map((fld) => ({
+                  value: fld.key, label: fld.label,
+                }))}
+                onChange={(key) => patchPrimary({
+                  expression: { kind: "FIELD", ref: key },
+                })} />
+            </label>
+          )}
+          {primary.type === "TABLE" && primary.table && (
+            <>
+              {primary.table.columns.map((col) => (
+                <div key={col.key} className="rd-field">
+                  <span className="rd-field-name">{col.label}</span>
+                  <span className="rd-field-type">
+                    {fieldLabel(value, col.expression.ref)}
+                  </span>
+                </div>
+              ))}
+              <Button size="small" disabled={locked}
+                icon={<TableOutlined aria-hidden />}
+                onClick={() => setWizardOpen(true)}>
+                Cột & nhóm
+              </Button>
+            </>
+          )}
+          {(primary.type === "CHART" || primary.type === "SPARKLINE") && (
+            <p className="rd-muted">
+              Nhóm: {fieldLabel(value,
+                (primary.chart ?? primary.sparkline)
+                  ?.categoryExpression?.ref) || "—"}
+              {" · "}Giá trị: {fieldLabel(value,
+                (primary.chart ?? primary.sparkline)
+                  ?.valueExpression?.ref) || "—"}
+            </p>
+          )}
+          {primary.type === "MATRIX" && primary.matrix && (
+            <p className="rd-muted">
+              Dòng: {fieldLabel(value, primary.matrix.rowField)}
+              {" · "}Cột: {fieldLabel(value, primary.matrix.colField)}
+            </p>
+          )}
+          {primary.type !== "FIELD" && primary.type !== "TABLE"
+            && primary.type !== "CHART" && primary.type !== "SPARKLINE"
+            && primary.type !== "MATRIX" && (
+            <p className="rd-muted">
+              Phần tử này không gắn trường dữ liệu.
+            </p>
+          )}
+          {value.dataset.fields.length > 0 && (
+            <>
+              <div className="rd-group-title">
+                {primary.type === "FIELD"
+                  ? "Đổi trường" : "Thêm trường vào dải"}
+              </div>
+              <div className="rd-fields">
+                {value.dataset.fields.map((fld) => (
+                  <button key={fld.key} type="button"
+                    className="rd-field rd-bind-field"
+                    disabled={locked}
+                    title={primary.type === "FIELD"
+                      ? `Gắn ${fld.label}` : `Thêm ${fld.label}`}
+                    onClick={() => {
+                      if (primary.type === "FIELD") {
+                        patchPrimary({
+                          expression: { kind: "FIELD", ref: fld.key },
+                        });
+                      } else if (activeBandKey) {
+                        addToBand(activeBandKey, "FIELD", fld.key);
+                      }
+                    }}>
+                    <DatabaseOutlined aria-hidden />
+                    <span className="rd-field-name">{fld.label}</span>
+                    <span className="rd-field-type">
+                      {FIELD_TYPE_LABEL[fld.type] ?? fld.type}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </>
+  );
+
+  const bandProps = selectedBand && (
+    <>
+      <div className="rd-prop-section">
+        <div className="rd-group-title">Dải</div>
+        {propRow("Chiều cao", (
+          <InputNumber size="small" min={4} step={1} disabled={locked}
+            className="rd-grow" value={selectedBand.height.value}
+            addonAfter="mm"
+            onChange={(v) => emit(updateBand(value, selectedBand.key,
+              { height: mm(v ?? 4) }))} />
+        ))}
+        <p className="rd-muted">
+          {selectedBand.elements.length} phần tử trong dải
+        </p>
+        <div className="rd-inline rd-prop-actions">
+          <Button size="small" disabled={locked}
+            icon={<PlusOutlined aria-hidden />}
+            onClick={() => addToBand(selectedBand.key, "TEXT")}>
+            Thêm nhãn
+          </Button>
+          <Button size="small" disabled={locked}
+            icon={<TableOutlined aria-hidden />}
+            onClick={() => setWizardOpen(true)}>
+            Bảng
+          </Button>
+          {selectedBand.type !== "DETAIL" && (
+            <Button size="small" danger disabled={locked}
+              icon={<DeleteOutlined aria-hidden />}
+              onClick={() => {
+                emit(removeBand(value, selectedBand.key));
+                setBandKey(null);
+              }}>
+              Xoá dải
+            </Button>
+          )}
+        </div>
+      </div>
+      {true && (
+        <div className="rd-prop-section">
+          <div className="rd-group-title">In ấn</div>
+          {propRow("Ngắt dải", (
+            <Select size="small" className="rd-grow" disabled={locked}
+              value={selectedBand.splitType ?? "STRETCH"}
+              options={[
+                { value: "STRETCH", label: "Kéo dài theo nội dung" },
+                { value: "PREVENT", label: "Không ngắt giữa trang" },
+                { value: "IMMEDIATE", label: "Ngắt ngay" },
+              ]}
+              onChange={(splitType) => emit(updateBand(
+                value, selectedBand.key, { splitType }))} />
+          ))}
+          <div className="rd-checks">
+            <Checkbox disabled={locked}
+              checked={selectedBand.repeatOnNewPage ?? false}
+              onChange={(e) => emit(updateBand(value, selectedBand.key,
+                { repeatOnNewPage: e.target.checked }))}>
+              Lặp ở đầu mỗi trang
+            </Checkbox>
+            <Checkbox disabled={locked}
+              checked={selectedBand.keepTogether ?? false}
+              onChange={(e) => emit(updateBand(value, selectedBand.key,
+                { keepTogether: e.target.checked }))}>
+              Giữ cùng trang
+            </Checkbox>
+            <Checkbox disabled={locked}
+              checked={selectedBand.breakBefore ?? false}
+              onChange={(e) => emit(updateBand(value, selectedBand.key,
+                { breakBefore: e.target.checked }))}>
+              Sang trang trước dải
+            </Checkbox>
+            <Checkbox disabled={locked}
+              checked={selectedBand.breakAfter ?? false}
+              onChange={(e) => emit(updateBand(value, selectedBand.key,
+                { breakAfter: e.target.checked }))}>
+              Sang trang sau dải
+            </Checkbox>
+          </div>
+          {expressionRow("Chỉ in khi", selectedBand.printWhen,
+            (expr) => emit(updateBand(value, selectedBand.key,
+              { printWhen: expr })))}
+        </div>
+      )}
+    </>
+  );
+
+  const pageProps = !primary && !selectedBand && (
+    <>
+      <div className="rd-prop-section">
+        <div className="rd-group-title">Trang</div>
+        {propRow("Khổ giấy", (
+          <Select size="small" className="rd-grow" disabled={locked}
+            value={value.page.size}
+            options={["A4", "A5", "LETTER"].map((s) => ({
+              value: s, label: s === "LETTER" ? "Letter" : s,
+            }))}
+            onChange={(size) => emit({
+              ...value, page: { ...value.page, size },
+            })} />
+        ))}
+        {propRow("Hướng", (
+          <Segmented size="small" disabled={locked}
+            value={value.page.orientation}
+            onChange={(orientation) => emit({
+              ...value,
+              page: {
+                ...value.page,
+                orientation: orientation as "PORTRAIT" | "LANDSCAPE",
+              },
+            })}
+            options={[
+              { value: "PORTRAIT", label: "Dọc" },
+              { value: "LANDSCAPE", label: "Ngang" },
+            ]} />
+        ))}
+        <div className="rd-grid2">
+          {(["top", "right", "bottom", "left"] as const).map((side) => (
+            <label key={side} className="rd-row rd-row-col">
+              <span>
+                Lề {{ top: "trên", right: "phải", bottom: "dưới",
+                  left: "trái" }[side]} (mm)
+              </span>
+              <InputNumber size="small" min={0} max={50} disabled={locked}
+                value={value.page.margins[side].value}
+                onChange={(v) => emit({
+                  ...value,
+                  page: {
+                    ...value.page,
+                    margins: { ...value.page.margins, [side]: mm(v ?? 0) },
+                  },
+                })} />
+            </label>
+          ))}
+        </div>
+        {propRow("Hình mờ", (
+          <Input size="small" className="rd-grow" disabled={locked}
+            placeholder="Không có" value={value.page.watermark ?? ""}
+            onChange={(e) => emit({
+              ...value,
+              page: {
+                ...value.page,
+                watermark: e.target.value || undefined,
+              },
+            }, false)} />
+        ))}
+      </div>
+      <div className="rd-prop-section">
+        <div className="rd-group-title">Dữ liệu</div>
+        {propRow("Tối đa dòng", (
+          <InputNumber size="small" min={1} max={100000} disabled={locked}
+            className="rd-grow" value={value.dataset.maxRows}
+            onChange={(v) => emit({
+              ...value,
+              dataset: { ...value.dataset, maxRows: v ?? 10000 },
+            })} />
+        ))}
+        <p className="rd-muted">
+          {value.dataset.fields.length} trường · vùng in{" "}
+          {Math.round(printable)} mm
+        </p>
+      </div>
+      {groupSortEditor}
+      {true && (
+        <div className="rd-prop-section">
+          <div className="rd-group-title">Báo cáo</div>
+          {propRow("Ngôn ngữ", (
+            <Select size="small" className="rd-grow" disabled={locked}
+              value={value.locale}
+              options={[
+                { value: "vi-VN", label: "Tiếng Việt" },
+                { value: "en-US", label: "English" },
+              ]}
+              onChange={(locale) => emit({ ...value, locale })} />
+          ))}
+          {propRow("Mô tả", (
+            <Input size="small" className="rd-grow" disabled={locked}
+              placeholder="Không có" value={value.description ?? ""}
+              onChange={(e) => emit({
+                ...value, description: e.target.value || undefined,
+              }, false)} />
+          ))}
+        </div>
+      )}
+      <div className="rd-prop-section">
+        <div className="rd-group-title">Dải trong trang</div>
+        <div className="rd-tree">
+          {value.bands.map((band) => (
+            <button key={band.key} type="button"
+              className="rd-tree-row"
+              onClick={() => { setSelection([]); setBandKey(band.key); }}>
+              <span className="rd-field-name">{BAND_LABEL[band.type]}</span>
+              <small>{band.elements.length} phần tử · {band.height.value} mm</small>
+            </button>
+          ))}
+        </div>
+      </div>
+    </>
+  );
+
+  const multiProps = selection.length > 1 && (
+    <div className="rd-prop-section">
+      <div className="rd-group-title">
+        {selection.length} phần tử đang chọn
+      </div>
+      <div className="rd-inline rd-prop-actions">
+        <Button size="small" disabled={locked}
+          onClick={() => alignSelection("left")}>Căn trái</Button>
+        <Button size="small" disabled={locked}
+          onClick={() => alignSelection("center")}>Căn giữa</Button>
+        <Button size="small" disabled={locked}
+          onClick={() => alignSelection("right")}>Căn phải</Button>
+        {selection.length >= 3 && (
+          <Button size="small" disabled={locked}
+            onClick={distributeSelection}>Giãn đều</Button>
+        )}
+        <Button size="small" disabled={locked}
+          icon={<CopyOutlined aria-hidden />}
+          onClick={duplicateSelection}>Nhân bản</Button>
+        <Button size="small" danger disabled={locked}
+          icon={<DeleteOutlined aria-hidden />}
+          onClick={deleteSelection}>Xoá</Button>
+      </div>
+      <p className="rd-muted">
+        Mũi tên di chuyển 1 mm · Shift + mũi tên đổi kích thước ·
+        Alt + mũi tên 0,1 mm
+      </p>
+    </div>
+  );
+
+  const missingParams = (value.parameters ?? []).filter((p) =>
+    p.required && (paramValues[p.key] === ""
+      || paramValues[p.key] == null));
+
+  const previewPanel = (
+    <aside className="rd-panel rd-properties" aria-label="Tham số xem trước">
+      <div className="rd-panel-head">
+        Xem trước
+        {previewMode === "sample" && (
+          <span className="rd-sample-tag">Dữ liệu mẫu</span>
+        )}
+      </div>
+      <div className="rd-prop-body">
+        {(value.parameters ?? []).length > 0 && (
+          <div className="rd-prop-section">
+            <div className="rd-group-title">Tham số</div>
+            {(value.parameters ?? []).map((param) => (
+              <label key={param.key} className="rd-row rd-row-col">
+                <span>{param.label}{param.required ? " *" : ""}</span>
+                {param.options?.length ? (
+                  <Select size="small" className="rd-full" allowClear
+                    aria-label={param.label}
+                    value={(paramValues[param.key] as string) || undefined}
+                    options={param.options.map((o) => ({
+                      value: String(o.value), label: o.label,
+                    }))}
+                    onChange={(v) => setParamValues(
+                      (s) => ({ ...s, [param.key]: v ?? "" }))} />
+                ) : param.type === "DATE" || param.type === "DATETIME" ? (
+                  <DatePicker size="small" className="rd-full"
+                    placeholder={param.type === "DATE"
+                      ? "Chọn ngày" : "Chọn ngày giờ"}
+                    aria-label={param.label}
+                    format={param.type === "DATE"
+                      ? "DD/MM/YYYY" : "DD/MM/YYYY HH:mm"}
+                    showTime={param.type === "DATETIME"}
+                    value={paramValues[param.key]
+                      ? dayjs(String(paramValues[param.key])) : null}
+                    onChange={(date) => setParamValues((s) => ({
+                      ...s,
+                      [param.key]: date
+                        ? date.format(param.type === "DATE"
+                          ? "YYYY-MM-DD" : "YYYY-MM-DDTHH:mm") : "",
+                    }))} />
+                ) : param.type === "BOOLEAN" ? (
+                  <Switch size="small" aria-label={param.label}
+                    checked={Boolean(paramValues[param.key])}
+                    onChange={(v) => setParamValues(
+                      (s) => ({ ...s, [param.key]: v }))} />
+                ) : (
+                  <Input size="small" aria-label={param.label}
+                    type={param.type === "NUMBER" || param.type === "MONEY"
+                      ? "number" : "text"}
+                    value={String(paramValues[param.key] ?? "")}
+                    onChange={(e) => setParamValues(
+                      (s) => ({ ...s, [param.key]: e.target.value }))} />
+                )}
+              </label>
+            ))}
+            {missingParams.length > 0 && (
+              <p className="rd-param-missing" role="alert">
+                Chưa nhập: {missingParams.map((p) => p.label).join(", ")}
+              </p>
+            )}
+            <Button type="primary" block loading={previewLoading}
+              disabled={missingParams.length > 0}
+              icon={<EyeOutlined aria-hidden />}
+              onClick={() => onPreview?.(value, paramValues)}>
+              Áp dụng
+            </Button>
+          </div>
+        )}
+        <div className="rd-prop-section">
+          {onPrint && (
+            <Button block disabled={missingParams.length > 0}
+              icon={<PrinterOutlined aria-hidden />}
+              onClick={() => onPrint(value, paramValues)}>
+              In báo cáo
+            </Button>
+          )}
+          <Button block icon={<EyeOutlined aria-hidden />}
+            onClick={() => switchMode("design")}>
+            Quay lại thiết kế
+          </Button>
+        </div>
+        <div className="rd-prop-section rd-preview-summary">
+          <div className="rd-group-title">Tóm tắt</div>
+          <dl className="rd-summary-list">
+            <div><dt>Nguồn dữ liệu</dt><dd>
+              {previewMode === "sample" ? "Dữ liệu mẫu"
+                : value.dataset.sourceKey
+                ? (dataSources.find(
+                    (d) => d.key === value.dataset.sourceKey)?.label
+                  ?? "Loại bản ghi")
+                : "Chưa chọn — xem trước mẫu"}
+            </dd></div>
+            <div><dt>Trường</dt>
+              <dd>{value.dataset.fields.length}</dd></div>
+            <div><dt>Khổ giấy</dt><dd>
+              {value.page.size} · {value.page.orientation === "LANDSCAPE"
+                ? "Ngang" : "Dọc"}
+            </dd></div>
+            <div><dt>Tối đa dòng</dt>
+              <dd>{value.dataset.maxRows.toLocaleString("vi-VN")}</dd></div>
+            <div><dt>Vấn đề</dt><dd>
+              {issues.length === 0 ? "Không có"
+                : `${errorCount} lỗi · ${issues.length - errorCount} cảnh báo`}
+            </dd></div>
+          </dl>
+        </div>
+      </div>
+    </aside>
+  );
+
+  const pagelessPanel = (
+    <aside className="rd-panel rd-properties" aria-label="Cuộn dài">
+      <div className="rd-panel-head">Cuộn dài</div>
+      <div className="rd-prop-body">
+        <div className="rd-prop-section">
+          <label className="rd-inline rd-grow">
+            <Switch size="small" disabled={locked}
+              checked={value.views?.pageless?.enabled ?? false}
+              onChange={(checked) =>
+                emit(setPagelessEnabled(value, checked))} />
+            <span>Bật bản cuộn dài</span>
+          </label>
+          <p className="rd-muted">
+            Cùng định nghĩa dải, hiển thị cuộn liên tục thay vì
+            phân trang. Bản in/xuất vẫn theo trang.
+          </p>
+        </div>
+        <div className="rd-prop-section">
+          <div className="rd-group-title">Mục hiển thị</div>
+          {(value.views?.pageless?.sections ?? []).map((section) => (
+            <label key={section.key} className="rd-inline rd-grow">
+              <Switch size="small" disabled={locked}
+                checked={!section.hidden}
+                onChange={(checked) => {
+                  const view = value.views?.pageless;
+                  if (!view) return;
+                  emit({
+                    ...value,
+                    views: { ...value.views, pageless: {
+                      ...view,
+                      sections: view.sections.map((sec) =>
+                        sec.key === section.key
+                          ? { ...sec, hidden: !checked } : sec),
+                    } },
+                  });
+                }} />
+              <span>{section.title
+              ?? BAND_LABEL[value.bands.find(
+                (b) => b.key === section.bandKeys[0])?.type
+                ?? "DETAIL"]}</span>
+            </label>
+          ))}
+        </div>
+        <Button block onClick={() => switchMode("design")}>
+          Quay lại thiết kế
+        </Button>
+        <div className="rd-prop-section rd-prop-summary">
+          <div className="rd-group-title">Tóm tắt</div>
+          <dl className="rd-summary-list">
+            <div><dt>Mục hiển thị</dt><dd>
+              {(value.views?.pageless?.sections ?? [])
+                .filter((s) => !s.hidden).length}
+              /{(value.views?.pageless?.sections ?? []).length}
+            </dd></div>
+            <div><dt>Dải</dt><dd>{value.bands.length}</dd></div>
+            <div><dt>Trường</dt>
+              <dd>{value.dataset.fields.length}</dd></div>
+            <div><dt>Khổ giấy khi in</dt><dd>
+              {value.page.size} · {value.page.orientation === "LANDSCAPE"
+                ? "Ngang" : "Dọc"}
+            </dd></div>
+          </dl>
+        </div>
+      </div>
+    </aside>
+  );
+
+  const rightPanel = mode === "preview" ? previewPanel
+    : mode === "pageless" ? pagelessPanel : (
+    <aside className="rd-panel rd-properties" aria-label="Thuộc tính">
+      <div className="rd-panel-head rd-prop-head">
+        <span title={primary ? elementDisplayName(value, primary)
+          : selectedBand ? BAND_LABEL[selectedBand.type] : "Trang báo cáo"}>
+          {selection.length > 1 ? `${selection.length} phần tử`
+            : primary ? elementDisplayName(value, primary)
+              : selectedBand ? BAND_LABEL[selectedBand.type]
+                : "Trang báo cáo"}
+        </span>
+        {primary && (
+          <span className="rd-field-type">
+            {ELEMENT_LABEL[primary.type]}
+          </span>
+        )}
+        {selection.length > 0 && iconBtn("Xoá phần tử đang chọn",
+          <DeleteOutlined aria-hidden />, deleteSelection,
+          { disabled: locked, danger: true })}
+      </div>
+      <div className="rd-prop-level">
+        <Segmented block size="small" value={propTab}
+          onChange={(v) => setPropTab(v as PropTab)}
+          options={[
+            { value: "content", label: "Nội dung" },
+            { value: "data", label: "Dữ liệu" },
+            { value: "layout", label: "Bố cục" },
+            { value: "format", label: "Định dạng" },
+          ]} />
+        <Input size="small" allowClear
+          prefix={<SearchOutlined aria-hidden />}
+          placeholder="Tìm thuộc tính" aria-label="Tìm thuộc tính"
+          value={propQuery}
+          onChange={(e) => setPropQuery(e.target.value)} />
+      </div>
+      <div className="rd-prop-body">
+        {multiProps}
+        {elementProps}
+        {!primary && bandProps}
+        {pageProps}
+        {(primary || selectedBand) && (
+          <div className="rd-prop-section rd-prop-summary">
+            <div className="rd-group-title">Tóm tắt báo cáo</div>
+            <dl className="rd-summary-list">
+              <div><dt>Khổ giấy</dt><dd>
+                {value.page.size} · {value.page.orientation === "LANDSCAPE"
+                  ? "Ngang" : "Dọc"} · vùng in {Math.round(printable)} mm
+              </dd></div>
+              <div><dt>Dải</dt><dd>{value.bands.length}</dd></div>
+              <div><dt>Phần tử</dt><dd>
+                {value.bands.reduce(
+                  (sum, b) => sum + b.elements.length, 0)}
+              </dd></div>
+              <div><dt>Vấn đề</dt><dd>
+                {issues.length === 0 ? "Không có"
+                  : `${errorCount} lỗi · `
+                    + `${issues.length - errorCount} cảnh báo`}
+              </dd></div>
+            </dl>
+          </div>
+        )}
+      </div>
+    </aside>
+  );
+
+  const errorList = showErrors && issues.length > 0 && (
+    <div className="rd-errors" role="region" aria-label="Danh sách lỗi">
+      <div className="rd-errors-head">
+        <strong>
+          {errorCount > 0 ? `${errorCount} lỗi` : "Cảnh báo"}
+          {issues.length > errorCount
+            ? ` · ${issues.length - errorCount} cảnh báo` : ""}
+        </strong>
+        <Button type="text" size="small" aria-label="Đóng danh sách lỗi"
+          onClick={() => setShowErrors(false)}>
+          Đóng
+        </Button>
+      </div>
+      <div className="rd-errors-list">
+        {issues.map((issue, i) => (
+          <button key={i} type="button" className="rd-error-row"
+            onClick={() => focusIssue(issue)}>
+            {issue.severity === "error"
+              ? <CloseCircleOutlined aria-hidden className="rd-error-icon" />
+              : <WarningOutlined aria-hidden className="rd-warn-icon" />}
+            <span className="rd-field-name">{issue.message}</span>
+            <small>Đi tới chỗ sửa</small>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+
+  const statusBar = (
+    <div className="rd-status">
+      <span className="rd-status-left">
+        {primaryBand ? BAND_LABEL[primaryBand.type]
+          : selectedBand ? BAND_LABEL[selectedBand.type] : "Trang"}
+        {primary ? ` › ${elementDisplayName(value, primary)}` : ""}
+        {selection.length > 1 ? ` (+${selection.length - 1})` : ""}
+      </span>
+      <span className="rd-status-mid">
+        {primary
+          ? `X ${primary.x.value} · Y ${primary.y.value} · `
+            + `${primary.width.value}×${primary.height.value} mm`
+          : ""}
+        {issues.length > 0 && (
+          <button type="button" className="rd-issues"
+            onClick={() => setShowErrors((v) => !v)}>
+            <WarningOutlined aria-hidden /> {issues.length} vấn đề
+          </button>
+        )}
+      </span>
+      <span className="rd-status-right">
+        {value.page.size === "LETTER" ? "Letter" : value.page.size}{" "}
+        {value.page.orientation === "PORTRAIT" ? "dọc" : "ngang"}
+        {" · "}Vùng in {Math.round(printable)} mm
+        {" · "}{Math.round(zoom * 100)}%
+      </span>
+    </div>
+  );
+
+  const jumpItems = [
+    ...value.bands.flatMap((band) => band.elements.map((element) => ({
+      key: `el-${band.key}-${element.key}`,
+      label: elementDisplayName(value, element),
+      hint: BAND_LABEL[band.type],
+      run: () => {
+        setSelection([{ bandKey: band.key, elementKey: element.key }]);
+        setBandKey(band.key);
+      },
+    }))),
+    ...value.dataset.fields.map((field) => ({
+      key: `field-${field.key}`,
+      label: `Thêm trường ${field.label}`,
+      hint: "Dữ liệu",
+      run: () => activeBandKey && addToBand(activeBandKey, "FIELD", field.key),
+    })),
+    { key: "wizard", label: "Tạo bảng dữ liệu", hint: "Bảng",
+      run: () => setWizardOpen(true) },
+    { key: "preview", label: "Xem trước PDF", hint: "Xem trước",
+      run: () => switchMode("preview") },
+  ].filter((item) => !jumpQuery
+    || normalizeSearch(`${item.label} ${item.hint}`)
+      .includes(normalizeSearch(jumpQuery)));
+
+  return (
+    <div className="rd-root" data-region="report.designer">
+      {toolbar}
+      <div className={`rd-workspace${mode !== "design" ? " preview" : ""}`}>
+        {leftPanel}
+        {mode === "pageless" ? (
+          <section className="rd-canvas rd-canvas-pageless"
+            aria-label="Bản cuộn dài">
+            <PagelessViewer value={value} />
+          </section>
+        ) : mode === "preview" ? (
+          <section className="rd-canvas rd-canvas-preview"
+            aria-label="Xem trước báo cáo">
+            <Suspense fallback={(
+              <div className="rd-preview">
+                <div className="rd-preview-skeleton" />
+              </div>
+            )}>
+              <PreviewPane url={previewUrl} loading={previewLoading}
+                error={previewError}
+                onRetry={() => onPreview?.(value, paramValues)} />
+            </Suspense>
+          </section>
+        ) : canvas}
+        {rightPanel}
+      </div>
+      {errorList}
+      {statusBar}
+
+      <TableWizard open={wizardOpen} def={value}
+        onCancel={() => setWizardOpen(false)}
+        onOk={(next, ref) => {
+          emit(next);
+          setWizardOpen(false);
+          if (ref) {
+            setSelection([ref]);
+            setBandKey(ref.bandKey);
+          }
+        }} />
+      <ExpressionBuilder open={exprTarget != null} def={value}
+        title={exprTarget?.title ?? "Biểu thức"}
+        initial={exprTarget?.initial}
+        allowAggregate={exprTarget?.allowAggregate}
+        onCancel={() => setExprTarget(null)}
+        onOk={(expr) => {
+          exprTarget?.apply(expr);
+          setExprTarget(null);
+        }} />
+      <AddTotalModal open={totalOpen} def={value}
+        bandKey={primaryRef?.bandKey} tableKey={primaryRef?.elementKey}
+        onCancel={() => setTotalOpen(false)}
+        onAdd={(total) => {
+          if (primaryRef) {
+            emit(addTotal(value, primaryRef.bandKey,
+              primaryRef.elementKey, total));
+          }
+        }}
+        onRemove={(fieldKey, scope) => {
+          if (primaryRef) {
+            emit(removeTotal(value, primaryRef.bandKey,
+              primaryRef.elementKey, fieldKey, scope));
+          }
+        }} />
+      <Modal open={exportOpen} title="Xuất báo cáo"
+        onCancel={() => setExportOpen(false)}
+        footer={[
+          <Button key="cancel" onClick={() => setExportOpen(false)}>
+            Huỷ
+          </Button>,
+          <Button key="export" type="primary"
+            icon={<DownloadOutlined aria-hidden />}
+            disabled={missingParams.length > 0}
+            onClick={() => {
+              setExportOpen(false);
+              onExport?.(value, exportFormat, paramValues);
+            }}>
+            Xuất {EXPORT_LABEL[exportFormat]}
+          </Button>,
+        ]}>
+        <div className="rd-export-dialog">
+          <label className="rd-row">
+            <span>Định dạng</span>
+            <Select value={exportFormat} className="rd-full"
+              aria-label="Định dạng xuất"
+              onChange={(v: ReportExportFormat) => setExportFormat(v)}
+              options={[
+                { value: "PDF", label: EXPORT_LABEL.PDF },
+                { value: "XLSX", label: EXPORT_LABEL.XLSX },
+                { value: "DOCX", label: EXPORT_LABEL.DOCX },
+              ]} />
+          </label>
+          <p className="rd-muted">
+            {(value.parameters ?? []).length > 0
+              ? `Xuất với ${(value.parameters ?? []).length} tham số hiện tại.`
+              : "Báo cáo không có tham số."}
+          </p>
+          {missingParams.length > 0 && (
+            <p className="rd-export-warn" role="alert">
+              <WarningOutlined aria-hidden /> Chưa nhập tham số bắt buộc:{" "}
+              {missingParams.map((p) => p.label).join(", ")}
+            </p>
+          )}
+        </div>
+      </Modal>
+      <Modal open={templatePending != null} title="Áp dụng mẫu"
+        okText="Áp dụng" cancelText="Huỷ"
+        onCancel={() => setTemplatePending(null)}
+        onOk={() => {
+          if (templatePending) {
+            emit(applyTemplate(value, templatePending));
+            setSelection([]);
+          }
+          setTemplatePending(null);
+        }}>
+        <p>
+          Mẫu {templatePending ? TEMPLATE_LABEL[templatePending] : ""} sẽ
+          thay bố cục bảng hiện tại bằng các trường của nguồn dữ liệu
+          đang chọn. Có thể hoàn tác bằng Ctrl+Z.
+        </p>
+      </Modal>
+      <Modal open={paramDraft != null}
+        title={paramDraft && (value.parameters ?? [])
+          .some((p) => p.key === paramDraft.key)
+          ? "Sửa tham số" : "Thêm tham số"}
+        okText="Lưu tham số" cancelText="Huỷ"
+        okButtonProps={{ disabled: !paramDraft?.label.trim() }}
+        onCancel={() => setParamDraft(null)}
+        onOk={() => {
+          if (!paramDraft) return;
+          const existing = (value.parameters ?? [])
+            .some((p) => p.key === paramDraft.key);
+          emit({
+            ...value,
+            parameters: existing
+              ? (value.parameters ?? []).map((p) =>
+                p.key === paramDraft.key ? paramDraft : p)
+              : [...(value.parameters ?? []), paramDraft],
+          });
+          setParamDraft(null);
+        }}>
+        {paramDraft && (
+          <div className="rd-wizard-single">
+            <label className="rd-row">
+              <span>Nhãn</span>
+              <Input size="small" value={paramDraft.label}
+                placeholder="Ví dụ: Từ ngày"
+                onChange={(e) => setParamDraft({
+                  ...paramDraft, label: e.target.value,
+                })} />
+            </label>
+            <label className="rd-row">
+              <span>Kiểu</span>
+              <Select size="small" value={paramDraft.type}
+                options={Object.entries(PARAM_TYPE_LABEL)
+                  .map(([v, label]) => ({ value: v, label }))}
+                onChange={(type) => setParamDraft({ ...paramDraft, type })} />
+            </label>
+            <label className="rd-row">
+              <span>Mặc định</span>
+              <Input size="small"
+                value={paramDraft.defaultValue == null
+                  ? "" : String(paramDraft.defaultValue)}
+                onChange={(e) => setParamDraft({
+                  ...paramDraft,
+                  defaultValue: e.target.value || undefined,
+                })} />
+            </label>
+            <Checkbox checked={paramDraft.required}
+              onChange={(e) => setParamDraft({
+                ...paramDraft, required: e.target.checked,
+              })}>
+              Bắt buộc nhập khi xem trước
+            </Checkbox>
+          </div>
+        )}
+      </Modal>
+      <Modal open={jumpOpen} title="Tìm nhanh" footer={null}
+        onCancel={() => setJumpOpen(false)}>
+        <Input autoFocus allowClear
+          prefix={<SearchOutlined aria-hidden />}
+          placeholder="Tìm phần tử, trường, thao tác"
+          aria-label="Tìm nhanh" value={jumpQuery}
+          onChange={(e) => setJumpQuery(e.target.value)} />
+        <div className="rd-jump-list">
+          {jumpItems.slice(0, 12).map((item) => (
+            <button key={item.key} type="button" className="rd-error-row"
+              onClick={() => {
+                item.run();
+                setJumpOpen(false);
+                setJumpQuery("");
+              }}>
+              <span className="rd-field-name">{item.label}</span>
+              <small>{item.hint}</small>
+            </button>
+          ))}
+          {jumpItems.length === 0 && (
+            <p className="rd-muted">Không có kết quả phù hợp</p>
+          )}
+        </div>
+      </Modal>
+      <Modal open={shortcutsOpen} title="Phím tắt" footer={null}
+        onCancel={() => setShortcutsOpen(false)}>
+        <div className="rd-shortcuts">
+          {[
+            ["Ctrl+K", "Tìm nhanh"], ["Ctrl+S", "Lưu"],
+            ["Ctrl+Z / Ctrl+Y", "Hoàn tác / làm lại"],
+            ["Ctrl+C / X / V", "Sao chép / cắt / dán"],
+            ["Ctrl+D", "Nhân bản"], ["Ctrl+A", "Chọn cả dải"],
+            ["Delete", "Xoá"], ["F2", "Sửa nội dung tại chỗ"],
+            ["Tab / Shift+Tab", "Duyệt phần tử"],
+            ["Mũi tên", "Di chuyển 1 mm"],
+            ["Shift + mũi tên", "Đổi kích thước"],
+            ["Alt + mũi tên", "Di chuyển 0,1 mm"],
+            ["Esc", "Bỏ chọn"], ["Ctrl+P", "Xem trước"],
+            ["Ctrl+0", "Vừa trang"], ["Ctrl + / −", "Phóng / thu"],
+          ].map(([key, label]) => (
+            <div key={key} className="rd-shortcut-row">
+              <kbd>{key}</kbd><span>{label}</span>
+            </div>
+          ))}
+        </div>
+      </Modal>
+    </div>
+  );
+}
+
+function AddTotalModal({ open, def, bandKey, tableKey, onCancel,
+  onAdd, onRemove }: {
+  open: boolean;
+  def: ReportDefinition;
+  bandKey?: string;
+  tableKey?: string;
+  onCancel: () => void;
+  onAdd: (total: {
+    fieldKey: string; aggregate: Aggregate; scope: "GROUP" | "GRAND";
+  }) => void;
+  onRemove: (fieldKey: string, scope: "GROUP" | "GRAND") => void;
+}) {
+  const table = def.bands.find((b) => b.key === bandKey)
+    ?.elements.find((e) => e.key === tableKey);
+  const numeric = (table?.table?.columns ?? []).filter((c) => {
+    const field = def.dataset.fields.find((f) => f.key === c.key);
+    return field?.type === "NUMBER" || field?.type === "MONEY";
+  });
+  const [fieldKey, setFieldKey] = useState<string | undefined>();
+  const [scope, setScope] = useState<"GROUP" | "GRAND">("GRAND");
+  const [aggregate, setAggregate] = useState<Aggregate>("SUM");
+  useEffect(() => {
+    if (open) setFieldKey(numeric[0]?.key);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+  const existing = numeric.flatMap((column) => {
+    const rows: { fieldKey: string; label: string;
+      scope: "GROUP" | "GRAND" }[] = [];
+    if (column.footerExpression?.function) {
+      rows.push({
+        fieldKey: column.key, scope: "GRAND",
+        label: `${AGGREGATE_LABEL[column.footerExpression.function]} `
+          + `${column.label} · tổng cuối`,
+      });
+    }
+    for (const variable of def.variables ?? []) {
+      if (variable.resetScope === "GROUP"
+        && variable.expression?.ref === column.key) {
+        rows.push({
+          fieldKey: column.key, scope: "GROUP",
+          label: `${AGGREGATE_LABEL[variable.calculation]} `
+            + `${column.label} · cộng nhóm`,
+        });
+      }
+    }
+    return rows;
+  });
+  return (
+    <Modal open={open} title="Thêm tổng" okText="Thêm" cancelText="Đóng"
+      okButtonProps={{ disabled: !fieldKey
+        || (scope === "GROUP" && (def.groups ?? []).length === 0) }}
+      onCancel={onCancel}
+      onOk={() => {
+        if (fieldKey) onAdd({ fieldKey, aggregate, scope });
+        onCancel();
+      }}>
+      <div className="rd-wizard-single">
+        {numeric.length === 0 && (
+          <p className="rd-muted">Bảng chưa có cột số hoặc tiền.</p>
+        )}
+        <label className="rd-row">
+          <span>Cột</span>
+          <Select size="small" value={fieldKey} aria-label="Cột tính tổng"
+            options={numeric.map((c) => ({ value: c.key, label: c.label }))}
+            onChange={setFieldKey} />
+        </label>
+        <label className="rd-row">
+          <span>Phạm vi</span>
+          <Segmented size="small" value={scope}
+            onChange={(v) => setScope(v as "GROUP" | "GRAND")}
+            options={[
+              { value: "GROUP", label: "Cộng nhóm",
+                disabled: (def.groups ?? []).length === 0 },
+              { value: "GRAND", label: "Tổng cuối" },
+            ]} />
+        </label>
+        <label className="rd-row">
+          <span>Cách tính</span>
+          <Select size="small" value={aggregate} aria-label="Cách tính"
+            options={Object.entries(AGGREGATE_LABEL)
+              .map(([v, label]) => ({ value: v, label }))}
+            onChange={(v) => setAggregate(v as Aggregate)} />
+        </label>
+        {existing.length > 0 && (
+          <>
+            <div className="rd-group-title">Tổng đang có</div>
+            {existing.map((row, i) => (
+              <div key={i} className="rd-field">
+                <CalculatorOutlined aria-hidden />
+                <span className="rd-field-name">{row.label}</span>
+                <Tooltip title="Bỏ tổng này">
+                  <Button type="text" size="small" danger
+                    aria-label="Bỏ tổng này"
+                    icon={<DeleteOutlined aria-hidden />}
+                    onClick={() => onRemove(row.fieldKey, row.scope)} />
+                </Tooltip>
+              </div>
+            ))}
+          </>
+        )}
+      </div>
+    </Modal>
+  );
+}
