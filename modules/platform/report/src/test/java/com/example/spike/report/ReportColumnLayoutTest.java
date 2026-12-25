@@ -197,7 +197,9 @@ class ReportColumnLayoutTest {
                         new ReportColumnLayout.DynamicField(
                                 "salary", "Lương nhạy cảm", true),
                         new ReportColumnLayout.DynamicField(
-                                "amount", "Số tiền", false)),
+                                "amount", "Số tiền", false),
+                        new ReportColumnLayout.DynamicField(
+                                "amount", "Số tiền trùng", false)),
                 Set.of("customer"), diagnostics);
         assertEquals(List.of("amount"),
                 expanded.stream().map(ReportColumnLayout.Column::key)

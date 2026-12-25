@@ -103,6 +103,9 @@ public final class ReportTableLayout {
                                 dynamicFields, explicitFieldKeys,
                                 diagnostics);
                 for (ReportColumnLayout.Column leaf : expanded) {
+                    // A second dynamic template in the same table
+                    // must not re-expand fields the first one took.
+                    explicitFieldKeys.add(leaf.key());
                     Map<String, Object> copy = new LinkedHashMap<>(column);
                     copy.remove("dynamic");
                     copy.remove("footerExpression");
