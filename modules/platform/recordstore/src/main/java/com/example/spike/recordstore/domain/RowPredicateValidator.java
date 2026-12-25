@@ -14,7 +14,12 @@ import com.example.spike.recordmodel.api.RecordTypeDefinition;
  * trường tồn tại và so sánh được (scalar/reference một cấp, kiểu
  * lưu trữ nhận diện được), thuộc tính chủ thể trong allowlist và
  * đúng dạng tập/vô hướng, hằng ép được theo kiểu trường, boolean
- * không so thứ tự. Governor nút/sâu/chuỗi đã chặn ở parser.
+ * không so thứ tự. cmp chuỗi (startsWith/contains/endsWith/like/
+ * matches) chỉ cho trường text/reference/trường hệ thống, hằng
+ * chuỗi không rỗng, pattern like/matches qua guard
+ * {@link RowPredicateTextPattern} (regex ≤128, compile, chặn
+ * backreference/lookaround/nested quantifier). Governor nút/sâu/
+ * chuỗi đã chặn ở parser.
  *
  * <p>Trường sensitive/taint trong predicate: cấm khi grant có
  * SEARCH hoặc EXPORT (chiếu/xuất trường nhạy cảm hoặc oracle qua
@@ -65,13 +70,12 @@ public final class RowPredicateValidator {
                             boolean sensitiveForbidden,
                             List<String> issues) {
         if (SystemPredicateFields.isSystem(cmp.field())) {
-            // Trường hệ thống trong rowMap (status/createdBy/...):
-            // chuỗi, so eq/ne/in/isNull như trường text.
-            if (cmp.subjectAttr() != null
-                    && !SubjectAttributeResolver.ALLOWLIST
-                            .contains(cmp.subjectAttr())) {
-                issues.add("Thuộc tính chủ thể ngoài allowlist: "
-                        + cmp.subjectAttr());
+            // Trường hệ thống trong rowMap (id/status/createdBy/...):
+            // chuỗi, so eq/ne/in/isNull và cmp chuỗi như trường text.
+            if (cmp.subjectAttr() != null) {
+                subjectAttrShape(cmp, issues);
+            } else if (RowPredicateTextPattern.isTextOp(cmp.cmp())) {
+                textLiteral(cmp, issues);
             }
             return;
         }
@@ -101,6 +105,12 @@ public final class RowPredicateValidator {
             issues.add("Trường nhạy cảm " + cmp.field()
                     + " không được vào predicate của grant search/export");
         }
+        boolean textOp = RowPredicateTextPattern.isTextOp(cmp.cmp());
+        if (textOp && FieldTypes.storageKind(field)
+                != FieldTypes.StorageKind.TEXT) {
+            issues.add("cmp chuỗi chỉ cho trường chuỗi/reference, trường "
+                    + cmp.field() + " không phải");
+        }
         boolean ordered = cmp.cmp() == RowPredicate.CmpOp.LT
                 || cmp.cmp() == RowPredicate.CmpOp.LE
                 || cmp.cmp() == RowPredicate.CmpOp.GT
@@ -112,6 +122,8 @@ public final class RowPredicateValidator {
         }
         if (cmp.subjectAttr() != null) {
             subjectAttr(cmp, field, issues);
+        } else if (textOp) {
+            textLiteral(cmp, issues);
         } else if (cmp.literal() instanceof List<?> list) {
             for (Object item : list) {
                 if (!PredicateValues.coercible(field, item)) {
@@ -126,8 +138,23 @@ public final class RowPredicateValidator {
         }
     }
 
-    private static void subjectAttr(RowPredicate.Cmp cmp, FieldDef field,
+    /** Hằng của cmp chuỗi: chuỗi không rỗng, pattern qua guard. */
+    private static void textLiteral(RowPredicate.Cmp cmp,
                                     List<String> issues) {
+        if (!(cmp.literal() instanceof String text)) {
+            issues.add("Hằng cmp chuỗi của trường " + cmp.field()
+                    + " phải là chuỗi");
+            return;
+        }
+        String issue = RowPredicateTextPattern.validate(cmp.cmp(), text);
+        if (issue != null) {
+            issues.add(issue + " (trường " + cmp.field() + ")");
+        }
+    }
+
+    /** Allowlist + dạng tập/vô hướng của thuộc tính chủ thể. */
+    private static void subjectAttrShape(RowPredicate.Cmp cmp,
+                                         List<String> issues) {
         String attr = cmp.subjectAttr();
         if (!SubjectAttributeResolver.ALLOWLIST.contains(attr)) {
             issues.add("Thuộc tính chủ thể ngoài allowlist: " + attr);
@@ -142,6 +169,11 @@ public final class RowPredicateValidator {
             issues.add("Thuộc tính vô hướng " + attr
                     + " không dùng với in (cần hằng danh sách)");
         }
+    }
+
+    private static void subjectAttr(RowPredicate.Cmp cmp, FieldDef field,
+                                    List<String> issues) {
+        subjectAttrShape(cmp, issues);
         if (FieldTypes.storageKind(field)
                 != FieldTypes.StorageKind.TEXT) {
             issues.add("So với thuộc tính chủ thể chỉ cho trường chuỗi/"

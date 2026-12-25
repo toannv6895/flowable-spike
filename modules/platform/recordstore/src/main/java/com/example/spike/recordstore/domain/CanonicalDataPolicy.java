@@ -141,6 +141,11 @@ public final class CanonicalDataPolicy {
             case IN -> "in";
             case IS_NULL -> "isNull";
             case IS_NOT_NULL -> "isNotNull";
+            case STARTS_WITH -> "startsWith";
+            case CONTAINS -> "contains";
+            case ENDS_WITH -> "endsWith";
+            case LIKE -> "like";
+            case MATCHES -> "matches";
         };
     }
 
