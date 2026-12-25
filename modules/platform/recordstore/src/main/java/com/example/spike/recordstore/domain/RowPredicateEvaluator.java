@@ -13,8 +13,13 @@ import com.example.spike.recordmodel.api.RecordTypeDefinition;
  * {@link RowPredicateSqlCompiler}: logic ba giá trị Kleene trong
  * cây, unknown ở gốc = false (T-ACC-05) — {@code NOT(region='HN')}
  * với hàng thiếu region là false, không mở oan; isNull/isNotNull
- * là lá hai giá trị tường minh. Thuộc tính chủ thể vắng = lá false
- * đóng (khớp SQL biên dịch FALSE), không phải unknown.
+ * là lá hai giá trị tường minh. Thuộc tính chủ thể vắng, hằng
+ * không ép được kiểu, pattern chuỗi không qua guard = lá false
+ * đóng (khớp SQL biên dịch FALSE), không phải unknown — các kiểm
+ * đóng lá chạy trước kiểm null của trường để {@code NOT} khớp SQL.
+ * cmp chuỗi khớp {@link RowPredicateTextPattern}: literal cho
+ * startsWith/contains/endsWith, pattern LIKE cho like, regex
+ * khớp một phần cho matches.
  */
 public final class RowPredicateEvaluator {
 
@@ -83,10 +88,6 @@ public final class RowPredicateEvaluator {
         if (cmp.cmp() == RowPredicate.CmpOp.IS_NOT_NULL) {
             return raw != null;
         }
-        if (raw == null) {
-            return null;
-        }
-        String left = raw.toString();
         if (cmp.cmp() == RowPredicate.CmpOp.IN) {
             java.util.Collection<?> values;
             if (cmp.subjectAttr() != null) {
@@ -97,14 +98,35 @@ public final class RowPredicateEvaluator {
             } else {
                 return Boolean.FALSE;
             }
+            if (values.stream().noneMatch(String.class::isInstance)) {
+                return Boolean.FALSE;
+            }
+            if (raw == null) {
+                return null;
+            }
+            String left = raw.toString();
             return values.stream().anyMatch(left::equals);
         }
         Object value = cmp.subjectAttr() != null
                 ? attrs.get(cmp.subjectAttr()) : cmp.literal();
-        if (value == null) {
+        if (!(value instanceof String text)) {
+            // Vắng/sai kiểu: lá đóng false, khớp SQL FALSE.
             return Boolean.FALSE;
         }
-        int compared = left.compareTo(value.toString());
+        if (RowPredicateTextPattern.isTextOp(cmp.cmp())
+                && RowPredicateTextPattern.validate(cmp.cmp(), text)
+                        != null) {
+            return Boolean.FALSE;
+        }
+        if (raw == null) {
+            return null;
+        }
+        String left = raw.toString();
+        if (RowPredicateTextPattern.isTextOp(cmp.cmp())) {
+            return RowPredicateTextPattern.matchesJava(cmp.cmp(), left,
+                    text);
+        }
+        int compared = left.compareTo(text);
         return switch (cmp.cmp()) {
             case EQ -> compared == 0;
             case NE -> compared != 0;
@@ -134,10 +156,6 @@ public final class RowPredicateEvaluator {
         if (cmp.cmp() == RowPredicate.CmpOp.IS_NOT_NULL) {
             return raw != null;
         }
-        Object left = PredicateValues.coerce(field, raw);
-        if (left == null) {
-            return null;
-        }
         if (cmp.cmp() == RowPredicate.CmpOp.IN) {
             List<?> values;
             if (cmp.subjectAttr() != null) {
@@ -148,6 +166,15 @@ public final class RowPredicateEvaluator {
                 values = list;
             } else {
                 return Boolean.FALSE;
+            }
+            if (values.stream().noneMatch(
+                    value -> PredicateValues.coercible(field, value))) {
+                // SQL biên dịch FALSE khi không hằng nào ép được.
+                return Boolean.FALSE;
+            }
+            Object left = PredicateValues.coerce(field, raw);
+            if (left == null) {
+                return null;
             }
             for (Object value : values) {
                 Object right = PredicateValues.coerce(field, value);
@@ -164,7 +191,30 @@ public final class RowPredicateEvaluator {
             // Thuộc tính vắng: lá đóng false, khớp SQL FALSE.
             return Boolean.FALSE;
         }
+        if (RowPredicateTextPattern.isTextOp(cmp.cmp())) {
+            if (!(value instanceof String text)
+                    || FieldTypes.storageKind(field)
+                            != FieldTypes.StorageKind.TEXT
+                    || RowPredicateTextPattern.validate(cmp.cmp(), text)
+                            != null) {
+                return Boolean.FALSE;
+            }
+            Object left = PredicateValues.coerce(field, raw);
+            if (left == null) {
+                return null;
+            }
+            return RowPredicateTextPattern.matchesJava(cmp.cmp(),
+                    (String) left, text);
+        }
         Object right = PredicateValues.coerce(field, value);
+        if (right == null) {
+            // Hằng/thuộc tính không ép được kiểu: SQL FALSE.
+            return Boolean.FALSE;
+        }
+        Object left = PredicateValues.coerce(field, raw);
+        if (left == null) {
+            return null;
+        }
         Integer compared = PredicateValues.compare(left, right);
         if (compared == null) {
             return null;

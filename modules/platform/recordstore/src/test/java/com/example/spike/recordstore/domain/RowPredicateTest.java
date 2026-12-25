@@ -116,8 +116,8 @@ class RowPredicateTest {
                         + "\"value\":\"HN\",\"sql\":\"1=1\"}"))
                 .isInstanceOf(RecordStoreException.class);
         assertThatThrownBy(() -> parser.parse(
-                "{\"op\":\"cmp\",\"field\":\"region\",\"cmp\":\"like\","
-                        + "\"value\":\"H%\"}"))
+                "{\"op\":\"cmp\",\"field\":\"region\","
+                        + "\"cmp\":\"soundsLike\",\"value\":\"H%\"}"))
                 .isInstanceOf(RecordStoreException.class);
         String deep = "{\"op\":\"true\"}";
         for (int i = 0; i < 10; i++) {

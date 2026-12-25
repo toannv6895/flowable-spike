@@ -16,6 +16,13 @@ import com.example.spike.recordmodel.api.RecordTypeDefinition;
  * đúng vì {@code data} là nguồn sự thật). Mọi hằng/thuộc tính là
  * bind param, tên trường chỉ từ định nghĩa đã validate.
  *
+ * cmp chuỗi: startsWith/contains/endsWith/like xuống
+ * {@code LIKE ? ESCAPE '\'} (hằng literal được escape
+ * {@code % _ \}, pattern like nguyên văn), matches xuống
+ * {@code ~ ?} — mọi pattern là bind param, guard
+ * {@link RowPredicateTextPattern} chặn pattern hỏng/nguy hiểm
+ * thành {@code FALSE} (đường subjectAttr lúc chạy).
+ *
  * <p>Ngữ nghĩa null fail-closed (T-ACC-05): logic ba giá trị chạy
  * trong cây, {@code COALESCE(..., FALSE)} bọc ở GỐC mỗi grant —
  * bọc ở lá sẽ làm {@code NOT(region='HN')} mở hàng thiếu region
@@ -106,6 +113,13 @@ public final class RowPredicateSqlCompiler {
         if (cmp.cmp() == RowPredicate.CmpOp.IN) {
             return inList(cmp, field, expr, attrs, params);
         }
+        if (RowPredicateTextPattern.isTextOp(cmp.cmp())) {
+            if (FieldTypes.storageKind(field)
+                    != FieldTypes.StorageKind.TEXT) {
+                return "FALSE";
+            }
+            return textCmp(cmp, expr, attrs, params);
+        }
         Object value = cmp.subjectAttr() != null
                 ? attrs.get(cmp.subjectAttr()) : cmp.literal();
         Object bound = PredicateValues.coerce(field, value);
@@ -181,6 +195,9 @@ public final class RowPredicateSqlCompiler {
             return marks.isEmpty() ? "FALSE"
                     : expr + " IN (" + String.join(", ", marks) + ")";
         }
+        if (RowPredicateTextPattern.isTextOp(cmp.cmp())) {
+            return textCmp(cmp, expr, attrs, params);
+        }
         Object value = cmp.subjectAttr() != null
                 ? attrs.get(cmp.subjectAttr()) : cmp.literal();
         if (!(value instanceof String text)) {
@@ -197,6 +214,30 @@ public final class RowPredicateSqlCompiler {
             default -> throw new IllegalStateException("cmp " + cmp.cmp());
         };
         return expr + " " + operator + " ?";
+    }
+
+    /**
+     * cmp chuỗi trên biểu thức text: LIKE ESCAPE cho
+     * startsWith/contains/endsWith/like, {@code ~} cho matches.
+     * Giá trị vắng/không phải chuỗi/pattern không qua guard là lá
+     * đóng {@code FALSE} không param, khớp evaluator.
+     */
+    private static String textCmp(RowPredicate.Cmp cmp, String expr,
+                                  Map<String, Object> attrs,
+                                  List<Object> params) {
+        Object value = cmp.subjectAttr() != null
+                ? attrs.get(cmp.subjectAttr()) : cmp.literal();
+        if (!(value instanceof String text)) {
+            return "FALSE";
+        }
+        String param = RowPredicateTextPattern.sqlParam(cmp.cmp(), text);
+        if (param == null) {
+            return "FALSE";
+        }
+        params.add(param);
+        return cmp.cmp() == RowPredicate.CmpOp.MATCHES
+                ? expr + " ~ ?"
+                : expr + " LIKE ? ESCAPE '\\'";
     }
 
     /** Cùng biểu thức JSONB safe-cast của PromotionRegistry. */

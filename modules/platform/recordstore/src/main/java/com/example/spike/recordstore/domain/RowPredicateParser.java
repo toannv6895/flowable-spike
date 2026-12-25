@@ -21,7 +21,14 @@ import tools.jackson.databind.ObjectMapper;
  * {"op":"cmp","field":"ownerId","cmp":"eq","subjectAttr":"employeeId"}
  * {"op":"cmp","field":"team","cmp":"in","subjectAttr":"groups"}
  * {"op":"cmp","field":"closedAt","cmp":"isNull"}
+ * {"op":"cmp","field":"id","cmp":"startsWith","value":"OUC-"}
+ * {"op":"cmp","field":"id","cmp":"like","value":"OUC-%"}
+ * {"op":"cmp","field":"code","cmp":"matches","value":"^OUC-[0-9]+$"}
  * </pre>
+ * cmp chuỗi: startsWith/contains/endsWith (hằng literal),
+ * like (pattern {@code % _ \}), matches (regex khớp một phần,
+ * pattern ≤ {@value #MAX_REGEX_PATTERN} ký tự) — chỉ trường text,
+ * kiểm ở {@link RowPredicateValidator}.
  * Khoá lạ, op lạ, thiếu thừa nguồn giá trị đều là lỗi nêu rõ —
  * không bỏ qua im lặng. Governor: sâu ≤ {@value #MAX_DEPTH}, nút ≤
  * {@value #MAX_NODES}, chuỗi hằng ≤ {@value #MAX_STRING}, danh sách
@@ -34,6 +41,8 @@ public final class RowPredicateParser {
     public static final int MAX_STRING = 256;
     public static final int MAX_IN_VALUES = 200;
     public static final int MAX_ARGS = 32;
+    public static final int MAX_REGEX_PATTERN =
+            RowPredicateTextPattern.MAX_REGEX_PATTERN;
 
     private static final Set<String> NODE_KEYS =
             Set.of("op", "args", "field", "cmp", "value", "subjectAttr");
@@ -135,6 +144,11 @@ public final class RowPredicateParser {
             case "in" -> RowPredicate.CmpOp.IN;
             case "isNull" -> RowPredicate.CmpOp.IS_NULL;
             case "isNotNull" -> RowPredicate.CmpOp.IS_NOT_NULL;
+            case "startsWith" -> RowPredicate.CmpOp.STARTS_WITH;
+            case "contains" -> RowPredicate.CmpOp.CONTAINS;
+            case "endsWith" -> RowPredicate.CmpOp.ENDS_WITH;
+            case "like" -> RowPredicate.CmpOp.LIKE;
+            case "matches" -> RowPredicate.CmpOp.MATCHES;
             default -> throw invalid("cmp không hỗ trợ: " + cmp);
         };
         boolean hasValue = node.has("value") && !node.get("value").isNull();
@@ -164,6 +178,11 @@ public final class RowPredicateParser {
                 out.add(scalar(item));
             }
             return List.copyOf(out);
+        }
+        if (op == RowPredicate.CmpOp.MATCHES && value.isTextual()
+                && value.asText().length() > MAX_REGEX_PATTERN) {
+            throw invalid("Pattern matches vượt " + MAX_REGEX_PATTERN
+                    + " ký tự");
         }
         return scalar(value);
     }
