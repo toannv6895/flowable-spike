@@ -112,6 +112,20 @@ describe('p0Grid: keyboard + clipboard (OSS grid pattern)', () => {
       { code: 'KH02', name: 'Bình\nMinh' },
     ])).toBe('Mã\tTên\nKH01\tAn Phát\nKH02\tBình Minh');
   });
+  it('TSV chống formula injection: =, +, -, @ bị tiền tố nháy đơn', () => {
+    const tsv = rowsToTsv(['=Tên'], ['name', 'qty'], [
+      { name: '=HYPERLINK("http://x")', qty: -5 },
+      { name: '  +2+2', qty: '-5' },
+      { name: '@SUM(A1:A9)', qty: '-abc' },
+      { name: 'Bình thường', qty: 3 },
+    ]);
+    const lines = tsv.split('\n');
+    expect(lines[0]).toBe("'=Tên");
+    expect(lines[1]).toBe(`'=HYPERLINK("http://x")\t-5`);
+    expect(lines[2]).toBe("'  +2+2\t-5");
+    expect(lines[3]).toBe("'@SUM(A1:A9)\t'-abc");
+    expect(lines[4]).toBe('Bình thường\t3');
+  });
 });
 
 describe('p0Grid: GridViewState + multi-sort/filter contract', () => {
