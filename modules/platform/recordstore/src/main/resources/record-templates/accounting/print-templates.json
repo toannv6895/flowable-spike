@@ -1,0 +1,52 @@
+[
+  {
+    "key": "acct_payment_print",
+    "labels": {
+      "vi": "In phiếu chi",
+      "en": "Print acct_payment"
+    },
+    "definition": {
+      "typeKey": "acct_payment",
+      "titleField": "code",
+      "fields": [
+        "code",
+        "acct_partner",
+        "region",
+        "issuedOn",
+        "totalAmount"
+      ],
+      "childField": "lines",
+      "childFields": [
+        "item",
+        "qty",
+        "unitPrice",
+        "amount"
+      ]
+    }
+  },
+  {
+    "key": "acct_receipt_print",
+    "labels": {
+      "vi": "In phiếu thu",
+      "en": "Receipt voucher"
+    },
+    "definition": {
+      "typeKey": "acct_receipt",
+      "titleField": "code",
+      "fields": [
+        "code",
+        "acct_partner",
+        "region",
+        "issuedOn",
+        "totalAmount"
+      ],
+      "childField": "lines",
+      "childFields": [
+        "item",
+        "qty",
+        "unitPrice",
+        "amount"
+      ]
+    }
+  }
+]

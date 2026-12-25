@@ -1,0 +1,1162 @@
+{
+  "contractVersion": 1,
+  "definitions": [
+    {
+      "key": "caseFilePage",
+      "modelType": "page",
+      "name": {
+        "vi": "Hồ sơ",
+        "en": "Issue case_files"
+      },
+      "schema": {
+        "components": [
+          {
+            "id": "docHeading",
+            "label": {
+              "en": "Documents",
+              "vi": "Chứng từ"
+            },
+            "type": "heading"
+          },
+          {
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "docDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "docHistory"
+                }
+              ]
+            },
+            "excelMode": "both",
+            "id": "docTable",
+            "label": {
+              "en": "Document list",
+              "vi": "Danh sách chứng từ"
+            },
+            "recordBinding": {
+              "columns": [
+                {
+                  "filterable": true,
+                  "label": {
+                    "en": "Document number",
+                    "vi": "Số chứng từ"
+                  },
+                  "name": "code",
+                  "sortable": true
+                },
+                {
+                  "label": {
+                    "en": "Case party",
+                    "vi": "Đương sự"
+                  },
+                  "name": "case_party"
+                },
+                {
+                  "filterable": true,
+                  "label": {
+                    "en": "Region",
+                    "vi": "Vùng"
+                  },
+                  "name": "region",
+                  "sortable": true
+                },
+                {
+                  "cellType": "localDate",
+                  "label": {
+                    "en": "Issued on",
+                    "vi": "Ngày lập"
+                  },
+                  "name": "issuedOn",
+                  "sortable": true
+                },
+                {
+                  "cellType": "currency",
+                  "label": {
+                    "en": "Total",
+                    "vi": "Tổng tiền"
+                  },
+                  "name": "totalAmount",
+                  "sortable": true
+                },
+                {
+                  "cellType": "badge",
+                  "label": {
+                    "en": "Status",
+                    "vi": "Trạng thái"
+                  },
+                  "name": "status"
+                }
+              ],
+              "pageSize": 20,
+              "searchFields": [
+                "code",
+                "region"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedDocumentId",
+              "showTotal": true,
+              "typeKey": "case_file"
+            },
+            "type": "datatable"
+          },
+          {
+            "id": "docDetail",
+            "label": {
+              "en": "Document detail",
+              "vi": "Chi tiết chứng từ"
+            },
+            "recordBinding": {
+              "fields": [
+                {
+                  "name": "code",
+                  "readOnly": true
+                },
+                {
+                  "name": "case_party"
+                },
+                {
+                  "name": "region"
+                },
+                {
+                  "name": "issuedOn"
+                },
+                {
+                  "name": "lines"
+                },
+                {
+                  "name": "totalAmount",
+                  "readOnly": true
+                }
+              ],
+              "mode": "edit",
+              "recordIdVariable": "selectedDocumentId",
+              "typeKey": "case_file"
+            },
+            "span": 8,
+            "type": "scopeDetail"
+          },
+          {
+            "actionKey": "approve_case_file",
+            "confirm": {
+              "message": {
+                "en": "Approval issues stock for the case_file lines.",
+                "vi": "Duyệt sẽ xuất tồn theo các dòng chứng từ."
+              },
+              "title": {
+                "en": "Approve case_file",
+                "vi": "Phê duyệt hồ sơ"
+              }
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "docTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "docDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "docHistory"
+                }
+              ]
+            },
+            "id": "docApprove",
+            "label": {
+              "en": "Approve case_file",
+              "vi": "Phê duyệt hồ sơ"
+            },
+            "recordBinding": {
+              "recordIdVariable": "selectedDocumentId",
+              "typeKey": "case_file"
+            },
+            "span": 4,
+            "type": "actionButton",
+            "variant": "primary"
+          },
+          {
+            "actionKey": "cancel_case_file",
+            "confirm": {
+              "title": {
+                "vi": "Huỷ chứng từ",
+                "en": "Cancel case_file"
+              },
+              "message": {
+                "vi": "Huỷ sẽ hoàn tồn theo các dòng chứng từ.",
+                "en": "Cancelling reverses stock movements."
+              }
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "docTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "docDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "docHistory"
+                }
+              ]
+            },
+            "id": "docCancel",
+            "label": {
+              "vi": "Huỷ chứng từ",
+              "en": "Cancel case_file"
+            },
+            "recordBinding": {
+              "recordIdVariable": "selectedDocumentId",
+              "typeKey": "case_file"
+            },
+            "span": 4,
+            "type": "actionButton",
+            "variant": "default"
+          },
+          {
+            "id": "docPrint",
+            "label": {
+              "en": "Print case_file",
+              "vi": "In bìa hồ sơ"
+            },
+            "printTemplateKey": "case_file_print",
+            "recordBinding": {
+              "recordIdVariable": "selectedDocumentId",
+              "typeKey": "case_file"
+            },
+            "span": 4,
+            "type": "button"
+          },
+          {
+            "id": "docHistory",
+            "label": {
+              "en": "History",
+              "vi": "Lịch sử"
+            },
+            "recordBinding": {
+              "limit": 50,
+              "recordIdVariable": "selectedDocumentId",
+              "typeKey": "case_file"
+            },
+            "type": "list"
+          }
+        ],
+        "expressionSemanticsVersion": 2,
+        "key": "caseFilePage",
+        "modelType": "page",
+        "name": {
+          "vi": "Hồ sơ",
+          "en": "Issue case_files"
+        },
+        "outcomes": [],
+        "schemaVersion": 2
+      }
+    },
+    {
+      "key": "caseCatalogPage",
+      "modelType": "page",
+      "name": {
+        "en": "Catalog",
+        "vi": "Hạng mục hồ sơ"
+      },
+      "schema": {
+        "components": [
+          {
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "itemBalance"
+                }
+              ]
+            },
+            "excelMode": "export",
+            "id": "itemTable",
+            "label": {
+              "en": "Case items",
+              "vi": "Hạng mục hồ sơ"
+            },
+            "recordBinding": {
+              "columns": [
+                {
+                  "filterable": true,
+                  "label": {
+                    "en": "Code",
+                    "vi": "Mã"
+                  },
+                  "name": "code",
+                  "sortable": true
+                },
+                {
+                  "filterable": true,
+                  "label": {
+                    "en": "Name",
+                    "vi": "Tên"
+                  },
+                  "name": "name",
+                  "sortable": true
+                },
+                {
+                  "label": {
+                    "en": "Unit",
+                    "vi": "Đơn vị"
+                  },
+                  "name": "unit"
+                },
+                {
+                  "filterable": true,
+                  "label": {
+                    "en": "Region",
+                    "vi": "Vùng"
+                  },
+                  "name": "region"
+                },
+                {
+                  "cellType": "number",
+                  "label": {
+                    "en": "On hand",
+                    "vi": "Chờ xử lý"
+                  },
+                  "name": "pendingCount",
+                  "sortable": true
+                }
+              ],
+              "pageSize": 20,
+              "searchFields": [
+                "code",
+                "name"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedItemId",
+              "showTotal": true,
+              "typeKey": "case_item"
+            },
+            "type": "datatable"
+          },
+          {
+            "id": "itemBalance",
+            "label": {
+              "en": "On hand",
+              "vi": "Tồn hiện tại"
+            },
+            "recordBinding": {
+              "field": "pendingCount",
+              "recordIdVariable": "selectedItemId",
+              "typeKey": "case_item"
+            },
+            "span": 6,
+            "type": "kpi",
+            "valueSource": {
+              "field": "pendingCount",
+              "kind": "recordField",
+              "recordIdVariable": "selectedItemId",
+              "refreshOn": [
+                "rowSelect",
+                "actionDone"
+              ],
+              "typeKey": "case_item"
+            }
+          },
+          {
+            "chartType": "bar",
+            "id": "regionReport",
+            "label": {
+              "en": "Document total by region",
+              "vi": "Tổng chứng từ theo vùng"
+            },
+            "recordBinding": {
+              "typeKey": "case_file"
+            },
+            "reportKey": "case_file_total_by_region",
+            "span": 6,
+            "type": "chart"
+          }
+        ],
+        "expressionSemanticsVersion": 2,
+        "key": "caseCatalogPage",
+        "modelType": "page",
+        "name": {
+          "en": "Catalog",
+          "vi": "Hạng mục hồ sơ"
+        },
+        "outcomes": [],
+        "schemaVersion": 2
+      }
+    },
+    {
+      "key": "caseFileForm",
+      "modelType": "form",
+      "name": {
+        "vi": "Hồ sơ",
+        "en": "Issue case_file"
+      },
+      "schema": {
+        "components": [
+          {
+            "id": "recordId",
+            "label": "",
+            "type": "hidden",
+            "variable": "recordId"
+          },
+          {
+            "id": "docCode",
+            "label": {
+              "en": "Document number",
+              "vi": "Số chứng từ"
+            },
+            "required": true,
+            "span": 6,
+            "type": "text",
+            "validations": [
+              {
+                "message": {
+                  "en": "Document number like HS-001",
+                  "vi": "Số chứng từ dạng HS-001"
+                },
+                "pattern": "^CT-[0-9]+$",
+                "type": "pattern"
+              }
+            ],
+            "valueSource": {
+              "field": "code",
+              "kind": "recordField",
+              "recordIdVariable": "recordId",
+              "typeKey": "case_file"
+            },
+            "variable": "code"
+          },
+          {
+            "id": "docRegion",
+            "label": {
+              "en": "Region",
+              "vi": "Vùng"
+            },
+            "required": true,
+            "span": 6,
+            "type": "text",
+            "valueSource": {
+              "field": "region",
+              "kind": "recordField",
+              "recordIdVariable": "recordId",
+              "typeKey": "case_file"
+            },
+            "variable": "region"
+          },
+          {
+            "disabled": true,
+            "id": "docTotal",
+            "label": {
+              "en": "Total",
+              "vi": "Tổng tiền"
+            },
+            "span": 6,
+            "type": "number",
+            "valueSource": {
+              "field": "totalAmount",
+              "kind": "recordField",
+              "recordIdVariable": "recordId",
+              "refreshOn": [
+                "recordSaved",
+                "actionDone"
+              ],
+              "typeKey": "case_file"
+            },
+            "variable": "totalAmount"
+          },
+          {
+            "columns": [
+              {
+                "label": {
+                  "en": "Item",
+                  "vi": "Hàng"
+                },
+                "name": "item"
+              },
+              {
+                "cellType": "number",
+                "label": {
+                  "en": "Quantity",
+                  "vi": "Số lượng"
+                },
+                "name": "qty"
+              },
+              {
+                "cellType": "currency",
+                "label": {
+                  "en": "Unit price",
+                  "vi": "Đơn giá"
+                },
+                "name": "unitPrice"
+              },
+              {
+                "cellType": "currency",
+                "label": {
+                  "en": "Amount",
+                  "vi": "Thành tiền"
+                },
+                "name": "amount"
+              }
+            ],
+            "id": "docLines",
+            "label": {
+              "en": "Case documents",
+              "vi": "Tài liệu trong hồ sơ"
+            },
+            "recordBinding": {
+              "fields": [
+                {
+                  "name": "lines"
+                }
+              ],
+              "mode": "edit",
+              "recordIdVariable": "recordId",
+              "typeKey": "case_file"
+            },
+            "type": "masterDetail"
+          },
+          {
+            "actionKey": "approve_case_file",
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "docTotal"
+                }
+              ]
+            },
+            "id": "docApproveForm",
+            "label": {
+              "en": "Approve case_file",
+              "vi": "Phê duyệt hồ sơ"
+            },
+            "recordBinding": {
+              "recordIdVariable": "recordId",
+              "typeKey": "case_file"
+            },
+            "type": "work-action",
+            "variant": "primary"
+          },
+          {
+            "id": "docHistoryForm",
+            "label": {
+              "en": "History",
+              "vi": "Lịch sử"
+            },
+            "recordBinding": {
+              "limit": 50,
+              "recordIdVariable": "recordId",
+              "typeKey": "case_file"
+            },
+            "type": "list"
+          }
+        ],
+        "expressionSemanticsVersion": 2,
+        "key": "caseFileForm",
+        "modelType": "form",
+        "name": {
+          "vi": "Hồ sơ",
+          "en": "Issue case_file"
+        },
+        "outcomes": [],
+        "schemaVersion": 2
+      }
+    },
+    {
+      "key": "caseItemForm",
+      "modelType": "form",
+      "name": {
+        "en": "Case item",
+        "vi": "Hàng hoá"
+      },
+      "schema": {
+        "components": [
+          {
+            "id": "recordId",
+            "label": "",
+            "type": "hidden",
+            "variable": "recordId"
+          },
+          {
+            "id": "itemCode",
+            "label": {
+              "en": "Code",
+              "vi": "Mã"
+            },
+            "required": true,
+            "span": 6,
+            "type": "text",
+            "validations": [
+              {
+                "message": {
+                  "en": "Item code like HM-01",
+                  "vi": "Mã hàng dạng HM-01"
+                },
+                "pattern": "^HH-[A-Z0-9]+$",
+                "type": "pattern"
+              }
+            ],
+            "valueSource": {
+              "field": "code",
+              "kind": "recordField",
+              "recordIdVariable": "recordId",
+              "typeKey": "case_item"
+            },
+            "variable": "code"
+          },
+          {
+            "id": "itemName",
+            "label": {
+              "en": "Name",
+              "vi": "Tên"
+            },
+            "required": true,
+            "span": 6,
+            "type": "text",
+            "valueSource": {
+              "field": "name",
+              "kind": "recordField",
+              "recordIdVariable": "recordId",
+              "typeKey": "case_item"
+            },
+            "variable": "name"
+          },
+          {
+            "disabled": true,
+            "id": "itemOnHand",
+            "label": {
+              "en": "On hand",
+              "vi": "Chờ xử lý"
+            },
+            "span": 6,
+            "type": "number",
+            "valueSource": {
+              "field": "pendingCount",
+              "kind": "recordField",
+              "recordIdVariable": "recordId",
+              "refreshOn": [
+                "actionDone"
+              ],
+              "typeKey": "case_item"
+            },
+            "variable": "pendingCount"
+          },
+          {
+            "actionKey": "add_case_items",
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "itemOnHand"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "itemHistory"
+                }
+              ]
+            },
+            "id": "itemReceive",
+            "label": {
+              "en": "Add case items",
+              "vi": "Bổ sung hạng mục"
+            },
+            "recordBinding": {
+              "inputs": [
+                {
+                  "label": {
+                    "en": "Quantity received",
+                    "vi": "Số lượng nhập"
+                  },
+                  "name": "qty",
+                  "required": true,
+                  "validations": [
+                    {
+                      "message": {
+                        "en": "Quantity must not be negative",
+                        "vi": "Số lượng không được âm"
+                      },
+                      "type": "min",
+                      "value": 0
+                    }
+                  ]
+                }
+              ],
+              "recordIdVariable": "recordId",
+              "typeKey": "case_item"
+            },
+            "type": "actionButton",
+            "variant": "primary"
+          },
+          {
+            "id": "itemHistory",
+            "label": {
+              "en": "Movement history",
+              "vi": "Lịch sử biến động"
+            },
+            "recordBinding": {
+              "limit": 50,
+              "recordIdVariable": "recordId",
+              "typeKey": "case_item"
+            },
+            "type": "list"
+          }
+        ],
+        "expressionSemanticsVersion": 2,
+        "key": "caseItemForm",
+        "modelType": "form",
+        "name": {
+          "en": "Case item",
+          "vi": "Hàng hoá"
+        },
+        "outcomes": [],
+        "schemaVersion": 2
+      }
+    },
+    {
+      "key": "caseReceiptPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Phiếu tiếp nhận",
+        "en": "Case receipts"
+      },
+      "schema": {
+        "components": [
+          {
+            "id": "recHeading",
+            "label": {
+              "en": "Documents",
+              "vi": "Chứng từ"
+            },
+            "type": "heading"
+          },
+          {
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "recDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "recHistory"
+                }
+              ]
+            },
+            "excelMode": "both",
+            "id": "recTable",
+            "label": {
+              "en": "Document list",
+              "vi": "Danh sách chứng từ"
+            },
+            "recordBinding": {
+              "columns": [
+                {
+                  "filterable": true,
+                  "label": {
+                    "en": "Document number",
+                    "vi": "Số chứng từ"
+                  },
+                  "name": "code",
+                  "sortable": true
+                },
+                {
+                  "label": {
+                    "en": "Case party",
+                    "vi": "Đương sự"
+                  },
+                  "name": "case_party"
+                },
+                {
+                  "filterable": true,
+                  "label": {
+                    "en": "Region",
+                    "vi": "Vùng"
+                  },
+                  "name": "region",
+                  "sortable": true
+                },
+                {
+                  "cellType": "localDate",
+                  "label": {
+                    "en": "Issued on",
+                    "vi": "Ngày lập"
+                  },
+                  "name": "issuedOn",
+                  "sortable": true
+                },
+                {
+                  "cellType": "currency",
+                  "label": {
+                    "en": "Total",
+                    "vi": "Tổng tiền"
+                  },
+                  "name": "totalAmount",
+                  "sortable": true
+                },
+                {
+                  "cellType": "badge",
+                  "label": {
+                    "en": "Status",
+                    "vi": "Trạng thái"
+                  },
+                  "name": "status"
+                }
+              ],
+              "pageSize": 20,
+              "searchFields": [
+                "code",
+                "region"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedReceiptId",
+              "showTotal": true,
+              "typeKey": "case_receipt"
+            },
+            "type": "datatable"
+          },
+          {
+            "id": "recDetail",
+            "label": {
+              "en": "Document detail",
+              "vi": "Chi tiết chứng từ"
+            },
+            "recordBinding": {
+              "fields": [
+                {
+                  "name": "code",
+                  "readOnly": true
+                },
+                {
+                  "name": "case_party"
+                },
+                {
+                  "name": "region"
+                },
+                {
+                  "name": "issuedOn"
+                },
+                {
+                  "name": "lines"
+                },
+                {
+                  "name": "totalAmount",
+                  "readOnly": true
+                }
+              ],
+              "mode": "edit",
+              "recordIdVariable": "selectedReceiptId",
+              "typeKey": "case_receipt"
+            },
+            "span": 8,
+            "type": "scopeDetail"
+          },
+          {
+            "actionKey": "approve_case_receipt",
+            "confirm": {
+              "message": {
+                "en": "Approval issues stock for the case_file lines.",
+                "vi": "Duyệt sẽ nhập tồn theo các dòng chứng từ."
+              },
+              "title": {
+                "en": "Approve case_file",
+                "vi": "Duyệt tiếp nhận"
+              }
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "recTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "recDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "recHistory"
+                }
+              ]
+            },
+            "id": "recApprove",
+            "label": {
+              "en": "Approve case_file",
+              "vi": "Duyệt tiếp nhận"
+            },
+            "recordBinding": {
+              "recordIdVariable": "selectedReceiptId",
+              "typeKey": "case_receipt"
+            },
+            "span": 4,
+            "type": "actionButton",
+            "variant": "primary"
+          },
+          {
+            "actionKey": "cancel_case_receipt",
+            "confirm": {
+              "title": {
+                "vi": "Huỷ tiếp nhận",
+                "en": "Cancel case_file"
+              },
+              "message": {
+                "vi": "Huỷ sẽ đảo tồn theo các dòng chứng từ.",
+                "en": "Cancelling reverses stock movements."
+              }
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "recTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "recDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "recHistory"
+                }
+              ]
+            },
+            "id": "recCancel",
+            "label": {
+              "vi": "Huỷ tiếp nhận",
+              "en": "Cancel case_file"
+            },
+            "recordBinding": {
+              "recordIdVariable": "selectedReceiptId",
+              "typeKey": "case_receipt"
+            },
+            "span": 4,
+            "type": "actionButton",
+            "variant": "default"
+          },
+          {
+            "id": "recPrint",
+            "label": {
+              "en": "Print case_file",
+              "vi": "In bìa hồ sơ"
+            },
+            "printTemplateKey": "case_receipt_print",
+            "recordBinding": {
+              "recordIdVariable": "selectedReceiptId",
+              "typeKey": "case_receipt"
+            },
+            "span": 4,
+            "type": "button"
+          },
+          {
+            "id": "recHistory",
+            "label": {
+              "en": "History",
+              "vi": "Lịch sử"
+            },
+            "recordBinding": {
+              "limit": 50,
+              "recordIdVariable": "selectedReceiptId",
+              "typeKey": "case_receipt"
+            },
+            "type": "list"
+          }
+        ],
+        "expressionSemanticsVersion": 2,
+        "key": "caseReceiptPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Phiếu tiếp nhận",
+          "en": "Case receipts"
+        },
+        "outcomes": [],
+        "schemaVersion": 2
+      }
+    },
+    {
+      "key": "caseReceiptForm",
+      "modelType": "form",
+      "name": {
+        "vi": "Phiếu tiếp nhận",
+        "en": "Case receipt"
+      },
+      "schema": {
+        "components": [
+          {
+            "id": "recordId",
+            "label": "",
+            "type": "hidden",
+            "variable": "recordId"
+          },
+          {
+            "id": "recCode",
+            "label": {
+              "en": "Document number",
+              "vi": "Số chứng từ"
+            },
+            "required": true,
+            "span": 6,
+            "type": "text",
+            "validations": [
+              {
+                "message": {
+                  "en": "Document number like HS-001",
+                  "vi": "Số chứng từ dạng PN-001"
+                },
+                "pattern": "^PN-[0-9]+$",
+                "type": "pattern"
+              }
+            ],
+            "valueSource": {
+              "field": "code",
+              "kind": "recordField",
+              "recordIdVariable": "recordId",
+              "typeKey": "case_receipt"
+            },
+            "variable": "code"
+          },
+          {
+            "id": "recRegion",
+            "label": {
+              "en": "Region",
+              "vi": "Vùng"
+            },
+            "required": true,
+            "span": 6,
+            "type": "text",
+            "valueSource": {
+              "field": "region",
+              "kind": "recordField",
+              "recordIdVariable": "recordId",
+              "typeKey": "case_receipt"
+            },
+            "variable": "region"
+          },
+          {
+            "disabled": true,
+            "id": "recTotal",
+            "label": {
+              "en": "Total",
+              "vi": "Tổng tiền"
+            },
+            "span": 6,
+            "type": "number",
+            "valueSource": {
+              "field": "totalAmount",
+              "kind": "recordField",
+              "recordIdVariable": "recordId",
+              "refreshOn": [
+                "recordSaved",
+                "actionDone"
+              ],
+              "typeKey": "case_receipt"
+            },
+            "variable": "totalAmount"
+          },
+          {
+            "columns": [
+              {
+                "label": {
+                  "en": "Item",
+                  "vi": "Hàng"
+                },
+                "name": "item"
+              },
+              {
+                "cellType": "number",
+                "label": {
+                  "en": "Quantity",
+                  "vi": "Số lượng"
+                },
+                "name": "qty"
+              },
+              {
+                "cellType": "currency",
+                "label": {
+                  "en": "Unit price",
+                  "vi": "Đơn giá"
+                },
+                "name": "unitPrice"
+              },
+              {
+                "cellType": "currency",
+                "label": {
+                  "en": "Amount",
+                  "vi": "Thành tiền"
+                },
+                "name": "amount"
+              }
+            ],
+            "id": "recLines",
+            "label": {
+              "en": "Case documents",
+              "vi": "Tài liệu trong hồ sơ"
+            },
+            "recordBinding": {
+              "fields": [
+                {
+                  "name": "lines"
+                }
+              ],
+              "mode": "edit",
+              "recordIdVariable": "recordId",
+              "typeKey": "case_receipt"
+            },
+            "type": "masterDetail"
+          },
+          {
+            "actionKey": "approve_case_receipt",
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "recTotal"
+                }
+              ]
+            },
+            "id": "recApproveForm",
+            "label": {
+              "en": "Approve case_file",
+              "vi": "Duyệt tiếp nhận"
+            },
+            "recordBinding": {
+              "recordIdVariable": "recordId",
+              "typeKey": "case_receipt"
+            },
+            "type": "work-action",
+            "variant": "primary"
+          },
+          {
+            "id": "recHistoryForm",
+            "label": {
+              "en": "History",
+              "vi": "Lịch sử"
+            },
+            "recordBinding": {
+              "limit": 50,
+              "recordIdVariable": "recordId",
+              "typeKey": "case_receipt"
+            },
+            "type": "list"
+          }
+        ],
+        "expressionSemanticsVersion": 2,
+        "key": "caseReceiptForm",
+        "modelType": "form",
+        "name": {
+          "vi": "Phiếu tiếp nhận",
+          "en": "Case receipt"
+        },
+        "outcomes": [],
+        "schemaVersion": 2
+      }
+    }
+  ],
+  "note": "Biểu mẫu/Trang mẫu mẫu dựng bằng element hiện có + field binding bản ghi theo docs/core-generic/define-integration-plan.md §3. Loader template chuyển hợp đồng này sang schema element hiện có + recordBinding/valueSource của lát A và publish qua Design khi cài gói (core-define integrator 2026-12-24); field giàu mang đủ sang bản publish (columns/searchFields/selectionVariable/pageSize/showTotal/selectable, fields/mode, limit, inputs/confirm, events, refreshOn; excelMode trực tiếp trên bảng) — lát A còn lại 2026-12-24, chọn dòng nạp id vào chi tiết/nút kề bên. Nhân bản đổi key màn hình + typeKey/actionKey theo hậu tố.",
+  "status": "runtime"
+}

@@ -1,0 +1,52 @@
+[
+  {
+    "key": "case_file_print",
+    "labels": {
+      "vi": "In bìa hồ sơ",
+      "en": "Print case_file"
+    },
+    "definition": {
+      "typeKey": "case_file",
+      "titleField": "code",
+      "fields": [
+        "code",
+        "case_party",
+        "region",
+        "issuedOn",
+        "totalAmount"
+      ],
+      "childField": "lines",
+      "childFields": [
+        "item",
+        "qty",
+        "unitPrice",
+        "amount"
+      ]
+    }
+  },
+  {
+    "key": "case_receipt_print",
+    "labels": {
+      "vi": "In phiếu tiếp nhận",
+      "en": "Case receipt"
+    },
+    "definition": {
+      "typeKey": "case_receipt",
+      "titleField": "code",
+      "fields": [
+        "code",
+        "case_party",
+        "region",
+        "issuedOn",
+        "totalAmount"
+      ],
+      "childField": "lines",
+      "childFields": [
+        "item",
+        "qty",
+        "unitPrice",
+        "amount"
+      ]
+    }
+  }
+]

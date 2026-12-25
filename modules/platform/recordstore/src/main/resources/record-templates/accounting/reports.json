@@ -1,0 +1,27 @@
+[
+  {
+    "key": "acct_payment_total_by_region",
+    "labels": {
+      "vi": "Tổng phiếu chi theo chi nhánh (đã duyệt)",
+      "en": "Document total by region"
+    },
+    "definition": {
+      "sourceTypeKey": "acct_payment",
+      "groupByField": "region",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "totalAmount"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": {
+        "field": "status",
+        "op": "eq",
+        "value": "APPROVED"
+      }
+    }
+  }
+]

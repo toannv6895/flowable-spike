@@ -1,0 +1,254 @@
+[
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "acct_partner",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "acct_account",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {
+      "costPrice": "HIDDEN"
+    },
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "acct_payment",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "acct_payment_line",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "chief-accountant",
+    "typeKey": "acct_partner",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "chief-accountant",
+    "typeKey": "acct_account",
+    "operations": [
+      "READ",
+      "UPDATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "chief-accountant",
+    "typeKey": "acct_payment",
+    "operations": [
+      "READ",
+      "TRANSITION"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": [
+      "approve_acct_payment",
+      "cancel_acct_payment"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "chief-accountant",
+    "typeKey": "acct_payment_line",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "auditor",
+    "typeKey": "acct_payment",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "auditor",
+    "typeKey": "acct_account",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE",
+      "UPDATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {
+      "costPrice": "HIDDEN"
+    },
+    "actions": [
+      "adjust_balance"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "auditor",
+    "typeKey": "acct_partner",
+    "operations": [
+      "READ",
+      "EXPORT"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "auditor",
+    "typeKey": "acct_payment_line",
+    "operations": [
+      "READ",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "auditor",
+    "typeKey": "acct_receipt",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "chief-accountant",
+    "typeKey": "acct_receipt",
+    "operations": [
+      "READ",
+      "TRANSITION"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": [
+      "approve_acct_receipt",
+      "cancel_acct_receipt"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "acct_receipt",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "auditor",
+    "typeKey": "acct_receipt_line",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "DELETE",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "chief-accountant",
+    "typeKey": "acct_receipt_line",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "acct_receipt_line",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  }
+]

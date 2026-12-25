@@ -1,0 +1,67 @@
+[
+  {
+    "sampleKey": "case_party-hn",
+    "typeKey": "case_party",
+    "businessKey": "DS-HN",
+    "data": {
+      "code": "DS-HN",
+      "name": "Đương sự mẫu Hà Nội",
+      "region": "HN"
+    }
+  },
+  {
+    "sampleKey": "item-a",
+    "typeKey": "case_item",
+    "businessKey": "HM-01",
+    "data": {
+      "code": "HM-01",
+      "name": "Đơn đề nghị",
+      "unit": "cái",
+      "region": "HN",
+      "feeAmount": "80000"
+    }
+  },
+  {
+    "sampleKey": "item-b",
+    "typeKey": "case_item",
+    "businessKey": "HM-02",
+    "data": {
+      "code": "HM-02",
+      "name": "Giấy tờ kèm theo",
+      "unit": "hộp",
+      "region": "HN",
+      "feeAmount": "45000"
+    }
+  },
+  {
+    "sampleKey": "doc-1",
+    "typeKey": "case_file",
+    "businessKey": "HS-001",
+    "data": {
+      "code": "HS-001",
+      "case_party": "$sample:case_party-hn",
+      "region": "HN",
+      "issuedOn": "2026-12-24"
+    }
+  },
+  {
+    "sampleKey": "doc-1-line-1",
+    "typeKey": "case_file_line",
+    "parentSampleKey": "doc-1",
+    "data": {
+      "item": "$sample:item-a",
+      "qty": "2",
+      "unitPrice": "100000"
+    }
+  },
+  {
+    "sampleKey": "doc-1-line-2",
+    "typeKey": "case_file_line",
+    "parentSampleKey": "doc-1",
+    "data": {
+      "item": "$sample:item-b",
+      "qty": "1",
+      "unitPrice": "60000"
+    }
+  }
+]

@@ -1,0 +1,505 @@
+[
+  {
+    "typeKey": "case_party",
+    "labels": {
+      "vi": "Đương sự",
+      "en": "Case party"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "case-officer",
+      "case-manager",
+      "case-viewer"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã",
+          "en": "Code"
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true
+      },
+      {
+        "name": "name",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Tên",
+          "en": "Name"
+        },
+        "required": true,
+        "searchable": true
+      },
+      {
+        "name": "region",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Vùng",
+          "en": "Region"
+        },
+        "indexed": true
+      }
+    ],
+    "transitions": []
+  },
+  {
+    "typeKey": "case_item",
+    "labels": {
+      "vi": "Hạng mục hồ sơ",
+      "en": "Case item"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "case-officer",
+      "case-manager",
+      "case-viewer"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã",
+          "en": "Code"
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true
+      },
+      {
+        "name": "name",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Tên",
+          "en": "Name"
+        },
+        "required": true,
+        "searchable": true
+      },
+      {
+        "name": "unit",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Đơn vị",
+          "en": "Unit"
+        }
+      },
+      {
+        "name": "region",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Vùng",
+          "en": "Region"
+        },
+        "indexed": true
+      },
+      {
+        "name": "feeAmount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Lệ phí",
+          "en": "Cost price"
+        },
+        "sensitive": true,
+        "projectable": false
+      },
+      {
+        "name": "pendingCount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Chờ xử lý",
+          "en": "On hand"
+        },
+        "movement": {
+          "scale": 3,
+          "minBalance": "0",
+          "guard": "$balanceAfter >= 0",
+          "guardMessage": "Số hạng mục chờ không được âm",
+          "reversalGuard": "enforce"
+        }
+      }
+    ],
+    "transitions": []
+  },
+  {
+    "typeKey": "case_file_line",
+    "labels": {
+      "vi": "Tài liệu trong hồ sơ",
+      "en": "Case document"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "case-officer",
+      "case-manager",
+      "case-viewer"
+    ],
+    "fields": [
+      {
+        "name": "item",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Hàng",
+          "en": "Item"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "case_item",
+          "onDelete": "BLOCK"
+        },
+        "required": true
+      },
+      {
+        "name": "qty",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Số lượng",
+          "en": "Quantity"
+        },
+        "required": true,
+        "minValue": "0"
+      },
+      {
+        "name": "unitPrice",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Đơn giá",
+          "en": "Unit price"
+        },
+        "required": true,
+        "minValue": "0"
+      },
+      {
+        "name": "amount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Thành tiền",
+          "en": "Amount"
+        },
+        "aggregatable": true,
+        "computedExpression": "qty * unitPrice"
+      }
+    ],
+    "transitions": []
+  },
+  {
+    "typeKey": "case_file",
+    "labels": {
+      "vi": "Hồ sơ",
+      "en": "Issue case_file"
+    },
+    "initialStatus": "DRAFT",
+    "allowedGroups": [
+      "case-officer",
+      "case-manager",
+      "case-viewer"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Số chứng từ",
+          "en": "Document number"
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true
+      },
+      {
+        "name": "case_party",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Đương sự",
+          "en": "Case party"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "case_party",
+          "onDelete": "BLOCK"
+        },
+        "required": true
+      },
+      {
+        "name": "region",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Vùng",
+          "en": "Region"
+        },
+        "indexed": true,
+        "required": true
+      },
+      {
+        "name": "issuedOn",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Ngày lập",
+          "en": "Issued on"
+        },
+        "indexed": true
+      },
+      {
+        "name": "lines",
+        "typeRef": null,
+        "labels": {
+          "vi": "Dòng",
+          "en": "Lines"
+        },
+        "kind": "CHILD_COLLECTION",
+        "projectable": false,
+        "child": {
+          "childTypeKey": "case_file_line",
+          "orderBy": "amount"
+        }
+      },
+      {
+        "name": "totalAmount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tổng tiền",
+          "en": "Total"
+        },
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "case_file_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "amount",
+          "scale": 2
+        }
+      }
+    ],
+    "transitions": [
+      {
+        "name": "approve",
+        "fromStatuses": [
+          "DRAFT"
+        ],
+        "toStatus": "APPROVED",
+        "guardExpression": "totalAmount > 0",
+        "labels": {
+          "vi": "Duyệt",
+          "en": "Approve"
+        },
+        "callerGroups": [
+          "case-manager"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "cancel",
+        "fromStatuses": [
+          "DRAFT",
+          "APPROVED"
+        ],
+        "toStatus": "CANCELLED",
+        "guardExpression": null,
+        "labels": {
+          "vi": "Huỷ",
+          "en": "Cancel"
+        },
+        "callerGroups": [
+          "case-manager"
+        ],
+        "actionOnly": true
+      }
+    ],
+    "lockedStatuses": [
+      "APPROVED",
+      "CANCELLED"
+    ]
+  },
+  {
+    "typeKey": "case_receipt_line",
+    "labels": {
+      "vi": "Dòng phiếu tiếp nhận",
+      "en": "Receipt line"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "case-officer",
+      "case-manager",
+      "case-viewer"
+    ],
+    "fields": [
+      {
+        "name": "item",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Hàng",
+          "en": "Item"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "case_item",
+          "onDelete": "BLOCK"
+        },
+        "required": true
+      },
+      {
+        "name": "qty",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Số lượng",
+          "en": "Quantity"
+        },
+        "required": true,
+        "minValue": "0"
+      },
+      {
+        "name": "unitPrice",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Đơn giá",
+          "en": "Unit price"
+        },
+        "required": true,
+        "minValue": "0"
+      },
+      {
+        "name": "amount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Thành tiền",
+          "en": "Amount"
+        },
+        "aggregatable": true,
+        "computedExpression": "qty * unitPrice"
+      }
+    ],
+    "transitions": []
+  },
+  {
+    "typeKey": "case_receipt",
+    "labels": {
+      "vi": "Phiếu tiếp nhận",
+      "en": "Case receipt"
+    },
+    "initialStatus": "DRAFT",
+    "allowedGroups": [
+      "case-officer",
+      "case-manager",
+      "case-viewer"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Số chứng từ",
+          "en": "Document number"
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true
+      },
+      {
+        "name": "case_party",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Đương sự",
+          "en": "Case party"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "case_party",
+          "onDelete": "BLOCK"
+        },
+        "required": true
+      },
+      {
+        "name": "region",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Vùng",
+          "en": "Region"
+        },
+        "indexed": true,
+        "required": true
+      },
+      {
+        "name": "issuedOn",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Ngày lập",
+          "en": "Issued on"
+        },
+        "indexed": true
+      },
+      {
+        "name": "lines",
+        "typeRef": null,
+        "labels": {
+          "vi": "Dòng",
+          "en": "Lines"
+        },
+        "kind": "CHILD_COLLECTION",
+        "projectable": false,
+        "child": {
+          "childTypeKey": "case_receipt_line",
+          "orderBy": "amount"
+        }
+      },
+      {
+        "name": "totalAmount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tổng tiền",
+          "en": "Total"
+        },
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "case_receipt_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "amount",
+          "scale": 2
+        }
+      }
+    ],
+    "transitions": [
+      {
+        "name": "approve",
+        "fromStatuses": [
+          "DRAFT"
+        ],
+        "toStatus": "APPROVED",
+        "guardExpression": "totalAmount > 0",
+        "labels": {
+          "vi": "Duyệt tiếp nhận",
+          "en": "Approve receipt"
+        },
+        "callerGroups": [
+          "case-manager"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "cancel",
+        "fromStatuses": [
+          "DRAFT",
+          "APPROVED"
+        ],
+        "toStatus": "CANCELLED",
+        "guardExpression": null,
+        "labels": {
+          "vi": "Huỷ tiếp nhận",
+          "en": "Cancel receipt"
+        },
+        "callerGroups": [
+          "case-manager"
+        ],
+        "actionOnly": true
+      }
+    ],
+    "lockedStatuses": [
+      "APPROVED",
+      "CANCELLED"
+    ]
+  }
+]

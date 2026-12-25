@@ -1,0 +1,37 @@
+[
+  {
+    "bindingKey": "acct_payment_approval",
+    "labels": {
+      "vi": "Duyệt phiếu chi",
+      "en": "Document approval"
+    },
+    "typeKey": "acct_payment",
+    "pendingStatuses": [
+      "DRAFT"
+    ],
+    "approverGroups": [
+      "chief-accountant"
+    ],
+    "scopeField": "region",
+    "approveActionKey": "approve_acct_payment",
+    "cancelTransition": "cancel",
+    "approvedStatuses": [
+      "APPROVED"
+    ],
+    "rejectedStatuses": [
+      "REJECTED"
+    ],
+    "cancelledStatuses": [
+      "CANCELLED"
+    ],
+    "dueHours": 72,
+    "atRiskHours": 8,
+    "titleField": "code",
+    "detailFields": [
+      "code",
+      "region",
+      "totalAmount",
+      "status"
+    ]
+  }
+]

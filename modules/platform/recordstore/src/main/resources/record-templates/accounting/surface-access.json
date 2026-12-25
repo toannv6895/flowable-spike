@@ -1,0 +1,58 @@
+[
+  {
+    "group": "accountant",
+    "labels": {
+      "vi": "Kế toán — kế toán viên",
+      "en": "Accounting — accountant"
+    },
+    "permissions": [
+      "work:task:view",
+      "work:task:update",
+      "work:case:view",
+      "work:document:view",
+      "data:record:view",
+      "data:record:create",
+      "data:record:update",
+      "dashboard:dashboard:view",
+      "identity:org:view"
+    ]
+  },
+  {
+    "group": "chief-accountant",
+    "labels": {
+      "vi": "Kế toán — kế toán trưởng",
+      "en": "Accounting — chief accountant"
+    },
+    "permissions": [
+      "work:task:view",
+      "work:task:update",
+      "work:task:complete",
+      "work:case:view",
+      "work:case:update",
+      "work:document:view",
+      "data:record:view",
+      "data:record:update",
+      "dashboard:dashboard:view",
+      "identity:org:view",
+      "identity:user:view"
+    ]
+  },
+  {
+    "group": "auditor",
+    "labels": {
+      "vi": "Kế toán — kiểm soát",
+      "en": "Accounting — auditor"
+    },
+    "permissions": [
+      "work:task:view",
+      "work:task:update",
+      "work:case:view",
+      "work:document:view",
+      "data:record:view",
+      "data:record:update",
+      "data:record:export",
+      "dashboard:dashboard:view",
+      "identity:org:view"
+    ]
+  }
+]

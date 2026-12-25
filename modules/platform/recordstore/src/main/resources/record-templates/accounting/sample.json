@@ -1,0 +1,67 @@
+[
+  {
+    "sampleKey": "acct_partner-hn",
+    "typeKey": "acct_partner",
+    "businessKey": "NCC-HN",
+    "data": {
+      "code": "NCC-HN",
+      "name": "Đối tác kế toán mẫu Hà Nội",
+      "region": "HN"
+    }
+  },
+  {
+    "sampleKey": "item-a",
+    "typeKey": "acct_account",
+    "businessKey": "TK-111",
+    "data": {
+      "code": "TK-111",
+      "name": "Quỹ tiền mặt",
+      "unit": "cái",
+      "region": "HN",
+      "costPrice": "80000"
+    }
+  },
+  {
+    "sampleKey": "item-b",
+    "typeKey": "acct_account",
+    "businessKey": "TK-112",
+    "data": {
+      "code": "TK-112",
+      "name": "Ngân hàng",
+      "unit": "hộp",
+      "region": "HN",
+      "costPrice": "45000"
+    }
+  },
+  {
+    "sampleKey": "doc-1",
+    "typeKey": "acct_payment",
+    "businessKey": "PC-001",
+    "data": {
+      "code": "PC-001",
+      "acct_partner": "$sample:acct_partner-hn",
+      "region": "HN",
+      "issuedOn": "2026-12-24"
+    }
+  },
+  {
+    "sampleKey": "doc-1-line-1",
+    "typeKey": "acct_payment_line",
+    "parentSampleKey": "doc-1",
+    "data": {
+      "item": "$sample:item-a",
+      "qty": "2",
+      "unitPrice": "100000"
+    }
+  },
+  {
+    "sampleKey": "doc-1-line-2",
+    "typeKey": "acct_payment_line",
+    "parentSampleKey": "doc-1",
+    "data": {
+      "item": "$sample:item-b",
+      "qty": "1",
+      "unitPrice": "60000"
+    }
+  }
+]

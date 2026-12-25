@@ -1,0 +1,27 @@
+[
+  {
+    "key": "case_file_total_by_region",
+    "labels": {
+      "vi": "Tổng hồ sơ theo vùng (đã phê duyệt)",
+      "en": "Document total by region"
+    },
+    "definition": {
+      "sourceTypeKey": "case_file",
+      "groupByField": "region",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "totalAmount"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": {
+        "field": "status",
+        "op": "eq",
+        "value": "APPROVED"
+      }
+    }
+  }
+]
