@@ -43,7 +43,13 @@ import com.example.spike.report.domain.ReportParameterPolicy;
  *       SUCCESS/DENIED/INVALID/ERROR, detail gan version/status/
  *       mode/hash/parameter mask; render du lieu that ma ghi audit
  *       that bai thi tu choi ERROR, khong tra byte chua kiem toan.
- *       Bulkhead dong bo: qua so render dong thoi tra 429.</li>
+ *       Bulkhead dong bo: qua so render dong thoi tra 429.
+ *   <li>Governor nhat quan: tran 10.000 dong moi dinh dang;
+ *       PDF/DOCX them tran 500 trang (uoc tinh som truoc fill,
+ *       governor backstop), XLSX khong tran trang. Tu choi
+ *       governor tra 413/503 than thien kem goi y loc/chia
+ *       ky/xuat Excel va audit reason=page-limit/render-
+ *       timeout/output-limit kem so dong/trang.</li></li>
  * </ul>
  */
 @Service
@@ -326,6 +332,33 @@ public class ReportRenderService {
                     "sample", null);
             throw new RenderRefused(invalid.getMessage(),
                     Kind.INVALID);
+        } catch (JasperReportRenderer.PageLimitExceeded limit) {
+            audit(tenant, user, reportKey, "sample-export", format,
+                    sampleRows == null ? 0 : sampleRows.size(),
+                    sampleRows == null ? 0 : sampleRows.size(),
+                    false, true, contentHash, List.of(), null,
+                    started, Kind.INVALID.name(), version, "draft",
+                    "sample", pageLimitAudit(limit));
+            throw new RenderRefused(limit.getMessage(), 413,
+                    Kind.INVALID);
+        } catch (JasperReportRenderer.RenderTimeout timeout) {
+            audit(tenant, user, reportKey, "sample-export", format,
+                    sampleRows == null ? 0 : sampleRows.size(),
+                    sampleRows == null ? 0 : sampleRows.size(),
+                    false, true, contentHash, List.of(), null,
+                    started, Kind.ERROR.name(), version, "draft",
+                    "sample", "reason=render-timeout");
+            throw new RenderRefused(timeout.getMessage(), 503,
+                    Kind.ERROR);
+        } catch (JasperReportRenderer.OutputTooLarge tooLarge) {
+            audit(tenant, user, reportKey, "sample-export", format,
+                    sampleRows == null ? 0 : sampleRows.size(),
+                    sampleRows == null ? 0 : sampleRows.size(),
+                    false, true, contentHash, List.of(), null,
+                    started, Kind.INVALID.name(), version, "draft",
+                    "sample", "reason=output-limit");
+            throw new RenderRefused(tooLarge.getMessage(), 413,
+                    Kind.INVALID);
         } catch (Exception e) {
             audit(tenant, user, reportKey, "sample-export", format, 0,
                     0, false, true, contentHash, List.of(), null,
@@ -362,6 +395,8 @@ public class ReportRenderService {
         }
         String maskedParams = null;
         String mode = null;
+        int knownRows = 0;
+        long knownTotal = 0;
         try {
             boolean sampleAction = "preview.sample".equals(action);
             if (sample && !sampleAction) {
@@ -428,6 +463,8 @@ public class ReportRenderService {
                 }
             }
             mode = resolved.mode();
+            knownRows = resolved.rows().size();
+            knownTotal = resolved.totalCount();
             boolean sampleMode = "sample".equals(mode);
             // Sample bytes must be visibly sample in the document
             // itself: draft rows and synthetic preview previously
@@ -503,11 +540,28 @@ public class ReportRenderService {
                     version, status, mode, null);
             throw new RenderRefused(invalid.getMessage(),
                     Kind.INVALID);
-        } catch (JasperReportRenderer.OutputTooLarge tooLarge) {
-            audit(tenant, user, reportKey, action, format, 0, 0,
+        } catch (JasperReportRenderer.PageLimitExceeded limit) {
+            audit(tenant, user, reportKey, action, format,
+                    knownRows, knownTotal,
                     false, sample, contentHash, List.of(),
                     maskedParams, started, Kind.INVALID.name(),
-                    version, status, mode, null);
+                    version, status, mode, pageLimitAudit(limit));
+            throw new RenderRefused(limit.getMessage(), 413,
+                    Kind.INVALID);
+        } catch (JasperReportRenderer.RenderTimeout timeout) {
+            audit(tenant, user, reportKey, action, format,
+                    knownRows, knownTotal,
+                    false, sample, contentHash, List.of(),
+                    maskedParams, started, Kind.ERROR.name(),
+                    version, status, mode, "reason=render-timeout");
+            throw new RenderRefused(timeout.getMessage(), 503,
+                    Kind.ERROR);
+        } catch (JasperReportRenderer.OutputTooLarge tooLarge) {
+            audit(tenant, user, reportKey, action, format,
+                    knownRows, knownTotal,
+                    false, sample, contentHash, List.of(),
+                    maskedParams, started, Kind.INVALID.name(),
+                    version, status, mode, "reason=output-limit");
             throw new RenderRefused(tooLarge.getMessage(), 413,
                     Kind.INVALID);
         } catch (Exception e) {
@@ -777,6 +831,15 @@ public class ReportRenderService {
                 : definition.get("key");
         String text = key == null ? "report" : String.valueOf(key);
         return text.length() > 128 ? text.substring(0, 128) : text;
+    }
+
+    /** Audit token for a page-limit refusal: reason + numbers. */
+    private static String pageLimitAudit(
+            JasperReportRenderer.PageLimitExceeded limit) {
+        return "reason=page-limit"
+                + " estimatedPages=" + limit.estimatedPages()
+                + " maxPages=" + limit.maxPages()
+                + " limitRows=" + limit.rowCount();
     }
 
     /**

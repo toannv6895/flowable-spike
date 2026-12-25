@@ -154,9 +154,27 @@ class ReportPolicyTest {
                 JasperReportRenderer.sanitizeCell("＝1+1"));
         assertEquals("'-50x",
                 JasperReportRenderer.sanitizeCell("-50x"));
+        assertEquals("'|calc",
+                JasperReportRenderer.sanitizeCell("|calc"));
+        assertEquals("'%1+1",
+                JasperReportRenderer.sanitizeCell("%1+1"));
+        assertEquals("'\r\n=1+1",
+                JasperReportRenderer.sanitizeCell("\r\n=1+1"));
+        assertEquals("'\u0000=1+1",
+                JasperReportRenderer.sanitizeCell("\u0000=1+1"));
+        assertEquals("'\uFEFF=1+1",
+                JasperReportRenderer.sanitizeCell("\uFEFF=1+1"));
+        assertEquals("'\u00A0@SUM(1)",
+                JasperReportRenderer.sanitizeCell("\u00A0@SUM(1)"));
+        assertEquals("'｜calc",
+                JasperReportRenderer.sanitizeCell("｜calc"));
+        assertEquals("'％1+1",
+                JasperReportRenderer.sanitizeCell("％1+1"));
         // Plain numbers and ordinary text untouched.
         assertEquals("-50",
                 JasperReportRenderer.sanitizeCell("-50"));
+        assertEquals("+50",
+                JasperReportRenderer.sanitizeCell("+50"));
         assertEquals("Công ty A",
                 JasperReportRenderer.sanitizeCell("Công ty A"));
     }
