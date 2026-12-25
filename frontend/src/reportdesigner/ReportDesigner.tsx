@@ -512,19 +512,6 @@ export default function ReportDesigner({
           bandKey: primaryRef.bandKey, elementKey: primaryRef.elementKey,
           text: primary.text ?? "",
         });
-      } else if (e.key === "Tab" && mode === "design") {
-        const all = value.bands.flatMap((b) => b.elements.map((el) => ({
-          bandKey: b.key, elementKey: el.key,
-        })));
-        if (all.length === 0) return;
-        e.preventDefault();
-        const index = primaryRef ? all.findIndex((r) =>
-          r.bandKey === primaryRef.bandKey
-          && r.elementKey === primaryRef.elementKey) : -1;
-        const next = all[(index + (e.shiftKey ? -1 : 1) + all.length)
-          % all.length];
-        setSelection([next]);
-        setBandKey(next.bandKey);
       } else if (e.key.startsWith("Arrow") && selection.length > 0
         && !locked) {
         e.preventDefault();
@@ -1709,6 +1696,12 @@ export default function ReportDesigner({
                               fontSize: style?.fontSizePt
                                 ? style.fontSizePt * zoom * 1.12 : undefined,
                             }}
+                            onFocus={() => {
+                              setSelection([{
+                                bandKey: band.key, elementKey: element.key,
+                              }]);
+                              setBandKey(band.key);
+                            }}
                             onPointerDown={(e) =>
                               onElementPointerDown(e, band, element)}
                             onPointerMove={onElementPointerMove}
@@ -2114,14 +2107,24 @@ export default function ReportDesigner({
                     Thêm tổng
                   </Button>
                 </div>
-                <label className="rd-switch-row">
-                  <span>Lặp tiêu đề cột mỗi trang</span>
-                  <Switch size="small" disabled={locked} aria-label="Lặp tiêu đề cột mỗi trang"
-                    checked={primary.table.repeatHeader}
-                    onChange={(repeatHeader) => patchPrimary({
-                      table: { ...primary.table!, repeatHeader },
+                {propRow("Tiêu đề cột", (
+                  <Select size="small" className="rd-grow" disabled={locked}
+                    aria-label="Tiêu đề cột"
+                    value={primary.table.headerMode
+                      ?? (primary.table.repeatHeader ? "REPEAT" : "FIRST")}
+                    options={[
+                      { value: "REPEAT", label: "Lặp mỗi trang" },
+                      { value: "FIRST", label: "Chỉ trang đầu" },
+                      { value: "NONE", label: "Không hiện" },
+                    ]}
+                    onChange={(headerMode) => patchPrimary({
+                      table: {
+                        ...primary.table!,
+                        headerMode,
+                        repeatHeader: headerMode === "REPEAT",
+                      },
                     })} />
-                </label>
+                ))}
               </>
             )}
             {(primary.type === "RICH_TEXT" || primary.type === "HYPERLINK")

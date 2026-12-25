@@ -740,13 +740,20 @@ public final class ReportDefinitionValidator {
             return;
         }
         checkUnknownKeys(ctx, table,
-                Set.of("columns", "repeatHeader", "overflowPolicy",
-                        "columnGroups"),
+                Set.of("columns", "repeatHeader", "headerMode",
+                        "overflowPolicy", "columnGroups"),
                 path + ".table", "REPORT_TABLE_PROPS");
         if (table.containsKey("repeatHeader")
                 && !(table.get("repeatHeader") instanceof Boolean)) {
             ctx.error("REPORT_TABLE_PROPS", path + ".table.repeatHeader",
                     "repeatHeader phải là đúng/sai");
+        }
+        if (table.containsKey("headerMode")
+                && !Set.of("REPEAT", "FIRST", "NONE")
+                        .contains(String.valueOf(table.get("headerMode")))) {
+            ctx.error("REPORT_TABLE_PROPS", path + ".table.headerMode",
+                    "Tiêu đề cột chỉ nhận lặp mỗi trang, trang đầu "
+                            + "hoặc không hiện");
         }
         if (table.containsKey("overflowPolicy")
                 && ReportTableLayout.policy(table) == null) {

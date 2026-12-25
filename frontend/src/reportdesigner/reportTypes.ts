@@ -181,9 +181,12 @@ export type ColumnGroup = {
   children: (string | ColumnGroup)[];
 };
 
+export type TableHeaderMode = "REPEAT" | "FIRST" | "NONE";
+
 export type TableProps = {
   columns: TableColumn[];
   repeatHeader: boolean;
+  headerMode?: TableHeaderMode;
   overflowPolicy?: OverflowPolicy;
   columnGroups?: ColumnGroup[];
 };

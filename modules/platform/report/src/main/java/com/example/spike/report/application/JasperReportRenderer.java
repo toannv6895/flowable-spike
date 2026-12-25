@@ -21,6 +21,7 @@ import com.example.spike.report.api.ReportValidationError;
 import com.example.spike.report.domain.ElementImages;
 import com.example.spike.report.domain.JasperDesignCompiler;
 import com.example.spike.report.domain.ReportDefinitionValidator;
+import com.example.spike.report.domain.ReportFinalTotals;
 
 import net.sf.jasperreports.engine.DefaultJasperReportsContext;
 import net.sf.jasperreports.engine.JRException;
@@ -391,6 +392,11 @@ public final class JasperReportRenderer {
         }
         addCatalogParameters(params, definition, rows, subreports,
                 sampleSource, depth, chain, format);
+        // Final REPORT totals for percentage denominators, computed
+        // from the authorised rows only; client parameters cannot set
+        // these renderer-owned names.
+        params.putAll(ReportFinalTotals.compute(definition, rows, bound,
+                maskedFieldKeys));
         @SuppressWarnings("unchecked")
         Collection<Map<String, ?>> data =
                 (Collection<Map<String, ?>>) (Collection<?>) rows;
