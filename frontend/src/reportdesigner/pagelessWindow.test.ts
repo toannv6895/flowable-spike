@@ -190,7 +190,7 @@ describe("pageless perf QA 2026-12-25", () => {
       ".rd-pl-table tfoot td {\n  position: sticky; bottom: 0;");
     const viewer = readFileSync(
       "src/reportdesigner/PagelessViewer.tsx", "utf8");
-    expect(viewer).toContain("Thử lại");
+    expect(viewer).toContain("t('reportPanels.pagelessRetry'");
     expect(viewer).not.toContain(
       "nextCursor: null,\n        notice: \"Không tải thêm");
     expect(viewer).toContain("hasFooter && (totalRows > 0 || real)");

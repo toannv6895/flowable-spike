@@ -65,7 +65,7 @@ function OperandPicker({ def, value, onChange, label, allowAggregateField }: {
   return (
     <div className="rd-expr-operand">
       <span className="rd-expr-operand-label">{label}</span>
-      <Segmented size="small" value={kind} aria-label="Kiểu giá trị"
+      <Segmented size="small" value={kind} aria-label={t('reportPanels.valueKind')}
         onChange={(next) => {
           const k = next as Expression["kind"];
           if (k === "LITERAL") onChange({ kind: "LITERAL", value: "" });
@@ -223,7 +223,7 @@ export function ExpressionBuilder({ open, def, initial, title,
         </Button>,
       ]}>
       <div className="rd-expr">
-        <Segmented block value={mode} aria-label="Kiểu biểu thức"
+        <Segmented block value={mode} aria-label={t('reportPanels.expressionKind')}
           onChange={(v) => switchMode(v as Mode)}
           options={MODES.filter((m) =>
             m.value !== "variable" || (def.variables ?? []).length > 0)

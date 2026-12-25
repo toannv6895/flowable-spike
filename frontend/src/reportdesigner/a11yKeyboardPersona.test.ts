@@ -33,11 +33,11 @@ describe("report a11y keyboard/persona", () => {
 
   it("trường dữ liệu thêm được bằng bàn phím, tên tham số phân biệt", () => {
     expect(designer).toContain(
-      "thêm trường vào dải đang chọn");
+      "t('reportDesigner.addFieldToBand')");
     expect(designer).toContain(
-      "aria-label={`Sửa tham số ${param.label}`}");
+      "aria-label={`${t('reportDesigner.editParameter')} ${param.label}`}");
     expect(designer).toContain(
-      "aria-label={`Xoá tham số ${param.label}`}");
+      "aria-label={`${t('reportDesigner.deleteParameter')} ${param.label}`}");
   });
 
   it("modal giữ focus, trạng thái lưu là live region", () => {
@@ -48,7 +48,7 @@ describe("report a11y keyboard/persona", () => {
   });
 
   it("không có quyền: ẩn palette/properties, không lộ cấu trúc", () => {
-    expect(designer).toContain("{!permissionDenied && leftPanel}");
+    expect(designer).toContain("mode === \"design\" && !permissionDenied");
     expect(designer).toContain("{!permissionDenied && rightPanel}");
     expect(css).toContain(".rd-workspace-denied");
   });

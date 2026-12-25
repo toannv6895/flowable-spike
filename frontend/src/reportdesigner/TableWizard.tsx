@@ -244,7 +244,7 @@ export function TableWizard({ open, def, onCancel, onOk }: {
                   .filter((f) => !groups.includes(f.key))
                   .map((f) => ({ value: f.key, label: f.label }))}
                 onChange={setSortField} />
-              <Segmented size="small" value={sortDir} aria-label="Chiều sắp xếp"
+              <Segmented size="small" value={sortDir} aria-label={t('reportPanels.sortDirection')}
                 onChange={(v) => setSortDir(v as "ASC" | "DESC")}
                 options={[
                   { value: "ASC", label: t('reportPanels.tableAsc') },

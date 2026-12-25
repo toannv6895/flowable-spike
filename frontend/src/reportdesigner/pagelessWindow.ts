@@ -1,5 +1,6 @@
 import { formatNumber, intlLocale } from "../i18n";
 import { liveArray, modelT } from "./messages/modelT";
+import { modelMessages } from "./messages/modelMessages";
 import type { DatasetField, Expression } from "./reportTypes";
 
 /** Pure windowing/filter/footer math for the pageless (continuous scroll)
@@ -14,19 +15,6 @@ import type { DatasetField, Expression } from "./reportTypes";
  * viewport, and the end window is clamped so the last row is always
  * reachable. */
 
-const dateFormats = new Map<string, Intl.DateTimeFormat>();
-function dateFormat(): Intl.DateTimeFormat {
-  const locale = intlLocale();
-  let format = dateFormats.get(locale);
-  if (!format) {
-    format = new Intl.DateTimeFormat(locale, {
-      day: "2-digit", month: "2-digit", year: "numeric",
-      timeZone: "UTC",
-    });
-    dateFormats.set(locale, format);
-  }
-  return format;
-}
 
 export const PAGELESS_ROW_HEIGHT = 33;
 export const PAGELESS_OVERSCAN = 16;

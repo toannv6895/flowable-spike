@@ -500,9 +500,9 @@ export default function ReportDesigner({
       const target = e.target as HTMLElement;
       const typing = target.tagName === "INPUT"
         || target.tagName === "TEXTAREA" || target.isContentEditable;
-      // QA a11y 2026-12-25: phím tắt canvas không được bắn khi focus
-      // đang ở control/modal — Backspace trên nút Xuất từng xoá phần
-      // tử đang chọn, mũi tên trong properties từng di chuyển canvas.
+      // QA a11y 2026-12-25: phim tat canvas khong duoc ban khi focus
+      // dang o control/modal — Backspace tren nut Xuat tung xoa phan
+      // tu dang chon, mui ten trong properties tung di chuyen canvas.
       const inModal = !!target.closest?.(
         ".ant-modal, .ant-dropdown, .ant-select-dropdown,"
         + " .ant-picker-dropdown, [role='dialog'], [role='menu'],"
@@ -926,7 +926,7 @@ export default function ReportDesigner({
 
   const toolbar = (
     <div className="rd-toolbar" role="toolbar"
-      aria-label="Thanh công cụ báo cáo">
+      aria-label={t('reportDesigner.toolbarLabel')}>
       <div className="rd-toolbar-group rd-toolbar-title">
         <strong title={value.name}>{value.name}</strong>
         <span className={`rd-save-state${dirty ? " dirty" : ""}`}
@@ -1870,8 +1870,9 @@ export default function ReportDesigner({
                               : element.type === "PAGE_NUMBER"
                                 ? `${element.pageNumber?.mode
                                   === "CURRENT_TOTAL"
-                                  ? "Trang 1 / 1" : "Trang 1"}`
-                                  + " — Số trang"
+                                  ? t('reportDesigner.pageNumberSampleTotal')
+                                  : t('reportDesigner.pageNumberSample')}`
+                                  + " — " + t('reportDesigner.pageNumber')
                                 : elementDisplayName(value, element)}
                             aria-pressed={isSelected}
                             title={elementDisplayName(value, element)}
@@ -1898,8 +1899,8 @@ export default function ReportDesigner({
                               setBandKey(band.key);
                             }}
                             onKeyDown={(e) => {
-                              // role=button phải kích hoạt được bằng
-                              // Enter/Space như nhấp đúp (QA a11y).
+                              // role=button phai kich hoat duoc bang
+                              // Enter/Space nhu nhap dup (QA a11y).
                               if (locked || (e.key !== "Enter"
                                 && e.key !== " ")) return;
                               e.preventDefault();
@@ -1914,7 +1915,7 @@ export default function ReportDesigner({
                                 setWizardOpen(true);
                               } else if (element.type === "FIELD") {
                                 setExprTarget({
-                                  title: "Biểu thức trường dữ liệu",
+                                  title: t('reportDesigner.fieldExpression'),
                                   initial: element.expression,
                                   apply: (expr) => emit(updateElement(
                                     value, band.key, element.key,
@@ -2194,7 +2195,7 @@ export default function ReportDesigner({
               (value.groups ?? []).map((g) => g.field), fieldKey,
               (value.dataset.sort ?? []).at(-1)?.direction ?? "ASC"))} />
           <Segmented size="small" block className="rd-sort-dir" disabled={locked}
-            aria-label="Chiều sắp xếp"
+            aria-label={t('reportDesigner.sortDirection')}
             value={(value.dataset.sort ?? []).find(
               (s) => !(value.groups ?? [])
                 .some((g) => g.field === s.field))?.direction ?? "ASC"}
@@ -2471,7 +2472,7 @@ export default function ReportDesigner({
                 {primary.table.rowNumber?.enabled && (<>
                   {propRow(t('reportDesigner.countBy'), (
                     <Segmented size="small" block disabled={locked}
-                      aria-label="Phạm vi đánh số dòng"
+                      aria-label={t('reportDesigner.rowNumberScope')}
                       value={primary.table.rowNumber.scope ?? "REPORT"}
                       onChange={(scope) => patchTable({ rowNumber: {
                         ...primary.table!.rowNumber!, enabled: true,
@@ -3717,7 +3718,7 @@ export default function ReportDesigner({
       </div>
       {!leafText && (
         <div className="rd-prop-level">
-          <Segmented block size="small" value={propTab} aria-label="Nhóm thuộc tính"
+          <Segmented block size="small" value={propTab} aria-label={t('reportDesigner.propertyGroups')}
             onChange={(v) => setPropTab(v as PropTab)}
             options={[
               { value: "content", label: t('reportDesigner.content') },

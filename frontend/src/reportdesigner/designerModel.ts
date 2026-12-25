@@ -18,7 +18,7 @@ import {
   type ReportVariable,
   type TableColumn,
 } from "./reportTypes";
-import { formatNumber, intlLocale } from "../i18n";
+import { intlLocale } from "../i18n";
 import { solveTableLayout } from "./columnLayout";
 import { modelMessages } from "./messages/modelMessages";
 import {
