@@ -81,6 +81,7 @@ VERSIONS = {
     "com.nimbusds:nimbus-jose-jwt": "10.4",
     "com.github.librepdf:openpdf": "1.3.43",
     "com.google.zxing:core": "3.5.3",
+    "org.jfree:jfreechart": "${jfreechart.version}",
 }
 VERSION_PREFIXES = [
     ("org.flowable:", "${flowable.version}"),
@@ -401,6 +402,7 @@ def root_pom(all_external):
         '        <poi.version>5.4.1</poi.version>',
         '        <pdfbox.version>3.0.5</pdfbox.version>',
         '        <jasperreports.version>7.1.1</jasperreports.version>',
+        '        <jfreechart.version>1.5.6</jfreechart.version>',
         '    </properties>',
         '',
         '    <modules>',

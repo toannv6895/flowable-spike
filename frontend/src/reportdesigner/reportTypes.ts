@@ -16,9 +16,106 @@ export type BandType =
   | "TITLE" | "PAGE_HEADER" | "GROUP_HEADER" | "DETAIL"
   | "GROUP_FOOTER" | "SUMMARY" | "PAGE_FOOTER" | "NO_DATA";
 
+/** Frozen element catalog (23 types), grouped in the palette as
+ * Chữ / Dữ liệu / Biểu đồ / Mã / Trang. */
 export type ElementType =
-  | "TEXT" | "FIELD" | "IMAGE" | "LINE" | "SHAPE" | "TABLE"
-  | "CHART" | "BARCODE" | "QR_CODE" | "SIGNATURE" | "PAGE_NUMBER";
+  | "TEXT" | "RICH_TEXT" | "FIELD" | "IMAGE" | "LINE" | "SHAPE"
+  | "CONTAINER" | "TABLE" | "MATRIX" | "CHART" | "SPARKLINE" | "GAUGE"
+  | "MAP" | "BARCODE" | "QR_CODE" | "CHECKBOX" | "SIGNATURE" | "HYPERLINK"
+  | "DATE_TIME" | "PAGE_NUMBER" | "PAGE_BREAK" | "TOC" | "SUBREPORT";
+
+export const ELEMENT_TYPES: ElementType[] = [
+  "TEXT", "RICH_TEXT", "FIELD", "IMAGE", "LINE", "SHAPE", "CONTAINER",
+  "TABLE", "MATRIX", "CHART", "SPARKLINE", "GAUGE", "MAP", "BARCODE",
+  "QR_CODE", "CHECKBOX", "SIGNATURE", "HYPERLINK", "DATE_TIME",
+  "PAGE_NUMBER", "PAGE_BREAK", "TOC", "SUBREPORT",
+];
+
+/** Short Vietnamese label per element type (palette, status, validation). */
+export const ELEMENT_LABELS: Record<ElementType, string> = {
+  TEXT: "Nhãn",
+  RICH_TEXT: "Đoạn văn",
+  FIELD: "Trường",
+  IMAGE: "Ảnh",
+  LINE: "Đường kẻ",
+  SHAPE: "Hình",
+  CONTAINER: "Khung chứa",
+  TABLE: "Bảng",
+  MATRIX: "Ma trận",
+  CHART: "Biểu đồ",
+  SPARKLINE: "Xu hướng",
+  GAUGE: "Mức đo",
+  MAP: "Bản đồ",
+  BARCODE: "Mã vạch",
+  QR_CODE: "Mã QR",
+  CHECKBOX: "Ô chọn",
+  SIGNATURE: "Chữ ký",
+  HYPERLINK: "Liên kết",
+  DATE_TIME: "Ngày giờ",
+  PAGE_NUMBER: "Số trang",
+  PAGE_BREAK: "Ngắt trang",
+  TOC: "Mục lục",
+  SUBREPORT: "Báo cáo con",
+};
+
+export type ChartType = "BAR" | "COLUMN" | "LINE" | "AREA" | "PIE" | "DONUT";
+export const CHART_TYPES: ChartType[] = [
+  "COLUMN", "BAR", "LINE", "AREA", "PIE", "DONUT",
+];
+
+export type BarcodeSymbology =
+  | "CODE128" | "CODE39" | "EAN13" | "EAN8" | "UPC_A" | "ITF";
+export const BARCODE_SYMBOLOGIES: BarcodeSymbology[] = [
+  "CODE128", "CODE39", "EAN13", "EAN8", "UPC_A", "ITF",
+];
+
+export type MatrixAggregation = "SUM" | "COUNT" | "AVERAGE" | "MIN" | "MAX";
+export const MATRIX_AGGREGATIONS: MatrixAggregation[] = [
+  "SUM", "COUNT", "AVERAGE", "MIN", "MAX",
+];
+
+export type ChartProps = {
+  chartType: ChartType;
+  categoryExpression?: Expression;
+  valueExpression?: Expression;
+  title?: string;
+};
+
+export type BarcodeProps = { symbology: BarcodeSymbology; showText: boolean };
+
+export type MatrixProps = {
+  rowField: string;
+  colField: string;
+  valueExpression?: Expression;
+  aggregation: MatrixAggregation;
+};
+
+export type ContainerProps = { children: ReportElement[] };
+
+export type SubreportProps = {
+  reportKey: string;
+  parameters: { key: string; expression?: Expression }[];
+};
+
+export type TocProps = { maxLevel: number };
+
+export type CheckboxProps = { label: string };
+
+export type GaugeProps = { min: number; max: number };
+
+export type SparklineProps = {
+  categoryExpression?: Expression;
+  valueExpression?: Expression;
+};
+
+export type MapProps = {
+  latitudeField: string;
+  longitudeField: string;
+  labelField?: string;
+};
+
+/** url must be https (validated locally and server-side). */
+export type HyperlinkProps = { url: string };
 
 export type TableColumn = {
   key: string;
@@ -42,12 +139,17 @@ export type ReportElement = {
   format?: string;
   styleKey?: string;
   table?: { columns: TableColumn[]; repeatHeader: boolean };
-  chart?: {
-    chartType: "BAR" | "LINE" | "PIE";
-    title?: string;
-    categoryExpression: Expression;
-    valueExpression: Expression;
-  };
+  chart?: ChartProps;
+  barcode?: BarcodeProps;
+  matrix?: MatrixProps;
+  container?: ContainerProps;
+  subreport?: SubreportProps;
+  toc?: TocProps;
+  checkbox?: CheckboxProps;
+  gauge?: GaugeProps;
+  sparkline?: SparklineProps;
+  map?: MapProps;
+  hyperlink?: HyperlinkProps;
 };
 
 export type ReportBand = {
