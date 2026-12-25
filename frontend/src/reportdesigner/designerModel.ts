@@ -18,6 +18,7 @@ import {
   type ReportVariable,
   type TableColumn,
 } from "./reportTypes";
+import { solveTableLayout } from "./columnLayout";
 
 /** Pure designer state operations. Every edit returns a new definition so
  * the component stays a thin view and undo/history can layer on top.
@@ -64,6 +65,7 @@ export function createEmptyReport(key: string, name: string): ReportDefinition {
           {
             key: "pageNumber",
             type: "PAGE_NUMBER",
+            pageNumber: { mode: "CURRENT_TOTAL" },
             x: mm(150),
             y: mm(0),
             width: mm(36),
@@ -220,7 +222,8 @@ export function defaultElement(
         format: "dd/MM/yyyy HH:mm",
       };
     case "PAGE_NUMBER":
-      return { ...base, x: mm(Math.max(0, width - 36)), width: w(36), height: mm(6) };
+      return { ...base, x: mm(Math.max(0, width - 36)), width: w(36),
+        height: mm(6), pageNumber: { mode: "CURRENT_TOTAL" } };
     case "PAGE_BREAK":
       return { ...base, width: mm(width), height: mm(4) };
     case "TOC":
@@ -687,21 +690,28 @@ export function fieldLabel(def: ReportDefinition, key?: string): string {
   return def.dataset.fields.find((f) => f.key === key)?.label ?? "Trường chưa chọn";
 }
 
-export function variableLabel(def: ReportDefinition, key?: string): string {
+export function variableLabel(
+  def: ReportDefinition,
+  key?: string,
+  seenVariables: Set<string> = new Set(),
+): string {
   const variable = def.variables?.find((v) => v.key === key);
   if (!variable) return "Biến chưa chọn";
+  if (key && seenVariables.has(key)) return "Biến vòng lặp";
+  const seen = key ? new Set(seenVariables).add(key) : seenVariables;
   const inner = variable.expression?.args?.[0] ?? variable.expression;
   const scope = variable.resetScope === "GROUP"
     ? `theo nhóm ${def.groups?.find((g) => g.key === variable.resetGroup)?.label
       ?? fieldLabel(def, def.groups?.find((g) => g.key === variable.resetGroup)?.field)}`
     : variable.resetScope === "PAGE" ? "theo trang" : "toàn báo cáo";
   return `${AGGREGATE_LABEL[variable.calculation] ?? variable.calculation} `
-    + `${expressionLabel(def, inner)} · ${scope}`;
+    + `${expressionLabel(def, inner, seen)} · ${scope}`;
 }
 
 export function expressionLabel(
   def: ReportDefinition,
   expr?: Expression | null,
+  seenVariables: Set<string> = new Set(),
 ): string {
   if (!expr) return "Chưa gắn dữ liệu";
   switch (expr.kind) {
@@ -709,24 +719,29 @@ export function expressionLabel(
     case "PARAMETER":
       return def.parameters?.find((p) => p.key === expr.ref)?.label
         ?? "Tham số chưa chọn";
-    case "VARIABLE": return variableLabel(def, expr.ref);
+    case "VARIABLE": return variableLabel(def, expr.ref, seenVariables);
     case "LITERAL":
       return expr.value == null || expr.value === "" ? "Trống" : String(expr.value);
     case "FUNCTION": {
       const fn = FUNCTION_CATALOG.find((f) => f.key === expr.function);
-      const args = (expr.args ?? []).map((a) => expressionLabel(def, a)).join(", ");
+      const args = (expr.args ?? [])
+        .map((a) => expressionLabel(def, a, seenVariables)).join(", ");
       return `${fn?.label ?? "Hàm"}(${args})`;
     }
     case "BINARY": {
       const op = OPERATOR_CATALOG.find((o) => o.key === expr.operator);
       const args = expr.args ?? [];
-      if (expr.operator === "NOT") return `Không (${expressionLabel(def, args[0])})`;
-      return `${expressionLabel(def, args[0])} ${op?.symbol ?? "?"} ${expressionLabel(def, args[1])}`;
+      if (expr.operator === "NOT") {
+        return `Không (${expressionLabel(def, args[0], seenVariables)})`;
+      }
+      return `${expressionLabel(def, args[0], seenVariables)} `
+        + `${op?.symbol ?? "?"} ${expressionLabel(def, args[1], seenVariables)}`;
     }
     case "CONDITIONAL": {
       const args = expr.args ?? [];
-      return `Nếu ${expressionLabel(def, args[0])} thì ${expressionLabel(def, args[1])}`
-        + `, không thì ${expressionLabel(def, args[2])}`;
+      return `Nếu ${expressionLabel(def, args[0], seenVariables)} `
+        + `thì ${expressionLabel(def, args[1], seenVariables)}`
+        + `, không thì ${expressionLabel(def, args[2], seenVariables)}`;
     }
     default: return "Biểu thức";
   }
@@ -774,6 +789,7 @@ function formatSample(value: string | number | boolean): string {
 function evalSample(
   def: ReportDefinition,
   expr: Expression,
+  seenVariables: Set<string> = new Set(),
 ): string | number | boolean | null {
   switch (expr.kind) {
     case "LITERAL": return expr.value ?? null;
@@ -795,10 +811,14 @@ function evalSample(
     }
     case "VARIABLE": {
       const variable = def.variables?.find((v) => v.key === expr.ref);
-      return variable ? evalSample(def, {
+      if (!variable || !expr.ref || seenVariables.has(expr.ref)) {
+        return null;
+      }
+      const seen = new Set(seenVariables).add(expr.ref);
+      return evalSample(def, {
         kind: "FUNCTION", function: variable.calculation,
         args: [variable.expression],
-      }) : null;
+      }, seen);
     }
     case "FUNCTION": {
       const arg = expr.args?.[0];
@@ -815,12 +835,12 @@ function evalSample(
           default: return null;
         }
       }
-      const inner = arg ? evalSample(def, arg) : null;
+      const inner = arg ? evalSample(def, arg, seenVariables) : null;
       if (expr.function === "ROUND") return Math.round(Number(inner) || 0);
       if (expr.function === "ABS") return Math.abs(Number(inner) || 0);
       if (expr.function === "COALESCE") {
         for (const a of expr.args ?? []) {
-          const v = evalSample(def, a);
+          const v = evalSample(def, a, seenVariables);
           if (v != null && v !== "") return v;
         }
         return null;
@@ -829,7 +849,8 @@ function evalSample(
       return inner;
     }
     case "BINARY": {
-      const [a, b] = (expr.args ?? []).map((arg) => evalSample(def, arg));
+      const [a, b] = (expr.args ?? [])
+        .map((arg) => evalSample(def, arg, seenVariables));
       switch (expr.operator) {
         case "ADD": return (Number(a) || 0) + (Number(b) || 0);
         case "SUBTRACT": return (Number(a) || 0) - (Number(b) || 0);
@@ -849,8 +870,9 @@ function evalSample(
     }
     case "CONDITIONAL": {
       const args = expr.args ?? [];
-      return evalSample(def, args[0]) ? evalSample(def, args[1])
-        : evalSample(def, args[2]);
+      return evalSample(def, args[0], seenVariables)
+        ? evalSample(def, args[1], seenVariables)
+        : evalSample(def, args[2], seenVariables);
     }
     default: return null;
   }
@@ -958,7 +980,11 @@ export function buildTableElement(
   return {
     key: nextKey("table"), type: "TABLE", x: mm(0), y: mm(0),
     width: mm(printableWidthMm(def)), height: mm(30),
-    table: { repeatHeader, columns },
+    table: {
+      repeatHeader, columns,
+      style: { borderPreset: "GRID", zebra: false, footerSpacingMm: 3 },
+      rowNumber: { enabled: false, scope: "REPORT", label: "STT", widthMm: 12 },
+    },
   };
 }
 
@@ -1318,6 +1344,64 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
         message: "Tham số chưa có nhãn hiển thị" });
     }
   }
+  // Dependency DAG diagnostics (server validator stays authoritative):
+  // variable cycles, aggregate placement and sensitive-data taint.
+  const variables = def.variables ?? [];
+  const refsOf = (expr: Expression | undefined, kind: string): string[] => {
+    if (!expr) return [];
+    const own = expr.kind === kind && expr.ref ? [expr.ref] : [];
+    return [...own, ...(expr.args ?? []).flatMap((a) => refsOf(a, kind))];
+  };
+  const hasAggregateFn = (expr: Expression | undefined): boolean =>
+    !!expr && ((expr.kind === "FUNCTION"
+      && (AGGREGATES as readonly string[]).includes(expr.function ?? ""))
+      || (expr.args ?? []).some(hasAggregateFn));
+  const variableByKey = new Map(variables.map((v) => [v.key, v]));
+  const visitState = new Map<string, number>();
+  const visitVariable = (key: string): boolean => {
+    const state = visitState.get(key) ?? 0;
+    if (state === 1) return true;
+    if (state === 2) return false;
+    visitState.set(key, 1);
+    const variable = variableByKey.get(key);
+    const cyclic = !!variable
+      && refsOf(variable.expression, "VARIABLE").some(visitVariable);
+    visitState.set(key, 2);
+    return cyclic;
+  };
+  if (variables.some((v) => visitVariable(v.key))) {
+    issues.push({ code: "VARIABLE_CYCLE", severity: "error",
+      property: "variables",
+      message: "Biến tính toán đang tham chiếu vòng lặp lẫn nhau" });
+  }
+  const sensitiveFields = new Set(
+    def.dataset.fields.filter((f) => f.sensitive).map((f) => f.key));
+  const taintedVariables = new Set<string>();
+  for (let round = 0; round <= variables.length; round += 1) {
+    for (const variable of variables) {
+      if (refsOf(variable.expression, "FIELD")
+            .some((f) => sensitiveFields.has(f))
+          || refsOf(variable.expression, "VARIABLE")
+            .some((v) => taintedVariables.has(v))) {
+        taintedVariables.add(variable.key);
+      }
+    }
+  }
+  for (const variable of variables) {
+    const aggregate = variable.calculation !== "NONE";
+    if (hasAggregateFn(variable.expression)) {
+      issues.push({ code: "VARIABLE_AGGREGATE", severity: "error",
+        property: "variables",
+        message: aggregate
+          ? "Biến đã khai phép tổng hợp nên biểu thức phải là giá trị theo dòng"
+          : "Biến tính toán không chứa hàm tổng hợp; hãy khai phép tổng hợp và phạm vi" });
+    }
+    if (aggregate && taintedVariables.has(variable.key)) {
+      issues.push({ code: "TAINT_AGGREGATE", severity: "error",
+        property: "variables",
+        message: "Tổng hợp từ dữ liệu nhạy cảm bị che sẽ lộ giá trị qua tổng hoặc tỷ lệ" });
+    }
+  }
   const seenElements = new Set<string>();
   for (const band of def.bands) {
     if ((band.type === "GROUP_HEADER" || band.type === "GROUP_FOOTER")
@@ -1336,7 +1420,15 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
         issues.push({ code: "ELEMENT_SIZE", severity: "error", ...at,
           property: "size", message: "Kích thước phần tử phải lớn hơn 0" });
       }
-      if (element.x.value + element.width.value > printable + 0.5) {
+      const landscapeTable = element.type === "TABLE"
+        && element.table?.overflowPolicy === "LANDSCAPE";
+      const landscapePrintable = (def.page.size === "A5" ? 210
+        : def.page.size === "LETTER" ? 279 : 297)
+        - def.page.margins.left.value - def.page.margins.right.value;
+      if (element.x.value + element.width.value > printable + 0.5
+        && !(landscapeTable
+          && element.x.value + element.width.value
+            <= landscapePrintable + 0.5)) {
         issues.push({ code: "ELEMENT_OVERFLOW", severity: "error", ...at,
           property: "size",
           message: `“${elementDisplayName(def, element)}” vượt chiều rộng in được` });
@@ -1371,17 +1463,39 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
           issues.push({ code: "TABLE_COLUMNS", severity: "error", ...at,
             property: "table", message: "Bảng chưa có cột nào" });
         }
-        const sum = columns.reduce((s, c) => s + c.width.value, 0);
-        if (sum > element.width.value + 0.5) {
-          issues.push({ code: "TABLE_WIDTH", severity: "error", ...at,
+        // Shared solver (mirror of server): hidden/dynamic/flex/shrink
+        // and overflow policy decide fit, never a silent cut.
+        const landscapeUsable = (def.page.size === "A5" ? 210
+          : def.page.size === "LETTER" ? 279 : 297)
+          - def.page.margins.left.value - def.page.margins.right.value
+          - element.x.value;
+        const layout = solveTableLayout(element, def.dataset.fields,
+          landscapeUsable,
+          element.table?.overflowPolicy === "LANDSCAPE"
+            ? Math.max(0, printable - element.x.value) : 0);
+        for (const diagnostic of layout.diagnostics) {
+          if (diagnostic.error) {
+            issues.push({ code: "TABLE_LAYOUT", severity: "error", ...at,
+              property: "table", message: diagnostic.message });
+          }
+        }
+        if (element.table?.overflowPolicy === "SPLIT_HORIZONTAL"
+          && layout.pages.length > 1) {
+          issues.push({ code: "TABLE_SPLIT", severity: "error", ...at,
             property: "table",
-            message: "Tổng cột bảng vượt chiều rộng bảng" });
+            message: "Tách bảng theo chiều ngang chưa hỗ trợ in; "
+              + "không cắt cột, hãy thu hẹp hoặc xoay ngang" });
         }
         for (const column of columns) {
+          if (column.dynamic) continue;
           const columnIssues: string[] = [];
           collectExpressionIssues(def, column.expression, false, columnIssues);
           if (column.footerExpression) {
             collectExpressionIssues(def, column.footerExpression, true, columnIssues);
+          }
+          if (column.groupFooterExpression) {
+            collectExpressionIssues(def, column.groupFooterExpression,
+              true, columnIssues);
           }
           for (const message of [...new Set(columnIssues)]) {
             issues.push({ code: "TABLE_BINDING", severity: "error", ...at,

@@ -21,6 +21,7 @@ import com.example.spike.report.api.ReportValidationError;
 import com.example.spike.report.domain.ElementImages;
 import com.example.spike.report.domain.JasperDesignCompiler;
 import com.example.spike.report.domain.ReportDefinitionValidator;
+import com.example.spike.report.domain.ReportFinalTotals;
 
 import net.sf.jasperreports.engine.DefaultJasperReportsContext;
 import net.sf.jasperreports.engine.JRException;
@@ -107,8 +108,6 @@ public final class JasperReportRenderer {
 
     private final ReportDefinitionValidator validator =
             new ReportDefinitionValidator();
-    private final JasperDesignCompiler compiler =
-            new JasperDesignCompiler();
     private final Limits limits;
 
     // Compiled-report cache theo hash dinh nghia + governor limits
@@ -243,7 +242,20 @@ public final class JasperReportRenderer {
             throws JRException {
         return fillInternal(definition, rows, parameters, false,
                 Format.PDF, Map.of(), false, 0,
-                new java.util.HashSet<>()).print();
+                new java.util.HashSet<>(), java.util.Set.of()).print();
+    }
+
+    /** Fill with runtime field masking (tainted outputs print ***). */
+    public JasperPrint fill(Map<String, Object> definition,
+                            List<Map<String, Object>> rows,
+                            Map<String, Object> parameters,
+                            java.util.Set<String> maskedFieldKeys)
+            throws JRException {
+        return fillInternal(definition, rows, parameters, false,
+                Format.PDF, Map.of(), false, 0,
+                new java.util.HashSet<>(),
+                maskedFieldKeys == null ? java.util.Set.of()
+                        : maskedFieldKeys).print();
     }
 
     public JasperPrint fill(Map<String, Object> definition,
@@ -254,7 +266,7 @@ public final class JasperReportRenderer {
         return fillInternal(definition, rows, parameters, false,
                 Format.PDF,
                 subreports == null ? Map.of() : subreports, false, 0,
-                new java.util.HashSet<>()).print();
+                new java.util.HashSet<>(), java.util.Set.of()).print();
     }
 
     /**
@@ -329,7 +341,8 @@ public final class JasperReportRenderer {
                                 boolean draftSample, Format format,
                                 Map<String, SubreportInput> subreports,
                                 boolean sampleSource, int depth,
-                                java.util.Set<String> chain)
+                                java.util.Set<String> chain,
+                                java.util.Set<String> maskedFieldKeys)
             throws JRException {
         String sourceType = definition.get("dataset")
                 instanceof Map<?, ?> ds
@@ -358,7 +371,8 @@ public final class JasperReportRenderer {
         if (!errors.isEmpty()) {
             throw new InvalidDefinition(errors);
         }
-        JasperReport report = compiledReport(definition, format);
+        JasperReport report = compiledReport(definition, format,
+                maskedFieldKeys);
         Map<String, Object> bound = ReportParameters.bind(
                 definition, parameters);
         Map<String, Object> params = new HashMap<>(bound);
@@ -378,6 +392,11 @@ public final class JasperReportRenderer {
         }
         addCatalogParameters(params, definition, rows, subreports,
                 sampleSource, depth, chain, format);
+        // Final REPORT totals for percentage denominators, computed
+        // from the authorised rows only; client parameters cannot set
+        // these renderer-owned names.
+        params.putAll(ReportFinalTotals.compute(definition, rows, bound,
+                maskedFieldKeys));
         @SuppressWarnings("unchecked")
         Collection<Map<String, ?>> data =
                 (Collection<Map<String, ?>>) (Collection<?>) rows;
@@ -405,14 +424,32 @@ public final class JasperReportRenderer {
     }
 
     private JasperReport compiledReport(
-            Map<String, Object> definition, Format format)
+            Map<String, Object> definition, Format format,
+            java.util.Set<String> maskedFieldKeys)
             throws JRException {
-        String cacheKey = compileCacheKey(definition, format);
+        String cacheKey = compileCacheKey(definition, format,
+                maskedFieldKeys);
         JasperReport cached = COMPILE_CACHE.get(cacheKey);
         if (cached != null) {
             return cached;
         }
-        JasperDesign design = compiler.compile(definition);
+        // Fresh compiler per definition: it holds per-compile state
+        // (synthetic footer aggregate variables); sharing one instance
+        // across definitions leaks that state into the next compile
+        // (variable referenced but never added) and races under
+        // concurrent renders. Masked keys flow into the DAG taint gate.
+        JasperDesign design;
+        try {
+            design = new JasperDesignCompiler()
+                    .compile(definition, maskedFieldKeys);
+        } catch (JasperDesignCompiler.MaskedDependency masked) {
+            throw new InvalidDefinition(List.of(new ReportValidationError(
+                    "REPORT_MASKED_AGGREGATE", "$.bands",
+                    "Dữ liệu bị che quyền đang nuôi tổng hợp/nhóm/biểu đồ "
+                            + masked.nodeIds()
+                            + "; báo cáo bị từ chối thay vì lộ giá trị "
+                            + "qua tổng hoặc tỷ lệ")));
+        }
         applyGovernors(design, format);
         JasperReport report =
                 JasperCompileManager.compileReport(design);
@@ -436,14 +473,20 @@ public final class JasperReportRenderer {
     }
 
     private String compileCacheKey(Map<String, Object> definition,
-                                   Format format) {
+                                   Format format,
+                                   java.util.Set<String> maskedFieldKeys) {
         // Canonical content hash: Map.toString collides for crafted
         // string values ({x="1, y=2"} vs {x="1", y="2"}), which
         // would serve another definition's compiled report.
+        java.util.List<String> masked = new java.util.ArrayList<>(
+                maskedFieldKeys == null ? java.util.Set.of()
+                        : maskedFieldKeys);
+        java.util.Collections.sort(masked);
         return com.example.spike.report.domain.ReportContentHash
                 .of(definition)
                 + ":" + effectiveMaxPages(format)
-                + ":" + limits.timeoutMillis();
+                + ":" + limits.timeoutMillis()
+                + ":masked=" + String.join(",", masked);
     }
 
     private void applyGovernors(JasperDesign design,
@@ -477,7 +520,7 @@ public final class JasperReportRenderer {
             throws JRException {
         return renderInternal(definition, rows, parameters, format,
                 false, subreports == null ? Map.of() : subreports,
-                false);
+                false, java.util.Set.of());
     }
 
     /**
@@ -499,7 +542,7 @@ public final class JasperReportRenderer {
         page.put("watermark", SAMPLE_WATERMARK);
         marked.put("page", page);
         return renderInternal(marked, rows, parameters, format, false,
-                Map.of(), true);
+                Map.of(), true, java.util.Set.of());
     }
 
     /** draftSample: chi cho preview/sample chua chon nguon du lieu. */
@@ -508,8 +551,24 @@ public final class JasperReportRenderer {
                          Map<String, Object> parameters,
                          Format format, boolean draftSample)
             throws JRException {
+        return render(definition, rows, parameters, format, draftSample,
+                java.util.Set.of());
+    }
+
+    /**
+     * Render with runtime field masking: tainted outputs print *** and
+     * tainted aggregates/groups/charts refuse (see compiler DAG gate).
+     */
+    public byte[] render(Map<String, Object> definition,
+                         List<Map<String, Object>> rows,
+                         Map<String, Object> parameters,
+                         Format format, boolean draftSample,
+                         java.util.Set<String> maskedFieldKeys)
+            throws JRException {
         return renderInternal(definition, rows, parameters, format,
-                draftSample, Map.of(), false);
+                draftSample, Map.of(), false,
+                maskedFieldKeys == null ? java.util.Set.of()
+                        : maskedFieldKeys);
     }
 
     private byte[] renderInternal(Map<String, Object> definition,
@@ -517,14 +576,15 @@ public final class JasperReportRenderer {
                                   Map<String, Object> parameters,
                                   Format format, boolean draftSample,
                                   Map<String, SubreportInput> subreports,
-                                  boolean sampleSource)
+                                  boolean sampleSource,
+                                  java.util.Set<String> maskedFieldKeys)
             throws JRException {
         boolean xlsx = format == Format.XLSX;
         Filled filled = fillInternal(definition,
                 xlsx ? sanitizeRows(rows) : rows,
                 xlsx ? sanitizeParameters(parameters) : parameters,
                 draftSample, format, subreports, sampleSource, 0,
-                new java.util.HashSet<>());
+                new java.util.HashSet<>(), maskedFieldKeys);
         BoundedOutputStream out = new BoundedOutputStream(
                 limits.maxOutputBytes());
         try {
@@ -656,12 +716,17 @@ public final class JasperReportRenderer {
                     }
                     // Compile (validates) the nested definition and
                     // refuse cycles before Jasper sees it.
+                    // Subreport rows are resolved by the service with
+                    // their own masking; the parent masked set does not
+                    // transfer across definitions.
                     fillInternal(input.definition(), input.rows(),
                             Map.of(), false, format, subreports,
                             sampleSource, depth + 1,
-                            new java.util.HashSet<>(chain));
+                            new java.util.HashSet<>(chain),
+                            java.util.Set.of());
                     params.put("__sub_" + key,
-                            compiledReport(input.definition(), format));
+                            compiledReport(input.definition(), format,
+                                    java.util.Set.of()));
                     @SuppressWarnings("unchecked")
                     Collection<Map<String, ?>> data =
                             (Collection<Map<String, ?>>)

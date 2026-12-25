@@ -139,6 +139,20 @@ export type MapProps = {
 /** url must be https (validated locally and server-side). */
 export type HyperlinkProps = { url: string };
 
+export type OverflowPolicy =
+  | "DESIGN_ERROR" | "SHRINK_PROPORTIONAL" | "HEADER_WRAP"
+  | "LANDSCAPE" | "SPLIT_HORIZONTAL";
+
+export const OVERFLOW_POLICIES: { value: OverflowPolicy; label: string }[] = [
+  { value: "DESIGN_ERROR", label: "Báo lỗi thiết kế" },
+  { value: "SHRINK_PROPORTIONAL", label: "Thu hẹp theo tỉ lệ" },
+  { value: "HEADER_WRAP", label: "Thu hẹp, tiêu đề xuống dòng" },
+  { value: "LANDSCAPE", label: "Xoay ngang trang" },
+  { value: "SPLIT_HORIZONTAL", label: "Tách ngang (chưa hỗ trợ in)" },
+];
+
+/** Leaf column. `width` is the legacy/preferred width; every sizing
+ *  attribute is optional and additive (schema v1 backward compatible). */
 export type TableColumn = {
   key: string;
   label: string;
@@ -147,6 +161,93 @@ export type TableColumn = {
   format?: string;
   expression: Expression;
   footerExpression?: Expression;
+  groupFooterExpression?: Expression;
+  visible?: boolean;
+  fixed?: boolean;
+  minWidth?: Length;
+  preferredWidth?: Length;
+  flexWeight?: number;
+  allowWrap?: boolean;
+  allowShrink?: boolean;
+  /** Dynamic template: expression FIELD ref "*", expands over dataset
+   *  fields server-side, excluding sensitive/explicit fields. */
+  dynamic?: boolean;
+};
+
+/** Nested column group header; children are leaf keys or groups. */
+export type ColumnGroup = {
+  key: string;
+  label: string;
+  children: (string | ColumnGroup)[];
+};
+
+export type TableHeaderMode = "REPEAT" | "FIRST" | "NONE";
+
+export type TableBorderPreset = "GRID" | "HORIZONTAL" | "OUTER" | "NONE";
+export type TableBorderStyle = "SOLID" | "DASHED" | "DOTTED" | "DOUBLE";
+
+/** Table-level appearance. Every field optional/additive: a definition
+ *  without `style` renders with DEFAULT_TABLE_STYLE (grid + light header),
+ *  matching the designer canvas instead of printing borderless. */
+export type TableStyleProps = {
+  borderPreset?: TableBorderPreset;
+  borderStyle?: TableBorderStyle;
+  borderColor?: string;
+  borderWidthPt?: number;
+  headerBackgroundColor?: string;
+  headerColor?: string;
+  headerBold?: boolean;
+  zebra?: boolean;
+  oddRowColor?: string;
+  evenRowColor?: string;
+  footerBackgroundColor?: string;
+  footerBold?: boolean;
+  /** Gap (mm) between the last detail/group row and the table footer. */
+  footerSpacingMm?: number;
+};
+
+export const DEFAULT_TABLE_STYLE: Required<TableStyleProps> = {
+  borderPreset: "GRID",
+  borderStyle: "SOLID",
+  borderColor: "#cbd5e1",
+  borderWidthPt: 0.5,
+  headerBackgroundColor: "#eef4f7",
+  headerColor: "#1f2937",
+  headerBold: true,
+  zebra: false,
+  oddRowColor: "#ffffff",
+  evenRowColor: "#f6f9fb",
+  footerBackgroundColor: "#e6f4f7",
+  footerBold: true,
+  footerSpacingMm: 3,
+};
+
+export function tableStyleOf(
+  table?: TableProps | null,
+): Required<TableStyleProps> {
+  return { ...DEFAULT_TABLE_STYLE, ...(table?.style ?? {}) };
+}
+
+/** Synthetic first column numbering rows; not a dataset field, so it can
+ *  never leak or be masked. Scope GROUP restarts at each group. */
+export type RowNumberProps = {
+  enabled: boolean;
+  scope?: "REPORT" | "GROUP";
+  label?: string;
+  widthMm?: number;
+};
+
+export type PageNumberMode = "CURRENT" | "CURRENT_TOTAL";
+export type PageNumberProps = { mode?: PageNumberMode };
+
+export type TableProps = {
+  columns: TableColumn[];
+  repeatHeader: boolean;
+  headerMode?: TableHeaderMode;
+  overflowPolicy?: OverflowPolicy;
+  columnGroups?: ColumnGroup[];
+  style?: TableStyleProps;
+  rowNumber?: RowNumberProps;
 };
 
 export type ReportElement = {
@@ -161,7 +262,7 @@ export type ReportElement = {
   format?: string;
   styleKey?: string;
   printWhen?: Expression;
-  table?: { columns: TableColumn[]; repeatHeader: boolean };
+  table?: TableProps;
   chart?: ChartProps;
   barcode?: BarcodeProps;
   matrix?: MatrixProps;
@@ -176,6 +277,7 @@ export type ReportElement = {
   sparkline?: SparklineProps;
   map?: MapProps;
   hyperlink?: HyperlinkProps;
+  pageNumber?: PageNumberProps;
 };
 
 export type ReportBand = {

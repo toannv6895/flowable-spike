@@ -46,6 +46,47 @@ describe("designerModel", () => {
     expect(def.bands.at(-1)?.elements[0]?.type).toBe("PAGE_NUMBER");
   });
 
+  it("flags variable cycles, double aggregates and sensitive totals", () => {
+    const def = invoice();
+    def.variables = [
+      { key: "a", calculation: "NONE", resetScope: "REPORT",
+        evaluationTime: "REPORT",
+        expression: { kind: "VARIABLE", ref: "b" } },
+      { key: "b", calculation: "NONE", resetScope: "REPORT",
+        evaluationTime: "REPORT",
+        expression: { kind: "VARIABLE", ref: "a" } },
+    ];
+    expect(validateLocal(def).map((i) => i.code))
+      .toContain("VARIABLE_CYCLE");
+    // Preview of a cyclic variable terminates instead of hanging.
+    expect(previewExpression(def, { kind: "VARIABLE", ref: "a" }).text)
+      .toBe("—");
+
+    def.variables = [
+      { key: "total", calculation: "SUM", resetScope: "REPORT",
+        evaluationTime: "REPORT",
+        expression: { kind: "FUNCTION", function: "SUM",
+          args: [{ kind: "FIELD", ref: "amount" }] } },
+    ];
+    expect(validateLocal(def).map((i) => i.code))
+      .toContain("VARIABLE_AGGREGATE");
+
+    def.dataset.fields.push({ key: "salary", label: "Lương",
+      type: "MONEY", sensitive: true });
+    def.variables = [
+      { key: "bonus", calculation: "NONE", resetScope: "REPORT",
+        evaluationTime: "REPORT",
+        expression: { kind: "BINARY", operator: "MULTIPLY",
+          args: [{ kind: "FIELD", ref: "salary" },
+            { kind: "LITERAL", value: 2 }] } },
+      { key: "bonusTotal", calculation: "SUM", resetScope: "REPORT",
+        evaluationTime: "REPORT",
+        expression: { kind: "VARIABLE", ref: "bonus" } },
+    ];
+    expect(validateLocal(def).map((i) => i.code))
+      .toContain("TAINT_AGGREGATE");
+  });
+
   it("adds, moves (clamped) and removes elements immutably", () => {
     const def = createEmptyReport("invoice", "Hoá đơn");
     const element = defaultElement("TEXT", def);

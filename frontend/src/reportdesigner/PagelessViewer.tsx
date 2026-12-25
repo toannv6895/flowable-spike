@@ -1,12 +1,15 @@
 import { useMemo, useState } from "react";
-import { Input, Segmented } from "antd";
+import { expandColumns } from "./columnLayout";
+import { Input } from "antd";
 import {
   BarcodeOutlined, PictureOutlined, QrcodeOutlined, SearchOutlined,
 } from "@ant-design/icons";
 import { derivePagelessSections, sampleValue } from "./designerModel";
 import { ELEMENT_LABEL } from "./designerUi";
-import type {
-  DatasetField, ReportBand, ReportDefinition, ReportElement,
+import {
+  tableStyleOf,
+  type DatasetField, type ReportBand, type ReportDefinition,
+  type ReportElement,
 } from "./reportTypes";
 
 /** Pageless viewer, phase 1: the same banded definition rendered as one
@@ -15,14 +18,10 @@ import type {
  * until the server exposes a row feed for this view; the filter below
  * exercises the runtime-filter behaviour on those samples. */
 
-const ROW_OPTIONS = [
-  { value: 12, label: "12 dòng" },
-  { value: 24, label: "24 dòng" },
-  { value: 48, label: "48 dòng" },
-];
+const SAMPLE_ROWS = 24;
 
 export default function PagelessViewer({ value }: { value: ReportDefinition }) {
-  const [rowCount, setRowCount] = useState(24);
+  const rowCount = SAMPLE_ROWS;
   const [query, setQuery] = useState("");
   const sections = value.views?.pageless?.sections?.length
     ? value.views.pageless.sections
@@ -119,8 +118,14 @@ export default function PagelessViewer({ value }: { value: ReportDefinition }) {
 
   const renderDetailTable = (band: ReportBand) => {
     const table = band.elements.find((e) => e.type === "TABLE")?.table;
-    const columns = table?.columns?.length
-      ? table.columns.map((c) => ({
+    const style = tableStyleOf(table);
+    const showStt = table?.rowNumber?.enabled ?? false;
+    const expanded = table?.columns?.length
+      ? expandColumns(table.columns, value.dataset.fields).columns
+          .filter((c) => c.visible !== false)
+      : [];
+    const columns = expanded.length
+      ? expanded.map((c) => ({
         key: c.key, label: c.label, align: c.align,
         field: fieldOf(c.expression.ref ?? c.key),
       }))
@@ -135,12 +140,28 @@ export default function PagelessViewer({ value }: { value: ReportDefinition }) {
     }
     return (
       <div className="rd-pl-table-wrap">
-        <table className="rd-pl-table">
+        <table className={`rd-pl-table border-${style.borderPreset.toLowerCase()}`}
+          style={{
+            ["--rd-border" as string]:
+              `${style.borderWidthPt}px ${style.borderStyle.toLowerCase()} ${style.borderColor}`,
+          }}>
           <thead>
             <tr>
+              {showStt && (
+                <th className="center" style={{
+                  background: style.headerBackgroundColor,
+                  color: style.headerColor,
+                  fontWeight: style.headerBold ? 700 : 400,
+                }}>{table?.rowNumber?.label ?? "STT"}</th>
+              )}
               {columns.map((c) => (
                 <th key={c.key}
-                  className={c.align === "RIGHT" ? "num" : undefined}>
+                  className={c.align === "RIGHT" ? "num" : undefined}
+                  style={{
+                    background: style.headerBackgroundColor,
+                    color: style.headerColor,
+                    fontWeight: style.headerBold ? 700 : 400,
+                  }}>
                   {c.label}
                 </th>
               ))}
@@ -148,7 +169,11 @@ export default function PagelessViewer({ value }: { value: ReportDefinition }) {
           </thead>
           <tbody>
             {rows.map((row) => (
-              <tr key={row}>
+              <tr key={row} style={style.zebra ? {
+                background: row % 2 === 0
+                  ? style.oddRowColor : style.evenRowColor,
+              } : undefined}>
+                {showStt && <td className="center">{row + 1}</td>}
                 {columns.map((c) => (
                   <td key={c.key}
                     className={c.align === "RIGHT" ? "num" : undefined}>
@@ -159,7 +184,7 @@ export default function PagelessViewer({ value }: { value: ReportDefinition }) {
             ))}
             {rows.length === 0 && (
               <tr>
-                <td colSpan={columns.length} className="rd-pl-empty-cell">
+                <td colSpan={columns.length + (showStt ? 1 : 0)} className="rd-pl-empty-cell">
                   Không có dòng khớp bộ lọc
                 </td>
               </tr>
@@ -177,8 +202,6 @@ export default function PagelessViewer({ value }: { value: ReportDefinition }) {
           prefix={<SearchOutlined aria-hidden />}
           placeholder="Lọc dòng mẫu" aria-label="Lọc dòng mẫu"
           value={query} onChange={(e) => setQuery(e.target.value)} />
-        <Segmented size="small" value={rowCount} options={ROW_OPTIONS}
-          onChange={(v) => setRowCount(v as number)} />
         <span className="rd-pl-count">
           {rows.length}/{rowCount} dòng mẫu
         </span>
