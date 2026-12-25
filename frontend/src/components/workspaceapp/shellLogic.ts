@@ -793,7 +793,7 @@ export function validateShell(
     if (ids.has(id)) err('duplicateId', id);
     ids.add(id);
   };
-  if (shell.header.length > MAX_HEADER_ITEMS) warn('headerTooMany');
+  if (shell.header.length > MAX_HEADER_ITEMS) err('headerTooMany');
   for (const type of SINGLETON_HEADER_TYPES) {
     const items = shell.header.filter((i) => i.type === type);
     items.slice(1).forEach((i) => err('duplicateSingleton', i.id));
@@ -816,7 +816,10 @@ export function validateShell(
       err('missingIcon', item.id);
     }
     if (item.action?.kind === 'customEvent' && !item.action.targetKey) {
-      warn('missingEventKey', item.id);
+      err('missingEventKey', item.id);
+    }
+    if (item.action?.kind === 'createCase' && !item.action.targetKey) {
+      err('missingTarget', item.id);
     }
     if (item.action?.kind === 'navigate'
       && !item.action.path && !item.action.targetKey) {
@@ -871,7 +874,7 @@ export function validateShell(
         }
         if (!node.targetKind) err('missingTargetKind', node.id);
         const needsKey: NavTargetKind[] = [
-          'page', 'form', 'report', 'dashboard',
+          'page', 'form', 'report', 'dashboard', 'caseList', 'action',
         ];
         if (node.targetKind && needsKey.includes(node.targetKind)
           && !node.targetKey) {

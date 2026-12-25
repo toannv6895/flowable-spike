@@ -296,16 +296,19 @@ export interface WorkspaceTheme {
   menuBg: string;
   headerBg: string;
   activeBg: string;
+  /** Mau chu tren menu/header; theme toi phai chu sang (contrast AA). */
+  text: string;
+  muted: string;
 }
 
 export const WORKSPACE_THEMES: readonly WorkspaceTheme[] = [
   // Mặc định theo primary duy nhất của app (teal), không phải màu thứ hai.
-  { name: 'default', accent: '#0e7490', menuBg: 'transparent', headerBg: 'transparent', activeBg: 'rgba(14,116,144,0.14)' },
-  { name: 'light', accent: '#0e7490', menuBg: '#ecfeff', headerBg: '#ecfeff', activeBg: 'rgba(14,116,144,0.16)' },
-  { name: 'dark', accent: '#69b1ff', menuBg: '#141414', headerBg: '#1f1f1f', activeBg: 'rgba(105,177,255,0.22)' },
-  { name: 'green', accent: '#389e0d', menuBg: '#f6ffed', headerBg: '#f6ffed', activeBg: 'rgba(56,158,13,0.14)' },
-  { name: 'purple', accent: '#722ed1', menuBg: '#f9f0ff', headerBg: '#f9f0ff', activeBg: 'rgba(114,46,209,0.14)' },
-  { name: 'orange', accent: '#d46b08', menuBg: '#fff7e6', headerBg: '#fff7e6', activeBg: 'rgba(212,107,8,0.14)' },
+  { name: 'default', accent: '#0e7490', menuBg: 'transparent', headerBg: 'transparent', activeBg: 'rgba(14,116,144,0.14)', text: 'inherit', muted: 'inherit' },
+  { name: 'light', accent: '#0e7490', menuBg: '#ecfeff', headerBg: '#ecfeff', activeBg: 'rgba(14,116,144,0.16)', text: '#164e63', muted: '#155e75' },
+  { name: 'dark', accent: '#69b1ff', menuBg: '#141414', headerBg: '#1f1f1f', activeBg: 'rgba(105,177,255,0.22)', text: '#f5f5f5', muted: '#bfbfbf' },
+  { name: 'green', accent: '#389e0d', menuBg: '#f6ffed', headerBg: '#f6ffed', activeBg: 'rgba(56,158,13,0.14)', text: '#135200', muted: '#237804' },
+  { name: 'purple', accent: '#722ed1', menuBg: '#f9f0ff', headerBg: '#f9f0ff', activeBg: 'rgba(114,46,209,0.14)', text: '#391085', muted: '#531dab' },
+  { name: 'orange', accent: '#d46b08', menuBg: '#fff7e6', headerBg: '#fff7e6', activeBg: 'rgba(212,107,8,0.14)', text: '#612500', muted: '#873800' },
 ];
 
 export function workspaceTheme(name: string | undefined): WorkspaceTheme {

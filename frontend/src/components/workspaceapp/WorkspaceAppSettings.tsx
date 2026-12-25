@@ -24,7 +24,7 @@ import {
   WorkspaceAppKind, WorkspaceAppLayoutPreset,
 } from './api';
 import {
-  normalizeWorkspaceLayout, slugify, sortPages, WORKSPACE_APP_ICONS,
+  normalizeWorkspaceLayout, slugify, sortPages,
   WORKSPACE_THEMES, workspaceTheme,
 } from './logic';
 import {
@@ -151,6 +151,7 @@ export function WorkspaceAppSettings(props: {
   const [usersAccess, setUsersAccess] = useState('');
   const [groupsAccess, setGroupsAccess] = useState('');
   const [saving, setSaving] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
   const [syncedJson, setSyncedJson] = useState('');
   const [directory, setDirectory] = useState<AccessDirectory>(
@@ -181,6 +182,7 @@ export function WorkspaceAppSettings(props: {
     let cancelled = false;
     setConfig(null);
     setShellState(null);
+    setLoadError(null);
     setSelection({ area: 'app' });
     setDirty(false);
     historyRef.current = [];
@@ -208,7 +210,9 @@ export function WorkspaceAppSettings(props: {
         setGroupsAccess(csv(loaded.groupsAccess));
       })
       .catch((error: unknown) => {
-        if (!cancelled) toastError(describeError(error));
+        // Loi tai (403 khong quyen, 404, mang): hien trang thai loi
+        // ro rang thay vi loading vo han.
+        if (!cancelled) setLoadError(describeError(error));
       });
     return () => {
       cancelled = true;
@@ -422,7 +426,7 @@ export function WorkspaceAppSettings(props: {
     } else if (event.key === 'ArrowLeft' && area === 'navigation') {
       handled();
       setShell(outdentNavNode(shell, id));
-    } else if (event.key === 'Delete' || event.key === 'Backspace') {
+    } else if (event.key === 'Delete') {
       handled();
       setShell(removeNode(shell, area, id));
       setSelection({ area: 'app' });
@@ -437,8 +441,20 @@ export function WorkspaceAppSettings(props: {
     }
   };
 
+  const requestClose = () => {
+    if (dirty && !window.confirm(tr('workspaceApp.dDiscardConfirm'))) {
+      return;
+    }
+    props.onClose();
+  };
+
   const applyPreset = (kind: WorkspaceAppKind) => {
     if (!config || !shell) return;
+    // Preset gieo lai toan bo shell: hoi truoc khi ghi de ban dang sua.
+    if ((dirty || shell.navigation.length > 0)
+      && !window.confirm(tr('workspaceApp.dPresetConfirm'))) {
+      return;
+    }
     const pages = projectPages(shell);
     setShell(presetShell(
       kind, config.layout, pages, props.appName, config.icon));
@@ -576,12 +592,26 @@ export function WorkspaceAppSettings(props: {
       aria-label={tr('workspaceApp.dDesigner')}
       data-region="workspace-app.designer"
       onKeyDown={(event) => {
+        const target = event.target as HTMLElement;
+        const editing = target.tagName === 'INPUT'
+          || target.tagName === 'TEXTAREA'
+          || target.tagName === 'SELECT'
+          || target.isContentEditable;
+        if ((event.ctrlKey || event.metaKey)
+          && event.key.toLowerCase() === 's') {
+          event.preventDefault();
+          void save();
+          return;
+        }
+        // Trong o nhap lieu, Ctrl+Z/Escape thuoc ve o nhap, khong
+        // hoan tac shell hay dong designer lam mat thay doi.
+        if (editing) return;
         if ((event.ctrlKey || event.metaKey)
           && event.key.toLowerCase() === 'z') {
           event.preventDefault();
           undo();
         }
-        if (event.key === 'Escape') props.onClose();
+        if (event.key === 'Escape') requestClose();
       }}
     >
       <header className="wa-designer-bar">
@@ -601,13 +631,20 @@ export function WorkspaceAppSettings(props: {
             onClick={() => void save()}>
             {tr('common.save')}
           </Btn>
-          <IconBtn label={tr('common.close')} onClick={props.onClose}>
+          <IconBtn label={tr('common.close')} onClick={requestClose}>
             <CloseOutlined aria-hidden />
           </IconBtn>
         </span>
       </header>
 
-      {!config || !shell ? (
+      {loadError ? (
+        <div className="wa-designer-load-error" role="alert">
+          <p>{loadError}</p>
+          <Btn variant="ghost" size="sm" onClick={props.onClose}>
+            {tr('common.close')}
+          </Btn>
+        </div>
+      ) : !config || !shell ? (
         <EditorLoading centered />
       ) : (
         <div className="wa-designer-body">
@@ -708,6 +745,10 @@ export function WorkspaceAppSettings(props: {
                 workspaceTheme(config.theme).headerBg,
               ['--wa-active-bg' as string]:
                 workspaceTheme(config.theme).activeBg,
+              ['--wa-text' as string]:
+                workspaceTheme(config.theme).text,
+              ['--wa-muted' as string]:
+                workspaceTheme(config.theme).muted,
             }}>
               <div
                 className={`wa-preview-header${dropHint === 'header' ? ' drop' : ''}`}
@@ -1662,8 +1703,7 @@ export function WorkspaceAppSettings(props: {
             onChange={(e) => patchConfig({ urlSegment: e.target.value })} />
         </div>
         {iconPicker(config.icon,
-          (icon) => patchConfig({ icon: icon ?? 'appstore' }),
-          WORKSPACE_APP_ICONS)}
+          (icon) => patchConfig({ icon: icon ?? 'appstore' }))}
         <div className="field">
           <label htmlFor="wa-theme">{tr('workspaceApp.theme')}</label>
           <span className="row">

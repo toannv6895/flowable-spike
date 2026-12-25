@@ -6962,3 +6962,12 @@ html[data-a11y-focus="strong"] :focus-visible {
 .wa-access-rail:disabled{cursor:default}
 .wa-access-rail:disabled .wa-access-rail-label{border-color:var(--ds-border-subtle);color:var(--ds-text-muted)}
 .wa-access-rail:disabled:hover::before{background:var(--ds-border-subtle)}
+.wa-designer-load-error{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:var(--muted);font-size:14px;padding:24px;text-align:center}
+
+.workspace-app-layout{--wa-text:inherit;--wa-muted:inherit;color:var(--wa-text)}
+.workspace-app-header,.workspace-app-menu,.workspace-app-topbar{color:var(--wa-text)}
+.workspace-app-layout .workspace-app-group{color:var(--wa-muted)}
+.workspace-app-layout .muted{color:var(--wa-muted)}
+.wa-preview{color:var(--wa-text,inherit)}
+.wa-preview-header{background:var(--wa-header-bg,transparent)}
+.wa-preview-sidebar,.wa-preview-topnav{background:var(--wa-menu-bg,transparent)}

@@ -303,7 +303,7 @@ describe('validate client', () => {
       .toBe(true);
   });
 
-  it('item thiếu đích page bị lỗi, caseList không bắt targetKey', () => {
+  it('item thiếu đích page/caseList đều lỗi (khớp validator backend)', () => {
     let base = shell();
     base = insertNavNode(base, {
       ...createNavNode('item', 'page'), path: 'trong',
@@ -313,7 +313,23 @@ describe('validate client', () => {
     }, null, 99);
     const errors = validateShell(base, targets)
       .filter((i) => i.severity === 'error');
-    expect(errors.map((i) => i.code)).toEqual(['missingTarget']);
+    expect(errors.map((i) => i.code))
+      .toEqual(['missingTarget', 'missingTarget']);
+  });
+
+  it('header quá 12 và customEvent/createCase thiếu key là lỗi chặn lưu', () => {
+    const base = shell();
+    const bad: ShellLayout = {
+      ...base,
+      header: [
+        ...Array.from({ length: 13 }, () => createShellItem('spacer')),
+        createShellItem('button'),
+      ],
+    };
+    const errors = validateShell(bad, targets)
+      .filter((i) => i.severity === 'error').map((i) => i.code);
+    expect(errors).toContain('headerTooMany');
+    expect(errors).toContain('missingEventKey');
   });
 });
 
@@ -335,8 +351,11 @@ describe('preset gieo mẫu', () => {
     const hybrid = presetShell(
       'hybrid', DEFAULT_WORKSPACE_LAYOUT, pages, 'Kết hợp');
     expect(projectPages(hybrid)).toHaveLength(3);
+    // Preset tao ho so chua co ma loai ho so: loi ro rang de dien
+    // trong properties, thay vi luu len backend roi nhan 400.
     expect(validateShell(hybrid, targets)
-      .filter((i) => i.severity === 'error')).toEqual([]);
+      .filter((i) => i.severity === 'error').map((i) => i.code))
+      .toEqual(['missingTarget']);
   });
 });
 
