@@ -42,7 +42,11 @@ public class PermissionRegistry {
     private static final Set<String> SENSITIVE_KEYS = Set.of(
             "hub:secret:write", "hub:oauth:write",
             "inspect:instance:update", "inspect:variable:update",
-            "identity:user:update", "identity:group:update");
+            "identity:user:update", "identity:group:update",
+            // Data Source registry (ADR-0013): unmasking a
+            // sensitive field is sensitive even though the action
+            // verb is not in SENSITIVE_ACTIONS.
+            "datasource:field:unmask");
 
     private final List<PermissionDef> permissions;
     private final Map<String, PermissionDef> byKey;
@@ -297,6 +301,10 @@ public class PermissionRegistry {
                 def("data:record:update", "Sửa bản ghi dữ liệu"),
                 def("data:record:delete", "Xoá bản ghi dữ liệu"),
                 def("data:record:export", "Xuất bản ghi dữ liệu"),
+                // Data Source registry (ADR-0013).
+                def("datasource:source:view", "Xem nguồn dữ liệu"),
+                def("datasource:field:unmask",
+                        "Xem giá trị trường nhạy cảm chưa che"),
                 def("dashboard:dashboard:view", "Xem tổng quan"),
                 def("dashboard:dashboard:create", "Tạo tổng quan"),
                 def("dashboard:dashboard:update", "Sửa tổng quan"),

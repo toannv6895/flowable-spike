@@ -1,3 +1,4 @@
+# Data Source system providers 2026-12-25 (ADR-0013): 6 edge provider/gate -> datasource.api (work/identity/org/content/audit/security), moduleEdges 211->217. Exact import counts re-measured by ratchet in QA gate.
 # Data Source registry 2026-12-25 (ADR-0013): module platform 43 datasource (kernel+web only), edge datasource->web=1, modules 42->43, moduleEdges 210->211. Exact counts re-measured by ArchitectureRatchetTest in this branch.
 # Application permission sync 2026-12-25 (integrator): workspaceapp->recordstore/security managed grant sync + recordstore->audit, cross 1182->1198, moduleEdges 208->210, recordstore api 51/159->52/160 (ManagedDataGrantSync). Exact, no buffer; removal: move sync behind design port.
 # Branch review merge 2026-12-25: apiSurfaceFormPublicMembers 287->289 exact do 2 hang schema FieldWrapper ACCESSIBILITY_TEXT/HEADING_LEVEL (sailwind-learnings), khong canh/module moi, khong buffer.
@@ -589,7 +590,7 @@
 # Bao cao), apiSurfaceReport tripwire tu dau. Exact, no buffer.
 metric.modules=43
 metric.crossModuleImports=1198
-metric.moduleEdges=211
+metric.moduleEdges=217
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
 metric.nonApiCrossPairs=9
@@ -921,3 +922,9 @@ internal.usermodel->design.infrastructure=2
 nonapi.businessapimodel->design=3
 nonapi.testmodel->design=3
 nonapi.usermodel->design=3
+edge.audit->datasource=1
+edge.content->datasource=1
+edge.identity->datasource=1
+edge.org->datasource=1
+edge.security->datasource=1
+edge.work->datasource=1
