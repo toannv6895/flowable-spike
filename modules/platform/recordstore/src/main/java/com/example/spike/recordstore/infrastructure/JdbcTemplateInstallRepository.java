@@ -16,10 +16,13 @@ import com.example.spike.recordstore.application.TemplateInstallRepository;
 
 /**
  * Lịch sử + claim cài template trên bảng
- * {@code record_template_install} (Flyway V55, chỉ profile
- * postgres). Claim bằng một câu upsert có điều kiện: hàng mới,
- * hàng đã chốt kết quả, hoặc claim IN_PROGRESS quá hạn bỏ dở thì
- * giữ được; claim đang chạy của lần cài khác thì không.
+ * {@code record_template_install} (Flyway V55 + V80, chỉ profile
+ * postgres). Một hàng cho mỗi (tenant, gói, hậu tố) — không theo
+ * version — để cài bản mới và hoàn tác bản cũ không chạy song song.
+ * Claim bằng một câu upsert có điều kiện: hàng mới, hàng đã chốt
+ * kết quả, hoặc claim IN_PROGRESS quá hạn bỏ dở thì giữ được; claim
+ * đang chạy của lần cài khác thì không. Version cột chỉ đổi khi
+ * finish chốt kết quả (bản đang chạy thật, gồm đích hoàn tác).
  */
 @Repository
 @Profile("postgres")
@@ -55,9 +58,8 @@ public class JdbcTemplateInstallRepository
         return jdbc.query("select " + COLUMNS
                         + " from record_template_install"
                         + " where tenant_id = ? and template_key = ?"
-                        + " and template_version = ?"
                         + " and clone_suffix = ?",
-                MAPPER, tenantId, templateKey, version, cloneSuffix)
+                MAPPER, tenantId, templateKey, cloneSuffix)
                 .stream().findFirst();
     }
 
@@ -82,8 +84,7 @@ public class JdbcTemplateInstallRepository
                      steps_json, created_at, updated_at)
                 values (?, ?, ?, ?, ?, 'IN_PROGRESS', ?, ?, '[]'::jsonb,
                         ?, ?)
-                on conflict (tenant_id, template_key, template_version,
-                             clone_suffix)
+                on conflict (tenant_id, template_key, clone_suffix)
                 do update set status = 'IN_PROGRESS',
                               claim_token = excluded.claim_token,
                               installed_by = excluded.installed_by,
@@ -105,14 +106,14 @@ public class JdbcTemplateInstallRepository
                           Instant now) {
         int updated = jdbc.update("""
                 update record_template_install
-                   set status = ?, steps_json = ?::jsonb,
+                   set status = ?, template_version = ?,
+                       steps_json = ?::jsonb,
                        installed_by = ?, updated_at = ?
                  where tenant_id = ? and template_key = ?
-                   and template_version = ? and clone_suffix = ?
-                   and claim_token = ?
-                """, result.status().name(), stepsJson,
-                result.installedBy(), Timestamp.from(now), tenantId,
-                templateKey, version, cloneSuffix, claimToken);
+                   and clone_suffix = ? and claim_token = ?
+                """, result.status().name(), result.version(),
+                stepsJson, result.installedBy(), Timestamp.from(now),
+                tenantId, templateKey, cloneSuffix, claimToken);
         return updated == 1;
     }
 }

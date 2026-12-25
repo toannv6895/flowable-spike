@@ -46,7 +46,15 @@ public class RecordTemplateController {
     /** Tuỳ chọn cài: hậu tố nhân bản mã + có dữ liệu mẫu hay không. */
     public record InstallRequest(String cloneSuffix,
                                  Boolean includeSample,
-                                 Boolean includeDependencies) {
+                                 Boolean includeDependencies,
+                                 String previewToken) {
+
+        public InstallRequest(String cloneSuffix,
+                              Boolean includeSample,
+                              Boolean includeDependencies) {
+            this(cloneSuffix, includeSample, includeDependencies,
+                    null);
+        }
         TemplateInstallExecutor.InstallOptions options() {
             return new TemplateInstallExecutor.InstallOptions(
                     cloneSuffix, includeSample == null || includeSample,
@@ -99,7 +107,8 @@ public class RecordTemplateController {
                 request == null
                         ? new TemplateInstallExecutor.InstallOptions(
                                 null, true)
-                        : request.options());
+                        : request.options(),
+                request == null ? null : request.previewToken());
     }
 
     @PostMapping(TemplateApiPaths.ROLLBACK)

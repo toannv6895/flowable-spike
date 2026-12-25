@@ -315,7 +315,7 @@ public class TemplateInstallExecutor {
         }
         return item(TemplateInstallPreview.ItemKind.TYPE, want.typeKey(),
                 TemplateInstallPreview.ItemAction.CREATE,
-                "Tạo mới + publish");
+                "Tạo mới và phát hành");
     }
 
     private TemplateInstallPreview.Item actionItem(ActorContext actor,
@@ -348,7 +348,7 @@ public class TemplateInstallExecutor {
         return item(TemplateInstallPreview.ItemKind.ACTION,
                 want.actionKey(),
                 TemplateInstallPreview.ItemAction.CREATE,
-                "Tạo mới + publish");
+                "Tạo mới và phát hành");
     }
 
     private DataActionDefinition findAction(ActorContext actor,
@@ -667,7 +667,7 @@ public class TemplateInstallExecutor {
         return switch (publisher.state(actor.tenantId(), wanted)) {
             case CREATE -> item(kind, screen.key(),
                     TemplateInstallPreview.ItemAction.CREATE,
-                    "Tạo mới + publish");
+                    "Tạo mới và phát hành");
             case ALREADY_INSTALLED -> item(kind, screen.key(),
                     TemplateInstallPreview.ItemAction
                             .ALREADY_INSTALLED,
@@ -802,7 +802,7 @@ public class TemplateInstallExecutor {
         }
         return item(TemplateInstallPreview.ItemKind.REPORT,
                 named.key(), TemplateInstallPreview.ItemAction.CREATE,
-                "Tạo mới + publish");
+                "Tạo mới và phát hành");
     }
 
     private TemplateInstallPreview.Item printItem(
@@ -849,7 +849,7 @@ public class TemplateInstallExecutor {
         }
         return item(TemplateInstallPreview.ItemKind.PRINT_TEMPLATE,
                 named.key(), TemplateInstallPreview.ItemAction.CREATE,
-                "Tạo mới + publish");
+                "Tạo mới và phát hành");
     }
 
     private TemplateInstallResult.Step installReport(
@@ -1183,17 +1183,17 @@ public class TemplateInstallExecutor {
     private TemplateInstallPreview.Item surfaceAccessItem(
             ActorContext actor, TemplatePackage pkg,
             TemplatePackage.SurfaceAccess access) {
-        String detail = "Group " + access.group() + " nhận "
-                + access.permissions().size()
-                + " permission bề mặt: "
-                + String.join(", ", access.permissions());
+        // Chỉ số lượng quyền, không liệt kê mã permission thô
+        // trên màn hình xem trước.
+        String detail = "Nhóm " + access.group() + " nhận "
+                + access.permissions().size() + " quyền bề mặt";
         TemplateSurfaceAccessPort port = surfaceAccessPort();
         if (port == null) {
             return item(
                     TemplateInstallPreview.ItemKind.SURFACE_ACCESS,
                     access.group(),
                     TemplateInstallPreview.ItemAction.CONFLICT,
-                    "Bề mặt RBAC chưa sẵn sàng; " + detail);
+                    "Bề mặt phân quyền chưa sẵn sàng; " + detail);
         }
         try {
             return switch (port.state(actor.tenantId(),
@@ -1218,8 +1218,8 @@ public class TemplateInstallExecutor {
                         TemplateInstallPreview.ItemKind.SURFACE_ACCESS,
                         access.group(),
                         TemplateInstallPreview.ItemAction.CONFLICT,
-                        "Role bề mặt trùng mã khác nội dung hoặc "
-                                + "permission không hợp lệ; "
+                        "Vai trò bề mặt trùng mã khác nội dung hoặc "
+                                + "quyền không hợp lệ; "
                                 + detail);
             };
         } catch (RuntimeException e) {

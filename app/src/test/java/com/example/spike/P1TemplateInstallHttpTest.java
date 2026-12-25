@@ -57,12 +57,36 @@ class P1TemplateInstallHttpTest {
         }
         assertTrue(list.body().contains("Kế toán"), list.body());
         assertTrue(list.body().contains("Hồ sơ"), list.body());
-        // Preview/cài thật cần kho PostgreSQL: môi trường test H2
-        // phải báo 503 rõ ràng, không cài nửa vời. Cài + gieo mẫu
-        // thật được chứng minh trên PostgreSQL riêng khi chạy stack.
-        HttpResponse<String> install = call("POST",
+        // Cài bắt buộc preview token của đúng bản xem trước: chưa
+        // xem trước thì 409, không cài ngầm. Trên H2 preview không
+        // tính được (cần PostgreSQL) nên 503 rõ ràng cũng hợp lệ;
+        // đường 409 + token được chứng minh trên PostgreSQL thật và
+        // unit test RecordTemplateServiceTest.
+        HttpResponse<String> noPreview = call("POST",
                 "/api/record-templates/accounting/install",
                 tenant, "{\"includeSample\":true}");
+        assertTrue(noPreview.statusCode() == 409
+                || noPreview.statusCode() == 503, noPreview.body());
+        HttpResponse<String> preview = call("POST",
+                "/api/record-templates/accounting/preview",
+                tenant, "{\"includeSample\":true}");
+        if (preview.statusCode() == 503) {
+            assertTrue(preview.body().contains("PostgreSQL"),
+                    preview.body());
+            return;
+        }
+        assertEquals(200, preview.statusCode(), preview.body());
+        String token = preview.body()
+                .replaceAll(".*\"previewToken\":\"([^\"]+)\".*",
+                        "$1");
+        assertTrue(token.length() >= 32, preview.body());
+        // Cài thật cần kho PostgreSQL: môi trường test H2 phải báo
+        // 503 rõ ràng, không cài nửa vời. Cài + gieo mẫu thật được
+        // chứng minh trên PostgreSQL riêng khi chạy stack.
+        HttpResponse<String> install = call("POST",
+                "/api/record-templates/accounting/install",
+                tenant, "{\"includeSample\":true,"
+                        + "\"previewToken\":\"" + token + "\"}");
         assertTrue(install.statusCode() == 200
                 || install.statusCode() == 503, install.body());
     }

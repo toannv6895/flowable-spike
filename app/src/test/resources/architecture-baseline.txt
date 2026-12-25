@@ -1,3 +1,9 @@
+# Marketplace UI Gate/Senior QA 2026-12-25: RBAC permission that cho
+# template view/preview/install + audit hash-chain trong RecordTemplateService
+# tren canh cu recordstore->security 1->5, recordstore->audit 5->7,
+# cross 1383->1389, recordstore api members 181->184 (previewToken/
+# rollback/persona/clone summary). Exact do ArchitectureRatchetTest,
+# khong module/canh/cap hai chieu moi, khong buffer; architect review khi merge.
 # Merge-all integrator 2026-12-25 20:57: exact re-measure after merging allocation/approval/ledger/graph/schedule/marketplace/templates/report/grid; modules 44->47 (ledger/datagraph/schedule), cross 1383, edges 235, kernel 152. No buffer.
 # Vertical1 2026-12-25: hop nhat main+allocation+approval, module 44,
 # allocation->recordstore 4->6 (RecordStore/MovementApi cho consume
@@ -623,7 +629,7 @@
 # kernelImports +1 (ApiHeaders), apiSurfaceDesign +1 (model type
 # Bao cao), apiSurfaceReport tripwire tu dau. Exact, no buffer.
 metric.modules=47
-metric.crossModuleImports=1383
+metric.crossModuleImports=1389
 metric.moduleEdges=235
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
@@ -731,7 +737,7 @@ metric.apiSurfaceRecordmodelClasses=14
 metric.apiSurfaceRecordmodelPublicMembers=67
 metric.frameworkApiRecordmodel=9
 metric.apiSurfaceRecordstoreClasses=57
-metric.apiSurfaceRecordstorePublicMembers=181
+metric.apiSurfaceRecordstorePublicMembers=184
 metric.frameworkApiRecordstore=10
 metric.apiSurfaceDatasourceClasses=18
 metric.apiSurfaceDatasourcePublicMembers=28
@@ -907,11 +913,11 @@ edge.query->web=1
 edge.recordmodel->datadictionary=11
 edge.recordmodel->expression=12
 edge.recordstore->expression=14
-edge.recordstore->audit=5
+edge.recordstore->audit=7
 edge.recordstore->org=3
 edge.recordstore->recordmodel=95
 edge.recordstore->engineshared=3
-edge.recordstore->security=1
+edge.recordstore->security=5
 edge.report->audit=3
 edge.datagraph->audit=2
 edge.datagraph->security=4

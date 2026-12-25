@@ -6,13 +6,18 @@ import type {
 import {
   canInstall,
   filterTemplates,
+  foldText,
   itemActionLabel,
   itemKindLabel,
   localized,
+  missingDependencies,
+  previewMatches,
   resultNotice,
+  sameExpectation,
   summaryLine,
   upgradeAvailable,
   validCloneSuffix,
+  type PreviewExpectation,
 } from './templateLogic';
 
 const summary: RecordTemplateSummary = {
@@ -39,6 +44,15 @@ const preview: TemplateInstallPreview = {
   items: [],
   sampleRowCount: 2,
   warnings: [],
+  previewToken: 'token-a',
+};
+
+const expectation: PreviewExpectation = {
+  templateKey: 'sample-pack',
+  version: 1,
+  cloneSuffix: '',
+  includeSample: true,
+  includeDependencies: true,
 };
 
 describe('templateLogic', () => {
@@ -48,21 +62,37 @@ describe('templateLogic', () => {
   });
 
   it('dòng tóm tắt ít chữ hai ngôn ngữ', () => {
-    expect(summaryLine(summary, 'vi')).toContain('2 loại');
+    expect(summaryLine(summary, 'vi')).toContain('2 loại bản ghi');
     expect(summaryLine(summary, 'vi')).toContain('4 màn hình');
-    expect(summaryLine(summary, 'en')).toContain('2 types');
+    expect(summaryLine(summary, 'en')).toContain('2 record types');
+    // Phụ thuộc không nhồi vào dòng tóm tắt card nữa.
     expect(summaryLine({ ...summary, dependsOn: [{ templateKey: 'erp', minVersion: 1 }] }, 'vi'))
-      .toContain('cần gói erp');
+      .not.toContain('erp');
   });
 
-  it('nút cài khoá tới khi xem trước đúng hậu tố hiện tại', () => {
-    expect(canInstall(null, '', '', false)).toBe(false);
-    expect(canInstall(preview, '', '', false)).toBe(true);
-    expect(canInstall(preview, '', '_v2', false)).toBe(false);
+  it('nút cài khoá tới khi xem trước đúng gói + tuỳ chọn (M1/m2)', () => {
+    expect(canInstall(null, expectation, false)).toBe(false);
+    expect(canInstall(preview, expectation, false)).toBe(true);
+    // Preview gói A không mở khoá cài gói B.
+    expect(canInstall(preview,
+      { ...expectation, templateKey: 'other-pack' }, false))
+      .toBe(false);
+    expect(previewMatches(preview,
+      { ...expectation, version: 2 })).toBe(false);
+    expect(canInstall(preview,
+      { ...expectation, cloneSuffix: '_v2' }, false)).toBe(false);
     expect(
-      canInstall({ ...preview, installable: false }, '', '', false),
+      canInstall({ ...preview, installable: false },
+        expectation, false),
     ).toBe(false);
-    expect(canInstall(preview, '', '', true)).toBe(false);
+    expect(canInstall(preview, expectation, true)).toBe(false);
+    // Đổi checkbox sau preview là lệch tuỳ chọn đã duyệt.
+    expect(sameExpectation(expectation,
+      { ...expectation, includeSample: false })).toBe(false);
+    expect(sameExpectation(expectation,
+      { ...expectation, includeDependencies: false })).toBe(false);
+    expect(sameExpectation(expectation, expectation)).toBe(true);
+    expect(sameExpectation(null, expectation)).toBe(false);
   });
 
   it('hậu tố nhân bản đúng hình dạng', () => {
@@ -103,5 +133,61 @@ describe('templateLogic', () => {
   it('nhãn diff không lộ mã thô', () => {
     expect(itemActionLabel('CONFLICT', 'vi')).toBe('Trùng mã');
     expect(itemActionLabel('MERGE', 'en')).toBe('Merge access');
+  });
+
+  it('tìm bỏ dấu hai ngôn ngữ, lọc trạng thái, sắp xếp', () => {
+    const accounting = {
+      ...summary, templateKey: 'accounting', kind: 'record' as const,
+      labels: { vi: 'Kế toán', en: 'Accounting' },
+      installedVersion: 1, version: 1,
+    };
+    const sales = {
+      ...summary, templateKey: 'sales', kind: 'application' as const,
+      labels: { vi: 'Bán hàng', en: 'Sales' },
+      installedVersion: 1, version: 2,
+    };
+    const fresh = {
+      ...summary, templateKey: 'fresh', kind: 'application' as const,
+      labels: { vi: 'Kho vận', en: 'Warehouse' },
+      installedVersion: null, version: 1,
+    };
+    expect(foldText('Kế toán Đẹp')).toBe('ke toan dep');
+    expect(filterTemplates([accounting, sales], 'ke toan', 'all', 'vi'))
+      .toEqual([accounting]);
+    expect(filterTemplates([accounting, sales], 'accounting', 'all', 'vi'))
+      .toEqual([accounting]);
+    expect(filterTemplates([accounting, sales, fresh], '', 'all', 'vi',
+      { status: 'upgrade' })).toEqual([sales]);
+    expect(filterTemplates([accounting, sales, fresh], '', 'all', 'vi',
+      { status: 'notInstalled' })).toEqual([fresh]);
+    expect(filterTemplates([accounting, sales, fresh], '', 'all', 'vi',
+      { status: 'installed' })).toEqual([accounting]);
+    // Đề xuất: có bản mới trước, đã cài, chưa cài.
+    expect(filterTemplates([fresh, accounting, sales], '', 'all', 'vi')
+      .map((t) => t.templateKey))
+      .toEqual(['sales', 'accounting', 'fresh']);
+    expect(filterTemplates([sales, accounting], '', 'all', 'en',
+      { sort: 'name' }).map((t) => t.templateKey))
+      .toEqual(['accounting', 'sales']);
+  });
+
+  it('phụ thuộc thiếu theo version tối thiểu', () => {
+    const erp = { ...summary, templateKey: 'erp', installedVersion: 1 };
+    const app = {
+      ...summary, templateKey: 'sales-app',
+      dependsOn: [{ templateKey: 'erp', minVersion: 2 }],
+    };
+    expect(missingDependencies(app, [erp, app]))
+      .toEqual([{ templateKey: 'erp', minVersion: 2 }]);
+    expect(missingDependencies(app,
+      [{ ...erp, installedVersion: 2 }, app])).toEqual([]);
+    expect(missingDependencies(summary, [summary])).toEqual([]);
+  });
+
+  it('nhãn loại hạng mục preview đủ, không mã thô', () => {
+    expect(itemKindLabel('TYPE', 'vi')).toBe('Loại bản ghi');
+    expect(itemKindLabel('SURFACE_ACCESS', 'en'))
+      .toBe('Surface access');
+    expect(itemKindLabel('UNKNOWN_KIND', 'vi')).toBe('');
   });
 });

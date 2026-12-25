@@ -799,26 +799,31 @@ class TemplateInstallAdversarialTest {
                     }
                 }));
         // Designer xem trước được, không cài được; staff không xem diff.
-        service.preview(designer, "leave-request", options(""));
+        TemplateInstallPreview preview = service.preview(designer,
+                "leave-request", options(""));
         RecordStoreException forbidden = assertThrows(
                 RecordStoreException.class,
                 () -> service.install(designer, "leave-request",
-                        options("")));
+                        options(""), preview.previewToken()));
         assertEquals(TemplateErrorCodes.FORBIDDEN,
                 forbidden.errorCode());
         assertThrows(RecordStoreException.class,
                 () -> service.preview(staff, "leave-request",
                         options("")));
         // Claim đang bị giữ: IN_PROGRESS, không ghi gì.
-        TemplateInstallResult racing = service.install(admin,
+        TemplateInstallPreview adminPreview = service.preview(admin,
                 "leave-request", options(""));
+        TemplateInstallResult racing = service.install(admin,
+                "leave-request", options(""),
+                adminPreview.previewToken());
         assertEquals(TemplateInstallResult.Status.IN_PROGRESS,
                 racing.status());
         assertEquals(0, definitions.publishCount);
         // Hậu tố sai hình dạng bị chặn trước mọi ghi.
         assertThrows(RecordStoreException.class,
                 () -> service.install(admin, "leave-request",
-                        options("bad suffix!")));
+                        options("bad suffix!"),
+                        adminPreview.previewToken()));
     }
 
     // ---- Fakes ----
