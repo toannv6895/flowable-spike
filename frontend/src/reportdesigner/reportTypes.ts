@@ -162,11 +162,24 @@ export const OVERFLOW_POLICIES: { value: OverflowPolicy; label: string }[] = [
 
 /** Leaf column. `width` is the legacy/preferred width; every sizing
  *  attribute is optional and additive (schema v1 backward compatible). */
+export type TableWrapMode = "WRAP" | "CLIP" | "ELLIPSIS" | "SCALE_FONT";
+
 export type TableColumn = {
   key: string;
   label: string;
   width: Length;
-  align?: "LEFT" | "CENTER" | "RIGHT";
+  align?: "LEFT" | "CENTER" | "RIGHT" | "JUSTIFY";
+  /** Header alignment, default CENTER (not the column align). */
+  headerAlign?: "LEFT" | "CENTER" | "RIGHT" | "JUSTIFY";
+  verticalAlign?: "TOP" | "MIDDLE" | "BOTTOM";
+  /** WRAP stretches the row; CLIP/ELLIPSIS are single-line text
+   *  only; formatted values always scale font. Legacy
+   *  allowWrap=false maps to CLIP. */
+  wrapMode?: TableWrapMode;
+  /** Detail span above 1 is a design error (fail-closed); header
+   *  spans use columnGroups, footer spans use footerLabel. */
+  colSpan?: number;
+  rowSpan?: number;
   format?: string;
   expression: Expression;
   footerExpression?: Expression;
@@ -175,6 +188,7 @@ export type TableColumn = {
   fixed?: boolean;
   minWidth?: Length;
   preferredWidth?: Length;
+  maxWidth?: Length;
   flexWeight?: number;
   allowWrap?: boolean;
   allowShrink?: boolean;
@@ -213,6 +227,9 @@ export type TableStyleProps = {
   footerBold?: boolean;
   /** Gap (mm) between the last detail/group row and the table footer. */
   footerSpacingMm?: number;
+  /** Cell padding per side (pt); solver + print share the value. */
+  cellPaddingPt?: number;
+  cellPaddingVerticalPt?: number;
 };
 
 export const DEFAULT_TABLE_STYLE: Required<TableStyleProps> = {
@@ -229,6 +246,8 @@ export const DEFAULT_TABLE_STYLE: Required<TableStyleProps> = {
   footerBackgroundColor: "#e6f4f7",
   footerBold: true,
   footerSpacingMm: 3,
+  cellPaddingPt: 4,
+  cellPaddingVerticalPt: 2,
 };
 
 export function tableStyleOf(
@@ -249,10 +268,23 @@ export type RowNumberProps = {
 export type PageNumberMode = "CURRENT" | "CURRENT_TOTAL";
 export type PageNumberProps = { mode?: PageNumberMode };
 
+export type TableFooterLabel = {
+  text: string;
+  colSpan?: number;
+  align?: "LEFT" | "CENTER" | "RIGHT" | "JUSTIFY";
+};
+
 export type TableProps = {
   columns: TableColumn[];
   repeatHeader: boolean;
   headerMode?: TableHeaderMode;
+  /** SUMMARY grand total once (default), PAGE repeats the footer
+   *  row on every page, NONE leaves totals to authored bands. */
+  footerMode?: "SUMMARY" | "PAGE" | "NONE";
+  footerLabel?: TableFooterLabel;
+  groupFooterLabel?: TableFooterLabel;
+  /** Master-detail empty master row: HIDE (default) or SHOW. */
+  emptyDetailRow?: "HIDE" | "SHOW";
   overflowPolicy?: OverflowPolicy;
   columnGroups?: ColumnGroup[];
   style?: TableStyleProps;
@@ -269,6 +301,7 @@ export type ReportElement = {
   text?: string;
   expression?: Expression;
   format?: string;
+  align?: "LEFT" | "CENTER" | "RIGHT" | "JUSTIFY";
   styleKey?: string;
   printWhen?: Expression;
   table?: TableProps;

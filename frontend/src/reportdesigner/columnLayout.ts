@@ -72,13 +72,78 @@ export function dynamicFormat(
 }
 
 const EPS = 1e-9;
-const CHAR_MM = 1.9;
+/** Bold 10pt average glyph advance; mirror of server CHAR_MM. The
+ *  old 1.9mm estimate under-counted wrapped headers ("Số lượng" at
+ *  18mm is two lines, not one). */
+const CHAR_MM = 2.05;
+const SPACE_MM = 1.4;
+const DIGIT_MM = 1.9;
+/** Default total horizontal cell padding, mm (4pt + 4pt). */
+export const DEFAULT_CELL_PADDING_MM = 8 * 25.4 / 72;
 
-export function headerLines(label: string, widthMm: number): number {
-  const plain = (label ?? "").normalize("NFD").replace(/\p{M}+/gu, "");
-  if (!plain.trim()) return 1;
-  const textMm = [...plain].length * CHAR_MM;
-  return Math.max(1, Math.ceil(textMm / Math.max(1, widthMm - 2) - EPS));
+const plainText = (text: string) =>
+  (text ?? "").normalize("NFD").replace(/\p{M}+/gu, "");
+
+/** Word-boundary header wrap estimate, mirror of the server. */
+export function headerLines(label: string, widthMm: number,
+  cellPaddingMm = DEFAULT_CELL_PADDING_MM): number {
+  if (!(label ?? "").trim()) return 1;
+  const available = Math.max(1, widthMm - cellPaddingMm);
+  let lines = 0;
+  for (const paragraph of label.split("\n")) {
+    const plain = plainText(paragraph).trim();
+    if (!plain) { lines += 1; continue; }
+    let paragraphLines = 1;
+    let lineMm = 0;
+    for (const word of plain.split(/\s+/)) {
+      const wordMm = [...word].length * CHAR_MM;
+      if (wordMm > available + EPS) {
+        if (lineMm > 0) { paragraphLines += 1; lineMm = 0; }
+        const wordLines = Math.ceil(wordMm / available - EPS);
+        paragraphLines += wordLines - 1;
+        lineMm = wordMm - (wordLines - 1) * available;
+        continue;
+      }
+      const needed = lineMm === 0 ? wordMm
+        : lineMm + SPACE_MM + wordMm;
+      if (needed > available + EPS) {
+        paragraphLines += 1;
+        lineMm = wordMm;
+      } else {
+        lineMm = needed;
+      }
+    }
+    lines += paragraphLines;
+  }
+  return Math.max(1, lines);
+}
+
+/** Content-derived minimum width, mirror of server contentMinMm:
+ *  header longest word / representative formatted value, capped at
+ *  the preferred width so authored narrow columns keep their width
+ *  but cannot be shrunk further toward 5mm. */
+export function contentMinMm(label: string, preferredMm: number,
+  format?: string, cellPaddingMm = DEFAULT_CELL_PADDING_MM): number {
+  const longestWord = Math.max(0, ...plainText(label ?? "")
+    .split(/\s+/).map((word) => [...word].length));
+  let needed = longestWord * CHAR_MM + cellPaddingMm;
+  const glyphs = format === "#,##0" || format === "#,##0.00" ? 9
+    : format === "#,##0.##" ? 8
+    : format === "0.00%" ? 7
+    : format === "dd/MM/yyyy" || format === "yyyy-MM-dd" ? 10
+    : format === "dd/MM/yyyy HH:mm" ? 16
+    : format === "dd/MM/yyyy HH:mm:ss" ? 19
+    : format === "HH:mm" ? 5 : 0;
+  if (glyphs > 0) {
+    needed = Math.max(needed, glyphs * DIGIT_MM + cellPaddingMm);
+  }
+  const floor = Math.max(5, needed);
+  return preferredMm > 0 ? Math.min(preferredMm, floor) : floor;
+}
+
+export function wrapModeOf(column: TableColumn): string {
+  return column.wrapMode
+    ?? (column.allowWrap === false ? "CLIP" : "WRAP");
 }
 
 /** Expand the dynamic template; sensitive/explicit fields excluded
@@ -136,9 +201,18 @@ export function solveTableLayout(
   landscapeUsableMm: number, usableOverrideMm = 0,
 ): ColumnLayout {
   const table = element.table;
-  const policy: OverflowPolicy = table?.overflowPolicy ?? "DESIGN_ERROR";
-  const usable0 = usableOverrideMm > 0
-    ? usableOverrideMm : element.width.value;
+  const rowNumberMm = table?.rowNumber?.enabled
+    ? (table.rowNumber.widthMm ?? 12) : 0;
+  // STT lives inside the authored width; leaves solve in what is
+  // left. Legacy definitions without an overflow policy keep the
+  // old silent rescale as an explicit shrink (server mirror).
+  const policy: OverflowPolicy = table?.overflowPolicy
+    ?? (rowNumberMm > 0 ? "SHRINK_PROPORTIONAL" : "DESIGN_ERROR");
+  const cellPaddingMm = 2
+    * Math.max(0, Math.min(12, table?.style?.cellPaddingPt ?? 4))
+    * 25.4 / 72;
+  const usable0 = Math.max(0, (usableOverrideMm > 0
+    ? usableOverrideMm : element.width.value) - rowNumberMm);
   const expanded = expandColumns(table?.columns ?? [], fields);
   const diagnostics: ColumnDiagnostic[] = [...expanded.diagnostics];
   const visible = expanded.columns.filter((c) => c.visible !== false);
@@ -156,13 +230,20 @@ export function solveTableLayout(
   }
   const specs: Spec[] = visible.map((column) => {
     let preferred = column.preferredWidth?.value ?? column.width.value;
-    const min = column.minWidth?.value ?? Math.min(preferred, 5);
+    const min = column.minWidth?.value
+      ?? contentMinMm(column.label, preferred, column.format,
+          cellPaddingMm);
     if (min > preferred + EPS) {
       diagnostics.push({ code: "MIN_GT_PREFERRED", error: true,
         message: "Chiều rộng tối thiểu lớn hơn chiều rộng ưu tiên" });
       preferred = min;
     }
-    return { column, min: column.fixed ? preferred : min, base: preferred };
+    const max = column.maxWidth?.value ?? 0;
+    if (max > 0 && preferred > max + EPS) {
+      preferred = max;
+    }
+    return { column, min: column.fixed ? preferred : min,
+      base: preferred };
   });
   const width = specs.map((s) => s.base);
   const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
@@ -175,11 +256,30 @@ export function solveTableLayout(
       if (shrinkable(i)) capacity += Math.max(0, width[i] - s.min);
     });
     if (capacity < deficit - EPS) return false;
+    const preferred = [...width];
     specs.forEach((s, i) => {
       if (!shrinkable(i) || capacity <= EPS) return;
       const cut = deficit * Math.max(0, width[i] - s.min) / capacity;
       width[i] = Math.max(s.min, Math.floor((width[i] - cut) * 100) / 100);
     });
+    // Hand the quantum-flooring residue back (widest room first,
+    // never above preferred) so the table fills its width exactly.
+    let residue = usable - sum(width);
+    while (residue > EPS) {
+      let best = -1;
+      let bestRoom = EPS;
+      specs.forEach((_spec, i) => {
+        const room = preferred[i] - width[i];
+        if (shrinkable(i) && room > bestRoom) {
+          best = i;
+          bestRoom = room;
+        }
+      });
+      if (best < 0) break;
+      const add = Math.min(bestRoom, residue);
+      width[best] += add;
+      residue -= add;
+    }
     return sum(width) <= usable + 0.01;
   };
 
@@ -203,9 +303,11 @@ export function solveTableLayout(
       }
     } else if (policy === "LANDSCAPE") {
       const minTotal = sum(specs.map((s) => s.min));
-      if (landscapeUsableMm >= minTotal - EPS
-          && landscapeUsableMm > usable) {
-        usable = landscapeUsableMm;
+      const landscapeUsable = Math.max(0,
+        landscapeUsableMm - rowNumberMm);
+      if (landscapeUsable >= minTotal - EPS
+          && landscapeUsable > usable) {
+        usable = landscapeUsable;
         landscapeSuggested = true;
         if (sum(width) > usable + EPS && !shrink(usable)) {
           ok = false;
@@ -239,22 +341,36 @@ export function solveTableLayout(
     }
   }
   if (ok && policy !== "SPLIT_HORIZONTAL" && sum(width) < usable - EPS) {
-    const flex = specs.map((_, i) => i)
-      .filter((i) => !specs[i].column.fixed
-        && (specs[i].column.flexWeight ?? 0) > 0);
-    const weightTotal = flex.reduce(
-      (total, i) => total + (specs[i].column.flexWeight ?? 0), 0);
-    if (flex.length > 0 && weightTotal > EPS) {
+    // Flex surplus respects maxWidth ceilings; capped surplus is
+    // redistributed to uncapped flex columns, the rest is leftover.
+    for (let round = 0; round <= specs.length; round++) {
+      if (usable - sum(width) <= EPS) break;
+      const flex = specs.map((_, i) => i)
+        .filter((i) => !specs[i].column.fixed
+          && (specs[i].column.flexWeight ?? 0) > 0
+          && ((specs[i].column.maxWidth?.value ?? 0) <= 0
+            || width[i] < (specs[i].column.maxWidth?.value ?? 0) - EPS));
+      const weightTotal = flex.reduce(
+        (total, i) => total + (specs[i].column.flexWeight ?? 0), 0);
+      if (flex.length === 0 || weightTotal <= EPS) break;
       const surplus = usable - sum(width);
+      let cappedAny = false;
       flex.forEach((i, f) => {
+        const max = specs[i].column.maxWidth?.value ?? 0;
+        const room = max > 0 ? Math.max(0, max - width[i]) : Infinity;
+        const share = surplus * (specs[i].column.flexWeight ?? 0)
+          / weightTotal;
+        let add: number;
         if (f === flex.length - 1) {
-          width[i] = usable - (sum(width) - width[i]);
+          add = Math.min(room, usable - sum(width));
+          if (room < usable - sum(width) - EPS) cappedAny = true;
         } else {
-          const share = surplus * (specs[i].column.flexWeight ?? 0)
-            / weightTotal;
-          width[i] += Math.floor(share * 100) / 100;
+          add = Math.min(room, Math.floor(share * 100) / 100);
+          if (room < share - EPS) cappedAny = true;
         }
+        width[i] += Math.max(0, add);
       });
+      if (!cappedAny) break;
     }
   }
 
@@ -266,11 +382,11 @@ export function solveTableLayout(
       currentPage = pageOf[i];
       x = 0;
     }
-    const lines = headerLines(s.column.label, width[i]);
+    const lines = headerLines(s.column.label, width[i], cellPaddingMm);
     leaves.push({
       key: s.column.key, column: s.column, xMm: x, widthMm: width[i],
-      headerLines: s.column.allowWrap === false ? 1 : lines,
-      headerWrap: s.column.allowWrap !== false
+      headerLines: wrapModeOf(s.column) === "WRAP" ? lines : 1,
+      headerWrap: wrapModeOf(s.column) === "WRAP"
         && (lines > 1 || (width[i] < s.base - EPS
           && policy === "HEADER_WRAP")),
       page: pageOf[i],

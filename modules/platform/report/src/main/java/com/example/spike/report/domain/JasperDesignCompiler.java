@@ -62,6 +62,8 @@ import net.sf.jasperreports.engine.type.ScaleImageEnum;
 import net.sf.jasperreports.engine.type.SortFieldTypeEnum;
 import net.sf.jasperreports.engine.type.SortOrderEnum;
 import net.sf.jasperreports.engine.type.SplitTypeEnum;
+import net.sf.jasperreports.engine.type.StretchTypeEnum;
+import net.sf.jasperreports.engine.type.VerticalTextAlignEnum;
 import net.sf.jasperreports.engine.type.VerticalImageAlignEnum;
 import net.sf.jasperreports.engine.type.WhenNoDataTypeEnum;
 
@@ -338,6 +340,16 @@ public final class JasperDesignCompiler {
             jr.setValueClass(valueClass(str(field.get("type"))));
             design.addField(jr);
         }
+        // Master-detail flattening marks the synthetic row of an
+        // empty master; the detail band printWhen reads it to hide
+        // the blank bordered row (emptyDetailRow=HIDE, the default).
+        if (map(dataset.get("detail")) != null
+                && !design.getFieldsMap().containsKey("__detailEmpty")) {
+            JRDesignField jr = new JRDesignField();
+            jr.setName("__detailEmpty");
+            jr.setValueClass(Boolean.class);
+            design.addField(jr);
+        }
     }
 
     private static Class<?> valueClass(String type) {
@@ -540,22 +552,42 @@ public final class JasperDesignCompiler {
                 case "PAGE_HEADER" -> design.setPageHeader(table != null
                         && "REPEAT".equals(headerMode)
                         ? mergeHeader(ctx, jr, table) : jr);
-                case "PAGE_FOOTER" -> design.setPageFooter(jr);
-                case "SUMMARY" -> design.setSummary(mergeSummary(ctx, jr, table));
+                case "PAGE_FOOTER" -> design.setPageFooter(table != null
+                        && "PAGE".equals(footerMode(table))
+                        && hasFooter(table, "footerExpression")
+                        ? mergeBelow(tableFooterBand(ctx, table, false), jr)
+                        : jr);
+                case "SUMMARY" -> design.setSummary(table != null
+                        && "SUMMARY".equals(footerMode(table))
+                        ? mergeSummary(ctx, jr, table) : jr);
                 case "NO_DATA" -> design.setNoData(jr);
                 case "DETAIL" -> ((JRDesignSection) design.getDetailSection()).addBand(jr);
                 case "GROUP_HEADER" -> ((JRDesignSection) groups
                         .get(str(band.get("groupKey"))).getGroupHeaderSection()).addBand(jr);
                 case "GROUP_FOOTER" -> ((JRDesignSection) groups
-                        .get(str(band.get("groupKey"))).getGroupFooterSection()).addBand(mergeGroupFooter(ctx, jr, table));
+                        .get(str(band.get("groupKey"))).getGroupFooterSection()).addBand(
+                                table != null && !"NONE".equals(
+                                        footerMode(table))
+                                        ? mergeGroupFooter(ctx, jr, table)
+                                        : jr);
                 default -> throw new IllegalArgumentException(
                         "Loại dải không hỗ trợ: " + band.get("type"));
             }
         }
-        if (table != null && !hasSummary && hasFooter(table, "footerExpression")) {
+        boolean hasPageFooter = bands.stream()
+                .anyMatch(b -> "PAGE_FOOTER".equals(str(b.get("type"))));
+        if (table != null && !hasPageFooter
+                && "PAGE".equals(footerMode(table))
+                && hasFooter(table, "footerExpression")) {
+            design.setPageFooter(tableFooterBand(ctx, table, false));
+        }
+        if (table != null && !hasSummary
+                && "SUMMARY".equals(footerMode(table))
+                && hasFooter(table, "footerExpression")) {
             design.setSummary(tableFooterBand(ctx, table, false));
         }
         if (table != null && !hasGroupFooterBand && !groups.isEmpty()
+                && !"NONE".equals(footerMode(table))
                 && hasFooter(table, "groupFooterExpression")) {
             JRDesignGroup first = groups.values().iterator().next();
             ((JRDesignSection) first.getGroupFooterSection())
@@ -570,10 +602,19 @@ public final class JasperDesignCompiler {
         for (Map<String, Object> band : bands) {
             if ("GROUP_HEADER".equals(str(band.get("type")))
                     && groups.get(str(band.get("groupKey"))) != null) {
+                // Header + one detail row + group footer (unless the
+                // author opted out of keepWithPrevious): a group must
+                // not strand its header or subtotal at a page edge.
+                Map<String, Object> footerBand = groupBand(bands,
+                        "GROUP_FOOTER", str(band.get("groupKey")));
+                int footerHeight = footerBand != null
+                        && !Boolean.FALSE.equals(
+                                footerBand.get("keepWithPrevious"))
+                        ? pt(lengthMm(map(footerBand.get("height")))) : 0;
                 groups.get(str(band.get("groupKey")))
                         .setMinHeightToStartNewPage(
                                 pt(lengthMm(map(band.get("height"))))
-                                        + detailHeight);
+                                        + detailHeight + footerHeight);
             }
         }
     }
@@ -581,8 +622,17 @@ public final class JasperDesignCompiler {
     private JRDesignBand band(Ctx ctx, Map<String, Object> band) {
         JRDesignBand jr = new JRDesignBand();
         jr.setHeight(Math.max(1, pt(lengthMm(map(band.get("height"))))));
+        boolean detailWithTableBand = "DETAIL".equals(str(band.get("type")))
+                && list(band.get("elements")).stream()
+                        .anyMatch(e -> "TABLE".equals(str(e.get("type"))));
+        // A table row is one record: keep it whole on one page
+        // (multiline cell moves with its row) unless the author
+        // explicitly chose a split type. Summary/group bands keep
+        // together so totals never strand alone on the last page.
         String splitDefault = "GROUP_HEADER".equals(str(band.get("type")))
                 || "GROUP_FOOTER".equals(str(band.get("type")))
+                || "SUMMARY".equals(str(band.get("type")))
+                || detailWithTableBand
                 ? "PREVENT" : "STRETCH";
         jr.setSplitType(switch (str(band.get("splitType")) == null
                 ? splitDefault : str(band.get("splitType"))) {
@@ -593,6 +643,15 @@ public final class JasperDesignCompiler {
         if (band.get("printWhen") != null) {
             jr.setPrintWhenExpression(expression(
                     compileExpr(map(band.get("printWhen")))));
+        }
+        if (detailWithTableBand && hideEmptyDetailRow(ctx, band)) {
+            String notEmpty = "$F{__detailEmpty} == null"
+                    + " || !Boolean.TRUE.equals($F{__detailEmpty})";
+            String existing = jr.getPrintWhenExpression() == null ? null
+                    : jr.getPrintWhenExpression().getText();
+            jr.setPrintWhenExpression(expression(existing == null
+                    ? notEmpty
+                    : "(" + existing + ") && (" + notEmpty + ")"));
         }
         for (Map<String, Object> element : list(band.get("elements"))) {
             addElement(ctx, jr::addElement, element);
@@ -689,9 +748,18 @@ public final class JasperDesignCompiler {
             }
             case "FIELD" -> {
                 JRDesignTextField field = textField(
-                        compileExpr(map(element.get("expression"))),
+                        coalesceAggregate(ctx,
+                                map(element.get("expression")),
+                                compileExpr(map(
+                                        element.get("expression")))),
                         x, y, width, height, style,
-                        str(element.get("format")), null, element);
+                        str(element.get("format")),
+                        str(element.get("align")) == null
+                                && str(element.get("format")) != null
+                                && !DATE_FORMATS.contains(
+                                        str(element.get("format")))
+                                ? "RIGHT" : str(element.get("align")),
+                        element);
                 applyEvaluationTime(ctx, field,
                         map(element.get("expression")));
                 group.accept(field);
@@ -1297,7 +1365,9 @@ public final class JasperDesignCompiler {
                               boolean headerBold, boolean zebra,
                               Color oddRow, Color evenRow,
                               Color footerBackground, boolean footerBold,
-                              double footerSpacingMm) {
+                              double footerSpacingMm,
+                              int cellPaddingPt,
+                              int cellPaddingVerticalPt) {
     }
 
     private TableStyle tableStyle(Map<String, Object> tableElement) {
@@ -1333,13 +1403,28 @@ public final class JasperDesignCompiler {
                 color(style.get("evenRowColor"), "#f6f9fb"),
                 color(style.get("footerBackgroundColor"), "#e6f4f7"),
                 !Boolean.FALSE.equals(style.get("footerBold")),
-                number(style.get("footerSpacingMm"), 3));
+                number(style.get("footerSpacingMm"), 3),
+                paddingPt(style.get("cellPaddingPt"), 4, 12),
+                paddingPt(style.get("cellPaddingVerticalPt"), 2, 8));
     }
 
     private static Color color(Object raw, String fallback) {
         String hex = raw instanceof String value
                 && value.matches("#[0-9A-Fa-f]{6}") ? value : fallback;
         return Color.decode(hex);
+    }
+
+    private static int paddingPt(Object raw, int fallback, int max) {
+        if (raw == null) {
+            return fallback;
+        }
+        if (!(raw instanceof Number n)
+                || !Double.isFinite(n.doubleValue())
+                || n.doubleValue() < 0 || n.doubleValue() > max) {
+            throw new IllegalArgumentException(
+                    "REPORT_TABLE_CELL_PADDING: " + raw);
+        }
+        return (int) Math.round(n.doubleValue());
     }
 
     private static float number(Object raw, double fallback) {
@@ -1353,10 +1438,26 @@ public final class JasperDesignCompiler {
     private void applyTableCell(
             net.sf.jasperreports.engine.design.JRDesignTextElement cell,
             TableStyle style, CellRole role, boolean first, boolean last) {
-        cell.getLineBox().setLeftPadding(4);
-        cell.getLineBox().setRightPadding(4);
-        cell.getLineBox().setTopPadding(2);
-        cell.getLineBox().setBottomPadding(2);
+        applyTableCell(cell, style, role, first, last, null);
+    }
+
+    private void applyTableCell(
+            net.sf.jasperreports.engine.design.JRDesignTextElement cell,
+            TableStyle style, CellRole role, boolean first, boolean last,
+            String verticalAlign) {
+        cell.getLineBox().setLeftPadding(style.cellPaddingPt());
+        cell.getLineBox().setRightPadding(style.cellPaddingPt());
+        cell.getLineBox().setTopPadding(style.cellPaddingVerticalPt());
+        cell.getLineBox().setBottomPadding(
+                style.cellPaddingVerticalPt());
+        cell.setVerticalTextAlign(verticalAlign(verticalAlign));
+        if (role != CellRole.HEADER) {
+            // Border/background of every cell in a row stretches to
+            // the tallest (wrapped) cell: no half-height grid boxes
+            // beside a multiline name. Header group spans keep their
+            // own row height, so headers do not stretch.
+            cell.setStretchType(StretchTypeEnum.CONTAINER_HEIGHT);
+        }
         boolean top = switch (style.borderPreset()) {
             case "GRID" -> true;
             case "HORIZONTAL", "OUTER" -> role == CellRole.HEADER
@@ -1386,6 +1487,14 @@ public final class JasperDesignCompiler {
             cell.setBackcolor(style.footerBackground());
             cell.setBold(style.footerBold());
         }
+    }
+
+    private VerticalTextAlignEnum verticalAlign(String align) {
+        return switch (align == null ? "MIDDLE" : align) {
+            case "TOP" -> VerticalTextAlignEnum.TOP;
+            case "BOTTOM" -> VerticalTextAlignEnum.BOTTOM;
+            default -> VerticalTextAlignEnum.MIDDLE;
+        };
     }
 
     private void pen(net.sf.jasperreports.engine.base.JRBoxPen pen,
@@ -1433,19 +1542,22 @@ public final class JasperDesignCompiler {
     }
 
     private double rowNumberWidthMm(Map<String, Object> tableElement) {
-        return rowNumberEnabled(tableElement)
-                ? number(map(map(tableElement.get("table"))
-                        .get("rowNumber")).get("widthMm"), 12)
-                : 0;
+        return ReportTableLayout.rowNumberMm(
+                map(tableElement.get("table")));
     }
 
-    /** Leaf columns shrink proportionally to make room for the STT
-     *  column inside the authored table width. */
-    private double leafScale(ReportTableLayout.Parsed parsed,
-                             Map<String, Object> tableElement) {
-        double stt = rowNumberWidthMm(tableElement);
-        double total = parsed.result().totalMm();
-        return stt > 0 && total > 0 ? total / (total + stt) : 1;
+    /** Cumulative pt geometry: each cell edge is rounded once from
+     *  the solved mm edge, so adjacent cells share an edge exactly
+     *  (no 1pt gaps/overlaps from rounding x and width separately)
+     *  and header/detail/footer land on identical edges. */
+    private record CellGeom(int x, int width) {
+    }
+
+    private CellGeom geom(int originX, int sttWidth, double xMm,
+                          double widthMm) {
+        int x = originX + sttWidth + pt(xMm);
+        int end = originX + sttWidth + pt(xMm + widthMm);
+        return new CellGeom(x, Math.max(1, end - x));
     }
 
     private String rowNumberExpression(Ctx ctx,
@@ -1478,6 +1590,36 @@ public final class JasperDesignCompiler {
         return "$V{" + name + "}";
     }
 
+    /** Text adjust for a table cell from its wrap contract.
+     *  Formatted values (number/date) always scale the font: they
+     *  never wrap mid-number and never clip a digit, whatever the
+     *  legacy allowWrap flag says. Plain text wraps and stretches
+     *  the row, or clips/ellipsises to one line when declared. */
+    private void applyWrapMode(JRDesignTextField field,
+                               Map<String, Object> column) {
+        String mode = ReportTableLayout.wrapMode(column);
+        if (mode == null) {
+            throw new IllegalArgumentException(
+                    "REPORT_TABLE_WRAP_MODE: " + column.get("wrapMode"));
+        }
+        boolean formatted = str(column.get("format")) != null;
+        switch (mode) {
+            case "CLIP", "ELLIPSIS" -> field.setTextAdjust(formatted
+                    ? net.sf.jasperreports.engine.type.TextAdjustEnum
+                            .SCALE_FONT
+                    : net.sf.jasperreports.engine.type.TextAdjustEnum
+                            .CUT_TEXT);
+            case "SCALE_FONT" -> field.setTextAdjust(
+                    net.sf.jasperreports.engine.type.TextAdjustEnum
+                            .SCALE_FONT);
+            default -> field.setTextAdjust(formatted
+                    ? net.sf.jasperreports.engine.type.TextAdjustEnum
+                            .SCALE_FONT
+                    : net.sf.jasperreports.engine.type.TextAdjustEnum
+                            .STRETCH_HEIGHT);
+        }
+    }
+
     private void addTableColumns(Ctx ctx,
                                  java.util.function.Consumer<JRDesignElement> group,
                                  Map<String, Object> element) {
@@ -1489,8 +1631,7 @@ public final class JasperDesignCompiler {
         int y = pt(lengthMm(map(element.get("y"))));
         int height = Math.min(TABLE_ROW_MAX_PT,
                 Math.max(1, pt(lengthMm(map(element.get("height"))))));
-        double scale = leafScale(parsed, element);
-        int sttWidth = pt(rowNumberWidthMm(element));
+        int sttWidth = pt(parsed.rowNumberMm());
         var leaves = parsed.result().leaves();
         if (sttWidth > 0) {
             JRDesignTextField stt = textField(
@@ -1506,23 +1647,31 @@ public final class JasperDesignCompiler {
             Map<String, Object> column = byKey.get(leaf.key());
             boolean masked = ctx.tainted().contains("column:"
                     + str(element.get("key")) + "." + leaf.key());
-            JRDesignTextField field = textField(
-                    masked ? "\"***\""
-                            : compileExpr(map(column.get("expression"))),
-                    originX + sttWidth + pt(leaf.xMm() * scale), y,
-                    Math.max(1, pt(leaf.widthMm() * scale)),
-                    height, detailStyle, masked ? null : str(column.get("format")),
-                    str(column.get("align")), element);
-            if (Boolean.FALSE.equals(column.get("allowWrap"))) {
-                field.setTextAdjust(
-                        net.sf.jasperreports.engine.type.TextAdjustEnum.CUT_TEXT);
+            String expressionText = masked ? "\"***\""
+                    : compileExpr(map(column.get("expression")));
+            if (!masked && "ELLIPSIS".equals(
+                    ReportTableLayout.wrapMode(column))
+                    && str(column.get("format")) == null) {
+                int maxChars = Math.max(2, (int) Math.floor(
+                        (leaf.widthMm() - parsed.cellPaddingMm())
+                                / 1.9));
+                expressionText = DOMAIN + "ReportMath.ellipsis("
+                        + expressionText + ", " + maxChars + ")";
             }
+            CellGeom cell = geom(originX, sttWidth, leaf.xMm(),
+                    leaf.widthMm());
+            JRDesignTextField field = textField(expressionText, cell.x(),
+                    y, cell.width(), height, detailStyle,
+                    masked ? null : str(column.get("format")),
+                    str(column.get("align")), element);
+            applyWrapMode(field, column);
             if (!masked) {
                 applyEvaluationTime(ctx, field,
                         map(column.get("expression")));
             }
             applyTableCell(field, style, CellRole.DETAIL,
-                    i == 0 && sttWidth == 0, i == leaves.size() - 1);
+                    i == 0 && sttWidth == 0, i == leaves.size() - 1,
+                    str(column.get("verticalAlign")));
             group.accept(field);
         }
     }
@@ -1534,23 +1683,39 @@ public final class JasperDesignCompiler {
         TableStyle style = tableStyle(tableElement);
         int rowHeight = Math.min(TABLE_ROW_MAX_PT,
                 Math.max(14, pt(lengthMm(map(tableElement.get("height"))))));
-        int groupRows = parsed.result().spans().stream()
+        // Group header rows grow with their own label wrap, leaf
+        // header row grows with the tallest leaf label: the band
+        // height is the sum, so wrapped header text never overflows
+        // into the first detail row.
+        int groupDepth = parsed.result().spans().stream()
                 .mapToInt(span -> span.depth() + 1).max().orElse(0);
+        int[] depthLines = new int[groupDepth];
+        for (ReportColumnLayout.Span span : parsed.result().spans()) {
+            depthLines[span.depth()] = Math.max(depthLines[span.depth()],
+                    ReportColumnLayout.headerLines(span.label(),
+                            span.widthMm(), parsed.cellPaddingMm()));
+        }
+        int[] depthY = new int[groupDepth];
+        int groupHeight = 0;
+        for (int d = 0; d < groupDepth; d++) {
+            depthY[d] = groupHeight;
+            groupHeight += Math.max(1, depthLines[d]) * rowHeight;
+        }
         int headerLines = parsed.result().leaves().stream()
                 .mapToInt(ReportColumnLayout.Leaf::headerLines).max()
                 .orElse(1);
         JRDesignBand band = new JRDesignBand();
-        band.setHeight((groupRows + headerLines) * rowHeight);
+        band.setHeight(groupHeight + headerLines * rowHeight);
         int originX = pt(lengthMm(map(tableElement.get("x"))));
-        double scale = leafScale(parsed, tableElement);
-        int sttWidth = pt(rowNumberWidthMm(tableElement));
+        int sttWidth = pt(parsed.rowNumberMm());
         var leaves = parsed.result().leaves();
+        double totalMm = parsed.result().totalMm();
         if (sttWidth > 0) {
             String text = str(map(map(tableElement.get("table"))
                     .get("rowNumber")).get("label"));
             JRDesignTextField label = stretchText(
                     text == null || text.isBlank() ? "STT" : text,
-                    originX, groupRows * rowHeight, sttWidth,
+                    originX, groupHeight, sttWidth,
                     headerLines * rowHeight, "base", "CENTER", null,
                     style.headerBold());
             applyTableCell(label, style, CellRole.HEADER, true,
@@ -1558,28 +1723,47 @@ public final class JasperDesignCompiler {
             band.addElement(label);
         }
         for (ReportColumnLayout.Span span : parsed.result().spans()) {
+            CellGeom cell = geom(originX, sttWidth, span.xMm(),
+                    span.widthMm());
             JRDesignTextField label = stretchText(
                     span.label() == null ? "" : span.label(),
-                    originX + sttWidth + pt(span.xMm() * scale),
-                    span.depth() * rowHeight,
-                    Math.max(1, pt(span.widthMm() * scale)), rowHeight,
+                    cell.x(), depthY[span.depth()], cell.width(),
+                    Math.max(1, depthLines[span.depth()]) * rowHeight,
                     "base", "CENTER", null, style.headerBold());
-            applyTableCell(label, style, CellRole.HEADER, false, false);
+            applyTableCell(label, style, CellRole.HEADER,
+                    span.xMm() <= 0 && sttWidth == 0,
+                    span.xMm() + span.widthMm() >= totalMm - 0.01);
             band.addElement(label);
         }
         for (int i = 0; i < leaves.size(); i++) {
             ReportColumnLayout.Leaf leaf = leaves.get(i);
             Map<String, Object> column = byKey.get(leaf.key());
+            CellGeom cell = geom(originX, sttWidth, leaf.xMm(),
+                    leaf.widthMm());
+            // Header alignment is its own contract (default CENTER,
+            // the grid convention); it no longer inherits the
+            // right-alignment of a money column.
+            String headerAlign = str(column.get("headerAlign")) == null
+                    ? "CENTER" : str(column.get("headerAlign"));
             JRDesignTextField label = stretchText(
                     str(column.get("label")) == null
                             ? "" : str(column.get("label")),
-                    originX + sttWidth + pt(leaf.xMm() * scale),
-                    groupRows * rowHeight,
-                    Math.max(1, pt(leaf.widthMm() * scale)),
-                    headerLines * rowHeight, "base",
-                    str(column.get("align")), null, style.headerBold());
+                    cell.x(), groupHeight, cell.width(),
+                    headerLines * rowHeight, "base", headerAlign, null,
+                    style.headerBold());
+            String wrap = ReportTableLayout.wrapMode(column);
+            if ("CLIP".equals(wrap) || "ELLIPSIS".equals(wrap)) {
+                label.setTextAdjust(
+                        net.sf.jasperreports.engine.type.TextAdjustEnum
+                                .CUT_TEXT);
+            } else if ("SCALE_FONT".equals(wrap)) {
+                label.setTextAdjust(
+                        net.sf.jasperreports.engine.type.TextAdjustEnum
+                                .SCALE_FONT);
+            }
             applyTableCell(label, style, CellRole.HEADER,
-                    i == 0 && sttWidth == 0, i == leaves.size() - 1);
+                    i == 0 && sttWidth == 0, i == leaves.size() - 1,
+                    str(column.get("verticalAlign")));
             band.addElement(label);
         }
         return band;
@@ -1593,17 +1777,52 @@ public final class JasperDesignCompiler {
         TableStyle style = tableStyle(tableElement);
         String prop = groupFooter
                 ? "groupFooterExpression" : "footerExpression";
-        int height = Math.min(TABLE_ROW_MAX_PT,
+        int rowHeight = Math.min(TABLE_ROW_MAX_PT,
                 Math.max(14, pt(lengthMm(map(tableElement.get("height"))))));
         int spacing = pt(style.footerSpacingMm());
-        JRDesignBand band = new JRDesignBand();
-        band.setHeight(spacing + height);
         int originX = pt(lengthMm(map(tableElement.get("x"))));
-        double scale = leafScale(parsed, tableElement);
-        int sttWidth = pt(rowNumberWidthMm(tableElement));
+        int sttWidth = pt(parsed.rowNumberMm());
         String resetGroup = groupFooter ? firstGroupKey(ctx) : null;
         var leaves = parsed.result().leaves();
-        if (sttWidth > 0) {
+        // Supported colSpan: one label cell over the first leaf
+        // columns (plus STT), totals keep their own columns. The
+        // validator refuses a label covering a total cell.
+        Map<String, Object> footerLabel = map(map(
+                tableElement.get("table")).get(groupFooter
+                        ? "groupFooterLabel" : "footerLabel"));
+        int labelSpan = footerLabel != null
+                && footerLabel.get("colSpan") instanceof Number n
+                ? Math.min(n.intValue(), leaves.size()) : 0;
+        int height = rowHeight;
+        if (labelSpan > 0) {
+            double labelWidthMm = leaves.subList(0, labelSpan).stream()
+                    .mapToDouble(ReportColumnLayout.Leaf::widthMm).sum()
+                    + parsed.rowNumberMm();
+            int labelLines = ReportColumnLayout.headerLines(
+                    str(footerLabel.get("text")), labelWidthMm,
+                    parsed.cellPaddingMm());
+            height = Math.max(rowHeight, labelLines * rowHeight);
+        }
+        JRDesignBand band = new JRDesignBand();
+        band.setHeight(spacing + height);
+        int firstLeaf = 0;
+        if (labelSpan > 0) {
+            double coveredMm = leaves.subList(0, labelSpan).stream()
+                    .mapToDouble(ReportColumnLayout.Leaf::widthMm).sum();
+            CellGeom cell = geom(originX, 0, 0,
+                    parsed.rowNumberMm() + coveredMm);
+            JRDesignTextField label = stretchText(
+                    str(footerLabel.get("text")) == null
+                            ? "" : str(footerLabel.get("text")),
+                    cell.x(), spacing, cell.width(), height, "base",
+                    str(footerLabel.get("align")) == null ? "LEFT"
+                            : str(footerLabel.get("align")),
+                    null, style.footerBold());
+            applyTableCell(label, style, CellRole.FOOTER, true,
+                    labelSpan >= leaves.size());
+            band.addElement(label);
+            firstLeaf = labelSpan;
+        } else if (sttWidth > 0) {
             JRDesignStaticText blank = new JRDesignStaticText();
             blank.setText("");
             blank.setX(originX);
@@ -1615,11 +1834,11 @@ public final class JasperDesignCompiler {
                     leaves.isEmpty());
             band.addElement(blank);
         }
-        for (int i = 0; i < leaves.size(); i++) {
+        for (int i = firstLeaf; i < leaves.size(); i++) {
             ReportColumnLayout.Leaf leaf = leaves.get(i);
             Map<String, Object> column = byKey.get(leaf.key());
-            int x = originX + sttWidth + pt(leaf.xMm() * scale);
-            int width = Math.max(1, pt(leaf.widthMm() * scale));
+            CellGeom cell = geom(originX, sttWidth, leaf.xMm(),
+                    leaf.widthMm());
             if (column.get(prop) != null) {
                 boolean masked = ctx.tainted().contains(
                         (groupFooter ? "groupsubtotal:" : "subtotal:")
@@ -1627,27 +1846,42 @@ public final class JasperDesignCompiler {
                                 + leaf.key());
                 JRDesignTextField field = textField(
                         masked ? "\"***\""
-                                : compileExpr(map(column.get(prop)),
-                                        aggregate -> footerVariable(ctx,
-                                                aggregate, resetGroup)),
-                        x, spacing, width, height, "base",
+                                : coalesceAggregate(ctx,
+                                        map(column.get(prop)),
+                                        compileExpr(map(column.get(prop)),
+                                                aggregate -> footerVariable(
+                                                        ctx, aggregate,
+                                                        resetGroup))),
+                        cell.x(), spacing, cell.width(), height, "base",
                         masked ? null : str(column.get("format")),
                         str(column.get("align")), null);
+                applyWrapMode(field, column);
+                if (!groupFooter && "PAGE".equals(
+                        footerMode(tableElement))) {
+                    // Repeating page footer shows the final grand
+                    // total on every page, not a running subtotal.
+                    field.setEvaluationTime(EvaluationTimeEnum.REPORT);
+                }
                 applyTableCell(field, style, CellRole.FOOTER,
-                        i == 0 && sttWidth == 0, i == leaves.size() - 1);
+                        i == 0 && sttWidth == 0,
+                        i == leaves.size() - 1,
+                        str(column.get("verticalAlign")));
                 band.addElement(field);
             } else {
-                // Blank footer cell keeps the border/background continuous
-                // instead of leaving a hole under non-total columns.
+                // Blank footer cell keeps the border/background
+                // continuous instead of leaving a hole under
+                // non-total columns.
                 JRDesignStaticText blank = new JRDesignStaticText();
                 blank.setText("");
-                blank.setX(x);
+                blank.setX(cell.x());
                 blank.setY(spacing);
-                blank.setWidth(width);
+                blank.setWidth(cell.width());
                 blank.setHeight(height);
                 blank.setStyleNameReference("base");
                 applyTableCell(blank, style, CellRole.FOOTER,
-                        i == 0 && sttWidth == 0, i == leaves.size() - 1);
+                        i == 0 && sttWidth == 0,
+                        i == leaves.size() - 1,
+                        str(column.get("verticalAlign")));
                 band.addElement(blank);
             }
         }
@@ -1760,6 +1994,39 @@ public final class JasperDesignCompiler {
                 ? "FIRST" : "REPEAT";
     }
 
+    /** SUMMARY (grand total once, default), PAGE (footer row repeats
+     *  on every page) or NONE (authored summary band carries the
+     *  total; no auto footer row is merged under it). */
+    private String footerMode(Map<String, Object> tableElement) {
+        String mode = str(map(tableElement.get("table"))
+                .get("footerMode"));
+        if (mode == null) {
+            return "SUMMARY";
+        }
+        if (!java.util.Set.of("SUMMARY", "PAGE", "NONE").contains(mode)) {
+            throw new IllegalArgumentException(
+                    "REPORT_TABLE_FOOTER_MODE: " + mode);
+        }
+        return mode;
+    }
+
+    /** Master-detail empty master: hide the synthetic blank detail
+     *  row by default; emptyDetailRow=SHOW restores the legacy row. */
+    private boolean hideEmptyDetailRow(Ctx ctx,
+                                       Map<String, Object> band) {
+        if (map(map(ctx.definition().get("dataset"))
+                .get("detail")) == null) {
+            return false;
+        }
+        for (Map<String, Object> element : list(band.get("elements"))) {
+            if ("TABLE".equals(str(element.get("type")))) {
+                return !"SHOW".equals(str(map(element.get("table"))
+                        .get("emptyDetailRow")));
+            }
+        }
+        return false;
+    }
+
     private JRDesignBand mergeSummary(Ctx ctx, JRDesignBand existing,
                                       Map<String, Object> table) {
         if (table == null || !hasFooter(table, "footerExpression")) {
@@ -1781,6 +2048,31 @@ public final class JasperDesignCompiler {
                                      boolean groupFooter) {
         return mergeBelow(existing,
                 tableFooterBand(ctx, table, groupFooter));
+    }
+
+    /**
+     * SUM/COUNT over an all-null group (empty master-detail master)
+     * evaluates to null in Jasper and prints a blank subtotal cell;
+     * a money/count total of nothing is 0. AVERAGE/MIN/MAX keep
+     * blank: no observation is not zero.
+     */
+    private String coalesceAggregate(Ctx ctx,
+                                     Map<String, Object> expr,
+                                     String compiled) {
+        String calculation = null;
+        if ("VARIABLE".equals(str(expr.get("kind")))) {
+            Map<String, Object> variable =
+                    ctx.variablesByKey().get(str(expr.get("ref")));
+            calculation = variable == null ? null
+                    : str(variable.get("calculation"));
+        } else if ("FUNCTION".equals(str(expr.get("kind")))) {
+            calculation = str(expr.get("function"));
+        }
+        if ("SUM".equals(calculation) || "COUNT".equals(calculation)) {
+            return DOMAIN + "ReportMath.coalesce(" + compiled
+                    + ", java.math.BigDecimal.ZERO)";
+        }
+        return compiled;
     }
 
     /**
