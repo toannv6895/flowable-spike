@@ -307,9 +307,9 @@ public final class ReportDatasetResolver {
             }
             rows.add(row);
         }
-        if (rows.isEmpty()) {
-            rows.add(blankRow(fields));
-        }
+        // 0 rows stay 0: compiler prints ALL_SECTIONS_NO_DETAIL
+        // (or NO_DATA band); a fabricated blank row would make
+        // COUNT/totals/chart see one null record.
         return new Resolved(rows, totalCount, truncated,
                 List.copyOf(masked),
                 fields.stream().map(DatasetField::key).toList(),
@@ -805,9 +805,9 @@ public final class ReportDatasetResolver {
             }
             rows.add(row);
         }
-        if (rows.isEmpty()) {
-            rows.add(blankRow(fields));
-        }
+        // 0 rows stay 0: compiler prints ALL_SECTIONS_NO_DETAIL
+        // (or NO_DATA band); a fabricated blank row would make
+        // COUNT/totals/chart see one null record.
         return new Resolved(rows, input.size(), false, List.of(),
                 fields.stream().map(DatasetField::key).toList(),
                 "sample");
@@ -1162,11 +1162,6 @@ public final class ReportDatasetResolver {
         return fields;
     }
 
-    private Map<String, Object> blankRow(List<DatasetField> fields) {
-        Map<String, Object> blank = new LinkedHashMap<>();
-        fields.forEach(field -> blank.put(field.key(), null));
-        return blank;
-    }
 
     private Object rawValue(RecordView view, String key) {
         return switch (key) {

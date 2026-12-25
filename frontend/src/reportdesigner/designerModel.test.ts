@@ -276,6 +276,59 @@ describe("designerModel", () => {
     expect(codes).toContain("GAUGE_RANGE");
   });
 
+  it("palette defaults dung duoc: toc/container/map/crosstab/chart", () => {
+    const def = invoice();
+    def.dataset.fields.push(
+      { key: "lat", label: "Vĩ độ", type: "NUMBER" },
+      { key: "lon", label: "Kinh độ", type: "NUMBER" },
+      { key: "approved", label: "Duyệt", type: "BOOLEAN" });
+    expect(defaultElement("TOC", def).toc?.entries).toHaveLength(3);
+    expect(defaultElement("CONTAINER", def)
+      .container?.children).toHaveLength(1);
+    const map = defaultElement("MAP", def);
+    expect(map.map?.latitudeField).toBe("lat");
+    expect(map.map?.longitudeField).toBe("lon");
+    expect(defaultElement("SHAPE", def).shapeKind).toBe("RECTANGLE");
+    expect(defaultElement("LINE", def).direction).toBe("HORIZONTAL");
+    expect(defaultElement("QR_CODE", def).barcode?.symbology).toBe("QR");
+    expect(defaultElement("DATE_TIME", def).expression).toBeUndefined();
+    const placed = invoice();
+    placed.dataset.fields = def.dataset.fields;
+    for (const type of ["TOC", "CONTAINER", "CROSSTAB"] as const) {
+      const band = type === "CONTAINER" ? "title" : "summary";
+      const withEl = addElement(placed, band,
+        defaultElement(type, placed));
+      const codes = validateLocal(withEl).map((i) => i.code);
+      expect(codes).not.toContain("TOC_ENTRIES");
+      expect(codes).not.toContain("CONTAINER_CHILDREN");
+      expect(codes).not.toContain("CROSSTAB_AGG");
+      expect(codes).not.toContain("ELEMENT_PLACEMENT");
+    }
+    const crosstab = defaultElement("CROSSTAB", placed);
+    crosstab.crosstab = { ...crosstab.crosstab!, aggregation: "MIN" };
+    expect(validateLocal(addElement(placed, "summary", crosstab))
+      .map((i) => i.code)).not.toContain("CROSSTAB_AGG");
+  });
+
+  it("placement + hyperlink khop server", () => {
+    const def = invoice();
+    const chartInDetail = addElement(def, "detail",
+      defaultElement("CHART", def));
+    expect(validateLocal(chartInDetail).map((i) => i.code))
+      .toContain("ELEMENT_PLACEMENT");
+    for (const url of ["https://localhost", "https://user@example.com",
+      "https://example.com:99999/x", "http://example.com"]) {
+      const link = { ...defaultElement("HYPERLINK", def),
+        hyperlink: { url } };
+      expect(validateLocal(addElement(def, "title", link))
+        .map((i) => i.code)).toContain("HYPERLINK_URL");
+    }
+    const ok = { ...defaultElement("HYPERLINK", def),
+      hyperlink: { url: "https://example.com/bao-cao" } };
+    expect(validateLocal(addElement(def, "title", ok))
+      .map((i) => i.code)).not.toContain("HYPERLINK_URL");
+  });
+
   it("moveBand giu TITLE dau va PAGE_FOOTER cuoi", () => {
     const def = createEmptyReport("r", "R");
     const moved = moveBand(def, "summary", 1);

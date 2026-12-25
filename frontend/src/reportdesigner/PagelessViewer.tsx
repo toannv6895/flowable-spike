@@ -13,6 +13,10 @@ import {
 } from "./pagelessWindow";
 import { ELEMENT_LABEL } from "./designerUi";
 import {
+  categoryTotals, parseRichText, pivotRows,
+  type AggregateKind,
+} from "./elementRender";
+import {
   tableStyleOf,
   type DatasetField, type ReportBand, type ReportDefinition,
   type ReportElement,
@@ -51,6 +55,19 @@ const SAMPLE_STATE: FeedState = {
   totals: {}, totalsTruncated: false, masked: new Set(),
   notice: null,
 };
+
+const PIE_COLORS = ["#0e7490", "#2563eb", "#059669", "#d97706",
+  "#dc2626", "#7c3aed", "#db2777", "#65a30d"];
+function pieGradient(data: { label: string; value: number }[]): string {
+  const total = data.reduce((a, d) => a + Math.abs(d.value), 0) || 1;
+  let at = 0;
+  const stops = data.map((d, i) => {
+    const from = at;
+    at += (Math.abs(d.value) / total) * 100;
+    return PIE_COLORS[i % PIE_COLORS.length] + " " + from + "% " + at + "%";
+  });
+  return "conic-gradient(" + stops.join(", ") + ")";
+}
 
 export default function PagelessViewer({ value, parameters = {},
   feed }: {
@@ -234,69 +251,367 @@ export default function PagelessViewer({ value, parameters = {},
         : null);
   };
 
+  // Rows shown to non-table elements: the real feed prefix or the
+  // labelled sample set. Aggregates never invent values; when the
+  // real set is only partly loaded the caption says so.
+  const elementRows: Record<string, unknown>[] = real
+    ? feedState.rows
+    : sampleRows.map((row) => Object.fromEntries(
+      value.dataset.fields.map((f) => [f.key, f.sensitive ? null
+        : f.type === "BOOLEAN" ? row % 2 === 0
+        : f.type === "NUMBER" || f.type === "MONEY"
+          ? Number(sampleValue(f, row).replace(/\./g, "")
+            .replace(",", "."))
+          : sampleValue(f, row)])));
+  const partialNote = real && feedState.rows.length < feedState.total
+    ? "Trên " + feedState.rows.length.toLocaleString("vi-VN")
+      + " dòng đã tải" : null;
+  const numericOf = (v: unknown): number | null => {
+    if (v == null || v === "") return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  };
+  const labelOf = (v: unknown): string =>
+    v == null || v === "" ? "—" : String(v);
+  const fmtNum = (v: number | null): string => v == null ? "—"
+    : new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 })
+      .format(v);
+  const exprRaw = (element: ReportElement, row = 0): unknown => {
+    const expr = element.expression;
+    if (!expr) return undefined;
+    if (expr.kind === "FIELD" && expr.ref) {
+      return real ? feedState.rows[row]?.[expr.ref]
+        : elementRows[row]?.[expr.ref];
+    }
+    if (expr.kind === "LITERAL") return expr.value;
+    if (expr.kind === "PARAMETER" && expr.ref) {
+      return parameters[expr.ref];
+    }
+    return undefined;
+  };
+  const richNodes = (text: string | undefined) =>
+    parseRichText(text).map((seg, i) => seg.br
+      ? <br key={i} />
+      : (
+        <span key={i} style={{
+          fontWeight: seg.bold ? 700 : undefined,
+          fontStyle: seg.italic ? "italic" : undefined,
+          textDecoration: seg.underline ? "underline" : undefined,
+        }}>{seg.text}</span>
+      ));
+  const pivotTable = (
+    rowKey: string, colKey: string, measureKey: string,
+    kind: AggregateKind, showTotals: boolean,
+  ) => {
+    if (elementRows.length === 0) {
+      return <div className="rd-pl-muted">Không có dữ liệu</div>;
+    }
+    const pivot = pivotRows(elementRows, rowKey, colKey, measureKey,
+      kind, numericOf, labelOf);
+    return (
+      <div className="rd-pl-pivot-wrap">
+        <table className="rd-pl-table rd-pl-pivot">
+          <thead><tr>
+            <th>{fieldOf(rowKey)?.label ?? ""}</th>
+            {pivot.cols.map((c) => <th key={c} className="num">{c}</th>)}
+            {showTotals && <th className="num">Tổng</th>}
+          </tr></thead>
+          <tbody>
+            {pivot.rows.map((r) => (
+              <tr key={r}><td>{r}</td>
+                {pivot.cols.map((c) => (
+                  <td key={c} className="num">
+                    {fmtNum(pivot.cell(r, c))}</td>
+                ))}
+                {showTotals && (
+                  <td className="num"><strong>
+                    {fmtNum(pivot.rowTotal(r))}</strong></td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+          {showTotals && (
+            <tfoot><tr><td>Tổng</td>
+              {pivot.cols.map((c) => (
+                <td key={c} className="num">{fmtNum(pivot.colTotal(c))}</td>
+              ))}
+              <td className="num">{fmtNum(pivot.grand)}</td>
+            </tr></tfoot>
+          )}
+        </table>
+        {partialNote && <div className="rd-pl-muted">{partialNote}</div>}
+      </div>
+    );
+  };
+
   const renderElement = (element: ReportElement, row = 0) => {
     switch (element.type) {
       case "TEXT":
-      case "RICH_TEXT":
-      case "SIGNATURE":
-      case "HYPERLINK":
         return <div className="rd-pl-text">{element.text ?? ""}</div>;
+      case "RICH_TEXT":
+        return <div className="rd-pl-rich">{richNodes(element.text)}</div>;
+      case "SIGNATURE":
+        return (
+          <div className="rd-pl-signature">
+            <span>{element.text ?? "Người ký"}</span>
+            <span className="rd-pl-signature-line" />
+            <strong>{labelOf(exprRaw(element, row)) === "—"
+              ? "" : labelOf(exprRaw(element, row))}</strong>
+          </div>
+        );
+      case "HYPERLINK": {
+        const url = element.hyperlink?.url ?? "";
+        const safe = /^https:\/\//.test(url) && !url.includes("@");
+        return safe
+          ? <a className="rd-pl-link" href={url} target="_blank"
+              rel="noreferrer">{element.text ?? url}</a>
+          : <div className="rd-pl-text">{element.text ?? ""}</div>;
+      }
       case "FIELD": {
         const field = fieldOf(element.expression?.ref);
+        const raw = exprRaw(element, row);
         return (
           <div className="rd-pl-field">
             <span>{field?.label ?? "Trường"}</span>
-            <strong>{cellText(field, row)}</strong>
+            <strong>{element.expression?.kind === "FIELD"
+              ? cellText(field, row)
+              : raw == null ? "—" : String(raw)}</strong>
           </div>
         );
       }
       case "LINE":
-        return <hr className="rd-pl-line" />;
+        return element.direction === "VERTICAL"
+          ? <div className="rd-pl-line-v" aria-hidden />
+          : <hr className="rd-pl-line" />;
       case "SHAPE":
-        return <div className="rd-pl-shape" aria-hidden />;
+        return <div aria-hidden className={
+          "rd-pl-shape shape-"
+          + (element.shapeKind ?? "RECTANGLE").toLowerCase()} />;
       case "PAGE_NUMBER":
         return <div className="rd-pl-muted">Cuộn dài · không phân trang</div>;
-      case "CHART":
+      case "CHART": {
+        const catKey = element.chart?.categoryExpression?.ref ?? "";
+        const valKey = element.chart?.valueExpression?.ref ?? "";
+        const data = categoryTotals(elementRows, catKey, valKey,
+          numericOf, labelOf);
+        if (data.length === 0) {
+          return <div className="rd-pl-muted">Không có dữ liệu biểu đồ</div>;
+        }
+        const max = Math.max(...data.map((d) => Math.abs(d.value)), 1);
+        const type = element.chart?.chartType ?? "COLUMN";
         return (
-          <div className="rd-pl-chart" role="img"
-            aria-label={element.chart?.title ?? "Biểu đồ"}>
-            {[45, 70, 55, 90, 65, 80].map((h, i) => (
-              <span key={i} style={{ height: `${h}%` }} />
+          <figure className="rd-pl-chart-fig">
+            {element.chart?.title
+              && <figcaption>{element.chart.title}</figcaption>}
+            {(type === "PIE" || type === "DOUGHNUT") ? (
+              <div className="rd-pl-pie-wrap">
+                <div className={"rd-pl-pie"
+                  + (type === "DOUGHNUT" ? " donut" : "")}
+                  role="img" aria-label={element.chart?.title ?? "Biểu đồ"}
+                  style={{ background: pieGradient(data) }} />
+                <ul className="rd-pl-legend">
+                  {data.map((d) => (
+                    <li key={d.label}>{d.label}: {fmtNum(d.value)}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : (type === "LINE" || type === "AREA") ? (
+              <svg className="rd-pl-linechart" viewBox="0 0 100 40"
+                preserveAspectRatio="none" role="img"
+                aria-label={element.chart?.title ?? "Biểu đồ"}>
+                <polyline fill={type === "AREA"
+                    ? "var(--ds-primary-tint)" : "none"}
+                  stroke="var(--ds-primary)" strokeWidth="1.5"
+                  points={data.map((d, i) => {
+                    const x = data.length === 1 ? 50
+                      : (i / (data.length - 1)) * 100;
+                    const y = 38 - (Math.abs(d.value) / max) * 34;
+                    return x + "," + y;
+                  }).join(" ")} />
+              </svg>
+            ) : (
+              <div className={"rd-pl-bars"
+                + (type === "BAR" ? " horizontal" : "")} role="img"
+                aria-label={element.chart?.title ?? "Biểu đồ"}>
+                {data.map((d) => (
+                  <span key={d.label} className="rd-pl-bar"
+                    title={d.label + ": " + fmtNum(d.value)}>
+                    <i style={type === "BAR"
+                      ? { width: (Math.abs(d.value) / max) * 100 + "%" }
+                      : { height: (Math.abs(d.value) / max) * 100 + "%" }} />
+                    <small>{d.label}</small>
+                  </span>
+                ))}
+              </div>
+            )}
+            {partialNote
+              && <div className="rd-pl-muted">{partialNote}</div>}
+          </figure>
+        );
+      }
+      case "SPARKLINE": {
+        const data = categoryTotals(elementRows,
+          element.sparkline?.categoryExpression?.ref ?? "",
+          element.sparkline?.valueExpression?.ref
+            ?? element.sparkline?.valueField ?? "",
+          numericOf, labelOf);
+        if (data.length === 0) {
+          return <div className="rd-pl-muted">Không có dữ liệu</div>;
+        }
+        const max = Math.max(...data.map((d) => Math.abs(d.value)), 1);
+        return (
+          <svg className="rd-pl-spark" viewBox="0 0 100 32"
+            preserveAspectRatio="none" role="img" aria-label="Xu hướng">
+            <polyline fill="none" stroke="var(--ds-primary)"
+              strokeWidth="2"
+              points={data.map((d, i) => {
+                const x = data.length === 1 ? 50
+                  : (i / (data.length - 1)) * 100;
+                return x + "," + (30 - (Math.abs(d.value) / max) * 26);
+              }).join(" ")} />
+          </svg>
+        );
+      }
+      case "GAUGE": {
+        const min = element.gauge?.min ?? 0;
+        const max = element.gauge?.max ?? 100;
+        const value = numericOf(exprRaw(element, row));
+        const pct = value == null ? 0
+          : Math.max(0, Math.min(100,
+            ((value - min) / (max - min)) * 100));
+        return (
+          <div className="rd-pl-gauge">
+            <span>{element.gauge?.label ?? "Mức đo"}</span>
+            <span className="rd-pl-gauge-track">
+              <i style={{ width: pct + "%" }} /></span>
+            <strong>{fmtNum(value)}</strong>
+            <small>{fmtNum(min)} – {fmtNum(max)}</small>
+          </div>
+        );
+      }
+      case "MATRIX": {
+        const m = element.matrix;
+        if (!m) return null;
+        return pivotTable(m.rowField, m.colField,
+          m.valueExpression?.ref ?? "", m.aggregation, true);
+      }
+      case "CROSSTAB": {
+        const c = element.crosstab;
+        if (!c) return null;
+        return pivotTable(c.rowField, c.columnField, c.measureField,
+          c.aggregation, c.showTotals !== false);
+      }
+      case "MAP": {
+        const m = element.map;
+        if (!m) return null;
+        if (m.regionField) {
+          const data = categoryTotals(elementRows, m.regionField,
+            m.valueField ?? "", m.aggregation === "COUNT"
+              ? () => 1 : numericOf, labelOf);
+          return (
+            <ul className="rd-pl-map-list">
+              {data.map((d) => (
+                <li key={d.label}><span>{d.label}</span>
+                  <strong>{fmtNum(d.value)}</strong></li>
+              ))}
+              {data.length === 0 && <li>Không có dữ liệu</li>}
+            </ul>
+          );
+        }
+        const points = elementRows.slice(0, 50).map((r) => ({
+          lat: numericOf(r[m.latitudeField ?? ""]),
+          lng: numericOf(r[m.longitudeField ?? ""]),
+          label: m.labelField ? labelOf(r[m.labelField]) : "",
+        })).filter((p) => p.lat != null && p.lng != null);
+        return (
+          <ul className="rd-pl-map-list">
+            {points.map((p, i) => (
+              <li key={i}><span>{p.label || "Điểm"}</span>
+                <strong>{p.lat}, {p.lng}</strong></li>
             ))}
+            {points.length === 0 && <li>Không có toạ độ</li>}
+          </ul>
+        );
+      }
+      case "TOC":
+        return (
+          <ol className="rd-pl-toc">
+            {(element.toc?.entries ?? []).map((entry, i) => (
+              <li key={i} style={{
+                marginLeft: ((entry.level ?? 1) - 1) * 18,
+                fontWeight: (entry.level ?? 1) === 1 ? 600 : 400,
+              }}>{entry.label}</li>
+            ))}
+          </ol>
+        );
+      case "CONTAINER":
+        return (
+          <div className="rd-pl-container">
+            {(element.container?.children
+              ?? element.container?.elements ?? [])
+              .map((child) => (
+                <div key={child.key}>{renderElement(child, row)}</div>
+              ))}
+          </div>
+        );
+      case "SUBREPORT":
+        return (
+          <div className="rd-pl-placeholder">
+            Báo cáo con · chỉ hiển thị ở bản in
           </div>
         );
       case "BARCODE":
+      case "QR_CODE": {
+        const raw = exprRaw(element, row);
         return (
-          <div className="rd-pl-code" aria-label="Mã vạch">
-            <BarcodeOutlined aria-hidden />
-            <span className="rd-barcode" aria-hidden />
+          <div className="rd-pl-code">
+            {element.type === "QR_CODE"
+              ? <QrcodeOutlined aria-hidden />
+              : <BarcodeOutlined aria-hidden />}
+            <span>{raw == null || raw === "" ? "—" : String(raw)}</span>
           </div>
         );
-      case "QR_CODE":
-        return (
-          <div className="rd-pl-code rd-pl-qr" aria-label="Mã QR">
-            <QrcodeOutlined aria-hidden />
-          </div>
-        );
-      case "IMAGE":
-        return (
-          <div className="rd-pl-image">
-            <PictureOutlined aria-hidden /> Ảnh
-          </div>
-        );
-      case "DATE_TIME":
-        return <div className="rd-pl-muted">05/12/2026 09:30</div>;
-      case "CHECKBOX":
+      }
+      case "IMAGE": {
+        const raw = exprRaw(element, row);
+        return typeof raw === "string"
+          && raw.startsWith("data:image/")
+          ? <img className="rd-pl-img" src={raw} alt="Hình ảnh" />
+          : (
+            <div className="rd-pl-image">
+              <PictureOutlined aria-hidden /> Hình ảnh
+            </div>
+          );
+      }
+      case "DATE_TIME": {
+        if (!element.expression) {
+          return <div className="rd-pl-muted">
+            {new Intl.DateTimeFormat("vi-VN", {
+              day: "2-digit", month: "2-digit", year: "numeric",
+              hour: "2-digit", minute: "2-digit",
+            }).format(new Date())}
+          </div>;
+        }
+        const field = fieldOf(element.expression.ref);
+        return <div className="rd-pl-muted">
+          {cellText(field, row)}</div>;
+      }
+      case "CHECKBOX": {
+        const raw = exprRaw(element, row);
+        const checked = raw === true || raw === "true"
+          || raw === "Có";
         return (
           <div className="rd-pl-field">
-            <span>{element.checkbox?.label ?? "Ô chọn"}</span>
-            <strong>{row % 2 ? "Không" : "Có"}</strong>
+            <span>{raw == null ? "☐" : checked ? "☑" : "☐"}{" "}
+              {element.checkbox?.label ?? "Ô chọn"}</span>
+            <strong>{raw == null ? "—" : checked ? "Có" : "Không"}</strong>
           </div>
         );
+      }
       case "TABLE":
-        return null; // rendered as the detail table below
+        return null;
       case "PAGE_BREAK":
-        return null; // no page concept in the scroll view
+        return null;
       default:
         return (
           <div className="rd-pl-placeholder">

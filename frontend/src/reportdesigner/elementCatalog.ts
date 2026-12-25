@@ -1,6 +1,6 @@
 import type { ElementType } from "./reportTypes";
 
-/** Palette catalog: the frozen 23 element types in 5 groups
+/** Palette catalog: the 24 element types in 5 groups
  * (Chữ / Vùng dữ liệu / Biểu đồ / Mã / Trang & bố cục). Every type
  * here has a server renderer on the canonical branch; do not add a
  * type without one, or users could design what cannot print. */

@@ -48,7 +48,7 @@ export const ELEMENT_LABEL: Record<ElementType, string> = {
 
 export const CHART_TYPE_LABEL: Record<string, string> = {
   COLUMN: "Cột", BAR: "Thanh ngang", LINE: "Đường",
-  AREA: "Vùng", PIE: "Tròn", DONUT: "Vành khuyên",
+  AREA: "Vùng", PIE: "Tròn", DOUGHNUT: "Vành khuyên",
 };
 
 export const AGGREGATION_LABEL: Record<string, string> = {
