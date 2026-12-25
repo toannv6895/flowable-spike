@@ -20,6 +20,15 @@ export type {
   ScrollOwnershipCandidate, ScrollRegionCandidate,
 } from './uiGatePanelFill';
 export { evaluateElementConvention, ELEMENT_SPEC } from './uiGateElementSpec';
+export {
+  FORMAT_KINDS_BY_FIELD_TYPE, PROPERTIES_DECLARATION_ATTRIBUTES,
+  PROPERTIES_SECTION_TAXONOMY, PROPERTIES_THRESHOLDS,
+  evaluatePropertiesPanel,
+} from './uiGateProperties';
+export type {
+  PropertiesFinding, PropertiesGateOptions, PropertiesPanelCandidate,
+  PropertiesRuleId, PropertyRowCandidate, PropertySectionCandidate,
+} from './uiGateProperties';
 
 
 export interface EmptyInGridCandidate {
