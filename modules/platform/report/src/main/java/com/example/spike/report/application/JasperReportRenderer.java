@@ -3,6 +3,7 @@ package com.example.spike.report.application;
 import com.example.spike.report.api.ReportValidationError;
 import com.example.spike.report.domain.JasperDesignCompiler;
 import com.example.spike.report.domain.ReportDefinitionValidator;
+import net.sf.jasperreports.engine.DefaultJasperReportsContext;
 import net.sf.jasperreports.engine.JRException;
 import net.sf.jasperreports.engine.JasperCompileManager;
 import net.sf.jasperreports.engine.JasperFillManager;
@@ -19,6 +20,12 @@ import net.sf.jasperreports.pdf.JRPdfExporter;
 import net.sf.jasperreports.pdf.SimplePdfExporterConfiguration;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.jar.JarFile;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -53,6 +60,62 @@ public final class JasperReportRenderer {
 
     private final ReportDefinitionValidator validator = new ReportDefinitionValidator();
     private final JasperDesignCompiler compiler = new JasperDesignCompiler();
+
+    static {
+        ensureCompilerClasspath();
+    }
+
+    /**
+     * JasperReports compiles report expressions with javac, which
+     * cannot see jars nested inside the Spring Boot fat jar
+     * (BOOT-INF/lib). Extract the JasperReports jar once and point
+     * the compiler classpath at it; on a plain classpath (tests,
+     * exploded deployment) the code source is already a real file.
+     */
+    private static void ensureCompilerClasspath() {
+        try {
+            var source = JasperReport.class.getProtectionDomain()
+                    .getCodeSource();
+            if (source == null || source.getLocation() == null) {
+                return;
+            }
+            String location = source.getLocation().toString();
+            String classpath = null;
+            if (location.contains("BOOT-INF/lib/")) {
+                // jar:file:/app.jar!/BOOT-INF/lib/x.jar!/ (Boot 3)
+                // jar:nested:/app.jar/!BOOT-INF/lib/x.jar!/ (Boot 4)
+                int boot = location.indexOf("BOOT-INF/lib/");
+                String outer = location.substring(0, boot)
+                        .replaceFirst("^jar:(file:|nested:)", "")
+                        .replaceAll("[!/]+$", "");
+                String entry = location.substring(boot)
+                        .replaceAll("!/?$", "");
+                Path extracted = Files.createTempFile(
+                        "jasperreports-compiler-", ".jar");
+                try (JarFile jar = new JarFile(new File(outer));
+                     InputStream in = jar.getInputStream(
+                             jar.getEntry(entry))) {
+                    Files.copy(in, extracted,
+                            StandardCopyOption.REPLACE_EXISTING);
+                }
+                extracted.toFile().deleteOnExit();
+                classpath = extracted.toString();
+            } else if (location.startsWith("file:")
+                    && location.endsWith(".jar")) {
+                classpath = Path.of(source.getLocation().toURI())
+                        .toString();
+            }
+            if (classpath != null) {
+                String existing = System.getProperty("java.class.path", "");
+                DefaultJasperReportsContext.getInstance().setProperty(
+                        "net.sf.jasperreports.compiler.classpath",
+                        classpath + File.pathSeparator + existing);
+            }
+        } catch (Exception ignored) {
+            // Plain-classpath runs compile without this; a failure here
+            // surfaces as the usual Jasper compile error at render.
+        }
+    }
 
     public JasperPrint fill(Map<String, Object> definition,
                             List<Map<String, Object>> rows,

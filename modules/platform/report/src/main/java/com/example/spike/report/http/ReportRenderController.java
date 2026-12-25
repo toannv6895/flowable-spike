@@ -19,10 +19,6 @@ import com.example.spike.report.application.JasperReportRenderer;
 import com.example.spike.report.application.ReportRenderService;
 import com.example.spike.web.api.HeaderAccessService;
 
-import tools.jackson.core.type.TypeReference;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
-
 /**
  * Report designer render API under the Design surface, so RBAC
  * enforce (design:report:view for preview, design:report:export
@@ -36,7 +32,6 @@ public class ReportRenderController {
 
     private final ReportRenderService service;
     private final HeaderAccessService access;
-    private final ObjectMapper objectMapper = new ObjectMapper();
 
     public ReportRenderController(ReportRenderService service,
                                   HeaderAccessService access) {
@@ -52,7 +47,7 @@ public class ReportRenderController {
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups,
-            @RequestBody(required = false) JsonNode body) {
+            @RequestBody(required = false) Map<String, Object> body) {
         return render(user, tenant, groups, body,
                 JasperReportRenderer.Format.PDF, "preview", false);
     }
@@ -65,9 +60,10 @@ public class ReportRenderController {
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups,
-            @RequestBody(required = false) JsonNode body) {
+            @RequestBody(required = false) Map<String, Object> body) {
         String format = body == null ? "PDF"
-                : body.path("format").asText("PDF").toUpperCase();
+                : String.valueOf(body.getOrDefault("format", "PDF"))
+                        .toUpperCase();
         JasperReportRenderer.Format parsed;
         try {
             parsed = JasperReportRenderer.Format.valueOf(format);
@@ -79,7 +75,7 @@ public class ReportRenderController {
     }
 
     private ResponseEntity<byte[]> render(
-            String user, String tenant, String groups, JsonNode body,
+            String user, String tenant, String groups, Map<String, Object> body,
             JasperReportRenderer.Format format, String action,
             boolean attachment) {
         var identity = access.identity(user, tenant, groups);
@@ -87,17 +83,18 @@ public class ReportRenderController {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,
                     "Cần đăng nhập để xem báo cáo");
         }
-        if (body == null || !body.path("definition").isObject()) {
+        if (body == null || !(body.get("definition") instanceof Map)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Thiếu định nghĩa báo cáo");
         }
-        Map<String, Object> definition = objectMapper.convertValue(
-                body.path("definition"),
-                new TypeReference<Map<String, Object>>() { });
-        Map<String, Object> parameters = body.path("parameters").isObject()
-                ? objectMapper.convertValue(body.path("parameters"),
-                        new TypeReference<Map<String, Object>>() { })
-                : Map.of();
+        @SuppressWarnings("unchecked")
+        Map<String, Object> definition =
+                (Map<String, Object>) body.get("definition");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> parameters =
+                body.get("parameters") instanceof Map
+                        ? (Map<String, Object>) body.get("parameters")
+                        : Map.of();
         try {
             ReportRenderService.RenderResult result = service.render(
                     identity.effectiveTenant(), identity.userId(),

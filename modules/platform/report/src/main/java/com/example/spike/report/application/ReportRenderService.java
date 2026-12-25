@@ -1,5 +1,6 @@
 package com.example.spike.report.application;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -135,7 +136,8 @@ public class ReportRenderService {
                 if (Boolean.TRUE.equals(field.get("sensitive"))) {
                     row.put(key, null);
                 } else {
-                    row.put(key, view.data().get(key));
+                    row.put(key, coerce(view.data().get(key),
+                            String.valueOf(field.get("type"))));
                 }
             }
             rows.add(row);
@@ -152,6 +154,37 @@ public class ReportRenderService {
             rows.add(blank);
         }
         return rows;
+    }
+
+    /**
+     * Record store keeps decimals as strings for exactness; Jasper
+     * fields are typed, so coerce by the declared dataset type.
+     * Unparseable values become null rather than failing the render.
+     */
+    static Object coerce(Object value, String type) {
+        if (value == null) {
+            return null;
+        }
+        try {
+            return switch (type) {
+                case "NUMBER", "MONEY" -> value instanceof Number number
+                        ? new BigDecimal(number.toString())
+                        : new BigDecimal(value.toString().trim());
+                case "BOOLEAN" -> value instanceof Boolean bool
+                        ? bool : Boolean.valueOf(value.toString());
+                case "DATE" -> value instanceof java.sql.Date date
+                        ? date
+                        : java.sql.Date.valueOf(
+                                value.toString().substring(0, 10));
+                case "DATETIME" -> value instanceof java.util.Date date
+                        ? date
+                        : java.sql.Timestamp.valueOf(value.toString()
+                                .replace('T', ' ').substring(0, 19));
+                default -> value.toString();
+            };
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     private void audit(String tenant, String user, String reportKey,
