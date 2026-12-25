@@ -442,9 +442,8 @@ public class WorkspaceAppConfigService {
                 WorkspaceAppPageMount.DEFAULT_ICON, urlSegment, "page",
                 pageKey, WorkspaceAppShell.BADGE_NONE, List.of(), List.of(),
                 false, List.of()));
-        WorkspaceAppShell shell = new WorkspaceAppShell(
-                layout.shell().version(), layout.shell().header(),
-                navigation);
+        WorkspaceAppShell shell = layout.shell()
+                .withNavigation(navigation);
         return codec.encodeLayout(layout.withShell(shell));
     }
 

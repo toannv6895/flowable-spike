@@ -2,7 +2,7 @@ import { LocalizedText } from '../../formspike/schema';
 import {
   NavNode, NavTargetKind, PlaceholderBinding, PlaceholderTargetRef,
   ShellAction, ShellItem, ShellItemType,
-  ShellLayout, TargetModelOption, WorkspaceAppKind, WorkspaceAppLayout,
+  ShellLayout, ShellNavigationMode, TargetModelOption, WorkspaceAppKind, WorkspaceAppLayout,
   WorkspaceAppPageMount,
 } from './api';
 import {
@@ -13,7 +13,8 @@ import {
 // Logic thuần của Application designer kéo-thả (không DOM, có test):
 // synthesize shell từ pages/layout cũ, projection shell -> pages[] cho
 // dual-write, move/nest/indent/outdent/duplicate và validate phía client.
-// Contract: layout.shell{version:1,header:ShellItem[],navigation:NavNode[]}
+// Contract: layout.shell{version:1,header:ShellItem[],navigation:NavNode[],
+// navigationMode?:menu|treeButtons}
 // depth navigation <= 3 (menu cấp 1, submenu trong menu, item/divider lá).
 
 export const SHELL_VERSION = 1 as const;
@@ -192,6 +193,8 @@ export function normalizeShell(raw: unknown): ShellLayout | null {
       .filter((i): i is ShellItem => i !== null),
     navigation: obj.navigation.map(normNavNode)
       .filter((n): n is NavNode => n !== null),
+    navigationMode: obj.navigationMode === 'treeButtons'
+      ? 'treeButtons' : 'menu',
   };
 }
 
@@ -359,7 +362,10 @@ export function synthesizeShell(
     }
     menu.children.push(item);
   }
-  return { version: SHELL_VERSION, header, navigation };
+  return {
+    version: SHELL_VERSION, header, navigation,
+    navigationMode: 'menu',
+  };
 }
 
 /** Shell hiệu lực: ưu tiên layout.shell hợp lệ, không có thì synthesize. */
@@ -454,7 +460,15 @@ export function cloneShell(shell: ShellLayout): ShellLayout {
     version: SHELL_VERSION,
     header: cloneHeader(shell.header),
     navigation: cloneNav(shell.navigation),
+    navigationMode: shell.navigationMode === 'treeButtons'
+      ? 'treeButtons' : 'menu',
   };
+}
+
+export function withNavigationMode(
+  shell: ShellLayout, navigationMode: ShellNavigationMode,
+): ShellLayout {
+  return { ...cloneShell(shell), navigationMode };
 }
 
 function detachNav(

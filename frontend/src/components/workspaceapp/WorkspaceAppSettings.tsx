@@ -19,7 +19,8 @@ import { EditorLoading, IconBtn, toastError, toastSuccess, toastWarning } from '
 import {
   AccessDirectory, AccessPolicy, EMPTY_ACCESS_DIRECTORY,
   fetchAccessDirectory, NavNode, NavTargetKind, ShellActionKind, ShellItem,
-  ShellItemType, ShellLayout, TargetModelOption, workspaceAppApi,
+  ShellItemType, ShellLayout, ShellNavigationMode, TargetModelOption,
+  workspaceAppApi,
   WorkspaceAppConfig,
   WorkspaceAppKind, WorkspaceAppLayoutPreset,
 } from './api';
@@ -32,7 +33,7 @@ import {
   duplicateNode, effectiveShell, findNav, flattenNav, indentNavNode,
   insertHeaderItem, insertNavNode, labelOf, moveHeaderItem, moveNavNode,
   outdentNavNode, presetShell, projectPages, removeNode, shiftNode,
-  updateHeaderItem, updateNavNode, validateShell,
+  updateHeaderItem, updateNavNode, validateShell, withNavigationMode,
 } from './shellLogic';
 import { Btn, SelectField, TextField } from '../../ui';
 import {
@@ -822,15 +823,42 @@ export function WorkspaceAppSettings(props: {
                     />
                   </nav>
                 )}
-                <section className="wa-preview-content" aria-hidden>
+                <section className="wa-preview-content"
+                  aria-hidden={shell.navigationMode !== 'treeButtons'}>
                   <div className="wa-preview-content-title">
                     {selectedNav
                       ? labelOf(selectedNav.label, locale)
                       : props.appName}
                   </div>
-                  <div className="wa-skeleton wide" />
-                  <div className="wa-skeleton" />
-                  <div className="wa-skeleton narrow" />
+                  {shell.navigationMode === 'treeButtons' ? (
+                    <div className="wa-preview-button-grid">
+                      {flattenNav(shell.navigation)
+                        .filter(({ node }) => node.type === 'item'
+                          && !node.hidden)
+                        .map(({ node }) => (
+                          <button key={node.id} type="button"
+                            className="wa-preview-button"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setSelection({
+                                area: 'navigation', id: node.id,
+                              });
+                            }}>
+                            {nodeIcon(node.icon)}
+                            <span>{labelOf(node.label, locale)}</span>
+                            {node.badge && node.badge !== 'none' && (
+                              <Badge dot size="small" />
+                            )}
+                          </button>
+                        ))}
+                    </div>
+                  ) : (
+                    <>
+                      <div className="wa-skeleton wide" />
+                      <div className="wa-skeleton" />
+                      <div className="wa-skeleton narrow" />
+                    </>
+                  )}
                 </section>
               </div>
             </div>
@@ -1733,6 +1761,27 @@ export function WorkspaceAppSettings(props: {
           </SelectField>
         </div>
         <div className="field">
+          <label htmlFor="wa-navigation-mode">
+            {tr('workspaceApp.navigationMode')}
+          </label>
+          <SelectField id="wa-navigation-mode"
+            value={shell.navigationMode ?? 'menu'}
+            onChange={(e) => {
+              const navigationMode = e.target.value as ShellNavigationMode;
+              setShell(withNavigationMode(shell, navigationMode));
+              if (navigationMode === 'treeButtons') {
+                patchLayout({ preset: 'left' });
+              }
+            }}>
+            <option value="menu">
+              {tr('workspaceApp.navigationModeMenu')}
+            </option>
+            <option value="treeButtons">
+              {tr('workspaceApp.navigationModeTreeButtons')}
+            </option>
+          </SelectField>
+        </div>
+        <div className="field">
           <label htmlFor="wa-sidebar-width">
             {tr('workspaceApp.sidebarWidth')}
           </label>
@@ -1768,6 +1817,22 @@ export function WorkspaceAppSettings(props: {
           <TextField id="wa-order" type="number" value={config.order}
             onChange={(e) => patchConfig(
               { order: Number(e.target.value) || 0 })} />
+        </div>
+        <div className="field">
+          <label>{tr('workspaceApp.dTreeButtonSample')}</label>
+          <Btn variant="ghost" size="sm" type="button"
+            onClick={() => {
+              const pages = projectPages(shell);
+              const seeded = pages.length
+                ? presetShell('erp', config.layout, pages,
+                  props.appName, config.icon)
+                : shell;
+              setShell(withNavigationMode(seeded, 'treeButtons'));
+              patchLayout({ preset: 'left', appKind: 'erp' });
+              setSelection({ area: 'app' });
+            }}>
+            {tr('workspaceApp.dApplyTreeButtonSample')}
+          </Btn>
         </div>
         {shell.navigation.length === 0 && (
           <div className="field">

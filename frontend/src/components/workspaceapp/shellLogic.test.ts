@@ -7,8 +7,9 @@ import {
   canDropNav, createNavNode, createShellItem, deriveLegacyLayout,
   duplicateNode, effectiveShell, findNav, flattenNav, indentNavNode,
   insertHeaderItem, insertNavNode, moveHeaderItem, moveNavNode,
-  normalizeShell, outdentNavNode, presetShell, projectPages,
+  cloneShell, normalizeShell, outdentNavNode, presetShell, projectPages,
   removeNode, shiftNode, synthesizeShell, updateNavNode, validateShell,
+  withNavigationMode,
 } from './shellLogic';
 
 const page = (
@@ -115,6 +116,17 @@ describe('synthesize shell từ pages/layout cũ', () => {
     expect(normalized?.header[0].accessGroups).toEqual([]);
     expect(normalized?.navigation[0].children[0].children).toEqual([]);
     expect(normalized?.navigation[0].hidden).toBe(false);
+    expect(normalized?.navigationMode).toBe('menu');
+  });
+
+  it('navigationMode treeButtons giữ qua normalize/clone, lạ về menu', () => {
+    const tree = withNavigationMode(shell(), 'treeButtons');
+    expect(tree.navigationMode).toBe('treeButtons');
+    expect(cloneShell(tree).navigationMode).toBe('treeButtons');
+    expect(normalizeShell(tree)?.navigationMode).toBe('treeButtons');
+    expect(normalizeShell({ ...tree, navigationMode: 'grid' })
+      ?.navigationMode).toBe('menu');
+    expect(shell().navigationMode).toBe('menu');
   });
 });
 

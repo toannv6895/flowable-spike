@@ -574,6 +574,8 @@ public class WorkspaceAppConfigCodec {
     public ObjectNode encodeShell(WorkspaceAppShell shell) {
         ObjectNode node = objectMapper.createObjectNode();
         node.put(WorkspaceAppFields.VERSION_FIELD, shell.version());
+        node.put(WorkspaceAppFields.NAVIGATION_MODE,
+                shell.navigationMode());
         ArrayNode header = node.putArray(WorkspaceAppFields.HEADER);
         for (WorkspaceAppShell.ShellItem item : shell.header()) {
             ObjectNode entry = header.addObject();
@@ -662,6 +664,8 @@ public class WorkspaceAppConfigCodec {
         }
         Map<String, Object> view = new LinkedHashMap<>();
         view.put(WorkspaceAppFields.VERSION_FIELD, shell.version());
+        view.put(WorkspaceAppFields.NAVIGATION_MODE,
+                shell.navigationMode());
         List<Map<String, Object>> header = new ArrayList<>();
         for (WorkspaceAppShell.ShellItem item : shell.header()) {
             Map<String, Object> entry = new LinkedHashMap<>();
