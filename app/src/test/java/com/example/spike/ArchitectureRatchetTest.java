@@ -852,8 +852,13 @@ class ArchitectureRatchetTest {
             "AUTHENTICATE_SET_OF", Set.of("web"));
     private static final Pattern POLICY_USE = Pattern.compile(
             "\\bPolicy\\.([A-Z_]+)\\b");
+    // javax.imageio and other JDK javax.* packages are not framework
+    // coupling; only the Java EE javax namespaces count here.
     private static final Set<String> FRAMEWORK_PREFIXES = Set.of(
-            "org.springframework.", "jakarta.", "javax.",
+            "org.springframework.", "jakarta.",
+            "javax.annotation.", "javax.inject.", "javax.json.",
+            "javax.persistence.", "javax.servlet.", "javax.transaction.",
+            "javax.validation.", "javax.ws.rs.", "javax.xml.bind.",
             "org.hibernate.", "tools.jackson.", "com.fasterxml.jackson.");
 
     private static Map<String, Integer> tierMap() {
@@ -2184,7 +2189,9 @@ class ArchitectureRatchetTest {
         assertTrue(isDomainFrameworkExternal(
                 "org.springframework.stereotype.Component"));
         assertTrue(isDomainFrameworkExternal("jakarta.persistence.Entity"));
+        assertTrue(isDomainFrameworkExternal("javax.persistence.Entity"));
         assertFalse(isDomainFrameworkExternal("java.util.List"));
+        assertFalse(isDomainFrameworkExternal("javax.imageio.ImageIO"));
         Extraction domainFqcn = references(
                 "class X { org.springframework.stereotype.Component c; }",
                 "form", "domain");
