@@ -205,7 +205,8 @@ public class DataGraphServiceImpl implements DataGraphService {
             }
             normalized.add(new GraphEdge(command.parentNodeKey(),
                     edge.childNodeKey(), quantity, factor,
-                    edge.sortOrder() != 0 ? edge.sortOrder() : order));
+                    edge.sortOrder() != null && edge.sortOrder() != 0
+                            ? edge.sortOrder() : order));
             order++;
         }
         List<GraphVersion> versions =
@@ -540,7 +541,7 @@ public class DataGraphServiceImpl implements DataGraphService {
         Map<String, Integer> versionOf = new HashMap<>();
         for (GraphVersion v : chosen.values()) {
             List<GraphEdge> edges = v.edges().stream()
-                    .sorted(Comparator.comparingInt(GraphEdge::sortOrder)
+                    .sorted(Comparator.comparingInt(GraphEdge::sortOrderOrDefault)
                             .thenComparing(GraphEdge::childNodeKey))
                     .toList();
             childrenOf.put(v.parentNodeKey(), edges);

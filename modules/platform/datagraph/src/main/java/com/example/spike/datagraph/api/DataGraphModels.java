@@ -48,7 +48,10 @@ public final class DataGraphModels {
     /** Cạnh cha -> con trong một version; quantity/factor dương. */
     public record GraphEdge(String parentNodeKey, String childNodeKey,
                             BigDecimal quantity, BigDecimal factor,
-                            int sortOrder) {
+                            Integer sortOrder) {
+        public int sortOrderOrDefault() {
+            return sortOrder == null ? 0 : sortOrder;
+        }
         public BigDecimal effectiveQuantity() {
             BigDecimal q = quantity == null ? BigDecimal.ONE : quantity;
             BigDecimal f = factor == null ? BigDecimal.ONE : factor;

@@ -288,6 +288,23 @@ class DataGraphServiceImplTest {
     }
 
     @Test
+    void partialEdgeJsonDeserializes() throws Exception {
+        // Client chỉ gửi childNodeKey + quantity: parent/factor/
+        // sortOrder thiếu không được làm 400 (regression seed thật).
+        var mapper = new tools.jackson.databind.ObjectMapper();
+        var command = mapper.readValue(
+                "{\"parentNodeKey\":\"a\","
+                        + "\"effectiveFrom\":\"2026-01-01\","
+                        + "\"edges\":[{\"childNodeKey\":\"leaf\","
+                        + "\"quantity\":2}]}",
+                CreateVersion.class);
+        assertEquals("leaf", command.edges().get(0).childNodeKey());
+        GraphVersion v = service.createVersion("t1", "alice",
+                "structure", command);
+        assertEquals(0, v.edges().get(0).sortOrderOrDefault());
+    }
+
+    @Test
     void pickerBuildsNestedTree() {
         seedTree();
         var picker = service.picker("t1", "structure", "root",

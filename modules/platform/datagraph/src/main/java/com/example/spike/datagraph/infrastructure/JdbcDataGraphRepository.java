@@ -146,7 +146,8 @@ public class JdbcDataGraphRepository implements DataGraphRepository {
                     + "values (?,?,?,?,?,?,?,?)",
                     version.id(), tenantId, version.graphKey(),
                     edge.parentNodeKey(), edge.childNodeKey(),
-                    edge.quantity(), edge.factor(), edge.sortOrder());
+                    edge.quantity(), edge.factor(),
+                    edge.sortOrderOrDefault());
         }
     }
 
