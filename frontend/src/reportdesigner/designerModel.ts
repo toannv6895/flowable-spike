@@ -629,7 +629,7 @@ function columnWidths(def: ReportDefinition, fields: DatasetField[]): number[] {
   const printable = printableWidthMm(def);
   if (fields.length === 0) return [];
   const weights = fields.map((f) => f.type === "STRING" ? 2
-    : f.type === "MONEY" ? 1.3 : f.type === "DATETIME" ? 1.3 : 1);
+    : f.type === "MONEY" ? 1.3 : f.type === "DATETIME" ? 1.5 : f.type === "DATE" ? 1.25 : 1);
   const total = weights.reduce((a, b) => a + b, 0);
   const widths = weights.map((w) => round1((w / total) * printable));
   const drift = round1(printable - widths.reduce((a, b) => a + b, 0));

@@ -2,7 +2,7 @@ import {
   Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState,
 } from "react";
 import {
-  Button, Checkbox, Dropdown, Input, InputNumber, Modal, Segmented,
+  Button, Checkbox, DatePicker, Dropdown, Input, InputNumber, Modal, Segmented,
   Select, Switch, Tooltip,
 } from "antd";
 import {
@@ -34,6 +34,7 @@ import {
   FIELD_TYPE_LABEL, FORMAT_PRESETS, PARAM_TYPE_LABEL,
   type ReportExportFormat,
 } from "./designerUi";
+import dayjs from "dayjs";
 import { ExpressionBuilder } from "./ExpressionBuilder";
 import { TableWizard } from "./TableWizard";
 import {
@@ -2118,6 +2119,20 @@ export default function ReportDesigner({
                     }))}
                     onChange={(v) => setParamValues(
                       (s) => ({ ...s, [param.key]: v ?? "" }))} />
+                ) : param.type === "DATE" || param.type === "DATETIME" ? (
+                  <DatePicker size="small" className="rd-full"
+                    aria-label={param.label}
+                    format={param.type === "DATE"
+                      ? "DD/MM/YYYY" : "DD/MM/YYYY HH:mm"}
+                    showTime={param.type === "DATETIME"}
+                    value={paramValues[param.key]
+                      ? dayjs(String(paramValues[param.key])) : null}
+                    onChange={(date) => setParamValues((s) => ({
+                      ...s,
+                      [param.key]: date
+                        ? date.format(param.type === "DATE"
+                          ? "YYYY-MM-DD" : "YYYY-MM-DDTHH:mm") : "",
+                    }))} />
                 ) : param.type === "BOOLEAN" ? (
                   <Switch size="small" aria-label={param.label}
                     checked={Boolean(paramValues[param.key])}
@@ -2125,9 +2140,8 @@ export default function ReportDesigner({
                       (s) => ({ ...s, [param.key]: v }))} />
                 ) : (
                   <Input size="small" aria-label={param.label}
-                    type={param.type === "DATE" ? "date"
-                      : param.type === "NUMBER" || param.type === "MONEY"
-                        ? "number" : "text"}
+                    type={param.type === "NUMBER" || param.type === "MONEY"
+                      ? "number" : "text"}
                     value={String(paramValues[param.key] ?? "")}
                     onChange={(e) => setParamValues(
                       (s) => ({ ...s, [param.key]: e.target.value }))} />
