@@ -27,6 +27,7 @@ COPY modules/platform/expression/pom.xml modules/platform/expression/pom.xml
 COPY modules/platform/form/pom.xml modules/platform/form/pom.xml
 COPY modules/platform/history/pom.xml modules/platform/history/pom.xml
 COPY modules/platform/identity/pom.xml modules/platform/identity/pom.xml
+COPY modules/platform/ledger/pom.xml modules/platform/ledger/pom.xml
 COPY modules/platform/masterdata/pom.xml modules/platform/masterdata/pom.xml
 COPY modules/platform/notification/pom.xml modules/platform/notification/pom.xml
 COPY modules/platform/org/pom.xml modules/platform/org/pom.xml

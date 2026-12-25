@@ -21,6 +21,7 @@ expression	data-content-query
 form	presentation-form
 history	data-content-query
 identity	identity-security-audit
+ledger	data-content-query
 masterdata	data-content-query
 notification	integration-channel
 org	identity-security-audit

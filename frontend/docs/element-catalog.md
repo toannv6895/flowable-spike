@@ -1921,6 +1921,23 @@ Generated from `frontend/src/element-registry` — do not edit by hand.
 | style.borderColor | color-token |  |  |  | since 1.0.0, use tone |
 | style.textColor | color-token |  |  |  | since 1.0.0, use tone |
 
+## ledgerHistory — Ledger history / Lịch sử sổ cái
+
+- kind: display · category: data · valueType: none · binding: display-only · scope: both · version: 1.0.0
+- states: empty, one, many, ugly-data, vi, en
+- a11y keyboard: yes — Ledger history element must have a screen-reader readable label and state.
+
+| prop | control | enum | default | required | deprecated |
+|---|---|---|---|---|---|
+| label | localized-text |  |  |  |  |
+| visibleWhen | condition |  |  |  |  |
+| tone | select | standard \| accent \| positive \| negative \| warning \| secondary | "standard" |  |  |
+| marginBelow | select | none \| small \| standard \| large | "standard" |  |  |
+| ledgerHistory | json |  |  |  |  |
+| style.background | color-token |  |  |  | since 1.0.0, use tone |
+| style.borderColor | color-token |  |  |  | since 1.0.0, use tone |
+| style.textColor | color-token |  |  |  | since 1.0.0, use tone |
+
 ## commandBar — Command bar / Thanh lệnh
 
 - kind: layout · category: action · valueType: none · binding: display-only · scope: both · version: 1.0.0

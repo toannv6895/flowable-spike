@@ -3,6 +3,8 @@
 44 module Maven (`modules/{kernel,core,platform,surface}/<module>`, một module
 một artifact `spike-<module>`, package phẳng `com.example.spike.<module>`)
 cộng `app/` assembly ngoài 44. Root `pom.xml` liệt kê trực tiếp cả 44 entry,
+43 module Maven (`modules/{kernel,core,platform,surface}/<module>`, một module
+cộng `app/` assembly ngoài 43. Root `pom.xml` liệt kê trực tiếp cả 43 entry,
 không pom trung gian ở `modules/` hay folder tầng. Import root pom vào IDE là
 đủ. File này là index: tìm module theo trách nhiệm ở bảng dưới, xem phụ thuộc
 ở [sơ đồ sinh tự động](#sơ-đồ-phụ-thuộc-sinh-từ-maven-graph) cuối file.
@@ -18,6 +20,7 @@ khai trong pom quyết định:
 | platform | kernel, core, platform |
 | surface | kernel, core, platform; surface→surface chỉ allowlist 8 cạnh trong thiết kế bước 8 §3 |
 | app | cả 44 module; không module nào phụ thuộc app |
+| app | cả 43 module; không module nào phụ thuộc app |
 
 Giới hạn ghi thẳng: platform→platform không bị tầng hạn chế — Maven ép DAG và
 cạnh đã khai ở biên kernel/core/surface; ranh giới trong 28 platform vẫn dựa
@@ -75,6 +78,7 @@ tools/arch/check-index --check
 | `recordmodel` | platform | Dữ liệu, nội dung & truy vấn | Định nghĩa loại bản ghi và trường có kiểu (mở rộng dictionary), vòng đời draft/publish đóng băng, phân loại tương thích, validator định nghĩa. | Lưu instance và truy vấn (recordstore); đăng ký model type trong Design và builder UI (GĐ6, không phải model-type). | `com.example.spike.recordmodel` | [`modules/platform/recordmodel/`](platform/recordmodel/) |
 | `recordstore` | platform | Dữ liệu, nội dung & truy vấn | Lưu trữ bản ghi JSONB + promotion slot + chỉ mục khai báo, CRUD có version/xoá mềm, truy vấn đẩy xuống DB, change log, executor hành động khai báo GĐ2 (một giao dịch, execution record, idempotency, ADR-0003). | Định nghĩa hành động publish/builder (cụm A/GĐ6), phân quyền hàng/trường đầy đủ (GĐ5; sàn giao nhau fail-closed), sự kiện/outbox relay (GĐ4). | `com.example.spike.recordstore` | [`modules/platform/recordstore/`](platform/recordstore/) |
 | `datasource` | platform | Dữ liệu, nội dung & truy vấn | Registry nguồn dữ liệu và query contract dùng chung Grid/Page/Report/Form: descriptor trường/capability, filter/sort/page/aggregate, permission/masking phía server. | Lưu trữ/truy vấn từng nguồn do module sở hữu (recordstore, work, identity, org, content, audit, dataobject, datadictionary, serviceregistry); query definition đã lưu (query); renderer báo cáo (report). | `com.example.spike.datasource` | [`modules/platform/datasource/`](platform/datasource/) |
+| `ledger` | platform | Dữ liệu, nội dung & truy vấn | Sổ cái generic: journal nhiều chân cân bằng debit=credit theo currency, kỳ open/closed/locked, dimension generic, append-only/reversal, số dư as-of và đối soát. | Biến động/rollup bản ghi (recordstore); định nghĩa loại bản ghi (recordmodel); biểu mẫu/trang mẫu (form/page). | `com.example.spike.ledger` | [`modules/platform/ledger/`](platform/ledger/) |
 
 ## Platform — Tích hợp & kênh (4)
 
@@ -130,6 +134,8 @@ dù template sinh tài liệu trình bày); `notification` vào Tích hợp & k�
 
 `app/` (ngoài 44): assembly duy nhất — `SpikeApplication`, `FlowableConfig`,
 resources/Flyway/seed một classpath, phụ thuộc cả 44 module, là jar chạy được
+`app/` (ngoài 43): assembly duy nhất — `SpikeApplication`, `FlowableConfig`,
+resources/Flyway/seed một classpath, phụ thuộc cả 43 module, là jar chạy được
 duy nhất. Không đặt logic nghiệp vụ vào `app`.
 
 ## Cặp dễ nhầm
@@ -185,6 +191,7 @@ bãi chứa, charter chốt, folder nhóm không pom.
 <!-- Sinh từ dependency nội bộ khai trong pom từng module (Maven graph) bằng `tools/arch/check-index --write`. Không sửa tay đoạn này; `--check` so khớp từng dòng. Mũi tên A --> B nghĩa là A phụ thuộc B. -->
 
 Tổng: 44 module, 266 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 44 module).
+Tổng: 43 module, 250 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 43 module).
 
 ```mermaid
 flowchart LR
@@ -214,6 +221,7 @@ flowchart LR
     form
     history
     identity
+    ledger
     masterdata
     notification
     org
@@ -339,6 +347,9 @@ flowchart LR
   identity --> secrets
   identity --> web
   masterdata --> datasource
+  ledger --> audit
+  ledger --> kernel
+  ledger --> security
   masterdata --> kernel
   masterdata --> security
   notification --> assignment
@@ -532,6 +543,9 @@ flowchart LR
 | `history` | `audit`, `content`, `engineshared`, `form`, `identity`, `kernel`, `security`, `web` |
 | `identity` | `audit`, `datasource`, `kernel`, `org`, `secrets`, `web` |
 | `masterdata` | `datasource`, `kernel`, `security` |
+| `identity` | `audit`, `kernel`, `org`, `secrets`, `web` |
+| `ledger` | `audit`, `kernel`, `security` |
+| `masterdata` | `kernel`, `security` |
 | `notification` | `assignment`, `content`, `engineshared`, `identity`, `kernel`, `org`, `secrets`, `security`, `web` |
 | `org` | `datasource`, `kernel` |
 | `page` | `audit`, `datasource`, `engineshared`, `form`, `kernel`, `masterdata`, `query`, `sla`, `web` |
@@ -555,4 +569,6 @@ flowchart LR
 | `work` | `assignment`, `audit`, `bpmn`, `cmmn`, `content`, `datasource`, `engineshared`, `form`, `identity`, `kernel`, `notification`, `org`, `page`, `recordstore`, `search`, `security`, `sla`, `web` |
 | `workspaceapp` | `design`, `engineshared`, `governance`, `kernel`, `page`, `recordstore`, `security` |
 | `app` (assembly, ngoài 44) | `kernel`, `bpmn`, `cmmn`, `dmn`, `engineshared`, `action`, `allocation`, `assignment`, `audit`, `comments`, `content`, `dashboard`, `datadictionary`, `dataobject`, `datasource`, `decisionservice`, `eventregistry`, `expression`, `form`, `history`, `identity`, `masterdata`, `notification`, `org`, `page`, `query`, `recordmodel`, `recordstore`, `report`, `search`, `secrets`, `security`, `serviceregistry`, `sla`, `web`, `businessapimodel`, `design`, `governance`, `hub`, `inspect`, `testmodel`, `usermodel`, `work`, `workspaceapp` |
+| `work` | `assignment`, `audit`, `bpmn`, `cmmn`, `content`, `engineshared`, `form`, `identity`, `kernel`, `notification`, `org`, `page`, `recordstore`, `search`, `security`, `sla`, `web` |
+| `app` (assembly, ngoài 43) | `kernel`, `bpmn`, `cmmn`, `dmn`, `engineshared`, `action`, `assignment`, `audit`, `comments`, `content`, `dashboard`, `datadictionary`, `dataobject`, `decisionservice`, `eventregistry`, `expression`, `form`, `history`, `identity`, `ledger`, `masterdata`, `notification`, `org`, `page`, `query`, `recordmodel`, `recordstore`, `report`, `search`, `secrets`, `security`, `serviceregistry`, `sla`, `web`, `businessapimodel`, `design`, `governance`, `hub`, `inspect`, `testmodel`, `usermodel`, `work`, `workspaceapp` |
 <!-- /generated:deps -->

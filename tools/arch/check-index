@@ -94,6 +94,7 @@ GROUPS = {
     "recordstore": "Dữ liệu, nội dung & truy vấn",
     "datasource": "Dữ liệu, nội dung & truy vấn",
     "allocation": "Vận hành nghiệp vụ",
+    "ledger": "Dữ liệu, nội dung & truy vấn",
 }
 
 
@@ -206,6 +207,8 @@ def main():
         errors.append("tên module trùng trong root pom")
     if len(modules) != 44:
         errors.append(f"root pom có {len(modules)} module (kỳ vọng 44; "
+    if len(modules) != 43:
+        errors.append(f"root pom có {len(modules)} module (kỳ vọng 42; "
                       f"thêm/bớt module phải cập nhật cả kỳ vọng này, "
                       f"taxonomy GROUPS và index)")
 

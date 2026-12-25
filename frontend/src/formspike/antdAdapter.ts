@@ -262,6 +262,8 @@ export const ALL_COMPONENT_TYPES = [
   'kanban', 'calendar',
   'navigationBar', 'recordSummary', 'mediaViewer', 'operationsPanel',
   'commandBar', 'sidePanel', 'allocationPanel',
+  'navigationBar', 'recordSummary', 'mediaViewer', 'operationsPanel', 'ledgerHistory',
+  'commandBar', 'sidePanel',
 ] as const;
 
 export function staticOptions(

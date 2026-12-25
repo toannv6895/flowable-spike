@@ -114,6 +114,7 @@ const TYPE_ICONS: Partial<Record<ComponentType, ReactComponentType>> = {
   approvalChecklist: CheckSquareFilled,
   importWizard: ImportOutlined,
   auditDiff: DiffOutlined,
+  ledgerHistory: FileTextOutlined,
   notificationCenter: BellOutlined,
   cardList: AppstoreAddOutlined,
   smartInput: MobileOutlined,

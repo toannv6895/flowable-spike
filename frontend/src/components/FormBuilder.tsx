@@ -1944,6 +1944,45 @@ function P1WorkflowPropertyEditor({ component, onPatch }: {
           }))}
         {hint}
       </>);
+    case 'ledgerHistory':
+      return (<>
+        <div className="field">
+          <label htmlFor="prop-ledger-book">{tr('ledger.book')}</label>
+          <TextField id="prop-ledger-book"
+            value={component.ledgerHistory?.bookKey ?? 'main'}
+            onChange={(event) => onPatch({
+              ledgerHistory: {
+                ...component.ledgerHistory,
+                bookKey: event.target.value,
+              },
+            })} />
+        </div>
+        <div className="field">
+          <label htmlFor="prop-ledger-account">{tr('ledger.account')}</label>
+          <TextField id="prop-ledger-account"
+            value={component.ledgerHistory?.accountKey ?? ''}
+            onChange={(event) => onPatch({
+              ledgerHistory: {
+                bookKey: component.ledgerHistory?.bookKey ?? 'main',
+                ...component.ledgerHistory,
+                accountKey: event.target.value || undefined,
+              },
+            })} />
+        </div>
+        <div className="field">
+          <label htmlFor="prop-ledger-template">{tr('ledger.template')}</label>
+          <TextField id="prop-ledger-template"
+            value={component.ledgerHistory?.templateKey ?? ''}
+            onChange={(event) => onPatch({
+              ledgerHistory: {
+                bookKey: component.ledgerHistory?.bookKey ?? 'main',
+                ...component.ledgerHistory,
+                templateKey: event.target.value || undefined,
+              },
+            })} />
+        </div>
+        {hint}
+      </>);
     case 'auditDiff':
       return (<>
         <div className="field">
@@ -6755,6 +6794,16 @@ function CanvasMock({ component, locale, currentUser }: {
     case 'mediaViewer':
       return (
         <MockControl kind="media-viewer"
+          className="builder-mock mock-dashed">
+          <MockPart part="prefix" slot={0} className="mock-input-prefix">
+            <CanonicalIcon action="grid" />
+          </MockPart>
+          <MockPart part="value" slot={1}>{label}</MockPart>
+        </MockControl>
+      );
+    case 'ledgerHistory':
+      return (
+        <MockControl kind="ledger-history"
           className="builder-mock mock-dashed">
           <MockPart part="prefix" slot={0} className="mock-input-prefix">
             <CanonicalIcon action="grid" />

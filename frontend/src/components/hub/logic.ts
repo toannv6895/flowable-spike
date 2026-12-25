@@ -6,7 +6,7 @@ import { DS_PRIMARY } from '../../designSystem';
 export const HUB_SECTIONS = [
   'instances', 'health', 'jobs', 'incidents', 'deployments',
   'content', 'indexes', 'tenant-variables', 'panels',
-  'identity', 'audit', 'logs', 'housekeeping', 'security',
+  'identity', 'audit', 'ledger', 'logs', 'housekeeping', 'security',
   'environment',
 ] as const;
 
@@ -26,6 +26,7 @@ export const HUB_SECTION_LABELS: Record<HubSection, string> = {
   get indexes() { return tr('hub.sectionIndexes'); },
   get identity() { return tr('hub.sectionIdentity'); },
   get audit() { return tr('hub.sectionAudit'); },
+  get ledger() { return tr('hub.sectionLedger'); },
   get logs() { return tr('hub.sectionLogs'); },
   get housekeeping() { return tr('hub.sectionHousekeeping'); },
   get security() { return tr('hub.sectionSecurity'); },
@@ -90,6 +91,7 @@ export const HUB_SECTION_PERMISSIONS: Record<HubSection, string> = {
   indexes: 'hub:index:read',
   identity: 'hub:identity:read',
   audit: 'hub:permission:audit:read',
+  ledger: 'ledger:balance:view',
   logs: 'hub:log:read',
   housekeeping: 'hub:instance:housekeeping:read',
   security: 'hub:secret:read',

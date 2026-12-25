@@ -20,6 +20,8 @@
 # Data Source system providers 2026-12-25 (ADR-0013): 6 edge provider/gate -> datasource.api (work/identity/org/content/audit/security), moduleEdges 211->217. Exact import counts re-measured by ratchet in QA gate.
 # Data Source registry 2026-12-25 (ADR-0013): module platform 43 datasource (kernel+web only), edge datasource->web=1, modules 42->43, moduleEdges 210->211. Exact counts re-measured by ArchitectureRatchetTest in this branch.
 # Allocation P0 2026-12-25 (ADR-0014): module platform allocation, canh allocation->audit=1/recordstore=4/security=4, cross +12, kernel +3, apiSurfaceAllocation tripwire tu dau. Exact, no buffer.
+# P0 ledger element 2026-12-25: apiSurfaceFormPublicMembers 289->290 exact do 1 hang ComponentTypes LEDGER_HISTORY (element ledgerHistory), khong canh/module moi, khong buffer.
+# P0 ledger 2026-12-25 (ADR-0013): module platform/ledger born api-only; edge ledger->audit=1, ledger->security=4, cross 1198->1203, modules 42->43, moduleEdges 210->212, kernelImports 136->139. Exact do ArchitectureRatchetTest, khong buffer.
 # Application permission sync 2026-12-25 (integrator): workspaceapp->recordstore/security managed grant sync + recordstore->audit, cross 1182->1198, moduleEdges 208->210, recordstore api 51/159->52/160 (ManagedDataGrantSync). Exact, no buffer; removal: move sync behind design port.
 # Branch review merge 2026-12-25: apiSurfaceFormPublicMembers 287->289 exact do 2 hang schema FieldWrapper ACCESSIBILITY_TEXT/HEADING_LEVEL (sailwind-learnings), khong canh/module moi, khong buffer.
 # Grid full integrator 2026-12-25 (ADR-0012): grid backend trong
@@ -611,6 +613,9 @@
 metric.modules=44
 metric.crossModuleImports=1343
 metric.moduleEdges=227
+metric.modules=43
+metric.crossModuleImports=1203
+metric.moduleEdges=212
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
 metric.nonApiCrossPairs=9
@@ -619,6 +624,7 @@ metric.tierViolationEdges=0
 metric.domainFrameworkImports=11
 metric.apiOwnInfrastructureImports=0
 metric.kernelImports=146
+metric.kernelImports=139
 metric.kernelClasses=7
 metric.kernelPublicMembers=43
 metric.apiSurfaceContentClasses=12
@@ -628,6 +634,7 @@ metric.apiSurfaceFormClasses=16
 # P0 elements giai đoạn 1 A+B+C: 259; giai đoạn 2 lát D kanban/calendar +2, lát E richText/queryBuilder/wizard +4 = 265 exact, ratchet xác nhận.
 # Toolbar/navigation 2026-12-25: main sach 285 (P1 supplement +4 chua cap baseline), +2 hang commandBar/sidePanel = 287 exact, khong canh/module moi.
 metric.apiSurfaceFormPublicMembers=293
+metric.apiSurfaceFormPublicMembers=290
 metric.frameworkApiForm=11
 metric.apiSurfacePageClasses=7
 metric.apiSurfacePagePublicMembers=10
@@ -728,6 +735,9 @@ metric.frameworkApiReport=0
 metric.apiSurfaceAllocationClasses=3
 metric.apiSurfaceAllocationPublicMembers=21
 metric.frameworkApiAllocation=0
+metric.apiSurfaceLedgerClasses=3
+metric.apiSurfaceLedgerPublicMembers=38
+metric.frameworkApiLedger=0
 edge.action->cmmn=2
 edge.action->engineshared=2
 edge.action->form=2
@@ -964,3 +974,5 @@ edge.dataobject->datasource=8
 edge.datadictionary->datasource=7
 edge.masterdata->datasource=9
 edge.serviceregistry->datasource=9
+edge.ledger->audit=1
+edge.ledger->security=4

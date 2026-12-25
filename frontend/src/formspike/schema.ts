@@ -89,7 +89,9 @@ export type ComponentType =
   | 'commandBar' | 'sidePanel'
   // Allocation P0 (ADR-0014): panel pool/giữ chỗ/cấn trừ bind API thật,
   // display-only, không vào payload submit.
-  | 'allocationPanel';
+  | 'allocationPanel'
+  // P0 ledger: lịch sử/số dư sổ cái display-only, bind book/account/template.
+  | 'ledgerHistory';
 
 export const DISPLAY_COMPONENT_TYPES: readonly ComponentType[] = [
   'heading', 'label', 'divider', 'image', 'badge', 'progress', 'panel', 'tabs',
@@ -105,6 +107,7 @@ export const DISPLAY_COMPONENT_TYPES: readonly ComponentType[] = [
   'miniChart', 'orgChart', 'a11yToolbar',
   'kanban', 'calendar', 'recordSummary', 'commandBar', 'sidePanel',
   'allocationPanel',
+  'ledgerHistory',
 ];
 
 export const PAGE_ONLY_COMPONENT_TYPES: readonly ComponentType[] = [
@@ -1110,6 +1113,14 @@ export interface DocumentGalleryConfig {
   pageSize?: number;
 }
 
+/** ledgerHistory: bind sổ cái generic; element chỉ đọc journal/số dư
+ *  và ghi qua mẫu journal đã khai, không tự ghi số dư. */
+export interface LedgerHistoryConfig {
+  bookKey: string;
+  accountKey?: string;
+  templateKey?: string;
+}
+
 /** Kanban element: cột theo trạng thái vòng đời của loại bản ghi,
  *  chuyển cột chạy transition đã khai; wipLimits chặn nhận thêm thẻ
  *  ở runtime (giới hạn vận hành, server vẫn là nơi quyết transition),
@@ -1546,6 +1557,7 @@ export interface FormComponent {
   /** Element allocationPanel: bind pool/demand/nhóm cấn trừ (ADR-0014). */
   allocationPanel?: AllocationPanelConfig;
   sidePanel?: SidePanelConfig;
+  ledgerHistory?: LedgerHistoryConfig;
   /** Layout lưới 12 cột: bề rộng component (1-12, mặc định 12 = cả hàng)
    *  và số cột trống phía trước (0-11). Adapter đóng các component liên
    *  tiếp thành hàng grid antd; definition cũ không có layout render
