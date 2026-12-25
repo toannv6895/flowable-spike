@@ -47,6 +47,7 @@
         <module>modules/platform/dashboard</module>
         <module>modules/platform/datadictionary</module>
         <module>modules/platform/dataobject</module>
+        <module>modules/platform/datasource</module>
         <module>modules/platform/decisionservice</module>
         <module>modules/platform/eventregistry</module>
         <module>modules/platform/expression</module>
@@ -133,6 +134,11 @@
             <dependency>
                 <groupId>com.example</groupId>
                 <artifactId>spike-dataobject</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.example</groupId>
+                <artifactId>spike-datasource</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

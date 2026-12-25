@@ -151,6 +151,8 @@ export function withDatasourceType(
       };
     case 'queryModel':
       return { type, queryKey: '', url: datasource.url };
+    case 'registry':
+      return { type, sourceId: '', fields: [], url: datasource.url };
     case 'tasks':
     case 'cases':
     case 'processes':

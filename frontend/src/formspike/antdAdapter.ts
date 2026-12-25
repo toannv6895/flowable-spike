@@ -403,6 +403,7 @@ export function isDatasourceComplete(ds: Datasource | undefined): boolean {
     return Boolean(ds.dictionaryKey?.trim() && ds.typeName?.trim());
   }
   if (ds.type === 'record') return Boolean(ds.typeKey?.trim());
+  if (ds.type === 'registry') return Boolean(ds.sourceId?.trim());
   return Boolean(ds.serviceKey?.trim() && ds.operationKey?.trim());
 }
 

@@ -49,6 +49,8 @@ public final class FormFields {
     public static final String BORDER_RADIUS = "borderRadius";
     public static final String ALIGN = "align";
     public static final String DATASOURCE = "datasource";
+    public static final String SOURCE_ID = "sourceId";
+    public static final String FIELDS = "fields";
     public static final String KIND = "kind";
     public static final String COLLECTION_KEY = "collectionKey";
     public static final String SERVICE_KEY = "serviceKey";

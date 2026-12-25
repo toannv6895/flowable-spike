@@ -1,8 +1,8 @@
 # Index module — điểm vào duy nhất để tra cứu
 
-42 module Maven (`modules/{kernel,core,platform,surface}/<module>`, một module
+43 module Maven (`modules/{kernel,core,platform,surface}/<module>`, một module
 một artifact `spike-<module>`, package phẳng `com.example.spike.<module>`)
-cộng `app/` assembly ngoài 42. Root `pom.xml` liệt kê trực tiếp cả 42 entry,
+cộng `app/` assembly ngoài 43. Root `pom.xml` liệt kê trực tiếp cả 43 entry,
 không pom trung gian ở `modules/` hay folder tầng. Import root pom vào IDE là
 đủ. File này là index: tìm module theo trách nhiệm ở bảng dưới, xem phụ thuộc
 ở [sơ đồ sinh tự động](#sơ-đồ-phụ-thuộc-sinh-từ-maven-graph) cuối file.
@@ -17,10 +17,10 @@ khai trong pom quyết định:
 | core | kernel, core |
 | platform | kernel, core, platform |
 | surface | kernel, core, platform; surface→surface chỉ allowlist 8 cạnh trong thiết kế bước 8 §3 |
-| app | cả 42 module; không module nào phụ thuộc app |
+| app | cả 43 module; không module nào phụ thuộc app |
 
 Giới hạn ghi thẳng: platform→platform không bị tầng hạn chế — Maven ép DAG và
-cạnh đã khai ở biên kernel/core/surface; ranh giới trong 27 platform vẫn dựa
+cạnh đã khai ở biên kernel/core/surface; ranh giới trong 28 platform vẫn dựa
 ratchet/api-door, đừng tưởng Maven đã ép xong. `web`/`secrets` là sink
 platform; nhóm của `security` không biến nó thành tầng con.
 
@@ -60,7 +60,7 @@ tools/arch/check-index --check
 | `secrets` | platform | Danh tính, bảo mật & kiểm toán | Resolve `secret://` reference qua vault lookup và HTTP transport có gắn secret; tenant secret store, bound-secret resolution và OAuth2 client registry theo tenant (chỉ giữ reference) và thu hồi token đã mint khi disable/rotate (denylist + RFC 7009) | Access policy (`security`); cấu hình IdP (`identity`) | `com.example.spike.secrets` | [`modules/platform/secrets/`](platform/secrets/) |
 | `audit` | platform | Danh tính, bảo mật & kiểm toán | Ghi/đọc/tìm audit trail hợp nhất: outbox, mirror, index projection, app-log capture | Lịch sử nghiệp vụ/housekeeping (`history`); bề mặt HTTP vận hành audit (`hub`) | `com.example.spike.audit` | [`modules/platform/audit/`](platform/audit/) |
 
-## Platform — Dữ liệu, nội dung & truy vấn (10)
+## Platform — Dữ liệu, nội dung & truy vấn (11)
 
 | Module | Tầng | Nhóm | Trách nhiệm | Không chịu / dễ nhầm với | Package | Đường dẫn |
 |---|---|---|---|---|---|---|
@@ -74,6 +74,7 @@ tools/arch/check-index --check
 | `expression` | platform | Dữ liệu, nội dung & truy vấn | AST, parser, type-checker và evaluator biểu thức có kiểu phía server; đặc tả ngữ nghĩa và corpus chung là hợp đồng với browser. | Lưu trữ và schema bản ghi cụ thể (recordmodel/recordstore); dịch biểu thức xuống SQL ngoài tập con đã chứng minh. | `com.example.spike.expression` | [`modules/platform/expression/`](platform/expression/) |
 | `recordmodel` | platform | Dữ liệu, nội dung & truy vấn | Định nghĩa loại bản ghi và trường có kiểu (mở rộng dictionary), vòng đời draft/publish đóng băng, phân loại tương thích, validator định nghĩa. | Lưu instance và truy vấn (recordstore); đăng ký model type trong Design và builder UI (GĐ6, không phải model-type). | `com.example.spike.recordmodel` | [`modules/platform/recordmodel/`](platform/recordmodel/) |
 | `recordstore` | platform | Dữ liệu, nội dung & truy vấn | Lưu trữ bản ghi JSONB + promotion slot + chỉ mục khai báo, CRUD có version/xoá mềm, truy vấn đẩy xuống DB, change log, executor hành động khai báo GĐ2 (một giao dịch, execution record, idempotency, ADR-0003). | Định nghĩa hành động publish/builder (cụm A/GĐ6), phân quyền hàng/trường đầy đủ (GĐ5; sàn giao nhau fail-closed), sự kiện/outbox relay (GĐ4). | `com.example.spike.recordstore` | [`modules/platform/recordstore/`](platform/recordstore/) |
+| `datasource` | platform | Dữ liệu, nội dung & truy vấn | Registry nguồn dữ liệu và query contract dùng chung Grid/Page/Report/Form: descriptor trường/capability, filter/sort/page/aggregate, permission/masking phía server. | Lưu trữ/truy vấn từng nguồn do module sở hữu (recordstore, work, identity, org, content, audit, dataobject, datadictionary, serviceregistry); query definition đã lưu (query); renderer báo cáo (report). | `com.example.spike.datasource` | [`modules/platform/datasource/`](platform/datasource/) |
 
 ## Platform — Tích hợp & kênh (4)
 
@@ -126,8 +127,8 @@ dù template sinh tài liệu trình bày); `notification` vào Tích hợp & k�
 | `work` | surface | Vận hành & bề mặt người dùng | Work inbox: task/case/process runtime view, tạo việc, task document/history | Form authoring/submission engine (`form`); design registry (`design`) | `com.example.spike.work` | [`modules/surface/work/`](surface/work/) |
 | `workspaceapp` | surface | Vận hành & bề mặt người dùng | Workspace App: cấu hình, gắn page, access policy và user preference của app đã mount | Page definition (`page`); app registry trong Design (`design`) | `com.example.spike.workspaceapp` | [`modules/surface/workspaceapp/`](surface/workspaceapp/) |
 
-`app/` (ngoài 42): assembly duy nhất — `SpikeApplication`, `FlowableConfig`,
-resources/Flyway/seed một classpath, phụ thuộc cả 42 module, là jar chạy được
+`app/` (ngoài 43): assembly duy nhất — `SpikeApplication`, `FlowableConfig`,
+resources/Flyway/seed một classpath, phụ thuộc cả 43 module, là jar chạy được
 duy nhất. Không đặt logic nghiệp vụ vào `app`.
 
 ## Cặp dễ nhầm
@@ -182,7 +183,7 @@ bãi chứa, charter chốt, folder nhóm không pom.
 <!-- generated:deps -->
 <!-- Sinh từ dependency nội bộ khai trong pom từng module (Maven graph) bằng `tools/arch/check-index --write`. Không sửa tay đoạn này; `--check` so khớp từng dòng. Mũi tên A --> B nghĩa là A phụ thuộc B. -->
 
-Tổng: 42 module, 247 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 42 module).
+Tổng: 43 module, 262 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 43 module).
 
 ```mermaid
 flowchart LR
@@ -204,6 +205,7 @@ flowchart LR
     dashboard
     datadictionary
     dataobject
+    datasource
     decisionservice
     eventregistry
     expression
@@ -253,6 +255,7 @@ flowchart LR
   assignment --> kernel
   assignment --> org
   assignment --> web
+  audit --> datasource
   audit --> engineshared
   audit --> kernel
   comments --> audit
@@ -262,6 +265,7 @@ flowchart LR
   comments --> web
   content --> assignment
   content --> audit
+  content --> datasource
   content --> engineshared
   content --> identity
   content --> kernel
@@ -272,15 +276,19 @@ flowchart LR
   dashboard --> page
   dashboard --> security
   dashboard --> web
+  datadictionary --> datasource
   datadictionary --> kernel
   datadictionary --> security
   dataobject --> audit
   dataobject --> datadictionary
+  dataobject --> datasource
   dataobject --> kernel
   dataobject --> recordmodel
   dataobject --> recordstore
   dataobject --> security
   dataobject --> serviceregistry
+  datasource --> kernel
+  datasource --> web
   decisionservice --> dmn
   decisionservice --> engineshared
   decisionservice --> form
@@ -300,6 +308,7 @@ flowchart LR
   form --> content
   form --> datadictionary
   form --> dataobject
+  form --> datasource
   form --> engineshared
   form --> identity
   form --> kernel
@@ -318,10 +327,12 @@ flowchart LR
   history --> security
   history --> web
   identity --> audit
+  identity --> datasource
   identity --> kernel
   identity --> org
   identity --> secrets
   identity --> web
+  masterdata --> datasource
   masterdata --> kernel
   masterdata --> security
   notification --> assignment
@@ -333,8 +344,10 @@ flowchart LR
   notification --> secrets
   notification --> security
   notification --> web
+  org --> datasource
   org --> kernel
   page --> audit
+  page --> datasource
   page --> engineshared
   page --> form
   page --> kernel
@@ -351,6 +364,7 @@ flowchart LR
   recordmodel --> expression
   recordmodel --> kernel
   recordstore --> audit
+  recordstore --> datasource
   recordstore --> engineshared
   recordstore --> expression
   recordstore --> kernel
@@ -373,11 +387,13 @@ flowchart LR
   secrets --> kernel
   security --> assignment
   security --> audit
+  security --> datasource
   security --> engineshared
   security --> identity
   security --> kernel
   security --> org
   security --> web
+  serviceregistry --> datasource
   serviceregistry --> engineshared
   serviceregistry --> kernel
   serviceregistry --> secrets
@@ -464,6 +480,7 @@ flowchart LR
   work --> bpmn
   work --> cmmn
   work --> content
+  work --> datasource
   work --> engineshared
   work --> form
   work --> identity
@@ -494,30 +511,31 @@ flowchart LR
 | `engineshared` | `kernel` |
 | `action` | `cmmn`, `engineshared`, `form`, `kernel`, `web` |
 | `assignment` | `audit`, `engineshared`, `identity`, `kernel`, `org`, `web` |
-| `audit` | `engineshared`, `kernel` |
+| `audit` | `datasource`, `engineshared`, `kernel` |
 | `comments` | `audit`, `identity`, `kernel`, `notification`, `web` |
-| `content` | `assignment`, `audit`, `engineshared`, `identity`, `kernel`, `web` |
+| `content` | `assignment`, `audit`, `datasource`, `engineshared`, `identity`, `kernel`, `web` |
 | `dashboard` | `engineshared`, `form`, `kernel`, `page`, `security`, `web` |
-| `datadictionary` | `kernel`, `security` |
-| `dataobject` | `audit`, `datadictionary`, `kernel`, `recordmodel`, `recordstore`, `security`, `serviceregistry` |
+| `datadictionary` | `datasource`, `kernel`, `security` |
+| `dataobject` | `audit`, `datadictionary`, `datasource`, `kernel`, `recordmodel`, `recordstore`, `security`, `serviceregistry` |
+| `datasource` | `kernel`, `web` |
 | `decisionservice` | `dmn`, `engineshared`, `form`, `history`, `kernel`, `page`, `security`, `web` |
 | `eventregistry` | `audit`, `cmmn`, `form`, `kernel`, `secrets`, `web` |
 | `expression` | — |
-| `form` | `assignment`, `audit`, `content`, `datadictionary`, `dataobject`, `engineshared`, `identity`, `kernel`, `masterdata`, `org`, `recordstore`, `security`, `serviceregistry`, `web` |
+| `form` | `assignment`, `audit`, `content`, `datadictionary`, `dataobject`, `datasource`, `engineshared`, `identity`, `kernel`, `masterdata`, `org`, `recordstore`, `security`, `serviceregistry`, `web` |
 | `history` | `audit`, `content`, `engineshared`, `form`, `identity`, `kernel`, `security`, `web` |
-| `identity` | `audit`, `kernel`, `org`, `secrets`, `web` |
-| `masterdata` | `kernel`, `security` |
+| `identity` | `audit`, `datasource`, `kernel`, `org`, `secrets`, `web` |
+| `masterdata` | `datasource`, `kernel`, `security` |
 | `notification` | `assignment`, `content`, `engineshared`, `identity`, `kernel`, `org`, `secrets`, `security`, `web` |
-| `org` | `kernel` |
-| `page` | `audit`, `engineshared`, `form`, `kernel`, `masterdata`, `query`, `sla`, `web` |
+| `org` | `datasource`, `kernel` |
+| `page` | `audit`, `datasource`, `engineshared`, `form`, `kernel`, `masterdata`, `query`, `sla`, `web` |
 | `query` | `engineshared`, `form`, `kernel`, `search`, `web` |
 | `recordmodel` | `datadictionary`, `expression`, `kernel` |
-| `recordstore` | `audit`, `engineshared`, `expression`, `kernel`, `org`, `recordmodel`, `security` |
+| `recordstore` | `audit`, `datasource`, `engineshared`, `expression`, `kernel`, `org`, `recordmodel`, `security` |
 | `report` | `audit`, `kernel`, `recordmodel`, `recordstore`, `web` |
 | `search` | `assignment`, `content`, `engineshared`, `form`, `identity`, `kernel`, `security`, `web` |
 | `secrets` | `kernel` |
-| `security` | `assignment`, `audit`, `engineshared`, `identity`, `kernel`, `org`, `web` |
-| `serviceregistry` | `engineshared`, `kernel`, `secrets`, `security`, `sla`, `web` |
+| `security` | `assignment`, `audit`, `datasource`, `engineshared`, `identity`, `kernel`, `org`, `web` |
+| `serviceregistry` | `datasource`, `engineshared`, `kernel`, `secrets`, `security`, `sla`, `web` |
 | `sla` | `assignment`, `audit`, `engineshared`, `kernel`, `notification`, `org`, `web` |
 | `web` | `kernel` |
 | `businessapimodel` | `action`, `bpmn`, `cmmn`, `design`, `kernel` |
@@ -527,7 +545,7 @@ flowchart LR
 | `inspect` | `audit`, `bpmn`, `cmmn`, `design`, `engineshared`, `kernel`, `testmodel`, `web` |
 | `testmodel` | `bpmn`, `cmmn`, `design`, `dmn`, `form`, `kernel` |
 | `usermodel` | `design`, `kernel` |
-| `work` | `assignment`, `audit`, `bpmn`, `cmmn`, `content`, `engineshared`, `form`, `identity`, `kernel`, `notification`, `org`, `page`, `recordstore`, `search`, `security`, `sla`, `web` |
+| `work` | `assignment`, `audit`, `bpmn`, `cmmn`, `content`, `datasource`, `engineshared`, `form`, `identity`, `kernel`, `notification`, `org`, `page`, `recordstore`, `search`, `security`, `sla`, `web` |
 | `workspaceapp` | `design`, `engineshared`, `governance`, `kernel`, `page`, `recordstore`, `security` |
-| `app` (assembly, ngoài 42) | `kernel`, `bpmn`, `cmmn`, `dmn`, `engineshared`, `action`, `assignment`, `audit`, `comments`, `content`, `dashboard`, `datadictionary`, `dataobject`, `decisionservice`, `eventregistry`, `expression`, `form`, `history`, `identity`, `masterdata`, `notification`, `org`, `page`, `query`, `recordmodel`, `recordstore`, `report`, `search`, `secrets`, `security`, `serviceregistry`, `sla`, `web`, `businessapimodel`, `design`, `governance`, `hub`, `inspect`, `testmodel`, `usermodel`, `work`, `workspaceapp` |
+| `app` (assembly, ngoài 43) | `kernel`, `bpmn`, `cmmn`, `dmn`, `engineshared`, `action`, `assignment`, `audit`, `comments`, `content`, `dashboard`, `datadictionary`, `dataobject`, `datasource`, `decisionservice`, `eventregistry`, `expression`, `form`, `history`, `identity`, `masterdata`, `notification`, `org`, `page`, `query`, `recordmodel`, `recordstore`, `report`, `search`, `secrets`, `security`, `serviceregistry`, `sla`, `web`, `businessapimodel`, `design`, `governance`, `hub`, `inspect`, `testmodel`, `usermodel`, `work`, `workspaceapp` |
 <!-- /generated:deps -->

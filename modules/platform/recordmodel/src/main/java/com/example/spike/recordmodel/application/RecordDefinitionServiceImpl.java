@@ -126,6 +126,7 @@ public class RecordDefinitionServiceImpl implements RecordDefinitionService {
     }
 
     /** Định nghĩa hiện hành từng loại (draft ưu tiên) cho danh sách ở http. */
+    @Override
     public List<RecordTypeDefinition> listCurrent(String tenantId) {
         requireTenant(tenantId);
         List<RecordTypeDefinition> result = new ArrayList<>();

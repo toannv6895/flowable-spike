@@ -23,6 +23,11 @@ public interface RecordDefinitionService {
 
     List<RecordTypeDefinition> versions(String tenantId, String typeKey);
 
+    /** Định nghĩa hiện hành từng loại (draft ưu tiên) cho catalog. */
+    default List<RecordTypeDefinition> listCurrent(String tenantId) {
+        return List.of();
+    }
+
     /** Validate + báo cáo tương thích + cảnh báo biểu thức legacy. */
     CompatibilityReport validate(String tenantId, String typeKey);
 

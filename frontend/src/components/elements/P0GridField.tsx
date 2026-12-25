@@ -12,6 +12,7 @@ import {
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
 import { Identity } from '../../api/types';
+import { queryDataSource } from '../../api/dataSources';
 import { FormApiError, requestBlob, requestJson } from '../../formspike/api';
 import {
   effectiveDatasource, formatDisplayValue, isDatasourceComplete,
@@ -199,6 +200,33 @@ function useGridRows(
       const ds = effectiveDatasource(component);
       if (!ds || !isDatasourceComplete(ds)) {
         return { rows: [], total: 0, groups: [], summary: null };
+      }
+      if (ds.type === 'registry') {
+        // Nguồn dùng chung: máy chủ tìm/sắp/phân trang + quyền/masking.
+        const sort = state.sort?.length
+          ? state.sort.map((key) => ({
+            field: key.key,
+            direction: (key.direction === 'desc' ? 'DESC' : 'ASC') as
+              'ASC' | 'DESC',
+          }))
+          : state.sortField
+            ? [{
+              field: state.sortField,
+              direction: (state.sortDirection === 'desc' ? 'DESC' : 'ASC') as
+                'ASC' | 'DESC',
+            }] : undefined;
+        const result = await queryDataSource(identity, ds.sourceId, {
+          fields: ds.fields?.length ? ds.fields
+            : component.columns?.map((column) => column.name),
+          search: state.keyword.trim() || undefined,
+          sort,
+          page: { offset: (state.page - 1) * perPage, limit: perPage },
+          parameters: ds.parameters,
+        });
+        return {
+          rows: result.rows as Row[], total: result.total,
+          groups: [], summary: null,
+        };
       }
       let all: Row[];
       if (ds.type === 'static') {

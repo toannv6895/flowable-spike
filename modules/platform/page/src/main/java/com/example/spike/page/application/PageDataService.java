@@ -6,6 +6,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import com.example.spike.datasource.api.DataSourceActor;
+import com.example.spike.datasource.api.DataSourceException;
+import com.example.spike.datasource.api.DataSourceRegistry;
+import com.example.spike.datasource.api.PageRequest;
+import com.example.spike.datasource.api.QueryRequest;
+import com.example.spike.datasource.api.QueryResult;
 import com.example.spike.form.api.FormDatasources;
 import com.example.spike.page.api.PageData;
 import com.example.spike.page.api.WorkDatasourcePort;
@@ -28,6 +34,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 
 /**
@@ -57,6 +64,7 @@ public class PageDataService implements PageData {
     private final PageRowQuery rowQuery;
     private final WorkDatasourcePort workDatasource;
     private final QueryExecution queryExecution;
+    private final ObjectProvider<DataSourceRegistry> dataSourceRegistry;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public PageDataService(PageDefinitionService definitionService,
@@ -65,7 +73,8 @@ public class PageDataService implements PageData {
                            FormDatasources formDatasourceService,
                            PageRowQuery rowQuery,
                            WorkDatasourcePort workDatasource,
-                           QueryExecution queryExecution) {
+                           QueryExecution queryExecution,
+                           ObjectProvider<DataSourceRegistry> dataSourceRegistry) {
         this.definitionService = definitionService;
         this.masterDataService = masterDataService;
         this.slaDefinitionService = slaDefinitionService;
@@ -73,6 +82,7 @@ public class PageDataService implements PageData {
         this.rowQuery = rowQuery;
         this.workDatasource = workDatasource;
         this.queryExecution = queryExecution;
+        this.dataSourceRegistry = dataSourceRegistry;
     }
 
     public Map<String, Object> data(String userId, String tenantId, Set<String> groups,
@@ -614,6 +624,8 @@ public class PageDataService implements PageData {
             case DatasourceTypes.QUERY -> queryRows(userId, tenantId, groups, datasource);
             case DatasourceTypes.QUERY_MODEL -> queryModelRows(userId,
                     tenantId, groups, datasource);
+            case DatasourceTypes.REGISTRY -> registryRows(userId, tenantId,
+                    groups, datasource);
             case DatasourceTypes.TASKS -> itemsRows(workDatasource.tasks(
                     tenantId, userId, groups));
             case DatasourceTypes.CASES -> itemsRows(workDatasource.caseInstances(tenantId));
@@ -906,6 +918,64 @@ public class PageDataService implements PageData {
             options.forEach(option -> rows.add(option.isObject()
                     ? option.deepCopy()
                     : objectMapper.createObjectNode().set("value", option.deepCopy())));
+        }
+        return rows;
+    }
+
+    /**
+     * Registry source ({@code {type:"registry", sourceId, fields?}}):
+     * rows come through the ADR-0013 contract (permission/masking
+     * server-side), paged in until the filtered set is complete or
+     * the explicit cap is hit - never a silent cut. Keyword filter,
+     * sort and page slicing stay with the page query above.
+     */
+    private ArrayNode registryRows(String userId, String tenantId,
+                                   Set<String> groups, JsonNode datasource) {
+        String sourceId = text(datasource, "sourceId");
+        if (sourceId == null || sourceId.isBlank()) {
+            throw datasourceError(400, "sourceId is required");
+        }
+        DataSourceRegistry registry = dataSourceRegistry.getIfAvailable();
+        if (registry == null) {
+            throw datasourceError(404, "data source not found");
+        }
+        List<String> fields = new ArrayList<>();
+        JsonNode declared = datasource.get("fields");
+        if (declared != null && declared.isArray()) {
+            declared.forEach(node -> {
+                if (node.isString() && !node.asString().isBlank()) {
+                    fields.add(node.asString());
+                }
+            });
+        }
+        Map<String, Object> parameters = new LinkedHashMap<>();
+        JsonNode literal = literalParameters(datasource);
+        if (literal != null) {
+            literal.properties().forEach(entry -> parameters.put(entry.getKey(),
+                    objectMapper.convertValue(entry.getValue(), Object.class)));
+        }
+        DataSourceActor actor = new DataSourceActor(tenantId, userId,
+                groups == null ? Set.of() : groups);
+        ArrayNode rows = objectMapper.createArrayNode();
+        try {
+            int offset = 0;
+            while (true) {
+                QueryResult result = registry.query(actor, sourceId,
+                        new QueryRequest(fields, null, List.of(),
+                                PageRequest.of(offset, 500), null, parameters));
+                result.rows().forEach(row -> rows.add(
+                        objectMapper.valueToTree(row)));
+                offset += result.rows().size();
+                if (!result.hasMore() || result.rows().isEmpty()) {
+                    break;
+                }
+                if (offset >= 5000) {
+                    throw datasourceError(400,
+                            "data source exceeds 5000 rows; narrow the source");
+                }
+            }
+        } catch (DataSourceException e) {
+            throw datasourceError(e.getStatus(), e.getMessage());
         }
         return rows;
     }

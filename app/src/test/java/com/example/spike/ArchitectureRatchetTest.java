@@ -273,7 +273,11 @@ class ArchitectureRatchetTest {
                     // Core generic GĐ1 (ADR-0002): born api-only.
                     "expression", "recordmodel", "recordstore",
                     // Report designer 2026-12-25: born api-only.
-                    "report");
+                    "report",
+                    // Data Source registry 2026-12-25 (ADR-0013):
+                    // born api-only, contract door for providers
+                    // and Grid/Page/Report/Form consumers.
+                    "datasource");
     // Step 8a-4 (DL8-4): SHARED_AUTHORING_KIT — the only legal
     // non-api cross-module references left. The three versioned
     // model types inherit the shared authoring kit in design
@@ -329,7 +333,9 @@ class ArchitectureRatchetTest {
                     // at S0, surface tripwire from birth.
                     "expression", "recordmodel", "recordstore",
                     // Report designer 2026-12-25.
-                    "report");
+                    "report",
+                    // Data Source registry 2026-12-25 (ADR-0013).
+                    "datasource");
     // Edges cut in steps 4-5 stay absent absolutely, baseline cannot
     // reopen. Step 7d adds the core boundary: every core module to
     // every platform/surface module (tier rule made hard), bpmn and
@@ -847,7 +853,7 @@ class ArchitectureRatchetTest {
             "LEGACY_SET_OF", Set.of("web", "security", "eventregistry",
                     "sla", "notification", "identity"),
             "LEGACY_DEDUPE", Set.of("web", "identity"),
-            "DEDUPE_TRIM", Set.of("web", "form", "content"),
+            "DEDUPE_TRIM", Set.of("web", "form", "content", "datasource"),
             "COMMENT", Set.of("web", "comments"),
             "AUTHENTICATE_SET_OF", Set.of("web"));
     private static final Pattern POLICY_USE = Pattern.compile(
@@ -878,7 +884,10 @@ class ArchitectureRatchetTest {
                 // Core generic GĐ1 (ADR-0002): three platform modules.
                 "expression", "recordmodel", "recordstore",
                 // Report designer 2026-12-25: platform module 42.
-                "report")) {
+                "report",
+                // Data Source registry 2026-12-25 (ADR-0013):
+                // platform module 43, depends kernel+web only.
+                "datasource")) {
             tier.put(module, 2);
         }
         for (String module : List.of("design", "work", "hub", "inspect",
@@ -2037,7 +2046,7 @@ class ArchitectureRatchetTest {
                 "class X { com.example.spike.work.api.ApiPaths p; }",
                 "form", "application");
         assertTrue(isTierViolation("form", "work"), "tier FQCN inline");
-        assertEquals(42, TIER.size(), "tier map covers every module");
+        assertEquals(43, TIER.size(), "tier map covers every module");
         assertEquals(2, TIER.get("content"));
         assertEquals(3, TIER.get("work"));
         // Forbidden edges stay absent in every spelling, including a
