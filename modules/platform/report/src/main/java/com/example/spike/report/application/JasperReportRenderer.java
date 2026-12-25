@@ -61,6 +61,10 @@ public final class JasperReportRenderer {
 
     private final ReportDefinitionValidator validator = new ReportDefinitionValidator();
     private final JasperDesignCompiler compiler = new JasperDesignCompiler();
+    // Compiled-report cache keyed by definition hash: preview clicks
+    // must not re-run javac every time (CPU DoS surface).
+    private static final java.util.concurrent.ConcurrentHashMap<String, JasperReport>
+            COMPILE_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
 
     static {
         ensureCompilerClasspath();
@@ -175,11 +179,32 @@ public final class JasperReportRenderer {
         if (!errors.isEmpty()) {
             throw new InvalidDefinition(errors);
         }
-        JasperReport report = JasperCompileManager.compileReport(
-                compiler.compile(definition));
+        String cacheKey = Integer.toHexString(
+                definition.toString().hashCode())
+                + ":" + definition.toString().length();
+        JasperReport report = COMPILE_CACHE.get(cacheKey);
+        if (report == null) {
+            report = JasperCompileManager.compileReport(
+                    compiler.compile(definition));
+            if (COMPILE_CACHE.size() > 64) {
+                COMPILE_CACHE.clear();
+            }
+            COMPILE_CACHE.put(cacheKey, report);
+        }
+        // Parameter allowlist: only parameters the definition declares
+        // may be supplied; callers cannot override Jasper system
+        // parameters (REPORT_LOCALE, data source, class loader...).
         Map<String, Object> params = new HashMap<>();
-        if (parameters != null) {
-            params.putAll(parameters);
+        if (parameters != null
+                && definition.get("parameters") instanceof List<?> declared) {
+            for (Object item : declared) {
+                if (item instanceof Map<?, ?> parameter) {
+                    String key = String.valueOf(parameter.get("key"));
+                    if (parameters.containsKey(key)) {
+                        params.put(key, parameters.get(key));
+                    }
+                }
+            }
         }
         params.putIfAbsent(net.sf.jasperreports.engine.JRParameter.REPORT_LOCALE,
                 Locale.forLanguageTag("vi-VN"));
@@ -190,11 +215,28 @@ public final class JasperReportRenderer {
                 new JRMapCollectionDataSource(data));
     }
 
+    /** Spreadsheet formula injection guard for XLSX cells. */
+    static Object sanitizeCell(Object value) {
+        if (value instanceof String text && !text.isEmpty()
+                && "=+-@\t\r".indexOf(text.charAt(0)) >= 0) {
+            return "'" + text;
+        }
+        return value;
+    }
+
     public byte[] render(Map<String, Object> definition,
                          List<Map<String, Object>> rows,
                          Map<String, Object> parameters,
                          Format format) throws JRException {
-        JasperPrint print = fill(definition, rows, parameters);
+        List<Map<String, Object>> safeRows = rows;
+        if (format == Format.XLSX) {
+            safeRows = rows.stream().map(row -> {
+                Map<String, Object> copy = new HashMap<>();
+                row.forEach((k, v) -> copy.put(k, sanitizeCell(v)));
+                return copy;
+            }).toList();
+        }
+        JasperPrint print = fill(definition, safeRows, parameters);
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         switch (format) {
             case PDF -> {

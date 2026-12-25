@@ -271,7 +271,9 @@ class ArchitectureRatchetTest {
                     "decisionservice", "notification",
                     "eventregistry", "assignment", "history",
                     // Core generic GĐ1 (ADR-0002): born api-only.
-                    "expression", "recordmodel", "recordstore");
+                    "expression", "recordmodel", "recordstore",
+                    // Report designer (2026-12-25): born api-only.
+                    "report");
     // Step 8a-4 (DL8-4): SHARED_AUTHORING_KIT — the only legal
     // non-api cross-module references left. The three versioned
     // model types inherit the shared authoring kit in design
@@ -325,7 +327,8 @@ class ArchitectureRatchetTest {
                     "bpmn", "cmmn", "dmn", "engineshared",
                     // Core generic GĐ1 (ADR-0002): contract frozen
                     // at S0, surface tripwire from birth.
-                    "expression", "recordmodel", "recordstore");
+                    "expression", "recordmodel", "recordstore",
+                    "report");
     // Edges cut in steps 4-5 stay absent absolutely, baseline cannot
     // reopen. Step 7d adds the core boundary: every core module to
     // every platform/surface module (tier rule made hard), bpmn and
@@ -368,7 +371,8 @@ class ArchitectureRatchetTest {
                     "masterdata", "notification", "org", "page",
                     "query", "search", "secrets", "security",
                     "serviceregistry", "sla", "web",
-                    "expression", "recordmodel", "recordstore")) {
+                    "expression", "recordmodel", "recordstore",
+                    "report")) {
                 edges.add(core + "->" + platform);
             }
             for (String surface : List.of("design", "work", "hub",
@@ -421,7 +425,9 @@ class ArchitectureRatchetTest {
                     Set.of("form", "page", "work", "action", "assignment",
                             "dashboard", "decisionservice", "design",
                             "history", "hub", "identity", "inspect",
-                            "query", "search")),
+                            "query", "search",
+                            // Report render identity (2026-12-25).
+                            "report")),
             Map.entry("com.example.spike.form.api.FormDefinitions",
                     Set.of("form", "work", "design", "testmodel")),
             Map.entry("com.example.spike.form.api.FormTasks",
@@ -617,7 +623,10 @@ class ArchitectureRatchetTest {
                             "dataobject", "design", "eventregistry", "form",
                             "governance", "history", "hub", "identity",
                             "inspect", "page", "recordstore", "security",
-                            "sla", "work")),
+                            "sla", "work",
+                            // Report preview/print/export audit
+                            // (2026-12-25).
+                            "report")),
             Map.entry("com.example.spike.audit.api.AuditTrailReader",
                     Set.of("audit", "hub", "inspect")),
             Map.entry("com.example.spike.audit.api.AuditSearch",
@@ -862,7 +871,7 @@ class ArchitectureRatchetTest {
                 "query", "search", "secrets", "security", "serviceregistry",
                 "sla", "web",
                 // Core generic GĐ1 (ADR-0002): three platform modules.
-                "expression", "recordmodel", "recordstore")) {
+                "expression", "recordmodel", "recordstore", "report")) {
             tier.put(module, 2);
         }
         for (String module : List.of("design", "work", "hub", "inspect",
@@ -2021,7 +2030,7 @@ class ArchitectureRatchetTest {
                 "class X { com.example.spike.work.api.ApiPaths p; }",
                 "form", "application");
         assertTrue(isTierViolation("form", "work"), "tier FQCN inline");
-        assertEquals(41, TIER.size(), "tier map covers every module");
+        assertEquals(42, TIER.size(), "tier map covers every module");
         assertEquals(2, TIER.get("content"));
         assertEquals(3, TIER.get("work"));
         // Forbidden edges stay absent in every spelling, including a

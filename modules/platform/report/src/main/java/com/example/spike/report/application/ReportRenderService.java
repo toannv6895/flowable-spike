@@ -26,6 +26,10 @@ import com.example.spike.recordstore.api.RecordView;
 @Service
 public class ReportRenderService {
 
+    private static final org.slf4j.Logger LOG =
+            org.slf4j.LoggerFactory.getLogger(
+                    ReportRenderService.class);
+
     /** Render refused with a user-facing reason (HTTP 400). */
     public static final class RenderRefused extends RuntimeException {
         public RenderRefused(String message) {
@@ -60,10 +64,17 @@ public class ReportRenderService {
         String reportKey = String.valueOf(
                 definition.getOrDefault("key", "report"));
         try {
+            var errors = new com.example.spike.report.domain
+                    .ReportDefinitionValidator().validate(definition);
+            if (!errors.isEmpty()) {
+                throw new RenderRefused(
+                        "Định nghĩa báo cáo không hợp lệ: " + errors);
+            }
             ResolvedRows resolved = resolveRows(
                     tenant, user, groups, definition, action);
             byte[] bytes = renderer.render(
-                    definition, resolved.rows(), parameters, format);
+                    definition, resolved.rows(),
+                    allowedParameters(definition, parameters), format);
             if (bytes.length > MAX_OUTPUT_BYTES) {
                 throw new RenderRefused(
                         "Báo cáo vượt giới hạn dung lượng xuất");
@@ -73,6 +84,9 @@ public class ReportRenderService {
             return new RenderResult(bytes, resolved.realRowCount(),
                     format);
         } catch (Exception e) {
+            LOG.warn("Report render failed action={} tenant={} "
+                    + "report={}: {}", action, tenant, reportKey,
+                    e.getMessage());
             audit(tenant, user, reportKey, action, format,
                     0, started, "FAILURE");
             if (e instanceof RenderRefused refused) {
@@ -109,7 +123,7 @@ public class ReportRenderService {
         }
         int maxRows = dataset.get("maxRows") instanceof Number number
                 ? number.intValue() : TENANT_MAX_ROWS;
-        if (maxRows < 1) {
+        if (maxRows < 1 || maxRows > TENANT_MAX_ROWS) {
             throw new RenderRefused("Giới hạn dòng không hợp lệ");
         }
 
@@ -141,10 +155,20 @@ public class ReportRenderService {
         RecordPage page = recordStore.query(actor, sourceKey,
                 new RecordQuery(null, sort, null,
                         Math.min(maxRows, TENANT_MAX_ROWS), 0));
-        if (page.totalCount() > maxRows) {
+        int effectiveCap = Math.min(maxRows, TENANT_MAX_ROWS);
+        if (page.totalCount() > effectiveCap) {
             throw new RenderRefused("Dữ liệu vượt giới hạn "
-                    + maxRows + " dòng của báo cáo");
+                    + effectiveCap + " dòng của báo cáo");
         }
+        // Sensitive is derived from the record type on the server,
+        // never trusted from the client-supplied definition flag.
+        java.util.Set<String> sensitiveKeys = recordStore
+                .definition(actor, sourceKey)
+                .map(def -> def.fields().stream()
+                        .filter(f -> f.sensitive())
+                        .map(f -> f.name())
+                        .collect(java.util.stream.Collectors.toSet()))
+                .orElse(java.util.Set.of());
         List<Map<String, Object>> rows = new ArrayList<>();
         for (RecordView view : page.items()) {
             Map<String, Object> row = new LinkedHashMap<>();
@@ -152,11 +176,12 @@ public class ReportRenderService {
                 String key = String.valueOf(field.get("key"));
                 // Sensitive fields never reach the renderer, even if
                 // the definition declares them.
-                if (Boolean.TRUE.equals(field.get("sensitive"))) {
+                if (sensitiveKeys.contains(key)
+                        || Boolean.TRUE.equals(field.get("sensitive"))) {
                     row.put(key, null);
                 } else {
-                    row.put(key, coerce(view.data().get(key),
-                            String.valueOf(field.get("type"))));
+                    row.put(key, coerceValue(field,
+                            view.data().get(key)));
                 }
             }
             rows.add(row);
@@ -176,33 +201,77 @@ public class ReportRenderService {
     }
 
     /**
-     * Record store keeps decimals as strings for exactness; Jasper
-     * fields are typed, so coerce by the declared dataset type.
-     * Unparseable values become null rather than failing the render.
+     * Chi tham so khai trong definition moi toi renderer, gia tri
+     * scalar ep theo kieu khai; khoa he thong Jasper (REPORT_*)
+     * va khoa la bi tu choi fail-closed (QA S2, integrator
+     * 2026-12-25 tu nhanh BE).
      */
-    static Object coerce(Object value, String type) {
-        if (value == null) {
+    @SuppressWarnings("unchecked")
+    static Map<String, Object> allowedParameters(
+            Map<String, Object> definition,
+            Map<String, Object> parameters) {
+        if (parameters == null || parameters.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, Map<String, Object>> declared =
+                new LinkedHashMap<>();
+        if (definition.get("parameters") instanceof List<?> list) {
+            for (Object item : list) {
+                if (item instanceof Map<?, ?> param) {
+                    declared.put(String.valueOf(param.get("key")),
+                            (Map<String, Object>) param);
+                }
+            }
+        }
+        Map<String, Object> allowed = new LinkedHashMap<>();
+        for (Map.Entry<String, Object> entry : parameters.entrySet()) {
+            Object value = entry.getValue();
+            if (!declared.containsKey(entry.getKey())
+                    || !(value == null || value instanceof String
+                            || value instanceof Number
+                            || value instanceof Boolean)) {
+                throw new RenderRefused(
+                        "Tham số báo cáo không hợp lệ: "
+                                + entry.getKey());
+            }
+            allowed.put(entry.getKey(), coerceValue(
+                    declared.get(entry.getKey()), value));
+        }
+        return allowed;
+    }
+
+    /**
+     * Record store keeps decimals as strings for exactness; Jasper
+     * fields are typed (BigDecimal/LocalDate/LocalDateTime), so
+     * coerce by the declared dataset type. Unparseable values are
+     * refused, not silently nulled (integrator 2026-12-25).
+     */
+    static Object coerceValue(Map<String, Object> field, Object raw) {
+        if (raw == null) {
             return null;
         }
+        String type = String.valueOf(field.get("type"));
         try {
             return switch (type) {
-                case "NUMBER", "MONEY" -> value instanceof Number number
-                        ? new BigDecimal(number.toString())
-                        : new BigDecimal(value.toString().trim());
-                case "BOOLEAN" -> value instanceof Boolean bool
-                        ? bool : Boolean.valueOf(value.toString());
-                case "DATE" -> value instanceof java.sql.Date date
-                        ? date
-                        : java.sql.Date.valueOf(
-                                value.toString().substring(0, 10));
-                case "DATETIME" -> value instanceof java.util.Date date
-                        ? date
-                        : java.sql.Timestamp.valueOf(value.toString()
-                                .replace('T', ' ').substring(0, 19));
-                default -> value.toString();
+                case "NUMBER", "MONEY" -> raw instanceof BigDecimal bd
+                        ? bd : new BigDecimal(
+                                String.valueOf(raw).trim());
+                case "DATE" -> raw instanceof java.time.LocalDate date
+                        ? date : java.time.LocalDate.parse(
+                                String.valueOf(raw).trim()
+                                        .substring(0, 10));
+                case "DATETIME" -> raw instanceof java.time.LocalDateTime time
+                        ? time : java.time.LocalDateTime.parse(
+                                String.valueOf(raw).trim()
+                                        .replace(" ", "T"));
+                case "BOOLEAN" -> raw instanceof Boolean bool ? bool
+                        : Boolean.valueOf(String.valueOf(raw).trim());
+                default -> String.valueOf(raw);
             };
         } catch (RuntimeException e) {
-            return null;
+            throw new RenderRefused("Giá trị trường "
+                    + field.get("key") + " không đúng định dạng "
+                    + type);
         }
     }
 

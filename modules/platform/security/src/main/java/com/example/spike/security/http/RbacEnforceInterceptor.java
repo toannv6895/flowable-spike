@@ -184,7 +184,8 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
         if (under(path, "/api/design/reports")) {
             // Report designer render: preview is view, export/print
             // is a separate export permission (data leaves the system).
-            boolean export = path.endsWith("/export");
+            boolean export = path.endsWith("/export")
+                    || path.endsWith("/print");
             return new Route(RbacSurface.DESIGN,
                     export ? "design:report:export"
                             : "design:report:view",

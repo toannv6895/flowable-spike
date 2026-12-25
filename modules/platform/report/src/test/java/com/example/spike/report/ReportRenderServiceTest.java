@@ -153,6 +153,19 @@ class ReportRenderServiceTest {
         assertEquals(0, result.rowCount());
     }
 
+    @Test
+    void undeclaredParameterRefused() {
+        var service = new ReportRenderService(
+                new StubRecordStore(new RecordPage(List.of(), null, 0)),
+                auditTrail());
+        assertThrows(ReportRenderService.RenderRefused.class, () ->
+                service.render("tenant-a", "user-a", Set.of(),
+                        definition("RECORD_TYPE"),
+                        Map.of("REPORT_LOCALE", "en_US"),
+                        JasperReportRenderer.Format.PDF, "preview"));
+        assertEquals("FAILURE", auditEvents.get(0).outcome());
+    }
+
     /** Minimal RecordStore stub: query + myOperations exercised. */
     private record StubRecordStore(RecordPage page,
                                    List<String> operations)

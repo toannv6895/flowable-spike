@@ -1,3 +1,8 @@
+# Report designer integrator 2026-12-25: module report dang ky
+# reactor/arch (42 module), canh report->audit=1, report->recordstore=5,
+# report->web=1, kernel +1 (ApiHeaders); cross 1158->1165,
+# moduleEdges 204->207, apiSurfaceReport 2/6, apiSurfaceDesign
+# members 28->29 (ModelTypes Bao cao) exact, khong buffer.
 # P1 element dong cong 2026-12-24: 16 hang ComponentTypes P1
 # (savedView/activityTimeline/approvalChecklist/importWizard/
 # auditDiff/notificationCenter/cardList/smartInput/barcode/
@@ -573,10 +578,10 @@
 # 986->987, apiSurfaceSecrets 8/32 -> 9/35 (one new api
 # port). PORT_CONSUMERS locks its consumer to
 # serviceregistry. Measured exact by ArchitectureRatchetTest.
-metric.modules=41
+metric.modules=42
 # P0 integrator: cross main 1156 +2 (form->audit 2->4 lat C) = 1158, moduleEdges giu 204 cua main.
-metric.crossModuleImports=1158
-metric.moduleEdges=204
+metric.crossModuleImports=1165
+metric.moduleEdges=207
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
 metric.nonApiCrossPairs=9
@@ -584,7 +589,7 @@ metric.tierViolationPairs=0
 metric.tierViolationEdges=0
 metric.domainFrameworkImports=11
 metric.apiOwnInfrastructureImports=0
-metric.kernelImports=134
+metric.kernelImports=135
 metric.kernelClasses=7
 metric.kernelPublicMembers=43
 metric.apiSurfaceContentClasses=12
@@ -619,7 +624,7 @@ metric.apiSurfaceOrgClasses=4
 metric.apiSurfaceOrgPublicMembers=32
 metric.frameworkApiOrg=2
 metric.apiSurfaceDesignClasses=12
-metric.apiSurfaceDesignPublicMembers=28
+metric.apiSurfaceDesignPublicMembers=29
 metric.frameworkApiDesign=6
 metric.apiSurfaceUsermodelClasses=0
 metric.apiSurfaceUsermodelPublicMembers=0
@@ -684,6 +689,9 @@ metric.frameworkApiRecordmodel=9
 metric.apiSurfaceRecordstoreClasses=51
 metric.apiSurfaceRecordstorePublicMembers=159
 metric.frameworkApiRecordstore=7
+metric.apiSurfaceReportClasses=2
+metric.apiSurfaceReportPublicMembers=6
+metric.frameworkApiReport=0
 edge.action->cmmn=2
 edge.action->engineshared=2
 edge.action->form=2
@@ -897,3 +905,6 @@ internal.usermodel->design.infrastructure=2
 nonapi.businessapimodel->design=3
 nonapi.testmodel->design=3
 nonapi.usermodel->design=3
+edge.report->audit=1
+edge.report->recordstore=5
+edge.report->web=1

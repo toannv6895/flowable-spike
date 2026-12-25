@@ -149,7 +149,7 @@ public final class ReportDefinitionValidator {
             ctx.error("REPORT_DATASET_MISSING", "$.dataset", "Báo cáo chưa khai nguồn dữ liệu");
             return;
         }
-        if (!SOURCE_TYPES.contains(str(dataset.get("sourceType")))) {
+        if (!in(SOURCE_TYPES, str(dataset.get("sourceType")))) {
             ctx.error("REPORT_DATASET_SOURCE", "$.dataset.sourceType",
                     "Loại nguồn dữ liệu không thuộc danh sách cho phép");
         }
@@ -277,22 +277,22 @@ public final class ReportDefinitionValidator {
             if (key == null || !bandKeys.add(key)) {
                 ctx.error("REPORT_KEY_DUPLICATE", "$.bands", "Khoá dải bị trùng hoặc trống");
             }
-            if (!BAND_TYPES.contains(type)) {
+            if (!in(BAND_TYPES, type)) {
                 ctx.error("REPORT_BAND_TYPE", path, "Loại dải không thuộc danh sách cho phép");
                 continue;
             }
             if ("DETAIL".equals(type)) {
                 detailCount++;
             }
-            if (!GROUP_BANDS.contains(type) && !singleBands.add(type)) {
+            if (!in(GROUP_BANDS, type) && !singleBands.add(type)) {
                 ctx.error("REPORT_BAND_DUPLICATE", path, "Loại dải này chỉ được khai một lần");
             }
             String groupKey = str(band.get("groupKey"));
-            if (GROUP_BANDS.contains(type) && !ctx.groups.contains(groupKey)) {
+            if (in(GROUP_BANDS, type) && !ctx.groups.contains(groupKey)) {
                 ctx.error("REPORT_BAND_GROUP", path,
                         "Dải đầu/cuối nhóm phải gắn với nhóm hợp lệ");
             }
-            if (!GROUP_BANDS.contains(type) && groupKey != null) {
+            if (!in(GROUP_BANDS, type) && groupKey != null) {
                 ctx.error("REPORT_BAND_GROUP", path, "Dải này không được khai nhóm");
             }
             if (band.get("printWhen") != null) {
@@ -325,7 +325,7 @@ public final class ReportDefinitionValidator {
         } else if (!ctx.elementKeys.add(key)) {
             ctx.error("REPORT_KEY_DUPLICATE", path, "Khoá phần tử bị trùng: " + key);
         }
-        if (!ELEMENT_TYPES.contains(type)) {
+        if (!in(ELEMENT_TYPES, type)) {
             ctx.error("REPORT_ELEMENT_TYPE", path,
                     "Loại phần tử không thuộc danh sách cho phép: " + type);
             return;
@@ -370,7 +370,7 @@ public final class ReportDefinitionValidator {
         }
         String format = str(element.get("format"));
         if (element.containsKey("format")
-                && (format == null || !FORMATS.contains(format))) {
+                && (format == null || !in(FORMATS, format))) {
             ctx.error("REPORT_FORMAT", path, "Định dạng không thuộc danh sách cho phép");
         }
         if (element.get("printWhen") != null) {
@@ -436,7 +436,7 @@ public final class ReportDefinitionValidator {
                                 "Đồng hồ đo cần min < max, cả hai là số hữu hạn");
                     }
                 }
-                if (format != null && !NUMBER_FORMATS.contains(format)) {
+                if (format != null && !in(NUMBER_FORMATS, format)) {
                     ctx.error("REPORT_FORMAT", path,
                             "Định dạng đồng hồ đo phải là định dạng số");
                 }
@@ -457,7 +457,7 @@ public final class ReportDefinitionValidator {
             case "MAP" -> validateMap(ctx, element, path);
             case "HYPERLINK" -> validateHyperlink(ctx, element, path);
             case "DATE_TIME" -> {
-                if (format != null && !DATE_FORMATS.contains(format)) {
+                if (format != null && !in(DATE_FORMATS, format)) {
                     ctx.error("REPORT_FORMAT", path,
                             "Định dạng ngày giờ không thuộc danh sách cho phép");
                 }
@@ -558,7 +558,7 @@ public final class ReportDefinitionValidator {
             }
             String columnFormat = str(column.get("format"));
             if (column.containsKey("format")
-                    && (columnFormat == null || !FORMATS.contains(columnFormat))) {
+                    && (columnFormat == null || !in(FORMATS, columnFormat))) {
                 ctx.error("REPORT_FORMAT", path + ".table.columns",
                         "Định dạng cột không thuộc danh sách cho phép");
             }
@@ -589,7 +589,7 @@ public final class ReportDefinitionValidator {
         checkUnknownKeys(ctx, chart,
                 Set.of("chartType", "categoryExpression", "valueExpression", "title"),
                 path + ".chart", "REPORT_CHART_PROPS");
-        if (!CHART_TYPES.contains(str(chart.get("chartType")))) {
+        if (!in(CHART_TYPES, str(chart.get("chartType")))) {
             ctx.error("REPORT_CHART_PROPS", path + ".chart.chartType",
                     "Loại biểu đồ phải là BAR, LINE, AREA, PIE hoặc DOUGHNUT");
         }
@@ -609,13 +609,9 @@ public final class ReportDefinitionValidator {
         requireExpression(ctx, element, "expression", path,
                 "REPORT_BARCODE_PROPS", "Mã vạch/QR phải khai biểu thức giá trị");
         Map<String, Object> barcode = map(element.get("barcode"));
-        String symbology = "QR_CODE".equals(type) ? "QR" : null;
-        if (barcode == null) {
-            if ("BARCODE".equals(type)) {
-                ctx.error("REPORT_BARCODE_PROPS", path + ".barcode",
-                        "Mã vạch phải khai loại mã (symbology)");
-            }
-        } else {
+        // No barcode props yet (palette default): CODE128 / QR.
+        String symbology = "QR_CODE".equals(type) ? "QR" : "CODE128";
+        if (barcode != null) {
             checkUnknownKeys(ctx, barcode, Set.of("symbology", "showText"),
                     path + ".barcode", "REPORT_BARCODE_PROPS");
             if (barcode.get("symbology") != null) {
@@ -627,7 +623,7 @@ public final class ReportDefinitionValidator {
                         "showText phải là đúng/sai");
             }
         }
-        if (!BARCODE_SYMBOLOGIES.contains(symbology)
+        if (!in(BARCODE_SYMBOLOGIES, symbology)
                 || ("QR_CODE".equals(type) && !"QR".equals(symbology))) {
             ctx.error("REPORT_BARCODE_PROPS", path + ".barcode.symbology",
                     "Loại mã phải là CODE128, EAN13 hoặc QR (QR_CODE chỉ nhận QR)");
@@ -672,7 +668,7 @@ public final class ReportDefinitionValidator {
             ctx.error("REPORT_MATRIX_PROPS", path + ".matrix",
                     "Trường hàng và trường cột của ma trận phải khác nhau");
         }
-        if (!Set.of("SUM", "COUNT", "AVERAGE").contains(str(matrix.get("aggregation")))) {
+        if (!in(Set.of("SUM", "COUNT", "AVERAGE"), str(matrix.get("aggregation")))) {
             ctx.error("REPORT_MATRIX_PROPS", path + ".matrix.aggregation",
                     "Phép tổng hợp ma trận phải là SUM, COUNT hoặc AVERAGE");
         }
@@ -856,6 +852,11 @@ public final class ReportDefinitionValidator {
         validateExpression(ctx, expression, path + "." + prop, false, false, 0);
     }
 
+    /** Null-safe membership for immutable allowlist sets. */
+    private static boolean in(Set<String> allowed, String value) {
+        return value != null && allowed.contains(value);
+    }
+
     private static List<?> rawList(Object value) {
         return value instanceof List<?> raw ? raw : null;
     }
@@ -894,11 +895,11 @@ public final class ReportDefinitionValidator {
                     "Biến không tồn tại hoặc khai báo sau điểm dùng");
             case "FUNCTION" -> {
                 String function = str(expr.get("function"));
-                if (!FUNCTIONS.contains(function)) {
+                if (!in(FUNCTIONS, function)) {
                     ctx.error("REPORT_EXPRESSION_FUNCTION", path,
                             "Hàm không thuộc danh sách cho phép");
                 }
-                boolean aggregate = AGGREGATES.contains(function);
+                boolean aggregate = in(AGGREGATES, function);
                 if (aggregate && !aggregateScope) {
                     ctx.error("REPORT_EXPRESSION_AGGREGATE_SCOPE", path,
                             "Hàm tổng hợp chỉ dùng trong biến hoặc chân bảng");
@@ -913,7 +914,7 @@ public final class ReportDefinitionValidator {
                 }
             }
             case "BINARY" -> {
-                if (!OPERATORS.contains(str(expr.get("operator")))) {
+                if (!in(OPERATORS, str(expr.get("operator")))) {
                     ctx.error("REPORT_EXPRESSION_OPERATOR", path,
                             "Toán tử không thuộc danh sách cho phép");
                 }

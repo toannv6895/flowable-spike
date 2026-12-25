@@ -482,6 +482,17 @@ class ReportElementCatalogTest {
     }
 
     @Test
+    void barcodeDefaultsAndNullTypeDoNotCrashValidator() {
+        // Palette default: BARCODE/QR_CODE without barcode props.
+        assertEquals(List.of(), codesFor(el("x", "BARCODE", 0, 0, 60, 15,
+                Map.of("expression", literal("INV-1")))));
+        Map<String, Object> noType = new LinkedHashMap<>(
+                el("x", "TEXT", 0, 0, 50, 7, Map.of("text", "a")));
+        noType.remove("type");
+        assertTrue(codesFor(noType).contains("REPORT_ELEMENT_TYPE"));
+    }
+
+    @Test
     void duplicateElementKeyRejected() {
         Map<String, Object> def = baseDef();
         def.put("bands", List.of(
