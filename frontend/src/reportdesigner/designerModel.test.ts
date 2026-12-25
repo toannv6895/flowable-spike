@@ -321,13 +321,16 @@ describe("designerModel", () => {
     expect(ok.ok).toBe(true);
     if (ok.ok) {
       expect(ok.rows).toHaveLength(1);
-      expect(ok.rows[0]).not.toHaveProperty("nested");
-      expect(ok.rows[0]).not.toHaveProperty("bad-key");
+      // Nested and non-identifier keys are kept under stable
+      // contract ids, never silently dropped.
+      expect(ok.rows[0].nested__x).toBe(1);
+      expect(ok.rows[0].bad_key).toBe(1);
       const byKey = Object.fromEntries(
         ok.fields.map((f) => [f.key, f.type]));
       expect(byKey).toEqual({
         ten: "STRING", so_tien: "NUMBER", ngay: "DATE",
         luc: "DATETIME", da_thu: "BOOLEAN",
+        nested__x: "NUMBER", bad_key: "NUMBER",
       });
     }
     expect(parseSampleJson("khong phai json").ok).toBe(false);

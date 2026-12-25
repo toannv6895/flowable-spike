@@ -123,4 +123,77 @@ class SampleJsonInferenceTest {
                 == SampleJsonInference.MappingState.UNMAPPED));
         assertFalse(contract.isEmpty());
     }
+
+    @Test
+    void unicodeDotSpaceAndNormalizeCollisionsKeepOwnValues() {
+        Object sample = List.of(
+                row("tên hàng", "Gạch", "a.b", 1, "a b", 2,
+                        "a__b", 3, "a", Map.of("b", 4),
+                        "lương", 9000000, "amstel", "bia"),
+                row("tên hàng", "Xi măng", "truongMuon", true));
+        var result = inference.infer(sample, "$[*]");
+        var ids = result.fields().stream()
+                .map(SampleJsonInference.ContractField::fieldId).toList();
+        assertEquals(ids.size(), new java.util.HashSet<>(ids).size(),
+                "field ids unique after normalize: " + ids);
+        var flat = inference.flattenRows(
+                inference.resolveRows(sample, "$[*]"), result);
+        // Every distinct key keeps its own value after flattening.
+        assertTrue(flat.get(0).containsValue("Gạch"));
+        assertTrue(flat.get(0).containsValue(1));
+        assertTrue(flat.get(0).containsValue(2));
+        assertTrue(flat.get(0).containsValue(3));
+        assertTrue(flat.get(0).containsValue(4));
+        // Late field appended last (stable column order), nullable.
+        var last = result.fields().get(result.fields().size() - 1);
+        assertEquals("truongMuon", last.fieldId());
+        assertTrue(last.nullable());
+        // Sensitive hint: Vietnamese lương matches, amstel does not
+        // match the mst token.
+        var byId = new LinkedHashMap<String,
+                SampleJsonInference.ContractField>();
+        result.fields().forEach(f -> byId.put(f.fieldId(), f));
+        assertTrue(result.fields().stream()
+                .filter(f -> f.segments().equals(List.of("lương")))
+                .findFirst().orElseThrow().sensitiveHint());
+        assertFalse(byId.get("amstel").sensitiveHint());
+    }
+
+    @Test
+    void dateDatetimeWidenAndInvalidDatesStayString() {
+        Object sample = List.of(
+                row("luc", "2026-01-15", "xau", "2026-13-45",
+                        "xau2", "2026-01-01T99:99:00"),
+                row("luc", "2026-01-16T09:30:00", "xau", "2026-02-01",
+                        "xau2", "2026-01-02"));
+        var result = inference.infer(sample, "$[*]");
+        var byId = new LinkedHashMap<String,
+                SampleJsonInference.ContractField>();
+        result.fields().forEach(f -> byId.put(f.fieldId(), f));
+        assertEquals("DATETIME", byId.get("luc").type());
+        assertFalse(byId.get("luc").conflict());
+        assertTrue(byId.get("xau").conflict(),
+                "invalid date is STRING, so STRING+DATE conflicts");
+        assertTrue(byId.get("xau2").conflict());
+    }
+
+    @Test
+    void objectScalarMixAndCapsFailClosed() {
+        var mixed = inference.infer(List.of(
+                row("khach", Map.of("ten", "An")),
+                row("khach", "An")), "$[*]");
+        assertTrue(mixed.fields().stream()
+                .filter(f -> f.fieldId().equals("khach"))
+                .findFirst().orElseThrow().conflict());
+        // >200 fields refused, not cut.
+        Map<String, Object> wide = new LinkedHashMap<>();
+        for (int i = 0; i < 201; i++) {
+            wide.put("f" + i, i);
+        }
+        assertThrows(SampleJsonInference.SampleRefused.class,
+                () -> inference.infer(List.of(wide), "$[*]"));
+        // Blank/control keys refused.
+        assertThrows(SampleJsonInference.SampleRefused.class,
+                () -> inference.infer(List.of(row(" ", 1)), "$[*]"));
+    }
 }

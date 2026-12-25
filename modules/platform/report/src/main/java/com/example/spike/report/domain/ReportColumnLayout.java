@@ -115,8 +115,15 @@ public final class ReportColumnLayout {
                                              List<Diagnostic> diagnostics) {
         List<Column> out = new ArrayList<>();
         int excluded = 0;
+        // Stable first-wins order: a duplicated field key in the
+        // dataset (schema drift) must not spawn two columns bound to
+        // the same field, and must not reorder the surviving ones.
+        Set<String> seen = new HashSet<>();
         for (DynamicField field : fields) {
-            if (field.sensitive() || explicitFieldKeys.contains(field.key())) {
+            if (field.key() == null || field.key().isBlank()
+                    || !seen.add(field.key())
+                    || field.sensitive()
+                    || explicitFieldKeys.contains(field.key())) {
                 excluded++;
                 continue;
             }

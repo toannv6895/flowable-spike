@@ -3,6 +3,11 @@
  * contract in SampleJsonInference.java). Sample data is only for
  * designing/previewing: it never becomes the real data source, and
  * the server re-validates everything before a sample render.
+ *
+ * Field identity is the segment list, not a joined string: a flat
+ * key "a__b", a nested a.b and keys with dots/spaces/Unicode are
+ * different fields. Order is first-appearance across all rows, so a
+ * late-appearing field appends instead of reshuffling columns.
  */
 
 export type SampleFieldType =
@@ -16,6 +21,7 @@ export type SampleContractField = {
   conflict: boolean;
   sensitiveHint: boolean;
   samplePath: string;
+  segments: string[];
 };
 
 export type SampleInference = {
@@ -27,26 +33,54 @@ export type SampleInference = {
 
 const ROWS_PATH = /^\$(\.[A-Za-z_][A-Za-z0-9_]{0,63})*(\[\*\])?$/;
 const DANGEROUS = new Set(["__proto__", "constructor", "prototype"]);
-const SENSITIVE = [
-  "salary", "luong", "cccd", "cmnd", "password", "token", "secret",
-  "bank", "mst", "tax_id", "phone", "email",
+const SENSITIVE_TOKENS = new Set([
+  "salary", "luong", "cccd", "cmnd", "password", "passwd", "token",
+  "secret", "bank", "mst", "phone", "email", "account", "card",
+]);
+const SENSITIVE_PHRASES = [
+  ["mat", "khau"], ["ngan", "hang"], ["tai", "khoan"],
+  ["dien", "thoai"], ["so", "the"], ["tax", "id"],
 ];
 export const MAX_SAMPLE_ROWS = 1000;
 export const MAX_SAMPLE_DEPTH = 8;
+export const MAX_SAMPLE_FIELDS = 200;
+const MAX_KEY_LENGTH = 128;
+const MAX_STRING_LENGTH = 10_000;
+const MAX_NODES = 100_000;
 
-function checkShape(node: unknown, depth: number): void {
-  if (depth > MAX_SAMPLE_DEPTH) {
-    throw new Error("Dữ liệu mẫu lồng quá sâu");
+function checkShape(node: unknown, depth: number, budget: { n: number }): void {
+  budget.n += 1;
+  if (budget.n > MAX_NODES) {
+    throw new Error(`Dữ liệu mẫu quá lớn (>${MAX_NODES} nút)`);
   }
   if (Array.isArray(node)) {
-    node.forEach((item) => checkShape(item, depth + 1));
+    if (depth > MAX_SAMPLE_DEPTH) {
+      throw new Error("Dữ liệu mẫu lồng quá sâu");
+    }
+    if (node.length > MAX_SAMPLE_ROWS * 10) {
+      throw new Error("Dữ liệu mẫu quá lớn");
+    }
+    node.forEach((item) => checkShape(item, depth + 1, budget));
   } else if (node !== null && typeof node === "object") {
+    if (depth > MAX_SAMPLE_DEPTH) {
+      throw new Error("Dữ liệu mẫu lồng quá sâu");
+    }
     for (const [key, value] of Object.entries(node)) {
       if (DANGEROUS.has(key)) {
         throw new Error(`Khoá dữ liệu mẫu không an toàn: ${key}`);
       }
-      checkShape(value, depth + 1);
+      if (!key.trim() || key.length > MAX_KEY_LENGTH
+        || /[\u0000-\u001f\u007f]/.test(key)) {
+        throw new Error(
+          `Tên trường mẫu không hợp lệ hoặc vượt quá ${MAX_KEY_LENGTH} ký tự`,
+        );
+      }
+      checkShape(value, depth + 1, budget);
     }
+  } else if (typeof node === "string" && node.length > MAX_STRING_LENGTH) {
+    throw new Error("Chuỗi trong dữ liệu mẫu quá dài");
+  } else if (typeof node === "number" && !Number.isFinite(node)) {
+    throw new Error("Số trong dữ liệu mẫu không hợp lệ");
   }
 }
 
@@ -58,7 +92,7 @@ export function resolveSampleRows(
   if (!ROWS_PATH.test(rowsPath)) {
     throw new Error(`Đường dẫn dòng mẫu không hợp lệ: ${rowsPath}`);
   }
-  checkShape(sample, 0);
+  checkShape(sample, 0, { n: 0 });
   let node: unknown = sample;
   let body = rowsPath.slice(1);
   if (body.endsWith("[*]")) body = body.slice(0, -3);
@@ -94,18 +128,47 @@ function typeOf(value: unknown): SampleFieldType {
   if (typeof value === "boolean") return "BOOLEAN";
   if (typeof value === "number") return "NUMBER";
   const text = String(value);
-  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return "DATE";
-  if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(text)) return "DATETIME";
-  return "STRING"; // numeric-looking codes stay strings
+  // Date/datetime hints must actually parse (2026-13-45 stays STRING);
+  // numeric-looking codes stay strings.
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+    const d = new Date(`${text}T00:00:00Z`);
+    return !Number.isNaN(d.getTime())
+      && d.toISOString().slice(0, 10) === text ? "DATE" : "STRING";
+  }
+  if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(text)) {
+    const d = new Date(text.replace(" ", "T"));
+    return Number.isNaN(d.getTime()) ? "STRING" : "DATETIME";
+  }
+  return "STRING";
+}
+
+function sensitiveHint(segments: string[]): boolean {
+  const tokens: string[] = [];
+  for (const segment of segments) {
+    const plain = segment.normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/đ/g, "d").replace(/Đ/g, "D")
+      .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+      .toLowerCase();
+    tokens.push(...plain.split(/[^a-z0-9]+/).filter(Boolean));
+  }
+  if (tokens.some((t) => SENSITIVE_TOKENS.has(t))) return true;
+  return SENSITIVE_PHRASES.some((phrase) =>
+    tokens.some((_, i) =>
+      phrase.every((word, j) => tokens[i + j] === word)));
 }
 
 type Acc = {
+  segments: string[];
   type: SampleFieldType | null;
   seen: number;
   nullable: boolean;
   conflict: boolean;
   childArrayWarned: boolean;
+  emptyWarned: boolean;
 };
+
+const pathKey = (segments: string[]) => JSON.stringify(segments);
 
 export function inferSample(
   sample: unknown,
@@ -113,73 +176,163 @@ export function inferSample(
 ): SampleInference {
   const rows = resolveSampleRows(sample, rowsPath);
   const byPath = new Map<string, Acc>();
+  const objectPaths = new Set<string>();
   const problems: string[] = [];
+  const accOf = (segments: string[]): Acc => {
+    const key = pathKey(segments);
+    let acc = byPath.get(key);
+    if (!acc) {
+      acc = {
+        segments, type: null, seen: 0, nullable: false,
+        conflict: false, childArrayWarned: false, emptyWarned: false,
+      };
+      byPath.set(key, acc);
+    }
+    return acc;
+  };
+  const merge = (acc: Acc, next: SampleFieldType) => {
+    if (acc.type === null || acc.type === next) {
+      acc.type = next;
+    } else if (
+      [acc.type, next].sort().join() === "DATE,DATETIME"
+    ) {
+      acc.type = "DATETIME"; // widen, not a conflict
+    } else if ([acc.type, next].sort().join() === "MONEY,NUMBER") {
+      acc.type = "MONEY";
+    } else {
+      acc.conflict = true;
+    }
+  };
   const collect = (
     row: Record<string, unknown>,
-    prefix: string,
+    prefix: string[],
     depth: number,
   ) => {
     if (depth > MAX_SAMPLE_DEPTH) throw new Error("Dữ liệu mẫu lồng quá sâu");
     for (const [key, value] of Object.entries(row)) {
-      const path = prefix ? `${prefix}__${key}` : key;
-      if (value !== null && typeof value === "object" && !Array.isArray(value)) {
-        collect(value as Record<string, unknown>, path, depth + 1);
+      const segments = [...prefix, key];
+      const display = segments.join(".");
+      if (value !== null && typeof value === "object"
+        && !Array.isArray(value)) {
+        const scalar = byPath.get(pathKey(segments));
+        if (scalar) scalar.conflict = true;
+        objectPaths.add(pathKey(segments));
+        if (Object.keys(value).length === 0) {
+          const acc = accOf(segments);
+          acc.seen += 1;
+          acc.nullable = true;
+          if (!acc.emptyWarned) {
+            acc.emptyWarned = true;
+            problems.push(
+              `Trường ${display} là đối tượng rỗng trong dữ liệu mẫu`,
+            );
+          }
+        } else {
+          collect(value as Record<string, unknown>, segments, depth + 1);
+        }
         continue;
       }
-      const acc = byPath.get(path) ?? {
-        type: null, seen: 0, nullable: false,
-        conflict: false, childArrayWarned: false,
-      };
+      const acc = accOf(segments);
       acc.seen += 1;
+      if (objectPaths.has(pathKey(segments))) acc.conflict = true;
       if (Array.isArray(value)) {
-        acc.type = acc.type ?? "STRING";
+        merge(acc, "STRING");
         if (!acc.childArrayWarned) {
           acc.childArrayWarned = true;
+          const kind = value.some((v) => v !== null && typeof v === "object")
+            ? (value.some((v) => v === null || typeof v !== "object")
+              ? "lẫn phần tử" : "đối tượng")
+            : value.length ? "giá trị đơn" : "rỗng";
           problems.push(
-            `Trường ${path} là mảng con: cần dataset con riêng`,
+            `Trường ${display} là mảng con (${kind}): cần dataset con riêng`,
           );
         }
       } else if (value === null) {
         acc.nullable = true;
       } else {
-        const next = typeOf(value);
-        if (acc.type === null) acc.type = next;
-        else if (acc.type !== next) acc.conflict = true;
+        merge(acc, typeOf(value));
       }
-      byPath.set(path, acc);
     }
   };
-  rows.forEach((row) => collect(row, "", 0));
+  rows.forEach((row) => collect(row, [], 1));
+  if (byPath.size > MAX_SAMPLE_FIELDS) {
+    throw new Error(`Dữ liệu mẫu vượt quá ${MAX_SAMPLE_FIELDS} trường`);
+  }
   const used = new Set<string>();
   const fields: SampleContractField[] = [];
-  for (const [path, acc] of byPath) {
-    let fieldId = path.replace(/[^A-Za-z0-9_]/g, "_");
+  for (const acc of byPath.values()) {
+    let fieldId = acc.segments.join("__").replace(/[^A-Za-z0-9_]/g, "_");
     if (!/^[A-Za-z]/.test(fieldId)) fieldId = `f_${fieldId}`;
+    if (fieldId.length > 64) {
+      let hash = 0;
+      const exact = acc.segments.join("\u001f");
+      for (let i = 0; i < exact.length; i++) {
+        hash = (Math.imul(hash, 31) + exact.charCodeAt(i)) | 0;
+      }
+      fieldId = `${fieldId.slice(0, 55)}_${(hash >>> 0).toString(16)}`;
+    }
     const base = fieldId;
     let suffix = 2;
-    while (used.has(fieldId)) fieldId = `${base}_${suffix++}`;
+    while (used.has(fieldId)) {
+      const tail = `_${suffix++}`;
+      fieldId = base.slice(0, 64 - tail.length) + tail;
+    }
     used.add(fieldId);
     if (acc.conflict) {
-      problems.push(`Trường ${path} xung đột kiểu trong dữ liệu mẫu`);
+      problems.push(
+        `Trường ${acc.segments.join(".")} xung đột kiểu trong dữ liệu mẫu`,
+      );
     }
-    const last = path.includes("__") ? path.split("__").pop()! : path;
+    const last = acc.segments[acc.segments.length - 1];
     const label = last
       .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
       .replace(/_/g, " ")
       .trim();
     fields.push({
       fieldId,
-      label: label ? label[0].toUpperCase() + label.slice(1) : path,
+      label: label ? label[0].toUpperCase() + label.slice(1) : last,
       type: acc.type ?? "STRING",
       nullable: acc.nullable || acc.seen < rows.length,
       conflict: acc.conflict,
-      sensitiveHint: SENSITIVE.some((hint) =>
-        path.toLowerCase().includes(hint)),
-      samplePath: `${rowsPath}.${path}`,
+      sensitiveHint: sensitiveHint(acc.segments),
+      samplePath: `${rowsPath}.${acc.segments.join(".")}`,
+      segments: acc.segments,
     });
   }
   if (rows.length === 0) {
     problems.push("Dữ liệu mẫu rỗng: chưa suy ra được trường nào");
   }
   return { rowsPath, rowCount: rows.length, fields, problems };
+}
+
+/** Flatten rows to contract field ids by exact segment path. Child
+ *  arrays are dropped (child dataset), never multiplied into rows. */
+export function flattenSampleRows(
+  rows: Record<string, unknown>[],
+  inference: SampleInference,
+): Record<string, unknown>[] {
+  const idByPath = new Map(
+    inference.fields.map((f) => [pathKey(f.segments), f.fieldId]),
+  );
+  const walk = (
+    row: Record<string, unknown>,
+    prefix: string[],
+    out: Record<string, unknown>,
+  ) => {
+    for (const [key, value] of Object.entries(row)) {
+      const segments = [...prefix, key];
+      if (value !== null && typeof value === "object"
+        && !Array.isArray(value)) {
+        walk(value as Record<string, unknown>, segments, out);
+      } else if (!Array.isArray(value)) {
+        const fieldId = idByPath.get(pathKey(segments));
+        if (fieldId) out[fieldId] = value;
+      }
+    }
+  };
+  return rows.map((row) => {
+    const out: Record<string, unknown> = {};
+    walk(row, [], out);
+    return out;
+  });
 }

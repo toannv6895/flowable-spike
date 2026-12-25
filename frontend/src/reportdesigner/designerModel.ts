@@ -19,6 +19,9 @@ import {
   type TableColumn,
 } from "./reportTypes";
 import { solveTableLayout } from "./columnLayout";
+import {
+  flattenSampleRows, inferSample, resolveSampleRows,
+} from "./sampleInference";
 
 /** Pure designer state operations. Every edit returns a new definition so
  * the component stays a thin view and undo/history can layer on top.
@@ -543,39 +546,28 @@ export type SampleParseResult =
   | { ok: true; rows: Record<string, unknown>[]; fields: DatasetField[] }
   | { ok: false; error: string };
 
-const SAMPLE_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
-
-/** Infer dataset fields from sample rows (first non-null value wins).
- * Keys that are not safe identifiers are skipped, never renamed
- * silently, so a binding can never point at a phantom field. */
+/**
+ * Infer dataset fields from sample rows via the shared inference
+ * contract (sampleInference.ts, mirror of the server): every row is
+ * scanned, late/nested/Unicode/dot/space keys keep distinct stable
+ * field ids, and type conflicts are surfaced by inferSample instead
+ * of first-value-wins. Kept as a thin adapter for existing callers.
+ */
 export function inferSampleFields(
   rows: Record<string, unknown>[],
 ): DatasetField[] {
-  const fields: DatasetField[] = [];
-  const seen = new Set<string>();
-  for (const row of rows.slice(0, 50)) {
-    for (const [key, value] of Object.entries(row)) {
-      if (seen.has(key) || !SAMPLE_KEY.test(key)) continue;
-      seen.add(key);
-      let type: DatasetField["type"] = "STRING";
-      if (typeof value === "number") type = "NUMBER";
-      else if (typeof value === "boolean") type = "BOOLEAN";
-      else if (typeof value === "string"
-        && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value)) {
-        type = "DATETIME";
-      } else if (typeof value === "string"
-        && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
-        type = "DATE";
-      }
-      fields.push({ key, label: key, type });
-    }
-  }
-  return fields;
+  if (!rows.length) return [];
+  return inferSample(rows, "$[*]").fields.map((f) => ({
+    key: f.fieldId, label: f.label, type: f.type,
+    ...(f.sensitiveHint ? { sensitive: true } : {}),
+  }));
 }
 
 /** Parse pasted/uploaded sample JSON: an array of row objects, or a
  * single row object. Sample rows are design-time only; the caller must
- * label them as sample and never send them to print/export. */
+ * label them as sample and never send them to print/export. Caps are
+ * fail-closed (no silent slice): oversize/deep/dangerous samples are
+ * refused with a message instead of being quietly cut. */
 export function parseSampleJson(text: string): SampleParseResult {
   let parsed: unknown;
   try {
@@ -583,23 +575,29 @@ export function parseSampleJson(text: string): SampleParseResult {
   } catch {
     return { ok: false, error: "JSON không hợp lệ" };
   }
-  const rows = Array.isArray(parsed) ? parsed : [parsed];
-  if (rows.length === 0
-    || rows.some((r) => r == null || typeof r !== "object"
-      || Array.isArray(r))) {
-    return { ok: false, error: "Cần một mảng các dòng dữ liệu mẫu" };
+  try {
+    const rows = resolveSampleRows(parsed, "$[*]");
+    if (rows.length === 0) {
+      return { ok: false, error: "Cần một mảng các dòng dữ liệu mẫu" };
+    }
+    const inference = inferSample(parsed, "$[*]");
+    if (inference.fields.length === 0) {
+      return { ok: false, error: "Không tìm thấy trường dữ liệu mẫu" };
+    }
+    return {
+      ok: true,
+      rows: flattenSampleRows(rows, inference),
+      fields: inference.fields.map((f) => ({
+        key: f.fieldId, label: f.label, type: f.type,
+        ...(f.sensitiveHint ? { sensitive: true } : {}),
+      })),
+    };
+  } catch (e) {
+    return {
+      ok: false,
+      error: e instanceof Error ? e.message : "JSON mẫu không hợp lệ",
+    };
   }
-  const clean = (rows as Record<string, unknown>[]).slice(0, 200)
-    .map((row) => Object.fromEntries(
-      Object.entries(row).filter(([key, value]) =>
-        SAMPLE_KEY.test(key)
-        && (value == null || ["string", "number", "boolean"]
-          .includes(typeof value)))));
-  const fields = inferSampleFields(clean);
-  if (fields.length === 0) {
-    return { ok: false, error: "Không tìm thấy trường dữ liệu mẫu" };
-  }
-  return { ok: true, rows: clean, fields };
 }
 
 /** Per-element style entry (bold/size/colour compile server-side). */
