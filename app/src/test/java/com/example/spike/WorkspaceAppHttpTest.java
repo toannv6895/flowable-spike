@@ -8,7 +8,18 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+
+import com.example.spike.workspaceapp.application.WorkspaceAppConfigService;
+import com.example.spike.workspaceapp.domain.WorkspaceAppException;
+import com.example.spike.workspaceapp.infrastructure.persistence.WorkspaceAppConfigEntity;
+import com.example.spike.workspaceapp.infrastructure.persistence.WorkspaceAppConfigRepository;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -33,8 +44,12 @@ class WorkspaceAppHttpTest {
 
     private static final String ADMIN = "access-modeling-write,access-forms";
     private static final String VIEWER = "viewers";
+    /** Viewer có quyền bề mặt Work để vào runtime Workspace App. */
+    private static final String VIEWER_WORK = "viewers,access-forms";
 
     @Autowired private WebApplicationContext context;
+    @Autowired private WorkspaceAppConfigRepository configs;
+    @Autowired private WorkspaceAppConfigService configService;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
     private MockMvc mockMvc;
@@ -108,7 +123,7 @@ class WorkspaceAppHttpTest {
     @Test
     void seedMountingVisibleInWork() throws Exception {
         String body = mockMvc.perform(as(get("/api/workspace-apps"),
-                        "someone", "default", VIEWER))
+                        "someone", "default", VIEWER_WORK))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.apps[0].urlSegment").value("loan"))
                 .andExpect(jsonPath("$.apps[0].pages.length()").value(4))
@@ -120,7 +135,7 @@ class WorkspaceAppHttpTest {
         assertThat(objectMapper.readTree(body).path("apps").size()).isGreaterThanOrEqualTo(1);
 
         mockMvc.perform(as(get("/api/workspace-apps/loan/pages/dashboard"),
-                        "someone", "default", VIEWER))
+                        "someone", "default", VIEWER_WORK))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.definition.key").value("operationsDashboard"))
                 .andExpect(jsonPath("$.page.pageKey").value("operationsDashboard"));
@@ -151,7 +166,7 @@ class WorkspaceAppHttpTest {
         assertThat(layoutSaved.path("layout").path("sidebarWidth").asInt())
                 .isEqualTo(300);
         mockMvc.perform(as(get("/api/workspace-apps"),
-                        "vic", tenant, VIEWER))
+                        "vic", tenant, VIEWER_WORK))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.apps[0].layout.preset")
                         .value("left-top"))
@@ -202,53 +217,54 @@ class WorkspaceAppHttpTest {
                         + "{\"pageKey\":\"pageTwo\",\"urlSegment\":\"two\",\"order\":20,"
                         + "\"accessPermissions\":[\"approvers\"]}]"), 200);
 
-        // Viewer outside app groups: menu hides it, direct url is 403.
-        mockMvc.perform(as(get("/api/workspace-apps"), "vic", tenant, VIEWER))
+        // Viewer outside app groups: menu hides it, direct url is
+        // neutral 404 (does not reveal the app exists).
+        mockMvc.perform(as(get("/api/workspace-apps"), "vic", tenant, VIEWER_WORK))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.apps.length()").value(0));
         mockMvc.perform(as(get("/api/workspace-apps/app-one/pages/one"),
-                        "vic", tenant, VIEWER))
-                .andExpect(status().isForbidden());
+                        "vic", tenant, VIEWER_WORK))
+                .andExpect(status().isNotFound());
 
-        // Manager sees only the unrestricted page; restricted page 403.
-        mockMvc.perform(as(get("/api/workspace-apps"), "mia", tenant, "managers"))
+        // Manager sees only the unrestricted page; restricted page 404.
+        mockMvc.perform(as(get("/api/workspace-apps"), "mia", tenant, "managers,access-forms"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.apps[0].pages.length()").value(1))
                 .andExpect(jsonPath("$.apps[0].pages[0].urlSegment").value("one"));
         mockMvc.perform(as(get("/api/workspace-apps/app-one/pages/two"),
-                        "mia", tenant, "managers"))
-                .andExpect(status().isForbidden());
+                        "mia", tenant, "managers,access-forms"))
+                .andExpect(status().isNotFound());
         mockMvc.perform(as(get("/api/workspace-apps/app-one/pages/two"),
-                        "amy", tenant, "managers,approvers"))
+                        "amy", tenant, "managers,approvers,access-forms"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.definition.key").value("pageTwo"));
 
         // Unknown urls and other tenants are 404, not 403.
         mockMvc.perform(as(get("/api/workspace-apps/ghost/pages/one"),
-                        "mia", tenant, "managers"))
+                        "mia", tenant, "managers,access-forms"))
                 .andExpect(status().isNotFound());
         mockMvc.perform(as(get("/api/workspace-apps/app-one/pages/ghost"),
-                        "mia", tenant, "managers"))
+                        "mia", tenant, "managers,access-forms"))
                 .andExpect(status().isNotFound());
         mockMvc.perform(as(get("/api/workspace-apps/app-one/pages/one"),
-                        "mia", tenant(), "managers"))
+                        "mia", tenant(), "managers,access-forms"))
                 .andExpect(status().isNotFound());
 
         // Named user access passes without the group.
         putConfig(tenant, "appOne", configJson("app-one",
                 ",\"usersAccess\":[\"vic\"]", TWO_PAGES), 200);
         mockMvc.perform(as(get("/api/workspace-apps/app-one/pages/one"),
-                        "vic", tenant, VIEWER))
+                        "vic", tenant, VIEWER_WORK))
                 .andExpect(status().isOk());
 
         // Disabled mounting disappears from runtime entirely.
         putConfig(tenant, "appOne",
                 configJson("app-one", "", TWO_PAGES).replace("\"enabled\":true",
                         "\"enabled\":false"), 200);
-        mockMvc.perform(as(get("/api/workspace-apps"), "vic", tenant, VIEWER))
+        mockMvc.perform(as(get("/api/workspace-apps"), "vic", tenant, VIEWER_WORK))
                 .andExpect(jsonPath("$.apps.length()").value(0));
         mockMvc.perform(as(get("/api/workspace-apps/app-one/pages/one"),
-                        "vic", tenant, VIEWER))
+                        "vic", tenant, VIEWER_WORK))
                 .andExpect(status().isNotFound());
     }
 
@@ -286,35 +302,35 @@ class WorkspaceAppHttpTest {
         putConfig(tenant, "appOne", configJson("app-one", "", TWO_PAGES), 200);
 
         mockMvc.perform(as(post("/api/workspace-apps/app-one/pages/one/favorite"),
-                        "vic", tenant, VIEWER)
+                        "vic", tenant, VIEWER_WORK)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"favorite\":true}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.favorite").value(true))
                 .andExpect(jsonPath("$.favorites.length()").value(1));
-        mockMvc.perform(as(put("/api/workspace-apps/homepage"), "vic", tenant, VIEWER)
+        mockMvc.perform(as(put("/api/workspace-apps/homepage"), "vic", tenant, VIEWER_WORK)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"appUrl\":\"app-one\",\"pageUrl\":\"two\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.homepage.pageUrl").value("two"));
 
         // Another user has neither favorite nor homepage.
-        mockMvc.perform(as(get("/api/workspace-apps"), "bob", tenant, VIEWER))
+        mockMvc.perform(as(get("/api/workspace-apps"), "bob", tenant, VIEWER_WORK))
                 .andExpect(jsonPath("$.favorites.length()").value(0))
                 .andExpect(jsonPath("$.homepage").doesNotExist());
-        mockMvc.perform(as(get("/api/workspace-apps"), "vic", tenant, VIEWER))
+        mockMvc.perform(as(get("/api/workspace-apps"), "vic", tenant, VIEWER_WORK))
                 .andExpect(jsonPath("$.favorites[0].pageUrl").value("one"))
                 .andExpect(jsonPath("$.homepage.appUrl").value("app-one"))
                 .andExpect(jsonPath("$.apps[0].pages[0].favorite").value(true));
 
         // Toggle off + clear homepage.
         mockMvc.perform(as(post("/api/workspace-apps/app-one/pages/one/favorite"),
-                        "vic", tenant, VIEWER)
+                        "vic", tenant, VIEWER_WORK)
                         .contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(jsonPath("$.favorite").value(false));
-        mockMvc.perform(as(delete("/api/workspace-apps/homepage"), "vic", tenant, VIEWER))
+        mockMvc.perform(as(delete("/api/workspace-apps/homepage"), "vic", tenant, VIEWER_WORK))
                 .andExpect(status().isOk());
-        mockMvc.perform(as(get("/api/workspace-apps"), "vic", tenant, VIEWER))
+        mockMvc.perform(as(get("/api/workspace-apps"), "vic", tenant, VIEWER_WORK))
                 .andExpect(jsonPath("$.favorites.length()").value(0))
                 .andExpect(jsonPath("$.homepage").doesNotExist());
 
@@ -322,10 +338,10 @@ class WorkspaceAppHttpTest {
         putConfig(tenant, "appOne", configJson("app-one",
                 ",\"groupsAccess\":[\"managers\"]", TWO_PAGES), 200);
         mockMvc.perform(as(post("/api/workspace-apps/app-one/pages/one/favorite"),
-                        "vic", tenant, VIEWER)
+                        "vic", tenant, VIEWER_WORK)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"favorite\":true}"))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isNotFound());
     }
 
     @Test
@@ -352,8 +368,137 @@ class WorkspaceAppHttpTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.urlSegment").value("first-url"));
         mockMvc.perform(as(get("/api/workspace-apps/first-url/pages/one"),
-                        "vic", tenant, VIEWER))
+                        "vic", tenant, VIEWER_WORK))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void landingHomepageFavoriteFallBackWhenAccessRevoked() throws Exception {
+        String tenant = fixture();
+        deployPage(tenant, "pageThree");
+        String pages = "[{\"pageKey\":\"pageOne\",\"urlSegment\":\"one\",\"order\":10},"
+                + "{\"pageKey\":\"pageTwo\",\"urlSegment\":\"two\",\"order\":20,"
+                + "\"accessPermissions\":[\"approvers\"]},"
+                + "{\"pageKey\":\"pageThree\",\"urlSegment\":\"three\",\"order\":30}]";
+        putConfig(tenant, "appOne", configJson("app-one",
+                ",\"layout\":{\"preset\":\"left\",\"landingPageUrl\":\"two\"}",
+                pages), 200);
+
+        // Landing trỏ trang ngoài quyền: rơi về trang hiện đầu tiên.
+        mockMvc.perform(as(get("/api/workspace-apps"), "vic", tenant, VIEWER_WORK))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.apps[0].layout.landingPageUrl")
+                        .value("one"))
+                .andExpect(jsonPath("$.apps[0].pages.length()").value(2));
+        // Người có quyền vẫn nhận đúng landing đã cấu hình.
+        mockMvc.perform(as(get("/api/workspace-apps"), "amy", tenant, "approvers,access-forms"))
+                .andExpect(jsonPath("$.apps[0].layout.landingPageUrl")
+                        .value("two"));
+
+        // Favorite + homepage trên trang một, rồi thu quyền trang đó.
+        mockMvc.perform(as(post("/api/workspace-apps/app-one/pages/one/favorite"),
+                        "vic", tenant, VIEWER_WORK)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"favorite\":true}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(as(put("/api/workspace-apps/homepage"),
+                        "vic", tenant, VIEWER_WORK)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"appUrl\":\"app-one\",\"pageUrl\":\"one\"}"))
+                .andExpect(status().isOk());
+        String restricted = pages.replace(
+                "{\"pageKey\":\"pageOne\",\"urlSegment\":\"one\",\"order\":10}",
+                "{\"pageKey\":\"pageOne\",\"urlSegment\":\"one\",\"order\":10,"
+                        + "\"accessPermissions\":[\"approvers\"]}");
+        putConfig(tenant, "appOne", configJson("app-one",
+                ",\"layout\":{\"preset\":\"left\",\"landingPageUrl\":\"two\"}",
+                restricted), 200);
+
+        // Mất quyền: favorite ẩn, homepage bỏ (ở lại trung tính),
+        // landing rơi về trang hiện còn thấy duy nhất.
+        mockMvc.perform(as(get("/api/workspace-apps"), "vic", tenant, VIEWER_WORK))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.apps[0].pages.length()").value(1))
+                .andExpect(jsonPath("$.apps[0].pages[0].urlSegment")
+                        .value("three"))
+                .andExpect(jsonPath("$.apps[0].layout.landingPageUrl")
+                        .value("three"))
+                .andExpect(jsonPath("$.favorites.length()").value(0))
+                .andExpect(jsonPath("$.homepage").doesNotExist());
+
+        // Quyền sai kiểu ở đường ghi bị từ chối, không thành mở quyền.
+        putConfig(tenant, "appOne", configJson("app-one",
+                ",\"usersAccess\":123", pages), 400);
+        putConfig(tenant, "appOne", configJson("app-one", "",
+                "[{\"pageKey\":\"pageOne\",\"urlSegment\":\"one\","
+                        + "\"accessPermissions\":123}]"), 400);
+    }
+
+    @Test
+    void corruptStoredConfigFailsClosed() throws Exception {
+        String tenant = fixture();
+        putConfig(tenant, "appOne", configJson("app-one",
+                ",\"groupsAccess\":[\"managers\"]", TWO_PAGES), 200);
+        WorkspaceAppConfigEntity config = configs
+                .findByTenantIdAndAppKey(tenant, "appOne").orElseThrow();
+        config.update(config.getWorkspaceKey(), true, config.getUrlSegment(),
+                config.getIcon(), config.getTheme(), config.getSortOrder(),
+                "not-json", config.getGroupsAccessJson(),
+                config.getPagesJson(), config.getLayoutJson(),
+                Instant.now());
+        configs.saveAndFlush(config);
+
+        // Runtime: app biến mất kể cả với manager, resolve bị chặn;
+        // JSON hỏng không thành "mọi người".
+        mockMvc.perform(as(get("/api/workspace-apps"), "mia", tenant, "managers,access-forms"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.apps.length()").value(0));
+        mockMvc.perform(as(get("/api/workspace-apps/app-one/pages/one"),
+                        "mia", tenant, "managers,access-forms"))
+                .andExpect(status().is4xxClientError());
+        // Designer: lỗi rõ 500 thay vì hiện quyền rỗng rồi lưu đè mở.
+        mockMvc.perform(as(get("/api/design/apps/appOne/workspace-app"),
+                        "admin", tenant, ADMIN))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.errorCode")
+                        .value("WORKSPACE_APP_CONFIG_CORRUPT"));
+    }
+
+    @Test
+    void expectedVersionIsAtomicUnderConcurrency() throws Exception {
+        String tenant = fixture();
+        JsonNode saved = putConfig(tenant, "appOne",
+                configJson("app-one", ",\"expectedVersion\":0", TWO_PAGES),
+                200);
+        assertThat(saved.path("version").asInt()).isEqualTo(1);
+        // Phát lại version cũ tuần tự cũng 409.
+        putConfig(tenant, "appOne",
+                configJson("app-one", ",\"expectedVersion\":0", TWO_PAGES),
+                409);
+
+        CountDownLatch start = new CountDownLatch(1);
+        Callable<String> save = () -> {
+            start.await();
+            try {
+                configService.saveConfig(tenant, "appOne", objectMapper
+                        .readTree(configJson("app-one",
+                                ",\"expectedVersion\":1", TWO_PAGES)));
+                return "saved";
+            } catch (WorkspaceAppException e) {
+                return "status-" + e.getStatus();
+            }
+        };
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            Future<String> first = pool.submit(save);
+            Future<String> second = pool.submit(save);
+            start.countDown();
+            assertThat(List.of(first.get(), second.get()))
+                    .containsExactlyInAnyOrder("saved", "status-409");
+        }
+        mockMvc.perform(as(get("/api/design/apps/appOne/workspace-app"),
+                        "admin", tenant, ADMIN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(2));
     }
 
     private void deployPackage(String tenant) throws Exception {

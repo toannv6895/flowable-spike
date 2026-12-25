@@ -6,7 +6,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.example.spike.workspaceapp.domain.ErrorCodes;
 import com.example.spike.workspaceapp.domain.WorkspaceAppDefaults;
+import com.example.spike.workspaceapp.domain.WorkspaceAppException;
 import com.example.spike.workspaceapp.domain.WorkspaceAppFields;
 import com.example.spike.workspaceapp.domain.WorkspaceAppLayout;
 import com.example.spike.workspaceapp.domain.WorkspaceAppPageMount;
@@ -34,21 +36,31 @@ public class WorkspaceAppConfigCodec {
         return array.toString();
     }
 
+    /**
+     * Danh sách quyền đã lưu: null/rỗng là dữ liệu cũ chưa cấu hình
+     * (rỗng = mọi user trong tenant theo hợp đồng cũ); JSON hỏng hoặc
+     * sai kiểu là CONFIG_CORRUPT — tuyệt đối không suy thành rỗng,
+     * vì rỗng nghĩa là mở quyền cho mọi người (fail-open).
+     */
     public List<String> decodeStrings(String json) {
         if (json == null || json.isBlank()) {
             return List.of();
         }
-        try {
-            List<String> result = new ArrayList<>();
-            for (JsonNode node : objectMapper.readTree(json)) {
-                if (node.isString() && !node.asString().isBlank()) {
-                    result.add(node.asString());
-                }
-            }
-            return result;
-        } catch (Exception e) {
-            return List.of();
+        JsonNode root = parseStored(json, "access list");
+        if (!root.isArray()) {
+            throw corrupt("access list must be a JSON array");
         }
+        List<String> result = new ArrayList<>();
+        for (JsonNode node : root) {
+            if (!node.isString() || node.asString().isBlank()) {
+                throw corrupt("access list entries must be non-blank strings");
+            }
+            String value = node.asString().trim();
+            if (!result.contains(value)) {
+                result.add(value);
+            }
+        }
+        return result;
     }
 
     public String encodePages(List<WorkspaceAppPageMount> pages) {
@@ -76,37 +88,74 @@ public class WorkspaceAppConfigCodec {
         return array.toString();
     }
 
+    /**
+     * Page mount đã lưu: hỏng/sai kiểu (kể cả accessPermissions không
+     * phải mảng chuỗi) là CONFIG_CORRUPT, không trả danh sách rỗng
+     * hay quyền rỗng. Thiếu trường additive của dữ liệu cũ vẫn đọc
+     * về mặc định; thiếu pageKey/urlSegment là hỏng.
+     */
     public List<WorkspaceAppPageMount> decodePages(String json) {
         if (json == null || json.isBlank()) {
             return List.of();
         }
-        try {
-            List<WorkspaceAppPageMount> result = new ArrayList<>();
-            for (JsonNode node : objectMapper.readTree(json)) {
-                String icon = text(node, WorkspaceAppFields.ICON);
-                if (icon == null
-                        || !WorkspaceAppDefaults.ICONS.contains(icon)) {
-                    icon = WorkspaceAppPageMount.DEFAULT_ICON;
-                }
-                JsonNode group = node.path(WorkspaceAppFields.MENU_GROUP);
-                result.add(new WorkspaceAppPageMount(
-                        text(node, WorkspaceAppFields.PAGE_KEY),
-                        text(node, WorkspaceAppFields.URL_SEGMENT),
-                        text(node.path(WorkspaceAppFields.LABEL), WorkspaceAppFields.VI),
-                        text(node.path(WorkspaceAppFields.LABEL), WorkspaceAppFields.EN),
-                        node.path(WorkspaceAppFields.ORDER).asInt(0),
-                        strings(node.get(WorkspaceAppFields.ACCESS_PERMISSIONS)),
-                        icon,
-                        group.isObject()
-                                ? text(group, WorkspaceAppFields.VI) : null,
-                        group.isObject()
-                                ? text(group, WorkspaceAppFields.EN) : null,
-                        node.path(WorkspaceAppFields.HIDDEN).asBoolean(false)));
-            }
-            return sorted(result);
-        } catch (Exception e) {
-            return List.of();
+        JsonNode root = parseStored(json, "pages");
+        if (!root.isArray()) {
+            throw corrupt("pages must be a JSON array");
         }
+        List<WorkspaceAppPageMount> result = new ArrayList<>();
+        for (JsonNode node : root) {
+            if (!node.isObject()) {
+                throw corrupt("each mounted page must be an object");
+            }
+            String pageKey = text(node, WorkspaceAppFields.PAGE_KEY);
+            String urlSegment = text(node, WorkspaceAppFields.URL_SEGMENT);
+            if (pageKey == null || urlSegment == null) {
+                throw corrupt("mounted page needs pageKey and urlSegment");
+            }
+            String icon = text(node, WorkspaceAppFields.ICON);
+            if (icon == null
+                    || !WorkspaceAppDefaults.ICONS.contains(icon)) {
+                icon = WorkspaceAppPageMount.DEFAULT_ICON;
+            }
+            JsonNode label = node.get(WorkspaceAppFields.LABEL);
+            if (label != null && !label.isNull()
+                    && !label.isObject() && !label.isString()) {
+                throw corrupt("mounted page label must be an object");
+            }
+            JsonNode order = node.get(WorkspaceAppFields.ORDER);
+            if (order != null && !order.isNull()
+                    && !order.isIntegralNumber()) {
+                throw corrupt("mounted page order must be an integer");
+            }
+            JsonNode hidden = node.get(WorkspaceAppFields.HIDDEN);
+            if (hidden != null && !hidden.isNull()
+                    && !hidden.isBoolean()) {
+                throw corrupt("mounted page hidden must be a boolean");
+            }
+            JsonNode group = node.path(WorkspaceAppFields.MENU_GROUP);
+            if (!group.isMissingNode() && !group.isNull()
+                    && !group.isObject()) {
+                throw corrupt("mounted page menuGroup must be an object");
+            }
+            result.add(new WorkspaceAppPageMount(
+                    pageKey, urlSegment,
+                    label != null && label.isString()
+                            ? label.asString().trim()
+                            : text(node.path(WorkspaceAppFields.LABEL),
+                                    WorkspaceAppFields.VI),
+                    text(node.path(WorkspaceAppFields.LABEL),
+                            WorkspaceAppFields.EN),
+                    node.path(WorkspaceAppFields.ORDER).asInt(0),
+                    storedAccess(node.get(
+                            WorkspaceAppFields.ACCESS_PERMISSIONS)),
+                    icon,
+                    group.isObject()
+                            ? text(group, WorkspaceAppFields.VI) : null,
+                    group.isObject()
+                            ? text(group, WorkspaceAppFields.EN) : null,
+                    node.path(WorkspaceAppFields.HIDDEN).asBoolean(false)));
+        }
+        return sorted(result);
     }
 
     public String encodeLayout(WorkspaceAppLayout layout) {
@@ -139,53 +188,79 @@ public class WorkspaceAppConfigCodec {
         return node.toString();
     }
 
-    /** Dữ liệu cũ/hỏng đọc về mặc định; ghi mới được validator kiểm chặt. */
+    /**
+     * Layout đã lưu: thiếu trường (dữ liệu cũ) đọc về mặc định; JSON
+     * hỏng/sai kiểu là CONFIG_CORRUPT để runtime ẩn app và designer
+     * báo lỗi rõ, không âm thầm về mặc định mở sẵn inbox/favorites.
+     */
     public WorkspaceAppLayout decodeLayout(String json) {
         if (json == null || json.isBlank()) {
             return WorkspaceAppLayout.DEFAULT;
         }
-        try {
-            JsonNode node = objectMapper.readTree(json);
-            if (!node.isObject()) {
-                return WorkspaceAppLayout.DEFAULT;
-            }
-            String preset = text(node, WorkspaceAppFields.PRESET);
-            int width = node.path(WorkspaceAppFields.SIDEBAR_WIDTH)
-                    .asInt(WorkspaceAppLayout.DEFAULT.sidebarWidth());
-            if (!WorkspaceAppLayout.PRESETS.contains(preset)
-                    || width < WorkspaceAppLayout.MIN_SIDEBAR_WIDTH
-                    || width > WorkspaceAppLayout.MAX_SIDEBAR_WIDTH) {
-                return WorkspaceAppLayout.DEFAULT;
-            }
-            boolean showTitle = node.path(WorkspaceAppFields.SHOW_TITLE)
-                    .asBoolean(true);
-            JsonNode header = node.path(WorkspaceAppFields.HEADER);
-            JsonNode navigation = node.path(WorkspaceAppFields.NAVIGATION);
-            return new WorkspaceAppLayout(preset, width,
-                    node.path(WorkspaceAppFields.DEFAULT_COLLAPSED)
-                            .asBoolean(false),
-                    showTitle,
-                    node.path(WorkspaceAppFields.SHOW_SEARCH)
-                            .asBoolean(false),
-                    text(node, WorkspaceAppFields.APP_KIND),
-                    new WorkspaceAppLayout.Header(
-                            header.path(WorkspaceAppFields.HEADER_ENABLED)
-                                    .asBoolean(true),
-                            header.path(WorkspaceAppFields.SHOW_APP_NAME)
-                                    .asBoolean(showTitle),
-                            header.path(WorkspaceAppFields.SHOW_PAGE_TITLE)
-                                    .asBoolean(true),
-                            header.path(WorkspaceAppFields.SHOW_USER)
-                                    .asBoolean(true)),
-                    new WorkspaceAppLayout.Navigation(
-                            navigation.path(WorkspaceAppFields.SHOW_INBOX)
-                                    .asBoolean(true),
-                            navigation.path(WorkspaceAppFields.SHOW_FAVORITES)
-                                    .asBoolean(true)),
-                    text(node, WorkspaceAppFields.LANDING_PAGE_URL));
-        } catch (Exception e) {
-            return WorkspaceAppLayout.DEFAULT;
+        JsonNode node = parseStored(json, "layout");
+        if (!node.isObject()) {
+            throw corrupt("layout must be a JSON object");
         }
+        String preset = text(node, WorkspaceAppFields.PRESET);
+        if (preset == null) {
+            preset = WorkspaceAppLayout.DEFAULT.preset();
+        }
+        JsonNode widthNode = node.get(WorkspaceAppFields.SIDEBAR_WIDTH);
+        int width = WorkspaceAppLayout.DEFAULT.sidebarWidth();
+        if (widthNode != null && !widthNode.isNull()) {
+            if (!widthNode.isIntegralNumber()) {
+                throw corrupt("layout.sidebarWidth must be an integer");
+            }
+            width = widthNode.intValue();
+        }
+        if (!WorkspaceAppLayout.PRESETS.contains(preset)
+                || width < WorkspaceAppLayout.MIN_SIDEBAR_WIDTH
+                || width > WorkspaceAppLayout.MAX_SIDEBAR_WIDTH) {
+            throw corrupt("layout preset/sidebarWidth out of range");
+        }
+        String appKind = text(node, WorkspaceAppFields.APP_KIND);
+        if (appKind != null
+                && !WorkspaceAppLayout.APP_KINDS.contains(appKind)) {
+            throw corrupt("layout.appKind is unknown");
+        }
+        JsonNode landingNode = node.get(WorkspaceAppFields.LANDING_PAGE_URL);
+        if (landingNode != null && !landingNode.isNull()
+                && !landingNode.isString()) {
+            throw corrupt("layout.landingPageUrl must be a string");
+        }
+        boolean showTitle = storedBool(node, WorkspaceAppFields.SHOW_TITLE,
+                true, "layout");
+        JsonNode header = node.path(WorkspaceAppFields.HEADER);
+        JsonNode navigation = node.path(WorkspaceAppFields.NAVIGATION);
+        if ((!header.isMissingNode() && !header.isNull()
+                && !header.isObject())
+                || (!navigation.isMissingNode() && !navigation.isNull()
+                        && !navigation.isObject())) {
+            throw corrupt("layout header/navigation must be objects");
+        }
+        return new WorkspaceAppLayout(preset, width,
+                storedBool(node, WorkspaceAppFields.DEFAULT_COLLAPSED,
+                        false, "layout"),
+                showTitle,
+                storedBool(node, WorkspaceAppFields.SHOW_SEARCH,
+                        false, "layout"),
+                appKind,
+                new WorkspaceAppLayout.Header(
+                        storedBool(header, WorkspaceAppFields.HEADER_ENABLED,
+                                true, "layout.header"),
+                        storedBool(header, WorkspaceAppFields.SHOW_APP_NAME,
+                                showTitle, "layout.header"),
+                        storedBool(header, WorkspaceAppFields.SHOW_PAGE_TITLE,
+                                true, "layout.header"),
+                        storedBool(header, WorkspaceAppFields.SHOW_USER,
+                                true, "layout.header")),
+                new WorkspaceAppLayout.Navigation(
+                        storedBool(navigation, WorkspaceAppFields.SHOW_INBOX,
+                                true, "layout.navigation"),
+                        storedBool(navigation,
+                                WorkspaceAppFields.SHOW_FAVORITES,
+                                true, "layout.navigation")),
+                text(node, WorkspaceAppFields.LANDING_PAGE_URL));
     }
 
     public Map<String, Object> layoutView(WorkspaceAppLayout layout) {
@@ -246,28 +321,87 @@ public class WorkspaceAppConfigCodec {
         return view;
     }
 
-    /** Reads a string list from an array node or a comma-separated string. */
-    public List<String> strings(JsonNode node) {
+    /**
+     * Danh sách quyền từ body ghi: mảng chuỗi hoặc CSV; sai kiểu
+     * (số/object/phần tử không phải chuỗi) bị từ chối 400 — không
+     * suy thành rỗng vì rỗng nghĩa là mở cho mọi người.
+     */
+    public List<String> strings(JsonNode node, String field) {
         List<String> result = new ArrayList<>();
         if (node == null || node.isNull()) {
             return result;
         }
         if (node.isArray()) {
             for (JsonNode item : node) {
-                if (item.isString() && !item.asString().isBlank()
-                        && !result.contains(item.asString().trim())) {
-                    result.add(item.asString().trim());
+                if (!item.isString() || item.asString().isBlank()) {
+                    throw new WorkspaceAppException(ErrorCodes.INVALID, 400,
+                            field + " must be an array of non-blank strings");
+                }
+                String value = item.asString().trim();
+                if (!result.contains(value)) {
+                    result.add(value);
                 }
             }
-        } else if (node.isString()) {
+            return result;
+        }
+        if (node.isString()) {
             for (String part : node.asString().split(",")) {
                 String value = part.trim();
                 if (!value.isEmpty() && !result.contains(value)) {
                     result.add(value);
                 }
             }
+            return result;
+        }
+        throw new WorkspaceAppException(ErrorCodes.INVALID, 400,
+                field + " must be an array of strings");
+    }
+
+    /** accessPermissions đã lưu: thiếu/null = rỗng cũ, còn lại phải đúng mảng chuỗi. */
+    private List<String> storedAccess(JsonNode node) {
+        if (node == null || node.isNull()) {
+            return List.of();
+        }
+        if (!node.isArray()) {
+            throw corrupt("page accessPermissions must be a JSON array");
+        }
+        List<String> result = new ArrayList<>();
+        for (JsonNode item : node) {
+            if (!item.isString() || item.asString().isBlank()) {
+                throw corrupt(
+                        "page accessPermissions entries must be strings");
+            }
+            String value = item.asString().trim();
+            if (!result.contains(value)) {
+                result.add(value);
+            }
         }
         return result;
+    }
+
+    private boolean storedBool(JsonNode node, String field,
+                               boolean fallback, String at) {
+        JsonNode value = node == null ? null : node.get(field);
+        if (value == null || value.isNull()) {
+            return fallback;
+        }
+        if (!value.isBoolean()) {
+            throw corrupt(at + "." + field + " must be a boolean");
+        }
+        return value.asBoolean();
+    }
+
+    private JsonNode parseStored(String json, String what) {
+        try {
+            return objectMapper.readTree(json);
+        } catch (Exception e) {
+            throw corrupt("stored " + what + " JSON is unreadable");
+        }
+    }
+
+    static WorkspaceAppException corrupt(String detail) {
+        return new WorkspaceAppException(ErrorCodes.CONFIG_CORRUPT, 500,
+                "Workspace App config is corrupt: " + detail);
     }
 
     public String text(JsonNode node, String field) {

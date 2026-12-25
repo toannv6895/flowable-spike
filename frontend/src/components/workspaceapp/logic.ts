@@ -149,8 +149,10 @@ export function firstVisiblePage(
 }
 
 /**
- * Đích khi bấm vào app: landing đã cấu hình (kể cả page hidden — hidden
- * không phải quyền), không có thì page hiện đầu tiên.
+ * Đích khi bấm vào app: landing server đã lọc theo quyền của user
+ * (page hidden nhưng truy cập được vẫn giữ — hidden không phải
+ * quyền; landing ngoài quyền server đã thay bằng page hiện đầu
+ * tiên). Client không tự suy quyền từ menu đã lọc.
  */
 export function landingPageUrl(app: WorkspaceAppSummary): string | null {
   const landing = normalizeWorkspaceLayout(app.layout).landingPageUrl;
@@ -240,11 +242,28 @@ export function homepageHash(list: WorkspaceAppList): string | null {
   if (!homepage) {
     return null;
   }
-  // Homepage giữ cả khi page hidden (không còn trong menu list); chỉ cần
-  // app còn truy cập được. Page mất quyền thì resolve trả 404 trung tính.
+  // Server chỉ trả homepage khi page còn truy cập được (kể cả
+  // hidden); mất quyền thì homepage vắng mặt và client ở lại hộp
+  // thư trung tính. App không còn trong list thì cũng bỏ qua.
   const appVisible = list.apps.some(
     (app) => app.urlSegment === homepage.appUrl);
   return appVisible ? pageHash(homepage.appUrl, homepage.pageUrl) : null;
+}
+
+/**
+ * Đích dự phòng khi route hiện tại không còn mở được (mất quyền/gỡ
+ * mount giữa phiên): page hiện đầu tiên của chính app đó trong list
+ * mới nhất, khác route đang lỗi; không có thì null để hiện trạng
+ * thái trung tính kèm lối về hộp thư.
+ */
+export function fallbackPageHash(
+  list: WorkspaceAppList, route: WorkspaceAppRef,
+): string | null {
+  const app = list.apps.find((item) => item.urlSegment === route.appUrl);
+  if (!app) return null;
+  const first = firstVisiblePage(app);
+  if (!first || first.urlSegment === route.pageUrl) return null;
+  return pageHash(app.urlSegment, first.urlSegment);
 }
 
 /** camelCase key -> kebab-case url segment suggestion (mirrors backend). */

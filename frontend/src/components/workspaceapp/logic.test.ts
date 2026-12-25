@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyAppKindPreset, DEFAULT_WORKSPACE_LAYOUT, filterWorkspaceApps,
+  applyAppKindPreset, DEFAULT_WORKSPACE_LAYOUT, fallbackPageHash,
+  filterWorkspaceApps,
   firstPage, firstVisiblePage, groupPages, homepageHash, isSelected,
   landingPageUrl, normalizePageMount, normalizeWorkspaceLayout, pageHash,
   pageLabel, parsePageHash, slugify, sortApps, workspaceTheme,
@@ -72,6 +73,22 @@ describe('workspace app menu logic', () => {
     expect(homepageHash({ apps, favorites: [], homepage: { appUrl: 'gone', pageUrl: 'dashboard' } }))
       .toBeNull();
     expect(homepageHash({ apps, favorites: [] })).toBeNull();
+  });
+
+  it('falls back to first visible page when route loses access', () => {
+    const apps = [app('loan', 10, [['dashboard', 10], ['queue', 20]])];
+    expect(fallbackPageHash({ apps, favorites: [] },
+      { appUrl: 'loan', pageUrl: 'revoked' })).toBe('#/loan/dashboard');
+    // Route đang là page đầu tiên mà vẫn lỗi: không tự vòng lặp.
+    expect(fallbackPageHash({ apps, favorites: [] },
+      { appUrl: 'loan', pageUrl: 'dashboard' })).toBeNull();
+    // App không còn thấy: trung tính, không đoán đích.
+    expect(fallbackPageHash({ apps, favorites: [] },
+      { appUrl: 'gone', pageUrl: 'dashboard' })).toBeNull();
+    const hiddenOnly = [app('x', 10, [['an', 10]])];
+    hiddenOnly[0].pages[0].hidden = true;
+    expect(fallbackPageHash({ apps: hiddenOnly, favorites: [] },
+      { appUrl: 'x', pageUrl: 'revoked' })).toBeNull();
   });
 
   it('slugifies page keys', () => {

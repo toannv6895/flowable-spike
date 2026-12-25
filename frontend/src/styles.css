@@ -6725,3 +6725,10 @@ html[data-a11y-focus="strong"] :focus-visible {
 
 .workspace-app-search{height:34px;box-sizing:border-box}
 .workspace-app-menu .workspace-app-search{flex:0 0 auto}
+.wa-kind-preset{display:flex}
+.wa-kind-preset>*{flex:1 1 0;min-width:0}
+.wa-theme-row{display:flex;align-items:center;gap:8px}
+.wa-theme-row select{flex:1 1 auto;min-width:0}
+.wa-theme-row .wa-theme-swatch{flex:0 0 auto;margin-left:0}
+.wa-toggle-field{align-self:end;min-height:34px}
+.workspace-app-star{color:var(--wa-accent)}

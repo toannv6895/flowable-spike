@@ -187,7 +187,8 @@ export function WorkspaceAppSettings(props: {
   const toggle = (
     label: string, checked: boolean, onChange: (value: boolean) => void,
   ) => (
-    <div className="field row" style={{ gap: 8, alignItems: 'center' }}>
+    <div className="field row wa-toggle-field"
+      style={{ gap: 8, alignItems: 'center' }}>
       <Switch aria-label={label} checked={checked} onChange={onChange} />
       <span>{label}</span>
     </div>
@@ -216,23 +217,13 @@ export function WorkspaceAppSettings(props: {
                 checked={config.enabled}
                 onChange={(enabled) => patch({ enabled })}
               />
-              <span>{config.enabled ? 'On' : 'Off'}</span>
+              <span>{config.enabled
+                ? tr('common.on') : tr('common.off')}</span>
             </div>
             <div className="props-grid">
               <div className="field">
-                <label htmlFor="wa-app-kind">{tr('workspaceApp.appKind')}</label>
-                <SelectField id="wa-app-kind" value={layout.appKind}
-                  onChange={(e) => patchLayout({
-                    appKind: e.target.value as WorkspaceAppKind,
-                  })}>
-                  <option value="erp">{tr('workspaceApp.appKindErp')}</option>
-                  <option value="case">{tr('workspaceApp.appKindCase')}</option>
-                  <option value="hybrid">{tr('workspaceApp.appKindHybrid')}</option>
-                </SelectField>
-              </div>
-              <div className="field">
-                <label>{tr('workspaceApp.applyPreset')}</label>
-                <span className="row" style={{ gap: 6 }}>
+                <label>{tr('workspaceApp.appKind')}</label>
+                <span className="row wa-kind-preset" style={{ gap: 6 }}>
                   {(['erp', 'case', 'hybrid'] as WorkspaceAppKind[]).map((kind) => (
                     <Btn key={kind} type="button"
                       variant={layout.appKind === kind ? 'primary' : 'ghost'}
@@ -263,7 +254,7 @@ export function WorkspaceAppSettings(props: {
               </div>
               <div className="field">
                 <label htmlFor="wa-theme">{tr('workspaceApp.theme')}</label>
-                <span className="row">
+                <span className="row wa-theme-row">
                   <SelectField id="wa-theme" value={workspaceTheme(config.theme).name}
                     onChange={(e) => patch({ theme: e.target.value })}>
                     {WORKSPACE_THEMES.map((theme) => (

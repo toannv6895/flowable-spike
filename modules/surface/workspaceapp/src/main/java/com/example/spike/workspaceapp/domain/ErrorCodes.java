@@ -9,6 +9,9 @@ public final class ErrorCodes {
     public static final String URL_CONFLICT = "WORKSPACE_APP_URL_CONFLICT";
     public static final String VERSION_CONFLICT =
             "WORKSPACE_APP_VERSION_CONFLICT";
+    /** JSON cấu hình đã lưu bị hỏng: fail-closed, không suy ra quyền rỗng. */
+    public static final String CONFIG_CORRUPT =
+            "WORKSPACE_APP_CONFIG_CORRUPT";
 
     private ErrorCodes() {
     }

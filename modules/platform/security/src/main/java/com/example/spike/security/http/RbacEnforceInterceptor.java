@@ -260,6 +260,17 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
                     write ? "access-modeling-write"
                             : "access-design");
         }
+        // Dữ liệu Trang mẫu (GET data/export) là ACL theo đối tượng
+        // như comments: cổng module page tự kiểm access-forms HOẶC
+        // quyền xem qua Workspace App (fail-closed, gồm JSON hỏng).
+        // Không xét cổng bề mặt tại đây — nếu không, viewer
+        // Workspace App không đọc được dữ liệu của chính trang mình
+        // được gắn quyền. Định nghĩa Design /api/pages/{key} và mọi
+        // ghi vẫn qua cổng Work như cũ.
+        if ("GET".equals(method)
+                && path.matches("/api/pages/[^/]+/data(/export\\.csv)?")) {
+            return null;
+        }
         Route extra = extraRoute(path, method, write, user, groups);
         if (extra != null) {
             return extra;

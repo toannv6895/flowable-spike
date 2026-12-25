@@ -385,6 +385,16 @@ class RbacEnforceInterceptorTest {
                 "access-forms").passed()).isTrue();
         assertThat(call("GET", "/api/workspace-apps", "u-adm",
                 "admin").passed()).isTrue();
+        // Page data GET: qua cổng bề mặt với danh tính (ACL module
+        // page/Workspace App quyết định), definition vẫn chặn.
+        assertThat(call("GET", "/api/pages/p1/data", "u-v",
+                "viewers").passed()).isTrue();
+        assertThat(call("GET", "/api/pages/p1/data/export.csv", "u-v",
+                "viewers").passed()).isTrue();
+        assertThat(call("GET", "/api/pages/p1", "u-v",
+                "viewers").passed()).isFalse();
+        assertThat(call("POST", "/api/pages/p1/data", "u-v",
+                "viewers").passed()).isFalse();
         // Dashboard ngoài Work: hub-readonly/inspect không xem.
         assertThat(call("GET", "/api/dashboards", "u-ro",
                 "access-hub-readonly").passed()).isFalse();

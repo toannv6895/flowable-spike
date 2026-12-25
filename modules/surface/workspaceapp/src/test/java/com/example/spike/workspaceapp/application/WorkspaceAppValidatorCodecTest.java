@@ -42,8 +42,6 @@ class WorkspaceAppValidatorCodecTest {
         assertThat(layout.navigation().showFavorites()).isTrue();
         assertThat(layout.landingPageUrl()).isNull();
         assertThat(codec.decodeLayout(null)).isEqualTo(WorkspaceAppLayout.DEFAULT);
-        assertThat(codec.decodeLayout("not-json"))
-                .isEqualTo(WorkspaceAppLayout.DEFAULT);
     }
 
     @Test
@@ -161,6 +159,61 @@ class WorkspaceAppValidatorCodecTest {
                 .containsEntry("hidden", true);
         assertThat(codec.pageView(legacy.get(0)))
                 .containsEntry("menuGroup", null);
+    }
+
+    @Test
+    void corruptStoredJsonFailsClosedNeverEmptyAccess() {
+        // Access hỏng không bao giờ thành rỗng (= mọi người).
+        for (String bad : List.of("not-json", "{\"managers\":true}",
+                "[123]", "[\"\"]", "\"managers\"")) {
+            assertCorrupt(() -> codec.decodeStrings(bad));
+        }
+        assertThat(codec.decodeStrings(null)).isEmpty();
+        assertThat(codec.decodeStrings("[]")).isEmpty();
+        assertThat(codec.decodeStrings("[\" managers \",\"managers\"]"))
+                .containsExactly("managers");
+        // Pages hỏng / accessPermissions sai kiểu: corrupt, không rỗng.
+        for (String bad : List.of("not-json", "{}",
+                "[{\"urlSegment\":\"one\"}]",
+                "[{\"pageKey\":\"p\",\"urlSegment\":\"one\","
+                        + "\"accessPermissions\":123}]",
+                "[{\"pageKey\":\"p\",\"urlSegment\":\"one\","
+                        + "\"accessPermissions\":[123]}]",
+                "[{\"pageKey\":\"p\",\"urlSegment\":\"one\","
+                        + "\"hidden\":\"yes\"}]")) {
+            assertCorrupt(() -> codec.decodePages(bad));
+        }
+        // Layout hỏng: corrupt, không về mặc định mở sẵn.
+        for (String bad : List.of("not-json", "[]",
+                "{\"preset\":\"diagonal\"}",
+                "{\"landingPageUrl\":42}",
+                "{\"navigation\":{\"showInbox\":\"yes\"}}")) {
+            assertCorrupt(() -> codec.decodeLayout(bad));
+        }
+    }
+
+    @Test
+    void requestAccessWrongTypeIsRejectedNotOpened() throws Exception {
+        assertThat(codec.strings(json("[\"a\",\" b \"]"), "usersAccess"))
+                .containsExactly("a", "b");
+        assertThat(codec.strings(json("\"a, b\""), "usersAccess"))
+                .containsExactly("a", "b");
+        assertThat(codec.strings(null, "usersAccess")).isEmpty();
+        assertInvalid(() -> codec.strings(json("123"), "usersAccess"));
+        assertInvalid(() -> codec.strings(json("{\"a\":1}"), "groupsAccess"));
+        assertInvalid(() -> codec.strings(json("[123]"), "usersAccess"));
+        assertInvalid(() -> codec.strings(json("[\"\"]"), "usersAccess"));
+    }
+
+    private void assertCorrupt(ThrowingRunnable runnable) {
+        assertThatThrownBy(runnable::run)
+                .isInstanceOf(WorkspaceAppException.class)
+                .satisfies(e -> {
+                    WorkspaceAppException ex = (WorkspaceAppException) e;
+                    assertThat(ex.getStatus()).isEqualTo(500);
+                    assertThat(ex.getErrorCode())
+                            .isEqualTo("WORKSPACE_APP_CONFIG_CORRUPT");
+                });
     }
 
     private void assertInvalid(ThrowingRunnable runnable) {

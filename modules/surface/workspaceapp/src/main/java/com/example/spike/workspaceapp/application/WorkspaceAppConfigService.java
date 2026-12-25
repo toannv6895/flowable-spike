@@ -20,6 +20,7 @@ import com.example.spike.workspaceapp.infrastructure.persistence.WorkspaceAppCon
 import com.example.spike.workspaceapp.infrastructure.persistence.WorkspaceAppConfigRepository;
 import com.example.spike.page.api.PageDefinitions;
 import tools.jackson.databind.JsonNode;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -64,8 +65,14 @@ public class WorkspaceAppConfigService {
         if (body == null || !body.isObject()) {
             throw invalid("Workspace App config body must be a JSON object");
         }
-        int currentVersion = configs.findByTenantIdAndAppKey(tenant, appKey)
-                .map(WorkspaceAppConfigEntity::getVersion).orElse(0);
+        // Khoá hàng trước mọi đọc/ghi khác của cấu hình này: kiểm
+        // expectedVersion dưới khoá rồi cập nhật cùng hàng trong cùng
+        // transaction là nguyên tử; lần lưu đồng thời chờ khoá, thấy
+        // version mới và nhận 409 thay vì ghi đè im lặng.
+        WorkspaceAppConfigEntity existing = configs
+                .findByTenantIdAndAppKeyForUpdate(tenant, appKey)
+                .orElse(null);
+        int currentVersion = existing == null ? 0 : existing.getVersion();
         WorkspaceAppValidator.requireExpectedVersion(body, currentVersion);
         boolean enabled = WorkspaceAppValidator.boolField(body,
                 WorkspaceAppFields.ENABLED, false, "config");
@@ -93,8 +100,12 @@ public class WorkspaceAppConfigService {
             throw invalid("order must be an integer");
         }
         int order = body.path(WorkspaceAppFields.ORDER).asInt(WorkspaceAppDefaults.DEFAULT_ORDER);
-        List<String> usersAccess = codec.strings(body.get(WorkspaceAppFields.USERS_ACCESS));
-        List<String> groupsAccess = codec.strings(body.get(WorkspaceAppFields.GROUPS_ACCESS));
+        List<String> usersAccess = codec.strings(
+                body.get(WorkspaceAppFields.USERS_ACCESS),
+                WorkspaceAppFields.USERS_ACCESS);
+        List<String> groupsAccess = codec.strings(
+                body.get(WorkspaceAppFields.GROUPS_ACCESS),
+                WorkspaceAppFields.GROUPS_ACCESS);
         List<WorkspaceAppPageMount> pages = parsePages(tenant, body.get(WorkspaceAppFields.PAGES));
         WorkspaceAppLayout layout = WorkspaceAppValidator.parseLayout(
                 body.get(WorkspaceAppFields.LAYOUT),
@@ -102,20 +113,37 @@ public class WorkspaceAppConfigService {
                         .collect(java.util.stream.Collectors.toSet()));
 
         Instant now = Instant.now();
-        WorkspaceAppConfigEntity config = configs.findByTenantIdAndAppKey(tenant, appKey)
-                .map(existing -> {
-                    existing.update(app.workspaceKey(), enabled, urlSegment, icon, theme,
-                            order, codec.encodeStrings(usersAccess),
-                            codec.encodeStrings(groupsAccess), codec.encodePages(pages),
-                            codec.encodeLayout(layout), now);
-                    return existing;
-                })
-                .orElseGet(() -> new WorkspaceAppConfigEntity(tenant, app.workspaceKey(), appKey,
-                        enabled, urlSegment, icon, theme, order,
-                        codec.encodeStrings(usersAccess), codec.encodeStrings(groupsAccess),
-                        codec.encodePages(pages), codec.encodeLayout(layout),
-                        1, now));
-        return view(app, configs.save(config));
+        WorkspaceAppConfigEntity config = existing;
+        if (config != null) {
+            config.update(app.workspaceKey(), enabled, urlSegment, icon,
+                    theme, order, codec.encodeStrings(usersAccess),
+                    codec.encodeStrings(groupsAccess),
+                    codec.encodePages(pages), codec.encodeLayout(layout),
+                    now);
+        } else {
+            config = new WorkspaceAppConfigEntity(tenant,
+                    app.workspaceKey(), appKey, enabled, urlSegment, icon,
+                    theme, order, codec.encodeStrings(usersAccess),
+                    codec.encodeStrings(groupsAccess),
+                    codec.encodePages(pages), codec.encodeLayout(layout),
+                    1, now);
+        }
+        try {
+            // Flush trong transaction để đua tạo mới (chưa có hàng để
+            // khoá) lộ unique constraint tại đây thành 409 rõ ràng.
+            return view(app, configs.saveAndFlush(config));
+        } catch (DataIntegrityViolationException race) {
+            boolean versioned = body.hasNonNull(
+                    WorkspaceAppFields.EXPECTED_VERSION);
+            throw new WorkspaceAppException(
+                    versioned ? ErrorCodes.VERSION_CONFLICT
+                            : ErrorCodes.URL_CONFLICT,
+                    409, versioned
+                            ? "Workspace App config changed; reload "
+                                    + "before saving"
+                            : "urlSegment '" + urlSegment
+                                    + "' is already used in this tenant");
+        }
     }
 
     /** Current config as a package snapshot, or null when unconfigured. */
@@ -160,7 +188,8 @@ public class WorkspaceAppConfigService {
                 : orDefault(labels.get(WorkspaceAppFields.VI), pageKey);
         String labelEn = labels == null ? labelVi
                 : orDefault(labels.get(WorkspaceAppFields.EN), labelVi);
-        var existing = configs.findByTenantIdAndAppKey(tenant, appKey);
+        var existing = configs.findByTenantIdAndAppKeyForUpdate(
+                tenant, appKey);
         Instant now = Instant.now();
         if (existing.isEmpty()) {
             String urlSegment = slug(appKey);
@@ -175,7 +204,8 @@ public class WorkspaceAppConfigService {
                                         + other.getAppKey()
                                         + "' in this tenant");
                     });
-            configs.save(new WorkspaceAppConfigEntity(tenant,
+            try {
+                configs.saveAndFlush(new WorkspaceAppConfigEntity(tenant,
                     app.workspaceKey(), appKey, true, urlSegment,
                     WorkspaceAppDefaults.DEFAULT_ICON,
                     WorkspaceAppDefaults.DEFAULT_THEME,
@@ -189,9 +219,24 @@ public class WorkspaceAppConfigService {
                                     List.of()))),
                     codec.encodeLayout(WorkspaceAppLayout.DEFAULT),
                     1, now));
+            } catch (DataIntegrityViolationException race) {
+                // Đua tạo cấu hình: transaction này đã hỏng sau flush,
+                // báo 409 rõ để lần cài lại (idempotent) gắn tiếp trên
+                // hàng đội khác vừa tạo, không ghi đè trong tx hỏng.
+                throw new WorkspaceAppException(
+                        ErrorCodes.URL_CONFLICT, 409,
+                        "Workspace App config for '" + appKey
+                                + "' was just created concurrently; retry");
+            }
             return;
         }
-        WorkspaceAppConfigEntity config = existing.get();
+        mountOnExisting(existing.get(), pageKey, labelVi, labelEn, now);
+    }
+
+    /** Gắn thêm trang còn thiếu vào cấu hình đã có (hàng đã khoá). */
+    private void mountOnExisting(WorkspaceAppConfigEntity config,
+                                 String pageKey, String labelVi,
+                                 String labelEn, Instant now) {
         List<WorkspaceAppPageMount> pages = new ArrayList<>(
                 codec.decodePages(config.getPagesJson()));
         if (pages.stream().anyMatch(m -> m.pageKey().equals(pageKey))) {
@@ -220,7 +265,7 @@ public class WorkspaceAppConfigService {
                 config.getGroupsAccessJson(),
                 codec.encodePages(codec.sorted(pages)),
                 config.getLayoutJson(), now);
-        configs.save(config);
+        configs.saveAndFlush(config);
     }
 
     // --- validation / parsing ---
@@ -265,11 +310,6 @@ public class WorkspaceAppConfigService {
             int order = item.path(WorkspaceAppFields.ORDER)
                     .asInt(index * WorkspaceAppDefaults.ORDER_STEP);
             JsonNode accessNode = item.get(WorkspaceAppFields.ACCESS_PERMISSIONS);
-            if (accessNode != null && !accessNode.isNull()
-                    && !accessNode.isArray() && !accessNode.isString()) {
-                throw invalid("pages[" + (index - 1)
-                        + "].accessPermissions must be an array");
-            }
             String icon = orDefault(codec.text(item, WorkspaceAppFields.ICON),
                     WorkspaceAppPageMount.DEFAULT_ICON);
             JsonNode group = item.get(WorkspaceAppFields.MENU_GROUP);
@@ -282,7 +322,8 @@ public class WorkspaceAppConfigService {
                     "pages[" + (index - 1) + "]");
             pages.add(new WorkspaceAppPageMount(pageKey, urlSegment,
                     orDefault(labelVi, pageKey), orDefault(labelEn, orDefault(labelVi, pageKey)),
-                    order, codec.strings(accessNode),
+                    order, codec.strings(accessNode,
+                            "pages[" + (index - 1) + "].accessPermissions"),
                     icon, groupVi, groupEn, hidden));
         }
         return codec.sorted(pages);
@@ -389,7 +430,14 @@ public class WorkspaceAppConfigService {
      * label; only that exact seed value is replaced, user edits stay.
      */
     private void relabelSeedDemoPage(WorkspaceAppConfigEntity config) {
-        List<WorkspaceAppPageMount> pages = codec.decodePages(config.getPagesJson());
+        List<WorkspaceAppPageMount> pages;
+        try {
+            pages = codec.decodePages(config.getPagesJson());
+        } catch (WorkspaceAppException corrupt) {
+            // Cấu hình hỏng: giữ nguyên, runtime ẩn app (fail-closed);
+            // seed không ghi đè và không chặn khởi động.
+            return;
+        }
         boolean changed = false;
         List<WorkspaceAppPageMount> relabelled = new ArrayList<>();
         for (WorkspaceAppPageMount mount : pages) {

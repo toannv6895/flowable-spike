@@ -16,7 +16,8 @@ import {
   ResolvedWorkspacePage, workspaceAppApi, WorkspaceAppList, WorkspaceAppRef,
 } from './api';
 import {
-  filterWorkspaceApps, groupPages, homepageHash, isSelected,
+  fallbackPageHash, filterWorkspaceApps, groupPages, homepageHash,
+  isSelected,
   landingPageUrl, normalizeWorkspaceLayout, pageHash, pageLabel, sortApps,
   WORK_HASH, workspaceTheme,
 } from './logic';
@@ -103,11 +104,27 @@ export function WorkspaceAppWork(props: {
         if (cancelled) return;
         setResolved(null);
         setPage(null);
+        if (error instanceof FormApiError && error.status === 404) {
+          // Mất quyền/gỡ mount giữa phiên: tải lại list theo quyền
+          // mới nhất rồi về page hiện đầu tiên của app; không còn
+          // page nào thì trạng thái trung tính kèm lối về hộp thư.
+          void reloadList().then((loaded) => {
+            if (cancelled) return;
+            const target = loaded
+              ? fallbackPageHash(
+                { ...loaded, apps: sortApps(loaded.apps) }, route)
+              : null;
+            if (target) {
+              props.onNavigate(target);
+            } else {
+              setPageError(tr('workspaceApp.pageNotFound'));
+            }
+          });
+          return;
+        }
         setPageError(error instanceof FormApiError && error.status === 403
           ? (tr('workspaceApp.noAccessToThisPage'))
-          : error instanceof FormApiError && error.status === 404
-            ? (tr('workspaceApp.pageNotFound'))
-            : describeError(error));
+          : describeError(error));
       })
       .finally(() => {
         if (!cancelled) setLoadingPage(false);
@@ -214,14 +231,12 @@ export function WorkspaceAppWork(props: {
         </span>
   );
   const favoriteButtons = visibleFavorites.map((favorite) => {
-    const active = isSelected(
-      route, favorite.appUrl ?? '', favorite.pageUrl ?? '');
     return (
       <Btn variant="ghost" key={`${favorite.appUrl}/${favorite.pageUrl}`}
-        type="button" aria-current={active ? 'page' : undefined}
+        type="button"
         aria-label={pageLabel(favorite, locale)}
         title={pageLabel(favorite, locale)}
-        className={`workspace-app-item sub${active ? ' active' : ''}`}
+        className="workspace-app-item sub"
         onClick={() => props.onNavigate(
           pageHash(favorite.appUrl ?? '', favorite.pageUrl ?? ''))}>
         {pageIcon(favorite.icon, pageLabel(favorite, locale))}
@@ -378,9 +393,14 @@ export function WorkspaceAppWork(props: {
           <section className="card workspace-app-page-card">
             <div className="row workspace-app-page-head"
               style={{ justifyContent: 'space-between' }}>
-              <h2 style={{ margin: 0 }}>
-                {resolved ? pageLabel(resolved.page, locale) : route.pageUrl}
-              </h2>
+              {showAppHeader && header.showPageTitle
+                ? <span aria-hidden />
+                : (
+                  <h2 style={{ margin: 0 }}>
+                    {resolved
+                      ? pageLabel(resolved.page, locale) : route.pageUrl}
+                  </h2>
+                )}
               <span className="row">
                 {resolved && (
                   <>

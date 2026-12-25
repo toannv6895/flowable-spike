@@ -12,6 +12,7 @@ import com.example.spike.workspaceapp.domain.ErrorCodes;
 import com.example.spike.workspaceapp.domain.WorkspaceAppDefaults;
 import com.example.spike.workspaceapp.domain.WorkspaceAppException;
 import com.example.spike.workspaceapp.domain.WorkspaceAppFields;
+import com.example.spike.workspaceapp.domain.WorkspaceAppLayout;
 import com.example.spike.workspaceapp.domain.WorkspaceAppPageMount;
 import com.example.spike.workspaceapp.infrastructure.persistence.WorkspaceAppConfigEntity;
 import com.example.spike.workspaceapp.infrastructure.persistence.WorkspaceAppConfigRepository;
@@ -22,6 +23,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -38,6 +41,9 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 public class WorkspaceAppRuntimeService {
+
+    private static final Logger LOG =
+            LoggerFactory.getLogger(WorkspaceAppRuntimeService.class);
 
     private final WorkspaceAppConfigRepository configs;
     private final WorkspaceAppUserPrefRepository prefs;
@@ -66,33 +72,42 @@ public class WorkspaceAppRuntimeService {
         List<Map<String, Object>> visibleApps = new ArrayList<>();
         for (WorkspaceAppConfigEntity config : configs
                 .findByTenantIdAndEnabledTrueOrderBySortOrderAscUrlSegmentAsc(tenant)) {
-            if (!canSeeApp(config, user, groups)) {
-                continue;
+            try {
+                if (!canSeeApp(config, user, groups)) {
+                    continue;
+                }
+                List<WorkspaceAppPageMount> accessible =
+                        codec.decodePages(config.getPagesJson()).stream()
+                                .filter(mount -> WorkspaceAppAccessPolicy
+                                        .canSeePage(mount, groups))
+                                .toList();
+                if (accessible.isEmpty()) {
+                    continue;
+                }
+                // Hidden chỉ ẩn khỏi menu (list này), không phải quyền:
+                // resolve deep-link/favorite/homepage vẫn theo access.
+                // App còn page truy cập được (dù hidden) vẫn có mặt để
+                // landing/homepage mở được.
+                List<WorkspaceAppPageMount> pages = accessible.stream()
+                        .filter(mount -> !mount.hidden())
+                        .toList();
+                Map<String, Object> appView =
+                        appView(tenant, config, accessible);
+                appView.put(WorkspaceAppFields.PAGES, pages.stream()
+                        .map(mount -> pageView(config, mount, favorites))
+                        .toList());
+                visibleApps.add(appView);
+            } catch (WorkspaceAppException corrupt) {
+                // Cấu hình hỏng: ẩn app này (fail-closed), các app
+                // khác vẫn liệt kê; không mở quyền theo JSON hỏng.
+                LOG.warn("Hiding Workspace App {} in tenant {}: {}",
+                        config.getAppKey(), tenant, corrupt.getMessage());
             }
-            List<WorkspaceAppPageMount> accessible =
-                    codec.decodePages(config.getPagesJson()).stream()
-                            .filter(mount -> WorkspaceAppAccessPolicy
-                                    .canSeePage(mount, groups))
-                            .toList();
-            if (accessible.isEmpty()) {
-                continue;
-            }
-            // Hidden chỉ ẩn khỏi menu (list này), không phải quyền:
-            // resolve deep-link/favorite/homepage vẫn theo access như cũ.
-            // App còn page truy cập được (dù hidden) vẫn có mặt để
-            // landing/homepage mở được.
-            List<WorkspaceAppPageMount> pages = accessible.stream()
-                    .filter(mount -> !mount.hidden())
-                    .toList();
-            Map<String, Object> appView = appView(tenant, config);
-            appView.put(WorkspaceAppFields.PAGES, pages.stream()
-                    .map(mount -> pageView(config, mount, favorites)).toList());
-            visibleApps.add(appView);
         }
         Map<String, Object> result = new LinkedHashMap<>();
         result.put(WorkspaceAppFields.APPS, visibleApps);
         result.put(WorkspaceAppFields.FAVORITES, favoritesView(tenant, user, groups, favorites));
-        Map<String, String> homepage = homepage(tenant, user);
+        Map<String, String> homepage = visibleHomepage(tenant, user, groups);
         if (homepage != null) {
             result.put(WorkspaceAppFields.HOMEPAGE, homepage);
         }
@@ -116,7 +131,9 @@ public class WorkspaceAppRuntimeService {
                     "Page '" + pageUrl + "' has no definition yet");
         }
         Map<String, Object> result = new LinkedHashMap<>();
-        result.put(WorkspaceAppFields.APP, appView(tenant, resolved.config()));
+        result.put(WorkspaceAppFields.APP,
+                appView(tenant, resolved.config(),
+                        accessiblePages(resolved.config(), groups)));
         result.put(WorkspaceAppFields.PAGE,
                 pageView(resolved.config(), resolved.mount(), favorites(tenant, user)));
         result.put(WorkspaceAppFields.DEFINITION, definition);
@@ -141,7 +158,15 @@ public class WorkspaceAppRuntimeService {
             if (!canSeeApp(config, user, groups)) {
                 continue;
             }
-            for (WorkspaceAppPageMount mount : codec.decodePages(config.getPagesJson())) {
+            List<WorkspaceAppPageMount> mounts;
+            try {
+                mounts = codec.decodePages(config.getPagesJson());
+            } catch (WorkspaceAppException corrupt) {
+                LOG.warn("Denying page access via corrupt Workspace App "
+                        + "{} in tenant {}", config.getAppKey(), tenant);
+                continue;
+            }
+            for (WorkspaceAppPageMount mount : mounts) {
                 if (mount.pageKey().equals(pageKey)
                         && WorkspaceAppAccessPolicy.canSeePage(mount, groups)) {
                     return true;
@@ -215,7 +240,18 @@ public class WorkspaceAppRuntimeService {
             throw new WorkspaceAppException(ErrorCodes.NOT_FOUND, 404,
                     "WorkspaceApp '" + appUrl + "' not found");
         }
-        WorkspaceAppPageMount mount = codec.decodePages(config.getPagesJson()).stream()
+        List<WorkspaceAppPageMount> mounts;
+        try {
+            mounts = codec.decodePages(config.getPagesJson());
+            // Layout hỏng cũng đóng app ở runtime, không về mặc định mở.
+            codec.decodeLayout(config.getLayoutJson());
+        } catch (WorkspaceAppException corrupt) {
+            LOG.warn("Hiding corrupt Workspace App {} in tenant {}: {}",
+                    config.getAppKey(), tenant, corrupt.getMessage());
+            throw new WorkspaceAppException(ErrorCodes.NOT_FOUND, 404,
+                    "WorkspaceApp '" + appUrl + "' not found");
+        }
+        WorkspaceAppPageMount mount = mounts.stream()
                 .filter(m -> m.urlSegment().equals(pageUrl))
                 .findFirst()
                 .orElseThrow(() -> new WorkspaceAppException(ErrorCodes.PAGE_NOT_FOUND, 404,
@@ -228,12 +264,76 @@ public class WorkspaceAppRuntimeService {
     }
 
     private boolean canSeeApp(WorkspaceAppConfigEntity config, String user, Set<String> groups) {
-        return WorkspaceAppAccessPolicy.canSeeApp(config,
-                codec.decodeStrings(config.getUsersAccessJson()),
-                codec.decodeStrings(config.getGroupsAccessJson()), user, groups);
+        try {
+            return WorkspaceAppAccessPolicy.canSeeApp(config,
+                    codec.decodeStrings(config.getUsersAccessJson()),
+                    codec.decodeStrings(config.getGroupsAccessJson()),
+                    user, groups);
+        } catch (WorkspaceAppException corrupt) {
+            // Access JSON hỏng không bao giờ thành "mọi người".
+            LOG.warn("Denying corrupt Workspace App {}: {}",
+                    config.getAppKey(), corrupt.getMessage());
+            return false;
+        }
     }
 
-    private Map<String, Object> appView(String tenant, WorkspaceAppConfigEntity config) {
+    /** Page user truy cập được (gồm hidden) trong một app. */
+    private List<WorkspaceAppPageMount> accessiblePages(
+            WorkspaceAppConfigEntity config, Set<String> groups) {
+        return codec.decodePages(config.getPagesJson()).stream()
+                .filter(mount -> WorkspaceAppAccessPolicy
+                        .canSeePage(mount, groups))
+                .toList();
+    }
+
+    /**
+     * Homepage chỉ trả khi page còn thấy được; mất quyền/gỡ mount thì
+     * bỏ khỏi list để client ở lại hộp thư trung tính, không tự mở
+     * trang không còn quyền. Pref gốc giữ nguyên nếu quyền được cấp lại.
+     */
+    private Map<String, String> visibleHomepage(String tenant, String user,
+                                                Set<String> groups) {
+        Map<String, String> homepage = homepage(tenant, user);
+        if (homepage == null) {
+            return null;
+        }
+        try {
+            requireVisiblePage(tenant, user, groups,
+                    homepage.get(WorkspaceAppFields.APP_URL),
+                    homepage.get(WorkspaceAppFields.PAGE_URL));
+            return homepage;
+        } catch (WorkspaceAppException notVisible) {
+            return null;
+        }
+    }
+
+    /**
+     * View runtime của app: landing đã cấu hình chỉ giữ khi user truy
+     * cập được page đó (hidden vẫn tính, hidden không phải quyền);
+     * mất quyền thì rơi về page hiện đầu tiên user thấy, không còn
+     * page hiện nào thì null — không lộ/không mở trang ngoài quyền.
+     */
+    private Map<String, Object> appView(String tenant,
+                                        WorkspaceAppConfigEntity config,
+                                        List<WorkspaceAppPageMount> accessible) {
+        WorkspaceAppLayout layout =
+                codec.decodeLayout(config.getLayoutJson());
+        String configuredLanding = layout.landingPageUrl();
+        boolean landingAccessible = configuredLanding != null
+                && accessible.stream().anyMatch(
+                        mount -> mount.urlSegment().equals(configuredLanding));
+        String landing = configuredLanding;
+        if (!landingAccessible) {
+            landing = accessible.stream()
+                    .filter(mount -> !mount.hidden())
+                    .map(WorkspaceAppPageMount::urlSegment)
+                    .findFirst().orElse(null);
+            layout = new WorkspaceAppLayout(layout.preset(),
+                    layout.sidebarWidth(), layout.defaultCollapsed(),
+                    layout.showTitle(), layout.showSearch(),
+                    layout.appKind(), layout.header(), layout.navigation(),
+                    landing);
+        }
         Map<String, Object> view = new LinkedHashMap<>();
         view.put(WorkspaceAppFields.APP_KEY, config.getAppKey());
         view.put(WorkspaceAppFields.APP_NAME, apps
@@ -242,8 +342,7 @@ public class WorkspaceAppRuntimeService {
         view.put(WorkspaceAppFields.URL_SEGMENT, config.getUrlSegment());
         view.put(WorkspaceAppFields.ICON, config.getIcon());
         view.put(WorkspaceAppFields.THEME, config.getTheme());
-        view.put(WorkspaceAppFields.LAYOUT,
-                codec.layoutView(codec.decodeLayout(config.getLayoutJson())));
+        view.put(WorkspaceAppFields.LAYOUT, codec.layoutView(layout));
         view.put(WorkspaceAppFields.ORDER, config.getSortOrder());
         return view;
     }
