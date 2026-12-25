@@ -553,6 +553,7 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
                 && (path.endsWith("/search")
                         || path.endsWith("/query")
                         || path.endsWith("/aggregate")
+                        || path.endsWith("/contract/validate")
                         || path.endsWith("/audit-trail")));
     }
 

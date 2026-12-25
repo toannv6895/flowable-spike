@@ -32,6 +32,19 @@ public final class ApiPaths {
             "/processes/{processInstanceId}/message";
     public static final String TASK_COMPLETE = "/tasks/{taskId}/complete";
 
+    public static final String CONTRACT =
+            "/definitions/{type}/{key}/contract";
+    public static final String CONTRACT_VERSIONS =
+            "/definitions/{type}/{key}/contract/versions";
+    public static final String CONTRACT_VALIDATE =
+            "/definitions/{type}/{key}/contract/validate";
+    public static final String CONTRACT_PINS =
+            "/definitions/{type}/{key}/contract/pins";
+    public static final String CONTRACT_RESOLVE =
+            "/definitions/{type}/{key}/contract/resolve";
+    public static final String CONTRACT_IMPACT =
+            "/definitions/{type}/{key}/contract/impact";
+
     private ApiPaths() {
     }
 }
