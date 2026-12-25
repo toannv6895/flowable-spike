@@ -6719,3 +6719,6 @@ html[data-a11y-focus="strong"] :focus-visible {
 .wa-page-block{border:1px solid var(--border,var(--ds-border-subtle));border-radius:10px;padding:8px;margin-bottom:8px}
 .wa-page-extra{display:grid;grid-template-columns:112px 1fr 1fr auto;gap:6px;align-items:center;margin-top:6px}
 @media (max-width:900px){.wa-page-extra{grid-template-columns:1fr 1fr}}
+
+.workspace-app-layout.has-app-header .workspace-app-page-card{min-height:calc(100dvh - 176px);box-sizing:border-box}
+.workspace-app-layout .workspace-app-menu-head{background:transparent}

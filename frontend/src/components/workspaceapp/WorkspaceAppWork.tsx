@@ -178,7 +178,6 @@ export function WorkspaceAppWork(props: {
   const header = layout.header;
   const showAppHeader = route !== null && header.enabled;
   const headerShowsAppName = showAppHeader && header.showAppName;
-  const headerShowsPageTitle = showAppHeader && header.showPageTitle;
   const showInbox = layout.navigation.showInbox;
   const showFavorites = layout.navigation.showFavorites
     && visibleFavorites.length > 0;
@@ -379,11 +378,9 @@ export function WorkspaceAppWork(props: {
           <section className="card workspace-app-page-card">
             <div className="row workspace-app-page-head"
               style={{ justifyContent: 'space-between' }}>
-              {!headerShowsPageTitle && (
-                <h2 style={{ margin: 0 }}>
-                  {resolved ? pageLabel(resolved.page, locale) : route.pageUrl}
-                </h2>
-              )}
+              <h2 style={{ margin: 0 }}>
+                {resolved ? pageLabel(resolved.page, locale) : route.pageUrl}
+              </h2>
               <span className="row">
                 {resolved && (
                   <>

@@ -65,8 +65,9 @@ export function applyAppKindPreset(
 ): WorkspaceAppLayout {
   const base = normalizeWorkspaceLayout(layout);
   if (appKind === 'erp') {
+    // Header la application bar; menu trai duy nhat, khong topbar trung.
     return {
-      ...base, appKind, preset: 'left-top',
+      ...base, appKind, preset: 'left',
       header: { ...base.header, enabled: true },
       navigation: { ...base.navigation, showInbox: false },
     };

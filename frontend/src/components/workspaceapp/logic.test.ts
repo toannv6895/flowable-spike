@@ -127,7 +127,7 @@ describe('application shell (appKind/header/navigation/landing)', () => {
     };
     const erp = applyAppKindPreset(base, 'erp');
     expect(erp).toMatchObject({
-      appKind: 'erp', preset: 'left-top', sidebarWidth: 280,
+      appKind: 'erp', preset: 'left', sidebarWidth: 280,
       landingPageUrl: 'don-hang',
       navigation: { showInbox: false, showFavorites: true },
     });
