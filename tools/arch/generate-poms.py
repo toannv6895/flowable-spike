@@ -79,6 +79,7 @@ VERSIONS = {
     # Not directly managed by the Boot parent; version properties are.
     "org.hibernate:hibernate-core": "${hibernate.version}",
     "com.nimbusds:nimbus-jose-jwt": "10.4",
+    "com.github.librepdf:openpdf": "1.3.43",
 }
 VERSION_PREFIXES = [
     ("org.flowable:", "${flowable.version}"),
@@ -86,6 +87,7 @@ VERSION_PREFIXES = [
     ("org.apache.camel:", "${camel.version}"),
     ("org.apache.poi:", "${poi.version}"),
     ("org.apache.pdfbox:", "${pdfbox.version}"),
+    ("net.sf.jasperreports:", "${jasperreports.version}"),
     ("org.apache.qpid:", "9.2.0"),
 ]
 # AWS service artifacts keep the original pom's HTTP-client exclusions.
@@ -103,6 +105,10 @@ MODULE_FIXED = {
     "eventregistry": ["org.apache.camel:camel-core-languages",
                       "org.apache.camel:camel-file",
                       "org.apache.camel:camel-sql"],
+    # JasperReports runtime packs: fonts (DejaVu) + stock OpenPDF
+    # for the PDF exporter; neither is imported directly.
+    "report": ["net.sf.jasperreports:jasperreports-fonts",
+               "com.github.librepdf:openpdf"],
 }
 APP_RUNTIME = [
     ("org.springframework.boot:spring-boot-starter", None),
@@ -393,6 +399,7 @@ def root_pom(all_external):
         '        <camel.version>4.8.0</camel.version>',
         '        <poi.version>5.4.1</poi.version>',
         '        <pdfbox.version>3.0.5</pdfbox.version>',
+        '        <jasperreports.version>7.1.1</jasperreports.version>',
         '    </properties>',
         '',
         '    <modules>',

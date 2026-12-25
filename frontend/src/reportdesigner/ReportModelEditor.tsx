@@ -11,7 +11,7 @@ import { useSaveAllRegistration } from "../components/saveAll";
 import ReportDesigner, { type ReportExportFormat } from "./ReportDesigner";
 import { createEmptyReport } from "./designerModel";
 import {
-  downloadBlob, parseReportDefinition, renderReport,
+  downloadBlob, parseReportDefinition, printBlob, renderReport,
 } from "./reportApi";
 import type { DatasetField, ReportDefinition } from "./reportTypes";
 
@@ -132,6 +132,14 @@ export function ReportModelEditor({ identity, model, saveTabId,
     }
   }, [identity]);
 
+  const printReport = useCallback(async (def: ReportDefinition) => {
+    try {
+      printBlob(await renderReport(identity, "print", def));
+    } catch (e) {
+      toastError(e instanceof Error ? e.message : "Không in được báo cáo");
+    }
+  }, [identity]);
+
   const exportReport = useCallback(async (
     def: ReportDefinition, format: ReportExportFormat,
   ) => {
@@ -178,6 +186,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
       dirty={dirty}
       saving={saving}
       onPreview={(def) => void preview(def)}
+      onPrint={(def) => void printReport(def)}
       onExport={(def, format) => void exportReport(def, format)}
       previewUrl={previewUrl}
       previewLoading={previewLoading}

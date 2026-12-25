@@ -57,6 +57,19 @@ public class ReportRenderController {
                 JasperReportRenderer.Format.PDF, "preview", false);
     }
 
+    @PostMapping("/print")
+    public ResponseEntity<byte[]> print(
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups,
+            @RequestBody(required = false) JsonNode body) {
+        return render(user, tenant, groups, body,
+                JasperReportRenderer.Format.PDF, "print", false);
+    }
+
     @PostMapping("/export")
     public ResponseEntity<byte[]> export(
             @RequestHeader(value = ApiHeaders.USER, required = false)

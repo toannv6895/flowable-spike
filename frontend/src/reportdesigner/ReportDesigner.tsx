@@ -7,6 +7,7 @@ import {
   BorderOutlined, CalendarOutlined, CheckOutlined, DatabaseOutlined,
   DeleteOutlined, DownloadOutlined, EyeOutlined, FontSizeOutlined,
   HolderOutlined, LockOutlined, MinusOutlined, NumberOutlined,
+  PrinterOutlined,
   RedoOutlined, SaveOutlined, SearchOutlined, TableOutlined,
   UndoOutlined, WarningOutlined, ZoomInOutlined, ZoomOutOutlined,
 } from "@ant-design/icons";
@@ -68,6 +69,7 @@ export type ReportDesignerProps = {
   value: ReportDefinition;
   onChange: (next: ReportDefinition) => void;
   onPreview?: (def: ReportDefinition) => void;
+  onPrint?: (def: ReportDefinition) => void;
   onExport?: (def: ReportDefinition, format: ReportExportFormat) => void;
   onSave?: (def: ReportDefinition) => void;
   dirty?: boolean;
@@ -84,7 +86,7 @@ type Mode = "design" | "preview";
 type PropTab = "content" | "layout" | "format";
 
 export default function ReportDesigner({
-  value, onChange, onPreview, onExport, onSave,
+  value, onChange, onPreview, onPrint, onExport, onSave,
   dirty = false, saving = false, readOnly = false,
   previewUrl = null, previewLoading = false,
   dataSources = [], onDataSourceChange,
@@ -312,6 +314,12 @@ export default function ReportDesigner({
           </button>
           {iconBtn("Phóng to", <ZoomInOutlined aria-hidden />,
             () => setZoom((z) => Math.min(1.6, Math.round((z + 0.1) * 10) / 10)))}
+          {onPrint && (
+            <Button size="small" icon={<PrinterOutlined aria-hidden />}
+              onClick={() => onPrint(value)}>
+              In
+            </Button>
+          )}
           <Dropdown menu={{
             items: (["PDF", "XLSX", "DOCX"] as ReportExportFormat[])
               .map((f) => ({

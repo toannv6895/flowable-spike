@@ -12,7 +12,7 @@ import type { ReportExportFormat } from "./ReportDesigner";
 
 export async function renderReport(
   identity: Identity,
-  action: "preview" | "export",
+  action: "preview" | "print" | "export",
   definition: ReportDefinition,
   format: ReportExportFormat = "PDF",
 ): Promise<Blob> {
@@ -80,4 +80,25 @@ export function downloadBlob(blob: Blob, filename: string): void {
   link.download = filename;
   link.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** In PDF blob qua iframe an; trinh duyet chan thi mo tab moi. */
+export function printBlob(blob: Blob): void {
+  const url = URL.createObjectURL(blob);
+  const frame = document.createElement("iframe");
+  frame.style.display = "none";
+  frame.src = url;
+  frame.onload = () => {
+    try {
+      frame.contentWindow?.focus();
+      frame.contentWindow?.print();
+    } catch {
+      window.open(url, "_blank", "noopener");
+    }
+    window.setTimeout(() => {
+      frame.remove();
+      URL.revokeObjectURL(url);
+    }, 60000);
+  };
+  document.body.appendChild(frame);
 }

@@ -78,7 +78,10 @@ class ReportRenderServiceTest {
                                 Map.of("key", "salary",
                                         "label", "Lương",
                                         "type", "MONEY",
-                                        "sensitive", true))),
+                                        "sensitive", true),
+                                Map.of("key", "amount",
+                                        "label", "Thành tiền",
+                                        "type", "MONEY"))),
                 "bands", List.of(
                         Map.of("key", "title", "type", "TITLE",
                                 "height", Map.of("value", 14, "unit", "mm"),
@@ -107,7 +110,10 @@ class ReportRenderServiceTest {
         var store = new StubRecordStore(new RecordPage(List.of(
                 new RecordView(UUID.randomUUID(), "tenant-a", "invoice", 1,
                         null, null, "HD-1", null, "APPROVED",
-                        Map.of("customer", "Công ty A", "salary", 999),
+                        Map.of("customer", "Công ty A", "salary", 999,
+                                // recordstore tra decimal dang
+                                // chuoi; service phai ep BigDecimal.
+                                "amount", "500000"),
                         1, Instant.now(), "user-a",
                         Instant.now(), "user-a", null)), null, 1));
         var service = new ReportRenderService(store, auditTrail());
@@ -129,6 +135,21 @@ class ReportRenderServiceTest {
         assertThrows(ReportRenderService.RenderRefused.class, () ->
                 service.render("tenant-a", "user-a", Set.of(),
                         definition("DATA_OBJECT"), Map.of(),
+                        JasperReportRenderer.Format.PDF, "preview"));
+        assertEquals("FAILURE", auditEvents.get(0).outcome());
+    }
+
+    @Test
+    void undeclaredParameterRefused() {
+        // Integrator 2026-12-25 (QA S2): khoa he thong Jasper /
+        // khoa khong khai trong definition khong toi renderer.
+        var service = new ReportRenderService(
+                new StubRecordStore(new RecordPage(List.of(), null, 0)),
+                auditTrail());
+        assertThrows(ReportRenderService.RenderRefused.class, () ->
+                service.render("tenant-a", "user-a", Set.of(),
+                        definition("RECORD_TYPE"),
+                        Map.of("REPORT_LOCALE", "en_US"),
                         JasperReportRenderer.Format.PDF, "preview"));
         assertEquals("FAILURE", auditEvents.get(0).outcome());
     }

@@ -528,4 +528,3 @@ flowchart LR
 | `workspaceapp` | `design`, `engineshared`, `governance`, `kernel`, `page` |
 | `app` (assembly, ngoài 42) | `kernel`, `bpmn`, `cmmn`, `dmn`, `engineshared`, `action`, `assignment`, `audit`, `comments`, `content`, `dashboard`, `datadictionary`, `dataobject`, `decisionservice`, `eventregistry`, `expression`, `form`, `history`, `identity`, `masterdata`, `notification`, `org`, `page`, `query`, `recordmodel`, `recordstore`, `report`, `search`, `secrets`, `security`, `serviceregistry`, `sla`, `web`, `businessapimodel`, `design`, `governance`, `hub`, `inspect`, `testmodel`, `usermodel`, `work`, `workspaceapp` |
 <!-- /generated:deps -->
-|  | platform | Trình bày & biểu mẫu | Report definition schema/validator, dataset contract và JasperReports renderer cho designer Báo cáo | Tổng quan tương tác (); dữ liệu bản ghi () |  | [](platform/report/) |

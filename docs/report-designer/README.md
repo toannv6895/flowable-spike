@@ -62,3 +62,11 @@ Ba mẫu: hoá đơn 200 dòng, công nợ group/subtotal 2 cấp, balance sheet
 4. Designer React kéo thả + property panel.
 5. Preview/print/export + RBAC/audit/job.
 6. UI Gate + Senior QA + Architect nghiệm thu.
+
+Integrator 2026-12-25: da hop nhat fix fat-jar + dang ky arch
++ print/parameter allowlist/ep kieu tu nhanh BE/FE vao branch
+nay, HTTP that preview/print/export PDF/XLSX/DOCX PASS tren
+PostgreSQL (evidence: docs/evidence-report-integrate/).
+Partial con lai: dataset chi RECORD_TYPE, chua job nen/cache
+bien dich/gioi han dong bo theo so do 1k/10k, validator chua
+enforce schema day du, UI Gate chua dat 9, chua merge main.
