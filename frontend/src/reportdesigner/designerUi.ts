@@ -21,7 +21,7 @@ export const BAND_ADDABLE: BandType[] = [
 
 export const ELEMENT_LABEL: Record<ElementType, string> = {
   TEXT: "Nhãn chữ",
-  FIELD: "Trường dữ liệu",
+  FIELD: "Trường",
   TABLE: "Bảng",
   LINE: "Đường kẻ",
   SHAPE: "Khung",

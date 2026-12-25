@@ -496,7 +496,13 @@ function evalSample(
     }
     case "PARAMETER": {
       const param = def.parameters?.find((p) => p.key === expr.ref);
-      return param?.defaultValue ?? param?.label ?? null;
+      const raw = param?.defaultValue ?? param?.label ?? null;
+      if (typeof raw === "string" && param?.type === "DATE"
+        && /^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+        const [y, m, d] = raw.split("-");
+        return `${d}/${m}/${y}`;
+      }
+      return raw;
     }
     case "VARIABLE": {
       const variable = def.variables?.find((v) => v.key === expr.ref);
@@ -662,7 +668,7 @@ export function buildTableElement(
   });
   return {
     key: nextKey("table"), type: "TABLE", x: mm(0), y: mm(0),
-    width: mm(printableWidthMm(def)), height: mm(7),
+    width: mm(printableWidthMm(def)), height: mm(30),
     table: { repeatHeader, columns },
   };
 }
@@ -880,7 +886,7 @@ export function applyTableWizard(
   const existingTable = detail.elements.find((e) => e.type === "TABLE");
   if (existingTable) table.key = existingTable.key;
   next = updateBand(next, detail.key, {
-    height: mm(Math.max(detail.height.value, 9)),
+    height: mm(Math.max(detail.height.value, 32)),
     elements: [
       ...detail.elements.filter((e) => e.type !== "TABLE"), table,
     ],
@@ -1046,7 +1052,10 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
           property: "size",
           message: `“${elementDisplayName(def, element)}” vượt chiều rộng in được` });
       }
-      if (element.y.value + element.height.value > band.height.value + 0.5) {
+      // A table paginates/repeats: its design height is a viewport,
+      // not a single printed row, so band overflow does not apply.
+      if (element.type !== "TABLE"
+        && element.y.value + element.height.value > band.height.value + 0.5) {
         issues.push({ code: "ELEMENT_BAND_OVERFLOW", severity: "warning", ...at,
           property: "size",
           message: `“${elementDisplayName(def, element)}” cao hơn dải chứa nó` });

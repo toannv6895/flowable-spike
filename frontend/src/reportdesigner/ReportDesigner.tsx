@@ -841,7 +841,7 @@ export default function ReportDesigner({
           </div>
         );
       })}
-      <div className="rd-palette-group">
+      <div className="rd-palette-group rd-palette-bands">
         <div className="rd-group-title">Dải</div>
         <Dropdown disabled={locked} menu={{
           items: BAND_ADDABLE
@@ -1104,7 +1104,7 @@ export default function ReportDesigner({
       kind: "move", before: value,
       startX: e.clientX, startY: e.clientY, refs,
     };
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
   };
 
   const onElementPointerMove = (e: React.PointerEvent) => {
@@ -1231,8 +1231,7 @@ export default function ReportDesigner({
                       y: (e.clientY - rect.top) / pxPerMm,
                     },
                   };
-                  (e.currentTarget as HTMLElement)
-                    .setPointerCapture(e.pointerId);
+                  try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
                 }}
                 onPointerMove={(e) => {
                   const drag = dragRef.current;
@@ -1272,10 +1271,11 @@ export default function ReportDesigner({
                     }
                     setSelection(refs);
                     if (refs[0]) setBandKey(refs[0].bandKey);
-                  } else if (drag?.kind === "marquee"
-                    && e.target === e.currentTarget) {
+                  } else if (drag?.kind === "marquee") {
+                    const bandEl = (e.target as HTMLElement)
+                      .closest("[data-band]");
                     setSelection([]);
-                    setBandKey(null);
+                    setBandKey(bandEl?.getAttribute("data-band") ?? null);
                   }
                   endDrag();
                 }}>
@@ -1421,8 +1421,7 @@ export default function ReportDesigner({
                                     }],
                                     handle,
                                   };
-                                  (e.currentTarget as HTMLElement)
-                                    .setPointerCapture(e.pointerId);
+                                  try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
                                 }}
                                 onPointerMove={(e) => {
                                   const drag = dragRef.current;
@@ -1447,6 +1446,42 @@ export default function ReportDesigner({
                           </div>
                         );
                       })}
+                      {!isCollapsed && band.type === "DETAIL" && (() => {
+                        const table = band.elements.find(
+                          (e) => e.type === "TABLE" && e.table);
+                        if (!table?.table) return null;
+                        const cols = table.table.columns;
+                        const totalW = cols.reduce(
+                          (sum, c) => sum + c.width.value, 0) || 1;
+                        return (
+                          <span className="rd-detail-ghost rd-table"
+                            aria-hidden style={{
+                              left: table.x.value * pxPerMm,
+                              top: (table.y.value + table.height.value)
+                                * pxPerMm,
+                              width: table.width.value * pxPerMm,
+                            }}>
+                            {[3, 4, 5, 6, 7].map((row) => (
+                              <span key={row}
+                                className="rd-table-row rd-table-sample">
+                                {cols.map((c) => {
+                                  const field = value.dataset.fields
+                                    .find((f) => f.key === c.expression.ref);
+                                  return (
+                                    <span key={c.key} style={{
+                                      width: `${(c.width.value / totalW) * 100}%`,
+                                      textAlign: (c.align ?? "LEFT")
+                                        .toLowerCase() as "left",
+                                    }}>
+                                      {field ? sampleValue(field, row) : ""}
+                                    </span>
+                                  );
+                                })}
+                              </span>
+                            ))}
+                          </span>
+                        );
+                      })()}
                       {!locked && !isCollapsed && (
                         <span className="rd-band-resize" aria-hidden
                           title="Kéo để đổi chiều cao dải"
@@ -1458,8 +1493,7 @@ export default function ReportDesigner({
                               bandKey: band.key,
                               origHeight: band.height.value,
                             };
-                            (e.currentTarget as HTMLElement)
-                              .setPointerCapture(e.pointerId);
+                            try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
                           }}
                           onPointerMove={(e) => {
                             const drag = dragRef.current;
@@ -1993,7 +2027,41 @@ export default function ReportDesigner({
           {Math.round(printable)} mm
         </p>
       </div>
-      {propLevel === "advanced" && groupSortEditor}
+      {propLevel === "basic" && groupSortEditor}
+      {propLevel === "advanced" && (
+        <div className="rd-prop-section">
+          <div className="rd-group-title">Báo cáo</div>
+          {propRow("Ngôn ngữ", (
+            <Select size="small" className="rd-grow" disabled={locked}
+              value={value.locale}
+              options={[
+                { value: "vi-VN", label: "Tiếng Việt" },
+                { value: "en-US", label: "English" },
+              ]}
+              onChange={(locale) => emit({ ...value, locale })} />
+          ))}
+          {propRow("Mô tả", (
+            <Input size="small" className="rd-grow" disabled={locked}
+              placeholder="Không có" value={value.description ?? ""}
+              onChange={(e) => emit({
+                ...value, description: e.target.value || undefined,
+              }, false)} />
+          ))}
+        </div>
+      )}
+      <div className="rd-prop-section">
+        <div className="rd-group-title">Dải trong trang</div>
+        <div className="rd-tree">
+          {value.bands.map((band) => (
+            <button key={band.key} type="button"
+              className="rd-tree-row"
+              onClick={() => { setSelection([]); setBandKey(band.key); }}>
+              <span className="rd-field-name">{BAND_LABEL[band.type]}</span>
+              <small>{band.elements.length} phần tử · {band.height.value} mm</small>
+            </button>
+          ))}
+        </div>
+      </div>
     </>
   );
 
