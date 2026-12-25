@@ -34,6 +34,64 @@ export interface WorkspaceAppNavigation {
   showFavorites: boolean;
 }
 
+export type ShellItemType =
+  | 'logo' | 'title' | 'pageTitle' | 'search' | 'user' | 'button'
+  | 'iconButton' | 'toolbar' | 'divider' | 'spacer';
+
+export type ShellActionKind =
+  | 'navigate' | 'createCase' | 'inbox' | 'favorites' | 'customEvent';
+
+export interface ShellAction {
+  kind: ShellActionKind;
+  path?: string | null;
+  targetKey?: string | null;
+}
+
+export interface ShellItem {
+  id: string;
+  type: ShellItemType;
+  label: LocalizedText;
+  icon?: string | null;
+  action?: ShellAction | null;
+  badge?: string | null;
+  accessGroups: string[];
+  accessPermissions: string[];
+  variant?: string | null;
+}
+
+export type NavTargetKind =
+  | 'page' | 'form' | 'report' | 'dashboard' | 'caseList' | 'action';
+
+export interface NavNode {
+  id: string;
+  type: 'menu' | 'submenu' | 'item' | 'divider';
+  label: LocalizedText;
+  icon?: string | null;
+  path?: string | null;
+  targetKind?: NavTargetKind | null;
+  targetKey?: string | null;
+  badge?: string | null;
+  accessGroups: string[];
+  accessPermissions: string[];
+  hidden: boolean;
+  children: NavNode[];
+}
+
+/** Contract vỏ ứng dụng kéo-thả: layout.shell version 1. */
+export interface ShellLayout {
+  version: 1;
+  header: ShellItem[];
+  navigation: NavNode[];
+}
+
+/** Model đích designer gắn vào menu: page/form/report/dashboardComponent. */
+export interface TargetModelOption {
+  key: string;
+  name: string;
+  refKey: string;
+  type: 'page' | 'form' | 'report' | 'dashboardComponent';
+}
+
 export interface WorkspaceAppLayout {
   preset: WorkspaceAppLayoutPreset;
   sidebarWidth: number;
@@ -44,6 +102,7 @@ export interface WorkspaceAppLayout {
   header: WorkspaceAppHeader;
   navigation: WorkspaceAppNavigation;
   landingPageUrl: string | null;
+  shell?: ShellLayout | null;
 }
 
 export interface WorkspaceAppConfig {
