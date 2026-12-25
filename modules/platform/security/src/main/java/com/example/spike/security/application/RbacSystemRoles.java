@@ -56,6 +56,7 @@ public final class RbacSystemRoles {
     public static final String DIRECTORY_READER =
             "directory-reader";
     public static final String ORG_READER = "org-reader";
+    public static final String SCHEDULE_MANAGER = "schedule-manager";
 
     /** Một role hệ thống: khoá + định nghĩa published khi seed. */
     public record SystemRole(String roleKey,
@@ -77,7 +78,7 @@ public final class RbacSystemRoles {
                         "hub:*:*", "hub:*:*:*", "identity:*:*", "design:*:*",
                         "work:*:*", "inspect:*:*", "governance:*:*",
                         "audit:*:*", "data:*:*", "dashboard:*:*", "sla:*:*",
-                        "report:*:*")),
+                        "report:*:*", "schedule:*:*")),
                 new SystemRole(MODELER, definition("Người thiết kế",
                         "Thiết kế và phát hành mô hình, ứng dụng",
                         "design:*:*", "report:*:*")),
@@ -148,6 +149,10 @@ public final class RbacSystemRoles {
                         definition("Quản trị SLA",
                                 "Xem và quản trị SLA (access-slas)",
                                 "sla:*:*")),
+                new SystemRole(SCHEDULE_MANAGER,
+                        definition("Quản trị lịch trình",
+                                "Xem và quản trị lịch trình/lịch giờ làm việc (access-schedules)",
+                                "schedule:*:*")),
                 new SystemRole(INSPECTOR,
                         definition("Người kiểm tra",
                                 "Inspect đọc/ghi (access-inspect)",
@@ -250,6 +255,10 @@ public final class RbacSystemRoles {
                 mapping(SLA_MANAGER, "access-slas",
                         Scope.tenant()),
                 mapping(SLA_MANAGER, SLA_MANAGER,
+                        Scope.tenant()),
+                mapping(SCHEDULE_MANAGER, "access-schedules",
+                        Scope.tenant()),
+                mapping(SCHEDULE_MANAGER, SCHEDULE_MANAGER,
                         Scope.tenant()),
                 // Lát ẩn-theo-quyền: mapping group cũ cho các API
                 // ngoài tiền tố bề mặt (search/dashboard/records/

@@ -33,6 +33,7 @@ COPY modules/platform/query/pom.xml modules/platform/query/pom.xml
 COPY modules/platform/recordmodel/pom.xml modules/platform/recordmodel/pom.xml
 COPY modules/platform/recordstore/pom.xml modules/platform/recordstore/pom.xml
 COPY modules/platform/report/pom.xml modules/platform/report/pom.xml
+COPY modules/platform/schedule/pom.xml modules/platform/schedule/pom.xml
 COPY modules/platform/search/pom.xml modules/platform/search/pom.xml
 COPY modules/platform/secrets/pom.xml modules/platform/secrets/pom.xml
 COPY modules/platform/security/pom.xml modules/platform/security/pom.xml

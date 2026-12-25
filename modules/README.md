@@ -93,7 +93,7 @@ tools/arch/check-index --check
 | `page` | platform | Trình bày & biểu mẫu | Page definition/validation và datatable datasource resolution cho trang mẫu | Form schema (`form`); gắn page vào Workspace App (`workspaceapp`) | `com.example.spike.page` | [`modules/platform/page/`](platform/page/) |
 | `report` | platform | Trình bày & biểu mẫu | Report definition schema/validator, dataset contract và JasperReports renderer cho designer Báo cáo | Tổng quan tương tác (`dashboard`); dữ liệu bản ghi (`recordstore`) | `com.example.spike.report` | [`modules/platform/report/`](platform/report/) |
 
-## Platform — Vận hành nghiệp vụ (5)
+## Platform — Vận hành nghiệp vụ (6)
 
 | Module | Tầng | Nhóm | Trách nhiệm | Không chịu / dễ nhầm với | Package | Đường dẫn |
 |---|---|---|---|---|---|---|
@@ -102,6 +102,7 @@ tools/arch/check-index --check
 | `comments` † | platform | Vận hành nghiệp vụ | Bình luận theo thread trên hồ sơ/process/task: mention, reaction, attachment, edit history | Gửi thông báo mention (`notification` delivery); lưu file (`content`) | `com.example.spike.comments` | [`modules/platform/comments/`](platform/comments/) |
 | `decisionservice` † | platform | Vận hành nghiệp vụ | Decision service definition/evaluation và task bọc DMN cho quy trình/hồ sơ | DMN engine/rules ở core (`dmn`); service call ngoài (`serviceregistry`) | `com.example.spike.decisionservice` | [`modules/platform/decisionservice/`](platform/decisionservice/) |
 | `sla` | platform | Vận hành nghiệp vụ | SLA definition, business calendar, clock đa cấp/operational timeout, escalation, urgency, summary | Phân công việc (`assignment`); delivery email (`notification`, sla chỉ gọi) | `com.example.spike.sla` | [`modules/platform/sla/`](platform/sla/) |
+| `schedule` | platform | Vận hành nghiệp vụ | Generic business schedule/calendar: RRULE recurrence, working calendar, idempotent occurrence dispatch with claim/lease, retry/DLQ. | SLA clocks (sla), BPMN/CMMN timers (bpmn/cmmn), notification delivery (notification). | `com.example.spike.schedule` | [`modules/platform/schedule/`](platform/schedule/) |
 
 † Module tranh cãi thứ cấp — xếp nhóm theo trách nhiệm chính, lý do:
 `comments` vào Vận hành (gắn hồ sơ/task, mention/reaction là runtime cộng tác,
@@ -182,7 +183,7 @@ bãi chứa, charter chốt, folder nhóm không pom.
 <!-- generated:deps -->
 <!-- Sinh từ dependency nội bộ khai trong pom từng module (Maven graph) bằng `tools/arch/check-index --write`. Không sửa tay đoạn này; `--check` so khớp từng dòng. Mũi tên A --> B nghĩa là A phụ thuộc B. -->
 
-Tổng: 42 module, 245 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 42 module).
+Tổng: 43 module, 249 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 43 module).
 
 ```mermaid
 flowchart LR
@@ -218,6 +219,7 @@ flowchart LR
     recordmodel
     recordstore
     report
+    schedule
     search
     secrets
     security
@@ -362,6 +364,8 @@ flowchart LR
   report --> recordmodel
   report --> recordstore
   report --> web
+  schedule --> kernel
+  schedule --> security
   search --> assignment
   search --> content
   search --> engineshared
@@ -481,6 +485,8 @@ flowchart LR
   workspaceapp --> governance
   workspaceapp --> kernel
   workspaceapp --> page
+  workspaceapp --> recordstore
+  workspaceapp --> security
 ```
 
 | Module | Phụ thuộc nội bộ trực tiếp |
@@ -512,6 +518,7 @@ flowchart LR
 | `recordmodel` | `datadictionary`, `expression`, `kernel` |
 | `recordstore` | `audit`, `engineshared`, `expression`, `kernel`, `org`, `recordmodel`, `security` |
 | `report` | `audit`, `kernel`, `recordmodel`, `recordstore`, `web` |
+| `schedule` | `kernel`, `security` |
 | `search` | `assignment`, `content`, `engineshared`, `form`, `identity`, `kernel`, `security`, `web` |
 | `secrets` | `kernel` |
 | `security` | `assignment`, `audit`, `engineshared`, `identity`, `kernel`, `org`, `web` |
@@ -526,6 +533,6 @@ flowchart LR
 | `testmodel` | `bpmn`, `cmmn`, `design`, `dmn`, `form`, `kernel` |
 | `usermodel` | `design`, `kernel` |
 | `work` | `assignment`, `audit`, `bpmn`, `cmmn`, `content`, `engineshared`, `form`, `identity`, `kernel`, `notification`, `org`, `page`, `recordstore`, `search`, `security`, `sla`, `web` |
-| `workspaceapp` | `design`, `engineshared`, `governance`, `kernel`, `page` |
-| `app` (assembly, ngoài 42) | `kernel`, `bpmn`, `cmmn`, `dmn`, `engineshared`, `action`, `assignment`, `audit`, `comments`, `content`, `dashboard`, `datadictionary`, `dataobject`, `decisionservice`, `eventregistry`, `expression`, `form`, `history`, `identity`, `masterdata`, `notification`, `org`, `page`, `query`, `recordmodel`, `recordstore`, `report`, `search`, `secrets`, `security`, `serviceregistry`, `sla`, `web`, `businessapimodel`, `design`, `governance`, `hub`, `inspect`, `testmodel`, `usermodel`, `work`, `workspaceapp` |
+| `workspaceapp` | `design`, `engineshared`, `governance`, `kernel`, `page`, `recordstore`, `security` |
+| `app` (assembly, ngoài 43) | `kernel`, `bpmn`, `cmmn`, `dmn`, `engineshared`, `action`, `assignment`, `audit`, `comments`, `content`, `dashboard`, `datadictionary`, `dataobject`, `decisionservice`, `eventregistry`, `expression`, `form`, `history`, `identity`, `masterdata`, `notification`, `org`, `page`, `query`, `recordmodel`, `recordstore`, `report`, `schedule`, `search`, `secrets`, `security`, `serviceregistry`, `sla`, `web`, `businessapimodel`, `design`, `governance`, `hub`, `inspect`, `testmodel`, `usermodel`, `work`, `workspaceapp` |
 <!-- /generated:deps -->

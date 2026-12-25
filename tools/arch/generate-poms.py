@@ -82,6 +82,7 @@ VERSIONS = {
     "com.github.librepdf:openpdf": "1.3.43",
     "com.google.zxing:core": "3.5.3",
     "org.jfree:jfreechart": "${jfreechart.version}",
+    "org.mnode.ical4j:ical4j": "${ical4j.version}",
 }
 VERSION_PREFIXES = [
     ("org.flowable:", "${flowable.version}"),
@@ -403,6 +404,7 @@ def root_pom(all_external):
         '        <pdfbox.version>3.0.5</pdfbox.version>',
         '        <jasperreports.version>7.1.1</jasperreports.version>',
         '        <jfreechart.version>1.5.6</jfreechart.version>',
+        '        <ical4j.version>4.5.2</ical4j.version>',
         '    </properties>',
         '',
         '    <modules>',
