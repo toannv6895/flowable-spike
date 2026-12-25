@@ -12,19 +12,22 @@ import {
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
 import { Identity } from '../../api/types';
-import { requestJson } from '../../formspike/api';
+import { FormApiError, requestBlob, requestJson } from '../../formspike/api';
 import {
   effectiveDatasource, formatDisplayValue, isDatasourceComplete,
   neutralLoadError,
 } from '../../formspike/antdAdapter';
 import {
-  DATA_OBJECT_DATASOURCE_URL, QUERY_TABLE_URL,
+  DATA_OBJECT_DATASOURCE_URL, GRID_BATCH_EDIT_URL, GRID_EXPORT_URL,
+  GRID_HEADER_VALUES_URL, GRID_MASTER_DETAIL_URL, GRID_PIVOT_URL,
+  GRID_PRESENCE_LIST_URL, GRID_PRESENCE_RELEASE_URL, GRID_PRESENCE_URL,
+  GRID_TREE_CHILDREN_URL, QUERY_TABLE_URL,
   SERVICE_REGISTRY_DATASOURCE_URL, masterDataDatasourceUrl,
 } from '../../formspike/constants';
 import {
   GridSort, GridViewState, Row, fillFromRow,
   gridQueryBody, gridViewStateKey, nextRowIndex, parseGridViewState,
-  propertyFieldGroups, rowKeyOf, rowsToTsv,
+  propertyFieldGroups, rowKeyOf, rowsToTsv, selectionFromRows,
   splitterLayout, visiblePropertyFields,
 } from '../../formspike/p0Grid';
 import {
@@ -43,7 +46,17 @@ import {
   type GridPresenceAdapter,
 } from '../../formspike/gridEditing';
 import { GridAnalysis } from './GridAnalysis';
-import type { AnalysisServerContract } from '../../formspike/gridAnalysis';
+import {
+  mergePageSelection, type AnalysisServerContract,
+} from '../../formspike/gridAnalysis';
+import {
+  batchEditBody, exportRequestBody, headerValuesBody,
+  masterDetailBody, parseHeaderValues, parsePresenceLocks,
+  parseServerGroups, parseServerPivot, parseTreeChildren,
+  pivotRequestBody, presenceBody, serverAnalysisBody,
+  treeChildrenBody, type ServerGroup,
+} from '../../formspike/gridServer';
+import type { GridRowLock } from '../../formspike/gridEditing';
 
 /** Adapter antd lát B P0 desktop, lazy-load từ AntdFormView:
  *  gridData (truy vấn máy chủ), master-detail splitter,
@@ -150,6 +163,9 @@ function useGridRows(
 ) {
   const [rows, setRows] = useState<Row[]>([]);
   const [total, setTotal] = useState(0);
+  const [groups, setGroups] = useState<ServerGroup[]>([]);
+  const [summary, setSummary] = useState<
+    Record<string, unknown> | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const queryKey = JSON.stringify(component.query ?? null);
@@ -158,7 +174,10 @@ function useGridRows(
   useEffect(() => {
     let alive = true;
     setLoading(true);
-    const load = async (): Promise<{ rows: Row[]; total: number }> => {
+    const load = async (): Promise<{
+      rows: Row[]; total: number;
+      groups: ServerGroup[]; summary: Record<string, unknown> | null;
+    }> => {
       if (component.query) {
         const payload = await requestJson<unknown>(
           identity, QUERY_TABLE_URL, {
@@ -170,14 +189,17 @@ function useGridRows(
                 sortDirection: state.sortDirection,
                 sort: state.sort, filters: state.filters,
               }, componentRef),
-              ...(component.gridData?.serverAnalysis && analysisContract
-                ? analysisContract : {}),
+              ...(component.gridData?.serverAnalysis !== false
+                ? serverAnalysisBody(analysisContract) : {}),
             }),
           });
-        return rowsFromPayload(payload);
+        return { ...rowsFromPayload(payload),
+          ...parseServerGroups(payload) };
       }
       const ds = effectiveDatasource(component);
-      if (!ds || !isDatasourceComplete(ds)) return { rows: [], total: 0 };
+      if (!ds || !isDatasourceComplete(ds)) {
+        return { rows: [], total: 0, groups: [], summary: null };
+      }
       let all: Row[];
       if (ds.type === 'static') {
         all = ds.options.map((option) => ({
@@ -209,12 +231,15 @@ function useGridRows(
       const from = (state.page - 1) * perPage;
       return {
         rows: sorted.slice(from, from + perPage), total: sorted.length,
+        groups: [], summary: null,
       };
     };
     load()
       .then((result) => {
         if (!alive) return;
-        setRows(result.rows); setTotal(result.total); setError('');
+        setRows(result.rows); setTotal(result.total);
+        setGroups(result.groups); setSummary(result.summary);
+        setError('');
       })
       .catch(() => { if (alive) setError(neutralLoadError()); })
       .finally(() => { if (alive) setLoading(false); });
@@ -225,7 +250,7 @@ function useGridRows(
     JSON.stringify(state.sort ?? []), JSON.stringify(state.filters ?? {}),
     JSON.stringify(analysisContract ?? {}),
     perPage, reloadKey]);
-  return { rows, total, error, loading };
+  return { rows, total, groups, summary, error, loading };
 }
 
 function gridColumns(
@@ -284,7 +309,6 @@ function useGridKeyboard(rows: Row[], onPick: (row: Row) => void) {
     if (next !== focusIndex && next >= 0) {
       event.preventDefault();
       setFocusIndex(next);
-      if (rows[next]) onPick(rows[next]);
     }
   };
   return { focusIndex, setFocusIndex, onKeyDown };
@@ -336,10 +360,21 @@ export function GridDataField(props: {
     && c.query?.source === 'dataObject' && !c.query.definitionKey?.trim();
   const [analysisContract, setAnalysisContract] = useState<
     AnalysisServerContract>({});
-  const { rows: pageRows, total, error, loading } = useGridRows(
-    props.identity, c, props.locale, state, perPage,
-    props.reloadKey ?? 0, props.componentRef,
-    c.gridData?.serverAnalysis ? analysisContract : undefined);
+  const [localReload, setLocalReload] = useState(0);
+  const { rows: pageRows, total, groups, summary, error, loading } =
+    useGridRows(
+      props.identity, c, props.locale, state, perPage,
+      (props.reloadKey ?? 0) + localReload, props.componentRef,
+      c.gridData?.serverAnalysis !== false ? analysisContract : undefined);
+  const definitionKey = c.query?.source === 'dataObject'
+    ? c.query.definitionKey?.trim() : undefined;
+  const serverEnabled = Boolean(definitionKey)
+    && c.gridData?.serverAnalysis !== false;
+  const viewBody = () => gridQueryBody(c, {
+    page: state.page, perPage, keyword: state.keyword,
+    sortField: state.sortField, sortDirection: state.sortDirection,
+    sort: state.sort, filters: state.filters,
+  }, props.componentRef);
   const infinite = Boolean(c.gridData?.infiniteScroll);
   const [accRows, setAccRows] = useState<Row[]>([]);
   useEffect(() => {
@@ -380,6 +415,9 @@ export function GridDataField(props: {
   const [, setHistoryTick] = useState(0);
   const stackRef = useRef<UndoStack<Row[]> | null>(null);
   const tableWrapRef = useRef<HTMLDivElement>(null);
+  const [showAnalysis, setShowAnalysis] = useState(false);
+  const [savingBatch, setSavingBatch] = useState(false);
+  const [serverLocks, setServerLocks] = useState<GridRowLock[]>([]);
   // Trang/tìm/sắp mới: bỏ staged của trang cũ (diff theo khoá dòng
   // chỉ có nghĩa trong trang đang xem).
   useEffect(() => {
@@ -442,10 +480,64 @@ export function GridDataField(props: {
       setHistoryTick((tick) => tick + 1);
     }
   };
-  const lockOf = (row: Row, index: number) => (props.presence
-    ? resolveRowLock(props.presence.locks, keyOf(row, index),
-      props.currentUserId ?? props.identity.user)
-    : { state: 'free' as const });
+  const lockOf = (row: Row, index: number) => resolveRowLock(
+    [...serverLocks, ...(props.presence?.locks ?? [])],
+    keyOf(row, index), props.currentUserId ?? props.identity.user);
+  // Presence thật: list toàn definition mỗi 10s; heartbeat dòng
+  // đang sửa (ô đang mở hoặc dòng focus của vùng chọn) mỗi 10s,
+  // release khi rời dòng/unmount. Mock adapter vẫn cộng thêm.
+  const presenceRowKey = editingEnabled
+    ? (editingCell
+      ? keyOf(effectiveRows[editingCell.row] ?? {}, editingCell.row)
+      : range
+        ? keyOf(effectiveRows[range.focus.row] ?? {}, range.focus.row)
+        : undefined)
+    : undefined;
+  useEffect(() => {
+    if (!serverEnabled || !definitionKey) return;
+    let alive = true;
+    const poll = () => {
+      void requestJson<unknown>(props.identity, GRID_PRESENCE_LIST_URL, {
+        method: 'POST',
+        body: JSON.stringify(presenceBody(
+          definitionKey, undefined, 'editing', props.componentRef)),
+      }).then((payload) => {
+        if (alive) setServerLocks(parsePresenceLocks(payload));
+      }).catch(() => undefined);
+    };
+    poll();
+    const timer = window.setInterval(poll, 10000);
+    return () => { alive = false; window.clearInterval(timer); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [serverEnabled, definitionKey, props.identity]);
+  useEffect(() => {
+    if (!serverEnabled || !definitionKey || !presenceRowKey) return;
+    const beat = () => {
+      void requestJson<unknown>(props.identity, GRID_PRESENCE_URL, {
+        method: 'POST',
+        body: JSON.stringify(presenceBody(
+          definitionKey, presenceRowKey, 'editing', props.componentRef)),
+      }).then((payload) => {
+        setServerLocks((prev) => [
+          ...prev.filter((lock) => lock.rowKey !== presenceRowKey),
+          ...parsePresenceLocks(payload),
+        ]);
+      }).catch(() => undefined);
+    };
+    beat();
+    const timer = window.setInterval(beat, 10000);
+    return () => {
+      window.clearInterval(timer);
+      void requestJson<unknown>(
+        props.identity, GRID_PRESENCE_RELEASE_URL, {
+          method: 'POST',
+          body: JSON.stringify(presenceBody(
+            definitionKey, presenceRowKey, 'editing',
+            props.componentRef)),
+        }).catch(() => undefined);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [serverEnabled, definitionKey, presenceRowKey, props.identity]);
   const setCellValue = (pos: CellPos, value: unknown) => {
     const column = editableColumns[pos.col];
     if (!column || column.readOnly) return;
@@ -744,6 +836,13 @@ export function GridDataField(props: {
                   rowKeyOf(row, rowKeyField, effectiveRows.indexOf(row))))
                 : effectiveRows} />
             {editingEnabled ? (
+              <Button size="small" type={showAnalysis
+                ? 'primary' : 'text'}
+                onClick={() => setShowAnalysis((prev) => !prev)}>
+                {tr('form.gridAnalysisMode')}
+              </Button>
+            ) : null}
+            {editingEnabled && !showAnalysis ? (
               <>
                 <Tooltip title={tr('form.gridUndo')}>
                   <Button size="small" type="text" icon={<UndoOutlined />}
@@ -804,17 +903,47 @@ export function GridDataField(props: {
                       {tr('form.gridBatchDiscard')}
                     </Button>
                     <Button
-                      size="small" type="primary"
+                      size="small" type="primary" loading={savingBatch}
                       disabled={validation.errors.length > 0}
                       onClick={() => {
-                        const variable = c.gridData?.editing?.batchVariable
-                          ?? `${c.variable ?? 'gridData'}Batch`;
-                        props.onFill?.({ [variable]: batch });
-                        setBaseline(effectiveRows);
-                        stackRef.current = createUndoStack<Row[]>(
-                          50, effectiveRows);
-                        setHistoryTick((tick) => tick + 1);
-                        message.success(tr('form.gridBatchSaved'));
+                        const finishLocal = () => {
+                          setBaseline(effectiveRows);
+                          stackRef.current = createUndoStack<Row[]>(
+                            50, effectiveRows);
+                          setHistoryTick((tick) => tick + 1);
+                          message.success(tr('form.gridBatchSaved'));
+                        };
+                        if (!serverEnabled || !definitionKey) {
+                          const variable = c.gridData?.editing
+                            ?.batchVariable
+                            ?? `${c.variable ?? 'gridData'}Batch`;
+                          props.onFill?.({ [variable]: batch });
+                          finishLocal();
+                          return;
+                        }
+                        const { body, missingVersion } = batchEditBody(
+                          definitionKey, batch, baseline, keyOf,
+                          props.componentRef);
+                        if (missingVersion.length > 0) {
+                          message.error(tr('form.gridBatchNoVersion',
+                            [missingVersion.join(', ')]));
+                          return;
+                        }
+                        setSavingBatch(true);
+                        void requestJson<unknown>(
+                          props.identity, GRID_BATCH_EDIT_URL, {
+                            method: 'POST', body: JSON.stringify(body),
+                          }).then(() => {
+                            setStaged(null);
+                            setPasteErrors(new Map());
+                            finishLocal();
+                            setLocalReload((tick) => tick + 1);
+                          }).catch((err: unknown) => {
+                            message.error(err instanceof FormApiError
+                              && err.status === 409
+                              ? tr('form.gridBatchConflict')
+                              : tr('form.gridBatchSaveFailed'));
+                          }).finally(() => setSavingBatch(false));
                       }}
                     >
                       {tr('form.gridBatchSave')}
@@ -879,9 +1008,11 @@ export function GridDataField(props: {
                   rangeToTsv(effectiveRows, editableColumns, range));
                 commitStaged(clearRange(effectiveRows, editableColumns, range));
               } : undefined}
-              data-testid="p0-grid-keyboard"
+              data-testid="p0-grid-keyboard" role="grid"
+              aria-label={resolveLabel(c.label, props.locale)}
+              aria-rowcount={total}
               style={{ outline: 'none' }}>
-            {editingEnabled ? (
+            {editingEnabled && !showAnalysis ? (
             <Table<Row>
               rowKey={(row) => rowKeyOf(
                 row, rowKeyField, effectiveRows.indexOf(row))}
@@ -896,9 +1027,19 @@ export function GridDataField(props: {
               rowSelection={selectable ? {
                 type: multiple ? 'checkbox' : 'radio',
                 selectedRowKeys: selectedKeys,
-                onChange: (_keys, selectedRows) => {
-                  props.onChange?.(selectionFromRows(
-                    selectedRows, rowKeyField, multiple));
+                preserveSelectedRowKeys: true,
+                onChange: (keys, selectedRows) => {
+                  if (multiple) {
+                    const pageKeys = effectiveRows.map(
+                      (row, index) => keyOf(row, index));
+                    props.onChange?.(mergePageSelection(
+                      selectedKeys, pageKeys,
+                      keys.map(String).filter(
+                        (key) => pageKeys.includes(key))));
+                  } else {
+                    props.onChange?.(selectionFromRows(
+                      selectedRows, rowKeyField, multiple));
+                  }
                   const fill = fillFromRow(
                     c, selectedRows[selectedRows.length - 1] ?? null);
                   if (Object.keys(fill).length > 0) props.onFill?.(fill);
@@ -944,7 +1085,7 @@ export function GridDataField(props: {
                 numeric: column.cellType === 'number'
                   || column.cellType === 'currency' ? true : undefined,
               }))}
-              rows={rows} total={total} loading={loading}
+              rows={effectiveRows} total={total} loading={loading}
               locale={props.locale}
               layout={{
                 order: view.columnOrder, hidden: view.hiddenColumns,
@@ -1000,14 +1141,61 @@ export function GridDataField(props: {
                 key: item.variable ?? item.id,
                 label: resolveLabel(item.label, props.locale),
               }))}
-              onDetailSave={(row, edits) => {
-                const fill = { ...fillFromRow(c, row), ...edits };
-                if (Object.keys(fill).length > 0) props.onFill?.(fill);
+              onDetailSave={async (row, edits) => {
+                const changed = Object.entries(edits).filter(
+                  ([key, value]) => String(row[key] ?? '') !== String(value));
+                if (!serverEnabled || !definitionKey
+                  || changed.length === 0) {
+                  const fill = { ...fillFromRow(c, row), ...edits };
+                  if (Object.keys(fill).length > 0) props.onFill?.(fill);
+                  return true;
+                }
+                const detailBatch = {
+                  updates: changed.map(([key, value]) => ({
+                    rowKey: keyOf(row, effectiveRows.indexOf(row)),
+                    key, value, previous: row[key] ?? null,
+                  })),
+                  deletes: [], count: changed.length,
+                };
+                const { body, missingVersion } = batchEditBody(
+                  definitionKey, detailBatch, [row],
+                  (item) => keyOf(item, effectiveRows.indexOf(row)),
+                  props.componentRef);
+                if (missingVersion.length > 0) {
+                  message.error(tr('form.gridBatchNoVersion',
+                    [missingVersion.join(', ')]));
+                  return false;
+                }
+                try {
+                  await requestJson<unknown>(
+                    props.identity, GRID_BATCH_EDIT_URL, {
+                      method: 'POST', body: JSON.stringify(body),
+                    });
+                  setLocalReload((tick) => tick + 1);
+                  return true;
+                } catch (err) {
+                  message.error(err instanceof FormApiError
+                    && err.status === 409
+                    ? tr('form.gridBatchConflict')
+                    : tr('form.gridBatchSaveFailed'));
+                  return false;
+                }
               }}
               tree={c.gridData?.treeParentField ? {
                 idField: rowKeyField ?? 'id',
                 parentField: c.gridData.treeParentField,
                 onLoadChildren: async (row) => {
+                  const parentField = c.gridData?.treeParentField as string;
+                  if (serverEnabled) {
+                    const payload = await requestJson<unknown>(
+                      props.identity, GRID_TREE_CHILDREN_URL, {
+                        method: 'POST',
+                        body: JSON.stringify(treeChildrenBody(
+                          viewBody(), parentField, rowKeyField ?? 'id',
+                          rowKeyOf(row, rowKeyField))),
+                      });
+                    return parseTreeChildren(payload);
+                  }
                   if (!c.query) return [];
                   const payload = await requestJson<unknown>(
                     props.identity, QUERY_TABLE_URL, {
@@ -1017,7 +1205,7 @@ export function GridDataField(props: {
                           page: 1, perPage: 200, sortDirection: 'asc',
                         }, props.componentRef),
                         filters: [...(c.query.filters ?? []), {
-                          field: c.gridData?.treeParentField,
+                          field: parentField,
                           operator: 'eq',
                           value: rowKeyOf(row, rowKeyField),
                         }],
@@ -1025,6 +1213,42 @@ export function GridDataField(props: {
                     });
                   return rowsFromPayload(payload).rows;
                 },
+              } : undefined}
+              serverGroups={serverEnabled ? groups : undefined}
+              serverSummary={serverEnabled ? summary : undefined}
+              onHeaderValues={serverEnabled ? async (field) => {
+                const payload = await requestJson<unknown>(
+                  props.identity, GRID_HEADER_VALUES_URL, {
+                    method: 'POST',
+                    body: JSON.stringify(headerValuesBody(
+                      viewBody(), field, analysisContract)),
+                  });
+                return parseHeaderValues(payload);
+              } : undefined}
+              onPivotServer={serverEnabled ? async () => {
+                const body = pivotRequestBody(viewBody(), analysisContract);
+                if (!body) return null;
+                const payload = await requestJson<unknown>(
+                  props.identity, GRID_PIVOT_URL, {
+                    method: 'POST', body: JSON.stringify(body),
+                  });
+                return parseServerPivot(payload);
+              } : undefined}
+              onExportServer={serverEnabled ? async (format, columns) => {
+                const { blob, filename } = await requestBlob(
+                  props.identity, GRID_EXPORT_URL, {
+                    method: 'POST',
+                    body: JSON.stringify(exportRequestBody(
+                      viewBody(), format, columns, analysisContract)),
+                  });
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = filename ?? `grid-view.${format}`;
+                link.click();
+                URL.revokeObjectURL(url);
+                message.success(tr('form.gridExported'));
+                return true;
               } : undefined}
               onAnalysisChange={(contract) => {
                 if (JSON.stringify(contract)
@@ -1297,10 +1521,102 @@ export function MasterDetailGridField(props: {
     page: 1, keyword: '', sortDirection: 'asc',
   });
   const [selected, setSelected] = useState<Row | null>(null);
+  const [localReload, setLocalReload] = useState(0);
   const { rows, total, error, loading } = useGridRows(
     props.identity, c, props.locale, state, perPage,
-    props.reloadKey ?? 0, props.componentRef);
+    (props.reloadKey ?? 0) + localReload, props.componentRef);
   const layout = splitterLayout(c.masterDetail);
+  // Detail con thật + lưu master-detail một giao dịch khi khai
+  // masterDetail.detailDefinitionKey/detailParentField.
+  const detailKey = c.masterDetail?.detailDefinitionKey?.trim();
+  const parentField = c.masterDetail?.detailParentField?.trim();
+  const masterKey = c.query?.source === 'dataObject'
+    ? c.query.definitionKey?.trim() : undefined;
+  const [detailRows, setDetailRows] = useState<Row[]>([]);
+  const [detailStaged, setDetailStaged] = useState<Row[] | null>(null);
+  const [masterEdits, setMasterEdits] = useState<Row>({});
+  const [savingDetail, setSavingDetail] = useState(false);
+  const selectedId = selected
+    ? rowKeyOf(selected, c.masterDetail?.rowKeyField) : '';
+  useEffect(() => {
+    setDetailStaged(null);
+    setMasterEdits({});
+    if (!detailKey || !parentField || !selectedId) {
+      setDetailRows([]);
+      return;
+    }
+    let alive = true;
+    void requestJson<unknown>(props.identity, QUERY_TABLE_URL, {
+      method: 'POST',
+      body: JSON.stringify({
+        source: 'dataObject', definitionKey: detailKey,
+        filters: [{ field: parentField, operator: 'eq',
+          value: selectedId }],
+        page: 1, perPage: 200,
+        ...(props.componentRef
+          ? { componentRef: props.componentRef } : {}),
+      }),
+    }).then((payload) => {
+      if (alive) setDetailRows(rowsFromPayload(payload).rows);
+    }).catch(() => { if (alive) setDetailRows([]); });
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detailKey, parentField, selectedId, localReload, props.identity]);
+  const detailFields = (c.detailComponents ?? []).map((item) => ({
+    key: item.variable ?? item.id,
+    label: resolveLabel(item.label, props.locale),
+  }));
+  const effectiveDetail = detailStaged ?? detailRows;
+  const detailDirty = JSON.stringify(effectiveDetail)
+    !== JSON.stringify(detailRows)
+    || Object.keys(masterEdits).length > 0;
+  const saveMasterDetail = async () => {
+    if (!selected || !masterKey || !detailKey || !parentField) return;
+    const updates = effectiveDetail.flatMap((row, index) => {
+      const base = detailRows[index] ?? {};
+      return detailFields.flatMap((field) => (
+        String(row[field.key] ?? '') !== String(base[field.key] ?? '')
+          ? [{ rowKey: rowKeyOf(row, undefined, index),
+            key: field.key,
+            value: row[field.key] ?? null,
+            previous: base[field.key] ?? null }]
+          : []));
+    });
+    const { body, missingVersion } = masterDetailBody({
+      masterDefinitionKey: masterKey,
+      masterRow: selected,
+      masterChanges: masterEdits,
+      masterPrevious: Object.fromEntries(Object.keys(masterEdits)
+        .map((key) => [key, selected[key] ?? null])),
+      detailDefinitionKey: detailKey,
+      parentField,
+      detailBatch: { updates, deletes: [], count: updates.length },
+      detailBaseline: detailRows,
+      detailKeyOf: (row, index) => rowKeyOf(row, undefined, index),
+      componentRef: props.componentRef,
+    });
+    if (missingVersion.length > 0) {
+      message.error(tr('form.gridBatchNoVersion',
+        [missingVersion.join(', ')]));
+      return;
+    }
+    setSavingDetail(true);
+    try {
+      await requestJson<unknown>(props.identity, GRID_MASTER_DETAIL_URL, {
+        method: 'POST', body: JSON.stringify(body),
+      });
+      message.success(tr('form.gridBatchSaved'));
+      setDetailStaged(null);
+      setMasterEdits({});
+      setLocalReload((tick) => tick + 1);
+    } catch (err) {
+      message.error(err instanceof FormApiError && err.status === 409
+        ? tr('form.gridBatchConflict')
+        : tr('form.gridBatchSaveFailed'));
+    } finally {
+      setSavingDetail(false);
+    }
+  };
   const stacked = c.masterDetail?.layout === 'stacked';
   const rowKeyField = c.masterDetail?.rowKeyField;
   const keyboard = useGridKeyboard(rows, (row) => {
@@ -1374,7 +1690,49 @@ export function MasterDetailGridField(props: {
     </Space>
   );
   const detail = selected ? (
-    (c.detailComponents ?? []).length > 0 ? (
+    detailKey && parentField && masterKey ? (
+      <Space orientation="vertical" style={{ width: '100%' }}
+        data-testid="master-detail-children">
+        <Space wrap>
+          {detailFields.map((field) => (
+            <label key={field.key} style={{ display: 'flex',
+              flexDirection: 'column', gap: 2 }}>
+              <Typography.Text type="secondary">
+                {field.label}
+              </Typography.Text>
+              <Input size="small" disabled={props.disabled}
+                value={String(masterEdits[field.key]
+                  ?? selected[field.key] ?? '')}
+                onChange={(event) => setMasterEdits((prev) => ({
+                  ...prev, [field.key]: event.target.value,
+                }))} />
+            </label>
+          ))}
+        </Space>
+        <Table<Row>
+          rowKey={(row, index) => rowKeyOf(row, undefined, index)}
+          dataSource={effectiveDetail} size="small" pagination={false}
+          locale={{ emptyText: tr('form.noData') }}
+          columns={detailFields.map((field) => ({
+            key: field.key, title: field.label, dataIndex: field.key,
+            render: (value: unknown, _row: Row, index: number) => (
+              <Input size="small" disabled={props.disabled}
+                value={value === null || value === undefined
+                  ? '' : String(value)}
+                onChange={(event) => setDetailStaged(
+                  effectiveDetail.map((item, i) => (i === index
+                    ? { ...item, [field.key]: event.target.value }
+                    : item)))} />
+            ),
+          }))}
+        />
+        <Button size="small" type="primary" loading={savingDetail}
+          disabled={props.disabled || !detailDirty}
+          onClick={() => void saveMasterDetail()}>
+          {tr('form.gridBatchSave')}
+        </Button>
+      </Space>
+    ) : (c.detailComponents ?? []).length > 0 ? (
       <Descriptions
         bordered size="small" column={1}
         items={(c.detailComponents ?? []).map((item) => ({

@@ -1,3 +1,10 @@
+# Grid full integrator 2026-12-25 (ADR-0012): grid backend trong
+# form; da gop FormGridController vao FormQueryTableController de
+# go form->web +1/kernel +1. Con lai exact: form->audit 4->6
+# (audit verb nhay cam + batch trong giao dich), form->dataobject
+# 7->10 (GridBatchEditService writer duy nhat moi, qua api),
+# cross 1177->1182, kernel 135->136 (CurrentUserContext batch).
+# Khong module/canh/cap hai chieu moi, khong buffer.
 # P1 element dong cong 2026-12-24: 16 hang ComponentTypes P1
 # (savedView/activityTimeline/approvalChecklist/importWizard/
 # auditDiff/notificationCenter/cardList/smartInput/barcode/
@@ -578,7 +585,7 @@
 # kernelImports +1 (ApiHeaders), apiSurfaceDesign +1 (model type
 # Bao cao), apiSurfaceReport tripwire tu dau. Exact, no buffer.
 metric.modules=42
-metric.crossModuleImports=1177
+metric.crossModuleImports=1182
 metric.moduleEdges=208
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
@@ -587,7 +594,7 @@ metric.tierViolationPairs=0
 metric.tierViolationEdges=0
 metric.domainFrameworkImports=11
 metric.apiOwnInfrastructureImports=0
-metric.kernelImports=135
+metric.kernelImports=136
 metric.kernelClasses=7
 metric.kernelPublicMembers=43
 metric.apiSurfaceContentClasses=12
@@ -769,9 +776,9 @@ edge.eventregistry->form=1
 edge.eventregistry->secrets=10
 edge.eventregistry->web=6
 edge.form->assignment=2
-edge.form->audit=4
+edge.form->audit=6
 edge.form->content=10
-edge.form->dataobject=7
+edge.form->dataobject=10
 edge.form->datadictionary=2
 edge.form->engineshared=2
 edge.form->identity=1

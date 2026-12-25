@@ -434,7 +434,7 @@ describe('gridEnterprise: exportVisibleRows', () => {
   it('export chống formula injection ở ô chuỗi và header', () => {
     const result = exportVisibleRows(
       [{ itemCode: '=cmd', qty: -5 }, { itemCode: '@SUM(A1)', qty: '-x' }],
-      [{ key: 'itemCode', label: '=Mã' }, 'qty'],
+      [{ key: 'itemCode', label: '=Mã', type: 'text' }, 'qty'],
     );
     expect(result.headers).toEqual(["'=Mã", 'qty']);
     expect(result.data).toEqual([["'=cmd", '-5'], ["'@SUM(A1)", "'-x"]]);

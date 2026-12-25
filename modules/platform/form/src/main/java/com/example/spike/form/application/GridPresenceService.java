@@ -62,10 +62,17 @@ public class GridPresenceService {
         return holders(tenantId, definitionKey, rowId, userId);
     }
 
-    /** Who else holds this row right now (caller excluded). */
+    /**
+     * Who else holds rows right now (caller excluded). With rowId:
+     * that row only. Without rowId: every holder of the definition
+     * (grid page poll, one call instead of one per row); each holder
+     * then carries its rowId.
+     */
     public Map<String, Object> list(String userId, String tenantId, JsonNode body) {
         String definitionKey = requireText(body, "definitionKey");
-        String rowId = requireText(body, "rowId");
+        JsonNode rowNode = body == null ? null : body.get("rowId");
+        String rowId = rowNode == null || rowNode.isNull()
+                ? null : requireText(body, "rowId");
         purgeExpired();
         return holders(tenantId, definitionKey, rowId, userId);
     }
@@ -86,9 +93,10 @@ public class GridPresenceService {
         for (Entry entry : sorted) {
             if (entry.tenantId().equals(tenantId)
                     && entry.definitionKey().equals(definitionKey)
-                    && entry.rowId().equals(rowId)
+                    && (rowId == null || entry.rowId().equals(rowId))
                     && !entry.userId().equals(caller)) {
                 ObjectNode holder = holders.addObject();
+                holder.put("rowId", entry.rowId());
                 holder.put("userId", entry.userId());
                 holder.put("mode", entry.mode());
                 holder.put("expiresAt", entry.expiresAt().toString());
@@ -96,7 +104,9 @@ public class GridPresenceService {
         }
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("definitionKey", definitionKey);
-        out.put("rowId", rowId);
+        if (rowId != null) {
+            out.put("rowId", rowId);
+        }
         out.put("holders", holders);
         out.put("ttlSeconds", GridTypes.PRESENCE_TTL_SECONDS);
         return out;

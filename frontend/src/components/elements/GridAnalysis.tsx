@@ -24,6 +24,9 @@ import {
   OPERATOR_LABELS, QueryNode, QueryOperator, evaluateQuery,
 } from '../../formspike/queryBuilder';
 import type { GridSort } from '../../formspike/p0Grid';
+import type {
+  ServerGroup, ServerPivot,
+} from '../../formspike/gridServer';
 
 /** UI phân tích/layout DataGrid trên antd Table (adapter): grouping
  *  panel kéo cột + tổng nhóm, Excel header filter checklist, filter
@@ -82,6 +85,20 @@ export interface GridAnalysisProps {
   };
   /** Contract gửi kèm query server khi analysis bật (group/pivot/...). */
   onAnalysisChange?: (contract: AnalysisServerContract) => void;
+  /** Nhóm/tổng máy chủ trên toàn tập lọc (query-table groupBy). */
+  serverGroups?: ServerGroup[];
+  serverSummary?: Record<string, unknown> | null;
+  /** Distinct+count toàn tập cho Excel filter; null = dùng client. */
+  onHeaderValues?: (field: string) => Promise<{
+    values: { value: string; count: number }[]; truncated: boolean;
+  } | null>;
+  /** Pivot máy chủ toàn tập; null = tính client trên dữ liệu đã cấp. */
+  onPivotServer?: () => Promise<ServerPivot | null>;
+  /** Export đúng view phía máy chủ; false = fallback CSV client. */
+  onExportServer?: (
+    format: 'csv' | 'xlsx',
+    columns: { field: string; label: string }[],
+  ) => Promise<boolean>;
 }
 
 type TableRecord = AnalysisRow & {
@@ -115,6 +132,10 @@ export function GridAnalysis(props: GridAnalysisProps) {
     Record<string, AnalysisRow>>({});
   const [lazyChildren, setLazyChildren] = useState<
     Record<string, AnalysisRow[]>>({});
+  const [serverHeaderValues, setServerHeaderValues] = useState<
+    Record<string, { value: string; count: number }[]>>({});
+  const [serverPivot, setServerPivot] = useState<ServerPivot | null>(null);
+  const [exporting, setExporting] = useState(false);
   const dragField = useRef<string>('');
   const loadMoreGuard = useRef(false);
 
@@ -246,7 +267,20 @@ export function GridAnalysis(props: GridAnalysisProps) {
   };
 
   const headerFilter = (column: AnalysisColumn) => {
-    const { values, truncated } = distinctValues(props.rows, column.key);
+    const client = distinctValues(props.rows, column.key);
+    const serverValues = serverHeaderValues[column.key];
+    const values = serverValues ?? client.values;
+    const truncated = serverValues
+      ? serverValues.length >= 200 : client.truncated;
+    if (props.onHeaderValues && !serverValues) {
+      void props.onHeaderValues(column.key).then((result) => {
+        if (result) {
+          setServerHeaderValues((prev) => (
+            prev[column.key] ? prev
+              : { ...prev, [column.key]: result.values }));
+        }
+      }).catch(() => undefined);
+    }
     const selected = state.checklist[column.key] ?? [];
     return (
       <div style={{ padding: 8, width: 240 }} data-testid="excel-filter">
@@ -396,6 +430,24 @@ export function GridAnalysis(props: GridAnalysisProps) {
     link.click();
     URL.revokeObjectURL(url);
   };
+  const exportView = async (format: 'csv' | 'xlsx') => {
+    if (props.onExportServer) {
+      setExporting(true);
+      try {
+        const done = await props.onExportServer(format,
+          laidOut.map((column) => (
+            { field: column.key, label: column.label })));
+        if (done) return;
+      } catch { /* rơi xuống fallback client bên dưới */ }
+      finally { setExporting(false); }
+    }
+    if (format === 'xlsx') {
+      message.warning(L(
+        'Chưa xuất được XLSX từ máy chủ, đã xuất CSV đúng view',
+        'Server XLSX unavailable, exported view CSV instead'));
+    }
+    exportCsv();
+  };
 
   const namedViews = parseNamedViews<{
     layout: ColumnLayoutState; state: AnalysisState;
@@ -497,6 +549,21 @@ export function GridAnalysis(props: GridAnalysisProps) {
   );
 
   const pivotResult = computePivot(filteredRows, state.pivot);
+  useEffect(() => {
+    if (!pivotOpen || !props.onPivotServer
+      || state.pivot.rows.length === 0 || state.pivot.cols.length === 0
+      || state.pivot.measures.length === 0) {
+      setServerPivot(null);
+      return;
+    }
+    let alive = true;
+    void props.onPivotServer().then((result) => {
+      if (alive) setServerPivot(result);
+    }).catch(() => { if (alive) setServerPivot(null); });
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pivotOpen, JSON.stringify(state.pivot),
+    JSON.stringify(state.checklist), JSON.stringify(state.filterConds)]);
   const pivotZone = (
     title: string, zone: 'rows' | 'cols' | 'measures',
   ) => (
@@ -568,8 +635,17 @@ export function GridAnalysis(props: GridAnalysisProps) {
         ))}
         <Button size="small" type="primary" disabled={props.disabled}
           onClick={() => {
-            props.onDetailSave?.(record, edits);
-            message.success(L('Đã áp chi tiết', 'Detail applied'));
+            const result = props.onDetailSave?.(record, edits) as
+              unknown as Promise<boolean> | undefined;
+            if (result && typeof result.then === 'function') {
+              void result.then((done) => {
+                if (done) {
+                  message.success(L('Đã lưu chi tiết', 'Detail saved'));
+                }
+              }).catch(() => undefined);
+            } else {
+              message.success(L('Đã áp chi tiết', 'Detail applied'));
+            }
           }}>{L('Lưu chi tiết', 'Save detail')}</Button>
       </Space>
     );
@@ -580,7 +656,9 @@ export function GridAnalysis(props: GridAnalysisProps) {
     (row, index) => props.rowId(row, index));
 
   return (
-    <div data-testid="grid-analysis">
+    <div data-testid="grid-analysis" role="grid"
+      aria-label={L('Bảng dữ liệu', 'Data grid')}
+      aria-rowcount={props.total}>
       <Space wrap style={{ marginBottom: 8 }}>
         <Button size="small" icon={<FilterOutlined />}
           type={state.filterConds.length ? 'primary' : 'default'}
@@ -605,10 +683,22 @@ export function GridAnalysis(props: GridAnalysisProps) {
             {L('Cột / View', 'Columns / Views')}
           </Button>
         </Popover>
-        <Button size="small" icon={<DownloadOutlined />}
-          onClick={exportCsv}>
-          {L('Xuất đúng view', 'Export view')}
-        </Button>
+        <Popover trigger="click" placement="bottomRight" content={(
+          <Space orientation="vertical">
+            <Button size="small" type="text" loading={exporting}
+              onClick={() => void exportView('xlsx')}>
+              {L('Xuất XLSX đúng view', 'Export view XLSX')}
+            </Button>
+            <Button size="small" type="text" loading={exporting}
+              onClick={() => void exportView('csv')}>
+              {L('Xuất CSV đúng view', 'Export view CSV')}
+            </Button>
+          </Space>
+        )}>
+          <Button size="small" icon={<DownloadOutlined />}>
+            {L('Xuất đúng view', 'Export view')}
+          </Button>
+        </Popover>
         {selectable === 'multiple'
           && (props.selectedKeys?.length ?? 0) > 0 && (
           <Typography.Text type="secondary">
@@ -617,6 +707,28 @@ export function GridAnalysis(props: GridAnalysisProps) {
         )}
       </Space>
 
+      {props.serverGroups && props.serverGroups.length > 0 && (
+        <div data-testid="server-groups" style={{
+          display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8,
+        }}>
+          <Typography.Text type="secondary">
+            {L('Tổng máy chủ (toàn tập lọc):', 'Server totals (full set):')}
+          </Typography.Text>
+          {props.serverGroups.map((group, index) => (
+            <Tag key={index} color="geekblue">
+              {`${Object.entries(group.key)
+                .map(([field, value]) => `${labelOf(field)}: ${String(value ?? '—')}`)
+                .join(' · ')} (${group.count})`}
+              {Object.entries(group.measures)
+                .filter(([alias]) => alias !== 'count')
+                .map(([alias, value]) => ` · ${alias.replace(/^sum_/, '')}: ${
+                  typeof value === 'number'
+                    ? value.toLocaleString(vi ? 'vi-VN' : 'en-US')
+                    : String(value ?? '—')}`).join('')}
+            </Tag>
+          ))}
+        </div>
+      )}
       <div
         data-testid="group-panel"
         onDragOver={(event) => event.preventDefault()}
@@ -871,7 +983,43 @@ export function GridAnalysis(props: GridAnalysisProps) {
                 .map((m, i) => (i === 0 ? { ...m, agg } : m)) },
             })} />
         )}
-        {pivotResult.rows.length === 0 ? (
+        {serverPivot ? (
+          <div data-testid="server-pivot">
+          <Table
+            size="small" pagination={false}
+            rowKey={(row) => JSON.stringify(row.key)}
+            dataSource={serverPivot.rows}
+            scroll={{ x: 'max-content' }}
+            columns={[
+              { key: '__row', title: state.pivot.rows
+                .map(labelOf).join(' / ') || L('Tổng', 'Total'),
+              render: (_v: unknown, row: ServerPivot['rows'][0]) => (
+                <strong>{Object.values(row.key)
+                  .map((value) => String(value ?? '—')).join(' / ')}</strong>) },
+              ...serverPivot.columns.map((colKey) => ({
+                key: colKey, title: colKey, align: 'right' as const,
+                render: (_v: unknown, row: ServerPivot['rows'][0]) => (
+                  typeof row.cells[colKey] === 'number'
+                    ? (row.cells[colKey] as number).toLocaleString(
+                      vi ? 'vi-VN' : 'en-US') : '—'),
+              })),
+              { key: '__total', title: L('Tổng', 'Total'),
+                align: 'right' as const,
+                render: (_v: unknown, row: ServerPivot['rows'][0]) => (
+                  typeof row.total === 'number'
+                    ? row.total.toLocaleString(vi ? 'vi-VN' : 'en-US')
+                    : '—') },
+            ]}
+          />
+          <Typography.Text type="secondary">
+            {`${L('Pivot máy chủ trên toàn tập lọc · Tổng chung',
+              'Server pivot on the full filtered set · Grand total')}: ${
+              typeof serverPivot.grandTotal === 'number'
+                ? serverPivot.grandTotal.toLocaleString(
+                  vi ? 'vi-VN' : 'en-US') : '—'}`}
+          </Typography.Text>
+          </div>
+        ) : pivotResult.rows.length === 0 ? (
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE}
             description={L('Kéo field để xem pivot',
               'Drag fields to build the pivot')} />
@@ -918,13 +1066,12 @@ export function GridAnalysis(props: GridAnalysisProps) {
             )}
           />
         )}
+        {!serverPivot && (
         <Typography.Text type="secondary">
-          {L('Pivot tính trên dữ liệu đã cấp; contract server gửi kèm '
-            + 'groupBy/aggregates/pivot/checklist/filterTree để backend '
-            + 'tính trên toàn tập.',
-          'Pivot runs on supplied data; the server contract carries '
-            + 'groupBy/aggregates/pivot/checklist/filterTree.')}
+          {L('Pivot tính trên dữ liệu đã cấp (máy chủ chưa trả kết quả).',
+            'Pivot runs on supplied data (no server result yet).')}
         </Typography.Text>
+        )}
       </Drawer>
     </div>
   );

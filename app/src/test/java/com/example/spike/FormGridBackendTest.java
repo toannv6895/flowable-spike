@@ -393,6 +393,49 @@ class FormGridBackendTest {
     }
 
     @Test
+    void presenceListAllAndPreviousValueConflict() throws Exception {
+        call("/api/forms/grid/presence", """
+                {"definitionKey":"gridOrder","rowId":"O-2","mode":"editing"}
+                """);
+        JsonNode all = mapper.readTree(mockMvc.perform(
+                        post("/api/forms/grid/presence/list")
+                                .header("X-User", "other-user")
+                                .header("X-Tenant", TENANT)
+                                .header("X-Groups", ACCESS_FORMS)
+                                .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"definitionKey":"gridOrder"}
+                                """))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        assertThat(all.get("holders").toString()).contains("O-2");
+        call("/api/forms/grid/presence/release", """
+                {"definitionKey":"gridOrder","rowId":"O-2"}
+                """);
+
+        // previous lech gia tri hien tai: 409, khong ghi gi.
+        JsonNode o2 = query("""
+                {"source":"dataObject","definitionKey":"gridOrder",
+                 "filters":[{"field":"id","operator":"eq","value":"O-2"}]}
+                """);
+        int version = o2.get("items").get(0).get("version").asInt();
+        int amount = o2.get("items").get(0).get("amount").asInt();
+        mockMvc.perform(as(post("/api/forms/grid/batch-edit"))
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                        {"definitionKey":"gridOrder","edits":[
+                          {"id":"O-2","version":%d,
+                           "changes":{"amount":999},
+                           "previous":{"amount":%d}}]}
+                        """.formatted(version, amount + 1)))
+                .andExpect(status().isConflict());
+        JsonNode after = query("""
+                {"source":"dataObject","definitionKey":"gridOrder",
+                 "filters":[{"field":"id","operator":"eq","value":"O-2"}]}
+                """);
+        assertThat(after.get("items").get(0).get("amount").asInt())
+                .isEqualTo(amount);
+    }
+
+    @Test
     void tenantAndRbacFailClosed() throws Exception {
         // No access-forms group: every grid verb denied.
         for (String path : List.of("/api/forms/grid/header-values",

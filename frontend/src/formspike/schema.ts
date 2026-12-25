@@ -871,9 +871,9 @@ export interface GridDataConfig {
   infiniteScroll?: boolean;
   /** Trường cha cho tree grid (vd parentId); bật nút Cây ở runtime. */
   treeParentField?: string;
-  /** Gửi contract group/pivot/checklist/filterTree kèm query-table
-   *  để backend tính trên toàn tập; tắt = tính client trên dữ liệu
-   *  đã cấp. Chỉ bật khi backend đã hỗ trợ contract. */
+  /** Phân tích máy chủ (group/aggregate/checklist/filterTree/pivot/
+   *  header-values/export/tree qua grid backend). Mặc định bật khi
+   *  query máy chủ; đặt false để tính client trên dữ liệu đã cấp. */
   serverAnalysis?: boolean;
 }
 
@@ -919,7 +919,12 @@ export interface MasterDetailConfig {
   height?: number;
   searchFields?: string[];
   rowKeyField?: string;
-  pageSize?: number;}
+  pageSize?: number;
+  /** Lưu master+detail một giao dịch qua /grid/master-detail:
+   *  definition chi tiết + trường cha trỏ về master. Thiếu = chỉ xem. */
+  detailDefinitionKey?: string;
+  detailParentField?: string;
+}
 
 /** Một thẻ của cardList: avatar chữ tắt / ảnh, badge, trạng thái,
  *  tiến độ 0-100. id là giá trị ghi vào variable khi chọn. */

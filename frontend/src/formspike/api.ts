@@ -134,6 +134,49 @@ export async function requestJson<T>(
   return body as T;
 }
 
+/** Tải file nhị phân (export grid CSV/XLSX) cùng identity/CSRF;
+ *  lỗi vẫn qua sanitize như requestJson, không lộ message thô. */
+export async function requestBlob(
+  identity: Identity,
+  url: string,
+  init: RequestInit = {},
+): Promise<{ blob: Blob; filename?: string }> {
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      ...init,
+      credentials: 'same-origin',
+      headers: {
+        ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(init.headers as Record<string, string> | undefined),
+        ...identityHeaders(identity),
+      },
+    });
+  } catch {
+    throw new FormApiError(
+      'NETWORK_ERROR',
+      tr('common.cannotConnectToTheBackendCheckThe'),
+      0,
+    );
+  }
+  if (!response.ok) {
+    const text = await response.text().catch(() => '');
+    const body: unknown = text ? safeParse(text) : null;
+    const record = isRecord(body) ? body : {};
+    const errorCode = typeof record.errorCode === 'string'
+      ? record.errorCode : `HTTP_${response.status}`;
+    const rawMessage = typeof record.message === 'string'
+      ? record.message : text;
+    throw new FormApiError(
+      errorCode,
+      sanitizeApiErrorMessage(rawMessage, response.status),
+      response.status, extractProblems(body));
+  }
+  const disposition = response.headers.get('Content-Disposition') ?? '';
+  const match = /filename="?([^";]+)"?/.exec(disposition);
+  return { blob: await response.blob(), filename: match?.[1] };
+}
+
 function safeParse(text: string): unknown {
   try {
     return JSON.parse(text);

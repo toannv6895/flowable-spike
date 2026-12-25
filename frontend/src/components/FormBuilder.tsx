@@ -4413,6 +4413,78 @@ function P0GridPropertyEditor({ component, onPatch }: {
               </div>
             )}
           </div>
+          {type === 'gridData' && (
+            <div className="grid-2">
+              <CheckboxField className="builder-check"
+                label={tr('formBuilder.gridEditing')}
+                checked={Boolean(component.gridData?.editing?.enabled)}
+                onChange={(event) => onPatch({
+                  gridData: { ...component.gridData,
+                    editing: { ...component.gridData?.editing,
+                      enabled: event.target.checked } },
+                })} />
+              <CheckboxField className="builder-check"
+                label={tr('formBuilder.gridServerAnalysis')}
+                checked={component.gridData?.serverAnalysis !== false}
+                onChange={(event) => onPatch({
+                  gridData: { ...component.gridData,
+                    serverAnalysis: event.target.checked },
+                })} />
+              <CheckboxField className="builder-check"
+                label={tr('formBuilder.gridInfiniteScroll')}
+                checked={Boolean(component.gridData?.infiniteScroll)}
+                onChange={(event) => onPatch({
+                  gridData: { ...component.gridData,
+                    infiniteScroll: event.target.checked },
+                })} />
+              <div className="field">
+                <label>{tr('formBuilder.gridEditingColumns')}</label>
+                <TextField
+                  value={(component.gridData?.editing?.columns ?? [])
+                    .join(', ')}
+                  onChange={(event) => {
+                    const columns = event.target.value.split(',')
+                      .map((item) => item.trim()).filter(Boolean);
+                    onPatch({ gridData: { ...component.gridData,
+                      editing: { ...component.gridData?.editing,
+                        columns: columns.length ? columns : undefined } } });
+                  }} />
+              </div>
+              <div className="field">
+                <label>{tr('formBuilder.gridTreeParentField')}</label>
+                <TextField
+                  value={component.gridData?.treeParentField ?? ''}
+                  placeholder="parentId"
+                  onChange={(event) => onPatch({
+                    gridData: { ...component.gridData,
+                      treeParentField: event.target.value || undefined },
+                  })} />
+              </div>
+            </div>
+          )}
+          {type === 'masterDetail' && (
+            <div className="grid-2">
+              <div className="field">
+                <label>{tr('formBuilder.masterDetailKey')}</label>
+                <TextField
+                  value={component.masterDetail?.detailDefinitionKey ?? ''}
+                  onChange={(event) => onPatch({
+                    masterDetail: { ...component.masterDetail,
+                      detailDefinitionKey: event.target.value || undefined },
+                  })} />
+              </div>
+              <div className="field">
+                <label>{tr('formBuilder.masterDetailParentField')}</label>
+                <TextField
+                  value={component.masterDetail?.detailParentField ?? ''}
+                  placeholder="orderId"
+                  onChange={(event) => onPatch({
+                    masterDetail: { ...component.masterDetail,
+                      detailParentField: event.target.value || undefined },
+                  })} />
+              </div>
+            </div>
+          )}
           <ColumnsEditor component={component} onPatch={onPatch} />
         </>
       )}

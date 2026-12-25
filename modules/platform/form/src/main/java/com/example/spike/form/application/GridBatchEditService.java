@@ -193,6 +193,9 @@ public class GridBatchEditService {
         edit.set("id", master.get("id"));
         edit.set("version", master.get("version"));
         edit.set("changes", master.get("changes"));
+        if (master.get("previous") != null) {
+            edit.set("previous", master.get("previous"));
+        }
         return array;
     }
 
@@ -216,6 +219,39 @@ public class GridBatchEditService {
             JsonNode changes = edit.get("changes");
             if (changes == null || !changes.isObject() || changes.isEmpty()) {
                 throw GridRowValues.invalid("each edit requires non-empty changes");
+            }
+            // previous (gia tri client da thay) phai khop hien tai:
+            // lech = nguoi khac da sua o do, 409 khong ghi gi.
+            JsonNode previous = edit.get("previous");
+            if (previous != null && previous.isObject()) {
+                ObjectNode currentData = dataOf(current);
+                var fields = previous.properties().iterator();
+                boolean stale = false;
+                while (fields.hasNext()) {
+                    var field = fields.next();
+                    JsonNode now = currentData.get(field.getKey());
+                    JsonNode seen = field.getValue();
+                    boolean equal;
+                    if (now == null || now.isNull()) {
+                        equal = seen == null || seen.isNull();
+                    } else if (seen == null || seen.isNull()) {
+                        equal = false;
+                    } else if (now.isNumber() && seen.isNumber()) {
+                        equal = now.decimalValue()
+                                .compareTo(seen.decimalValue()) == 0;
+                    } else {
+                        equal = now.asString().equals(seen.asString());
+                    }
+                    if (!equal) {
+                        stale = true;
+                        break;
+                    }
+                }
+                if (stale) {
+                    conflicts.add(edit.get("id").asString()
+                            + " (previous value changed)");
+                    continue;
+                }
             }
             ObjectNode merged = dataOf(current);
             changes.properties().forEach(e -> merged.set(e.getKey(),
