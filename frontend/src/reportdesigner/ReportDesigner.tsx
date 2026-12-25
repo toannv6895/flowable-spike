@@ -59,6 +59,13 @@ import {
 import { solveTableLayout } from "./columnLayout";
 import { OVERFLOW_POLICIES } from "./reportTypes";
 import { t, useLocale } from "../i18n";
+import { ScrollCue } from "../components/ui";
+import {
+  LEFT_PANEL_DEFAULT_WIDTH, LEFT_PANEL_MIN_WIDTH,
+  LEFT_PANEL_STORAGE_KEY, clampLeftPanelWidth,
+  leftPanelMaxWidth, leftPanelWidthForKey,
+  parseStoredLeftPanelWidth,
+} from "./leftPanel";
 import "./reportDesigner.css";
 
 const PreviewPane = lazy(() => import("./PreviewPane"));
@@ -171,6 +178,36 @@ export default function ReportDesigner({
   const locked = readOnly || permissionDenied;
   const [mode, setMode] = useState<Mode>("design");
   const [leftTab, setLeftTab] = useState<LeftTab>("add");
+  const [leftWidth, setLeftWidth] = useState(() => {
+    try {
+      return parseStoredLeftPanelWidth(
+        localStorage.getItem(LEFT_PANEL_STORAGE_KEY));
+    } catch {
+      return LEFT_PANEL_DEFAULT_WIDTH;
+    }
+  });
+  const [workspaceWidth, setWorkspaceWidth] = useState(0);
+  const [resizingLeft, setResizingLeft] = useState(false);
+  const workspaceRef = useRef<HTMLDivElement>(null);
+  const leftDragRef = useRef<{ startX: number; startWidth: number }
+    | null>(null);
+  const leftMaxWidth = leftPanelMaxWidth(workspaceWidth);
+  const effectiveLeftWidth = clampLeftPanelWidth(
+    leftWidth, leftMaxWidth);
+  useEffect(() => {
+    try {
+      localStorage.setItem(LEFT_PANEL_STORAGE_KEY, String(leftWidth));
+    } catch { /* storage blocked: width still applies this session */ }
+  }, [leftWidth]);
+  useEffect(() => {
+    const el = workspaceRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(() =>
+      setWorkspaceWidth(el.clientWidth));
+    observer.observe(el);
+    setWorkspaceWidth(el.clientWidth);
+    return () => observer.disconnect();
+  }, []);
   const [propTab, setPropTab] = useState<PropTab>("content");
   const [selection, setSelection] = useState<ElementRef[]>([]);
   const [bandKey, setBandKey] = useState<string | null>(null);
@@ -1020,9 +1057,11 @@ export default function ReportDesigner({
     </div>
   );
 
+  const catalogEntries = filterCatalog(
+    addQuery, (type) => ELEMENT_LABEL[type]);
   const addPanel = (
-    <div className="rd-panel-body">
-      <div className="rd-palette-search">
+    <>
+      <div className="rd-panel-tools rd-palette-search">
         <Input size="small" allowClear
           prefix={<SearchOutlined aria-hidden />}
           placeholder={t('reportDesigner.searchPlaceholder')} aria-label={t('reportDesigner.searchElements')}
@@ -1043,9 +1082,16 @@ export default function ReportDesigner({
           </Button>
         </Dropdown>
       </div>
+      <ScrollCue className="rd-panel-body"
+        label={t('reportDesigner.elementsTab')}>
+      {catalogEntries.length === 0 && (
+        <div className="rd-empty">
+          <SearchOutlined aria-hidden />
+          <span>{t('reportDesigner.noMatchingResults')}</span>
+        </div>
+      )}
       {ELEMENT_GROUPS.map((group) => {
-        const entries = filterCatalog(
-          addQuery, (t) => ELEMENT_LABEL[t])
+        const entries = catalogEntries
           .filter((e) => e.group === group.key);
         if (entries.length === 0) return null;
         const folded = !addQuery && collapsedGroups.has(group.key);
@@ -1091,11 +1137,13 @@ export default function ReportDesigner({
           </div>
         );
       })}
-    </div>
+      </ScrollCue>
+    </>
   );
 
   const dataPanel = (
-    <div className="rd-panel-body">
+    <ScrollCue className="rd-panel-body"
+      label={t('reportDesigner.data')}>
       <div className="rd-group-title">{t('reportDesigner.realSourceRecordType')}</div>
       {dataSources.length > 0 ? (
         <Select size="small" showSearch className="rd-full"
@@ -1289,15 +1337,19 @@ export default function ReportDesigner({
           ))}
         </>
       )}
-    </div>
+    </ScrollCue>
   );
 
   const structurePanel = (
-    <div className="rd-panel-body">
-      <Input size="small" allowClear prefix={<SearchOutlined aria-hidden />}
-        placeholder={t('reportDesigner.searchBandsOrElements')} aria-label={t('reportDesigner.searchStructure')}
-        value={structureQuery}
-        onChange={(e) => setStructureQuery(e.target.value)} />
+    <>
+      <div className="rd-panel-tools">
+        <Input size="small" allowClear prefix={<SearchOutlined aria-hidden />}
+          placeholder={t('reportDesigner.searchBandsOrElements')} aria-label={t('reportDesigner.searchStructure')}
+          value={structureQuery}
+          onChange={(e) => setStructureQuery(e.target.value)} />
+      </div>
+      <ScrollCue className="rd-panel-body"
+        label={t('reportDesigner.structure')}>
       <div className="rd-tree" role="tree" aria-label={t('reportDesigner.reportStructure')}>
         {value.bands.map((band) => {
           const bandIssues = issues.filter((i) => i.bandKey === band.key);
@@ -1346,11 +1398,13 @@ export default function ReportDesigner({
           );
         })}
       </div>
-    </div>
+      </ScrollCue>
+    </>
   );
 
   const templatesPanel = (
-    <div className="rd-panel-body">
+    <ScrollCue className="rd-panel-body"
+      label={t('reportDesigner.templatesTab')}>
       {(Object.keys(TEMPLATE_LABEL) as TemplateKey[]).map((key) => (
         <button key={key} type="button" className="rd-template"
           disabled={locked || value.dataset.fields.length === 0}
@@ -1370,7 +1424,49 @@ export default function ReportDesigner({
       {value.dataset.fields.length === 0 && (
         <p className="rd-muted">{t('reportDesigner.chooseDataSourceInDataPanel')}</p>
       )}
-    </div>
+    </ScrollCue>
+  );
+
+  const leftResizeHandle = (
+    <div className="rd-left-resize" role="separator"
+      aria-orientation="vertical"
+      aria-label={t('reportDesigner.resizeLeftPanel')}
+      aria-valuemin={LEFT_PANEL_MIN_WIDTH}
+      aria-valuemax={leftMaxWidth}
+      aria-valuenow={effectiveLeftWidth}
+      tabIndex={0}
+      title={t('reportDesigner.resizeLeftPanelHint')}
+      onDoubleClick={() => setLeftWidth(LEFT_PANEL_DEFAULT_WIDTH)}
+      onKeyDown={(e) => {
+        const next = leftPanelWidthForKey(
+          e.key, effectiveLeftWidth, leftMaxWidth, e.shiftKey);
+        if (next == null) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setLeftWidth(next);
+      }}
+      onPointerDown={(e) => {
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        leftDragRef.current = {
+          startX: e.clientX, startWidth: effectiveLeftWidth,
+        };
+        setResizingLeft(true);
+      }}
+      onPointerMove={(e) => {
+        const drag = leftDragRef.current;
+        if (!drag) return;
+        setLeftWidth(clampLeftPanelWidth(
+          drag.startWidth + e.clientX - drag.startX, leftMaxWidth));
+      }}
+      onPointerUp={() => {
+        leftDragRef.current = null;
+        setResizingLeft(false);
+      }}
+      onPointerCancel={() => {
+        leftDragRef.current = null;
+        setResizingLeft(false);
+      }} />
   );
 
   const leftPanel = mode === "design" && !permissionDenied && (
@@ -3663,14 +3759,22 @@ export default function ReportDesigner({
     || normalizeSearch(`${item.label} ${item.hint}`)
       .includes(normalizeSearch(jumpQuery)));
 
+  const workspaceStyle = {
+    "--rd-left-w": `${effectiveLeftWidth}px`,
+  } as React.CSSProperties;
+
   return (
-    <div className="rd-root" data-region="report.designer">
+    <div className={`rd-root${resizingLeft ? " rd-resizing" : ""}`}
+      data-region="report.designer">
       {toolbar}
-      <div className={`rd-workspace${permissionDenied
+      <div ref={workspaceRef}
+        style={workspaceStyle}
+        className={`rd-workspace${permissionDenied
           || (mode === "preview"
             && (value.parameters ?? []).length === 0)
           ? " denied" : mode !== "design" ? " preview" : ""}`}>
         {leftPanel}
+        {leftPanel && leftResizeHandle}
         {mode === "pageless" ? (
           <section className="rd-canvas rd-canvas-pageless" data-ui-gate-dead-area="canvas" data-ui-gate-bottom-inset="28"
             aria-label={t('reportDesigner.pagelessView')}>
