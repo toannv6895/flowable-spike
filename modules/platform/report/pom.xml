@@ -55,6 +55,30 @@
             <artifactId>jasperreports</artifactId>
             <version>${jasperreports.version}</version>
         </dependency>
+        <!-- Chart elements (bar/line/area/pie/doughnut, gauge,
+             sparkline, coordinate map): jasperreports-charts is the
+             JFreeChart renderer JasperReports ships separately;
+             same LGPL licence family as jasperreports itself. -->
+        <dependency>
+            <groupId>net.sf.jasperreports</groupId>
+            <artifactId>jasperreports-charts</artifactId>
+            <version>${jasperreports.version}</version>
+        </dependency>
+        <!-- Declared directly: chart customisers compile against
+             JFreeChart (LGPL-2.1-or-later), version aligned with
+             jasperreports-charts 7.1.1. -->
+        <dependency>
+            <groupId>org.jfree</groupId>
+            <artifactId>jfreechart</artifactId>
+            <version>1.5.6</version>
+        </dependency>
+        <!-- Barcode/QR elements: ZXing core (Apache-2.0) adopted
+             instead of hand-rolling CODE128/EAN13/QR encoders. -->
+        <dependency>
+            <groupId>com.google.zxing</groupId>
+            <artifactId>core</artifactId>
+            <version>3.5.3</version>
+        </dependency>
         <dependency>
             <groupId>net.sf.jasperreports</groupId>
             <artifactId>jasperreports-pdf</artifactId>

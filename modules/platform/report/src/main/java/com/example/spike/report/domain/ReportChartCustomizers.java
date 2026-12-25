@@ -1,0 +1,120 @@
+package com.example.spike.report.domain;
+
+import net.sf.jasperreports.charts.JRChart;
+import net.sf.jasperreports.charts.JRChartCustomizer;
+import org.jfree.chart.JFreeChart;
+import org.jfree.chart.plot.CategoryPlot;
+import org.jfree.chart.plot.PiePlot;
+import org.jfree.chart.plot.RingPlot;
+import org.jfree.chart.plot.XYPlot;
+import org.jfree.chart.renderer.category.LineAndShapeRenderer;
+
+import java.awt.BasicStroke;
+import java.awt.Color;
+import java.awt.Font;
+
+/**
+ * JFreeChart customisers (via jasperreports-charts, LGPL, already the
+ * chart engine JasperReports ships) for chart shapes JasperReports
+ * has no native type for. Referenced by class name from the design;
+ * each nested class is public with a no-arg constructor so the
+ * engine can instantiate it reflectively.
+ */
+public final class ReportChartCustomizers {
+
+    private ReportChartCustomizers() {
+    }
+
+    /** DOUGHNUT: JasperReports only has PIE; swap in a ring plot. */
+    public static final class Doughnut implements JRChartCustomizer {
+        @Override
+        public void customize(JFreeChart chart, JRChart jrChart) {
+            if (chart.getPlot() instanceof PiePlot pie
+                    && !(pie instanceof RingPlot)) {
+                RingPlot ring = new RingPlot(pie.getDataset());
+                ring.setSectionDepth(0.38);
+                ring.setCircular(pie.isCircular());
+                ring.setLabelGenerator(pie.getLabelGenerator());
+                ring.setLabelFont(new Font("DejaVu Sans", Font.PLAIN, 10));
+                ring.setBackgroundPaint(Color.WHITE);
+                ring.setOutlineVisible(false);
+                ring.setSectionOutlinesVisible(true);
+                ring.setDefaultSectionOutlinePaint(Color.WHITE);
+                ring.setDefaultSectionOutlineStroke(new BasicStroke(1.5f));
+                if (pie.getDataset() != null) {
+                    for (Object key : pie.getDataset().getKeys()) {
+                        java.awt.Paint paint = pie.getSectionPaint(
+                                (Comparable<?>) key);
+                        if (paint != null) {
+                            ring.setSectionPaint((Comparable<?>) key, paint);
+                        }
+                    }
+                }
+                swapPlot(chart, pie, ring);
+            }
+        }
+    }
+
+    /**
+     * JFreeChart has no plot setter; the customiser API hands over a
+     * fully built chart, so swapping PIE for its RingPlot subclass
+     * goes through the private field. Failure is explicit: a
+     * DOUGHNUT element must never silently print as a pie.
+     */
+    private static void swapPlot(JFreeChart chart, PiePlot pie, RingPlot ring) {
+        try {
+            java.lang.reflect.Field field =
+                    JFreeChart.class.getDeclaredField("plot");
+            field.setAccessible(true);
+            pie.removeChangeListener(chart);
+            field.set(chart, ring);
+            ring.addChangeListener(chart);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(
+                    "REPORT_CHART_DOUGHNUT: không dựng được biểu đồ vành", e);
+        }
+    }
+
+    /** SPARKLINE: line chart stripped of axes/grid/legend chrome. */
+    public static final class Sparkline implements JRChartCustomizer {
+        @Override
+        public void customize(JFreeChart chart, JRChart jrChart) {
+            chart.removeLegend();
+            chart.setTitle((String) null);
+            chart.setBackgroundPaint(Color.WHITE);
+            if (chart.getPlot() instanceof CategoryPlot plot) {
+                plot.getDomainAxis().setVisible(false);
+                plot.getRangeAxis().setVisible(false);
+                plot.setDomainGridlinesVisible(false);
+                plot.setRangeGridlinesVisible(false);
+                plot.setOutlineVisible(false);
+                plot.setBackgroundPaint(Color.WHITE);
+                if (plot.getRenderer() instanceof LineAndShapeRenderer renderer) {
+                    renderer.setDefaultShapesVisible(true);
+                    renderer.setDefaultShapesFilled(true);
+                    renderer.setSeriesStroke(0, new BasicStroke(2.0f));
+                    renderer.setSeriesPaint(0, Color.decode("#0e7490"));
+                }
+            }
+        }
+    }
+
+    /** MAP (coordinate scatter): readable axis/legend fonts. */
+    public static final class CoordinateMap implements JRChartCustomizer {
+        @Override
+        public void customize(JFreeChart chart, JRChart jrChart) {
+            Font tick = new Font("DejaVu Sans", Font.PLAIN, 9);
+            Font label = new Font("DejaVu Sans", Font.PLAIN, 10);
+            if (chart.getLegend() != null) {
+                chart.getLegend().setItemFont(label);
+            }
+            if (chart.getPlot() instanceof XYPlot plot) {
+                plot.getDomainAxis().setTickLabelFont(tick);
+                plot.getDomainAxis().setLabelFont(label);
+                plot.getRangeAxis().setTickLabelFont(tick);
+                plot.getRangeAxis().setLabelFont(label);
+                plot.setBackgroundPaint(Color.WHITE);
+            }
+        }
+    }
+}

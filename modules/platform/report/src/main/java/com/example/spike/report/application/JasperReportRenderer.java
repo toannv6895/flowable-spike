@@ -26,6 +26,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.jar.JarFile;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -88,24 +89,13 @@ public final class JasperReportRenderer {
                 String outer = location.substring(0, boot)
                         .replaceFirst("^jar:(file:|nested:)", "")
                         .replaceAll("[!/]+$", "");
-                String entry = location.substring(boot)
-                        .replaceAll("!/?$", "");
-                Path extracted = Files.createTempFile(
-                        "jasperreports-compiler-", ".jar");
-                try (JarFile jar = new JarFile(new File(outer));
-                     InputStream in = jar.getInputStream(
-                             jar.getEntry(entry))) {
-                    Files.copy(in, extracted,
-                            StandardCopyOption.REPLACE_EXISTING);
-                }
-                extracted.toFile().deleteOnExit();
-                classpath = extracted.toString();
+                classpath = extractBootClasspath(Path.of(outer));
             } else if (location.startsWith("file:")
                     && location.endsWith(".jar")) {
                 classpath = Path.of(source.getLocation().toURI())
                         .toString();
             }
-            if (classpath != null) {
+            if (classpath != null && !classpath.isEmpty()) {
                 String existing = System.getProperty("java.class.path", "");
                 DefaultJasperReportsContext.getInstance().setProperty(
                         "net.sf.jasperreports.compiler.classpath",
@@ -115,6 +105,67 @@ public final class JasperReportRenderer {
             // Plain-classpath runs compile without this; a failure here
             // surfaces as the usual Jasper compile error at render.
         }
+    }
+
+    /**
+     * Extracts what the Jasper expression compiler (javac) must see
+     * from a Spring Boot fat jar: the JasperReports jars, the chart
+     * engine and ZXing (barcode), plus this module's domain classes
+     * that generated expressions call (ReportMath, barcode/image
+     * runtime gates, chart customisers). Nested jars and
+     * BOOT-INF/classes are invisible to javac otherwise.
+     */
+    static String extractBootClasspath(Path outerJar) throws java.io.IOException {
+        Path dir = Files.createTempDirectory("jasperreports-compiler-");
+        dir.toFile().deleteOnExit();
+        List<String> entries = new ArrayList<>();
+        Path classesDir = dir.resolve("classes");
+        boolean classesAdded = false;
+        try (JarFile jar = new JarFile(outerJar.toFile())) {
+            var jarEntries = jar.entries();
+            while (jarEntries.hasMoreElements()) {
+                var entry = jarEntries.nextElement();
+                String name = entry.getName();
+                if (entry.isDirectory()) {
+                    continue;
+                }
+                if (name.startsWith("BOOT-INF/lib/")
+                        && name.endsWith(".jar")
+                        && isCompilerJar(name.substring("BOOT-INF/lib/".length()))) {
+                    Path extracted = dir.resolve(
+                            Path.of(name).getFileName().toString());
+                    try (InputStream in = jar.getInputStream(entry)) {
+                        Files.copy(in, extracted,
+                                StandardCopyOption.REPLACE_EXISTING);
+                    }
+                    extracted.toFile().deleteOnExit();
+                    entries.add(extracted.toString());
+                } else if (name.startsWith(
+                        "BOOT-INF/classes/com/example/spike/report/domain/")
+                        && name.endsWith(".class")) {
+                    Path target = classesDir.resolve(
+                            name.substring("BOOT-INF/classes/".length()));
+                    Files.createDirectories(target.getParent());
+                    try (InputStream in = jar.getInputStream(entry)) {
+                        Files.copy(in, target,
+                                StandardCopyOption.REPLACE_EXISTING);
+                    }
+                    target.toFile().deleteOnExit();
+                    if (!classesAdded) {
+                        entries.add(classesDir.toString());
+                        classesAdded = true;
+                    }
+                }
+            }
+        }
+        return String.join(File.pathSeparator, entries);
+    }
+
+    private static boolean isCompilerJar(String fileName) {
+        return fileName.startsWith("jasperreports")
+                || fileName.startsWith("jfreechart")
+                // ZXing core artifact name is plain "core-<version>.jar".
+                || fileName.matches("core-3\\..*\\.jar");
     }
 
     public JasperPrint fill(Map<String, Object> definition,

@@ -4,7 +4,15 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.Date;
 import java.util.Locale;
+import java.util.Set;
 
 /**
  * Runtime helpers referenced by generated Jasper expressions. Generated
@@ -98,6 +106,61 @@ public final class ReportMath {
                 pattern == null ? "#,##0" : pattern,
                 DecimalFormatSymbols.getInstance(Locale.forLanguageTag("vi-VN")));
         return format.format(x);
+    }
+
+    private static final Set<String> DATE_PATTERNS = Set.of(
+            "dd/MM/yyyy", "dd/MM/yyyy HH:mm", "dd/MM/yyyy HH:mm:ss",
+            "yyyy-MM-dd", "HH:mm");
+    private static final ZoneId REPORT_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
+
+    /**
+     * DATE_TIME element formatting. Only allowlisted patterns reach
+     * the formatter (the validator enforces the same list); values
+     * may be java.time, java.util.Date or ISO strings from the
+     * record store. Unparseable values render blank, never raw.
+     */
+    public static String formatDateTime(Object value, String pattern) {
+        if (value == null) {
+            return null;
+        }
+        String safePattern = DATE_PATTERNS.contains(pattern)
+                ? pattern : "dd/MM/yyyy HH:mm";
+        DateTimeFormatter formatter = DateTimeFormatter.ofPattern(
+                safePattern, Locale.forLanguageTag("vi-VN"));
+        try {
+            if (value instanceof LocalDateTime dateTime) {
+                return formatter.format(dateTime);
+            }
+            if (value instanceof LocalDate date) {
+                return formatter.format(date.atStartOfDay());
+            }
+            if (value instanceof OffsetDateTime offset) {
+                return formatter.format(offset.atZoneSameInstant(REPORT_ZONE));
+            }
+            if (value instanceof Instant instant) {
+                return formatter.format(instant.atZone(REPORT_ZONE));
+            }
+            if (value instanceof Date date) {
+                return formatter.format(
+                        date.toInstant().atZone(REPORT_ZONE));
+            }
+            String text = String.valueOf(value).trim();
+            try {
+                return formatter.format(LocalDateTime.parse(text));
+            } catch (RuntimeException notDateTime) {
+                return formatter.format(LocalDate.parse(text).atStartOfDay());
+            }
+        } catch (RuntimeException unparseable) {
+            return null;
+        }
+    }
+
+    /** CHECKBOX element: checked box only for a true boolean value. */
+    public static String checkboxText(Object value, String label) {
+        boolean checked = Boolean.TRUE.equals(value)
+                || "true".equalsIgnoreCase(String.valueOf(value));
+        String box = checked ? "\u2611" : "\u2610";
+        return label == null || label.isEmpty() ? box : box + " " + label;
     }
 
     private static Integer compare(Object a, Object b) {
