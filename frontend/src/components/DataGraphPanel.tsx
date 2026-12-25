@@ -80,8 +80,12 @@ export function DataGraphPanel({ identity }: { identity: Identity }) {
         (n) => n.nodeKey === prev)
         ? prev : nodeList[0]?.nodeKey ?? ''));
       setSnapshots(snapshotList);
+      const childKeys = new Set(versionList.flatMap(
+        (v) => v.edges.map((e) => e.childNodeKey)));
+      const preferred = nodeList.find(
+        (n) => !childKeys.has(n.nodeKey)) ?? nodeList[0];
       setRoot((prev) => (nodeList.some((n) => n.nodeKey === prev)
-        ? prev : nodeList[0]?.nodeKey ?? ''));
+        ? prev : preferred?.nodeKey ?? ''));
     } catch (e) {
       setError(e);
     } finally {
@@ -210,7 +214,8 @@ export function DataGraphPanel({ identity }: { identity: Identity }) {
   return (
     <section data-region="datagraph.panel" className="card"
       style={{
-        display: 'flex', flexDirection: 'column', height: '100%',
+        display: 'flex', flexDirection: 'column',
+        height: 'calc(100vh - 132px)',
         minHeight: 0, padding: 16, gap: 12,
       }}>
       <div style={{
@@ -366,7 +371,9 @@ export function DataGraphPanel({ identity }: { identity: Identity }) {
             locale={{ emptyText: tr('dataGraph.empty') }}
             columns={[
               { title: tr('dataGraph.parentNode'),
-                dataIndex: 'parentNodeKey' },
+                dataIndex: 'parentNodeKey',
+                render: (v: string) => nodes.find(
+                  (n) => n.nodeKey === v)?.label ?? v },
               { title: tr('dataGraph.version'),
                 dataIndex: 'versionNo',
                 render: (v: number) => `v${v}` },
@@ -374,7 +381,11 @@ export function DataGraphPanel({ identity }: { identity: Identity }) {
                 dataIndex: 'status',
                 render: (v: string) => (
                   <Tag color={v === 'PUBLISHED' ? 'green'
-                    : 'default'}>{v}</Tag>) },
+                    : 'default'}>{tr(v === 'PUBLISHED'
+                      ? 'dataGraph.statusPublished'
+                      : v === 'RETIRED'
+                        ? 'dataGraph.statusRetired'
+                        : 'dataGraph.statusDraft')}</Tag>) },
               { title: tr('dataGraph.effectiveFrom'),
                 dataIndex: 'effectiveFrom' },
               { title: tr('dataGraph.effectiveTo'),
