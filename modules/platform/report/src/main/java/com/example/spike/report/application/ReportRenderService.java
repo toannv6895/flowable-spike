@@ -435,7 +435,8 @@ public class ReportRenderService {
             // SAMPLE-source path applied (QA 2026-12-25).
             byte[] bytes = renderer.render(
                     sampleMode ? markedSample(definition) : definition,
-                    resolved.rows(), bound.values(), format, sample);
+                    resolved.rows(), bound.values(), format, sample,
+                    java.util.Set.copyOf(resolved.maskedFields()));
             if (bytes.length > renderer.limits().maxOutputBytes()) {
                 throw new RenderRefused(
                         "Báo cáo vượt giới hạn kích thước", 413,

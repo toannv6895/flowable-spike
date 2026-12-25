@@ -1,13 +1,12 @@
 package com.example.spike.report.domain;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Evaluates a validated expression AST against one row. Only the allowlisted
@@ -15,92 +14,219 @@ import java.util.Map;
  * reflection, class loading, files or network. Money arithmetic uses
  * {@link BigDecimal}; division by zero yields {@code null} (the validator
  * contract) instead of failing the whole report.
+ *
+ * <p>Missing, null and masked are three different states and are never
+ * collapsed into a silent blank cell: {@link #evaluateTyped} reports them
+ * distinctly, masked propagates through every operator (including
+ * COALESCE, whose fallback would otherwise reveal whether the masked
+ * value was null), and {@link #evaluate} refuses masked/missing results
+ * instead of returning an empty value.
  */
 public final class ReportExpressionEvaluator {
 
     /** Values an expression may read: current row, parameters, variables. */
     public record Context(Map<String, Object> fields,
                           Map<String, Object> parameters,
-                          Map<String, Object> variables) {
+                          Map<String, Object> variables,
+                          Set<String> maskedFields,
+                          Set<String> maskedParameters) {
+        public Context(Map<String, Object> fields,
+                       Map<String, Object> parameters,
+                       Map<String, Object> variables) {
+            this(fields, parameters, variables, Set.of(), Set.of());
+        }
+
         public static Context of(Map<String, Object> fields) {
             return new Context(fields, Map.of(), Map.of());
         }
+
+        public Context withMasked(Set<String> maskedFieldKeys,
+                                  Set<String> maskedParameterKeys) {
+            return new Context(fields, parameters, variables,
+                    maskedFieldKeys == null ? Set.of() : maskedFieldKeys,
+                    maskedParameterKeys == null ? Set.of()
+                            : maskedParameterKeys);
+        }
     }
 
+    public enum ValueState {
+        VALUE, NULL, MISSING, MASKED
+    }
+
+    public record TypedValue(Object value, ValueState state) {
+        static TypedValue of(Object value) {
+            return new TypedValue(value,
+                    value == null ? ValueState.NULL : ValueState.VALUE);
+        }
+
+        static final TypedValue MISSING =
+                new TypedValue(null, ValueState.MISSING);
+        static final TypedValue MASKED =
+                new TypedValue(null, ValueState.MASKED);
+        static final TypedValue NULL =
+                new TypedValue(null, ValueState.NULL);
+    }
+
+    /**
+     * Plain evaluation for callers that only accept a real value (or a
+     * legitimate null, e.g. division by zero). Masked and missing inputs
+     * throw instead of rendering as a blank cell.
+     */
     public Object evaluate(Map<String, Object> expr, Context ctx) {
+        TypedValue result = evaluateTyped(expr, ctx);
+        return switch (result.state()) {
+            case VALUE, NULL -> result.value();
+            case MASKED -> throw new IllegalStateException(
+                    "Biểu thức dùng dữ liệu bị che quyền");
+            case MISSING -> throw new IllegalStateException(
+                    "Biểu thức dùng trường không có trong dòng dữ liệu");
+        };
+    }
+
+    public TypedValue evaluateTyped(Map<String, Object> expr, Context ctx) {
         if (expr == null) {
-            return null;
+            return TypedValue.NULL;
         }
         String kind = str(expr.get("kind"));
         return switch (kind == null ? "" : kind) {
-            case "LITERAL" -> expr.get("value");
-            case "FIELD" -> ctx.fields().get(str(expr.get("ref")));
-            case "PARAMETER" -> ctx.parameters().get(str(expr.get("ref")));
-            case "VARIABLE" -> ctx.variables().get(str(expr.get("ref")));
+            case "LITERAL" -> TypedValue.of(expr.get("value"));
+            case "FIELD" -> reference(ctx.fields(), ctx.maskedFields(),
+                    str(expr.get("ref")));
+            case "PARAMETER" -> reference(ctx.parameters(),
+                    ctx.maskedParameters(), str(expr.get("ref")));
+            case "VARIABLE" -> reference(ctx.variables(), Set.of(),
+                    str(expr.get("ref")));
             case "FUNCTION" -> function(expr, ctx);
             case "BINARY" -> binary(expr, ctx);
             case "CONDITIONAL" -> {
                 List<Map<String, Object>> args = list(expr.get("args"));
-                yield truthy(evaluate(args.get(0), ctx))
-                        ? evaluate(args.get(1), ctx) : evaluate(args.get(2), ctx);
+                TypedValue condition = evaluateTyped(args.get(0), ctx);
+                if (condition.state() == ValueState.MASKED
+                        || condition.state() == ValueState.MISSING) {
+                    yield condition;
+                }
+                yield truthy(condition.value())
+                        ? evaluateTyped(args.get(1), ctx)
+                        : evaluateTyped(args.get(2), ctx);
             }
-            default -> throw new IllegalArgumentException("Loại biểu thức không hỗ trợ: " + kind);
+            default -> throw new IllegalArgumentException(
+                    "Loại biểu thức không hỗ trợ: " + kind);
         };
     }
 
-    private Object function(Map<String, Object> expr, Context ctx) {
+    private TypedValue reference(Map<String, Object> values,
+                                 Set<String> masked, String ref) {
+        if (ref != null && masked.contains(ref)) {
+            return TypedValue.MASKED;
+        }
+        if (values == null || !values.containsKey(ref)) {
+            return TypedValue.MISSING;
+        }
+        return TypedValue.of(values.get(ref));
+    }
+
+    private TypedValue function(Map<String, Object> expr, Context ctx) {
         String function = str(expr.get("function"));
         List<Map<String, Object>> args = list(expr.get("args"));
         return switch (function == null ? "" : function) {
             case "COALESCE" -> {
                 for (Map<String, Object> arg : args) {
-                    Object value = evaluate(arg, ctx);
-                    if (value != null) {
+                    TypedValue value = evaluateTyped(arg, ctx);
+                    if (value.state() == ValueState.MASKED) {
+                        yield TypedValue.MASKED;
+                    }
+                    if (value.state() == ValueState.VALUE) {
                         yield value;
                     }
                 }
-                yield null;
+                yield TypedValue.NULL;
             }
-            case "ABS" -> {
-                BigDecimal value = decimal(evaluate(args.get(0), ctx));
-                yield value == null ? null : value.abs();
+            case "ABS" -> mapNumeric(args.get(0), ctx,
+                    value -> value == null ? null : value.abs());
+            case "ROUND" -> {
+                TypedValue value = evaluateTyped(args.get(0), ctx);
+                TypedValue scale = args.size() > 1
+                        ? evaluateTyped(args.get(1), ctx)
+                        : TypedValue.of(0);
+                yield propagate(value, scale, () -> TypedValue.of(
+                        ReportMath.round(value.value(), scale.value())));
             }
-            case "ROUND" -> ReportMath.round(evaluate(args.get(0), ctx),
-                    args.size() > 1 ? evaluate(args.get(1), ctx) : 0);
-            case "FORMAT_NUMBER" -> ReportMath.formatNumber(
-                    evaluate(args.get(0), ctx), "#,##0");
+            case "FORMAT_NUMBER" -> {
+                TypedValue value = evaluateTyped(args.get(0), ctx);
+                yield propagate(value, null, () -> TypedValue.of(
+                        ReportMath.formatNumber(value.value(), "#,##0")));
+            }
             case "FORMAT_DATE" -> {
-                Object value = evaluate(args.get(0), ctx);
-                yield value == null ? null : formatDate(value);
+                TypedValue value = evaluateTyped(args.get(0), ctx);
+                yield propagate(value, null, () -> value.value() == null
+                        ? TypedValue.NULL
+                        : TypedValue.of(formatDate(value.value())));
             }
             // Aggregates are computed by the engine over a scope, not per row.
             case "SUM", "COUNT", "AVERAGE", "MIN", "MAX" ->
                     throw new IllegalStateException(
-                            "Hàm tổng hợp phải chạy theo phạm vi, không theo dòng: " + function);
-            default -> throw new IllegalArgumentException("Hàm không hỗ trợ: " + function);
+                            "Hàm tổng hợp phải chạy theo phạm vi, không theo dòng: "
+                                    + function);
+            default -> throw new IllegalArgumentException(
+                    "Hàm không hỗ trợ: " + function);
         };
     }
 
-    private Object binary(Map<String, Object> expr, Context ctx) {
+    private TypedValue binary(Map<String, Object> expr, Context ctx) {
         String operator = str(expr.get("operator"));
         List<Map<String, Object>> args = list(expr.get("args"));
         if ("NOT".equals(operator)) {
-            return !truthy(evaluate(args.get(0), ctx));
+            TypedValue value = evaluateTyped(args.get(0), ctx);
+            return propagate(value, null,
+                    () -> TypedValue.of(!truthy(value.value())));
         }
-        Object left = evaluate(args.get(0), ctx);
-        Object right = evaluate(args.get(1), ctx);
-        return switch (operator == null ? "" : operator) {
-            case "AND" -> truthy(left) && truthy(right);
-            case "OR" -> truthy(left) || truthy(right);
-            case "EQ" -> equalValues(left, right);
-            case "NE" -> !equalValues(left, right);
-            case "GT", "GTE", "LT", "LTE" -> compare(operator, left, right);
-            case "ADD", "SUBTRACT", "MULTIPLY", "DIVIDE" -> arithmetic(operator, left, right);
-            default -> throw new IllegalArgumentException("Toán tử không hỗ trợ: " + operator);
-        };
+        TypedValue left = evaluateTyped(args.get(0), ctx);
+        TypedValue right = evaluateTyped(args.get(1), ctx);
+        return propagate(left, right, () -> {
+            Object a = left.value();
+            Object b = right.value();
+            return TypedValue.of(switch (operator == null ? "" : operator) {
+                case "AND" -> truthy(a) && truthy(b);
+                case "OR" -> truthy(a) || truthy(b);
+                case "EQ" -> equalValues(a, b);
+                case "NE" -> !equalValues(a, b);
+                case "GT", "GTE", "LT", "LTE" -> compare(operator, a, b);
+                case "ADD", "SUBTRACT", "MULTIPLY", "DIVIDE" ->
+                        arithmetic(operator, a, b);
+                default -> throw new IllegalArgumentException(
+                        "Toán tử không hỗ trợ: " + operator);
+            });
+        });
+    }
+
+    /** MASKED wins over MISSING; both block the computation. */
+    private TypedValue propagate(TypedValue a, TypedValue b,
+                                 java.util.function.Supplier<TypedValue> body) {
+        if (a.state() == ValueState.MASKED
+                || b != null && b.state() == ValueState.MASKED) {
+            return TypedValue.MASKED;
+        }
+        if (a.state() == ValueState.MISSING
+                || b != null && b.state() == ValueState.MISSING) {
+            return TypedValue.MISSING;
+        }
+        return body.get();
+    }
+
+    private TypedValue mapNumeric(Map<String, Object> arg, Context ctx,
+                                  java.util.function.Function<BigDecimal,
+                                          BigDecimal> fn) {
+        TypedValue value = evaluateTyped(arg, ctx);
+        return propagate(value, null,
+                () -> TypedValue.of(fn.apply(decimal(value.value()))));
     }
 
     private Object arithmetic(String operator, Object left, Object right) {
+        if (left != null && decimal(left) == null
+                || right != null && decimal(right) == null) {
+            throw new IllegalArgumentException(
+                    "Phép tính số học nhận giá trị không phải số");
+        }
         return switch (operator) {
             case "ADD" -> ReportMath.add(left, right);
             case "SUBTRACT" -> ReportMath.subtract(left, right);
