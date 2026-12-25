@@ -179,6 +179,11 @@ public final class JasperDesignCompiler {
         JasperDesign design = new JasperDesign();
         design.setName(str(definition.get("key")));
         design.setWhenNoDataType(WhenNoDataTypeEnum.NO_DATA_SECTION);
+        // A summary pushed onto its own page (detail exactly fills
+        // the previous page) must keep the page header/footer and
+        // page number instead of printing a context-free total
+        // page (QA pagination, 10k rows).
+        design.setSummaryWithPageHeaderAndFooter(true);
         applyPage(design, map(definition.get("page")),
                 landscapeFlip(definition));
         addStyles(design, list(definition.get("styles")));

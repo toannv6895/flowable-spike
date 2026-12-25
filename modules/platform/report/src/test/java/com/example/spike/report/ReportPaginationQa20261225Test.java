@@ -1608,6 +1608,37 @@ class ReportPaginationQa20261225Test {
     }
 
     @Test
+    void summaryAlonePageKeepsPageHeaderFooter() throws Exception {
+        // Khi summary bi day sang trang rieng (10k dong vua het
+        // trang), trang do van phai co page header/footer + so
+        // trang, khong phai trang tong don doc khong ngu canh.
+        Map<String, Object> d = tableDef("qa-summary-alone", true,
+                true, true);
+        JasperPrint p = big.fill(d, rows(10_000), Map.of());
+        int last = p.getPages().size() - 1;
+        List<String> tx = pageTexts(p, last);
+        System.out.println("SUMMARYALONE pages=" + p.getPages().size()
+                + " lastTexts=" + tx);
+        assertTrue(tx.contains("SUMMARYX"), "summary trang cuoi");
+        assertTrue(tx.contains("PAGEHDRX"),
+                "trang summary thieu page header: " + tx);
+        assertTrue(tx.contains("PAGEFTRX"),
+                "trang summary thieu page footer: " + tx);
+        // Summary cung trang voi detail: khong lap header/footer.
+        JasperPrint small = big.fill(
+                tableDef("qa-summary-same", true, true, true),
+                rows(50), Map.of());
+        for (int i = 0; i < small.getPages().size(); i++) {
+            assertEquals(1, count(String.join("\n",
+                    pageTexts(small, i)), "PAGEFTRX"),
+                    "page footer lap trang " + i);
+            assertEquals(1, count(String.join("\n",
+                    pageTexts(small, i)), "PAGEHDRX"),
+                    "page header lap trang " + i);
+        }
+    }
+
+    @Test
     void unknownFieldTypeRefusedByValidator() {
         Map<String, Object> d = base("qa-field-type");
         d.put("dataset", Map.of("sourceType", "RECORD_TYPE",
