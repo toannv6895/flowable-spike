@@ -1,8 +1,8 @@
 # Index module — điểm vào duy nhất để tra cứu
 
-43 module Maven (`modules/{kernel,core,platform,surface}/<module>`, một module
+44 module Maven (`modules/{kernel,core,platform,surface}/<module>`, một module
 một artifact `spike-<module>`, package phẳng `com.example.spike.<module>`)
-cộng `app/` assembly ngoài 43. Root `pom.xml` liệt kê trực tiếp cả 43 entry,
+cộng `app/` assembly ngoài 44. Root `pom.xml` liệt kê trực tiếp cả 44 entry,
 không pom trung gian ở `modules/` hay folder tầng. Import root pom vào IDE là
 đủ. File này là index: tìm module theo trách nhiệm ở bảng dưới, xem phụ thuộc
 ở [sơ đồ sinh tự động](#sơ-đồ-phụ-thuộc-sinh-từ-maven-graph) cuối file.
@@ -17,7 +17,7 @@ khai trong pom quyết định:
 | core | kernel, core |
 | platform | kernel, core, platform |
 | surface | kernel, core, platform; surface→surface chỉ allowlist 8 cạnh trong thiết kế bước 8 §3 |
-| app | cả 43 module; không module nào phụ thuộc app |
+| app | cả 44 module; không module nào phụ thuộc app |
 
 Giới hạn ghi thẳng: platform→platform không bị tầng hạn chế — Maven ép DAG và
 cạnh đã khai ở biên kernel/core/surface; ranh giới trong 28 platform vẫn dựa
@@ -128,8 +128,8 @@ dù template sinh tài liệu trình bày); `notification` vào Tích hợp & k�
 | `work` | surface | Vận hành & bề mặt người dùng | Work inbox: task/case/process runtime view, tạo việc, task document/history | Form authoring/submission engine (`form`); design registry (`design`) | `com.example.spike.work` | [`modules/surface/work/`](surface/work/) |
 | `workspaceapp` | surface | Vận hành & bề mặt người dùng | Workspace App: cấu hình, gắn page, access policy và user preference của app đã mount | Page definition (`page`); app registry trong Design (`design`) | `com.example.spike.workspaceapp` | [`modules/surface/workspaceapp/`](surface/workspaceapp/) |
 
-`app/` (ngoài 43): assembly duy nhất — `SpikeApplication`, `FlowableConfig`,
-resources/Flyway/seed một classpath, phụ thuộc cả 43 module, là jar chạy được
+`app/` (ngoài 44): assembly duy nhất — `SpikeApplication`, `FlowableConfig`,
+resources/Flyway/seed một classpath, phụ thuộc cả 44 module, là jar chạy được
 duy nhất. Không đặt logic nghiệp vụ vào `app`.
 
 ## Cặp dễ nhầm
