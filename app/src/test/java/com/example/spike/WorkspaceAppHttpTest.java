@@ -435,6 +435,98 @@ class WorkspaceAppHttpTest {
     }
 
     @Test
+    void shellDesignerDualWritesPagesAndFiltersRuntimeByAccess()
+            throws Exception {
+        String tenant = fixture();
+        String shell = "{\"version\":1,"
+                + "\"header\":[{\"id\":\"h-title\",\"type\":\"title\","
+                + "\"label\":{\"vi\":\"Ứng dụng\"}},"
+                + "{\"id\":\"h-create\",\"type\":\"button\","
+                + "\"label\":{\"vi\":\"Tạo\"},\"icon\":\"plus\","
+                + "\"action\":{\"kind\":\"createCase\","
+                + "\"targetKey\":\"purchaseCase\"},"
+                + "\"accessGroups\":[\"purchasing\"]}],"
+                + "\"navigation\":["
+                + "{\"id\":\"nav-one\",\"type\":\"item\","
+                + "\"label\":{\"vi\":\"Một\"},\"path\":\"one\","
+                + "\"targetKind\":\"page\",\"targetKey\":\"pageOne\"},"
+                + "{\"id\":\"nav-buy\",\"type\":\"menu\","
+                + "\"label\":{\"vi\":\"Mua hàng\"},\"children\":["
+                + "{\"id\":\"nav-two\",\"type\":\"item\","
+                + "\"label\":{\"vi\":\"Hai\"},\"path\":\"two\","
+                + "\"targetKind\":\"page\",\"targetKey\":\"pageTwo\","
+                + "\"accessGroups\":[\"purchasing\"]}]},"
+                + "{\"id\":\"nav-form\",\"type\":\"item\","
+                + "\"label\":{\"vi\":\"Nhập liệu\"},\"path\":\"nhap\","
+                + "\"targetKind\":\"form\",\"targetKey\":\"entryForm\"}]}";
+        String body = "{\"enabled\":true,\"urlSegment\":\"app-one\","
+                + "\"icon\":\"appstore\",\"theme\":\"default\",\"order\":10,"
+                + "\"pages\":[],\"layout\":{\"preset\":\"left\","
+                + "\"sidebarWidth\":232,\"landingPageUrl\":\"one\","
+                + "\"shell\":" + shell + "}}";
+        JsonNode saved = putConfig(tenant, "appOne", body, 200);
+        // Dual-write: pages[] chiếu từ item page trong shell.
+        assertThat(saved.path("pages").size()).isEqualTo(2);
+        assertThat(saved.path("pages").get(0).path("pageKey").asString())
+                .isEqualTo("pageOne");
+        assertThat(saved.path("pages").get(1).path("menuGroup")
+                .path("vi").asString()).isEqualTo("Mua hàng");
+        assertThat(saved.path("layout").path("shell")
+                .path("navigation").size()).isEqualTo(3);
+        int version = saved.path("version").asInt();
+
+        // Shell sai contract: 400, không ghi (version giữ nguyên).
+        putConfig(tenant, "appOne", body.replace(
+                "\"path\":\"two\"", "\"path\":\"work\""), 400);
+        mockMvc.perform(as(get("/api/design/apps/appOne/workspace-app"),
+                        "admin", tenant, ADMIN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(version))
+                .andExpect(jsonPath("$.layout.shell.version").value(1));
+
+        // Viewer thường: shell runtime không lộ nút/nhóm/page cấm,
+        // pages[] cũng chỉ còn page được thấy, deep-link hai là 404.
+        String viewerBody = mockMvc.perform(as(get("/api/workspace-apps"),
+                        "vic", tenant, VIEWER_WORK))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode viewerApp = objectMapper.readTree(viewerBody)
+                .path("apps").get(0);
+        assertThat(viewerApp.path("pages").size()).isEqualTo(1);
+        assertThat(viewerApp.path("layout").path("shell")
+                .path("header").size()).isEqualTo(1);
+        assertThat(viewerApp.path("layout").path("shell")
+                .path("navigation").size()).isEqualTo(2);
+        assertThat(viewerBody).doesNotContain("Mua hàng", "pageTwo");
+        mockMvc.perform(as(get("/api/workspace-apps/app-one/pages/two"),
+                        "vic", tenant, VIEWER_WORK))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(as(get("/api/workspace-apps/app-one/pages/one"),
+                        "vic", tenant, VIEWER_WORK))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.app.layout.shell.navigation.length()")
+                        .value(2));
+
+        // Purchasing: thấy đủ header/nhóm/page và mở được deep-link.
+        String purchasingBody = mockMvc.perform(as(
+                        get("/api/workspace-apps"), "mia", tenant,
+                        "purchasing,access-forms"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode purchasingApp = objectMapper.readTree(purchasingBody)
+                .path("apps").get(0);
+        assertThat(purchasingApp.path("pages").size()).isEqualTo(2);
+        assertThat(purchasingApp.path("layout").path("shell")
+                .path("header").size()).isEqualTo(2);
+        assertThat(purchasingApp.path("layout").path("shell")
+                .path("navigation").size()).isEqualTo(3);
+        mockMvc.perform(as(get("/api/workspace-apps/app-one/pages/two"),
+                        "mia", tenant, "purchasing,access-forms"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.page.pageKey").value("pageTwo"));
+    }
+
+    @Test
     void corruptStoredConfigFailsClosed() throws Exception {
         String tenant = fixture();
         putConfig(tenant, "appOne", configJson("app-one",

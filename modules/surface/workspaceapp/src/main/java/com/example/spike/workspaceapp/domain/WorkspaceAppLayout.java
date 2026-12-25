@@ -12,7 +12,8 @@ public record WorkspaceAppLayout(String preset, int sidebarWidth,
                                  boolean showTitle, boolean showSearch,
                                  String appKind, Header header,
                                  Navigation navigation,
-                                 String landingPageUrl) {
+                                 String landingPageUrl,
+                                 WorkspaceAppShell shell) {
 
     /** Thanh tiêu đề ứng dụng ở runtime Work. */
     public record Header(boolean enabled, boolean showAppName,
@@ -48,11 +49,34 @@ public record WorkspaceAppLayout(String preset, int sidebarWidth,
         }
     }
 
+    /** Constructor trước shell: shell null = chưa cấu hình kéo-thả. */
+    public WorkspaceAppLayout(String preset, int sidebarWidth,
+                              boolean defaultCollapsed,
+                              boolean showTitle, boolean showSearch,
+                              String appKind, Header header,
+                              Navigation navigation,
+                              String landingPageUrl) {
+        this(preset, sidebarWidth, defaultCollapsed, showTitle, showSearch,
+                appKind, header, navigation, landingPageUrl, null);
+    }
+
     /** Constructor cũ: trường mới nhận mặc định tương thích dữ liệu cũ. */
     public WorkspaceAppLayout(String preset, int sidebarWidth,
                               boolean defaultCollapsed,
                               boolean showTitle, boolean showSearch) {
         this(preset, sidebarWidth, defaultCollapsed, showTitle, showSearch,
-                DEFAULT_APP_KIND, null, null, null);
+                DEFAULT_APP_KIND, null, null, null, null);
+    }
+
+    public WorkspaceAppLayout withShell(WorkspaceAppShell newShell) {
+        return new WorkspaceAppLayout(preset, sidebarWidth,
+                defaultCollapsed, showTitle, showSearch, appKind, header,
+                navigation, landingPageUrl, newShell);
+    }
+
+    public WorkspaceAppLayout withLanding(String newLandingPageUrl) {
+        return new WorkspaceAppLayout(preset, sidebarWidth,
+                defaultCollapsed, showTitle, showSearch, appKind, header,
+                navigation, newLandingPageUrl, shell);
     }
 }

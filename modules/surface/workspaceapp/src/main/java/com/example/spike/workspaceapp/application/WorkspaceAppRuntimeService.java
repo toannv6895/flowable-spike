@@ -14,6 +14,7 @@ import com.example.spike.workspaceapp.domain.WorkspaceAppException;
 import com.example.spike.workspaceapp.domain.WorkspaceAppFields;
 import com.example.spike.workspaceapp.domain.WorkspaceAppLayout;
 import com.example.spike.workspaceapp.domain.WorkspaceAppPageMount;
+import com.example.spike.workspaceapp.domain.WorkspaceAppShell;
 import com.example.spike.workspaceapp.infrastructure.persistence.WorkspaceAppConfigEntity;
 import com.example.spike.workspaceapp.infrastructure.persistence.WorkspaceAppConfigRepository;
 import com.example.spike.workspaceapp.infrastructure.persistence.WorkspaceAppUserPrefEntity;
@@ -77,11 +78,15 @@ public class WorkspaceAppRuntimeService {
                     continue;
                 }
                 List<WorkspaceAppPageMount> accessible =
-                        codec.decodePages(config.getPagesJson()).stream()
-                                .filter(mount -> WorkspaceAppAccessPolicy
-                                        .canSeePage(mount, groups))
-                                .toList();
-                if (accessible.isEmpty()) {
+                        accessiblePages(config, groups);
+                if (accessible.isEmpty()
+                        && !WorkspaceAppAccessPolicy.hasVisibleNavItem(
+                                WorkspaceAppAccessPolicy.filterShell(
+                                        codec.decodeLayout(
+                                                config.getLayoutJson())
+                                                .shell(), groups))) {
+                    // App không page truy cập được và shell cũng
+                    // không còn item nào user thấy: ẩn hẳn.
                     continue;
                 }
                 // Hidden chỉ ẩn khỏi menu (list này), không phải quyền:
@@ -92,7 +97,7 @@ public class WorkspaceAppRuntimeService {
                         .filter(mount -> !mount.hidden())
                         .toList();
                 Map<String, Object> appView =
-                        appView(tenant, config, accessible);
+                        appView(tenant, config, accessible, groups);
                 appView.put(WorkspaceAppFields.PAGES, pages.stream()
                         .map(mount -> pageView(config, mount, favorites))
                         .toList());
@@ -133,7 +138,7 @@ public class WorkspaceAppRuntimeService {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put(WorkspaceAppFields.APP,
                 appView(tenant, resolved.config(),
-                        accessiblePages(resolved.config(), groups)));
+                        accessiblePages(resolved.config(), groups), groups));
         result.put(WorkspaceAppFields.PAGE,
                 pageView(resolved.config(), resolved.mount(), favorites(tenant, user)));
         result.put(WorkspaceAppFields.DEFINITION, definition);
@@ -159,8 +164,10 @@ public class WorkspaceAppRuntimeService {
                 continue;
             }
             List<WorkspaceAppPageMount> mounts;
+            WorkspaceAppShell shell;
             try {
                 mounts = codec.decodePages(config.getPagesJson());
+                shell = codec.decodeLayout(config.getLayoutJson()).shell();
             } catch (WorkspaceAppException corrupt) {
                 LOG.warn("Denying page access via corrupt Workspace App "
                         + "{} in tenant {}", config.getAppKey(), tenant);
@@ -168,7 +175,9 @@ public class WorkspaceAppRuntimeService {
             }
             for (WorkspaceAppPageMount mount : mounts) {
                 if (mount.pageKey().equals(pageKey)
-                        && WorkspaceAppAccessPolicy.canSeePage(mount, groups)) {
+                        && WorkspaceAppAccessPolicy.canSeePage(mount, groups)
+                        && WorkspaceAppAccessPolicy.pageKeyAllowed(
+                                shell, pageKey, groups)) {
                     return true;
                 }
             }
@@ -241,10 +250,11 @@ public class WorkspaceAppRuntimeService {
                     "WorkspaceApp '" + appUrl + "' not found");
         }
         List<WorkspaceAppPageMount> mounts;
+        WorkspaceAppShell shell;
         try {
             mounts = codec.decodePages(config.getPagesJson());
             // Layout hỏng cũng đóng app ở runtime, không về mặc định mở.
-            codec.decodeLayout(config.getLayoutJson());
+            shell = codec.decodeLayout(config.getLayoutJson()).shell();
         } catch (WorkspaceAppException corrupt) {
             LOG.warn("Hiding corrupt Workspace App {} in tenant {}: {}",
                     config.getAppKey(), tenant, corrupt.getMessage());
@@ -256,7 +266,11 @@ public class WorkspaceAppRuntimeService {
                 .findFirst()
                 .orElseThrow(() -> new WorkspaceAppException(ErrorCodes.PAGE_NOT_FOUND, 404,
                         "Page '" + pageUrl + "' not found in WorkspaceApp '" + appUrl + "'"));
-        if (!WorkspaceAppAccessPolicy.canSeePage(mount, groups)) {
+        if (!WorkspaceAppAccessPolicy.canSeePage(mount, groups)
+                || !WorkspaceAppAccessPolicy.pagePathAllowed(
+                        shell, pageUrl, groups)) {
+            // Quyền node shell (kể cả tổ tiên) cũng đóng deep-link,
+            // không chỉ ẩn khỏi menu.
             throw new WorkspaceAppException(ErrorCodes.PAGE_NOT_FOUND, 404,
                     "Page '" + pageUrl + "' not found in WorkspaceApp '" + appUrl + "'");
         }
@@ -280,9 +294,13 @@ public class WorkspaceAppRuntimeService {
     /** Page user truy cập được (gồm hidden) trong một app. */
     private List<WorkspaceAppPageMount> accessiblePages(
             WorkspaceAppConfigEntity config, Set<String> groups) {
+        WorkspaceAppShell shell =
+                codec.decodeLayout(config.getLayoutJson()).shell();
         return codec.decodePages(config.getPagesJson()).stream()
                 .filter(mount -> WorkspaceAppAccessPolicy
-                        .canSeePage(mount, groups))
+                        .canSeePage(mount, groups)
+                        && WorkspaceAppAccessPolicy.pagePathAllowed(
+                                shell, mount.urlSegment(), groups))
                 .toList();
     }
 
@@ -315,7 +333,8 @@ public class WorkspaceAppRuntimeService {
      */
     private Map<String, Object> appView(String tenant,
                                         WorkspaceAppConfigEntity config,
-                                        List<WorkspaceAppPageMount> accessible) {
+                                        List<WorkspaceAppPageMount> accessible,
+                                        Set<String> groups) {
         WorkspaceAppLayout layout =
                 codec.decodeLayout(config.getLayoutJson());
         String configuredLanding = layout.landingPageUrl();
@@ -328,12 +347,12 @@ public class WorkspaceAppRuntimeService {
                     .filter(mount -> !mount.hidden())
                     .map(WorkspaceAppPageMount::urlSegment)
                     .findFirst().orElse(null);
-            layout = new WorkspaceAppLayout(layout.preset(),
-                    layout.sidebarWidth(), layout.defaultCollapsed(),
-                    layout.showTitle(), layout.showSearch(),
-                    layout.appKind(), layout.header(), layout.navigation(),
-                    landing);
+            layout = layout.withLanding(landing);
         }
+        // Shell runtime đã lọc theo quyền user: node cấm không lộ tên,
+        // nhóm rỗng sau lọc bị ẩn (config designer vẫn trả bản đầy đủ).
+        layout = layout.withShell(WorkspaceAppAccessPolicy.filterShell(
+                layout.shell(), groups));
         Map<String, Object> view = new LinkedHashMap<>();
         view.put(WorkspaceAppFields.APP_KEY, config.getAppKey());
         view.put(WorkspaceAppFields.APP_NAME, apps
