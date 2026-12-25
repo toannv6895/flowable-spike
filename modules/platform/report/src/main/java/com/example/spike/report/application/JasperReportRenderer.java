@@ -164,13 +164,42 @@ public final class JasperReportRenderer {
                 new JRMapCollectionDataSource(data));
     }
 
-    /** Spreadsheet formula injection guard for XLSX cells. */
+    /**
+     * Spreadsheet formula injection guard for XLSX cells (OWASP
+     * CSV injection): a cell whose first meaningful character is
+     * =, +, -, @ (or a full-width variant), possibly after leading
+     * tab/CR/LF/space, is neutralised with a leading apostrophe.
+     * Plain numbers spelled as text stay untouched so sums keep
+     * working; typed numeric cells never reach here as strings.
+     */
     static Object sanitizeCell(Object value) {
-        if (value instanceof String text && !text.isEmpty()
-                && "=+-@\t\r".indexOf(text.charAt(0)) >= 0) {
-            return "'" + text;
+        if (!(value instanceof String text) || text.isEmpty()) {
+            return value;
         }
-        return value;
+        int i = 0;
+        while (i < text.length()
+                && " \t\r\n".indexOf(text.charAt(i)) >= 0) {
+            i++;
+        }
+        if (i >= text.length()) {
+            return value;
+        }
+        char first = text.charAt(i);
+        boolean trigger = "=+-@\uFF1D\uFF0B\uFF0D\uFF20"
+                .indexOf(first) >= 0;
+        if (!trigger || isPlainNumber(text.trim())) {
+            return value;
+        }
+        return "'" + text;
+    }
+
+    private static boolean isPlainNumber(String text) {
+        try {
+            new java.math.BigDecimal(text);
+            return true;
+        } catch (NumberFormatException e) {
+            return false;
+        }
     }
 
     public byte[] render(Map<String, Object> definition,
@@ -178,14 +207,25 @@ public final class JasperReportRenderer {
                          Map<String, Object> parameters,
                          Format format) throws JRException {
         List<Map<String, Object>> safeRows = rows;
+        Map<String, Object> safeParameters = parameters;
         if (format == Format.XLSX) {
             safeRows = rows.stream().map(row -> {
                 Map<String, Object> copy = new HashMap<>();
                 row.forEach((k, v) -> copy.put(k, sanitizeCell(v)));
                 return copy;
             }).toList();
+            // Parameter values land in cells too: same guard.
+            if (parameters != null) {
+                safeParameters = new HashMap<>();
+                for (Map.Entry<String, Object> entry
+                        : parameters.entrySet()) {
+                    safeParameters.put(entry.getKey(),
+                            sanitizeCell(entry.getValue()));
+                }
+            }
         }
-        JasperPrint print = fill(definition, safeRows, parameters);
+        JasperPrint print = fill(definition, safeRows,
+                safeParameters);
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         switch (format) {
             case PDF -> {

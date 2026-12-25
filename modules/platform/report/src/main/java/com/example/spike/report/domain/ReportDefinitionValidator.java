@@ -80,9 +80,11 @@ public final class ReportDefinitionValidator {
         if (locale != null && !LOCALES.contains(String.valueOf(locale))) {
             ctx.error("REPORT_LOCALE", "$.locale", "Ngôn ngữ báo cáo không thuộc danh sách cho phép");
         }
+        validateIdentity(ctx, definition);
         collectKeys(ctx, list(definition.get("parameters")), "$.parameters", ctx.parameters);
         collectKeys(ctx, list(definition.get("styles")), "$.styles", ctx.styles);
         validateDataset(ctx, map(definition.get("dataset")));
+        validateParameters(ctx, list(definition.get("parameters")));
         List<Map<String, Object>> groups = list(definition.get("groups"));
         validateGroups(ctx, groups, map(definition.get("dataset")));
         validateVariables(ctx, list(definition.get("variables")));
@@ -93,6 +95,70 @@ public final class ReportDefinitionValidator {
                     "Biểu thức vượt quá giới hạn " + MAX_EXPRESSION_NODES + " nút");
         }
         return ctx.errors;
+    }
+
+    /** Version/status/hash shape; values themselves are server-stamped. */
+    private void validateIdentity(Ctx ctx, Map<String, Object> definition) {
+        Object version = definition.get("version");
+        if (version != null && (!(version instanceof Number n)
+                || n.intValue() < 1
+                || n.doubleValue() != n.intValue())) {
+            ctx.error("REPORT_VERSION", "$.version",
+                    "Phiên bản báo cáo phải là số nguyên từ 1");
+        }
+        Object status = definition.get("status");
+        if (status != null && !"draft".equals(status)
+                && !"published".equals(status)) {
+            ctx.error("REPORT_STATUS", "$.status",
+                    "Trạng thái báo cáo chỉ nhận draft hoặc published");
+        }
+        Object hash = definition.get("contentHash");
+        if (hash != null && (!(hash instanceof String text)
+                || !text.matches("sha256:[0-9a-f]{64}"))) {
+            ctx.error("REPORT_CONTENT_HASH", "$.contentHash",
+                    "Dấu vân tay nội dung báo cáo không hợp lệ");
+        }
+    }
+
+    /**
+     * Parameter declarations: no reserved system/identity names,
+     * allowlisted types, enum options present, and any dataset
+     * filter binding points at a declared field with an
+     * allowlisted operator (values bind server-side, never
+     * concatenated).
+     */
+    private void validateParameters(Ctx ctx,
+                                    List<Map<String, Object>> parameters) {
+        for (Map<String, Object> param : parameters) {
+            String key = str(param.get("key"));
+            String path = "$.parameters." + key;
+            if (ReportParameterPolicy.isReserved(key)) {
+                ctx.error("REPORT_PARAMETER_RESERVED", path,
+                        "Tham số không được dùng tên hệ thống");
+            }
+            String type = str(param.get("type"));
+            if (!ReportParameterPolicy.TYPES.contains(type)) {
+                ctx.error("REPORT_PARAMETER_TYPE", path,
+                        "Kiểu tham số không thuộc danh sách cho phép");
+            }
+            if ("ENUM".equals(type)
+                    && list(param.get("options")).isEmpty()) {
+                ctx.error("REPORT_PARAMETER_OPTIONS", path,
+                        "Tham số lựa chọn phải khai danh sách giá trị");
+            }
+            Map<String, Object> filter = map(param.get("filter"));
+            if (param.get("filter") != null) {
+                if (filter == null
+                        || !ctx.fields.contains(str(filter.get("field")))
+                        || !ReportParameterPolicy.FILTER_OPS
+                                .contains(str(filter.get("op")))) {
+                    ctx.error("REPORT_PARAMETER_FILTER", path,
+                            "Liên kết lọc của tham số phải trỏ tới "
+                                    + "trường đã khai với toán tử "
+                                    + "cho phép");
+                }
+            }
+        }
     }
 
     private void validateDataset(Ctx ctx, Map<String, Object> dataset) {

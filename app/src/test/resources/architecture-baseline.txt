@@ -1,3 +1,7 @@
+# Report policy lat 2026-12-25: canh moi report->recordmodel=2
+# (FieldDef/FieldSensitivity, sensitive/taint suy tu server),
+# report->recordstore 5->6 (RecordStoreException tu choi thong
+# nhat), cross 1165->1168, moduleEdges 207->208, exact ratchet.
 # Report designer integrator 2026-12-25: module report dang ky
 # reactor/arch (42 module), canh report->audit=1, report->recordstore=5,
 # report->web=1, kernel +1 (ApiHeaders); cross 1158->1165,
@@ -580,8 +584,8 @@
 # serviceregistry. Measured exact by ArchitectureRatchetTest.
 metric.modules=42
 # P0 integrator: cross main 1156 +2 (form->audit 2->4 lat C) = 1158, moduleEdges giu 204 cua main.
-metric.crossModuleImports=1165
-metric.moduleEdges=207
+metric.crossModuleImports=1168
+metric.moduleEdges=208
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
 metric.nonApiCrossPairs=9
@@ -906,5 +910,6 @@ nonapi.businessapimodel->design=3
 nonapi.testmodel->design=3
 nonapi.usermodel->design=3
 edge.report->audit=1
-edge.report->recordstore=5
+edge.report->recordmodel=2
+edge.report->recordstore=6
 edge.report->web=1
