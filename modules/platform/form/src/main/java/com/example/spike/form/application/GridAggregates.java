@@ -126,11 +126,11 @@ final class GridAggregates {
                     if (result == null) {
                         out.putNull(measure.alias());
                     } else if (GridTypes.FN_AVG.equals(measure.function())) {
-                        out.put(measure.alias(), result.divide(
+                        putNumber(out, measure.alias(), result.divide(
                                 BigDecimal.valueOf(numericCount), 6,
-                                RoundingMode.HALF_UP).stripTrailingZeros());
+                                RoundingMode.HALF_UP));
                     } else {
-                        out.put(measure.alias(), result.stripTrailingZeros());
+                        putNumber(out, measure.alias(), result);
                     }
                 }
                 default -> out.putNull(measure.alias());
@@ -140,6 +140,21 @@ final class GridAggregates {
             out.put("suppressed", true);
         }
         return out;
+    }
+
+    /** Plain decimal JSON number: 450, never 4.5E+2. */
+    private static void putNumber(ObjectNode out, String alias, BigDecimal value) {
+        BigDecimal plain = new BigDecimal(
+                value.stripTrailingZeros().toPlainString());
+        if (plain.scale() <= 0) {
+            try {
+                out.put(alias, plain.longValueExact());
+                return;
+            } catch (ArithmeticException tooBig) {
+                // fall through to decimal
+            }
+        }
+        out.put(alias, plain);
     }
 
     /**
