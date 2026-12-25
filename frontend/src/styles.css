@@ -6698,3 +6698,24 @@ html[data-a11y-focus="strong"] :focus-visible {
 .workspace-app-page-card{height:auto}
 .workspace-app-item-initial{display:none}
 .workspace-app-layout.collapsed .workspace-app-item-initial{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:6px;background:var(--wa-active-bg);color:var(--wa-accent);font-weight:700}
+
+/* Application designer lat 1: header bar, menu group, settings sections. */
+.workspace-app-layout.has-app-header{grid-template-rows:auto minmax(0,1fr)}
+.workspace-app-layout.has-app-header.preset-left-top{grid-template-rows:auto auto minmax(0,1fr)}
+.workspace-app-layout.has-app-header.preset-top{grid-template-rows:auto auto minmax(0,1fr)}
+.workspace-app-header{grid-column:1/-1;display:flex;align-items:center;gap:14px;padding:6px 12px;min-height:48px;box-sizing:border-box;background:var(--wa-header-bg)}
+.workspace-app-header-app{display:inline-flex;align-items:center;gap:8px;font:inherit;color:var(--wa-accent);background:none;border:none;border-radius:8px;padding:6px 8px;cursor:pointer;min-width:0}
+.workspace-app-header-app:focus-visible{outline:2px solid var(--wa-accent);outline-offset:1px}
+.workspace-app-header-page{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.workspace-app-header-user{margin-left:auto;opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.workspace-app-layout.has-app-header .workspace-app-menu{height:calc(100dvh - 136px);max-height:calc(100dvh - 136px)}
+.workspace-app-layout.has-app-header.preset-left-top .workspace-app-menu{height:calc(100dvh - 204px);max-height:calc(100dvh - 204px)}
+.workspace-app-item-icon{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;flex:0 0 auto;color:var(--wa-accent)}
+.workspace-app-menu-group{display:contents}
+.workspace-app-menu .workspace-app-menu-group{display:block}
+.wa-settings-section{border-top:1px solid var(--border,var(--ds-border-subtle));padding:12px 0 4px;margin-top:12px}
+.wa-settings-section:first-child{border-top:none;margin-top:0;padding-top:0}
+.wa-settings-section>h3{margin:0 0 10px;font-size:14px}
+.wa-page-block{border:1px solid var(--border,var(--ds-border-subtle));border-radius:10px;padding:8px;margin-bottom:8px}
+.wa-page-extra{display:grid;grid-template-columns:112px 1fr 1fr auto;gap:6px;align-items:center;margin-top:6px}
+@media (max-width:900px){.wa-page-extra{grid-template-columns:1fr 1fr}}

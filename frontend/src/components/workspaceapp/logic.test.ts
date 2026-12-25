@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  filterWorkspaceApps, firstPage, homepageHash, isSelected,
-  normalizeWorkspaceLayout, pageHash, pageLabel, parsePageHash,
-  slugify, sortApps, workspaceTheme,
+  applyAppKindPreset, DEFAULT_WORKSPACE_LAYOUT, filterWorkspaceApps,
+  firstPage, firstVisiblePage, groupPages, homepageHash, isSelected,
+  landingPageUrl, normalizePageMount, normalizeWorkspaceLayout, pageHash,
+  pageLabel, parsePageHash, slugify, sortApps, workspaceTheme,
 } from './logic';
 import { WorkspaceAppSummary } from './api';
 
@@ -13,7 +14,7 @@ const app = (urlSegment: string, order: number, pages: [string, number][]):
   urlSegment,
   icon: 'appstore',
   theme: 'default',
-  layout: { preset: 'left', sidebarWidth: 232, defaultCollapsed: false, showTitle: true, showSearch: false },
+  layout: { ...DEFAULT_WORKSPACE_LAYOUT },
   order,
   pages: pages.map(([pageUrl, pageOrder]) => ({
     pageKey: pageUrl,
@@ -61,11 +62,14 @@ describe('workspace app menu logic', () => {
     expect(isSelected(null, 'loan', 'dashboard')).toBe(false);
   });
 
-  it('homepage only when still visible', () => {
+  it('homepage kept while app accessible, even if page hidden from menu', () => {
     const apps = [app('loan', 10, [['dashboard', 10]])];
     expect(homepageHash({ apps, favorites: [], homepage: { appUrl: 'loan', pageUrl: 'dashboard' } }))
       .toBe('#/loan/dashboard');
-    expect(homepageHash({ apps, favorites: [], homepage: { appUrl: 'loan', pageUrl: 'gone' } }))
+    // Page hidden không còn trong menu list nhưng homepage vẫn mở được.
+    expect(homepageHash({ apps, favorites: [], homepage: { appUrl: 'loan', pageUrl: 'hidden-page' } }))
+      .toBe('#/loan/hidden-page');
+    expect(homepageHash({ apps, favorites: [], homepage: { appUrl: 'gone', pageUrl: 'dashboard' } }))
       .toBeNull();
     expect(homepageHash({ apps, favorites: [] })).toBeNull();
   });
@@ -89,16 +93,21 @@ describe('workspace app theme', () => {
 
 describe('workspace app layout', () => {
   it('normalizes preset/width and defaults legacy config', () => {
-    expect(normalizeWorkspaceLayout(undefined)).toEqual({
-      preset: 'left', sidebarWidth: 232, defaultCollapsed: false,
-      showTitle: true, showSearch: false,
-    });
-    expect(normalizeWorkspaceLayout({
+    expect(normalizeWorkspaceLayout(undefined))
+      .toEqual(DEFAULT_WORKSPACE_LAYOUT);
+    const legacy = normalizeWorkspaceLayout({
       preset: 'top', sidebarWidth: 999, defaultCollapsed: true,
       showTitle: false, showSearch: true,
-    })).toEqual({
+    });
+    expect(legacy).toMatchObject({
       preset: 'top', sidebarWidth: 420, defaultCollapsed: true,
-      showTitle: false, showSearch: true,
+      showTitle: false, showSearch: true, appKind: 'hybrid',
+      landingPageUrl: null,
+      navigation: { showInbox: true, showFavorites: true },
+    });
+    // Header mặc định: bật, showAppName kế thừa showTitle cũ.
+    expect(legacy.header).toEqual({
+      enabled: true, showAppName: false, showPageTitle: true, showUser: true,
     });
   });
 
@@ -107,5 +116,85 @@ describe('workspace app layout', () => {
     expect(filterWorkspaceApps(apps, 'trang dashboard', 'vi')[0].pages)
       .toHaveLength(1);
     expect(filterWorkspaceApps(apps, 'khong-co', 'vi')).toEqual([]);
+  });
+});
+
+describe('application shell (appKind/header/navigation/landing)', () => {
+  it('applies ERP/Case/Hybrid presets without losing other settings', () => {
+    const base = {
+      ...DEFAULT_WORKSPACE_LAYOUT, sidebarWidth: 280,
+      landingPageUrl: 'don-hang',
+    };
+    const erp = applyAppKindPreset(base, 'erp');
+    expect(erp).toMatchObject({
+      appKind: 'erp', preset: 'left-top', sidebarWidth: 280,
+      landingPageUrl: 'don-hang',
+      navigation: { showInbox: false, showFavorites: true },
+    });
+    expect(erp.header.enabled).toBe(true);
+    const caseApp = applyAppKindPreset(erp, 'case');
+    expect(caseApp).toMatchObject({
+      appKind: 'case', preset: 'left',
+      navigation: { showInbox: true, showFavorites: true },
+    });
+    const hybrid = applyAppKindPreset(
+      { ...erp, navigation: { showInbox: false, showFavorites: false } },
+      'hybrid');
+    expect(hybrid.navigation).toEqual({ showInbox: true, showFavorites: true });
+  });
+
+  it('groups pages by menuGroup in appearance order, hiding hidden', () => {
+    const base = app('erp', 10, [
+      ['don-mua', 10], ['nha-cc', 20], ['ton-kho', 30], ['bi-mat', 40],
+      ['tong-quan', 5],
+    ]);
+    base.pages[0].menuGroup = { vi: 'Mua hàng', en: 'Purchasing' };
+    base.pages[1].menuGroup = { vi: 'Mua hàng', en: 'Purchasing' };
+    base.pages[2].menuGroup = { vi: 'Kho', en: 'Warehouse' };
+    base.pages[3].hidden = true;
+    base.pages[3].menuGroup = { vi: 'Kho', en: 'Warehouse' };
+    const groups = groupPages(base.pages, 'vi');
+    expect(groups.map((g) => g.group)).toEqual([null, 'Mua hàng', 'Kho']);
+    expect(groups[1].pages.map((p) => p.urlSegment))
+      .toEqual(['don-mua', 'nha-cc']);
+    expect(groups.flatMap((g) => g.pages.map((p) => p.urlSegment)))
+      .not.toContain('bi-mat');
+    expect(groupPages(base.pages, 'en')[1].group).toBe('Purchasing');
+  });
+
+  it('landing wins over first visible; hidden skipped as first', () => {
+    const base = app('erp', 10, [['an', 10], ['hien', 20]]);
+    base.pages[0].hidden = true;
+    expect(firstVisiblePage(base)?.urlSegment).toBe('hien');
+    expect(landingPageUrl(base)).toBe('hien');
+    base.layout = { ...base.layout, landingPageUrl: 'an' };
+    // Landing trỏ page hidden vẫn dùng (hidden không phải quyền).
+    expect(landingPageUrl(base)).toBe('an');
+    const empty = app('x', 10, [['an', 10]]);
+    empty.pages[0].hidden = true;
+    expect(landingPageUrl(empty)).toBeNull();
+  });
+
+  it('normalizes legacy page mounts', () => {
+    const page = app('a', 10, [['p', 10]]).pages[0];
+    expect(normalizePageMount(page)).toMatchObject({
+      icon: 'layout', menuGroup: null, hidden: false,
+    });
+    expect(normalizePageMount({ ...page, icon: 'rocket' }).icon)
+      .toBe('layout');
+    expect(normalizePageMount({
+      ...page, icon: 'bank', menuGroup: { vi: 'Tài chính' }, hidden: true,
+    })).toMatchObject({
+      icon: 'bank', hidden: true,
+      menuGroup: { vi: 'Tài chính', en: 'Tài chính' },
+    });
+  });
+
+  it('search filter never surfaces hidden pages', () => {
+    const base = app('erp', 10, [['don-mua', 10], ['bi-mat', 20]]);
+    base.pages[1].hidden = true;
+    expect(filterWorkspaceApps([base], '', 'vi')[0].pages
+      .map((p) => p.urlSegment)).toEqual(['don-mua']);
+    expect(filterWorkspaceApps([base], 'bi-mat', 'vi')).toEqual([]);
   });
 });

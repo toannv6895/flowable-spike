@@ -10,6 +10,9 @@ export interface WorkspaceAppPageMount {
   label: LocalizedText;
   order: number;
   accessPermissions: string[];
+  icon?: string;
+  menuGroup?: LocalizedText | null;
+  hidden?: boolean;
   appUrl?: string;
   pageUrl?: string;
   favorite?: boolean;
@@ -17,12 +20,30 @@ export interface WorkspaceAppPageMount {
 
 export type WorkspaceAppLayoutPreset = 'none' | 'top' | 'left' | 'left-top';
 
+export type WorkspaceAppKind = 'erp' | 'case' | 'hybrid';
+
+export interface WorkspaceAppHeader {
+  enabled: boolean;
+  showAppName: boolean;
+  showPageTitle: boolean;
+  showUser: boolean;
+}
+
+export interface WorkspaceAppNavigation {
+  showInbox: boolean;
+  showFavorites: boolean;
+}
+
 export interface WorkspaceAppLayout {
   preset: WorkspaceAppLayoutPreset;
   sidebarWidth: number;
   defaultCollapsed: boolean;
   showTitle: boolean;
   showSearch: boolean;
+  appKind: WorkspaceAppKind;
+  header: WorkspaceAppHeader;
+  navigation: WorkspaceAppNavigation;
+  landingPageUrl: string | null;
 }
 
 export interface WorkspaceAppConfig {
@@ -40,6 +61,7 @@ export interface WorkspaceAppConfig {
   groupsAccess: string[];
   pages: WorkspaceAppPageMount[];
   version: number;
+  expectedVersion?: number;
   updatedAt?: string | null;
 }
 
