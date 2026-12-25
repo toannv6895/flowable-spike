@@ -1359,8 +1359,16 @@ function renderComponent(
           xs={24}
           md={layoutSpan(child) * 2}
           offset={0}
-          style={layoutOffset(child) > 0
-            ? { marginLeft: `${(layoutOffset(child) / 12) * 100}%` } : undefined}
+          style={{
+            ...(layoutOffset(child) > 0
+              ? { marginLeft: `${(layoutOffset(child) / 12) * 100}%` }
+              : {}),
+            ...(child.type === 'sidePanel'
+              || child.type === 'navigationBar'
+              || child.type === 'commandBar'
+              ? { display: 'flex', flexDirection: 'column' as const,
+                minHeight: 0, minWidth: 0 } : {}),
+          }}
         >
           {renderComponent(ctx, child, childScope, prefix, disabled)}
         </Col>
@@ -1929,11 +1937,10 @@ function renderComponent(
         <Suspense fallback={<Spin />}>
           <SidePanelShell component={c} locale={ctx.locale}
             disabled={disabledHere} values={scope}
-            identity={ctx.identity} userGroups={ctx.userGroups}>
-            {label ? (
-              <Typography.Text strong style={{ display: 'block',
-                marginBottom: 8 }}>{label}</Typography.Text>
-            ) : null}
+            identity={ctx.identity} userGroups={ctx.userGroups}
+            header={label ? (
+              <Typography.Text strong>{label}</Typography.Text>
+            ) : undefined}>
             {renderList(c.components ?? [], scope, namePath, disabledHere)}
           </SidePanelShell>
         </Suspense>
@@ -3075,9 +3082,16 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
           {props.schema.components.map((component) => (
             <Col
               key={component.id} xs={24} md={layoutSpan(component) * 2}
-              style={layoutOffset(component) > 0
-                ? { marginLeft: `${(layoutOffset(component) / 12) * 100}%` }
-                : undefined}
+              style={{
+                ...(layoutOffset(component) > 0
+                  ? { marginLeft: `${(layoutOffset(component) / 12) * 100}%` }
+                  : {}),
+                ...(component.type === 'sidePanel'
+                  || component.type === 'navigationBar'
+                  || component.type === 'commandBar'
+                  ? { display: 'flex', flexDirection: 'column' as const,
+                    minHeight: 0, minWidth: 0 } : {}),
+              }}
             >
               {renderComponent(ctx, component, rootScope, null)}
             </Col>

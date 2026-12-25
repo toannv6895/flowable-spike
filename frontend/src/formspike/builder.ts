@@ -999,9 +999,11 @@ export function createComponent(
       component.navigationBar = {
         mode: 'filters', maxVisible: 5, multiSelect: true, clearable: true,
         items: [
-          { id: 'open', label: { vi: 'Đang mở', en: 'Open' }, badge: '12' },
+          { id: 'open', label: { vi: 'Đang mở', en: 'Open' }, badge: '12',
+            badgeTone: 'neutral' },
           { id: 'mine', label: { vi: 'Của tôi', en: 'Mine' } },
-          { id: 'overdue', label: { vi: 'Quá hạn', en: 'Overdue' }, badge: '2' },
+          { id: 'overdue', label: { vi: 'Quá hạn', en: 'Overdue' }, badge: '2',
+            badgeTone: 'danger' },
           { id: 'done', label: { vi: 'Hoàn thành', en: 'Done' } },
         ],
       };

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { FormComponent } from './schema';
 import {
-  configProblems, duplicateGroups, initialsOf, isSafeInternalHref,
+  badgeToneColor, configProblems, duplicateGroups, initialsOf,
+  isSafeInternalHref, resolveBadgeTone,
   isSafeMediaSrc, splitCommandOverflow, splitOverflow,
   validateP1SupplementValue, versionDiff, visibleCommandItems,
   visibleNavigationItems,
@@ -129,6 +130,25 @@ describe('P1 supplement elements', () => {
     })).toEqual(expect.arrayContaining([
       'commandBar href', 'commandBar primary',
     ]));
+  });
+
+  it('badgeTone: neutral default, red only for danger', () => {
+    expect(resolveBadgeTone({})).toBe('neutral');
+    expect(resolveBadgeTone({ danger: true })).toBe('danger');
+    expect(resolveBadgeTone({ badgeTone: 'primary', danger: true }))
+      .toBe('primary');
+    expect(badgeToneColor('neutral')).not.toContain('danger');
+    expect(badgeToneColor('danger')).toContain('--ds-danger');
+    const seeded = createComponent('navigationBar', []);
+    expect(seeded.navigationBar?.items?.find((i) => i.badge === '12')
+      ?.badgeTone).toBe('neutral');
+    expect(configProblems({
+      ...nav,
+      navigationBar: { items: [
+        { id: 'a', label: 'A', badge: '1',
+          badgeTone: 'red' as never },
+      ] },
+    })).toContain('navigationBar badgeTone');
   });
 
   it('overflow keeps breadcrumb last item; initials; config problems', () => {

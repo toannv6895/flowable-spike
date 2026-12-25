@@ -25,6 +25,8 @@ final class FormP1SupplementValidator {
             ComponentTypes.NAVIGATION_BAR, ComponentTypes.RECORD_SUMMARY,
             ComponentTypes.MEDIA_VIEWER, ComponentTypes.OPERATIONS_PANEL,
             ComponentTypes.COMMAND_BAR, ComponentTypes.SIDE_PANEL);
+    private static final Set<String> BADGE_TONES = Set.of("neutral",
+            "primary", "success", "warning", "danger");
     private static final Set<String> ICONS = Set.of("plus", "refresh",
             "search", "filter", "download", "upload", "print", "check",
             "close", "edit", "delete", "more", "settings", "home",
@@ -435,9 +437,11 @@ final class FormP1SupplementValidator {
             invalid(problems, "navigationBar children depth exceeds 2");
             return;
         }
-        keysOk(item, Set.of("id", "label", "href", "badge", "disabled",
-                "danger", "icon", "permissionGroups", "children"),
-                "navigationBar item", problems);
+        keysOk(item, Set.of("id", "label", "href", "badge", "badgeTone",
+                "disabled", "danger", "icon", "permissionGroups",
+                "children"), "navigationBar item", problems);
+        enumOk(item, "badgeTone", BADGE_TONES, "navigationBar item",
+                problems);
         labelOk(item, "navigationBar item", problems);
         boolOk(item, "disabled", "navigationBar item", problems);
         boolOk(item, "danger", "navigationBar item", problems);
@@ -510,9 +514,11 @@ final class FormP1SupplementValidator {
         }
         keysOk(item, Set.of("id", "label", "kind", "icon", "action",
                 "primary", "danger", "disabled", "disabledReason",
-                "confirm", "badge", "priority", "shortcut",
+                "confirm", "badge", "badgeTone", "priority", "shortcut",
                 "permissionGroups", "children"),
                 "commandBar item", problems);
+        enumOk(item, "badgeTone", BADGE_TONES, "commandBar item",
+                problems);
         labelOk(item, "commandBar item", problems);
         enumOk(item, "kind", Set.of("action", "menu", "toggle",
                 "separator", "search", "filter"),

@@ -2705,6 +2705,27 @@ function P1SupplementPropertyEditor({ component, onPatch }: {
       {checkProp(tr('formBuilder.p1sClearable'), 'clearable')}
       {numProp('prop-p1s-max-visible', tr('formBuilder.p1sMaxVisible'),
         'maxVisible')}
+      {((config.items as { id: string; badge?: string;
+        badgeTone?: string; label?: unknown }[] | undefined) ?? [])
+        .filter((item) => item.badge).map((item) => (
+        <div className="field" key={item.id}>
+          <label htmlFor={`prop-p1s-badge-tone-${item.id}`}>
+            {tr('formBuilder.p1sBadgeTone')} · {item.id}</label>
+          <SelectField id={`prop-p1s-badge-tone-${item.id}`}
+            value={item.badgeTone ?? 'neutral'}
+            onChange={(event) => patchConfig({
+              items: ((config.items as Record<string, unknown>[]) ?? [])
+                .map((entry) => entry.id === item.id
+                  ? { ...entry, badgeTone: event.target.value } : entry),
+            })}>
+            <option value="neutral">{tr('formBuilder.p1sToneNeutral')}</option>
+            <option value="primary">{tr('formBuilder.p1sTonePrimary')}</option>
+            <option value="success">{tr('formBuilder.p1sToneSuccess')}</option>
+            <option value="warning">{tr('formBuilder.p1sToneWarning')}</option>
+            <option value="danger">{tr('formBuilder.p1sToneDanger')}</option>
+          </SelectField>
+        </div>
+      ))}
     </>) : null}
     {field === 'commandBar' ? (<>
       <div className="field">

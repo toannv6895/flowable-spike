@@ -1127,8 +1127,14 @@ export type CommandIcon =
   | 'plus' | 'refresh' | 'search' | 'filter' | 'download' | 'upload'
   | 'print' | 'check' | 'close' | 'edit' | 'delete' | 'more'
   | 'settings' | 'home' | 'file' | 'menu';
+/** Tông màu badge đếm: mặc định trung tính, đỏ chỉ khi danger
+ *  (adopt ngữ nghĩa CounterBadge của Fluent/antd Badge color,
+ *  schema riêng là nguồn sự thật, không thêm dependency). */
+export type BadgeTone =
+  | 'neutral' | 'primary' | 'success' | 'warning' | 'danger';
 export interface NavigationItem {
   id: string; label: LocalizedText; href?: string; badge?: string;
+  badgeTone?: BadgeTone;
   disabled?: boolean; danger?: boolean; icon?: CommandIcon;
   permissionGroups?: string[]; children?: NavigationItem[];
 }
@@ -1150,7 +1156,8 @@ export interface CommandItem {
   icon?: CommandIcon; action?: CommandAction;
   primary?: boolean; danger?: boolean; disabled?: boolean;
   disabledReason?: LocalizedText; confirm?: LocalizedText;
-  badge?: string; priority?: number; shortcut?: string;
+  badge?: string; badgeTone?: BadgeTone;
+  priority?: number; shortcut?: string;
   permissionGroups?: string[]; children?: CommandItem[];
 }
 export interface CommandBarConfig {
@@ -1159,7 +1166,10 @@ export interface CommandBarConfig {
   items?: CommandItem[]; maxVisible?: number; searchVariable?: string;
 }
 export interface SidePanelConfig {
-  side?: 'left' | 'right'; width?: number; collapsible?: boolean;
+  side?: 'left' | 'right';
+  /** Bề rộng mong muốn (max-width) khi component không khai span;
+   *  khi có span, panel fill 100% cột được cấp, width không cắt cột. */
+  width?: number; collapsible?: boolean;
   defaultOpen?: boolean; sticky?: boolean;
 }
 export interface PersonaItem {
