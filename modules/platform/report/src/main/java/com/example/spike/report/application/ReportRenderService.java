@@ -429,7 +429,12 @@ public class ReportRenderService {
             }
             mode = resolved.mode();
             boolean sampleMode = "sample".equals(mode);
-            byte[] bytes = renderer.render(definition,
+            // Sample bytes must be visibly sample in the document
+            // itself: draft rows and synthetic preview previously
+            // rendered without the forced watermark that only the
+            // SAMPLE-source path applied (QA 2026-12-25).
+            byte[] bytes = renderer.render(
+                    sampleMode ? markedSample(definition) : definition,
                     resolved.rows(), bound.values(), format, sample);
             if (bytes.length > renderer.limits().maxOutputBytes()) {
                 throw new RenderRefused(
@@ -519,6 +524,20 @@ public class ReportRenderService {
         } finally {
             bulkhead.release();
         }
+    }
+
+    /** Definition copy with the forced sample watermark. */
+    private static Map<String, Object> markedSample(
+            Map<String, Object> definition) {
+        Map<String, Object> marked = new java.util.HashMap<>(definition);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> page = definition.get("page")
+                instanceof Map<?, ?> raw
+                ? new java.util.HashMap<>((Map<String, Object>) raw)
+                : new java.util.HashMap<>();
+        page.put("watermark", JasperReportRenderer.SAMPLE_WATERMARK);
+        marked.put("page", page);
+        return marked;
     }
 
     private String enforceAcl(String tenant, String user,
