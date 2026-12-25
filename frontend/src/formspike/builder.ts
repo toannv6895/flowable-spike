@@ -125,6 +125,7 @@ export const PALETTE: PaletteItem[] = [
   { type: 'operationsPanel', label: { vi: 'Vận hành / duyệt', en: 'Operations / approval' }, variableBase: 'selectedOperations' },
   { type: 'commandBar', label: { vi: 'Thanh lệnh', en: 'Command bar' } },
   { type: 'sidePanel', label: { vi: 'Panel bên', en: 'Side panel' } },
+  { type: 'allocationPanel', label: { vi: 'Phân bổ / giữ chỗ', en: 'Allocation / reservation' } },
 ];
 
 /** Palette theo model type: Form 88, Page 90 (kanban/calendar/queryBuilder + P1 cả hai). Page trừ
@@ -148,7 +149,7 @@ export const PALETTE_GROUPS: PaletteGroup[] = [
   { id: 'choice', label: { vi: 'Lựa chọn', en: 'Choice' }, types: ['select','radio','checkbox','switch','checkboxGroup','multiSelect','dataObjectSelect','serviceModelSelect','lookup','tagbox','treeSelect'] },
   { id: 'display', label: { vi: 'Hiển thị', en: 'Display' }, types: ['heading','label','divider','blankSpace','image','badge','progress','alert','textDisplay','textList','list','chart','validationPanel','iframe','cardList','miniChart','orgChart','a11yToolbar','recordSummary'] },
   { id: 'container', label: { vi: 'Khung chứa', en: 'Container' }, types: ['panel','tabs','wizard','accordion','modal','subform','masterDetail','splitter','sidePanel'] },
-  { id: 'data', label: { vi: 'Dữ liệu', en: 'Data' }, types: ['queryBuilder','taskList','processList','caseList','queryTable','gridData','propertyGrid','dataObjectTable','serviceModelTable','documentGallery','pdfViewer','attachmentList','imageGallery','datatable','kpi','scopeDetail','record','kanban','calendar','savedView','activityTimeline','approvalChecklist','importWizard','auditDiff','notificationCenter','navigationBar','mediaViewer','operationsPanel'] },
+  { id: 'data', label: { vi: 'Dữ liệu', en: 'Data' }, types: ['queryBuilder','taskList','processList','caseList','queryTable','gridData','propertyGrid','dataObjectTable','serviceModelTable','documentGallery','pdfViewer','attachmentList','imageGallery','datatable','kpi','scopeDetail','record','kanban','calendar','savedView','activityTimeline','approvalChecklist','importWizard','auditDiff','notificationCenter','navigationBar','mediaViewer','operationsPanel','allocationPanel'] },
   { id: 'action', label: { vi: 'Hành động', en: 'Action' }, types: ['button','link','actionButton','createInstanceButton','userEventListenerButton','expressionButton','serviceButton','work-action','commandBar'] },
 ];
 /** Nhãn ngắn cho ô palette lưới icon+text; tên đầy đủ vẫn ở label/tooltip. */
@@ -225,6 +226,7 @@ const PALETTE_SHORT_LABELS: Partial<Record<ComponentType, { vi: string; en: stri
   recordSummary: { vi: 'Tóm tắt', en: 'Summary' },
   mediaViewer: { vi: 'Phương tiện', en: 'Media' },
   operationsPanel: { vi: 'Vận hành', en: 'Operations' },
+  allocationPanel: { vi: 'Phân bổ', en: 'Allocation' },
   kanban: { vi: 'Giai đoạn', en: 'Kanban' },
   calendar: { vi: 'Lịch', en: 'Calendar' },
 };
@@ -260,7 +262,7 @@ const PALETTE_ICONS: Partial<Record<ComponentType,string>> = {
   savedView:'▤', activityTimeline:'≣', approvalChecklist:'☑', importWizard:'⇪', auditDiff:'⇄', notificationCenter:'◔',
   cardList:'▦', smartInput:'✎', barcode:'▥', mapPicker:'◎', unitDuration:'◷', codeEditor:'ƒx',
   miniChart:'◔', orgChart:'⑂', chatThread:'◍', a11yToolbar:'◎',
-  kanban:'▥', calendar:'▦', navigationBar:'☰', recordSummary:'◧', mediaViewer:'▣', operationsPanel:'☑', commandBar:'⌘', sidePanel:'◨',
+  kanban:'▥', calendar:'▦', navigationBar:'☰', recordSummary:'◧', mediaViewer:'▣', operationsPanel:'☑', commandBar:'⌘', sidePanel:'◨', allocationPanel:'◫',
 };
 export function paletteIcon(type: ComponentType): string { return PALETTE_ICONS[type] ?? '▢'; }
 function foldText(v:string):string{return v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d');}
@@ -1036,6 +1038,9 @@ export function createComponent(
             status: 'pending', progress: 0 },
         ],
       };
+      break;
+    case 'allocationPanel':
+      component.allocationPanel = { poolKey: 'pool-1' };
       break;
     case 'richText':
       component.richText = {

@@ -1,6 +1,6 @@
 # Element catalog (generated)
 
-Registry version: 1.0.0 · Elements: 98
+Registry version: 1.0.0 · Elements: 99
 
 Generated from `frontend/src/element-registry` — do not edit by hand.
 
@@ -1953,6 +1953,23 @@ Generated from `frontend/src/element-registry` — do not edit by hand.
 | marginBelow | select | none \| small \| standard \| large | "standard" |  |  |
 | sidePanel | json |  |  |  |  |
 | components | json |  |  |  |  |
+| style.background | color-token |  |  |  | since 1.0.0, use tone |
+| style.borderColor | color-token |  |  |  | since 1.0.0, use tone |
+| style.textColor | color-token |  |  |  | since 1.0.0, use tone |
+
+## allocationPanel — Allocation / reservation / Phân bổ / giữ chỗ
+
+- kind: display · category: data · valueType: none · binding: display-only · scope: both · version: 1.0.0
+- states: empty, one, many, ugly-data, vi, en
+- a11y keyboard: no — The Allocation / reservation element must expose its label and state to screen readers.
+
+| prop | control | enum | default | required | deprecated |
+|---|---|---|---|---|---|
+| label | localized-text |  |  |  |  |
+| visibleWhen | condition |  |  |  |  |
+| tone | select | standard \| accent \| positive \| negative \| warning \| secondary | "standard" |  |  |
+| marginBelow | select | none \| small \| standard \| large | "standard" |  |  |
+| allocationPanel | json |  |  |  |  |
 | style.background | color-token |  |  |  | since 1.0.0, use tone |
 | style.borderColor | color-token |  |  |  | since 1.0.0, use tone |
 | style.textColor | color-token |  |  |  | since 1.0.0, use tone |

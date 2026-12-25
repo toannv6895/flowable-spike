@@ -1,6 +1,6 @@
 {
   "registryVersion": "1.0.0",
-  "count": 98,
+  "count": 99,
   "elements": [
     {
       "type": "text",
@@ -18705,6 +18705,164 @@
         "notes": {
           "vi": "Phần tử Panel bên phải có nhãn và trạng thái đọc được bằng trình đọc màn hình.",
           "en": "The Side panel element must expose its label and state to screen readers."
+        }
+      },
+      "deprecated": null
+    },
+    {
+      "type": "allocationPanel",
+      "version": "1.0.0",
+      "kind": "display",
+      "category": "data",
+      "label": {
+        "vi": "Phân bổ / giữ chỗ",
+        "en": "Allocation / reservation"
+      },
+      "description": {
+        "vi": "Phần tử Phân bổ / giữ chỗ dùng trong Biểu mẫu hoặc Trang mẫu.",
+        "en": "Allocation / reservation element used in a form or page template."
+      },
+      "valueType": "none",
+      "binding": "display-only",
+      "scope": "both",
+      "paletteOrder": 96,
+      "props": [
+        {
+          "key": "label",
+          "control": "localized-text",
+          "label": {
+            "vi": "Nhãn",
+            "en": "Label"
+          },
+          "enumValues": null,
+          "default": null,
+          "required": false,
+          "deprecated": null
+        },
+        {
+          "key": "visibleWhen",
+          "control": "condition",
+          "label": {
+            "vi": "Hiện khi",
+            "en": "Visible when"
+          },
+          "enumValues": null,
+          "default": null,
+          "required": false,
+          "deprecated": null
+        },
+        {
+          "key": "tone",
+          "control": "select",
+          "label": {
+            "vi": "Sắc thái",
+            "en": "Tone"
+          },
+          "enumValues": [
+            "standard",
+            "accent",
+            "positive",
+            "negative",
+            "warning",
+            "secondary"
+          ],
+          "default": "standard",
+          "required": false,
+          "deprecated": null
+        },
+        {
+          "key": "marginBelow",
+          "control": "select",
+          "label": {
+            "vi": "Khoảng cách dưới",
+            "en": "Margin below"
+          },
+          "enumValues": [
+            "none",
+            "small",
+            "standard",
+            "large"
+          ],
+          "default": "standard",
+          "required": false,
+          "deprecated": null
+        },
+        {
+          "key": "allocationPanel",
+          "control": "json",
+          "label": {
+            "vi": "Phân bổ / giữ chỗ",
+            "en": "Allocation / reservation"
+          },
+          "enumValues": null,
+          "default": null,
+          "required": false,
+          "deprecated": null
+        },
+        {
+          "key": "style.background",
+          "control": "color-token",
+          "label": {
+            "vi": "Màu nền (cũ)",
+            "en": "Background colour (legacy)"
+          },
+          "enumValues": null,
+          "default": null,
+          "required": false,
+          "deprecated": {
+            "since": "1.0.0",
+            "replacedBy": "tone",
+            "migrationId": "style-hex-to-tone"
+          }
+        },
+        {
+          "key": "style.borderColor",
+          "control": "color-token",
+          "label": {
+            "vi": "Màu viền (cũ)",
+            "en": "Border colour (legacy)"
+          },
+          "enumValues": null,
+          "default": null,
+          "required": false,
+          "deprecated": {
+            "since": "1.0.0",
+            "replacedBy": "tone",
+            "migrationId": "style-hex-to-tone"
+          }
+        },
+        {
+          "key": "style.textColor",
+          "control": "color-token",
+          "label": {
+            "vi": "Màu chữ (cũ)",
+            "en": "Text colour (legacy)"
+          },
+          "enumValues": null,
+          "default": null,
+          "required": false,
+          "deprecated": {
+            "since": "1.0.0",
+            "replacedBy": "tone",
+            "migrationId": "style-hex-to-tone"
+          }
+        }
+      ],
+      "items": null,
+      "events": [],
+      "states": [
+        "empty",
+        "one",
+        "many",
+        "ugly-data",
+        "vi",
+        "en"
+      ],
+      "a11y": {
+        "keyboard": false,
+        "notes": {
+          "vi": "Phần tử Phân bổ / giữ chỗ phải có nhãn và trạng thái đọc được bằng trình đọc màn hình.",
+          "en": "The Allocation / reservation element must expose its label and state to screen readers."
         }
       },
       "deprecated": null

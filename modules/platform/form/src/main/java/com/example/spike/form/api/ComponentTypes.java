@@ -280,6 +280,8 @@ public final class ComponentTypes {
     public static final String COMMAND_BAR = "commandBar";
     /** Container panel trái/phải; biến con phẳng như panel. */
     public static final String SIDE_PANEL = "sidePanel";
+    /** Display-only allocation/reservation/matching panel (ADR-0013). */
+    public static final String ALLOCATION_PANEL = "allocationPanel";
 
     public static final Set<String> VALUES = Set.of(TEXT, NUMBER, SELECT, TEXTAREA, HIDDEN, DATE,
             RADIO, CHECKBOX, SWITCH, FILE, USER_PICKER, SUBFORM, RICH_TEXT, QUERY_BUILDER, SIGNATURE,
@@ -302,7 +304,7 @@ public final class ComponentTypes {
             MINI_CHART, ORG_CHART, CHAT_THREAD, A11Y_TOOLBAR,
             KANBAN, CALENDAR,
             NAVIGATION_BAR, RECORD_SUMMARY, MEDIA_VIEWER,
-            OPERATIONS_PANEL, COMMAND_BAR, SIDE_PANEL);
+            OPERATIONS_PANEL, COMMAND_BAR, SIDE_PANEL, ALLOCATION_PANEL);
     public static final Set<String> DISPLAY_VALUES = Set.of(HEADING, LABEL, DIVIDER,
             IMAGE, BADGE, PROGRESS, ALERT, ACTION_BUTTON, CHART, VALIDATION_PANEL,
             TASK_LIST, PROCESS_LIST, CASE_LIST, DOCUMENT_GALLERY, PDF_VIEWER,
@@ -312,7 +314,7 @@ public final class ComponentTypes {
             ATTACHMENT_LIST, IMAGE_GALLERY, WORK_ACTION, RECORD,
             ACTIVITY_TIMELINE, AUDIT_DIFF, NOTIFICATION_CENTER,
             MINI_CHART, ORG_CHART, A11Y_TOOLBAR, KANBAN, CALENDAR,
-            RECORD_SUMMARY, COMMAND_BAR);
+            RECORD_SUMMARY, COMMAND_BAR, ALLOCATION_PANEL);
 
     /** List/viewer display components that may carry {@code columns[]}. */
     public static final Set<String> COLUMN_VALUES = Set.of(TASK_LIST, PROCESS_LIST,

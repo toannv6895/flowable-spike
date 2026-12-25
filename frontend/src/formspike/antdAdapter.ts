@@ -261,7 +261,7 @@ export const ALL_COMPONENT_TYPES = [
   'miniChart', 'orgChart', 'chatThread', 'a11yToolbar',
   'kanban', 'calendar',
   'navigationBar', 'recordSummary', 'mediaViewer', 'operationsPanel',
-  'commandBar', 'sidePanel',
+  'commandBar', 'sidePanel', 'allocationPanel',
 ] as const;
 
 export function staticOptions(

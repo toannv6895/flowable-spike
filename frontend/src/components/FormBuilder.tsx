@@ -130,6 +130,7 @@ import {
   RecordBindingEditor, ValueSourceEditor,
 } from './RecordFieldEditors';
 import { KanbanCalendarEditor } from './elements/KanbanCalendarEditor';
+import { AllocationPanelEditor } from './elements/AllocationPanelEditor';
 
 // Builder kéo-thả tự xây trên schema riêng (KHÔNG editor ngoài: editor đó sửa
 // antd schema, còn nguồn sự thật ở đây là schema của mình). HTML5 drag-drop
@@ -3102,13 +3103,18 @@ function PropertyPanel({ identity, locale, component, components, variables, onP
           <KanbanCalendarEditor identity={identity} locale={locale}
             component={component} onPatch={onPatch} />
         )}
+        {component.type === 'allocationPanel' && (
+          <AllocationPanelEditor component={component}
+            onPatch={onPatch} />
+        )}
         {component.type !== 'record' && (hasPageDatasource ? (
           <PageDatasourceEditor component={component} onPatch={onPatch} />
         ) : hasDatasource ? (
           <DatasourceEditor component={component} onPatch={onPatch} />
         ) : !supportsRecordBinding(component.type)
           && component.type !== 'kanban'
-          && component.type !== 'calendar' ? (
+          && component.type !== 'calendar'
+          && component.type !== 'allocationPanel' ? (
           <p className="muted" style={{ fontSize: 12 }}>
             {tr('formBuilder.noDatasource')}
             <Hint text={tr('formBuilder.availableOnSelectRadioCheckboxGroupMultiSelectData')} />
@@ -6344,6 +6350,17 @@ function CanvasMock({ component, locale, currentUser }: {
         </span>
       );
     }
+    case 'allocationPanel':
+      return (
+        <span data-mock className="builder-mock mock-empty-data"
+          aria-label={label}>
+          <CanonicalIcon action="grid" />
+          <span className="muted">
+            {component.allocationPanel?.poolKey
+              || component.allocationPanel?.matchGroupKey || label}
+          </span>
+        </span>
+      );
     case 'calendar':
       return (
         <span data-mock className="builder-mock mock-calendar"

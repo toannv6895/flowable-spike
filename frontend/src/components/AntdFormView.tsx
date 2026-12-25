@@ -146,6 +146,8 @@ const P0_ELEMENT_TYPE_SET = new Set([
 ]);
 // Kanban/calendar element lazy: board + FullCalendar không vào
 // main bundle, chỉ tải khi form/page có element này.
+const AllocationPanel = lazy(
+  () => import('./elements/AllocationPanel'));
 const KanbanCalendarElement = lazy(
   () => import('./elements/KanbanCalendarElement'));
 
@@ -1378,7 +1380,8 @@ function renderComponent(
   // Lát B: permissionGroups trên element dữ liệu/layout ẩn ở runtime;
   // backend vẫn chặn khi nộp/truy vấn (fail-closed).
   if (['gridData', 'propertyGrid', 'splitter', 'masterDetail',
-    'miniChart', 'orgChart', 'a11yToolbar', 'documentGallery']
+    'miniChart', 'orgChart', 'a11yToolbar', 'documentGallery',
+    'allocationPanel']
     .includes(c.type)
     && !hasElementPermission(c.permissionGroups, ctx.userGroups)) {
     return null;
@@ -1817,6 +1820,13 @@ function renderComponent(
       );
     case 'queryTable':
       return <QueryTableView identity={ctx.identity} component={c} locale={ctx.locale} />;
+    case 'allocationPanel':
+      return (
+        <Suspense fallback={<Spin />}>
+          <AllocationPanel identity={ctx.identity} component={c}
+            locale={ctx.locale} disabled={disabledHere} values={scope} />
+        </Suspense>
+      );
     case 'documentGallery':
       return (
         <Suspense fallback={<Spin />}>
