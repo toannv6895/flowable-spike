@@ -181,6 +181,12 @@ export default function App() {
   const [pendingDocument, setPendingDocument] =
     useState<DocumentItem | null>(null);
   const [designMenuOpen, setDesignMenuOpen] = useState(false);
+  const [hash, setHash] = useState(window.location.hash);
+  useEffect(() => {
+    const onHash = () => setHash(window.location.hash);
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
   const designMenuRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!designMenuOpen) return undefined;
@@ -376,6 +382,13 @@ export default function App() {
     );
   }
 
+  // User thường (chỉ có Work) trong một Application: app chiếm toàn
+  // UI, không header Studio/Work. Designer/admin giữ topbar như cũ.
+  const ordinaryUser = visibleAreas.work && !visibleAreas.design
+    && !visibleAreas.hub && !visibleAreas.inspect;
+  const inApplication = Boolean(parsePageHash(hash));
+  const hideStudioHeader = ordinaryUser && inApplication
+    && area === 'work';
   return (
     <ConfigProvider locale={locale === 'vi' ? viVN : enUS}
         theme={DS_ANTD_THEME}>
@@ -384,7 +397,8 @@ export default function App() {
         message={{ top: 72, maxCount: 3 }}
         notification={{ top: 72, maxCount: 3 }}>
     <ToastHost />
-    <div className="app">
+    <div className={`app${hideStudioHeader ? ' app-fullscreen' : ''}`}>
+      {!hideStudioHeader && (
       <header className="topbar" data-region="shell.topbar">
         <div className="brand">
           <h1><PartitionOutlined aria-hidden /> {tr('app.orchestrateStudio')}</h1>
@@ -461,6 +475,7 @@ export default function App() {
           <IdentityBar identity={identity} onChange={setIdentity} session={session} />
         </div>
       </header>
+      )}
 
       {area === 'design' && visibleAreas.design && (
         <DesignShell identity={identity} utility={designView}
@@ -475,6 +490,7 @@ export default function App() {
       {area === 'work' && visibleAreas.work && (
         <Suspense fallback={<EditorLoading centered />}>
           <WorkPanel identity={identity} locale={locale}
+            ordinaryUser={ordinaryUser}
             pendingDocument={pendingDocument}
             onPendingDocumentConsumed={() => setPendingDocument(null)} />
         </Suspense>

@@ -86,8 +86,10 @@ function formatDate(value?: string | null): string {
 }
 
 export function WorkPanel({ identity, locale, pendingDocument = null,
-  onPendingDocumentConsumed }: {
+  onPendingDocumentConsumed, ordinaryUser = false }: {
   identity: Identity; locale: Locale;
+  /** User thường: Application full-screen, không Work header. */
+  ordinaryUser?: boolean;
   /** Ctrl+K document hit from Design: jump to Documents + drawer. */
   pendingDocument?: DocumentItem | null;
   onPendingDocumentConsumed?: () => void;
@@ -859,6 +861,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
       locale={locale}
       route={pageRoute}
       onNavigate={navigateHash}
+      fullScreen={ordinaryUser}
     >
     <div className="work-shell" data-region="work.shell">
       {/* Sidebar: desktop cột dọc, mobile một hàng cuộn ngang —

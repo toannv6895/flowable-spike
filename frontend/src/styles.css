@@ -6854,3 +6854,13 @@ html[data-a11y-focus="strong"] :focus-visible {
 .wa-icon-picker button{width:34px;height:34px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--border,var(--ds-border-subtle));border-radius:8px;background:transparent;color:inherit;cursor:pointer}
 .wa-icon-picker button.active{border-color:var(--accent,var(--ds-primary));background:var(--wa-active-bg,rgba(14,116,144,.12));color:var(--accent,var(--ds-primary))}
 .wa-designer-hint{color:var(--muted);font-size:12px;line-height:1.5}
+
+/* Application full-screen cho user thường: không header Studio/Work,
+   shell ứng dụng chiếm toàn viewport. */
+.app-fullscreen{padding:0;max-width:none}
+.app-fullscreen .workspace-app-layout.wa-fullscreen{
+  min-height:100dvh;box-sizing:border-box;padding:12px 14px}
+.workspace-app-layout.wa-fullscreen .workspace-app-main{min-width:0}
+.wa-binding{border:1px solid var(--border);border-radius:8px;
+  padding:10px 12px;margin:10px 0}
+.wa-binding legend{font-weight:600;padding:0 4px}
