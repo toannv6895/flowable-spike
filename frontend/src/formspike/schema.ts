@@ -1244,6 +1244,8 @@ export interface OperationItem {
 export interface OperationsPanelConfig {
   mode?: 'approval' | 'bulk' | 'jobs' | 'versions' | 'duplicates';
   items?: OperationItem[]; selectable?: boolean; maxVisible?: number;
+  /** Mode approval bind thật: khai báo duyệt + biến chứa mã bản ghi. */
+  approvalBindingKey?: string; recordIdVariable?: string;
 }
 
 export interface AllocationPanelConfig {

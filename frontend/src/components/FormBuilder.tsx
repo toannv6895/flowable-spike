@@ -2775,6 +2775,13 @@ function P1SupplementPropertyEditor({ component, onPatch }: {
         'maxAnnotations')}
     </>) : null}
     {field === 'operationsPanel' ? (<>
+      {config.mode === 'approval' ? (<>
+        {textProp('prop-approval-binding',
+          tr('formBuilder.approvalBindingKey'), 'approvalBindingKey')}
+        {textProp('prop-approval-record-var',
+          tr('formBuilder.approvalRecordIdVariable'),
+          'recordIdVariable')}
+      </>) : null}
       {checkProp(tr('formBuilder.p1sSelectable'), 'selectable')}
       {numProp('prop-p1s-max-visible', tr('formBuilder.p1sMaxVisible'),
         'maxVisible')}

@@ -88,3 +88,4 @@ datasource	org.springframework:spring-core	compile	spring-web signatures expose 
 datasource	org.springframework.boot:spring-boot-starter-test	test	staying module tests (design section 5); registry contract tests
 allocation	org.springframework.boot:spring-boot-starter-test	test	staying module tests (design section 5)
 allocation	com.h2database:h2	test	H2 JDBC engine tests (staying module tests)
+recordstore	com.h2database:h2	test	RecordApprovalServiceTest JDBC test only (H2 driver)

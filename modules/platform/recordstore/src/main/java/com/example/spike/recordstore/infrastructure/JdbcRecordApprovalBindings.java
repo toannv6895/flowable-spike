@@ -12,6 +12,7 @@ import com.example.spike.recordstore.api.ActorContext;
 import com.example.spike.recordstore.api.ErrorCodes;
 import com.example.spike.recordstore.api.RecordApprovalBinding;
 import com.example.spike.recordstore.api.RecordApprovalBindings;
+import com.example.spike.recordstore.api.RecordApprovalPolicy;
 import com.example.spike.recordstore.api.RecordStoreException;
 import tools.jackson.databind.ObjectMapper;
 
@@ -141,6 +142,33 @@ public class JdbcRecordApprovalBindings
             throw new RecordStoreException(ErrorCodes.VALIDATION_FAILED,
                     "Khai báo duyệt cần hành động duyệt hoặc "
                             + "chuyển trạng thái duyệt");
+        }
+        RecordApprovalPolicy policy = binding.policy();
+        if (!java.util.Set.of(RecordApprovalPolicy.QUORUM_ANY,
+                RecordApprovalPolicy.QUORUM_ALL,
+                RecordApprovalPolicy.QUORUM_N_OF_M)
+                .contains(policy.quorumMode())) {
+            throw new RecordStoreException(ErrorCodes.VALIDATION_FAILED,
+                    "quorumMode chỉ gồm ANY/ALL/N_OF_M");
+        }
+        if (RecordApprovalPolicy.QUORUM_N_OF_M
+                .equals(policy.quorumMode())
+                && (policy.quorumCount() == null
+                        || policy.quorumCount() < 1)) {
+            throw new RecordStoreException(ErrorCodes.VALIDATION_FAILED,
+                    "Quorum N_OF_M cần quorumCount từ 1");
+        }
+        if (!java.util.Set.of(
+                RecordApprovalPolicy.ON_EXPIRE_ESCALATE_ONLY,
+                RecordApprovalPolicy.ON_EXPIRE_EXPIRE)
+                .contains(policy.onExpire())) {
+            throw new RecordStoreException(ErrorCodes.VALIDATION_FAILED,
+                    "onExpire chỉ gồm ESCALATE_ONLY/EXPIRE");
+        }
+        if (policy.expireHours() != null
+                && policy.expireHours() <= 0) {
+            throw new RecordStoreException(ErrorCodes.VALIDATION_FAILED,
+                    "expireHours phải dương");
         }
     }
 

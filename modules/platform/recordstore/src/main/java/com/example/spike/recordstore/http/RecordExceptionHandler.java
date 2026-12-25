@@ -16,7 +16,7 @@ import com.example.spike.recordstore.api.RecordStoreException;
  */
 @RestControllerAdvice(assignableTypes = {RecordController.class,
         DataActionController.class, MovementController.class,
-        ProjectionController.class})
+        ProjectionController.class, RecordApprovalController.class})
 public class RecordExceptionHandler {
 
     @ExceptionHandler(RecordStoreException.class)
@@ -32,11 +32,18 @@ public class RecordExceptionHandler {
                     ErrorCodes.ACTION_LOCK_CONFLICT,
                     ErrorCodes.ALREADY_REVERSED,
                     ErrorCodes.BALANCE_NOT_ZERO,
-                    ErrorCodes.SOURCE_HAS_MOVEMENTS ->
+                    ErrorCodes.SOURCE_HAS_MOVEMENTS,
+                    ErrorCodes.APPROVAL_SNAPSHOT_STALE,
+                    ErrorCodes.APPROVAL_ALREADY_VOTED,
+                    ErrorCodes.APPROVAL_CLOSED,
+                    ErrorCodes.APPROVAL_EXPIRED ->
                     HttpStatus.CONFLICT;
             case ErrorCodes.TRANSITION_FORBIDDEN, "RECORD_FORBIDDEN",
                     ErrorCodes.GUARD_OVERRIDE_FORBIDDEN,
-                    ErrorCodes.RECONCILIATION_FORBIDDEN ->
+                    ErrorCodes.RECONCILIATION_FORBIDDEN,
+                    ErrorCodes.ACCESS_FORBIDDEN,
+                    ErrorCodes.APPROVAL_FORBIDDEN,
+                    ErrorCodes.APPROVAL_SOD_VIOLATION ->
                     HttpStatus.FORBIDDEN;
             case ErrorCodes.ACTION_GUARD_BLOCKED,
                     ErrorCodes.ACTION_GOVERNOR_LIMIT,

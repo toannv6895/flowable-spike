@@ -85,6 +85,29 @@ public final class ErrorCodes {
     public static final String ROW_OUT_OF_SCOPE =
             "RECORD_ROW_OUT_OF_SCOPE";
 
+    // ---- P0 approval snapshot/SoD ----
+    /** Không đủ điều kiện duyệt (seat/nhóm/uỷ quyền) — fail-closed. */
+    public static final String APPROVAL_FORBIDDEN =
+            "APPROVAL_FORBIDDEN";
+    /** Maker/submitter/conflict tự duyệt — SoD maker-checker. */
+    public static final String APPROVAL_SOD_VIOLATION =
+            "APPROVAL_SOD_VIOLATION";
+    /** Bản ghi đã đổi sau snapshot — không duyệt bản khác. */
+    public static final String APPROVAL_SNAPSHOT_STALE =
+            "APPROVAL_SNAPSHOT_STALE";
+    /** Seat đã vote quyết định khác. */
+    public static final String APPROVAL_ALREADY_VOTED =
+            "APPROVAL_ALREADY_VOTED";
+    /** Yêu cầu duyệt đã đóng/hết hạn. */
+    public static final String APPROVAL_CLOSED = "APPROVAL_CLOSED";
+    public static final String APPROVAL_EXPIRED = "APPROVAL_EXPIRED";
+    /** Uỷ quyền không hợp lệ (thời hạn/phạm vi/tự uỷ quyền). */
+    public static final String APPROVAL_DELEGATION_INVALID =
+            "APPROVAL_DELEGATION_INVALID";
+    /** Quyết định không hợp lệ với khai báo (thiếu transition/note). */
+    public static final String APPROVAL_DECISION_INVALID =
+            "APPROVAL_DECISION_INVALID";
+
     private ErrorCodes() {
     }
 }
