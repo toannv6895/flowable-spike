@@ -123,6 +123,7 @@ export const PALETTE: PaletteItem[] = [
   { type: 'recordSummary', label: { vi: 'Tóm tắt bản ghi', en: 'Record summary' } },
   { type: 'mediaViewer', label: { vi: 'Xem phương tiện', en: 'Media viewer' }, variableBase: 'annotations' },
   { type: 'operationsPanel', label: { vi: 'Vận hành / duyệt', en: 'Operations / approval' }, variableBase: 'selectedOperations' },
+  { type: 'ledgerHistory', label: { vi: 'Lịch sử sổ cái', en: 'Ledger history' } },
   { type: 'commandBar', label: { vi: 'Thanh lệnh', en: 'Command bar' } },
   { type: 'sidePanel', label: { vi: 'Panel bên', en: 'Side panel' } },
 ];
@@ -148,7 +149,7 @@ export const PALETTE_GROUPS: PaletteGroup[] = [
   { id: 'choice', label: { vi: 'Lựa chọn', en: 'Choice' }, types: ['select','radio','checkbox','switch','checkboxGroup','multiSelect','dataObjectSelect','serviceModelSelect','lookup','tagbox','treeSelect'] },
   { id: 'display', label: { vi: 'Hiển thị', en: 'Display' }, types: ['heading','label','divider','blankSpace','image','badge','progress','alert','textDisplay','textList','list','chart','validationPanel','iframe','cardList','miniChart','orgChart','a11yToolbar','recordSummary'] },
   { id: 'container', label: { vi: 'Khung chứa', en: 'Container' }, types: ['panel','tabs','wizard','accordion','modal','subform','masterDetail','splitter','sidePanel'] },
-  { id: 'data', label: { vi: 'Dữ liệu', en: 'Data' }, types: ['queryBuilder','taskList','processList','caseList','queryTable','gridData','propertyGrid','dataObjectTable','serviceModelTable','documentGallery','pdfViewer','attachmentList','imageGallery','datatable','kpi','scopeDetail','record','kanban','calendar','savedView','activityTimeline','approvalChecklist','importWizard','auditDiff','notificationCenter','navigationBar','mediaViewer','operationsPanel'] },
+  { id: 'data', label: { vi: 'Dữ liệu', en: 'Data' }, types: ['queryBuilder','taskList','processList','caseList','queryTable','gridData','propertyGrid','dataObjectTable','serviceModelTable','documentGallery','pdfViewer','attachmentList','imageGallery','datatable','kpi','scopeDetail','record','kanban','calendar','savedView','activityTimeline','approvalChecklist','importWizard','auditDiff','notificationCenter','navigationBar','mediaViewer','operationsPanel','ledgerHistory'] },
   { id: 'action', label: { vi: 'Hành động', en: 'Action' }, types: ['button','link','actionButton','createInstanceButton','userEventListenerButton','expressionButton','serviceButton','work-action','commandBar'] },
 ];
 /** Nhãn ngắn cho ô palette lưới icon+text; tên đầy đủ vẫn ở label/tooltip. */
@@ -185,6 +186,7 @@ const PALETTE_SHORT_LABELS: Partial<Record<ComponentType, { vi: string; en: stri
   dataObjectTable: { vi: 'Đối tượng', en: 'Data table' },
   serviceModelTable: { vi: 'Dịch vụ', en: 'Service table' },
   documentGallery: { vi: 'Tài liệu', en: 'Documents' }, pdfViewer: { vi: 'PDF', en: 'PDF' },
+  ledgerHistory: { vi: 'Sổ cái', en: 'Ledger' },
   attachmentList: { vi: 'Đính kèm', en: 'Attachments' },
   imageGallery: { vi: 'Ảnh', en: 'Image gallery' },
   button: { vi: 'Nút', en: 'Button' }, link: { vi: 'Liên kết', en: 'Link' },
@@ -260,7 +262,7 @@ const PALETTE_ICONS: Partial<Record<ComponentType,string>> = {
   savedView:'▤', activityTimeline:'≣', approvalChecklist:'☑', importWizard:'⇪', auditDiff:'⇄', notificationCenter:'◔',
   cardList:'▦', smartInput:'✎', barcode:'▥', mapPicker:'◎', unitDuration:'◷', codeEditor:'ƒx',
   miniChart:'◔', orgChart:'⑂', chatThread:'◍', a11yToolbar:'◎',
-  kanban:'▥', calendar:'▦', navigationBar:'☰', recordSummary:'◧', mediaViewer:'▣', operationsPanel:'☑', commandBar:'⌘', sidePanel:'◨',
+  kanban:'▥', calendar:'▦', ledgerHistory:'▦', navigationBar:'☰', recordSummary:'◧', mediaViewer:'▣', operationsPanel:'☑', commandBar:'⌘', sidePanel:'◨',
 };
 export function paletteIcon(type: ComponentType): string { return PALETTE_ICONS[type] ?? '▢'; }
 function foldText(v:string):string{return v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d');}
@@ -608,6 +610,9 @@ export function createComponent(
           layout: 'grid', filterByType: true, search: true,
           lightbox: true, pageSize: 12,
         };
+        break;
+      case 'ledgerHistory':
+        component.ledgerHistory = { bookKey: 'main' };
         break;
       case 'pdfViewer':
         component.src = '';

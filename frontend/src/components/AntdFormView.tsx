@@ -138,6 +138,8 @@ const A11yToolbarField = lazy(() => import('./elements/P1VizField')
   .then((module) => ({ default: module.A11yToolbarField })));
 const DocumentGalleryField = lazy(() => import('./elements/P1VizField')
   .then((module) => ({ default: module.DocumentGalleryField })));
+const LedgerPanel = lazy(() => import('./ledger/LedgerPanel')
+  .then((module) => ({ default: module.LedgerPanel })));
 const P1C_TYPE_SET = new Set([
   'miniChart', 'orgChart', 'chatThread', 'a11yToolbar', 'documentGallery',
 ]);
@@ -1817,6 +1819,14 @@ function renderComponent(
       );
     case 'queryTable':
       return <QueryTableView identity={ctx.identity} component={c} locale={ctx.locale} />;
+    case 'ledgerHistory':
+      return (
+        <Suspense fallback={<Spin />}>
+          <LedgerPanel identity={ctx.identity} compact
+            fixedBookKey={c.ledgerHistory?.bookKey ?? 'main'}
+            accountKey={c.ledgerHistory?.accountKey} />
+        </Suspense>
+      );
     case 'documentGallery':
       return (
         <Suspense fallback={<Spin />}>

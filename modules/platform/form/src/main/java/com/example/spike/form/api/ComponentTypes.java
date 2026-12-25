@@ -276,6 +276,9 @@ public final class ComponentTypes {
     public static final String MEDIA_VIEWER = "mediaViewer";
     /** Approval/bulk/jobs/versions/duplicates; binds selected ids. */
     public static final String OPERATIONS_PANEL = "operationsPanel";
+    /** Display-only ledger history bound to a ledger book/account/template;
+     *  balances and journals come from the ledger API, never in payload. */
+    public static final String LEDGER_HISTORY = "ledgerHistory";
     /** Display-only toolbar/menubar hợp nhất theo variant; action allowlist. */
     public static final String COMMAND_BAR = "commandBar";
     /** Container panel trái/phải; biến con phẳng như panel. */
@@ -302,7 +305,7 @@ public final class ComponentTypes {
             MINI_CHART, ORG_CHART, CHAT_THREAD, A11Y_TOOLBAR,
             KANBAN, CALENDAR,
             NAVIGATION_BAR, RECORD_SUMMARY, MEDIA_VIEWER,
-            OPERATIONS_PANEL, COMMAND_BAR, SIDE_PANEL);
+            OPERATIONS_PANEL, LEDGER_HISTORY, COMMAND_BAR, SIDE_PANEL);
     public static final Set<String> DISPLAY_VALUES = Set.of(HEADING, LABEL, DIVIDER,
             IMAGE, BADGE, PROGRESS, ALERT, ACTION_BUTTON, CHART, VALIDATION_PANEL,
             TASK_LIST, PROCESS_LIST, CASE_LIST, DOCUMENT_GALLERY, PDF_VIEWER,
@@ -312,7 +315,7 @@ public final class ComponentTypes {
             ATTACHMENT_LIST, IMAGE_GALLERY, WORK_ACTION, RECORD,
             ACTIVITY_TIMELINE, AUDIT_DIFF, NOTIFICATION_CENTER,
             MINI_CHART, ORG_CHART, A11Y_TOOLBAR, KANBAN, CALENDAR,
-            RECORD_SUMMARY, COMMAND_BAR);
+            RECORD_SUMMARY, LEDGER_HISTORY, COMMAND_BAR);
 
     /** List/viewer display components that may carry {@code columns[]}. */
     public static final Set<String> COLUMN_VALUES = Set.of(TASK_LIST, PROCESS_LIST,

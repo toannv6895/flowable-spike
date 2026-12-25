@@ -189,7 +189,7 @@ export type WorkSection = 'home' | 'work' | 'tasks' | 'reports'
   | 'dashboards' | 'documents';
 export type HubSectionKey = 'instances' | 'health' | 'jobs'
   | 'incidents' | 'deployments' | 'content' | 'indexes'
-  | 'tenant-variables' | 'panels' | 'identity' | 'audit' | 'logs'
+  | 'tenant-variables' | 'panels' | 'identity' | 'audit' | 'ledger' | 'logs'
   | 'housekeeping' | 'security' | 'environment';
 export type SecurityTabKey = 'roles' | 'oauth' | 'secret';
 
@@ -239,6 +239,7 @@ export const NAV_PERMISSIONS = {
     panels: ['hub:content:read'],
     identity: ['hub:identity:read'],
     audit: ['hub:permission:audit:read', 'audit:log:view'],
+    ledger: ['ledger:balance:view', 'ledger:journal:view', 'hub:access:read'],
     logs: ['hub:log:read'],
     housekeeping: ['hub:instance:housekeeping:read'],
     security: ['hub:secret:read', 'hub:oauth:read',
@@ -314,7 +315,7 @@ export const WORK_SECTIONS: WorkSection[] = [
 export const HUB_SECTION_KEYS: HubSectionKey[] = [
   'instances', 'health', 'jobs', 'incidents', 'deployments',
   'content', 'indexes', 'tenant-variables', 'panels', 'identity',
-  'audit', 'logs', 'housekeeping', 'security', 'environment'];
+  'audit', 'ledger', 'logs', 'housekeeping', 'security', 'environment'];
 export const SECURITY_TABS: SecurityTabKey[] = [
   'roles', 'oauth', 'secret'];
 

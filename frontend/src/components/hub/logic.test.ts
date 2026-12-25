@@ -155,7 +155,7 @@ describe('wave1b hub-audit dev round 1', () => {
     const { visibleHubSections } = await import('./logic');
     expect(visibleHubSections('hub:permission:audit:read,access-forms'))
       .toEqual(['audit']);
-    expect(visibleHubSections('access-hub')).toHaveLength(15);
+    expect(visibleHubSections('access-hub')).toHaveLength(16);
     expect(visibleHubSections('access-hub-readonly')).toHaveLength(13);
     expect(visibleHubSections('access-hub-readonly'))
       .not.toContain('security');

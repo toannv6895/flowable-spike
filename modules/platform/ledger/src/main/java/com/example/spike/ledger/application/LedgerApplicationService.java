@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -74,6 +75,7 @@ public class LedgerApplicationService implements LedgerService {
     private final AuditTrail audit;
     private final Clock clock;
 
+    @Autowired
     public LedgerApplicationService(JdbcLedgerRepository repo,
                                     LedgerAccessGate gate,
                                     AuditTrail audit) {

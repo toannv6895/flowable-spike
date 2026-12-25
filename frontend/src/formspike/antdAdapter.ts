@@ -260,7 +260,7 @@ export const ALL_COMPONENT_TYPES = [
   'codeEditor',
   'miniChart', 'orgChart', 'chatThread', 'a11yToolbar',
   'kanban', 'calendar',
-  'navigationBar', 'recordSummary', 'mediaViewer', 'operationsPanel',
+  'navigationBar', 'recordSummary', 'mediaViewer', 'operationsPanel', 'ledgerHistory',
   'commandBar', 'sidePanel',
 ] as const;
 

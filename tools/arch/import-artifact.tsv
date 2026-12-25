@@ -26,6 +26,7 @@ org.springframework.boot.autoconfigure	org.springframework.boot:spring-boot-auto
 org.springframework.boot.webmvc	org.springframework.boot:spring-boot-webmvc	jar-verified; design table said starter-web for web
 org.springframework.boot.tomcat	org.springframework.boot:spring-boot-tomcat	jar-verified modular Boot 4
 org.springframework.boot.web.server	org.springframework.boot:spring-boot-web-server	jar-verified modular Boot 4
+org.springframework.boot.jackson	org.springframework.boot:spring-boot-jackson	jar-verified modular Boot 4; JsonMapperBuilderCustomizer
 org.springframework.boot	org.springframework.boot:spring-boot
 jakarta.servlet	org.apache.tomcat.embed:tomcat-embed-core	jar-verified provider; jakarta.servlet-api not in offline cache
 org.apache.catalina	org.apache.tomcat.embed:tomcat-embed-core

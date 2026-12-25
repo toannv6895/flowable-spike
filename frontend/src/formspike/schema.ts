@@ -86,7 +86,9 @@ export type ComponentType =
   // Toolbar/navigation supplement (own-decision): commandBar là
   // toolbar/menubar hợp nhất theo variant; sidePanel là container
   // trái/phải, không tạo toolbar/menubar/leftPanel rời trùng shell.
-  | 'commandBar' | 'sidePanel';
+  | 'commandBar' | 'sidePanel'
+  // P0 ledger: lịch sử/số dư sổ cái display-only, bind book/account/template.
+  | 'ledgerHistory';
 
 export const DISPLAY_COMPONENT_TYPES: readonly ComponentType[] = [
   'heading', 'label', 'divider', 'image', 'badge', 'progress', 'panel', 'tabs',
@@ -101,6 +103,7 @@ export const DISPLAY_COMPONENT_TYPES: readonly ComponentType[] = [
   'activityTimeline', 'auditDiff', 'notificationCenter',
   'miniChart', 'orgChart', 'a11yToolbar',
   'kanban', 'calendar', 'recordSummary', 'commandBar', 'sidePanel',
+  'ledgerHistory',
 ];
 
 export const PAGE_ONLY_COMPONENT_TYPES: readonly ComponentType[] = [
@@ -1104,6 +1107,14 @@ export interface DocumentGalleryConfig {
   pageSize?: number;
 }
 
+/** ledgerHistory: bind sổ cái generic; element chỉ đọc journal/số dư
+ *  và ghi qua mẫu journal đã khai, không tự ghi số dư. */
+export interface LedgerHistoryConfig {
+  bookKey: string;
+  accountKey?: string;
+  templateKey?: string;
+}
+
 /** Kanban element: cột theo trạng thái vòng đời của loại bản ghi,
  *  chuyển cột chạy transition đã khai; wipLimits chặn nhận thêm thẻ
  *  ở runtime (giới hạn vận hành, server vẫn là nơi quyết transition),
@@ -1523,6 +1534,7 @@ export interface FormComponent {
   operationsPanel?: OperationsPanelConfig;
   commandBar?: CommandBarConfig;
   sidePanel?: SidePanelConfig;
+  ledgerHistory?: LedgerHistoryConfig;
   /** Layout lưới 12 cột: bề rộng component (1-12, mặc định 12 = cả hàng)
    *  và số cột trống phía trước (0-11). Adapter đóng các component liên
    *  tiếp thành hàng grid antd; definition cũ không có layout render
