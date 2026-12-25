@@ -297,7 +297,12 @@ class ComputedFields {
         // ẩn/không gửi không làm computed suy diễn nổ lỗi; ngữ
         // nghĩa null fail-closed của biểu thức quyết định kết quả).
         for (FieldDef field : def.fields()) {
-            out.put(field.name(), null);
+            // Trường movement vắng mặt = số dư 0 (khởi tạo movement),
+            // không phải null: computed suy từ phát sinh (vd dư cuối
+            // kỳ = dư đầu + phát sinh) phải tính được ngay khi tạo,
+            // trước biến động đầu tiên.
+            out.put(field.name(), field.hasMovement()
+                    ? BigDecimal.ZERO : null);
         }
         if (data == null) {
             return out;

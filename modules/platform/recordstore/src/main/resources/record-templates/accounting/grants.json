@@ -250,5 +250,179 @@
     "fieldDefault": "READ",
     "fieldOverrides": {},
     "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "acct_gl_account",
+    "operations": [
+      "READ",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "acct_journal_entry",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "acct_journal_line",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "acct_stock_balance",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "chief-accountant",
+    "typeKey": "acct_gl_account",
+    "operations": [
+      "READ",
+      "UPDATE",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "chief-accountant",
+    "typeKey": "acct_journal_entry",
+    "operations": [
+      "READ",
+      "TRANSITION",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": [
+      "acct_post_journal_entry",
+      "acct_reverse_journal_entry"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "chief-accountant",
+    "typeKey": "acct_journal_line",
+    "operations": [
+      "READ",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "chief-accountant",
+    "typeKey": "acct_stock_balance",
+    "operations": [
+      "READ",
+      "UPDATE",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "acct_adjust_stock_balance"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "auditor",
+    "typeKey": "acct_gl_account",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "auditor",
+    "typeKey": "acct_journal_entry",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "auditor",
+    "typeKey": "acct_journal_line",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "auditor",
+    "typeKey": "acct_stock_balance",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
   }
 ]

@@ -1,13 +1,13 @@
 {
   "templateKey": "accounting",
-  "version": 1,
+  "version": 2,
   "labels": {
     "vi": "Kế toán",
     "en": "Accounting"
   },
   "descriptions": {
-    "vi": "Đối tác kế toán, tài khoản quỹ/ngân hàng, phiếu thu tăng số dư, phiếu chi giảm số dư, duyệt tách nhiệm vụ, phân quyền theo chi nhánh, báo cáo phiếu chi đã duyệt. Không thay thế kế toán thuế, sổ cái hai bên hay kê khai hoá đơn điện tử.",
-    "en": "Accounting partners, cash/bank accounts, receipt vouchers increasing balances, payment vouchers decreasing balances, SoD approval, branch-scoped access, approved payment report. Not tax accounting, double-entry ledger, or e-invoice filing."
+    "vi": "Đối tác kế toán, quỹ/ngân hàng, phiếu thu/chi, bảng cân đối phát sinh, sổ cái bút toán hai bên và tồn kho — dựng bằng Trang mẫu/Biểu mẫu/lưới/báo cáo động. Chưa khoá kỳ, chưa đối chiếu ngân hàng, không thay thế kế toán thuế hay kê khai hoá đơn điện tử.",
+    "en": "Accounting partners, cash/bank, receipt/payment vouchers, trial balance, double-entry general ledger and stock — built with dynamic pages/forms/grids/reports. No period close or bank reconciliation; not tax accounting or e-invoice filing."
   },
   "domainLabels": {
     "vi": "Tài chính",

@@ -204,5 +204,139 @@
         "transitionName": "cancel"
       }
     ]
+  },
+  {
+    "actionKey": "acct_post_journal_entry",
+    "labels": {
+      "vi": "Ghi sổ bút toán",
+      "en": "Post journal entry"
+    },
+    "callerGroups": [
+      "chief-accountant"
+    ],
+    "targetTypeKey": "acct_journal_entry",
+    "inputs": [],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    },
+    "steps": [
+      {
+        "kind": "assert",
+        "stepId": "balanced",
+        "expression": "$record.totalDebit == $record.totalCredit && $record.totalDebit > 0",
+        "message": "Bút toán phải cân Nợ = Có và lớn hơn 0"
+      },
+      {
+        "kind": "forEach",
+        "stepId": "post_lines",
+        "source": {
+          "kind": "childCollection",
+          "childField": "lines"
+        },
+        "inner": {
+          "kind": "appendMovement",
+          "stepId": "post_lines",
+          "targetKind": "itemReference",
+          "typeKey": "acct_gl_account",
+          "referenceField": "account",
+          "deltas": {
+            "debitTotal": {
+              "kind": "item",
+              "fieldName": "debit"
+            },
+            "creditTotal": {
+              "kind": "item",
+              "fieldName": "credit"
+            }
+          },
+          "reason": {
+            "kind": "literal",
+            "value": "Ghi sổ bút toán"
+          },
+          "guardOverride": false
+        }
+      },
+      {
+        "kind": "transition",
+        "stepId": "post",
+        "transitionName": "post"
+      }
+    ]
+  },
+  {
+    "actionKey": "acct_reverse_journal_entry",
+    "labels": {
+      "vi": "Đảo bút toán",
+      "en": "Reverse journal entry"
+    },
+    "callerGroups": [
+      "chief-accountant"
+    ],
+    "targetTypeKey": "acct_journal_entry",
+    "inputs": [],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    },
+    "steps": [
+      {
+        "kind": "reverseMovementsOf",
+        "stepId": "reverse_movements",
+        "allowEmpty": false,
+        "reason": {
+          "kind": "literal",
+          "value": "Đảo bút toán"
+        },
+        "guardOverride": false
+      },
+      {
+        "kind": "transition",
+        "stepId": "reverse",
+        "transitionName": "reverse"
+      }
+    ]
+  },
+  {
+    "actionKey": "acct_adjust_stock_balance",
+    "labels": {
+      "vi": "Điều chỉnh tồn",
+      "en": "Adjust stock"
+    },
+    "callerGroups": [
+      "chief-accountant"
+    ],
+    "targetTypeKey": "acct_stock_balance",
+    "inputs": [
+      {
+        "name": "qtyDelta",
+        "required": true
+      }
+    ],
+    "steps": [
+      {
+        "kind": "assert",
+        "stepId": "delta_nonzero",
+        "expression": "$input.qtyDelta != 0",
+        "message": "Số điều chỉnh phải khác 0"
+      },
+      {
+        "kind": "appendMovement",
+        "stepId": "adjust_qty",
+        "targetKind": "self",
+        "deltas": {
+          "qty": {
+            "kind": "expression",
+            "expression": "$input.qtyDelta"
+          }
+        },
+        "reason": {
+          "kind": "literal",
+          "value": "Điều chỉnh tồn"
+        },
+        "guardOverride": false,
+        "movementKind": "ADJUSTMENT"
+      }
+    ]
   }
 ]
