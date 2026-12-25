@@ -18,11 +18,24 @@ export const DEFAULT_WORKSPACE_LAYOUT: WorkspaceAppLayout = {
   },
   navigation: { showInbox: true, showFavorites: true },
   landingPageUrl: null,
+  shell: null,
 };
 
 /** Icon registry dùng chung app + page (khớp backend). */
 export const WORKSPACE_APP_ICONS = [
   'appstore', 'dashboard', 'layout', 'home', 'folder', 'team', 'bank', 'file',
+  'search', 'user', 'plus', 'star', 'bell', 'inbox', 'menu', 'settings',
+  'logout', 'calendar', 'chart', 'shopping-cart', 'box', 'check', 'clock',
+  'filter', 'question', 'global', 'lock', 'edit', 'delete', 'eye',
+  'download', 'upload', 'refresh', 'more', 'grid', 'list', 'book', 'tag',
+  'link', 'mail', 'phone', 'location', 'heart', 'flag', 'tool', 'shop',
+  'wallet', 'credit-card', 'car', 'read', 'safety', 'alert', 'info',
+  'database', 'printer', 'share', 'copy', 'bar-chart', 'pie-chart',
+  'line-chart', 'file-text', 'folder-open', 'unordered-list',
+  'ordered-list', 'table', 'form', 'profile', 'idcard', 'contacts',
+  'solution', 'container', 'branches', 'deployment-unit', 'audit',
+  'money-collect', 'account-book', 'calculator', 'stock', 'truck',
+  'inbox-in', 'send', 'message', 'notification',
 ] as const;
 
 export function normalizeWorkspaceLayout(
@@ -56,6 +69,7 @@ export function normalizeWorkspaceLayout(
     },
     landingPageUrl: typeof landing === 'string' && landing.trim()
       ? landing.trim() : null,
+    shell: layout?.shell ?? null,
   };
 }
 

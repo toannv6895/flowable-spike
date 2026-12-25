@@ -68,7 +68,7 @@ type DragPayload =
 const NODE_ICONS = [
   'appstore', 'dashboard', 'layout', 'home', 'folder', 'team', 'bank',
   'file', 'search', 'user', 'plus', 'bell', 'star', 'inbox', 'form',
-  'report', 'menu', 'tool',
+  'bar-chart', 'menu', 'tool',
 ] as const;
 
 function nodeIcon(name: string | null | undefined): ReactNode {
@@ -87,7 +87,7 @@ function nodeIcon(name: string | null | undefined): ReactNode {
     case 'star': return <StarOutlined aria-hidden />;
     case 'inbox': return <InboxOutlined aria-hidden />;
     case 'form': return <FormOutlined aria-hidden />;
-    case 'report': return <BarChartOutlined aria-hidden />;
+    case 'bar-chart': return <BarChartOutlined aria-hidden />;
     case 'menu': return <MenuOutlined aria-hidden />;
     case 'tool': return <ToolOutlined aria-hidden />;
     default: return <LayoutOutlined aria-hidden />;
@@ -891,7 +891,7 @@ export function WorkspaceAppSettings(props: {
       case 'iconButton':
         return (
           <span key={item.id} {...common} title={labelText}>
-            <Badge count={item.badge || undefined} size="small">
+            <Badge dot={Boolean(item.badge)} size="small">
               <span className="wa-icon-chip">{nodeIcon(item.icon)}</span>
             </Badge>
           </span>
@@ -902,7 +902,7 @@ export function WorkspaceAppSettings(props: {
             className={`${common.className} button variant-${item.variant ?? 'default'}`}>
             {item.icon && nodeIcon(item.icon)}
             <span>{labelText}</span>
-            {item.badge && <Badge count={item.badge} size="small" />}
+            {item.badge && <Badge dot size="small" />}
           </span>
         );
     }
@@ -985,7 +985,7 @@ export function WorkspaceAppSettings(props: {
                   ?? 'workspaceApp.dTargetPage')}
               </span>
             )}
-            {node.badge && <Badge count={node.badge} size="small" />}
+            {node.badge && <Badge dot size="small" />}
             {node.hidden && (
               <span className="wa-nav-hidden"
                 title={tr('workspaceApp.hiddenPage')}>◌</span>
@@ -1189,9 +1189,13 @@ export function WorkspaceAppSettings(props: {
             </div>
             <div className="field">
               <label htmlFor="wa-badge">{tr('workspaceApp.dBadge')}</label>
-              <TextField id="wa-badge" value={item.badge ?? ''}
+              <SelectField id="wa-badge" value={item.badge ?? ''}
                 onChange={(e) => patch(
-                  { badge: e.target.value || null })} />
+                  { badge: e.target.value || null })}>
+                <option value="">—</option>
+                <option value="myTasks">myTasks</option>
+                <option value="caseCount">caseCount</option>
+              </SelectField>
             </div>
           </>
         )}
@@ -1349,8 +1353,12 @@ export function WorkspaceAppSettings(props: {
         {node.type !== 'divider' && (
           <div className="field">
             <label htmlFor="wa-nav-badge">{tr('workspaceApp.dBadge')}</label>
-            <TextField id="wa-nav-badge" value={node.badge ?? ''}
-              onChange={(e) => patch({ badge: e.target.value || null })} />
+            <SelectField id="wa-nav-badge" value={node.badge ?? ''}
+              onChange={(e) => patch({ badge: e.target.value || null })}>
+              <option value="">—</option>
+              <option value="myTasks">myTasks</option>
+              <option value="caseCount">caseCount</option>
+            </SelectField>
           </div>
         )}
         <div className="field row wa-toggle-row">

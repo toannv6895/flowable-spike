@@ -90,7 +90,8 @@ function normHeaderItem(raw: unknown): ShellItem | null {
     label: normLabel(obj.label),
     icon: typeof obj.icon === 'string' && obj.icon ? obj.icon : null,
     action: normAction(obj.action),
-    badge: typeof obj.badge === 'string' && obj.badge ? obj.badge : null,
+    badge: obj.badge === 'myTasks' || obj.badge === 'caseCount'
+      ? obj.badge : null,
     accessGroups: normStrings(obj.accessGroups),
     accessPermissions: normStrings(obj.accessPermissions),
     variant: typeof obj.variant === 'string' && obj.variant
@@ -115,7 +116,8 @@ function normNavNode(raw: unknown): NavNode | null {
       ? obj.targetKind as NavTargetKind : null,
     targetKey: typeof obj.targetKey === 'string' && obj.targetKey
       ? obj.targetKey : null,
-    badge: typeof obj.badge === 'string' && obj.badge ? obj.badge : null,
+    badge: obj.badge === 'myTasks' || obj.badge === 'caseCount'
+      ? obj.badge : null,
     accessGroups: normStrings(obj.accessGroups),
     accessPermissions: normStrings(obj.accessPermissions),
     hidden: obj.hidden === true,

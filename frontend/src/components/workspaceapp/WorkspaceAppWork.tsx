@@ -892,8 +892,14 @@ export function WorkspaceAppWork(props: {
   };
 
   const shellBadge = (badge: LocalizedText | number | undefined) => {
+    const raw = typeof badge === 'string' ? badge : '';
+    if (raw === 'myTasks' || raw === 'caseCount') {
+      return <span aria-hidden style={{ width: 8, height: 8,
+        borderRadius: '50%', background: 'var(--wa-accent)',
+        flex: '0 0 auto' }} />;
+    }
     const text = shellBadgeText(badge, locale);
-    if (!text) return null;
+    if (!text || text === 'none') return null;
     return (
       <span aria-label={text} style={{
         display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
