@@ -64,6 +64,12 @@ public class ReportRenderService {
         String reportKey = String.valueOf(
                 definition.getOrDefault("key", "report"));
         try {
+            var errors = new com.example.spike.report.domain
+                    .ReportDefinitionValidator().validate(definition);
+            if (!errors.isEmpty()) {
+                throw new RenderRefused(
+                        "Định nghĩa báo cáo không hợp lệ: " + errors);
+            }
             ResolvedRows resolved = resolveRows(
                     tenant, user, groups, definition, action);
             byte[] bytes = renderer.render(
@@ -149,10 +155,20 @@ public class ReportRenderService {
         RecordPage page = recordStore.query(actor, sourceKey,
                 new RecordQuery(null, sort, null,
                         Math.min(maxRows, TENANT_MAX_ROWS), 0));
-        if (page.totalCount() > maxRows) {
+        int effectiveCap = Math.min(maxRows, TENANT_MAX_ROWS);
+        if (page.totalCount() > effectiveCap) {
             throw new RenderRefused("Dữ liệu vượt giới hạn "
-                    + maxRows + " dòng của báo cáo");
+                    + effectiveCap + " dòng của báo cáo");
         }
+        // Sensitive is derived from the record type on the server,
+        // never trusted from the client-supplied definition flag.
+        java.util.Set<String> sensitiveKeys = recordStore
+                .definition(actor, sourceKey)
+                .map(def -> def.fields().stream()
+                        .filter(f -> f.sensitive())
+                        .map(f -> f.name())
+                        .collect(java.util.stream.Collectors.toSet()))
+                .orElse(java.util.Set.of());
         List<Map<String, Object>> rows = new ArrayList<>();
         for (RecordView view : page.items()) {
             Map<String, Object> row = new LinkedHashMap<>();
@@ -160,7 +176,8 @@ public class ReportRenderService {
                 String key = String.valueOf(field.get("key"));
                 // Sensitive fields never reach the renderer, even if
                 // the definition declares them.
-                if (Boolean.TRUE.equals(field.get("sensitive"))) {
+                if (sensitiveKeys.contains(key)
+                        || Boolean.TRUE.equals(field.get("sensitive"))) {
                     row.put(key, null);
                 } else {
                     row.put(key, coerceValue(field,

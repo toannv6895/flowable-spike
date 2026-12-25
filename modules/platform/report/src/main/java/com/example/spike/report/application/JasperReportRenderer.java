@@ -60,6 +60,10 @@ public final class JasperReportRenderer {
 
     private final ReportDefinitionValidator validator = new ReportDefinitionValidator();
     private final JasperDesignCompiler compiler = new JasperDesignCompiler();
+    // Compiled-report cache keyed by definition hash: preview clicks
+    // must not re-run javac every time (CPU DoS surface).
+    private static final java.util.concurrent.ConcurrentHashMap<String, JasperReport>
+            COMPILE_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
 
     static {
         ensureCompilerClasspath();
@@ -124,8 +128,18 @@ public final class JasperReportRenderer {
         if (!errors.isEmpty()) {
             throw new InvalidDefinition(errors);
         }
-        JasperReport report = JasperCompileManager.compileReport(
-                compiler.compile(definition));
+        String cacheKey = Integer.toHexString(
+                definition.toString().hashCode())
+                + ":" + definition.toString().length();
+        JasperReport report = COMPILE_CACHE.get(cacheKey);
+        if (report == null) {
+            report = JasperCompileManager.compileReport(
+                    compiler.compile(definition));
+            if (COMPILE_CACHE.size() > 64) {
+                COMPILE_CACHE.clear();
+            }
+            COMPILE_CACHE.put(cacheKey, report);
+        }
         // Parameter allowlist: only parameters the definition declares
         // may be supplied; callers cannot override Jasper system
         // parameters (REPORT_LOCALE, data source, class loader...).
