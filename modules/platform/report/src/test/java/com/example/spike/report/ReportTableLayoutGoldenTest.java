@@ -330,7 +330,12 @@ class ReportTableLayoutGoldenTest {
         assertTrue(new ReportDefinitionValidator().validate(def)
                 .isEmpty());
         JasperDesign design = new JasperDesignCompiler().compile(def);
-        JRDesignBand header = (JRDesignBand) design.getPageHeader();
+        // Master-detail band flow (retest 2026-12-25): the column
+        // header sits under the authored group header (Khach hang),
+        // not in the page header above it.
+        JRDesignBand header = (JRDesignBand) ((JRDesignSection) design
+                .getGroupsMap().get("byDoc").getGroupHeaderSection())
+                .getBandsList().get(0);
         JRDesignBand detail = (JRDesignBand) ((JRDesignSection) design
                 .getDetailSection()).getBandsList().get(0);
         // The quantity header cell shares its edge with the

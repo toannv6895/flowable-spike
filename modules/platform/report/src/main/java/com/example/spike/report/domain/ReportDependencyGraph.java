@@ -73,6 +73,9 @@ public final class ReportDependencyGraph {
     /** Nodes whose taint changes structure, not just a displayed value. */
     private final Set<String> structuralOwners = new LinkedHashSet<>();
     private List<String> topoOrder = List.of();
+    /** Dataset fields (key -> sensitive) for dynamic column expansion. */
+    private final Map<String, Boolean> datasetFieldSensitive =
+            new LinkedHashMap<>();
     private List<String> cycle = List.of();
 
     private final ReportExpressionAnalyzer analyzer =
@@ -321,6 +324,8 @@ public final class ReportDependencyGraph {
                 continue;
             }
             fieldTypes.put(key, ValueType.ofDeclared(str(field.get("type"))));
+            datasetFieldSensitive.putIfAbsent(key,
+                    Boolean.TRUE.equals(field.get("sensitive")));
             addNode("field:" + key, NodeKind.FIELD, key,
                     "$.dataset.fields." + key, Phase.NOW);
             if (Boolean.TRUE.equals(field.get("sensitive"))) {
@@ -714,6 +719,21 @@ public final class ReportDependencyGraph {
         return id;
     }
 
+    private static void collectFieldRefs(Map<String, Object> expr,
+            Set<String> out) {
+        if (expr == null) {
+            return;
+        }
+        if ("FIELD".equals(str(expr.get("kind")))
+                && str(expr.get("ref")) != null
+                && !"*".equals(str(expr.get("ref")))) {
+            out.add(str(expr.get("ref")));
+        }
+        for (Map<String, Object> arg : list(expr.get("args"))) {
+            collectFieldRefs(arg, out);
+        }
+    }
+
     private void buildTable(Map<String, Object> element, String elementId,
                             String path) {
         Map<String, Object> table = map(element.get("table"));
@@ -722,6 +742,16 @@ public final class ReportDependencyGraph {
         }
         String elementKey = elementId.substring("element:".length());
         Set<String> seenColumns = new HashSet<>();
+        // Fields already bound by an explicit column expression are
+        // not re-expanded by a dynamic template (mirror of
+        // ReportTableLayout); sensitive fields never expand.
+        Set<String> explicitFieldKeys = new HashSet<>();
+        for (Map<String, Object> column : list(table.get("columns"))) {
+            if (!Boolean.TRUE.equals(column.get("dynamic"))) {
+                collectFieldRefs(map(column.get("expression")),
+                        explicitFieldKeys);
+            }
+        }
         for (Map<String, Object> column : list(table.get("columns"))) {
             String columnKey = str(column.get("key"));
             if (columnKey == null) {
@@ -742,6 +772,24 @@ public final class ReportDependencyGraph {
                         new Context(false, Phase.NOW));
             }
             edge(columnId, elementId);
+            if (Boolean.TRUE.equals(column.get("dynamic"))) {
+                // The template expands at compile time into one leaf
+                // per unbound, non-sensitive dataset field. Those
+                // fields are real dependencies: without them the
+                // minimal projection drops a late field and Jasper
+                // validation fails with "Field not found" at render
+                // (retest 2026-12-25), and masking taint would not
+                // reach the expanded leaf.
+                for (Map.Entry<String, Boolean> field
+                        : datasetFieldSensitive.entrySet()) {
+                    if (!field.getValue()
+                            && !explicitFieldKeys.contains(
+                                    field.getKey())) {
+                        dependOnField(columnId, field.getKey());
+                        explicitFieldKeys.add(field.getKey());
+                    }
+                }
+            }
             if (column.get("footerExpression") instanceof Map) {
                 String subtotalId = "subtotal:" + elementKey + "."
                         + columnKey;

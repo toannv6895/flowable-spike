@@ -58,6 +58,7 @@ import net.sf.jasperreports.engine.type.LineStyleEnum;
 import net.sf.jasperreports.engine.type.ModeEnum;
 import net.sf.jasperreports.engine.type.OnErrorTypeEnum;
 import net.sf.jasperreports.engine.type.ResetTypeEnum;
+import net.sf.jasperreports.engine.type.PositionTypeEnum;
 import net.sf.jasperreports.engine.type.ScaleImageEnum;
 import net.sf.jasperreports.engine.type.SortFieldTypeEnum;
 import net.sf.jasperreports.engine.type.SortOrderEnum;
@@ -532,7 +533,20 @@ public final class JasperDesignCompiler {
         boolean hasTitle = bands.stream()
                 .anyMatch(b -> "TITLE".equals(str(b.get("type"))));
         String headerMode = table == null ? "NONE" : headerMode(table);
-        if (table != null && "REPEAT".equals(headerMode) && !hasPageHeader) {
+        // Master-detail band flow: when the innermost group carries an
+        // authored GROUP_HEADER (Khach hang / So chung tu / Ngay), the
+        // column header belongs under that band, not in the page
+        // header above it -- otherwise the free group text prints
+        // between the column header and the first detail row, i.e.
+        // inside the table (retest 2026-12-25). The group reprints
+        // its header on each page, so the column header still repeats
+        // on continuation pages. Groups without an authored header
+        // band (flat grouped table) keep the page-header placement.
+        String headerGroupKey = table != null
+                && "REPEAT".equals(headerMode)
+                ? headerGroupKey(definition, bands) : null;
+        if (table != null && "REPEAT".equals(headerMode)
+                && headerGroupKey == null && !hasPageHeader) {
             design.setPageHeader(tableHeaderBand(ctx, table));
         }
         if (table != null && "FIRST".equals(headerMode) && !hasTitle) {
@@ -548,6 +562,7 @@ public final class JasperDesignCompiler {
                         ? mergeBelow(jr, tableHeaderBand(ctx, table)) : jr);
                 case "PAGE_HEADER" -> design.setPageHeader(table != null
                         && "REPEAT".equals(headerMode)
+                        && headerGroupKey == null
                         ? mergeHeader(ctx, jr, table) : jr);
                 case "PAGE_FOOTER" -> design.setPageFooter(table != null
                         && "PAGE".equals(footerMode(table))
@@ -560,7 +575,13 @@ public final class JasperDesignCompiler {
                 case "NO_DATA" -> design.setNoData(jr);
                 case "DETAIL" -> ((JRDesignSection) design.getDetailSection()).addBand(jr);
                 case "GROUP_HEADER" -> ((JRDesignSection) groups
-                        .get(str(band.get("groupKey"))).getGroupHeaderSection()).addBand(jr);
+                        .get(str(band.get("groupKey"))).getGroupHeaderSection()).addBand(
+                                headerGroupKey != null
+                                        && headerGroupKey.equals(
+                                                str(band.get("groupKey")))
+                                        ? mergeBelow(jr,
+                                                tableHeaderBand(ctx, table))
+                                        : jr);
                 case "GROUP_FOOTER" -> ((JRDesignSection) groups
                         .get(str(band.get("groupKey"))).getGroupFooterSection()).addBand(
                                 table != null && !"NONE".equals(
@@ -638,9 +659,15 @@ public final class JasperDesignCompiler {
                     groups.get(str(band.get("groupKey")))
                             .setKeepTogether(true);
                 }
+                int mergedHeaderHeight = headerGroupKey != null
+                        && headerGroupKey.equals(
+                                str(band.get("groupKey")))
+                        && tableEl != null
+                        ? rowHeightPt(tableEl, "header") : 0;
                 groups.get(str(band.get("groupKey")))
                         .setMinHeightToStartNewPage(
                                 pt(lengthMm(map(band.get("height"))))
+                                        + mergedHeaderHeight
                                         + orphanRows * detailHeight
                                         + footerHeight);
             }
@@ -687,6 +714,18 @@ public final class JasperDesignCompiler {
         }
         for (Map<String, Object> element : list(band.get("elements"))) {
             addElement(ctx, jr::addElement, element);
+        }
+        // Band flow: a wrapping free text (long customer name, note)
+        // stretches its own height; elements authored below it must
+        // float down by the stretch instead of keeping their authored
+        // y and being printed over (retest 2026-12-25: Ngay de len
+        // dong thu hai cua Khach hang). Same-top elements do not move,
+        // so table cells and side-by-side fields keep their geometry.
+        for (net.sf.jasperreports.engine.JRElement element
+                : jr.getElements()) {
+            if (element instanceof JRDesignElement designElement) {
+                designElement.setPositionType(PositionTypeEnum.FLOAT);
+            }
         }
         int contentBottom = 0;
         for (net.sf.jasperreports.engine.JRElement element : jr.getElements()) {
@@ -1785,8 +1824,13 @@ public final class JasperDesignCompiler {
         for (int i = 0; i < leaves.size(); i++) {
             ReportColumnLayout.Leaf leaf = leaves.get(i);
             Map<String, Object> column = byKey.get(leaf.key());
+            // A dynamic leaf has no column node of its own (the
+            // template node carries the dependency), so also honour
+            // a directly masked field: the expanded cell must print
+            // *** instead of leaking the masked value.
             boolean masked = ctx.tainted().contains("column:"
-                    + str(element.get("key")) + "." + leaf.key());
+                    + str(element.get("key")) + "." + leaf.key())
+                    || ctx.tainted().contains("field:" + leaf.key());
             String expressionText = masked ? "\"***\""
                     : compileExpr(map(column.get("expression")));
             if (!masked && "ELLIPSIS".equals(
@@ -2096,6 +2140,32 @@ public final class JasperDesignCompiler {
         return "$V{" + name + "}";
     }
 
+    /**
+     * Innermost group whose authored GROUP_HEADER band should carry
+     * the repeating column header underneath it, or null when the
+     * header stays in the page header: no groups, no authored header
+     * band for the innermost group, or the author opted out of
+     * reprinting the group header on each page (the column header
+     * would then vanish on continuation pages).
+     */
+    private String headerGroupKey(Map<String, Object> definition,
+            List<Map<String, Object>> bands) {
+        List<Map<String, Object>> groups = list(definition.get("groups"));
+        if (groups.isEmpty()) {
+            return null;
+        }
+        Map<String, Object> innermost = groups.get(groups.size() - 1);
+        String key = str(innermost.get("key"));
+        if (key == null
+                || Boolean.FALSE.equals(innermost.get("repeatHeader"))) {
+            return null;
+        }
+        boolean authored = bands.stream().anyMatch(b ->
+                "GROUP_HEADER".equals(str(b.get("type")))
+                        && key.equals(str(b.get("groupKey"))));
+        return authored ? key : null;
+    }
+
     /** Page header content above the repeating column header. */
     private JRDesignBand mergeHeader(Ctx ctx, JRDesignBand existing,
                                      Map<String, Object> table) {
@@ -2118,6 +2188,13 @@ public final class JasperDesignCompiler {
         for (Object element : below.getElements()) {
             JRDesignElement jr = (JRDesignElement) element;
             jr.setY(jr.getY() + offset);
+            // Anchor to the band bottom: when a free text in the
+            // existing band wraps taller than authored, the band
+            // stretches and the whole merged table header/footer
+            // row moves down uniformly. FLOAT would shift each cell
+            // by the stretch above its own x-range and step the row.
+            jr.setPositionType(
+                    PositionTypeEnum.FIX_RELATIVE_TO_BOTTOM);
         }
         for (Object element : existing.getElements()) {
             below.addElement((JRDesignElement) element);
