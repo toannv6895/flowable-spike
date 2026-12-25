@@ -306,10 +306,10 @@ describe('validate client', () => {
   it('item thiếu đích page/caseList đều lỗi (khớp validator backend)', () => {
     let base = shell();
     base = insertNavNode(base, {
-      ...createNavNode('item', 'page'), path: 'trong',
+      ...createNavNode('item', 'page'), path: 'trong', targetKey: '',
     }, null, 99);
     base = insertNavNode(base, {
-      ...createNavNode('item', 'caseList'), path: 'ho-so',
+      ...createNavNode('item', 'caseList'), path: 'ho-so', targetKey: '',
     }, null, 99);
     const errors = validateShell(base, targets)
       .filter((i) => i.severity === 'error');
