@@ -21,7 +21,8 @@ import {
   startSamlLogin,
 } from './api/identitySession';
 import {
-  ApartmentOutlined, AppstoreOutlined, CheckOutlined, DownOutlined,
+  ApartmentOutlined, AppstoreOutlined, BookOutlined, CheckOutlined,
+  DownOutlined,
   ExclamationCircleOutlined,
   InboxOutlined, PartitionOutlined,
   BugOutlined, DatabaseOutlined, SafetyCertificateOutlined, ToolOutlined,
@@ -409,6 +410,7 @@ export default function App() {
                   ['records', tr('design.records'), <DatabaseOutlined key="r" aria-hidden />, undefined],
                   ['org', tr('common.organization'), <ApartmentOutlined key="o" aria-hidden />, undefined],
                   ['identity', tr('common.identity'), <SafetyCertificateOutlined key="i" aria-hidden />, undefined],
+                  ['ledger', tr('ledger.title'), <BookOutlined key="g" aria-hidden />, undefined],
                   ['logs', tr('common.logs'), <UnorderedListOutlined key="l" aria-hidden />, undefined],
                   // Đồng bộ tile Design home: Import OpenAPI là đưa
                   // nội dung lên hệ thống — icon upload (mũi tên lên).

@@ -24,6 +24,14 @@ final class ApiPaths {
     static final String TRIAL_BALANCE = BOOK + "/trial-balance";
     static final String RECONCILIATION = BOOK + "/reconciliation";
     static final String CHAIN_VERIFY = BOOK + "/chain/verify";
+    static final String CLOSE_RUNS = BOOK + "/close-runs";
+    static final String CLOSE_RUN_EXECUTE =
+            BOOK + "/close-runs/{runKey}/execute";
+    static final String CLOSE_RUNS_EXECUTE_DUE =
+            BOOK + "/close-runs/execute-due";
+    static final String DIMENSION_REPORT = BOOK + "/reports/dimension";
+    static final String TEMPLATE_PACK_APPLY =
+            "/template-packs/{packKey}/apply";
 
     private ApiPaths() {
     }

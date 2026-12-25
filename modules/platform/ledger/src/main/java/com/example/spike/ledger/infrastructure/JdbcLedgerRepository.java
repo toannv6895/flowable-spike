@@ -17,6 +17,10 @@ import org.springframework.stereotype.Repository;
 
 import com.example.spike.ledger.api.LedgerApi.AccountView;
 import com.example.spike.ledger.api.LedgerApi.BalanceRow;
+import com.example.spike.ledger.api.LedgerApi.CloseRunStatus;
+import com.example.spike.ledger.api.LedgerApi.CloseRunView;
+import com.example.spike.ledger.api.LedgerApi.ClosingRule;
+import com.example.spike.ledger.api.LedgerApi.DimensionReportRow;
 import com.example.spike.ledger.api.LedgerApi.BookView;
 import com.example.spike.ledger.api.LedgerApi.DimensionValueView;
 import com.example.spike.ledger.api.LedgerApi.DimensionView;
@@ -48,45 +52,45 @@ public class JdbcLedgerRepository {
     // --- sách ---
 
     public void insertBook(String tenant, String bookKey, String name,
-                           String actor, Instant now) {
+                           String functionalCurrency, String actor,
+                           Instant now) {
         jdbc.update("insert into ledger_book (tenant_id, book_key, name,"
-                + " last_seq, last_hash, created_by, created_at)"
-                + " values (?,?,?,0,null,?,?)",
-                tenant, bookKey, name, actor, Timestamp.from(now));
+                + " functional_currency, last_seq, last_hash, created_by,"
+                + " created_at) values (?,?,?,?,0,null,?,?)",
+                tenant, bookKey, name, functionalCurrency, actor,
+                Timestamp.from(now));
+    }
+
+    private String bookSelect() {
+        return "select book_key, name, functional_currency, last_seq,"
+                + " last_hash, created_at from ledger_book";
+    }
+
+    private BookView bookRow(java.sql.ResultSet rs)
+            throws java.sql.SQLException {
+        return new BookView(rs.getString(1), rs.getString(2),
+                rs.getString(3), rs.getLong(4), rs.getString(5),
+                rs.getTimestamp(6).toInstant());
     }
 
     public BookView book(String tenant, String bookKey) {
-        List<BookView> rows = jdbc.query(
-                "select book_key, name, last_seq, last_hash, created_at"
-                        + " from ledger_book where tenant_id=? and book_key=?",
-                (rs, i) -> new BookView(rs.getString(1), rs.getString(2),
-                        rs.getLong(3), rs.getString(4),
-                        rs.getTimestamp(5).toInstant()),
-                tenant, bookKey);
+        List<BookView> rows = jdbc.query(bookSelect()
+                        + " where tenant_id=? and book_key=?",
+                (rs, i) -> bookRow(rs), tenant, bookKey);
         return rows.isEmpty() ? null : rows.get(0);
     }
 
     public List<BookView> books(String tenant) {
-        return jdbc.query(
-                "select book_key, name, last_seq, last_hash, created_at"
-                        + " from ledger_book where tenant_id=?"
-                        + " order by book_key",
-                (rs, i) -> new BookView(rs.getString(1), rs.getString(2),
-                        rs.getLong(3), rs.getString(4),
-                        rs.getTimestamp(5).toInstant()),
-                tenant);
+        return jdbc.query(bookSelect()
+                        + " where tenant_id=? order by book_key",
+                (rs, i) -> bookRow(rs), tenant);
     }
 
     /** Khoá hàng sách trong transaction hiện tại; null nếu không có sách. */
     public BookView lockBook(String tenant, String bookKey) {
-        List<BookView> rows = jdbc.query(
-                "select book_key, name, last_seq, last_hash, created_at"
-                        + " from ledger_book where tenant_id=? and book_key=?"
-                        + " for update",
-                (rs, i) -> new BookView(rs.getString(1), rs.getString(2),
-                        rs.getLong(3), rs.getString(4),
-                        rs.getTimestamp(5).toInstant()),
-                tenant, bookKey);
+        List<BookView> rows = jdbc.query(bookSelect()
+                        + " where tenant_id=? and book_key=? for update",
+                (rs, i) -> bookRow(rs), tenant, bookKey);
         return rows.isEmpty() ? null : rows.get(0);
     }
 
@@ -371,7 +375,9 @@ public class JdbcLedgerRepository {
                     + line.currency() + "|"
                     + (line.fixedAmount() == null ? ""
                             : line.fixedAmount().toPlainString())
-                    + "|" + line.amountFromInput());
+                    + "|" + line.amountFromInput() + "|"
+                    + (line.exchangeRate() == null ? ""
+                            : line.exchangeRate().toPlainString()));
         }
         return String.join(";", parts);
     }
@@ -385,7 +391,9 @@ public class JdbcLedgerRepository {
             String[] f = part.split("\\|", -1);
             lines.add(new TemplateLineCmd(f[0], Side.valueOf(f[1]), f[2],
                     f[3].isBlank() ? null : new BigDecimal(f[3]),
-                    Boolean.parseBoolean(f[4])));
+                    Boolean.parseBoolean(f[4]),
+                    f.length > 5 && !f[5].isBlank() ? new BigDecimal(f[5])
+                            : null));
         }
         return lines;
     }
@@ -446,12 +454,14 @@ public class JdbcLedgerRepository {
         for (JournalLineView line : lines) {
             jdbc.update("insert into ledger_journal_line (journal_id,"
                     + " line_no, tenant_id, book_key, account_key, side,"
-                    + " amount, currency, dimensions_text, memo)"
-                    + " values (?,?,?,?,?,?,?,?,?,?)",
+                    + " amount, currency, exchange_rate, functional_amount,"
+                    + " dimensions_text, memo)"
+                    + " values (?,?,?,?,?,?,?,?,?,?,?,?)",
                     row.id().toString(), line.lineNo(), tenant, bookKey,
                     line.accountKey(), line.side().name(), line.amount(),
-                    line.currency(), encodeDimensions(line.dimensions()),
-                    line.memo());
+                    line.currency(), line.exchangeRate(),
+                    line.functionalAmount(),
+                    encodeDimensions(line.dimensions()), line.memo());
             for (Map.Entry<String, String> dim
                     : line.dimensions().entrySet()) {
                 jdbc.update("insert into ledger_journal_line_dimension"
@@ -465,13 +475,15 @@ public class JdbcLedgerRepository {
 
     public List<JournalLineView> lines(UUID journalId) {
         return jdbc.query("select line_no, account_key, side, amount,"
-                + " currency, dimensions_text, memo"
+                + " currency, dimensions_text, memo, exchange_rate,"
+                + " coalesce(functional_amount, amount)"
                 + " from ledger_journal_line where journal_id=?"
                 + " order by line_no",
                 (rs, i) -> new JournalLineView(rs.getInt(1), rs.getString(2),
                         Side.valueOf(rs.getString(3)), rs.getBigDecimal(4),
                         rs.getString(5), decodeDimensions(rs.getString(6)),
-                        rs.getString(7)),
+                        rs.getString(7), rs.getBigDecimal(8),
+                        rs.getBigDecimal(9)),
                 journalId.toString());
     }
 
@@ -568,7 +580,13 @@ public class JdbcLedgerRepository {
                         + " else 0 end),"
                         + " sum(case when l.side='CREDIT' then l.amount"
                         + " else 0 end),"
-                        + " coalesce(a.normal_side,'DEBIT')"
+                        + " coalesce(a.normal_side,'DEBIT'),"
+                        + " sum(case when l.side='DEBIT'"
+                        + " then coalesce(l.functional_amount, l.amount)"
+                        + " else 0 end),"
+                        + " sum(case when l.side='CREDIT'"
+                        + " then coalesce(l.functional_amount, l.amount)"
+                        + " else 0 end)"
                         + " from ledger_journal_line l"
                         + " join ledger_journal j on j.id=l.journal_id"
                         + " left join ledger_account a"
@@ -602,9 +620,13 @@ public class JdbcLedgerRepository {
         return jdbc.query(sql.toString(), (rs, i) -> {
             BigDecimal debit = rs.getBigDecimal(3);
             BigDecimal credit = rs.getBigDecimal(4);
+            BigDecimal functionalDebit = rs.getBigDecimal(6);
+            BigDecimal functionalCredit = rs.getBigDecimal(7);
             return new BalanceRow(rs.getString(1), rs.getString(2), debit,
                     credit, debit.subtract(credit),
-                    Side.valueOf(rs.getString(5)));
+                    Side.valueOf(rs.getString(5)), functionalDebit,
+                    functionalCredit,
+                    functionalDebit.subtract(functionalCredit));
         }, args.toArray());
     }
 
@@ -635,5 +657,263 @@ public class JdbcLedgerRepository {
                 row.sourceType(), row.sourceId(), row.memo(), row.reason(),
                 row.templateKey(), row.actorId(), row.idempotencyKey(),
                 row.entryHash(), row.prevHash(), row.createdAt(), lines);
+    }
+
+    // --- đóng kỳ / báo cáo dimension ---
+
+    public record CloseRunRow(String runKey, String periodKey,
+                              Instant scheduledFor, boolean lockAfterClose,
+                              List<ClosingRule> rules, String payloadHash,
+                              CloseRunStatus status, List<String> findings,
+                              UUID closingJournalId, String createdBy,
+                              Instant createdAt, String executedBy,
+                              Instant executedAt) {
+        public CloseRunView toView(String bookKey) {
+            return new CloseRunView(bookKey, runKey, periodKey,
+                    scheduledFor, lockAfterClose, rules, status, findings,
+                    closingJournalId, createdBy, createdAt, executedBy,
+                    executedAt);
+        }
+    }
+
+    static String encodeRules(List<ClosingRule> rules) {
+        List<String> parts = new ArrayList<>();
+        for (ClosingRule rule : rules) {
+            parts.add(rule.sourceAccountKey() + ">"
+                    + rule.clearingAccountKey() + ">"
+                    + (rule.dimensionKey() == null ? ""
+                            : rule.dimensionKey()));
+        }
+        return String.join(";", parts);
+    }
+
+    static List<ClosingRule> decodeRules(String text) {
+        if (text == null || text.isBlank()) {
+            return List.of();
+        }
+        List<ClosingRule> rules = new ArrayList<>();
+        for (String part : text.split(";")) {
+            String[] f = part.split(">", -1);
+            rules.add(new ClosingRule(f[0], f[1],
+                    f.length > 2 && !f[2].isBlank() ? f[2] : null));
+        }
+        return rules;
+    }
+
+    public void insertCloseRun(String tenant, String bookKey,
+                               CloseRunRow row) {
+        jdbc.update("insert into ledger_close_run (tenant_id, book_key,"
+                + " run_key, period_key, scheduled_for, lock_after_close,"
+                + " rules_text, payload_hash, status, findings_text,"
+                + " closing_journal_id, created_by, created_at,"
+                + " executed_by, executed_at)"
+                + " values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                tenant, bookKey, row.runKey(), row.periodKey(),
+                row.scheduledFor() == null ? null
+                        : Timestamp.from(row.scheduledFor()),
+                row.lockAfterClose(), encodeRules(row.rules()),
+                row.payloadHash(), row.status().name(),
+                String.join("\n", row.findings()),
+                row.closingJournalId() == null ? null
+                        : row.closingJournalId().toString(),
+                row.createdBy(), Timestamp.from(row.createdAt()),
+                row.executedBy(),
+                row.executedAt() == null ? null
+                        : Timestamp.from(row.executedAt()));
+    }
+
+    public CloseRunRow closeRun(String tenant, String bookKey,
+                                String runKey) {
+        List<CloseRunRow> rows = jdbc.query(closeRunSelect()
+                + " where tenant_id=? and book_key=? and run_key=?",
+                (rs, i) -> closeRunRow(rs), tenant, bookKey, runKey);
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    public List<CloseRunRow> closeRuns(String tenant, String bookKey) {
+        return jdbc.query(closeRunSelect()
+                + " where tenant_id=? and book_key=? order by created_at,"
+                + " run_key",
+                (rs, i) -> closeRunRow(rs), tenant, bookKey);
+    }
+
+    /** Run SCHEDULED tới hạn (scheduled_for <= now), cũ nhất trước. */
+    public List<CloseRunRow> dueCloseRuns(String tenant, String bookKey,
+                                          Instant now) {
+        return jdbc.query(closeRunSelect()
+                + " where tenant_id=? and book_key=? and status='SCHEDULED'"
+                + " and scheduled_for is not null and scheduled_for<=?"
+                + " order by scheduled_for, run_key",
+                (rs, i) -> closeRunRow(rs), tenant, bookKey,
+                Timestamp.from(now));
+    }
+
+    public boolean hasCompletedCloseRun(String tenant, String bookKey,
+                                        String periodKey) {
+        Integer count = jdbc.queryForObject(
+                "select count(*) from ledger_close_run where tenant_id=?"
+                        + " and book_key=? and period_key=?"
+                        + " and status='COMPLETED'",
+                Integer.class, tenant, bookKey, periodKey);
+        return count != null && count > 0;
+    }
+
+    public void updateCloseRun(String tenant, String bookKey, String runKey,
+                               CloseRunStatus status, List<String> findings,
+                               UUID closingJournalId, String executedBy,
+                               Instant executedAt) {
+        jdbc.update("update ledger_close_run set status=?, findings_text=?,"
+                + " closing_journal_id=?, executed_by=?, executed_at=?"
+                + " where tenant_id=? and book_key=? and run_key=?",
+                status.name(), String.join("\n", findings),
+                closingJournalId == null ? null
+                        : closingJournalId.toString(),
+                executedBy,
+                executedAt == null ? null : Timestamp.from(executedAt),
+                tenant, bookKey, runKey);
+    }
+
+    private String closeRunSelect() {
+        return "select run_key, period_key, scheduled_for,"
+                + " lock_after_close, rules_text, payload_hash, status,"
+                + " findings_text, closing_journal_id, created_by,"
+                + " created_at, executed_by, executed_at"
+                + " from ledger_close_run";
+    }
+
+    private CloseRunRow closeRunRow(java.sql.ResultSet rs)
+            throws java.sql.SQLException {
+        Timestamp scheduled = rs.getTimestamp(3);
+        String journalId = rs.getString(9);
+        Timestamp executed = rs.getTimestamp(13);
+        String findings = rs.getString(8);
+        return new CloseRunRow(rs.getString(1), rs.getString(2),
+                scheduled == null ? null : scheduled.toInstant(),
+                rs.getBoolean(4), decodeRules(rs.getString(5)),
+                rs.getString(6), CloseRunStatus.valueOf(rs.getString(7)),
+                findings == null || findings.isBlank() ? List.of()
+                        : List.of(findings.split("\n")),
+                journalId == null ? null : UUID.fromString(journalId),
+                rs.getString(10), rs.getTimestamp(11).toInstant(),
+                rs.getString(12),
+                executed == null ? null : executed.toInstant());
+    }
+
+    /**
+     * Số dư functional (debit - credit) của một tài khoản trong
+     * một kỳ, tách theo giá trị dimension khi dimensionKey khác
+     * null (valueKey null = chân chưa gắn). Chỉ journal hiệu lực
+     * trong kỳ, gồm cả journal kết chuyển trước đó nếu có.
+     */
+    public List<Object[]> accountPeriodNet(String tenant, String bookKey,
+                                           String accountKey,
+                                           String periodKey,
+                                           String dimensionKey) {
+        String valueExpr = dimensionKey == null ? "null" : "d.value_key";
+        String join = dimensionKey == null ? ""
+                : " left join ledger_journal_line_dimension d"
+                        + " on d.journal_id=l.journal_id"
+                        + " and d.line_no=l.line_no"
+                        + " and d.dimension_key=?";
+        List<Object> args = new ArrayList<>();
+        if (dimensionKey != null) {
+            args.add(dimensionKey);
+        }
+        args.add(tenant);
+        args.add(bookKey);
+        args.add(accountKey);
+        args.add(periodKey);
+        return jdbc.query("select " + valueExpr + ","
+                + " sum(case when l.side='DEBIT'"
+                + " then coalesce(l.functional_amount, l.amount)"
+                + " else -coalesce(l.functional_amount, l.amount) end)"
+                + " from ledger_journal_line l"
+                + " join ledger_journal j on j.id=l.journal_id" + join
+                + " where l.tenant_id=? and l.book_key=?"
+                + " and l.account_key=? and j.period_key=?"
+                + " group by " + valueExpr + " order by 1",
+                (rs, i) -> new Object[] {rs.getString(1),
+                        rs.getBigDecimal(2)},
+                args.toArray());
+    }
+
+    /**
+     * Báo cáo dimension functional: mọi chân trong phạm vi đều
+     * thuộc đúng một dòng (giá trị dimension hoặc chưa gắn), nên
+     * tổng dòng khớp tổng cân đối phát sinh cùng phạm vi.
+     */
+    public List<DimensionReportRow> dimensionReport(String tenant,
+                                                    String bookKey,
+                                                    String dimensionKey,
+                                                    LocalDate asOfDate,
+                                                    String periodKey) {
+        StringBuilder sql = new StringBuilder(
+                "select d.value_key, v.name,"
+                        + " sum(case when l.side='DEBIT'"
+                        + " then coalesce(l.functional_amount, l.amount)"
+                        + " else 0 end),"
+                        + " sum(case when l.side='CREDIT'"
+                        + " then coalesce(l.functional_amount, l.amount)"
+                        + " else 0 end), count(*)"
+                        + " from ledger_journal_line l"
+                        + " join ledger_journal j on j.id=l.journal_id"
+                        + " left join ledger_journal_line_dimension d"
+                        + " on d.journal_id=l.journal_id"
+                        + " and d.line_no=l.line_no"
+                        + " and d.dimension_key=?"
+                        + " left join ledger_dimension_value v"
+                        + " on v.tenant_id=l.tenant_id"
+                        + " and v.book_key=l.book_key"
+                        + " and v.dimension_key=? and v.value_key=d.value_key"
+                        + " where l.tenant_id=? and l.book_key=?");
+        List<Object> args = new ArrayList<>(
+                List.of(dimensionKey, dimensionKey, tenant, bookKey));
+        if (asOfDate != null) {
+            sql.append(" and j.effective_date<=?");
+            args.add(Date.valueOf(asOfDate));
+        }
+        if (periodKey != null) {
+            sql.append(" and j.period_key=?");
+            args.add(periodKey);
+        }
+        sql.append(" group by d.value_key, v.name order by d.value_key");
+        return jdbc.query(sql.toString(), (rs, i) -> {
+            BigDecimal debit = rs.getBigDecimal(3);
+            BigDecimal credit = rs.getBigDecimal(4);
+            return new DimensionReportRow(rs.getString(1), rs.getString(2),
+                    debit, credit, debit.subtract(credit), rs.getLong(5));
+        }, args.toArray());
+    }
+
+    /** Tổng debit/credit functional cùng phạm vi báo cáo. */
+    public BigDecimal[] functionalTotals(String tenant, String bookKey,
+                                         LocalDate asOfDate,
+                                         String periodKey) {
+        StringBuilder sql = new StringBuilder(
+                "select coalesce(sum(case when l.side='DEBIT'"
+                        + " then coalesce(l.functional_amount, l.amount)"
+                        + " else 0 end),0),"
+                        + " coalesce(sum(case when l.side='CREDIT'"
+                        + " then coalesce(l.functional_amount, l.amount)"
+                        + " else 0 end),0)"
+                        + " from ledger_journal_line l"
+                        + " join ledger_journal j on j.id=l.journal_id"
+                        + " where l.tenant_id=? and l.book_key=?");
+        List<Object> args = new ArrayList<>(List.of(tenant, bookKey));
+        if (asOfDate != null) {
+            sql.append(" and j.effective_date<=?");
+            args.add(Date.valueOf(asOfDate));
+        }
+        if (periodKey != null) {
+            sql.append(" and j.period_key=?");
+            args.add(periodKey);
+        }
+        List<BigDecimal[]> rows = jdbc.query(sql.toString(),
+                (rs, i) -> new BigDecimal[] {rs.getBigDecimal(1),
+                        rs.getBigDecimal(2)},
+                args.toArray());
+        return rows.isEmpty()
+                ? new BigDecimal[] {BigDecimal.ZERO, BigDecimal.ZERO}
+                : rows.get(0);
     }
 }
