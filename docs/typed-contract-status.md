@@ -26,9 +26,9 @@ model hiện có. Kiểu trường khớp CaseDataContractEnforcer CMMN
   (reader kiểm tra được).
 - UI: Design → model BPMN/CMMN/DMN → tab Sơ đồ | Hợp đồng
   (đầu vào/đầu ra mỗi dòng `tên:kiểu*`, consumer + binding).
-- Flyway V68 `typed_contract` + `typed_contract_pin` (JPA entity
+- Flyway V69 `typed_contract` + `typed_contract_pin` (JPA entity
   tạo bảng ở dev). Lưu ý merge: branch song song có thể trùng
-  số V68, integrator đổi số khi merge.
+  số V68, integrator đã đổi thành V69 khi merge 2026-12-25.
 
 ## Chưa làm / partial
 
