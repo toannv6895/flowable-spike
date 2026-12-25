@@ -22,33 +22,53 @@ import java.util.Set;
  */
 public final class ReportMath {
 
+    /** ROUND scale clamp: money/percent need at most a few digits. */
+    static final int MIN_ROUND_SCALE = -6;
+    static final int MAX_ROUND_SCALE = 10;
+    /** Operands/results beyond this precision are refused (null). */
+    static final int MAX_PRECISION = 100;
+    static final int MAX_ABS_SCALE = 100;
+
     private ReportMath() {
+    }
+
+    private static boolean bounded(BigDecimal value) {
+        return value != null && value.precision() <= MAX_PRECISION
+                && Math.abs(value.scale()) <= MAX_ABS_SCALE;
+    }
+
+    private static BigDecimal boundedResult(BigDecimal value) {
+        return bounded(value) ? value : null;
     }
 
     public static BigDecimal add(Object a, Object b) {
         BigDecimal x = ReportExpressionEvaluator.decimal(a);
         BigDecimal y = ReportExpressionEvaluator.decimal(b);
-        return x == null || y == null ? null : x.add(y);
+        return !bounded(x) || !bounded(y) ? null
+                : boundedResult(x.add(y));
     }
 
     public static BigDecimal subtract(Object a, Object b) {
         BigDecimal x = ReportExpressionEvaluator.decimal(a);
         BigDecimal y = ReportExpressionEvaluator.decimal(b);
-        return x == null || y == null ? null : x.subtract(y);
+        return !bounded(x) || !bounded(y) ? null
+                : boundedResult(x.subtract(y));
     }
 
     public static BigDecimal multiply(Object a, Object b) {
         BigDecimal x = ReportExpressionEvaluator.decimal(a);
         BigDecimal y = ReportExpressionEvaluator.decimal(b);
-        return x == null || y == null ? null : x.multiply(y);
+        return !bounded(x) || !bounded(y) ? null
+                : boundedResult(x.multiply(y));
     }
 
     /** Division by zero yields null, per the validator contract. */
     public static BigDecimal divide(Object a, Object b) {
         BigDecimal x = ReportExpressionEvaluator.decimal(a);
         BigDecimal y = ReportExpressionEvaluator.decimal(b);
-        return x == null || y == null || y.signum() == 0 ? null
-                : x.divide(y, 10, RoundingMode.HALF_UP).stripTrailingZeros();
+        return !bounded(x) || !bounded(y) || y.signum() == 0 ? null
+                : boundedResult(x.divide(y, 10, RoundingMode.HALF_UP)
+                        .stripTrailingZeros());
     }
 
     public static BigDecimal abs(Object a) {
@@ -59,8 +79,15 @@ public final class ReportMath {
     public static BigDecimal round(Object a, Object scale) {
         BigDecimal x = ReportExpressionEvaluator.decimal(a);
         BigDecimal s = ReportExpressionEvaluator.decimal(scale);
-        return x == null ? null : x.setScale(s == null ? 0 : s.intValue(),
-                RoundingMode.HALF_UP);
+        if (!bounded(x)) {
+            return null;
+        }
+        // Unclamped scale is a CPU/memory bomb: setScale(100_000_000)
+        // materialises a hundred million digits (QA 2026-12-25: 80s).
+        int wanted = s == null ? 0 : s.intValue();
+        int clamped = Math.max(MIN_ROUND_SCALE,
+                Math.min(MAX_ROUND_SCALE, wanted));
+        return x.setScale(clamped, RoundingMode.HALF_UP);
     }
 
     public static Object coalesce(Object... values) {
@@ -101,6 +128,14 @@ public final class ReportMath {
         BigDecimal x = ReportExpressionEvaluator.decimal(value);
         if (x == null) {
             return null;
+        }
+        if (!bounded(x)) {
+            // DecimalFormat expands 1E+1000000 into a million digits;
+            // engineering notation stays short, absurd precision is
+            // refused instead of printed.
+            return x.precision() <= MAX_PRECISION
+                    ? x.stripTrailingZeros().toEngineeringString()
+                    : null;
         }
         DecimalFormat format = new DecimalFormat(
                 pattern == null ? "#,##0" : pattern,

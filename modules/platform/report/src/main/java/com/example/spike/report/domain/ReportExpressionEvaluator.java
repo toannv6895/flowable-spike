@@ -65,17 +65,10 @@ public final class ReportExpressionEvaluator {
                 BigDecimal value = decimal(evaluate(args.get(0), ctx));
                 yield value == null ? null : value.abs();
             }
-            case "ROUND" -> {
-                BigDecimal value = decimal(evaluate(args.get(0), ctx));
-                int scale = args.size() > 1
-                        ? decimal(evaluate(args.get(1), ctx)).intValue() : 0;
-                yield value == null ? null : value.setScale(scale, RoundingMode.HALF_UP);
-            }
-            case "FORMAT_NUMBER" -> {
-                BigDecimal value = decimal(evaluate(args.get(0), ctx));
-                yield value == null ? null
-                        : String.format(Locale.forLanguageTag("vi-VN"), "%,.0f", value);
-            }
+            case "ROUND" -> ReportMath.round(evaluate(args.get(0), ctx),
+                    args.size() > 1 ? evaluate(args.get(1), ctx) : 0);
+            case "FORMAT_NUMBER" -> ReportMath.formatNumber(
+                    evaluate(args.get(0), ctx), "#,##0");
             case "FORMAT_DATE" -> {
                 Object value = evaluate(args.get(0), ctx);
                 yield value == null ? null : formatDate(value);
@@ -108,17 +101,11 @@ public final class ReportExpressionEvaluator {
     }
 
     private Object arithmetic(String operator, Object left, Object right) {
-        BigDecimal a = decimal(left);
-        BigDecimal b = decimal(right);
-        if (a == null || b == null) {
-            return null;
-        }
         return switch (operator) {
-            case "ADD" -> a.add(b);
-            case "SUBTRACT" -> a.subtract(b);
-            case "MULTIPLY" -> a.multiply(b);
-            case "DIVIDE" -> b.signum() == 0 ? null
-                    : a.divide(b, 10, RoundingMode.HALF_UP).stripTrailingZeros();
+            case "ADD" -> ReportMath.add(left, right);
+            case "SUBTRACT" -> ReportMath.subtract(left, right);
+            case "MULTIPLY" -> ReportMath.multiply(left, right);
+            case "DIVIDE" -> ReportMath.divide(left, right);
             default -> throw new IllegalArgumentException(operator);
         };
     }
@@ -168,8 +155,12 @@ public final class ReportExpressionEvaluator {
         if (value instanceof Number n) {
             return new BigDecimal(n.toString());
         }
+        String text = String.valueOf(value).trim();
+        if (text.length() > 100) {
+            return null;
+        }
         try {
-            return new BigDecimal(String.valueOf(value).trim());
+            return new BigDecimal(text);
         } catch (NumberFormatException e) {
             return null;
         }

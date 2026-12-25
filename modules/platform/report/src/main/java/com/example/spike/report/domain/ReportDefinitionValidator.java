@@ -1094,6 +1094,23 @@ public final class ReportDefinitionValidator {
                     ctx.error("REPORT_EXPRESSION_LITERAL", path,
                             "Giá trị cố định tối đa 500 ký tự");
                 }
+                if (value instanceof Number number) {
+                    // Same bounds as parameters: an unbounded literal
+                    // (1E+1000000) is a format/arithmetic bomb.
+                    try {
+                        java.math.BigDecimal decimal =
+                                new java.math.BigDecimal(number.toString());
+                        if (decimal.precision() > 38
+                                || decimal.scale() > 20
+                                || decimal.scale() < -20) {
+                            ctx.error("REPORT_EXPRESSION_LITERAL", path,
+                                    "Giá trị số cố định vượt giới hạn");
+                        }
+                    } catch (NumberFormatException e) {
+                        ctx.error("REPORT_EXPRESSION_LITERAL", path,
+                                "Giá trị số cố định không hợp lệ");
+                    }
+                }
             }
             case "FIELD" -> requireRef(ctx, ctx.fields, expr, path, "Trường dữ liệu không tồn tại");
             case "PARAMETER" -> requireRef(ctx, ctx.parameters, expr, path,

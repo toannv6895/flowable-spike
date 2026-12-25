@@ -16,6 +16,10 @@ import java.util.Locale;
 public final class ReportImageSource {
 
     public static final int MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+    /** Header-declared dimensions cap: a 875KB PNG can declare
+     * 30000x30000 (900M pixels) and OOM the decoder (QA 2026-12-25). */
+    public static final int MAX_IMAGE_DIMENSION = 12_000;
+    public static final long MAX_IMAGE_PIXELS = 40_000_000L;
 
     private ReportImageSource() {
     }
@@ -75,7 +79,41 @@ public final class ReportImageSource {
             throw new IllegalArgumentException(
                     "REPORT_IMAGE_FORMAT: chỉ nhận ảnh PNG/JPEG/GIF đúng định dạng khai báo");
         }
+        assertDimensions(bytes, actual);
         return bytes.clone();
+    }
+
+    /** Reads only the image header; never decodes pixel data. */
+    private static void assertDimensions(byte[] bytes, String mime) {
+        var readers = javax.imageio.ImageIO
+                .getImageReadersByMIMEType(mime);
+        if (!readers.hasNext()) {
+            throw new IllegalArgumentException(
+                    "REPORT_IMAGE_FORMAT: không đọc được đầu ảnh");
+        }
+        var reader = readers.next();
+        try (var input = new javax.imageio.stream
+                .MemoryCacheImageInputStream(
+                        new java.io.ByteArrayInputStream(bytes))) {
+            reader.setInput(input);
+            int width = reader.getWidth(0);
+            int height = reader.getHeight(0);
+            if (width <= 0 || height <= 0
+                    || width > MAX_IMAGE_DIMENSION
+                    || height > MAX_IMAGE_DIMENSION
+                    || (long) width * height > MAX_IMAGE_PIXELS) {
+                throw new IllegalArgumentException(
+                        "REPORT_IMAGE_SIZE: kích thước ảnh vượt giới hạn "
+                                + MAX_IMAGE_DIMENSION + "px / "
+                                + (MAX_IMAGE_PIXELS / 1_000_000)
+                                + " megapixel");
+            }
+        } catch (java.io.IOException e) {
+            throw new IllegalArgumentException(
+                    "REPORT_IMAGE_FORMAT: đầu ảnh không hợp lệ", e);
+        } finally {
+            reader.dispose();
+        }
     }
 
     private static String sniff(byte[] b) {
