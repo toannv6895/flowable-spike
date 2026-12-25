@@ -23,5 +23,88 @@
         "value": "APPROVED"
       }
     }
+  },
+  {
+    "key": "acct_trial_balance",
+    "labels": {
+      "vi": "Cân đối phát sinh theo tài khoản",
+      "en": "Trial balance by account"
+    },
+    "definition": {
+      "sourceTypeKey": "acct_gl_account",
+      "groupByField": "code",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "openingDebit"
+        },
+        {
+          "function": "SUM",
+          "field": "openingCredit"
+        },
+        {
+          "function": "SUM",
+          "field": "debitTotal"
+        },
+        {
+          "function": "SUM",
+          "field": "creditTotal"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": null
+    }
+  },
+  {
+    "key": "acct_general_ledger",
+    "labels": {
+      "vi": "Sổ cái theo tài khoản",
+      "en": "General ledger by account"
+    },
+    "definition": {
+      "sourceTypeKey": "acct_journal_line",
+      "groupByField": "accountCode",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "debit"
+        },
+        {
+          "function": "SUM",
+          "field": "credit"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": null
+    }
+  },
+  {
+    "key": "acct_stock_by_warehouse",
+    "labels": {
+      "vi": "Tồn theo kho",
+      "en": "Stock by warehouse"
+    },
+    "definition": {
+      "sourceTypeKey": "acct_stock_balance",
+      "groupByField": "warehouse",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "qty"
+        },
+        {
+          "function": "SUM",
+          "field": "amount"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": null
+    }
   }
 ]

@@ -76,6 +76,11 @@ class TemplateDefinitionsContractTest {
     }
 
     @Test
+    void accountingDefinitionsMatchPackage() throws Exception {
+        checkPackage("accounting", 10, 8);
+    }
+
+    @Test
     void bothPackagesCoverEveryBindingKind() throws Exception {
         Set<String> seen = new HashSet<>();
         for (String pkg : new String[] {"mini-management",

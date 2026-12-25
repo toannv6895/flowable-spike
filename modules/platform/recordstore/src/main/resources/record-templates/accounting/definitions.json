@@ -1155,6 +1155,1155 @@
         "outcomes": [],
         "schemaVersion": 2
       }
+    },
+    {
+      "key": "acctTrialBalancePage",
+      "modelType": "page",
+      "name": {
+        "vi": "Bảng cân đối phát sinh",
+        "en": "Trial balance"
+      },
+      "schema": {
+        "key": "acctTrialBalancePage",
+        "modelType": "page",
+        "name": {
+          "vi": "Bảng cân đối phát sinh",
+          "en": "Trial balance"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "trialHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Bảng cân đối phát sinh",
+              "en": "Trial balance"
+            }
+          },
+          {
+            "id": "trialTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Cân đối theo tài khoản",
+              "en": "Balance by account"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "trialDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "trialHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "acct_gl_account",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Mã tài khoản",
+                    "en": "Account code"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "name",
+                  "label": {
+                    "vi": "Tên tài khoản",
+                    "en": "Account name"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "normalSide",
+                  "label": {
+                    "vi": "Dư bình thường",
+                    "en": "Normal side"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "openingDebit",
+                  "label": {
+                    "vi": "Dư đầu kỳ Nợ",
+                    "en": "Opening debit"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                },
+                {
+                  "name": "openingCredit",
+                  "label": {
+                    "vi": "Dư đầu kỳ Có",
+                    "en": "Opening credit"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                },
+                {
+                  "name": "debitTotal",
+                  "label": {
+                    "vi": "Phát sinh Nợ",
+                    "en": "Debit movement"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                },
+                {
+                  "name": "creditTotal",
+                  "label": {
+                    "vi": "Phát sinh Có",
+                    "en": "Credit movement"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                },
+                {
+                  "name": "balance",
+                  "label": {
+                    "vi": "Số dư cuối kỳ",
+                    "en": "Closing balance"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                }
+              ],
+              "searchFields": [
+                "code",
+                "name"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedGlAccountId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "trialDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết tài khoản",
+              "en": "Account detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "acct_gl_account",
+              "recordIdVariable": "selectedGlAccountId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "code",
+                  "readOnly": true
+                },
+                {
+                  "name": "name"
+                },
+                {
+                  "name": "normalSide"
+                },
+                {
+                  "name": "openingDebit"
+                },
+                {
+                  "name": "openingCredit"
+                },
+                {
+                  "name": "debitTotal",
+                  "readOnly": true
+                },
+                {
+                  "name": "creditTotal",
+                  "readOnly": true
+                },
+                {
+                  "name": "balance",
+                  "readOnly": true
+                }
+              ]
+            }
+          },
+          {
+            "id": "trialKpi",
+            "type": "kpi",
+            "label": {
+              "vi": "Phát sinh Nợ tài khoản chọn",
+              "en": "Selected account debit movement"
+            },
+            "span": 6,
+            "recordBinding": {
+              "typeKey": "acct_gl_account",
+              "recordIdVariable": "selectedGlAccountId",
+              "field": "debitTotal"
+            },
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "acct_gl_account",
+              "recordIdVariable": "selectedGlAccountId",
+              "field": "debitTotal",
+              "refreshOn": [
+                "rowSelect",
+                "actionDone"
+              ]
+            }
+          },
+          {
+            "id": "trialChart",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "Cân đối phát sinh theo tài khoản",
+              "en": "Trial balance by account"
+            },
+            "span": 12,
+            "reportKey": "acct_trial_balance",
+            "recordBinding": {
+              "typeKey": "acct_gl_account"
+            }
+          },
+          {
+            "id": "trialHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "acct_gl_account",
+              "recordIdVariable": "selectedGlAccountId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "acctGeneralLedgerPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Sổ cái",
+        "en": "General ledger"
+      },
+      "schema": {
+        "key": "acctGeneralLedgerPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Sổ cái",
+          "en": "General ledger"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "ledgerHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Sổ cái",
+              "en": "General ledger"
+            }
+          },
+          {
+            "id": "journalTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Bút toán",
+              "en": "Journal entries"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "journalHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "acct_journal_entry",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Số chứng từ",
+                    "en": "Document no."
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "entryDate",
+                  "label": {
+                    "vi": "Ngày ghi sổ",
+                    "en": "Posting date"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "localDate"
+                },
+                {
+                  "name": "period",
+                  "label": {
+                    "vi": "Kỳ",
+                    "en": "Period"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "totalDebit",
+                  "label": {
+                    "vi": "Tổng Nợ",
+                    "en": "Total debit"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                },
+                {
+                  "name": "totalCredit",
+                  "label": {
+                    "vi": "Tổng Có",
+                    "en": "Total credit"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                }
+              ],
+              "searchFields": [
+                "code"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedJournalId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "journalPost",
+            "type": "actionButton",
+            "label": {
+              "vi": "Ghi sổ",
+              "en": "Post"
+            },
+            "actionKey": "acct_post_journal_entry",
+            "span": 4,
+            "variant": "primary",
+            "confirm": {
+              "title": {
+                "vi": "Ghi sổ",
+                "en": "Post"
+              },
+              "message": {
+                "vi": "Xác nhận thực hiện?",
+                "en": "Confirm?"
+              }
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "journalTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "ledgerLineTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "journalHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "acct_journal_entry",
+              "recordIdVariable": "selectedJournalId"
+            }
+          },
+          {
+            "id": "journalReverse",
+            "type": "actionButton",
+            "label": {
+              "vi": "Đảo bút toán",
+              "en": "Reverse"
+            },
+            "actionKey": "acct_reverse_journal_entry",
+            "span": 4,
+            "variant": "default",
+            "confirm": {
+              "title": {
+                "vi": "Đảo bút toán",
+                "en": "Reverse"
+              },
+              "message": {
+                "vi": "Xác nhận thực hiện?",
+                "en": "Confirm?"
+              }
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "journalTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "ledgerLineTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "journalHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "acct_journal_entry",
+              "recordIdVariable": "selectedJournalId"
+            }
+          },
+          {
+            "id": "ledgerLineTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Dòng sổ cái",
+              "en": "Ledger lines"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "ledgerLineDetail"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "acct_journal_line",
+              "columns": [
+                {
+                  "name": "entryDate",
+                  "label": {
+                    "vi": "Ngày ghi sổ",
+                    "en": "Posting date"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "localDate"
+                },
+                {
+                  "name": "docCode",
+                  "label": {
+                    "vi": "Số chứng từ",
+                    "en": "Document no."
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "accountCode",
+                  "label": {
+                    "vi": "Tài khoản",
+                    "en": "Account"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "description",
+                  "label": {
+                    "vi": "Diễn giải",
+                    "en": "Description"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "debit",
+                  "label": {
+                    "vi": "Nợ",
+                    "en": "Debit"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                },
+                {
+                  "name": "credit",
+                  "label": {
+                    "vi": "Có",
+                    "en": "Credit"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                },
+                {
+                  "name": "runningBalance",
+                  "label": {
+                    "vi": "Số dư luỹ kế",
+                    "en": "Running balance"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                }
+              ],
+              "searchFields": [
+                "docCode",
+                "accountCode"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedJournalLineId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "ledgerLineDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết dòng sổ cái",
+              "en": "Ledger line detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "acct_journal_line",
+              "recordIdVariable": "selectedJournalLineId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "accountCode",
+                  "readOnly": true
+                },
+                {
+                  "name": "docCode",
+                  "readOnly": true
+                },
+                {
+                  "name": "entryDate",
+                  "readOnly": true
+                },
+                {
+                  "name": "period",
+                  "readOnly": true
+                },
+                {
+                  "name": "description"
+                },
+                {
+                  "name": "debit",
+                  "readOnly": true
+                },
+                {
+                  "name": "credit",
+                  "readOnly": true
+                },
+                {
+                  "name": "runningBalance",
+                  "readOnly": true
+                }
+              ]
+            }
+          },
+          {
+            "id": "ledgerChart",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "Sổ cái theo tài khoản",
+              "en": "General ledger by account"
+            },
+            "span": 12,
+            "reportKey": "acct_general_ledger",
+            "recordBinding": {
+              "typeKey": "acct_journal_line"
+            }
+          },
+          {
+            "id": "journalHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "acct_journal_entry",
+              "recordIdVariable": "selectedJournalId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "acctWarehousePage",
+      "modelType": "page",
+      "name": {
+        "vi": "Kho",
+        "en": "Warehouse"
+      },
+      "schema": {
+        "key": "acctWarehousePage",
+        "modelType": "page",
+        "name": {
+          "vi": "Kho",
+          "en": "Warehouse"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "warehouseHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Kho",
+              "en": "Warehouse"
+            }
+          },
+          {
+            "id": "stockTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Tồn kho",
+              "en": "Stock on hand"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "stockDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "stockHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "acct_stock_balance",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Mã tồn (hàng@kho)",
+                    "en": "Balance code (item@warehouse)"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "itemCode",
+                  "label": {
+                    "vi": "Mã hàng",
+                    "en": "Item code"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "itemName",
+                  "label": {
+                    "vi": "Tên hàng",
+                    "en": "Item name"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "warehouse",
+                  "label": {
+                    "vi": "Kho",
+                    "en": "Warehouse"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "unit",
+                  "label": {
+                    "vi": "Đơn vị tính",
+                    "en": "Unit"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "qty",
+                  "label": {
+                    "vi": "Số lượng tồn",
+                    "en": "Quantity on hand"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "number"
+                },
+                {
+                  "name": "unitCost",
+                  "label": {
+                    "vi": "Đơn giá vốn",
+                    "en": "Unit cost"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                },
+                {
+                  "name": "amount",
+                  "label": {
+                    "vi": "Giá trị tồn",
+                    "en": "Stock value"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                }
+              ],
+              "searchFields": [
+                "code",
+                "itemCode"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedStockId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "stockDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết tồn kho",
+              "en": "Stock detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "acct_stock_balance",
+              "recordIdVariable": "selectedStockId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "code",
+                  "readOnly": true
+                },
+                {
+                  "name": "itemCode"
+                },
+                {
+                  "name": "itemName"
+                },
+                {
+                  "name": "warehouse"
+                },
+                {
+                  "name": "unit"
+                },
+                {
+                  "name": "qty",
+                  "readOnly": true
+                },
+                {
+                  "name": "unitCost"
+                },
+                {
+                  "name": "amount",
+                  "readOnly": true
+                }
+              ]
+            }
+          },
+          {
+            "id": "stockAdjust",
+            "type": "actionButton",
+            "label": {
+              "vi": "Điều chỉnh tồn",
+              "en": "Adjust stock"
+            },
+            "actionKey": "acct_adjust_stock_balance",
+            "span": 4,
+            "variant": "default",
+            "confirm": {
+              "title": {
+                "vi": "Điều chỉnh tồn",
+                "en": "Adjust stock"
+              },
+              "message": {
+                "vi": "Xác nhận thực hiện?",
+                "en": "Confirm?"
+              }
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "stockTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "stockDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "stockHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "acct_stock_balance",
+              "recordIdVariable": "selectedStockId",
+              "inputs": [
+                {
+                  "name": "qtyDelta",
+                  "label": {
+                    "vi": "Số điều chỉnh (+/-)",
+                    "en": "Adjustment (+/-)"
+                  },
+                  "required": true
+                }
+              ]
+            }
+          },
+          {
+            "id": "stockKpi",
+            "type": "kpi",
+            "label": {
+              "vi": "Số lượng tồn",
+              "en": "Quantity on hand"
+            },
+            "span": 6,
+            "recordBinding": {
+              "typeKey": "acct_stock_balance",
+              "recordIdVariable": "selectedStockId",
+              "field": "qty"
+            },
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "acct_stock_balance",
+              "recordIdVariable": "selectedStockId",
+              "field": "qty",
+              "refreshOn": [
+                "rowSelect",
+                "actionDone"
+              ]
+            }
+          },
+          {
+            "id": "stockChart",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "Tồn theo kho",
+              "en": "Stock by warehouse"
+            },
+            "span": 12,
+            "reportKey": "acct_stock_by_warehouse",
+            "recordBinding": {
+              "typeKey": "acct_stock_balance"
+            }
+          },
+          {
+            "id": "stockHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "acct_stock_balance",
+              "recordIdVariable": "selectedStockId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "acctJournalForm",
+      "modelType": "form",
+      "name": {
+        "vi": "Bút toán",
+        "en": "Journal entry"
+      },
+      "schema": {
+        "key": "acctJournalForm",
+        "modelType": "form",
+        "name": {
+          "vi": "Bút toán",
+          "en": "Journal entry"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "recordId",
+            "type": "hidden",
+            "label": "",
+            "variable": "recordId"
+          },
+          {
+            "id": "journalFormCode",
+            "type": "text",
+            "label": {
+              "vi": "Số chứng từ",
+              "en": "Document no."
+            },
+            "variable": "code",
+            "span": 6,
+            "disabled": false,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "acct_journal_entry",
+              "recordIdVariable": "recordId",
+              "field": "code",
+              "refreshOn": [
+                "recordSaved",
+                "actionDone"
+              ]
+            }
+          },
+          {
+            "id": "journalFormEntryDate",
+            "type": "date",
+            "label": {
+              "vi": "Ngày ghi sổ",
+              "en": "Posting date"
+            },
+            "variable": "entryDate",
+            "span": 6,
+            "disabled": false,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "acct_journal_entry",
+              "recordIdVariable": "recordId",
+              "field": "entryDate",
+              "refreshOn": [
+                "recordSaved",
+                "actionDone"
+              ]
+            }
+          },
+          {
+            "id": "journalFormPeriod",
+            "type": "text",
+            "label": {
+              "vi": "Kỳ",
+              "en": "Period"
+            },
+            "variable": "period",
+            "span": 6,
+            "disabled": false,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "acct_journal_entry",
+              "recordIdVariable": "recordId",
+              "field": "period",
+              "refreshOn": [
+                "recordSaved",
+                "actionDone"
+              ]
+            }
+          },
+          {
+            "id": "journalFormDescription",
+            "type": "text",
+            "label": {
+              "vi": "Diễn giải",
+              "en": "Description"
+            },
+            "variable": "description",
+            "span": 6,
+            "disabled": false,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "acct_journal_entry",
+              "recordIdVariable": "recordId",
+              "field": "description",
+              "refreshOn": [
+                "recordSaved",
+                "actionDone"
+              ]
+            }
+          },
+          {
+            "id": "journalFormTotalDebit",
+            "type": "currency",
+            "label": {
+              "vi": "Tổng Nợ",
+              "en": "Total debit"
+            },
+            "variable": "totalDebit",
+            "span": 6,
+            "disabled": true,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "acct_journal_entry",
+              "recordIdVariable": "recordId",
+              "field": "totalDebit",
+              "refreshOn": [
+                "recordSaved",
+                "actionDone"
+              ]
+            }
+          },
+          {
+            "id": "journalFormTotalCredit",
+            "type": "currency",
+            "label": {
+              "vi": "Tổng Có",
+              "en": "Total credit"
+            },
+            "variable": "totalCredit",
+            "span": 6,
+            "disabled": true,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "acct_journal_entry",
+              "recordIdVariable": "recordId",
+              "field": "totalCredit",
+              "refreshOn": [
+                "recordSaved",
+                "actionDone"
+              ]
+            }
+          },
+          {
+            "id": "journalFormLines",
+            "type": "masterDetail",
+            "label": {
+              "vi": "Dòng bút toán",
+              "en": "Lines"
+            },
+            "columns": [
+              {
+                "name": "account",
+                "label": {
+                  "vi": "Tài khoản",
+                  "en": "Account"
+                }
+              },
+              {
+                "name": "accountCode",
+                "label": {
+                  "vi": "Mã tài khoản",
+                  "en": "Account code"
+                }
+              },
+              {
+                "name": "docCode",
+                "label": {
+                  "vi": "Số chứng từ",
+                  "en": "Document no."
+                }
+              },
+              {
+                "name": "entryDate",
+                "label": {
+                  "vi": "Ngày ghi sổ",
+                  "en": "Posting date"
+                },
+                "cellType": "localDate"
+              },
+              {
+                "name": "period",
+                "label": {
+                  "vi": "Kỳ",
+                  "en": "Period"
+                }
+              },
+              {
+                "name": "description",
+                "label": {
+                  "vi": "Diễn giải",
+                  "en": "Description"
+                }
+              },
+              {
+                "name": "debit",
+                "label": {
+                  "vi": "Nợ",
+                  "en": "Debit"
+                },
+                "cellType": "currency"
+              },
+              {
+                "name": "credit",
+                "label": {
+                  "vi": "Có",
+                  "en": "Credit"
+                },
+                "cellType": "currency"
+              },
+              {
+                "name": "runningBalance",
+                "label": {
+                  "vi": "Số dư luỹ kế",
+                  "en": "Running balance"
+                },
+                "cellType": "currency"
+              }
+            ],
+            "recordBinding": {
+              "typeKey": "acct_journal_entry",
+              "recordIdVariable": "recordId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "lines"
+                }
+              ]
+            }
+          },
+          {
+            "id": "journalFormPost",
+            "type": "actionButton",
+            "label": {
+              "vi": "Ghi sổ",
+              "en": "Post"
+            },
+            "actionKey": "acct_post_journal_entry",
+            "variant": "primary",
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "journalFormLines"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "acct_journal_entry",
+              "recordIdVariable": "recordId"
+            }
+          }
+        ]
+      }
     }
   ],
   "note": "Biểu mẫu/Trang mẫu mẫu dựng bằng element hiện có + field binding bản ghi theo docs/core-generic/define-integration-plan.md §3. Loader template chuyển hợp đồng này sang schema element hiện có + recordBinding/valueSource của lát A và publish qua Design khi cài gói (core-define integrator 2026-12-24); field giàu mang đủ sang bản publish (columns/searchFields/selectionVariable/pageSize/showTotal/selectable, fields/mode, limit, inputs/confirm, events, refreshOn; excelMode trực tiếp trên bảng) — lát A còn lại 2026-12-24, chọn dòng nạp id vào chi tiết/nút kề bên. Nhân bản đổi key màn hình + typeKey/actionKey theo hậu tố.",

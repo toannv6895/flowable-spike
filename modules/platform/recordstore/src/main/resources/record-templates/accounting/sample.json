@@ -63,5 +63,245 @@
       "qty": "1",
       "unitPrice": "60000"
     }
+  },
+  {
+    "sampleKey": "gl-111",
+    "typeKey": "acct_gl_account",
+    "businessKey": "111",
+    "data": {
+      "code": "111",
+      "name": "Tiền mặt",
+      "normalSide": "DEBIT",
+      "openingDebit": "100000000",
+      "openingCredit": "0"
+    }
+  },
+  {
+    "sampleKey": "gl-112",
+    "typeKey": "acct_gl_account",
+    "businessKey": "112",
+    "data": {
+      "code": "112",
+      "name": "Tiền gửi ngân hàng",
+      "normalSide": "DEBIT",
+      "openingDebit": "500000000",
+      "openingCredit": "0"
+    }
+  },
+  {
+    "sampleKey": "gl-131",
+    "typeKey": "acct_gl_account",
+    "businessKey": "131",
+    "data": {
+      "code": "131",
+      "name": "Phải thu khách hàng",
+      "normalSide": "DEBIT",
+      "openingDebit": "200000000",
+      "openingCredit": "0"
+    }
+  },
+  {
+    "sampleKey": "gl-156",
+    "typeKey": "acct_gl_account",
+    "businessKey": "156",
+    "data": {
+      "code": "156",
+      "name": "Hàng hoá",
+      "normalSide": "DEBIT",
+      "openingDebit": "300000000",
+      "openingCredit": "0"
+    }
+  },
+  {
+    "sampleKey": "gl-331",
+    "typeKey": "acct_gl_account",
+    "businessKey": "331",
+    "data": {
+      "code": "331",
+      "name": "Phải trả người bán",
+      "normalSide": "CREDIT",
+      "openingDebit": "0",
+      "openingCredit": "250000000"
+    }
+  },
+  {
+    "sampleKey": "gl-411",
+    "typeKey": "acct_gl_account",
+    "businessKey": "411",
+    "data": {
+      "code": "411",
+      "name": "Vốn đầu tư của chủ sở hữu",
+      "normalSide": "CREDIT",
+      "openingDebit": "0",
+      "openingCredit": "850000000"
+    }
+  },
+  {
+    "sampleKey": "je-001",
+    "typeKey": "acct_journal_entry",
+    "businessKey": "JE-001",
+    "data": {
+      "code": "JE-001",
+      "entryDate": "2026-12-01",
+      "period": "2026-12",
+      "description": "Thu tiền khách hàng"
+    }
+  },
+  {
+    "sampleKey": "je-001-line-1",
+    "typeKey": "acct_journal_line",
+    "parentSampleKey": "je-001",
+    "data": {
+      "account": "$sample:gl-111",
+      "accountCode": "111",
+      "docCode": "JE-001",
+      "entryDate": "2026-12-01",
+      "period": "2026-12",
+      "description": "Thu tiền khách hàng",
+      "debit": "50000000",
+      "credit": "0",
+      "runningBalance": "150000000"
+    }
+  },
+  {
+    "sampleKey": "je-001-line-2",
+    "typeKey": "acct_journal_line",
+    "parentSampleKey": "je-001",
+    "data": {
+      "account": "$sample:gl-131",
+      "accountCode": "131",
+      "docCode": "JE-001",
+      "entryDate": "2026-12-01",
+      "period": "2026-12",
+      "description": "Thu tiền khách hàng",
+      "debit": "0",
+      "credit": "50000000",
+      "runningBalance": "150000000"
+    }
+  },
+  {
+    "sampleKey": "je-002",
+    "typeKey": "acct_journal_entry",
+    "businessKey": "JE-002",
+    "data": {
+      "code": "JE-002",
+      "entryDate": "2026-12-05",
+      "period": "2026-12",
+      "description": "Mua hàng chưa thanh toán"
+    }
+  },
+  {
+    "sampleKey": "je-002-line-1",
+    "typeKey": "acct_journal_line",
+    "parentSampleKey": "je-002",
+    "data": {
+      "account": "$sample:gl-156",
+      "accountCode": "156",
+      "docCode": "JE-002",
+      "entryDate": "2026-12-05",
+      "period": "2026-12",
+      "description": "Mua hàng chưa thanh toán",
+      "debit": "120000000",
+      "credit": "0",
+      "runningBalance": "420000000"
+    }
+  },
+  {
+    "sampleKey": "je-002-line-2",
+    "typeKey": "acct_journal_line",
+    "parentSampleKey": "je-002",
+    "data": {
+      "account": "$sample:gl-331",
+      "accountCode": "331",
+      "docCode": "JE-002",
+      "entryDate": "2026-12-05",
+      "period": "2026-12",
+      "description": "Mua hàng chưa thanh toán",
+      "debit": "0",
+      "credit": "120000000",
+      "runningBalance": "-370000000"
+    }
+  },
+  {
+    "sampleKey": "je-003",
+    "typeKey": "acct_journal_entry",
+    "businessKey": "JE-003",
+    "data": {
+      "code": "JE-003",
+      "entryDate": "2026-12-10",
+      "period": "2026-12",
+      "description": "Trả người bán qua ngân hàng"
+    }
+  },
+  {
+    "sampleKey": "je-003-line-1",
+    "typeKey": "acct_journal_line",
+    "parentSampleKey": "je-003",
+    "data": {
+      "account": "$sample:gl-331",
+      "accountCode": "331",
+      "docCode": "JE-003",
+      "entryDate": "2026-12-10",
+      "period": "2026-12",
+      "description": "Trả người bán qua ngân hàng",
+      "debit": "80000000",
+      "credit": "0",
+      "runningBalance": "-290000000"
+    }
+  },
+  {
+    "sampleKey": "je-003-line-2",
+    "typeKey": "acct_journal_line",
+    "parentSampleKey": "je-003",
+    "data": {
+      "account": "$sample:gl-112",
+      "accountCode": "112",
+      "docCode": "JE-003",
+      "entryDate": "2026-12-10",
+      "period": "2026-12",
+      "description": "Trả người bán qua ngân hàng",
+      "debit": "0",
+      "credit": "80000000",
+      "runningBalance": "420000000"
+    }
+  },
+  {
+    "sampleKey": "stock-a-hn",
+    "typeKey": "acct_stock_balance",
+    "businessKey": "SP-A@KHO-HN",
+    "data": {
+      "code": "SP-A@KHO-HN",
+      "itemCode": "SP-A",
+      "itemName": "Hàng A",
+      "warehouse": "KHO-HN",
+      "unit": "cái",
+      "unitCost": "1200000"
+    }
+  },
+  {
+    "sampleKey": "stock-b-hn",
+    "typeKey": "acct_stock_balance",
+    "businessKey": "SP-B@KHO-HN",
+    "data": {
+      "code": "SP-B@KHO-HN",
+      "itemCode": "SP-B",
+      "itemName": "Hàng B",
+      "warehouse": "KHO-HN",
+      "unit": "cái",
+      "unitCost": "2000000"
+    }
+  },
+  {
+    "sampleKey": "stock-a-hcm",
+    "typeKey": "acct_stock_balance",
+    "businessKey": "SP-A@KHO-HCM",
+    "data": {
+      "code": "SP-A@KHO-HCM",
+      "itemCode": "SP-A",
+      "itemName": "Hàng A",
+      "warehouse": "KHO-HCM",
+      "unit": "cái",
+      "unitCost": "1200000"
+    }
   }
 ]

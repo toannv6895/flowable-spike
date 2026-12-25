@@ -1028,6 +1028,13 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
                 for (Object item : items) {
                     commands.addAll(movementCommands(append, item));
                 }
+                if (commands.isEmpty()) {
+                    throw new RecordStoreException(
+                            ErrorCodes.MOVEMENT_DELTA_ZERO,
+                            "Mọi delta của bước " + step.stepId()
+                                    + " đều bằng 0: biến động 0 là "
+                                    + "nhiễu audit, không ghi");
+                }
                 requireMovementScope(commands);
                 List<MovementApi.MovementResult> results =
                         store.appendMovements(actor, commands);
@@ -1243,6 +1250,13 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
                 Object item) {
             List<MovementApi.AppendCommand> commands =
                     movementCommands(step, item);
+            if (commands.isEmpty()) {
+                throw new RecordStoreException(
+                        ErrorCodes.MOVEMENT_DELTA_ZERO,
+                        "Mọi delta của bước " + step.stepId()
+                                + " đều bằng 0: biến động 0 là nhiễu "
+                                + "audit, không ghi");
+            }
             requireMovementScope(commands);
             List<MovementApi.MovementResult> results =
                     store.appendMovements(actor, commands);
@@ -1408,6 +1422,12 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
                     : step.deltas().entrySet()) {
                 Object raw = resolveValue(entry.getValue(), item);
                 BigDecimal delta = toDelta(step, entry.getKey(), raw);
+                // Delta 0 trong lệnh đa trường (vd dòng bút toán chỉ
+                // Nợ hoặc chỉ Có) là không ghi trường đó, không phải
+                // lỗi; mọi delta đều 0 vẫn lỗi ở bước gọi.
+                if (delta.compareTo(BigDecimal.ZERO) == 0) {
+                    continue;
+                }
                 commands.add(new MovementApi.AppendCommand(typeKey,
                         targetId, entry.getKey(), delta, kind,
                         target == null ? null : target.id(),

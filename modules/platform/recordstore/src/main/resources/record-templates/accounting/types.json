@@ -501,5 +501,481 @@
       "APPROVED",
       "CANCELLED"
     ]
+  },
+  {
+    "typeKey": "acct_gl_account",
+    "labels": {
+      "vi": "Tài khoản kế toán",
+      "en": "GL account"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "accountant",
+      "chief-accountant",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã tài khoản",
+          "en": "Account code"
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "searchable": true
+      },
+      {
+        "name": "name",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Tên tài khoản",
+          "en": "Account name"
+        },
+        "required": true,
+        "searchable": true
+      },
+      {
+        "name": "normalSide",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Dư bình thường",
+          "en": "Normal side"
+        },
+        "required": true,
+        "indexed": true,
+        "defaultExpression": "'DEBIT'"
+      },
+      {
+        "name": "openingDebit",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Dư đầu kỳ Nợ",
+          "en": "Opening debit"
+        },
+        "minValue": "0",
+        "defaultExpression": "0",
+        "aggregatable": true
+      },
+      {
+        "name": "openingCredit",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Dư đầu kỳ Có",
+          "en": "Opening credit"
+        },
+        "minValue": "0",
+        "defaultExpression": "0",
+        "aggregatable": true
+      },
+      {
+        "name": "debitTotal",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Phát sinh Nợ",
+          "en": "Debit movement"
+        },
+        "aggregatable": true,
+        "movement": {
+          "scale": 2,
+          "reversalGuard": "enforce"
+        }
+      },
+      {
+        "name": "creditTotal",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Phát sinh Có",
+          "en": "Credit movement"
+        },
+        "aggregatable": true,
+        "movement": {
+          "scale": 2,
+          "reversalGuard": "enforce"
+        }
+      },
+      {
+        "name": "balance",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Số dư cuối kỳ",
+          "en": "Closing balance"
+        },
+        "computedExpression": "openingDebit - openingCredit + debitTotal - creditTotal"
+      }
+    ],
+    "transitions": []
+  },
+  {
+    "typeKey": "acct_journal_line",
+    "labels": {
+      "vi": "Dòng bút toán",
+      "en": "Journal line"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "accountant",
+      "chief-accountant",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "account",
+        "typeRef": null,
+        "labels": {
+          "vi": "Tài khoản",
+          "en": "Account"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "acct_gl_account",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true
+      },
+      {
+        "name": "accountCode",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã tài khoản",
+          "en": "Account code"
+        },
+        "required": true,
+        "indexed": true,
+        "searchable": true
+      },
+      {
+        "name": "docCode",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Số chứng từ",
+          "en": "Document no."
+        },
+        "indexed": true,
+        "searchable": true
+      },
+      {
+        "name": "entryDate",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Ngày ghi sổ",
+          "en": "Posting date"
+        },
+        "indexed": true
+      },
+      {
+        "name": "period",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Kỳ",
+          "en": "Period"
+        },
+        "indexed": true
+      },
+      {
+        "name": "description",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Diễn giải",
+          "en": "Description"
+        },
+        "projectable": false
+      },
+      {
+        "name": "debit",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Nợ",
+          "en": "Debit"
+        },
+        "minValue": "0",
+        "defaultExpression": "0",
+        "aggregatable": true
+      },
+      {
+        "name": "credit",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Có",
+          "en": "Credit"
+        },
+        "minValue": "0",
+        "defaultExpression": "0",
+        "aggregatable": true
+      },
+      {
+        "name": "runningBalance",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Số dư luỹ kế",
+          "en": "Running balance"
+        },
+        "aggregatable": true
+      }
+    ],
+    "transitions": []
+  },
+  {
+    "typeKey": "acct_journal_entry",
+    "labels": {
+      "vi": "Bút toán",
+      "en": "Journal entry"
+    },
+    "initialStatus": "DRAFT",
+    "allowedGroups": [
+      "accountant",
+      "chief-accountant",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Số chứng từ",
+          "en": "Document no."
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "searchable": true
+      },
+      {
+        "name": "entryDate",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Ngày ghi sổ",
+          "en": "Posting date"
+        },
+        "required": true,
+        "indexed": true
+      },
+      {
+        "name": "period",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Kỳ",
+          "en": "Period"
+        },
+        "required": true,
+        "indexed": true
+      },
+      {
+        "name": "description",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Diễn giải",
+          "en": "Description"
+        },
+        "projectable": false
+      },
+      {
+        "name": "lines",
+        "typeRef": null,
+        "labels": {
+          "vi": "Dòng bút toán",
+          "en": "Lines"
+        },
+        "kind": "CHILD_COLLECTION",
+        "projectable": false,
+        "child": {
+          "childTypeKey": "acct_journal_line",
+          "orderBy": "debit"
+        }
+      },
+      {
+        "name": "totalDebit",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tổng Nợ",
+          "en": "Total debit"
+        },
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "acct_journal_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "debit",
+          "scale": 2
+        }
+      },
+      {
+        "name": "totalCredit",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tổng Có",
+          "en": "Total credit"
+        },
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "acct_journal_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "credit",
+          "scale": 2
+        }
+      }
+    ],
+    "transitions": [
+      {
+        "name": "post",
+        "fromStatuses": [
+          "DRAFT"
+        ],
+        "toStatus": "POSTED",
+        "guardExpression": "totalDebit == totalCredit && totalDebit > 0",
+        "labels": {
+          "vi": "Ghi sổ",
+          "en": "Post"
+        },
+        "callerGroups": [
+          "chief-accountant"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "reverse",
+        "fromStatuses": [
+          "POSTED"
+        ],
+        "toStatus": "REVERSED",
+        "guardExpression": null,
+        "labels": {
+          "vi": "Đảo bút toán",
+          "en": "Reverse"
+        },
+        "callerGroups": [
+          "chief-accountant"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "cancel",
+        "fromStatuses": [
+          "DRAFT"
+        ],
+        "toStatus": "CANCELLED",
+        "guardExpression": null,
+        "labels": {
+          "vi": "Huỷ",
+          "en": "Cancel"
+        },
+        "callerGroups": [
+          "chief-accountant"
+        ],
+        "actionOnly": true
+      }
+    ],
+    "lockedStatuses": [
+      "POSTED",
+      "REVERSED",
+      "CANCELLED"
+    ]
+  },
+  {
+    "typeKey": "acct_stock_balance",
+    "labels": {
+      "vi": "Tồn kho",
+      "en": "Stock balance"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "accountant",
+      "chief-accountant",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã tồn (hàng@kho)",
+          "en": "Balance code (item@warehouse)"
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "searchable": true
+      },
+      {
+        "name": "itemCode",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã hàng",
+          "en": "Item code"
+        },
+        "required": true,
+        "indexed": true,
+        "searchable": true
+      },
+      {
+        "name": "itemName",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Tên hàng",
+          "en": "Item name"
+        },
+        "searchable": true
+      },
+      {
+        "name": "warehouse",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Kho",
+          "en": "Warehouse"
+        },
+        "required": true,
+        "indexed": true
+      },
+      {
+        "name": "unit",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Đơn vị tính",
+          "en": "Unit"
+        }
+      },
+      {
+        "name": "qty",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Số lượng tồn",
+          "en": "Quantity on hand"
+        },
+        "aggregatable": true,
+        "movement": {
+          "scale": 3,
+          "minBalance": "0",
+          "guard": "$balanceAfter >= 0",
+          "guardMessage": "Tồn kho không được âm",
+          "reversalGuard": "enforce"
+        }
+      },
+      {
+        "name": "unitCost",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Đơn giá vốn",
+          "en": "Unit cost"
+        },
+        "minValue": "0"
+      },
+      {
+        "name": "amount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Giá trị tồn",
+          "en": "Stock value"
+        },
+        "aggregatable": true,
+        "computedExpression": "qty * unitCost"
+      }
+    ],
+    "transitions": []
   }
 ]
