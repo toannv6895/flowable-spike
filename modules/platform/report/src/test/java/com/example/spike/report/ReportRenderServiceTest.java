@@ -110,7 +110,7 @@ class ReportRenderServiceTest {
                         Map.of("customer", "Công ty A", "salary", 999),
                         1, Instant.now(), "user-a",
                         Instant.now(), "user-a", null)), null, 1));
-        var service = new ReportRenderService(store, auditTrail());
+        var service = new ReportRenderService(store, auditTrail(), ReportTestSupport.gate(Set.of("customer", "salary"), Set.of(), null));
         var result = service.render("tenant-a", "user-a",
                 Set.of("access-design"), definition("RECORD_TYPE"),
                 Map.of(), JasperReportRenderer.Format.PDF, "preview");
@@ -125,7 +125,8 @@ class ReportRenderServiceTest {
     void unsupportedSourceRefusedAndAudited() {
         var service = new ReportRenderService(
                 new StubRecordStore(new RecordPage(List.of(), null, 0)),
-                auditTrail());
+                auditTrail(), ReportTestSupport.gate(
+                        Set.of("customer", "salary"), Set.of(), null));
         assertThrows(ReportRenderService.RenderRefused.class, () ->
                 service.render("tenant-a", "user-a", Set.of(),
                         definition("DATA_OBJECT"), Map.of(),
@@ -137,14 +138,24 @@ class ReportRenderServiceTest {
     void exportRequiresExportOperationNotJustRead() {
         var page = new RecordPage(List.of(), null, 0);
         var readOnly = new ReportRenderService(
-                new StubRecordStore(page, List.of("READ")), auditTrail());
+                new StubRecordStore(page, List.of("READ")), auditTrail(),
+                ReportTestSupport.gateAllowing(Set.of(
+                        com.example.spike.recordstore.api.Operation.READ)));
         assertThrows(ReportRenderService.RenderRefused.class, () ->
                 readOnly.render("tenant-a", "user-a", Set.of(),
                         definition("RECORD_TYPE"), Map.of(),
                         JasperReportRenderer.Format.PDF, "export"));
+        // Print cung la du lieu roi he thong: READ khong du.
+        assertThrows(ReportRenderService.RenderRefused.class, () ->
+                readOnly.render("tenant-a", "user-a", Set.of(),
+                        definition("RECORD_TYPE"), Map.of(),
+                        JasperReportRenderer.Format.PDF, "print"));
         var exporter = new ReportRenderService(
                 new StubRecordStore(page, List.of("READ", "EXPORT")),
-                auditTrail());
+                auditTrail(),
+                ReportTestSupport.gateAllowing(Set.of(
+                        com.example.spike.recordstore.api.Operation.READ,
+                        com.example.spike.recordstore.api.Operation.EXPORT)));
         var result = exporter.render("tenant-a", "user-a", Set.of(),
                 definition("RECORD_TYPE"), Map.of(),
                 JasperReportRenderer.Format.PDF, "export");
@@ -182,7 +193,7 @@ class ReportRenderServiceTest {
                 com.example.spike.recordmodel.api.RecordTypeDefinition>
                 definition(com.example.spike.recordstore.api.ActorContext a,
                            String typeKey) {
-            return java.util.Optional.empty();
+            return java.util.Optional.of(ReportTestSupport.invoiceType());
         }
         @Override public RecordView create(
                 com.example.spike.recordstore.api.ActorContext a,

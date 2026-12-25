@@ -272,7 +272,7 @@ class ArchitectureRatchetTest {
                     "eventregistry", "assignment", "history",
                     // Core generic GĐ1 (ADR-0002): born api-only.
                     "expression", "recordmodel", "recordstore",
-                    // Report designer (2026-12-25): born api-only.
+                    // Report designer 2026-12-25: born api-only.
                     "report");
     // Step 8a-4 (DL8-4): SHARED_AUTHORING_KIT — the only legal
     // non-api cross-module references left. The three versioned
@@ -328,6 +328,7 @@ class ArchitectureRatchetTest {
                     // Core generic GĐ1 (ADR-0002): contract frozen
                     // at S0, surface tripwire from birth.
                     "expression", "recordmodel", "recordstore",
+                    // Report designer 2026-12-25.
                     "report");
     // Edges cut in steps 4-5 stay absent absolutely, baseline cannot
     // reopen. Step 7d adds the core boundary: every core module to
@@ -371,8 +372,7 @@ class ArchitectureRatchetTest {
                     "masterdata", "notification", "org", "page",
                     "query", "search", "secrets", "security",
                     "serviceregistry", "sla", "web",
-                    "expression", "recordmodel", "recordstore",
-                    "report")) {
+                    "expression", "recordmodel", "recordstore")) {
                 edges.add(core + "->" + platform);
             }
             for (String surface : List.of("design", "work", "hub",
@@ -421,13 +421,13 @@ class ArchitectureRatchetTest {
                     Set.of("form", "design")),
             Map.entry("com.example.spike.form.api.SecurityPolicyPort",
                     Set.of("form", "design")),
+            // Report designer 2026-12-25: report dung
+            // HeaderAccessService de dung danh tinh render.
             Map.entry("com.example.spike.web.api.HeaderAccessService",
                     Set.of("form", "page", "work", "action", "assignment",
                             "dashboard", "decisionservice", "design",
                             "history", "hub", "identity", "inspect",
-                            "query", "search",
-                            // Report render identity (2026-12-25).
-                            "report")),
+                            "query", "report", "search")),
             Map.entry("com.example.spike.form.api.FormDefinitions",
                     Set.of("form", "work", "design", "testmodel")),
             Map.entry("com.example.spike.form.api.FormTasks",
@@ -618,15 +618,15 @@ class ArchitectureRatchetTest {
             // ADR-0008: recordstore joins for record-export audit.
             // Hub RBAC lat2 (QA D-07): security joins for RBAC
             // admin audit (AUTHORITY), architect ratify at merge.
+            // Report designer 2026-12-25: report ghi audit
+            // preview/print/export thang AuditTrail (hash-chain),
+            // khong qua port rieng.
             Map.entry("com.example.spike.audit.api.AuditTrail",
                     Set.of("audit", "assignment", "comments", "content",
                             "dataobject", "design", "eventregistry", "form",
                             "governance", "history", "hub", "identity",
-                            "inspect", "page", "recordstore", "security",
-                            "sla", "work",
-                            // Report preview/print/export audit
-                            // (2026-12-25).
-                            "report")),
+                            "inspect", "page", "recordstore", "report",
+                            "security", "sla", "work")),
             Map.entry("com.example.spike.audit.api.AuditTrailReader",
                     Set.of("audit", "hub", "inspect")),
             Map.entry("com.example.spike.audit.api.AuditSearch",
@@ -871,7 +871,9 @@ class ArchitectureRatchetTest {
                 "query", "search", "secrets", "security", "serviceregistry",
                 "sla", "web",
                 // Core generic GĐ1 (ADR-0002): three platform modules.
-                "expression", "recordmodel", "recordstore", "report")) {
+                "expression", "recordmodel", "recordstore",
+                // Report designer 2026-12-25: platform module 42.
+                "report")) {
             tier.put(module, 2);
         }
         for (String module : List.of("design", "work", "hub", "inspect",

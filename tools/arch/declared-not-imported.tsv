@@ -82,4 +82,3 @@ report	net.sf.jasperreports:jasperreports-fonts	compile	font pack runtime (DejaV
 report	com.github.librepdf:openpdf	compile	stock OpenPDF for jasperreports-pdf (JFrog variant avoided, spike 2026-12-25), no direct import
 report	org.springframework.boot:spring-boot-starter-test	test	staying module tests (design section 5); report validator/renderer tests
 report	org.springframework:spring-core	compile	spring-web signatures expose spring-core types (MediaType extends MimeType); generator rule spring-web => spring-core, 8b-0
-report	tools.jackson.core:jackson-databind	test	ReportElementCatalogTest uses ObjectMapper via inline FQCN in test sources only; main sources do not import it

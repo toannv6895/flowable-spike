@@ -1,8 +1,3 @@
-# Report designer integrator 2026-12-25: module report dang ky
-# reactor/arch (42 module), canh report->audit=1, report->recordstore=5,
-# report->web=1, kernel +1 (ApiHeaders); cross 1158->1165,
-# moduleEdges 204->207, apiSurfaceReport 2/6, apiSurfaceDesign
-# members 28->29 (ModelTypes Bao cao) exact, khong buffer.
 # P1 element dong cong 2026-12-24: 16 hang ComponentTypes P1
 # (savedView/activityTimeline/approvalChecklist/importWizard/
 # auditDiff/notificationCenter/cardList/smartInput/barcode/
@@ -578,10 +573,13 @@
 # 986->987, apiSurfaceSecrets 8/32 -> 9/35 (one new api
 # port). PORT_CONSUMERS locks its consumer to
 # serviceregistry. Measured exact by ArchitectureRatchetTest.
+# Report designer 2026-12-25 (report-be-20261225b): module report
+# platform thu 42, edge report->audit/recordmodel/recordstore/web,
+# kernelImports +1 (ApiHeaders), apiSurfaceDesign +1 (model type
+# Bao cao), apiSurfaceReport tripwire tu dau. Exact, no buffer.
 metric.modules=42
-# P0 integrator: cross main 1156 +2 (form->audit 2->4 lat C) = 1158, moduleEdges giu 204 cua main.
-metric.crossModuleImports=1165
-metric.moduleEdges=207
+metric.crossModuleImports=1177
+metric.moduleEdges=208
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
 metric.nonApiCrossPairs=9
@@ -846,6 +844,10 @@ edge.recordstore->org=3
 edge.recordstore->recordmodel=89
 edge.recordstore->engineshared=3
 edge.recordstore->security=1
+edge.report->audit=1
+edge.report->recordmodel=4
+edge.report->recordstore=13
+edge.report->web=1
 edge.search->assignment=1
 edge.search->content=2
 edge.search->engineshared=3
@@ -905,6 +907,3 @@ internal.usermodel->design.infrastructure=2
 nonapi.businessapimodel->design=3
 nonapi.testmodel->design=3
 nonapi.usermodel->design=3
-edge.report->audit=1
-edge.report->recordstore=5
-edge.report->web=1
