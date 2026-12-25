@@ -7,6 +7,7 @@ import {
 } from "antd";
 import {
   AlignCenterOutlined, AlignLeftOutlined, AlignRightOutlined,
+  ArrowRightOutlined,
   AreaChartOutlined, BorderOuterOutlined, CheckSquareOutlined,
   DashboardOutlined, EnvironmentOutlined, FileTextOutlined,
   LinkOutlined, OrderedListOutlined, PrinterOutlined,
@@ -16,7 +17,8 @@ import {
   DownloadOutlined, EditOutlined, EyeOutlined, FontSizeOutlined,
   FunctionOutlined, HolderOutlined, ItalicOutlined, LayoutOutlined,
   LineChartOutlined, LockOutlined, MinusOutlined, NumberOutlined,
-  PictureOutlined, PlusOutlined, QrcodeOutlined, RedoOutlined,
+  PictureOutlined, PlusOutlined, QrcodeOutlined,
+  QuestionCircleOutlined, RedoOutlined,
   ReloadOutlined, SaveOutlined, ScissorOutlined, SearchOutlined,
   SnippetsOutlined, TableOutlined, UndoOutlined, UploadOutlined, VerticalAlignBottomOutlined,
   VerticalAlignMiddleOutlined, VerticalAlignTopOutlined, WarningOutlined,
@@ -1900,8 +1902,8 @@ export default function ReportDesigner({
     <>
       {fxButton(`Sửa biểu thức ${label.toLowerCase()}`, expr, apply,
         allowAggregate)}
-      {resetButton(`Bỏ gắn ${label.toLowerCase()}`,
-        () => apply(undefined), !expr)}
+      {expr && resetButton(`Bỏ gắn ${label.toLowerCase()}`,
+        () => apply(undefined))}
     </>
   ));
 
@@ -1929,7 +1931,7 @@ export default function ReportDesigner({
       )))}
       {propRow("Sắp xếp theo", (
         <>
-          <Select size="small" allowClear showSearch className="rd-grow"
+          <Select size="small" allowClear showSearch className="rd-grow rd-sort-field"
             aria-label="Sắp xếp theo" placeholder="Thứ tự gốc"
             disabled={locked}
             value={(value.dataset.sort ?? []).find(
@@ -1942,7 +1944,7 @@ export default function ReportDesigner({
             onChange={(fieldKey) => emit(setGroups(value,
               (value.groups ?? []).map((g) => g.field), fieldKey,
               (value.dataset.sort ?? []).at(-1)?.direction ?? "ASC"))} />
-          <Segmented size="small" disabled={locked}
+          <Segmented size="small" block className="rd-sort-dir" disabled={locked}
             value={(value.dataset.sort ?? []).find(
               (s) => !(value.groups ?? [])
                 .some((g) => g.field === s.field))?.direction ?? "ASC"}
@@ -2426,7 +2428,7 @@ export default function ReportDesigner({
               </>
             ))}
             {propRow("Căn chữ", (
-              <Segmented size="small" disabled={locked}
+              <Segmented size="small" block disabled={locked}
                 value={primaryStyle?.align ?? "LEFT"}
                 onChange={(align) => patchStyle({
                   align: align as "LEFT" | "CENTER" | "RIGHT",
@@ -2552,14 +2554,21 @@ export default function ReportDesigner({
           )}
           {primary.type === "TABLE" && primary.table && (
             <>
+              <div className="rd-bind-map-list">
               {primary.table.columns.map((col) => (
-                <div key={col.key} className="rd-field">
-                  <span className="rd-field-name">{col.label}</span>
-                  <span className="rd-field-type">
+                <div key={col.key} className="rd-bind-map">
+                  <span className="rd-field-name" title={col.label}>
+                    {col.label}
+                  </span>
+                  <ArrowRightOutlined aria-hidden
+                    className="rd-bind-arrow" />
+                  <span className="rd-bind-chip"
+                    title={fieldLabel(value, col.expression.ref)}>
                     {fieldLabel(value, col.expression.ref)}
                   </span>
                 </div>
               ))}
+              </div>
               <Button size="small" disabled={locked}
                 icon={<TableOutlined aria-hidden />}
                 onClick={() => setWizardOpen(true)}>
@@ -2617,6 +2626,7 @@ export default function ReportDesigner({
                     <span className="rd-field-type">
                       {FIELD_TYPE_LABEL[fld.type] ?? fld.type}
                     </span>
+                    <PlusOutlined aria-hidden className="rd-bind-add" />
                   </button>
                 ))}
               </div>
@@ -2638,9 +2648,6 @@ export default function ReportDesigner({
             onChange={(v) => emit(updateBand(value, selectedBand.key,
               { height: mm(v ?? 4) }))} />
         ))}
-        <p className="rd-muted">
-          {selectedBand.elements.length} phần tử trong dải
-        </p>
         <div className="rd-inline rd-prop-actions">
           <Button size="small" disabled={locked}
             icon={<PlusOutlined aria-hidden />}
@@ -2709,6 +2716,29 @@ export default function ReportDesigner({
               { printWhen: expr })))}
         </div>
       )}
+      {selectedBand.elements.length > 0 && (
+        <div className="rd-prop-section">
+          <div className="rd-group-title">Phần tử trong dải</div>
+          <div className="rd-tree">
+            {selectedBand.elements.map((element) => (
+              <button key={element.key} type="button"
+                className="rd-tree-row"
+                title={elementDisplayName(value, element)}
+                onClick={() => selectElement(
+                  { bandKey: selectedBand.key,
+                    elementKey: element.key }, false)}>
+                <span className="rd-tile-icon" aria-hidden>
+                  {ELEMENT_ICON[element.type]}
+                </span>
+                <span className="rd-field-name">
+                  {elementDisplayName(value, element)}
+                </span>
+                <small>{ELEMENT_LABEL[element.type]}</small>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </>
   );
 
@@ -2727,7 +2757,7 @@ export default function ReportDesigner({
             })} />
         ))}
         {propRow("Hướng", (
-          <Segmented size="small" disabled={locked}
+          <Segmented size="small" block disabled={locked}
             value={value.page.orientation}
             onChange={(orientation) => emit({
               ...value,
@@ -2741,12 +2771,13 @@ export default function ReportDesigner({
               { value: "LANDSCAPE", label: "Ngang" },
             ]} />
         ))}
+        <div className="rd-prop-subhead">Lề (mm)</div>
         <div className="rd-grid2">
           {(["top", "right", "bottom", "left"] as const).map((side) => (
             <label key={side} className="rd-row rd-row-col">
               <span>
                 Lề {{ top: "trên", right: "phải", bottom: "dưới",
-                  left: "trái" }[side]} (mm)
+                  left: "trái" }[side]}
               </span>
               <InputNumber size="small" min={0} max={50} disabled={locked}
                 value={value.page.margins[side].value}
@@ -2777,12 +2808,15 @@ export default function ReportDesigner({
         {propRow("Tối đa dòng", (
           <InputNumber size="small" min={1} max={100000} disabled={locked}
             className="rd-grow" value={value.dataset.maxRows}
+            formatter={(v) => `${v ?? ""}`.replace(
+              /\B(?=(\d{3})+(?!\d))/g, ".")}
+            parser={(v) => Number((v ?? "").replace(/\./g, ""))}
             onChange={(v) => emit({
               ...value,
               dataset: { ...value.dataset, maxRows: v ?? 10000 },
             })} />
         ))}
-        <p className="rd-muted">
+        <p className="rd-muted rd-prop-note">
           {value.dataset.fields.length} trường · vùng in{" "}
           {Math.round(printable)} mm
         </p>
@@ -2971,25 +3005,32 @@ export default function ReportDesigner({
 
   const pagelessPanel = (
     <aside className="rd-panel rd-properties" aria-label="Cuộn dài">
-      <div className="rd-panel-head">Cuộn dài</div>
+      <div className="rd-panel-head">
+        Cuộn dài
+        <Tooltip title="Cùng định nghĩa dải, hiển thị cuộn liên tục thay vì phân trang. Bản in/xuất vẫn theo trang.">
+          <QuestionCircleOutlined aria-label="Giới thiệu cuộn dài"
+            className="rd-prop-help" />
+        </Tooltip>
+      </div>
       <div className="rd-prop-body">
         <div className="rd-prop-section">
-          <label className="rd-inline rd-grow">
+          <label className="rd-switch-line">
+            <span>Bật bản cuộn dài</span>
             <Switch size="small" disabled={locked}
+              aria-label="Bật bản cuộn dài"
               checked={value.views?.pageless?.enabled ?? false}
               onChange={(checked) =>
                 emit(setPagelessEnabled(value, checked))} />
-            <span>Bật bản cuộn dài</span>
           </label>
-          <p className="rd-muted">
-            Cùng định nghĩa dải, hiển thị cuộn liên tục thay vì
-            phân trang. Bản in/xuất vẫn theo trang.
-          </p>
         </div>
         <div className="rd-prop-section">
           <div className="rd-group-title">Mục hiển thị</div>
           {(value.views?.pageless?.sections ?? []).map((section) => (
-            <label key={section.key} className="rd-inline rd-grow">
+            <label key={section.key} className="rd-switch-line">
+              <span>{section.title
+              ?? BAND_LABEL[value.bands.find(
+                (b) => b.key === section.bandKeys[0])?.type
+                ?? "DETAIL"]}</span>
               <Switch size="small" disabled={locked}
                 checked={!section.hidden}
                 onChange={(checked) => {
@@ -3005,10 +3046,6 @@ export default function ReportDesigner({
                     } },
                   });
                 }} />
-              <span>{section.title
-              ?? BAND_LABEL[value.bands.find(
-                (b) => b.key === section.bandKeys[0])?.type
-                ?? "DETAIL"]}</span>
             </label>
           ))}
         </div>
@@ -3071,7 +3108,7 @@ export default function ReportDesigner({
           value={propQuery}
           onChange={(e) => setPropQuery(e.target.value)} />
       </div>
-      <div className="rd-prop-body">
+      <div className={`rd-prop-body${propQuery ? " searching" : ""}`}>
         {multiProps}
         {elementProps}
         {!primary && bandProps}
@@ -3245,7 +3282,7 @@ export default function ReportDesigner({
               primaryRef.elementKey, fieldKey, scope));
           }
         }} />
-      <Modal open={exportOpen} title="Xuất báo cáo"
+      <Modal centered open={exportOpen} title="Xuất báo cáo"
         onCancel={() => setExportOpen(false)}
         footer={[
           <Button key="cancel" onClick={() => setExportOpen(false)}>
