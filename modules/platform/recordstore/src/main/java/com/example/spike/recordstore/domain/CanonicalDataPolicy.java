@@ -81,6 +81,8 @@ public final class CanonicalDataPolicy {
                         ? FieldAccess.HIDDEN.name() : access.name()));
         node.put("fieldOverrides", overrides);
         node.put("actions", grant.actions().stream().sorted().toList());
+        // Nguồn managed là nội dung: đổi nguồn là đổi hash đóng băng.
+        node.put("source", trim(grant.source()));
         return node;
     }
 

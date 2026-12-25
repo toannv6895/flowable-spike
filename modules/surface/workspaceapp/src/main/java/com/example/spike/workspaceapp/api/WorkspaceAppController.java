@@ -100,7 +100,8 @@ public class WorkspaceAppController {
         requireConfigPermission(identity, appKey,
                 com.example.spike.governance.api.GovernanceAccess.EDIT);
         return configService.saveConfig(identity.effectiveTenant(),
-                appKey, body);
+                appKey, body, identity.effectiveUser(),
+                identity.groups());
     }
 
     // --- Work runtime ---

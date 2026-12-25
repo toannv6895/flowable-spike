@@ -10,6 +10,7 @@ import com.example.spike.workspaceapp.domain.ErrorCodes;
 import com.example.spike.workspaceapp.domain.WorkspaceAppDefaults;
 import com.example.spike.workspaceapp.domain.WorkspaceAppException;
 import com.example.spike.workspaceapp.domain.WorkspaceAppFields;
+import com.example.spike.workspaceapp.domain.WorkspaceAppAccess;
 import com.example.spike.workspaceapp.domain.WorkspaceAppLayout;
 import com.example.spike.workspaceapp.domain.WorkspaceAppPageMount;
 import tools.jackson.databind.JsonNode;
@@ -84,6 +85,10 @@ public class WorkspaceAppConfigCodec {
                 node.putNull(WorkspaceAppFields.MENU_GROUP);
             }
             node.put(WorkspaceAppFields.HIDDEN, mount.hidden());
+            node.set(WorkspaceAppFields.ACCESS,
+                    accessNode(mount.access()));
+            node.set(WorkspaceAppFields.ROW_ACCESS,
+                    rowAccessNode(mount.access().rowAccess()));
         }
         return array.toString();
     }
@@ -137,6 +142,8 @@ public class WorkspaceAppConfigCodec {
                     && !group.isObject()) {
                 throw corrupt("mounted page menuGroup must be an object");
             }
+            WorkspaceAppAccess access = storedPageAccess(node,
+                    pageKey);
             result.add(new WorkspaceAppPageMount(
                     pageKey, urlSegment,
                     label != null && label.isString()
@@ -153,7 +160,8 @@ public class WorkspaceAppConfigCodec {
                             ? text(group, WorkspaceAppFields.VI) : null,
                     group.isObject()
                             ? text(group, WorkspaceAppFields.EN) : null,
-                    node.path(WorkspaceAppFields.HIDDEN).asBoolean(false)));
+                    node.path(WorkspaceAppFields.HIDDEN).asBoolean(false),
+                    access));
         }
         return sorted(result);
     }
@@ -318,7 +326,148 @@ public class WorkspaceAppConfigCodec {
             view.put(WorkspaceAppFields.MENU_GROUP, null);
         }
         view.put(WorkspaceAppFields.HIDDEN, mount.hidden());
+        view.put(WorkspaceAppFields.ACCESS, accessView(mount.access()));
+        view.put(WorkspaceAppFields.ROW_ACCESS,
+                rowAccessView(mount.access().rowAccess()));
         return view;
+    }
+
+    /** appAccess đã lưu -> JSON cột access_json. */
+    public String encodeAccess(WorkspaceAppAccess access) {
+        return accessNode(access).toString();
+    }
+
+    /**
+     * appAccess đã lưu: null/rỗng là bản ghi cũ, suy từ legacy
+     * users/groups; JSON hỏng/sai hình dạng là CONFIG_CORRUPT —
+     * không suy thành inherit (mở quyền cho mọi người).
+     */
+    public WorkspaceAppAccess decodeAccess(String json,
+                                           List<String> legacyUsers,
+                                           List<String> legacyGroups,
+                                           String tenantId,
+                                           String appKey) {
+        if (json == null || json.isBlank()) {
+            return WorkspaceAppAccessValidator.fromLegacyApp(
+                    legacyUsers, legacyGroups);
+        }
+        JsonNode node = parseStored(json, "appAccess");
+        try {
+            WorkspaceAppAccess access = WorkspaceAppAccessValidator
+                    .parse(node, WorkspaceAppFields.APP_ACCESS,
+                            new WorkspaceAppAccessValidator.Context(
+                                    tenantId, appKey, null));
+            if (access == null) {
+                throw corrupt("appAccess must be an object");
+            }
+            return access;
+        } catch (WorkspaceAppException invalid) {
+            if (ErrorCodes.CONFIG_CORRUPT.equals(
+                    invalid.getErrorCode())) {
+                throw invalid;
+            }
+            throw corrupt("stored appAccess is invalid: "
+                    + invalid.getMessage());
+        }
+    }
+
+    /** Access đã lưu trong page mount; vắng = suy từ legacy groups. */
+    private WorkspaceAppAccess storedPageAccess(JsonNode node,
+                                                String pageKey) {
+        List<String> legacy = storedAccess(node.get(
+                WorkspaceAppFields.ACCESS_PERMISSIONS));
+        JsonNode accessNode = node.get(WorkspaceAppFields.ACCESS);
+        JsonNode rowNode = node.get(WorkspaceAppFields.ROW_ACCESS);
+        if ((accessNode == null || accessNode.isNull())
+                && (rowNode == null || rowNode.isNull())) {
+            return WorkspaceAppAccessValidator.fromLegacyPage(legacy);
+        }
+        try {
+            WorkspaceAppAccess access = WorkspaceAppAccessValidator
+                    .parse(accessNode, WorkspaceAppFields.ACCESS,
+                            new WorkspaceAppAccessValidator.Context(
+                                    null, null, pageKey));
+            if (access == null) {
+                access = WorkspaceAppAccessValidator
+                        .fromLegacyPage(legacy);
+            }
+            return WorkspaceAppAccessValidator.withExtraRowAccess(
+                    access, rowNode, WorkspaceAppFields.ACCESS,
+                    new WorkspaceAppAccessValidator.Context(
+                            null, null, pageKey));
+        } catch (WorkspaceAppException invalid) {
+            throw corrupt("stored page access is invalid: "
+                    + invalid.getMessage());
+        }
+    }
+
+    public Map<String, Object> accessView(WorkspaceAppAccess access) {
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put(WorkspaceAppFields.MODE, access.mode());
+        view.put(WorkspaceAppFields.SUBJECTS, access.subjects().stream()
+                .map(subject -> {
+                    Map<String, Object> entry = new LinkedHashMap<>();
+                    entry.put(WorkspaceAppFields.TYPE, subject.type());
+                    entry.put(WorkspaceAppFields.ID, subject.id());
+                    return entry;
+                }).toList());
+        view.put(WorkspaceAppFields.SCOPES, access.scopes().stream()
+                .map(scope -> {
+                    Map<String, Object> entry = new LinkedHashMap<>();
+                    entry.put(WorkspaceAppFields.TYPE, scope.type());
+                    entry.put(WorkspaceAppFields.KEY, scope.key());
+                    return entry;
+                }).toList());
+        view.put(WorkspaceAppFields.ROW_ACCESS,
+                rowAccessView(access.rowAccess()));
+        return view;
+    }
+
+    public List<Map<String, Object>> rowAccessView(
+            List<WorkspaceAppAccess.RowAccess> rows) {
+        return rows.stream().map(row -> {
+            Map<String, Object> entry = new LinkedHashMap<>();
+            entry.put(WorkspaceAppFields.TYPE_KEY, row.typeKey());
+            entry.put(WorkspaceAppFields.OPERATIONS, row.operations());
+            entry.put(WorkspaceAppFields.PREDICATE,
+                    parseStored(row.predicate(), "rowAccess predicate"));
+            return entry;
+        }).toList();
+    }
+
+    private ObjectNode accessNode(WorkspaceAppAccess access) {
+        ObjectNode node = objectMapper.createObjectNode();
+        node.put(WorkspaceAppFields.MODE, access.mode());
+        ArrayNode subjects = node.putArray(WorkspaceAppFields.SUBJECTS);
+        for (WorkspaceAppAccess.Subject subject : access.subjects()) {
+            ObjectNode entry = subjects.addObject();
+            entry.put(WorkspaceAppFields.TYPE, subject.type());
+            entry.put(WorkspaceAppFields.ID, subject.id());
+        }
+        ArrayNode scopes = node.putArray(WorkspaceAppFields.SCOPES);
+        for (WorkspaceAppAccess.ScopeRef scope : access.scopes()) {
+            ObjectNode entry = scopes.addObject();
+            entry.put(WorkspaceAppFields.TYPE, scope.type());
+            entry.put(WorkspaceAppFields.KEY, scope.key());
+        }
+        node.set(WorkspaceAppFields.ROW_ACCESS,
+                rowAccessNode(access.rowAccess()));
+        return node;
+    }
+
+    private ArrayNode rowAccessNode(
+            List<WorkspaceAppAccess.RowAccess> rows) {
+        ArrayNode array = objectMapper.createArrayNode();
+        for (WorkspaceAppAccess.RowAccess row : rows) {
+            ObjectNode entry = array.addObject();
+            entry.put(WorkspaceAppFields.TYPE_KEY, row.typeKey());
+            ArrayNode operations = entry.putArray(
+                    WorkspaceAppFields.OPERATIONS);
+            row.operations().forEach(operations::add);
+            entry.set(WorkspaceAppFields.PREDICATE,
+                    parseStored(row.predicate(), "rowAccess predicate"));
+        }
+        return array;
     }
 
     /**

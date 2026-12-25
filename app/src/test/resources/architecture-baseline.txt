@@ -1,3 +1,12 @@
+# App permission backend 2026-12-25 (branch app-perm-backend-20261225
+# tu application-designer-20261225 d58c28b0): canh moi
+# workspaceapp->security=7 + workspaceapp->recordstore=7 (access
+# policy/sync qua api, surface->platform), recordstore->audit 2->4
+# (audit managed-sync trong DataAccessPolicyService, recordstore da
+# la audit writer), cross 1177->1193, moduleEdges 208->210,
+# recordstore api 51/159->52/160 (ManagedDataGrantSync). Exact do
+# ArchitectureRatchetTest, khong buffer; integrator/architect duyet
+# khi hop nhat.
 # P1 element dong cong 2026-12-24: 16 hang ComponentTypes P1
 # (savedView/activityTimeline/approvalChecklist/importWizard/
 # auditDiff/notificationCenter/cardList/smartInput/barcode/
@@ -578,8 +587,8 @@
 # kernelImports +1 (ApiHeaders), apiSurfaceDesign +1 (model type
 # Bao cao), apiSurfaceReport tripwire tu dau. Exact, no buffer.
 metric.modules=42
-metric.crossModuleImports=1177
-metric.moduleEdges=208
+metric.crossModuleImports=1193
+metric.moduleEdges=210
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
 metric.nonApiCrossPairs=9
@@ -685,8 +694,8 @@ metric.frameworkApiExpression=0
 metric.apiSurfaceRecordmodelClasses=14
 metric.apiSurfaceRecordmodelPublicMembers=67
 metric.frameworkApiRecordmodel=9
-metric.apiSurfaceRecordstoreClasses=51
-metric.apiSurfaceRecordstorePublicMembers=159
+metric.apiSurfaceRecordstoreClasses=52
+metric.apiSurfaceRecordstorePublicMembers=160
 metric.frameworkApiRecordstore=7
 metric.apiSurfaceReportClasses=2
 metric.apiSurfaceReportPublicMembers=6
@@ -840,7 +849,7 @@ edge.query->web=1
 edge.recordmodel->datadictionary=11
 edge.recordmodel->expression=12
 edge.recordstore->expression=14
-edge.recordstore->audit=2
+edge.recordstore->audit=4
 edge.recordstore->org=3
 edge.recordstore->recordmodel=89
 edge.recordstore->engineshared=3
@@ -899,6 +908,8 @@ edge.workspaceapp->design=6
 edge.workspaceapp->engineshared=2
 edge.workspaceapp->governance=1
 edge.workspaceapp->page=3
+edge.workspaceapp->recordstore=7
+edge.workspaceapp->security=7
 internal.businessapimodel->design.application=1
 internal.businessapimodel->design.infrastructure=2
 internal.testmodel->design.application=1

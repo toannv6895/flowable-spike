@@ -1,7 +1,9 @@
 package com.example.spike.recordstore.application;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
 
@@ -10,7 +12,11 @@ import org.springframework.stereotype.Service;
 import com.example.spike.recordmodel.api.RecordTypeDefinition;
 import com.example.spike.recordstore.api.ActorContext;
 import com.example.spike.recordstore.api.DataAccessErrorCodes;
+import com.example.spike.audit.api.AuditDefaults;
+import com.example.spike.audit.api.AuditTrail;
 import com.example.spike.recordstore.api.DataAccessPolicy;
+import com.example.spike.recordstore.api.DataGrant;
+import com.example.spike.recordstore.api.ManagedDataGrantSync;
 import com.example.spike.recordstore.api.RecordStoreException;
 import com.example.spike.recordstore.domain.CanonicalDataPolicy;
 import com.example.spike.recordstore.domain.DataPolicyValidator;
@@ -29,7 +35,7 @@ import com.example.spike.recordstore.domain.LegacyDataPolicy;
  */
 @Service
 @org.springframework.context.annotation.Profile("postgres")
-public class DataAccessPolicyService {
+public class DataAccessPolicyService implements ManagedDataGrantSync {
 
     /** Định nghĩa loại published theo (tenant, typeKey), null nếu không có. */
     @FunctionalInterface
@@ -43,6 +49,14 @@ public class DataAccessPolicyService {
 
     private final DataAccessPolicyRepository repository;
     private final DefinitionLookup definitions;
+    private AuditTrail auditTrail;
+
+    /** Audit thống nhất (tuỳ chọn ở unit test, luôn có trong app). */
+    @org.springframework.beans.factory.annotation.Autowired(
+            required = false)
+    void setAuditTrail(AuditTrail auditTrail) {
+        this.auditTrail = auditTrail;
+    }
 
     public DataAccessPolicyService(DataAccessPolicyRepository repository,
                                    DefinitionLookup definitions) {
@@ -123,6 +137,106 @@ public class DataAccessPolicyService {
             throw new RecordStoreException(
                     DataAccessErrorCodes.DATA_POLICY_NOT_FOUND,
                     "Không có chính sách published " + policyKey);
+        }
+    }
+
+    /**
+     * Đồng bộ grant managed (rowAccess Workspace App) vào bản
+     * published: thay grant cùng nguồn, giữ grant khác, publish
+     * version mới khi đổi thật. Chưa có bản published mà có grant
+     * managed mong muốn thì từ chối rõ: tự publish bản đầu tiên chỉ
+     * gồm grant managed sẽ tắt fallback legacy của mọi loại khác.
+     * Draft đang soạn dở khác nội dung hợp nhất cũng từ chối, không
+     * đè draft của admin.
+     */
+    @Override
+    public Result syncManagedGrants(ActorContext actor,
+                                    Map<String, List<DataGrant>> desiredBySource) {
+        requireAdmin(actor);
+        if (desiredBySource == null || desiredBySource.isEmpty()) {
+            DataAccessPolicy current = repository.findPublished(
+                    actor.tenantId(), DataAccessPolicy.DEFAULT_POLICY_KEY)
+                    .orElse(null);
+            return new Result(current == null ? 0 : current.version(),
+                    false, current == null ? null
+                            : current.contentHash());
+        }
+        for (var entry : desiredBySource.entrySet()) {
+            if (entry.getKey() == null || entry.getKey().isBlank()
+                    || entry.getValue() == null
+                    || entry.getValue().stream().anyMatch(grant -> grant == null
+                            || !entry.getKey().equals(grant.source()))) {
+                throw invalid("Grant managed phải mang đúng nguồn "
+                        + entry.getKey());
+            }
+        }
+        String key = DataAccessPolicy.DEFAULT_POLICY_KEY;
+        DataAccessPolicy published = repository.findPublished(
+                actor.tenantId(), key).orElse(null);
+        boolean wantsGrants = desiredBySource.values().stream()
+                .anyMatch(grants -> !grants.isEmpty());
+        if (published == null) {
+            if (!wantsGrants) {
+                return new Result(0, false, null);
+            }
+            throw invalid("Chưa có chính sách dữ liệu published để "
+                    + "đồng bộ phạm vi hàng; quản trị dữ liệu publish "
+                    + "chính sách '" + key + "' trước rồi lưu lại");
+        }
+        List<DataGrant> merged = new ArrayList<>();
+        for (DataGrant grant : published.safeGrants()) {
+            if (grant.source() == null
+                    || !desiredBySource.containsKey(grant.source())) {
+                merged.add(grant);
+            }
+        }
+        desiredBySource.values().forEach(merged::addAll);
+        if (merged.size() == published.safeGrants().size()
+                && new java.util.HashSet<>(merged).equals(
+                        new java.util.HashSet<>(published.safeGrants()))) {
+            return new Result(published.version(), false,
+                    published.contentHash());
+        }
+        var draft = repository.findDraft(actor.tenantId(), key);
+        if (draft.isPresent()
+                && !(draft.get().safeGrants().size() == merged.size()
+                        && new java.util.HashSet<>(
+                                draft.get().safeGrants()).equals(
+                                        new java.util.HashSet<>(merged)))) {
+            throw invalid("Đang có draft chính sách soạn dở khác nội "
+                    + "dung đồng bộ; publish hoặc bỏ draft đó trước");
+        }
+        if (draft.isEmpty()) {
+            saveDraft(actor, new DataAccessPolicy(actor.tenantId(), key,
+                    0, DataAccessPolicy.Status.DRAFT, merged, null));
+        }
+        DataAccessPolicy next = publish(actor, key);
+        auditSync(actor, desiredBySource, next);
+        return new Result(next.version(), true, next.contentHash());
+    }
+
+    private void auditSync(ActorContext actor,
+                           Map<String, List<DataGrant>> desiredBySource,
+                           DataAccessPolicy published) {
+        if (auditTrail == null) {
+            return;
+        }
+        try {
+            auditTrail.recordInCallerTransaction(
+                    AuditTrail.AuditEvent.user(actor.tenantId(),
+                            AuditDefaults.AUTHORITY,
+                            "data-policy.managed-sync", actor.userId(),
+                            "dataAccessPolicy",
+                            DataAccessPolicy.DEFAULT_POLICY_KEY,
+                            AuditDefaults.SUCCESS,
+                            "sources=" + desiredBySource.keySet()
+                                    + " version=" + published.version()
+                                    + " hash=" + published.contentHash())
+                            .withContext(AuditTrail.Context.of(
+                                    "recordstore", "data-policy")
+                                    .withSensitive(true)));
+        } catch (RuntimeException ignored) {
+            // Audit không phá đường đồng bộ đã publish.
         }
     }
 
