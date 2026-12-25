@@ -165,6 +165,32 @@ class ReportRenderServiceTest {
     }
 
     @Test
+    void samplePreviewWithoutSourceRendersButRealPreviewRefused() {
+        var service = new ReportRenderService(
+                new StubRecordStore(new RecordPage(List.of(), null, 0)),
+                auditTrail(),
+                ReportTestSupport.gate(Set.of("customer", "salary"),
+                        Set.of(), null));
+        var draft = new java.util.LinkedHashMap<>(
+                definition("RECORD_TYPE"));
+        var dataset = new java.util.LinkedHashMap<>(
+                (java.util.Map<String, Object>) draft.get("dataset"));
+        dataset.put("sourceKey", "");
+        draft.put("dataset", dataset);
+        var result = service.render("tenant-a", "user-a",
+                Set.of("access-design"), draft, Map.of(),
+                JasperReportRenderer.Format.PDF, "preview.sample",
+                true, List.of(Map.of("customer", "Cong ty A",
+                        "salary", 1000)));
+        assertTrue(result.bytes().length > 100);
+        assertTrue(result.sample());
+        assertThrows(ReportRenderService.RenderRefused.class, () ->
+                service.render("tenant-a", "user-a",
+                        Set.of("access-design"), draft, Map.of(),
+                        JasperReportRenderer.Format.PDF, "preview"));
+    }
+
+    @Test
     void undeclaredParameterRefused() {
         var service = new ReportRenderService(
                 new StubRecordStore(new RecordPage(List.of(), null, 0)),

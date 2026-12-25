@@ -158,7 +158,7 @@ public class ReportRenderService {
                         "Xem trước nháp chỉ xuất PDF");
             }
             List<ReportValidationError> errors =
-                    validator.validate(definition);
+                    validator.validate(definition, sample);
             if (!errors.isEmpty()) {
                 throw new RenderRefused(
                         "Định nghĩa báo cáo không hợp lệ: "
@@ -186,7 +186,7 @@ public class ReportRenderService {
                         preview);
             }
             byte[] bytes = renderer.render(definition,
-                    resolved.rows(), bound, format);
+                    resolved.rows(), bound, format, sample);
             if (bytes.length > renderer.limits().maxOutputBytes()) {
                 throw new RenderRefused(
                         "Báo cáo vượt giới hạn kích thước", 413);

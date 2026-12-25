@@ -105,6 +105,7 @@ public final class ReportDefinitionValidator {
         final Map<String, String> parameterTypes = new java.util.HashMap<>();
         final Set<String> elementKeys = new HashSet<>();
         int expressionNodes;
+        boolean draftSample;
 
         void error(String code, String path, String message) {
             errors.add(new ReportValidationError(code, path, message));
@@ -112,7 +113,20 @@ public final class ReportDefinitionValidator {
     }
 
     public List<ReportValidationError> validate(Map<String, Object> definition) {
+        return validate(definition, false);
+    }
+
+    /**
+     * @param draftSample xem truoc nhap bang rows mau: chua chon
+     *        nguon du lieu (sourceKey trong) van xem duoc bo cuc;
+     *        URL/truy van lam sourceKey van bi chan, truong du lieu
+     *        van bat buoc khai. Preview that/print/export khong dung
+     *        bien the nay.
+     */
+    public List<ReportValidationError> validate(
+            Map<String, Object> definition, boolean draftSample) {
         Ctx ctx = new Ctx();
+        ctx.draftSample = draftSample;
         if (definition == null) {
             ctx.error("REPORT_EMPTY", "$", "Định nghĩa báo cáo trống");
             return ctx.errors;
@@ -154,8 +168,11 @@ public final class ReportDefinitionValidator {
                     "Loại nguồn dữ liệu không thuộc danh sách cho phép");
         }
         String sourceKey = str(dataset.get("sourceKey"));
-        if (sourceKey == null || sourceKey.isBlank()
-                || sourceKey.contains("://") || sourceKey.contains(";")) {
+        if ((!ctx.draftSample
+                    && (sourceKey == null || sourceKey.isBlank()))
+                || (sourceKey != null
+                    && (sourceKey.contains("://")
+                        || sourceKey.contains(";")))) {
             ctx.error("REPORT_DATASET_SOURCE_KEY", "$.dataset.sourceKey",
                     "Nguồn dữ liệu phải là khoá đã đăng ký, không phải URL hay truy vấn");
         }

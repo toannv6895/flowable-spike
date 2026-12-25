@@ -224,7 +224,7 @@ public final class JasperReportRenderer {
                             List<Map<String, Object>> rows,
                             Map<String, Object> parameters)
             throws JRException {
-        return fillInternal(definition, rows, parameters).print();
+        return fillInternal(definition, rows, parameters, false).print();
     }
 
     private record Filled(JasperPrint print,
@@ -233,10 +233,11 @@ public final class JasperReportRenderer {
 
     private Filled fillInternal(Map<String, Object> definition,
                                 List<Map<String, Object>> rows,
-                                Map<String, Object> parameters)
+                                Map<String, Object> parameters,
+                                boolean draftSample)
             throws JRException {
         List<ReportValidationError> errors =
-                validator.validate(definition);
+                validator.validate(definition, draftSample);
         if (!errors.isEmpty()) {
             throw new InvalidDefinition(errors);
         }
@@ -337,7 +338,17 @@ public final class JasperReportRenderer {
                          List<Map<String, Object>> rows,
                          Map<String, Object> parameters,
                          Format format) throws JRException {
-        Filled filled = fillInternal(definition, rows, parameters);
+        return render(definition, rows, parameters, format, false);
+    }
+
+    /** draftSample: chi cho preview/sample chua chon nguon du lieu. */
+    public byte[] render(Map<String, Object> definition,
+                         List<Map<String, Object>> rows,
+                         Map<String, Object> parameters,
+                         Format format, boolean draftSample)
+            throws JRException {
+        Filled filled = fillInternal(definition, rows, parameters,
+                draftSample);
         BoundedOutputStream out = new BoundedOutputStream(
                 limits.maxOutputBytes());
         try {
