@@ -929,8 +929,14 @@ export function DesignShell({ identity, utility, onUtilityChange,
           identity={identity}
           appKey={appKey}
           appName={apps.find((a) => a.key === appKey)?.name ?? appKey}
-          pageModels={models.filter((m) => m.type === 'page')
-            .map((m) => ({ key: m.key, name: m.name, refKey: m.refKey }))}
+          targetModels={models.filter((m) => m.type === 'page'
+            || m.type === 'form' || m.type === 'report'
+            || m.type === 'dashboardComponent')
+            .map((m) => ({
+              key: m.key, name: m.name, refKey: m.refKey,
+              type: m.type as 'page' | 'form' | 'report'
+                | 'dashboardComponent',
+            }))}
           open={workspaceAppOpen}
           onClose={() => setWorkspaceAppOpen(false)}
         />
