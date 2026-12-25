@@ -59,6 +59,10 @@ public class DataGraphServiceImpl implements DataGraphService {
 
     private static final Pattern KEY_PATTERN =
             Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,127}");
+    private static final Pattern UNIT_PATTERN =
+            Pattern.compile("[A-Za-z0-9][A-Za-z0-9._/-]{0,31}");
+    private static final BigDecimal MAX_LOSS_PERCENT =
+            new BigDecimal("1000");
     private static final String MASK = "•••";
 
     private final DataGraphRepository repository;
@@ -192,7 +196,15 @@ public class DataGraphServiceImpl implements DataGraphService {
                 throw new DataGraphException(ErrorCodes.CYCLE, 422,
                         "Node không thể là con của chính nó");
             }
-            if (!seenChildren.add(edge.childNodeKey())) {
+            // Cạnh có kiểu: cùng node con được phép nhiều cạnh nếu
+            // khác edgeType (ví dụ cấu thành và phụ phẩm); trùng cả
+            // con lẫn kiểu mới là trùng.
+            String edgeType = blankToNull(edge.edgeType());
+            if (edgeType != null) {
+                requireKey(edgeType, "edgeType");
+            }
+            if (!seenChildren.add(edge.childNodeKey() + "|"
+                    + (edgeType == null ? "" : edgeType))) {
                 throw validation("Cạnh trùng tới node con: "
                         + edge.childNodeKey());
             }
@@ -203,10 +215,29 @@ public class DataGraphServiceImpl implements DataGraphService {
             if (quantity.signum() <= 0 || factor.signum() <= 0) {
                 throw validation("quantity/factor phải dương");
             }
+            String unit = blankToNull(edge.unit());
+            if (unit != null && !UNIT_PATTERN.matcher(unit).matches()) {
+                throw validation("unit không hợp lệ: " + unit);
+            }
+            BigDecimal unitFactor = edge.unitFactorOrDefault();
+            if (unitFactor.signum() <= 0) {
+                throw validation("unitFactor phải dương");
+            }
+            if (unit == null
+                    && unitFactor.compareTo(BigDecimal.ONE) != 0) {
+                throw validation("unitFactor khác 1 phải khai unit "
+                        + "(không quy đổi đơn vị ngầm)");
+            }
+            BigDecimal lossPercent = edge.lossPercentOrDefault();
+            if (lossPercent.signum() < 0
+                    || lossPercent.compareTo(MAX_LOSS_PERCENT) > 0) {
+                throw validation("lossPercent phải trong [0, 1000]");
+            }
             normalized.add(new GraphEdge(command.parentNodeKey(),
                     edge.childNodeKey(), quantity, factor,
                     edge.sortOrder() != null && edge.sortOrder() != 0
-                            ? edge.sortOrder() : order));
+                            ? edge.sortOrder() : order,
+                    edgeType, unit, unitFactor, lossPercent));
             order++;
         }
         List<GraphVersion> versions =
@@ -347,11 +378,23 @@ public class DataGraphServiceImpl implements DataGraphService {
                             step.level(), step.path(),
                             step.quantityPer(),
                             step.cumulativeQuantity(), step.versionNo(),
-                            step.leaf(), masked);
+                            step.leaf(), masked, step.edgeType(),
+                            baseUnitOf(node, step.unit()),
+                            step.lossPercent());
                 })
                 .toList();
+        // Totals cộng theo node + đơn vị gốc: không cộng lẫn UOM
+        // (cumulative đã quy về đơn vị gốc qua unitFactor).
+        Map<String, BigDecimal> totals = new LinkedHashMap<>();
+        for (ExplosionLine line : lines) {
+            String key = line.unit() == null ? line.nodeKey()
+                    : line.nodeKey() + "|" + line.unit();
+            totals.merge(key, line.cumulativeQuantity(),
+                    BigDecimal::add);
+        }
         return new ExplosionResult(graphKey, rootNodeKey, date, qty,
-                lines, result.totals(), result.truncated(), depth, cap);
+                lines, Map.copyOf(totals), result.truncated(), depth,
+                cap);
     }
 
     @Override
@@ -375,7 +418,8 @@ public class DataGraphServiceImpl implements DataGraphService {
                     return new WhereUsedLine(step.nodeKey(),
                             masked ? MASK : labelOf(node), step.level(),
                             step.path(), step.cumulativeQuantity(),
-                            step.versionNo(), masked);
+                            step.versionNo(), masked, step.edgeType(),
+                            step.unit(), step.lossPercent());
                 })
                 .toList();
         return new WhereUsedResult(graphKey, nodeKey, date, lines,
@@ -462,6 +506,25 @@ public class DataGraphServiceImpl implements DataGraphService {
     }
 
     @Override
+    public List<GraphSnapshot> listSnapshots(String tenantId,
+                                             String graphKey,
+                                             String consumerRef) {
+        getGraph(tenantId, graphKey);
+        return repository.listSnapshots(tenantId, graphKey,
+                        blankToNull(consumerRef)).stream()
+                .map(stored -> {
+                    if (!sha256(stored.payloadJson()).equals(
+                            stored.snapshot().contentHash())) {
+                        throw new DataGraphException(
+                                ErrorCodes.CONFLICT, 409,
+                                "Snapshot không khớp hash nội dung");
+                    }
+                    return stored.snapshot();
+                })
+                .toList();
+    }
+
+    @Override
     public ImpactResult impact(String tenantId, String graphKey,
                                String versionId,
                                boolean canViewSensitive) {
@@ -479,21 +542,31 @@ public class DataGraphServiceImpl implements DataGraphService {
                 .max(Comparator.comparing(GraphVersion::effectiveFrom)
                         .thenComparingInt(GraphVersion::versionNo))
                 .orElse(null);
-        Map<String, BigDecimal> before = edgeQuantities(current);
-        Map<String, BigDecimal> after = edgeQuantities(candidate);
+        Map<String, GraphEdge> before = edgesByChildType(current);
+        Map<String, GraphEdge> after = edgesByChildType(candidate);
         List<EdgeChange> changes = new ArrayList<>();
         java.util.Set<String> children = new java.util.TreeSet<>();
         children.addAll(before.keySet());
         children.addAll(after.keySet());
-        for (String child : children) {
-            BigDecimal b = before.get(child);
-            BigDecimal a = after.get(child);
+        for (String key : children) {
+            GraphEdge bEdge = before.get(key);
+            GraphEdge aEdge = after.get(key);
+            GraphEdge ref = aEdge != null ? aEdge : bEdge;
+            BigDecimal b = bEdge == null ? null
+                    : bEdge.effectiveQuantity();
+            BigDecimal a = aEdge == null ? null
+                    : aEdge.effectiveQuantity();
+            String edgeType = ref.edgeTypeOrDefault().isEmpty()
+                    ? null : ref.edgeTypeOrDefault();
             if (b == null) {
-                changes.add(new EdgeChange(child, "added", null, a));
+                changes.add(new EdgeChange(ref.childNodeKey(),
+                        "added", null, a, edgeType, ref.unit()));
             } else if (a == null) {
-                changes.add(new EdgeChange(child, "removed", b, null));
+                changes.add(new EdgeChange(ref.childNodeKey(),
+                        "removed", b, null, edgeType, ref.unit()));
             } else if (b.compareTo(a) != 0) {
-                changes.add(new EdgeChange(child, "quantity", b, a));
+                changes.add(new EdgeChange(ref.childNodeKey(),
+                        "quantity", b, a, edgeType, ref.unit()));
             }
         }
         WhereUsedResult ancestors = whereUsed(tenantId, graphKey,
@@ -565,15 +638,27 @@ public class DataGraphServiceImpl implements DataGraphService {
         return map;
     }
 
-    private static Map<String, BigDecimal> edgeQuantities(
+    private static Map<String, GraphEdge> edgesByChildType(
             GraphVersion version) {
-        Map<String, BigDecimal> map = new LinkedHashMap<>();
+        Map<String, GraphEdge> map = new LinkedHashMap<>();
         if (version != null) {
             for (GraphEdge edge : version.edges()) {
-                map.put(edge.childNodeKey(), edge.effectiveQuantity());
+                map.put(edge.childNodeKey() + "|"
+                        + edge.edgeTypeOrDefault(), edge);
             }
         }
         return map;
+    }
+
+    /** Đơn vị gốc của node (attributes.unit) thắng đơn vị cạnh. */
+    private static String baseUnitOf(GraphNode node, String edgeUnit) {
+        if (node != null) {
+            String unit = node.attributes().get("unit");
+            if (unit != null && !unit.isBlank()) {
+                return unit.trim();
+            }
+        }
+        return edgeUnit;
     }
 
     private static boolean rangesOverlap(LocalDate fromA, LocalDate toA,
@@ -623,6 +708,9 @@ public class DataGraphServiceImpl implements DataGraphService {
                 .sorted(Comparator.comparing(GraphEdge::childNodeKey))
                 .forEach(e -> sb.append(e.parentNodeKey()).append('>')
                         .append(e.childNodeKey()).append(':')
+                        .append(e.edgeTypeOrDefault()).append(':')
+                        .append(e.unit() == null ? "" : e.unit())
+                        .append(':')
                         .append(e.effectiveQuantity()
                                 .stripTrailingZeros().toPlainString())
                         .append(';'));

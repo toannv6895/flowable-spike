@@ -41,6 +41,10 @@ public interface DataGraphRepository {
                                           String graphKey,
                                           String snapshotId);
 
+    List<StoredSnapshot> listSnapshots(String tenantId,
+                                       String graphKey,
+                                       String consumerRef);
+
     record StoredSnapshot(GraphSnapshot snapshot, String payloadJson) {
     }
 }

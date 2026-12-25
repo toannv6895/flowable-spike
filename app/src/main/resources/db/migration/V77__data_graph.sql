@@ -53,7 +53,11 @@ create table data_graph_edge (
     quantity numeric(38, 12) not null,
     factor numeric(38, 12) not null default 1,
     sort_order int not null default 0,
-    primary key (version_id, child_node_key)
+    edge_type varchar(128) not null default '',
+    unit varchar(32),
+    unit_factor numeric(38, 12) not null default 1,
+    loss_percent numeric(38, 12) not null default 0,
+    primary key (version_id, child_node_key, edge_type)
 );
 
 create index idx_data_graph_edge_child

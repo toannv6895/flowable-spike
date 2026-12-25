@@ -123,4 +123,20 @@ public class InMemoryDataGraphRepository
         return Optional.ofNullable(snapshots.get(
                 key(tenantId, graphKey) + "\n" + snapshotId));
     }
+
+    @Override
+    public List<StoredSnapshot> listSnapshots(String tenantId,
+                                              String graphKey,
+                                              String consumerRef) {
+        String prefix = key(tenantId, graphKey) + "\n";
+        return snapshots.entrySet().stream()
+                .filter(e -> e.getKey().startsWith(prefix))
+                .map(Map.Entry::getValue)
+                .filter(stored -> consumerRef == null
+                        || consumerRef.equals(
+                                stored.snapshot().consumerRef()))
+                .sorted(Comparator.comparing(
+                        stored -> stored.snapshot().createdAt()))
+                .toList();
+    }
 }

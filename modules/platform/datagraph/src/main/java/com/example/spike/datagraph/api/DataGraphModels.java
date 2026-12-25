@@ -45,17 +45,57 @@ public final class DataGraphModels {
                              Map<String, String> attributes) {
     }
 
-    /** Cạnh cha -> con trong một version; quantity/factor dương. */
+    /**
+     * Cạnh cha -> con trong một version; quantity/factor dương.
+     * Cạnh có kiểu ({@code edgeType}: phân loại quan hệ của cạnh,
+     * ví dụ cấu thành/phụ phẩm ở lớp ứng dụng — core không biết
+     * nghĩa), đơn vị đo {@code unit} của quantity kèm
+     * {@code unitFactor} quy về đơn vị gốc của node con, và
+     * {@code lossPercent} phần trăm hao hụt cộng thêm khi tính nhu
+     * cầu gộp: gộp = quantity × factor × unitFactor
+     * × (1 + lossPercent/100). Thiếu unitFactor khi có unit thì
+     * mặc định 1; unitFactor khác 1 mà không khai unit bị từ chối
+     * ở service (fail-closed, không quy đổi ngầm).
+     */
     public record GraphEdge(String parentNodeKey, String childNodeKey,
                             BigDecimal quantity, BigDecimal factor,
-                            Integer sortOrder) {
+                            Integer sortOrder, String edgeType,
+                            String unit, BigDecimal unitFactor,
+                            BigDecimal lossPercent) {
+
+        /** Cạnh đơn giản không kiểu/đơn vị/hao hụt (tương thích cũ). */
+        public GraphEdge(String parentNodeKey, String childNodeKey,
+                         BigDecimal quantity, BigDecimal factor,
+                         Integer sortOrder) {
+            this(parentNodeKey, childNodeKey, quantity, factor,
+                    sortOrder, null, null, null, null);
+        }
+
         public int sortOrderOrDefault() {
             return sortOrder == null ? 0 : sortOrder;
         }
+
+        public String edgeTypeOrDefault() {
+            return edgeType == null || edgeType.isBlank()
+                    ? "" : edgeType.trim();
+        }
+
+        public BigDecimal unitFactorOrDefault() {
+            return unitFactor == null ? BigDecimal.ONE : unitFactor;
+        }
+
+        public BigDecimal lossPercentOrDefault() {
+            return lossPercent == null ? BigDecimal.ZERO : lossPercent;
+        }
+
+        /** Nhu cầu gộp cho một đơn vị node cha, theo đơn vị gốc con. */
         public BigDecimal effectiveQuantity() {
             BigDecimal q = quantity == null ? BigDecimal.ONE : quantity;
             BigDecimal f = factor == null ? BigDecimal.ONE : factor;
-            return q.multiply(f);
+            BigDecimal loss = BigDecimal.ONE.add(
+                    lossPercentOrDefault().movePointLeft(2));
+            return q.multiply(f).multiply(unitFactorOrDefault())
+                    .multiply(loss);
         }
     }
 
@@ -86,7 +126,8 @@ public final class DataGraphModels {
                                 BigDecimal quantityPer,
                                 BigDecimal cumulativeQuantity,
                                 Integer versionNo, boolean leaf,
-                                boolean masked) {
+                                boolean masked, String edgeType,
+                                String unit, BigDecimal lossPercent) {
     }
 
     public record ExplosionResult(String graphKey, String rootNodeKey,
@@ -102,7 +143,9 @@ public final class DataGraphModels {
     public record WhereUsedLine(String ancestorNodeKey, String label,
                                 int level, List<String> path,
                                 BigDecimal cumulativeQuantity,
-                                Integer versionNo, boolean masked) {
+                                Integer versionNo, boolean masked,
+                                String edgeType, String unit,
+                                BigDecimal lossPercent) {
     }
 
     public record WhereUsedResult(String graphKey, String nodeKey,
@@ -128,7 +171,8 @@ public final class DataGraphModels {
 
     public record EdgeChange(String childNodeKey, String change,
                              BigDecimal beforeQuantity,
-                             BigDecimal afterQuantity) {
+                             BigDecimal afterQuantity,
+                             String edgeType, String unit) {
     }
 
     /**
