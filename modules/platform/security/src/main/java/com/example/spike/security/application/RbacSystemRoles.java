@@ -325,8 +325,10 @@ public final class RbacSystemRoles {
                 mapping(ORG_READER, "access-slas",
                         Scope.tenant()),
                 mapping(TEMPLATE_ADMIN, "admin", Scope.tenant()),
-                mapping(TEMPLATE_DESIGNER, "designer",
-                        Scope.tenant()),
+                // Không map group literal "designer": claim group
+                // đó không canonical trong directory nên bị bỏ qua
+                // khi decide (chống claim giả); designer thật dùng
+                // access-modeling-write.
                 mapping(TEMPLATE_DESIGNER, "access-modeling-write",
                         Scope.tenant()),
                 mapping(TEMPLATE_VIEWER, "access-design",

@@ -56,6 +56,8 @@ export interface TemplateInstallPreview {
     key: string;
     action: TemplateItemAction;
     detail: string;
+    /** Tên hiển thị VI/EN từ định nghĩa trong gói. */
+    labels?: Record<string, string>;
   }[];
   sampleRowCount: number;
   warnings: string[];
@@ -174,6 +176,17 @@ export const recordTemplatesApi = {
     request<TemplateInstallResult>(
       identity,
       `/${encodeURIComponent(templateKey)}/rollback`,
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
+
+  rollbackPreview: (
+    identity: Identity,
+    templateKey: string,
+    body: TemplateInstallRequest,
+  ) =>
+    request<TemplateInstallPreview>(
+      identity,
+      `/${encodeURIComponent(templateKey)}/rollback/preview`,
       { method: 'POST', body: JSON.stringify(body) },
     ),
 };

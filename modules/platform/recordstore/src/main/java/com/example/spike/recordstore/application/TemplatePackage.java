@@ -78,8 +78,22 @@ public record TemplatePackage(String templateKey, int version,
         }
     }
 
+    /** Kind khai tường minh application (loader bắt app.json). */
     public boolean isApplication() {
         return KIND_APPLICATION.equals(kind);
+    }
+
+    /**
+     * Kind hiển thị ở catalog suy từ cấu trúc thật: gói có
+     * workspace/app đích là ứng dụng người dùng mở
+     * được sau cài, dù manifest không khai kind; gói chỉ dữ liệu/
+     * hành động là Dữ liệu. Không đổi semantics loader (gói
+     * application khai tường minh vẫn bắt buộc app.json).
+     */
+    public String effectiveKind() {
+        return isApplication() || workspaceApp != null
+                || !appShell.isEmpty()
+                ? KIND_APPLICATION : KIND_RECORD;
     }
 
 
@@ -277,7 +291,7 @@ public record TemplatePackage(String templateKey, int version,
                 screens.size(),
                 types.stream().map(RecordTypeDefinition::typeKey)
                         .toList(),
-                kind,
+                effectiveKind(),
                 dependsOn.stream()
                         .map(d -> new RecordTemplateSummary.Dependency(
                                 d.templateKey(), d.minVersion()))

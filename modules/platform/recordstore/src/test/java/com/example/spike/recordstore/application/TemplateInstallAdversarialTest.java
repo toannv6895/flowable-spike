@@ -45,6 +45,7 @@ import com.example.spike.recordstore.api.ReportDefinition;
 import com.example.spike.recordstore.api.TemplateErrorCodes;
 import com.example.spike.recordstore.api.TemplateInstallPreview;
 import com.example.spike.recordstore.api.TemplateInstallResult;
+import com.example.spike.recordstore.api.TemplateModelPublisher;
 import com.example.spike.recordstore.api.TemplateScreenPublisher;
 
 /**
@@ -71,8 +72,10 @@ class TemplateInstallAdversarialTest {
 
     private final ActorContext admin = actor("tenant-a", "admin-1",
             "admin");
+    // Designer thật: access-modeling-write (group literal
+    // "designer" không canonical, không cấp quyền).
     private final ActorContext designer = actor("tenant-a", "des-1",
-            "designer");
+            "access-modeling-write");
     private final ActorContext staff = actor("tenant-a", "staff-1",
             "staff");
 
@@ -190,6 +193,96 @@ class TemplateInstallAdversarialTest {
     private TemplateInstallExecutor.InstallOptions options(
             String suffix) {
         return new TemplateInstallExecutor.InstallOptions(suffix, true);
+    }
+
+    /**
+     * Rollback preflight: một hạng mục đã tuỳ biến (hash lệch) thì
+     * BLOCKED và không hạng mục nào được publish — không rollback
+     * một phần rồi báo bị chặn.
+     */
+    @Test
+    void rollbackPreflightBlocksAllWhenOneItemCustomised() {
+        List<String> published = new ArrayList<>();
+        TemplateModelPublisher publisher = new TemplateModelPublisher() {
+            @Override
+            public State state(String tenantId, Model model) {
+                return State.CONFLICT;
+            }
+
+            @Override
+            public String currentHash(String tenantId, Model model) {
+                return "good".equals(model.key())
+                        ? "h-good" : "h-customised";
+            }
+
+            @Override
+            public State publish(String tenantId, String actor,
+                                 Model model, boolean upgrade) {
+                published.add(model.key());
+                return State.CREATE;
+            }
+        };
+        List<TemplateItemLedgerRepository.ItemRecord> items = List.of(
+                new TemplateItemLedgerRepository.ItemRecord(
+                        "tenant-a", mini.templateKey(), "", "MODEL",
+                        "form/good", 2, "h-good", "{}", "h0", "{}",
+                        1, Instant.now()),
+                new TemplateItemLedgerRepository.ItemRecord(
+                        "tenant-a", mini.templateKey(), "", "MODEL",
+                        "form/bad", 2, "h-bad", "{}", "h0", "{}",
+                        1, Instant.now()));
+        TemplateItemLedgerRepository ledger =
+                new TemplateItemLedgerRepository() {
+                    @Override
+                    public Optional<ItemRecord> find(String t,
+                            String k, String suffix, String kind,
+                            String item) {
+                        return Optional.empty();
+                    }
+
+                    @Override
+                    public List<ItemRecord> list(String t, String k,
+                                                 String suffix) {
+                        return items;
+                    }
+
+                    @Override
+                    public void record(String t, String k,
+                            String suffix, String kind, String item,
+                            int version, String hash, String json,
+                            Instant now) {
+                    }
+                };
+        DataActionDefinitionService actionService =
+                new DataActionDefinitionService(actionRepo,
+                        proxy(DataActionExecutor.class), store.proxy(),
+                        provider(new com.example.spike.expression
+                                .application
+                                .DefaultExpressionEngine()));
+        DataAccessPolicyService policyService =
+                new DataAccessPolicyService(policyRepo,
+                        (tenant, key) -> definitions
+                                .published(tenant, key).orElse(null));
+        TemplateInstallExecutor withLedger =
+                new TemplateInstallExecutor(definitions,
+                        actionService, provider(policyService),
+                        null, null, null, null, null,
+                        provider(publisher), null, provider(ledger),
+                        store.proxy());
+
+        TemplateInstallPreview preview = withLedger.previewRollback(
+                admin, mini, options(""));
+        assertFalse(preview.installable());
+        assertEquals(2, preview.items().size());
+
+        TemplateInstallResult result = withLedger.rollback(admin,
+                mini, options(""));
+        assertEquals(TemplateInstallResult.Status.BLOCKED,
+                result.status());
+        assertTrue(published.isEmpty());
+        assertTrue(result.steps().stream().anyMatch(step ->
+                step.outcome() == TemplateInstallResult
+                        .StepOutcome.SKIPPED));
     }
 
     @Test

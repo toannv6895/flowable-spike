@@ -53,11 +53,14 @@ public class RecordTemplateService {
 
     private static final Logger LOG =
             LoggerFactory.getLogger(RecordTemplateService.class);
+    // Group literal "designer" không canonical trong directory
+    // (claim bị bỏ qua khi decide) nên không nằm ở cầu nối legacy;
+    // designer thật là access-modeling-write.
     private static final Set<String> VIEW_LEGACY_GROUPS = Set.of(
-            "admin", "designer", "access-design", "access-modeling",
+            "admin", "access-design", "access-modeling",
             "access-modeling-write");
     private static final Set<String> PREVIEW_LEGACY_GROUPS = Set.of(
-            "admin", "designer", "access-modeling-write");
+            "admin", "access-modeling-write");
     private static final Set<String> INSTALL_LEGACY_GROUPS =
             Set.of("admin");
     private static final Pattern CLONE_SUFFIX =
@@ -112,12 +115,21 @@ public class RecordTemplateService {
                 .map(pkg -> {
                     RollbackState rollback =
                             rollbackState(actor, pkg.templateKey(), "");
+                    Integer installedVersion =
+                            installed.get(pkg.templateKey());
+                    // Revision trước mới hơn bản đang chạy là
+                    // roll-forward (toggle sau một lần rollback):
+                    // không hiện như hoàn tác; muốn lên bản mới thì
+                    // dùng nâng cấp có xem trước.
+                    boolean forward = rollback.version() != null
+                            && installedVersion != null
+                            && rollback.version() > installedVersion;
                     return pkg.summary().withTenantState(
-                            installed.get(pkg.templateKey()),
+                            installedVersion,
                             clones.getOrDefault(pkg.templateKey(),
                                     List.of()),
-                            rollback.available(),
-                            rollback.version());
+                            rollback.available() && !forward,
+                            forward ? null : rollback.version());
                 })
                 .toList();
     }
@@ -136,8 +148,11 @@ public class RecordTemplateService {
                 : ledger.list(actor.tenantId(), templateKey, suffix)) {
             if (item.previousJson() != null
                     && item.previousVersion() != null) {
+                // Hạng mục lệch revision nhau: version đích công bố
+                // là bản thấp nhất sẽ quay về, không hứa cao hơn
+                // thực tế từng hạng mục (xem trước liệt kê riêng).
                 target = target == null ? item.previousVersion()
-                        : Math.max(target, item.previousVersion());
+                        : Math.min(target, item.previousVersion());
             }
         }
         return new RollbackState(target != null, target);
@@ -199,7 +214,7 @@ public class RecordTemplateService {
         TemplatePackage pkg = requirePackage(templateKey);
         TemplateInstallPreview preview =
                 previewInternal(actor, pkg, options);
-        audit(actor, "template.preview", pkg.templateKey(),
+        auditOrThrow(actor, "template.preview", pkg.templateKey(),
                 preview.installable() ? "SUCCESS" : "BLOCKED",
                 "version=" + pkg.version() + " suffix="
                         + options.suffix() + " sample="
@@ -225,7 +240,8 @@ public class RecordTemplateService {
                     TemplateInstallPreview.ItemKind.DEPENDENCY,
                     pkg.templateKey(),
                     TemplateInstallPreview.ItemAction.CONFLICT,
-                    "Gói có phụ thuộc chưa hỗ trợ cài bản sao"));
+                    "Gói có phụ thuộc chưa hỗ trợ cài bản sao",
+                    pkg.labels()));
         }
         Map<String, Integer> requiredMin = new HashMap<>();
         List<TemplatePackage> dependencies = List.of();
@@ -234,13 +250,13 @@ public class RecordTemplateService {
             collectRequiredMin(pkg, requiredMin, new HashSet<>());
         } catch (RecordStoreException e) {
             blocked = true;
-            warnings.add("Thiếu gói phụ thuộc hoặc vòng phụ thuộc; "
-                    + "không cài được");
+            warnings.add("DEPENDENCY_MISSING_OR_CYCLE");
             items.add(new TemplateInstallPreview.Item(
                     TemplateInstallPreview.ItemKind.DEPENDENCY,
                     pkg.templateKey(),
                     TemplateInstallPreview.ItemAction.CONFLICT,
-                    "Thiếu gói phụ thuộc hoặc vòng phụ thuộc"));
+                    "Thiếu gói phụ thuộc hoặc vòng phụ thuộc",
+                    pkg.labels()));
         }
         Map<String, Integer> installed = installedVersions(actor);
         for (TemplatePackage dependency : dependencies) {
@@ -256,18 +272,23 @@ public class RecordTemplateService {
                         dependency.templateKey(),
                         TemplateInstallPreview.ItemAction
                                 .ALREADY_INSTALLED,
-                        "Đã cài v" + installedVersion));
+                        "Đã cài v" + installedVersion,
+                        dependency.labels()));
             } else if (options.includeDependencies()) {
                 items.add(new TemplateInstallPreview.Item(
                         TemplateInstallPreview.ItemKind.DEPENDENCY,
                         dependency.templateKey(),
                         TemplateInstallPreview.ItemAction.CREATE,
-                        "Sẽ cài trước v" + dependency.version()
-                                + " (tối thiểu v" + minVersion + ")"));
+                        (installedVersion == null
+                                ? "Sẽ cài trước v"
+                                : "Sẽ nâng cấp trước lên v")
+                                + dependency.version()
+                                + " (tối thiểu v" + minVersion
+                                + ")",
+                        dependency.labels()));
                 if (dependency.version() < minVersion) {
                     blocked = true;
-                    warnings.add("Gói phụ thuộc trong danh mục thấp "
-                            + "hơn phiên bản tối thiểu yêu cầu");
+                    warnings.add("DEPENDENCY_BELOW_MIN");
                 }
             } else {
                 // Tắt cài kèm không phải đường vòng: thiếu phụ thuộc
@@ -278,16 +299,15 @@ public class RecordTemplateService {
                         dependency.templateKey(),
                         TemplateInstallPreview.ItemAction.CONFLICT,
                         "Chưa cài gói phụ thuộc (cần tối thiểu v"
-                                + minVersion + ")"));
+                                + minVersion + ")",
+                        dependency.labels()));
             }
         }
         Integer current = installed.get(pkg.templateKey());
         if (options.suffix().isEmpty() && current != null
                 && current > pkg.version()) {
             blocked = true;
-            warnings.add("Danh mục v" + pkg.version()
-                    + " thấp hơn bản đang cài v" + current
-                    + "; không hạ cấp");
+            warnings.add("DOWNGRADE_BLOCKED");
         }
         items.addAll(base.items());
         boolean installable = base.installable() && !blocked;
@@ -396,6 +416,11 @@ public class RecordTemplateService {
                     "BLOCKED", "version=" + pkg.version());
             return blocked;
         }
+        // Audit fail-closed: không ghi được audit thì không bắt đầu
+        // cài (effect không được chạy ngoài sổ).
+        auditOrThrow(actor, "template.install", pkg.templateKey(),
+                "STARTED", "version=" + pkg.version() + " suffix="
+                        + options.suffix());
         List<TemplateInstallResult.Step> dependencySteps =
                 new ArrayList<>();
         if (options.includeDependencies()) {
@@ -456,7 +481,28 @@ public class RecordTemplateService {
         TemplatePackage pkg = requirePackage(templateKey);
         RollbackState state = rollbackState(actor, pkg.templateKey(),
                 options.suffix());
-        if (ledger != null && !state.available()) {
+        Integer installedVersion = options.suffix().isEmpty()
+                ? installedVersions(actor).get(pkg.templateKey())
+                : null;
+        boolean forward = state.version() != null
+                && installedVersion != null
+                && state.version() > installedVersion;
+        if (forward) {
+            TemplateInstallResult blocked = new TemplateInstallResult(
+                    pkg.templateKey(), pkg.version(), options.suffix(),
+                    TemplateInstallResult.Status.BLOCKED,
+                    List.of(new TemplateInstallResult.Step("ROLLBACK",
+                            pkg.templateKey(),
+                            TemplateInstallResult.StepOutcome.SKIPPED,
+                            "Revision trước là bản mới hơn; dùng "
+                                    + "nâng cấp có xem trước thay vì "
+                                    + "hoàn tác")),
+                    actor.userId(), Instant.now());
+            audit(actor, "template.rollback", pkg.templateKey(),
+                    "BLOCKED", "roll-forward-blocked");
+            return blocked;
+        }
+        if (ledger == null || !state.available()) {
             TemplateInstallResult blocked = new TemplateInstallResult(
                     pkg.templateKey(), pkg.version(), options.suffix(),
                     TemplateInstallResult.Status.BLOCKED,
@@ -469,6 +515,9 @@ public class RecordTemplateService {
                     "BLOCKED", "no-previous-revision");
             return blocked;
         }
+        auditOrThrow(actor, "template.rollback", pkg.templateKey(),
+                "STARTED", "targetVersion=" + state.version()
+                        + " suffix=" + options.suffix());
         TemplateInstallRepository repository = requireRepository();
         String claimToken = UUID.randomUUID().toString();
         Instant now = Instant.now();
@@ -478,6 +527,8 @@ public class RecordTemplateService {
                 now.minusSeconds(
                         TemplateLimits.INSTALL_CLAIM_STALE_SECONDS));
         if (!claimed) {
+            audit(actor, "template.rollback", pkg.templateKey(),
+                    "IN_PROGRESS", "suffix=" + options.suffix());
             return new TemplateInstallResult(pkg.templateKey(),
                     pkg.version(), options.suffix(),
                     TemplateInstallResult.Status.IN_PROGRESS, List.of(),
@@ -501,11 +552,42 @@ public class RecordTemplateService {
         }
         result = finishClaim(repository, actor, pkg, options,
                 claimToken, result);
-        audit(actor, "template.rollback", pkg.templateKey(),
+        if (!audit(actor, "template.rollback", pkg.templateKey(),
                 result.status().name(),
                 "version=" + result.version() + " suffix="
-                        + options.suffix());
+                        + options.suffix())) {
+            result = auditFailedResult(pkg, result);
+        }
         return result;
+    }
+
+    /**
+     * Xem trước hoàn tác (diff từng hạng mục + version đích) trước
+     * khi xác nhận; cùng quyền cài vì là quyết định quản trị.
+     */
+    public TemplateInstallPreview rollbackPreview(
+            ActorContext actor, String templateKey,
+            TemplateInstallExecutor.InstallOptions options) {
+        require(actor, MarketplacePermissions.INSTALL,
+                INSTALL_LEGACY_GROUPS,
+                "Chỉ quản trị không gian làm việc hoàn tác được mẫu");
+        validateOptions(options);
+        TemplatePackage pkg = requirePackage(templateKey);
+        RollbackState state = rollbackState(actor, pkg.templateKey(),
+                options.suffix());
+        TemplateInstallPreview preview =
+                executor.previewRollback(actor, pkg, options);
+        auditOrThrow(actor, "template.rollback.preview",
+                pkg.templateKey(),
+                preview.installable() ? "SUCCESS" : "BLOCKED",
+                "targetVersion=" + state.version() + " suffix="
+                        + options.suffix());
+        return new TemplateInstallPreview(preview.templateKey(),
+                state.version() != null ? state.version()
+                        : preview.version(),
+                preview.cloneSuffix(), preview.installable(),
+                preview.items(), preview.sampleRowCount(),
+                preview.warnings(), "");
     }
 
     private TemplateInstallResult failedResult(
@@ -537,6 +619,8 @@ public class RecordTemplateService {
                 now.minusSeconds(
                         TemplateLimits.INSTALL_CLAIM_STALE_SECONDS));
         if (!claimed) {
+            audit(actor, "template.install", pkg.templateKey(),
+                    "IN_PROGRESS", "suffix=" + options.suffix());
             return new TemplateInstallResult(pkg.templateKey(),
                     pkg.version(), options.suffix(),
                     TemplateInstallResult.Status.IN_PROGRESS, List.of(),
@@ -552,10 +636,12 @@ public class RecordTemplateService {
         }
         result = finishClaim(repository, actor, pkg, options,
                 claimToken, result);
-        audit(actor, "template.install", pkg.templateKey(),
+        if (!audit(actor, "template.install", pkg.templateKey(),
                 result.status().name(),
                 "version=" + result.version() + " suffix="
-                        + options.suffix());
+                        + options.suffix())) {
+            result = auditFailedResult(pkg, result);
+        }
         return result;
     }
 
@@ -711,8 +797,9 @@ public class RecordTemplateService {
 
     /**
      * RBAC decide trước; deny tường minh thắng cả cầu nối legacy.
-     * RBAC lỗi thì fail-closed phần RBAC, chỉ còn cầu nối group cũ
-     * của tenant đã seed trước permission marketplace.
+     * RBAC lỗi thì fail-closed toàn bộ (không legacy). Cầu nối
+     * group cũ chỉ áp khi RBAC không có grant/deny nào cho actor
+     * (tenant seed trước permission marketplace).
      */
     private boolean allowed(ActorContext actor, String permission,
                             Set<String> legacyGroups) {
@@ -730,30 +817,89 @@ public class RecordTemplateService {
                     return false;
                 }
             } catch (RuntimeException e) {
+                // RBAC lỗi là fail-closed: deny tường minh có thể
+                // đang tồn tại mà decide không đọc được; không rơi
+                // xuống cầu nối legacy cho bất kỳ verb nào.
                 LOG.warn("marketplace rbac decide failed tenant={}",
                         actor.tenantId(), e);
+                return false;
             }
         }
         return actor.groups().stream().anyMatch(legacyGroups::contains);
     }
 
-    private void audit(ActorContext actor, String action,
-                       String resourceId, String outcome,
-                       String detail) {
+    /**
+     * Ghi audit hash-chain. Trả false khi audit trail có mặt nhưng
+     * ghi lỗi — caller ở đường mutation phải fail-closed (chặn
+     * trước effect hoặc hạ kết quả xuống PARTIAL), không success
+     * im lặng ngoài sổ. Audit trail vắng mặt chỉ ở unit test.
+     */
+    private boolean audit(ActorContext actor, String action,
+                          String resourceId, String outcome,
+                          String detail) {
         if (auditTrail == null) {
-            return;
+            return true;
         }
+        // Audit dùng chung chỉ nhận outcome chuẩn
+        // (SUCCESS/FAILURE/DENIED/ALLOW/INVALID/ERROR); trạng thái
+        // marketplace gốc giữ ở đầu detail để không mất ngữ nghĩa
+        // (IN_PROGRESS/STARTED không bị ghi thành SUCCESS).
+        String normalized = switch (outcome) {
+            case "SUCCESS", "INSTALLED", "ROLLED_BACK",
+                    "ALREADY_INSTALLED" -> "SUCCESS";
+            case "DENIED" -> "DENIED";
+            case "STARTED" -> "ALLOW";
+            default -> "FAILURE";
+        };
+        String fullDetail = normalized.equals(outcome)
+                ? detail : outcome + " " + detail;
         try {
             auditTrail.record(AuditTrail.AuditEvent.user(
                     actor.tenantId(), AuditDefaults.CONFIG, action,
                     actor.userId(), "recordTemplate", resourceId,
-                    outcome, detail)
+                    normalized, fullDetail)
                     .withContext(AuditTrail.Context.of(
                             "marketplace", "templates")
                             .withSensitive(true)));
+            return true;
         } catch (RuntimeException e) {
             LOG.warn("marketplace audit failed tenant={} action={}",
                     actor.tenantId(), action, e);
+            return false;
         }
+    }
+
+    /** Audit bắt buộc ghi được mới đi tiếp (preview/mutation). */
+    private void auditOrThrow(ActorContext actor, String action,
+                              String resourceId, String outcome,
+                              String detail) {
+        if (!audit(actor, action, resourceId, outcome, detail)) {
+            throw new RecordStoreException(
+                    TemplateErrorCodes.UNAVAILABLE,
+                    "Nhật ký kiểm tra chưa sẵn sàng; thao tác chưa "
+                            + "thực hiện. Thử lại sau.");
+        }
+    }
+
+    /** Effect đã chạy nhưng audit chốt lỗi: không báo success. */
+    private TemplateInstallResult auditFailedResult(
+            TemplatePackage pkg, TemplateInstallResult result) {
+        if (result.status() != TemplateInstallResult.Status.INSTALLED
+                && result.status()
+                        != TemplateInstallResult.Status.ROLLED_BACK
+                && result.status() != TemplateInstallResult.Status
+                        .ALREADY_INSTALLED) {
+            return result;
+        }
+        List<TemplateInstallResult.Step> steps =
+                new ArrayList<>(result.steps());
+        steps.add(new TemplateInstallResult.Step("AUDIT",
+                pkg.templateKey(),
+                TemplateInstallResult.StepOutcome.FAILED,
+                "Nhật ký kiểm tra ghi lỗi; kiểm tra lại trạng thái"));
+        return new TemplateInstallResult(result.templateKey(),
+                result.version(), result.cloneSuffix(),
+                TemplateInstallResult.Status.PARTIAL, steps,
+                result.installedBy(), result.installedAt());
     }
 }

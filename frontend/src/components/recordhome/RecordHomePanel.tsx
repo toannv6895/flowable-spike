@@ -14,6 +14,7 @@ import {
 import { ExcelExportPanel } from '../recordexcel/ExcelExportPanel';
 import { ExcelImportPanel } from '../recordexcel/ExcelImportPanel';
 import { TemplateGalleryPanel } from '../recordtemplates/TemplateGalleryPanel';
+import { can, usePermissions } from '../../api/rbacPermissions';
 
 /**
  * Màn tích hợp bản ghi GĐ6 (integrator gắn route): một cửa vào
@@ -32,6 +33,9 @@ export function RecordHomePanel({ identity, initialTypeKey }: {
   initialTypeKey?: string;
 }) {
   const locale = useLocale();
+  const permissionState = usePermissions(identity);
+  const canViewTemplates = can(
+    permissionState.permissions, 'templateView');
   const [tab, setTab] = useState<Tab>('types');
   const [designTab, setDesignTab] = useState<DesignTab>('types');
   const [typeKey, setTypeKey] = useState<string | null>(
@@ -66,14 +70,21 @@ export function RecordHomePanel({ identity, initialTypeKey }: {
     return () => { cancelled = true; };
   }, [tab, identity, locale]);
 
+  // Không quyền xem mẫu thì tab Mẫu sẵn ẩn hẳn (no-view ⇒ tab ẩn),
+  // kể cả lúc đang tải quyền để không flash tab cấm.
   const tabs: { key: Tab; label: string }[] = [
     { key: 'types', label: tr('design.recordTypes') },
     { key: 'records', label: tr('design.records') },
     { key: 'reports', label: tr('design.recordReports') },
     { key: 'print', label: tr('design.printTemplates') },
-    { key: 'templates', label: tr('design.recordTemplates') },
+    ...(canViewTemplates
+      ? [{ key: 'templates' as Tab,
+        label: tr('design.recordTemplates') }]
+      : []),
     { key: 'excel', label: tr('design.excel') },
   ];
+  const activeTab = tab === 'templates' && !canViewTemplates
+    ? 'types' : tab;
 
   return (
     <section aria-label={tr('design.records')}
@@ -83,15 +94,15 @@ export function RecordHomePanel({ identity, initialTypeKey }: {
         style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
         {tabs.map((item) => (
           <Btn key={item.key} role="tab"
-            variant={tab === item.key ? 'primary' : 'secondary'}
-            aria-selected={tab === item.key}
+            variant={activeTab === item.key ? 'primary' : 'secondary'}
+            aria-selected={activeTab === item.key}
             onClick={() => setTab(item.key)}>
             {item.label}
           </Btn>
         ))}
       </div>
 
-      {tab === 'types' && (
+      {activeTab === 'types' && (
         <>
           <div role="tablist" aria-label={tr('design.recordTypes')}
             style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
@@ -132,7 +143,7 @@ export function RecordHomePanel({ identity, initialTypeKey }: {
         </>
       )}
 
-      {tab === 'records' && (printing ? (
+      {activeTab === 'records' && (printing ? (
         <PrintRecordView identity={identity}
           typeKey={printing.typeKey} recordId={printing.recordId}
           onBack={() => setPrinting(null)} />
@@ -148,7 +159,7 @@ export function RecordHomePanel({ identity, initialTypeKey }: {
             setRecord({ typeKey: openType, recordId })} />
       ))}
 
-      {tab === 'reports' && (
+      {activeTab === 'reports' && (
         <>
           <div role="tablist" aria-label={tr('design.recordReports')}
             style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
@@ -171,15 +182,15 @@ export function RecordHomePanel({ identity, initialTypeKey }: {
         </>
       )}
 
-      {tab === 'print' && (
+      {activeTab === 'print' && (
         <PrintTemplateBuilderPanel identity={identity} />
       )}
 
-      {tab === 'templates' && (
+      {activeTab === 'templates' && (
         <TemplateGalleryPanel identity={identity} />
       )}
 
-      {tab === 'excel' && (
+      {activeTab === 'excel' && (
         <>
           <SelectField label={tr('design.recordTypes')}
             value={excelType}

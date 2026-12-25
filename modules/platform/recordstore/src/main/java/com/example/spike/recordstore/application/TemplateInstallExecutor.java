@@ -203,21 +203,19 @@ public class TemplateInstallExecutor {
         if ((!effective.reports().isEmpty() && reportService() == null)
                 || (!effective.printTemplates().isEmpty()
                         && printService() == null)) {
-            warnings.add("Báo cáo/mẫu in trong gói chờ bề mặt báo cáo "
-                    + "sẵn sàng; phần còn lại cài bình thường");
+            // Mã cảnh báo ổn định; UI dịch VI/EN, không hiện câu
+            // tiếng Việt cứng ở locale EN.
+            warnings.add("REPORT_PRINT_PENDING");
         }
         if (!effective.models().isEmpty() && modelPublisher() == null) {
-            warnings.add("Model đóng gói chờ bề mặt Design sẵn sàng; "
-                    + "phần còn lại cài bình thường");
+            warnings.add("MODEL_PENDING");
         }
         if (!effective.appShell().isEmpty() && appPublisher() == null) {
-            warnings.add("Vỏ ứng dụng/menu chờ bề mặt Workspace App "
-                    + "sẵn sàng; phần còn lại cài bình thường");
+            warnings.add("APP_SHELL_PENDING");
         }
         if (!effective.screens().isEmpty()
                 && screenPublisher() == null) {
-            warnings.add("Biểu mẫu/Trang mẫu trong gói chờ bề mặt "
-                    + "Design sẵn sàng; phần còn lại cài bình thường");
+            warnings.add("SCREEN_PENDING");
         }
         boolean installable = items.stream().noneMatch(i -> i.action()
                 == TemplateInstallPreview.ItemAction.CONFLICT);
@@ -278,11 +276,80 @@ public class TemplateInstallExecutor {
                     TemplateInstallPreview.ItemKind.SAMPLE,
                     pkg.templateKey(),
                     TemplateInstallPreview.ItemAction.CREATE,
-                    pkg.sampleRows().size()
-                            + " dòng mẫu qua cổng ghi, idempotent "
-                            + "theo khoá mẫu"));
+                    pkg.sampleRows().size() + " dòng mẫu"));
         }
-        return items;
+        return items.stream()
+                .map(item -> withDisplay(pkg, item))
+                .toList();
+    }
+
+    /**
+     * Gắn tên hiển thị VI/EN từ định nghĩa trong gói và làm sạch
+     * detail cho màn xem trước: không mã định nghĩa thô, không câu
+     * lặp lại badge hành động ("Tạo mới và phát hành" cạnh chip
+     * Tạo mới).
+     */
+    private TemplateInstallPreview.Item withDisplay(
+            TemplatePackage pkg, TemplateInstallPreview.Item item) {
+        java.util.Map<String, String> labels = switch (item.kind()) {
+            case TYPE -> pkg.types().stream()
+                    .filter(t -> t.typeKey().equals(item.key()))
+                    .findFirst()
+                    .map(RecordTypeDefinition::labels)
+                    .orElse(java.util.Map.of());
+            case ACTION -> pkg.actions().stream()
+                    .filter(a -> a.actionKey().equals(item.key()))
+                    .findFirst()
+                    .map(DataActionDefinition::labels)
+                    .orElse(java.util.Map.of());
+            case REPORT -> pkg.reports().stream()
+                    .filter(r -> r.key().equals(item.key()))
+                    .findFirst()
+                    .map(TemplatePackage.NamedDefinition::labels)
+                    .orElse(java.util.Map.of());
+            case PRINT_TEMPLATE -> pkg.printTemplates().stream()
+                    .filter(r -> r.key().equals(item.key()))
+                    .findFirst()
+                    .map(TemplatePackage.NamedDefinition::labels)
+                    .orElse(java.util.Map.of());
+            case FORM, PAGE -> pkg.screens().stream()
+                    .filter(sc -> sc.key().equals(item.key()))
+                    .findFirst()
+                    .map(TemplatePackage.ScreenDefinition::labels)
+                    .orElse(java.util.Map.of());
+            case APPROVAL -> pkg.approvals().stream()
+                    .filter(a -> a.bindingKey().equals(item.key()))
+                    .findFirst()
+                    .map(RecordApprovalBinding::labels)
+                    .orElse(java.util.Map.of());
+            case MODEL -> pkg.models().stream()
+                    .filter(m -> (m.modelType() + "/" + m.key())
+                            .equals(item.key()))
+                    .findFirst()
+                    .map(TemplatePackage.ModelDefinition::labels)
+                    .orElse(java.util.Map.of());
+            case APP -> pkg.workspaceApp() == null
+                    ? java.util.Map.of()
+                    : pkg.workspaceApp().appLabels();
+            case PERSONA -> pkg.personas().stream()
+                    .filter(pe -> pe.key().equals(item.key()))
+                    .findFirst()
+                    .map(TemplatePackage.Persona::labels)
+                    .orElse(java.util.Map.of());
+            case SURFACE_ACCESS -> pkg.surfaceAccess().stream()
+                    .filter(sa -> sa.group().equals(item.key()))
+                    .findFirst()
+                    .map(TemplatePackage.SurfaceAccess::labels)
+                    .orElse(java.util.Map.of());
+            case SAMPLE -> pkg.labels();
+            default -> item.labels();
+        };
+        String detail = item.detail();
+        if ("Tạo mới và phát hành".equals(detail)) {
+            detail = "";
+        }
+        return new TemplateInstallPreview.Item(item.kind(), item.key(),
+                item.action(), detail, labels);
     }
 
     private TemplateInstallPreview.Item typeItem(ActorContext actor,
@@ -384,7 +451,7 @@ public class TemplateInstallExecutor {
                     DataAccessPolicy.DEFAULT_POLICY_KEY,
                     TemplateInstallPreview.ItemAction.MERGE,
                     "Hợp nhất " + pkg.grants().size()
-                            + " grant của gói vào chính sách hiện hành");
+                            + " quyền dữ liệu của gói");
         }
         Set<String> existing = grantKeys(service
                 .published(actor, DataAccessPolicy.DEFAULT_POLICY_KEY)
@@ -397,9 +464,9 @@ public class TemplateInstallExecutor {
                 missing == 0 ? TemplateInstallPreview.ItemAction
                                 .ALREADY_INSTALLED
                         : TemplateInstallPreview.ItemAction.MERGE,
-                missing == 0 ? "Grant của gói đã có đủ"
+                missing == 0 ? "Quyền dữ liệu của gói đã có đủ"
                         : "Hợp nhất " + missing
-                                + " grant vào chính sách hiện hành");
+                                + " quyền dữ liệu vào chính sách");
     }
 
     private static TemplateInstallPreview.Item item(
@@ -1185,7 +1252,9 @@ public class TemplateInstallExecutor {
             TemplatePackage.SurfaceAccess access) {
         // Chỉ số lượng quyền, không liệt kê mã permission thô
         // trên màn hình xem trước.
-        String detail = "Nhóm " + access.group() + " nhận "
+        String groupName = access.labels().getOrDefault("vi",
+                access.labels().getOrDefault("en", access.group()));
+        String detail = "Nhóm " + groupName + " nhận "
                 + access.permissions().size() + " quyền bề mặt";
         TemplateSurfaceAccessPort port = surfaceAccessPort();
         if (port == null) {
@@ -1250,7 +1319,7 @@ public class TemplateInstallExecutor {
             return item(TemplateInstallPreview.ItemKind.APPROVAL,
                     want.bindingKey(),
                     TemplateInstallPreview.ItemAction.CREATE,
-                    "Tạo hàng đợi duyệt cho loại " + want.typeKey());
+                    "Tạo hàng đợi duyệt");
         }
         boolean same = existing.get().equals(want);
         return item(TemplateInstallPreview.ItemKind.APPROVAL,
@@ -2271,9 +2340,7 @@ f.required(), f.unique(), f.indexed(), f.searchable(),
         TemplateInstallPreview.Item app = appItem(actor, pkg, suffix);
         return item(TemplateInstallPreview.ItemKind.PERSONA,
                 persona.key(), app.action(),
-                "Persona theo group " + persona.groups()
-                        + (persona.roles().isEmpty() ? ""
-                                : ", role " + persona.roles()));
+                "Vai trò người dùng của gói");
     }
 
     private TemplateInstallResult.Step installModel(
@@ -2389,10 +2456,79 @@ f.required(), f.unique(), f.indexed(), f.searchable(),
     }
 
     /**
+     * Xem trước hoàn tác: hạng mục nào quay về revision trước (kèm
+     * version đích từng hạng mục), hạng mục nào bị chặn vì đã tuỳ
+     * biến. Không ghi gì.
+     */
+    public TemplateInstallPreview previewRollback(
+            ActorContext actor, TemplatePackage pkg,
+            InstallOptions options) {
+        TemplatePackage effective = renamed(pkg, options.suffix());
+        List<TemplateInstallPreview.Item> items = new ArrayList<>();
+        TemplateItemLedgerRepository repository = ledgerRepository();
+        if (repository == null) {
+            return new TemplateInstallPreview(pkg.templateKey(),
+                    pkg.version(), options.suffix(), false,
+                    List.of(), 0,
+                    List.of("ROLLBACK_NEEDS_LEDGER"));
+        }
+        for (TemplateItemLedgerRepository.ItemRecord item
+                : repository.list(actor.tenantId(), pkg.templateKey(),
+                        options.suffix())) {
+            if (item.previousJson() == null) {
+                continue;
+            }
+            PreparedRollback prepared =
+                    prepareRollback(actor, effective, item,
+                            options.suffix());
+            TemplateInstallPreview.ItemKind kind = rollbackKind(item);
+            TemplateInstallPreview.Item previewItem;
+            if (prepared.blockedStep() != null) {
+                boolean skipped = prepared.blockedStep().outcome()
+                        == TemplateInstallResult.StepOutcome.SKIPPED;
+                previewItem = new TemplateInstallPreview.Item(kind,
+                        item.itemKey(),
+                        skipped
+                                ? TemplateInstallPreview.ItemAction
+                                        .DEFERRED
+                                : TemplateInstallPreview.ItemAction
+                                        .CONFLICT,
+                        prepared.blockedStep().detail());
+            } else {
+                previewItem = new TemplateInstallPreview.Item(kind,
+                        item.itemKey(),
+                        TemplateInstallPreview.ItemAction.UPGRADE,
+                        "Quay về bản gói v" + item.previousVersion());
+            }
+            items.add(withDisplay(effective, previewItem));
+        }
+        boolean installable = items.stream().anyMatch(i -> i.action()
+                == TemplateInstallPreview.ItemAction.UPGRADE)
+                && items.stream().noneMatch(i -> i.action()
+                        == TemplateInstallPreview.ItemAction.CONFLICT);
+        return new TemplateInstallPreview(pkg.templateKey(),
+                pkg.version(), options.suffix(), installable, items,
+                0, List.of());
+    }
+
+    private static TemplateInstallPreview.ItemKind rollbackKind(
+            TemplateItemLedgerRepository.ItemRecord item) {
+        return switch (item.kind()) {
+            case "MODEL" -> TemplateInstallPreview.ItemKind.MODEL;
+            case "APP" -> TemplateInstallPreview.ItemKind.APP;
+            case "PAGE" -> TemplateInstallPreview.ItemKind.PAGE;
+            case "FORM" -> TemplateInstallPreview.ItemKind.FORM;
+            default -> TemplateInstallPreview.ItemKind.MODEL;
+        };
+    }
+
+    /**
      * Rollback định nghĩa model/app/màn hình về revision trước trong
-     * sổ hạng mục. Hạng mục đã tuỳ biến sau nâng cấp thì chặn và giữ
-     * nguyên. Không xoá dữ liệu nghiệp vụ, không hạ cấp loại/hành
-     * động.
+     * sổ hạng mục. Preflight toàn bộ hạng mục trước khi ghi: một
+     * hạng mục conflict/không sẵn sàng thì không hạng mục nào đổi
+     * (BLOCKED đúng nghĩa). Publish lỗi giữa chừng sau preflight là
+     * PARTIAL, không báo BLOCKED. Không xoá dữ liệu nghiệp vụ,
+     * không hạ cấp loại/hành động.
      */
     public TemplateInstallResult rollback(ActorContext actor,
                                           TemplatePackage pkg,
@@ -2420,25 +2556,89 @@ f.required(), f.unique(), f.indexed(), f.searchable(),
                     TemplateInstallResult.Status.ALREADY_INSTALLED,
                     steps, actor);
         }
+        // Pha 1: kiểm tra toàn bộ, chưa ghi gì.
+        List<PreparedRollback> prepared = new ArrayList<>();
+        boolean blocked = false;
         for (TemplateItemLedgerRepository.ItemRecord item : items) {
-            TemplateInstallResult.Step step = rollbackItem(actor,
-                    effective, item, options.suffix());
-            steps.add(step);
-            if (step.outcome()
-                    == TemplateInstallResult.StepOutcome.CONFLICT
-                    || step.outcome()
-                            == TemplateInstallResult.StepOutcome
-                                    .FAILED) {
-                return result(pkg, options,
-                        TemplateInstallResult.Status.BLOCKED, steps,
-                        actor);
+            PreparedRollback candidate =
+                    prepareRollback(actor, effective, item,
+                            options.suffix());
+            prepared.add(candidate);
+            if (candidate.blockedStep() != null
+                    && candidate.blockedStep().outcome()
+                            != TemplateInstallResult.StepOutcome
+                                    .SKIPPED) {
+                blocked = true;
+            }
+        }
+        if (blocked) {
+            for (PreparedRollback candidate : prepared) {
+                steps.add(candidate.blockedStep() != null
+                        ? candidate.blockedStep()
+                        : step(candidate.item().kind(),
+                                candidate.item().itemKey(),
+                                TemplateInstallResult.StepOutcome
+                                        .SKIPPED,
+                                "Chưa hoàn tác vì hạng mục khác "
+                                        + "bị chặn"));
+            }
+            return result(pkg, options,
+                    TemplateInstallResult.Status.BLOCKED, steps,
+                    actor);
+        }
+        // Pha 2: publish từng hạng mục đã qua preflight.
+        boolean partial = false;
+        for (PreparedRollback candidate : prepared) {
+            if (candidate.blockedStep() != null) {
+                steps.add(candidate.blockedStep());
+                continue;
+            }
+            try {
+                candidate.apply().run();
+                steps.add(step(candidate.item().kind(),
+                        candidate.item().itemKey(),
+                        TemplateInstallResult.StepOutcome.UPGRADED,
+                        "Đã rollback về revision trước (gói v"
+                                + candidate.item().previousVersion()
+                                + ")"));
+            } catch (RuntimeException e) {
+                partial = true;
+                steps.add(step(candidate.item().kind(),
+                        candidate.item().itemKey(),
+                        TemplateInstallResult.StepOutcome.FAILED,
+                        safeMessage(e)));
             }
         }
         return result(pkg, options,
-                TemplateInstallResult.Status.ROLLED_BACK, steps, actor);
+                partial ? TemplateInstallResult.Status.PARTIAL
+                        : TemplateInstallResult.Status.ROLLED_BACK,
+                steps, actor);
     }
 
-    private TemplateInstallResult.Step rollbackItem(
+    /** Hạng mục rollback đã qua kiểm tra, sẵn sàng publish. */
+    private record PreparedRollback(
+            TemplateItemLedgerRepository.ItemRecord item,
+            Runnable apply,
+            TemplateInstallResult.Step blockedStep) {
+        static PreparedRollback ready(
+                TemplateItemLedgerRepository.ItemRecord item,
+                Runnable apply) {
+            return new PreparedRollback(item, apply, null);
+        }
+
+        static PreparedRollback blocked(
+                TemplateItemLedgerRepository.ItemRecord item,
+                TemplateInstallResult.Step step) {
+            return new PreparedRollback(item, null, step);
+        }
+    }
+
+    /**
+     * Kiểm tra một hạng mục rollback mà không ghi: bề mặt sở hữu sẵn
+     * sàng, nội dung hiện tại đúng hash đã ghi lúc nâng cấp (chưa
+     * tuỳ biến), revision trước parse được.
+     */
+    private PreparedRollback prepareRollback(
             ActorContext actor, TemplatePackage pkg,
             TemplateItemLedgerRepository.ItemRecord item,
             String suffix) {
@@ -2448,10 +2648,11 @@ f.required(), f.unique(), f.indexed(), f.searchable(),
                     TemplateModelPublisher publisher =
                             modelPublisher();
                     if (publisher == null) {
-                        return step(item.kind(), item.itemKey(),
-                                TemplateInstallResult.StepOutcome
-                                        .FAILED,
-                                "Chờ bề mặt Design sẵn sàng");
+                        return PreparedRollback.blocked(item,
+                                step(item.kind(), item.itemKey(),
+                                        TemplateInstallResult
+                                                .StepOutcome.FAILED,
+                                        "Chờ bề mặt Design sẵn sàng"));
                     }
                     String[] parts = item.itemKey().split("/", 2);
                     TemplatePackage.ModelDefinition definition =
@@ -2468,26 +2669,33 @@ f.required(), f.unique(), f.indexed(), f.searchable(),
                             modelOf(pkg, definition);
                     if (!item.contentHash().equals(publisher
                             .currentHash(actor.tenantId(), wanted))) {
-                        return step(item.kind(), item.itemKey(),
-                                TemplateInstallResult.StepOutcome
-                                        .CONFLICT,
-                                "Đã tuỳ biến sau nâng cấp, giữ"
-                                        + " nguyên, không rollback");
+                        return PreparedRollback.blocked(item,
+                                step(item.kind(), item.itemKey(),
+                                        TemplateInstallResult
+                                                .StepOutcome.CONFLICT,
+                                        "Đã tuỳ biến sau nâng cấp, "
+                                                + "giữ nguyên, không "
+                                                + "rollback"));
                     }
-                    publisher.publish(actor.tenantId(), actor.userId(),
-                            wanted, true);
-                    recordLedger(actor, pkg, suffix, item.kind(),
-                            item.itemKey(),
-                            publisher.hashOf(wanted.definitionJson()),
-                            wanted.definitionJson());
+                    return PreparedRollback.ready(item, () -> {
+                        publisher.publish(actor.tenantId(),
+                                actor.userId(), wanted, true);
+                        recordLedger(actor, pkg, suffix, item.kind(),
+                                item.itemKey(),
+                                publisher.hashOf(
+                                        wanted.definitionJson()),
+                                wanted.definitionJson());
+                    });
                 }
                 case "APP" -> {
                     TemplateAppPublisher publisher = appPublisher();
                     if (publisher == null) {
-                        return step(item.kind(), item.itemKey(),
-                                TemplateInstallResult.StepOutcome
-                                        .FAILED,
-                                "Chờ bề mặt Workspace App sẵn sàng");
+                        return PreparedRollback.blocked(item,
+                                step(item.kind(), item.itemKey(),
+                                        TemplateInstallResult
+                                                .StepOutcome.FAILED,
+                                        "Chờ bề mặt Workspace App "
+                                                + "sẵn sàng"));
                     }
                     JsonNode previous = mapper.readTree(
                             item.previousJson());
@@ -2497,7 +2705,8 @@ f.required(), f.unique(), f.indexed(), f.searchable(),
                             new TemplateAppPublisher.AppShell(
                                     current.workspaceKey(),
                                     current.workspaceName(),
-                                    current.appKey(), current.appName(),
+                                    current.appKey(),
+                                    current.appName(),
                                     current.labels(),
                                     mapper.writeValueAsString(previous
                                             .path("appShell")),
@@ -2506,27 +2715,32 @@ f.required(), f.unique(), f.indexed(), f.searchable(),
                                     current.personaKeys());
                     if (!item.contentHash().equals(publisher
                             .currentHash(actor.tenantId(), wanted))) {
-                        return step(item.kind(), item.itemKey(),
-                                TemplateInstallResult.StepOutcome
-                                        .CONFLICT,
-                                "Đã tuỳ biến sau nâng cấp, giữ"
-                                        + " nguyên, không rollback");
+                        return PreparedRollback.blocked(item,
+                                step(item.kind(), item.itemKey(),
+                                        TemplateInstallResult
+                                                .StepOutcome.CONFLICT,
+                                        "Đã tuỳ biến sau nâng cấp, "
+                                                + "giữ nguyên, không "
+                                                + "rollback"));
                     }
-                    publisher.publish(actor.tenantId(), actor.userId(),
-                            wanted, true);
-                    String content = appLedgerContent(wanted);
-                    recordLedger(actor, pkg, suffix, item.kind(),
-                            item.itemKey(), publisher.hashOf(content),
-                            content);
+                    return PreparedRollback.ready(item, () -> {
+                        publisher.publish(actor.tenantId(),
+                                actor.userId(), wanted, true);
+                        String content = appLedgerContent(wanted);
+                        recordLedger(actor, pkg, suffix, item.kind(),
+                                item.itemKey(),
+                                publisher.hashOf(content), content);
+                    });
                 }
                 case "PAGE", "FORM" -> {
                     TemplateScreenPublisher publisher =
                             screenPublisher();
                     if (publisher == null) {
-                        return step(item.kind(), item.itemKey(),
-                                TemplateInstallResult.StepOutcome
-                                        .FAILED,
-                                "Chờ bề mặt Design sẵn sàng");
+                        return PreparedRollback.blocked(item,
+                                step(item.kind(), item.itemKey(),
+                                        TemplateInstallResult
+                                                .StepOutcome.FAILED,
+                                        "Chờ bề mặt Design sẵn sàng"));
                     }
                     TemplatePackage.ScreenDefinition screen =
                             new TemplatePackage.ScreenDefinition(
@@ -2545,33 +2759,37 @@ f.required(), f.unique(), f.indexed(), f.searchable(),
                             screenOf(pkg, screen);
                     if (!item.contentHash().equals(publisher
                             .currentHash(actor.tenantId(), wanted))) {
-                        return step(item.kind(), item.itemKey(),
-                                TemplateInstallResult.StepOutcome
-                                        .CONFLICT,
-                                "Đã tuỳ biến sau nâng cấp, giữ"
-                                        + " nguyên, không rollback");
+                        return PreparedRollback.blocked(item,
+                                step(item.kind(), item.itemKey(),
+                                        TemplateInstallResult
+                                                .StepOutcome.CONFLICT,
+                                        "Đã tuỳ biến sau nâng cấp, "
+                                                + "giữ nguyên, không "
+                                                + "rollback"));
                     }
-                    publisher.publishUpgrade(actor.tenantId(),
-                            actor.userId(), wanted);
-                    recordLedger(actor, pkg, suffix, item.kind(),
-                            item.itemKey(),
-                            publisher.hashOf(wanted.schemaJson()),
-                            wanted.schemaJson());
+                    return PreparedRollback.ready(item, () -> {
+                        publisher.publishUpgrade(actor.tenantId(),
+                                actor.userId(), wanted);
+                        recordLedger(actor, pkg, suffix, item.kind(),
+                                item.itemKey(),
+                                publisher.hashOf(wanted.schemaJson()),
+                                wanted.schemaJson());
+                    });
                 }
                 default -> {
-                    return step(item.kind(), item.itemKey(),
-                            TemplateInstallResult.StepOutcome.SKIPPED,
-                            "Loại hạng mục không rollback định nghĩa");
+                    return PreparedRollback.blocked(item,
+                            step(item.kind(), item.itemKey(),
+                                    TemplateInstallResult.StepOutcome
+                                            .SKIPPED,
+                                    "Loại hạng mục không rollback "
+                                            + "định nghĩa"));
                 }
             }
-            return step(item.kind(), item.itemKey(),
-                    TemplateInstallResult.StepOutcome.UPGRADED,
-                    "Đã rollback về revision trước (gói v"
-                            + item.previousVersion() + ")");
         } catch (RuntimeException e) {
-            return step(item.kind(), item.itemKey(),
-                    TemplateInstallResult.StepOutcome.FAILED,
-                    safeMessage(e));
+            return PreparedRollback.blocked(item,
+                    step(item.kind(), item.itemKey(),
+                            TemplateInstallResult.StepOutcome.FAILED,
+                            safeMessage(e)));
         }
     }
 

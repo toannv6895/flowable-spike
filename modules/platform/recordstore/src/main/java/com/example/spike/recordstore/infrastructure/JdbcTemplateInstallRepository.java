@@ -88,6 +88,7 @@ public class JdbcTemplateInstallRepository
                 do update set status = 'IN_PROGRESS',
                               claim_token = excluded.claim_token,
                               installed_by = excluded.installed_by,
+                              steps_json = '[]'::jsonb,
                               updated_at = excluded.updated_at
                 where record_template_install.status <> 'IN_PROGRESS'
                    or record_template_install.updated_at < ?

@@ -1,3 +1,7 @@
+# Marketplace vong 2 2026-12-25: recordstore api members 184->186
+# (TemplateInstallPreview.Item.labels + TemplateApiPaths.ROLLBACK_PREVIEW).
+# Exact do ArchitectureRatchetTest, khong canh/module moi, khong buffer;
+# architect review khi merge.
 # Marketplace UI Gate/Senior QA 2026-12-25: RBAC permission that cho
 # template view/preview/install + audit hash-chain trong RecordTemplateService
 # tren canh cu recordstore->security 1->5, recordstore->audit 5->7,
@@ -737,7 +741,7 @@ metric.apiSurfaceRecordmodelClasses=14
 metric.apiSurfaceRecordmodelPublicMembers=67
 metric.frameworkApiRecordmodel=9
 metric.apiSurfaceRecordstoreClasses=57
-metric.apiSurfaceRecordstorePublicMembers=184
+metric.apiSurfaceRecordstorePublicMembers=186
 metric.frameworkApiRecordstore=10
 metric.apiSurfaceDatasourceClasses=18
 metric.apiSurfaceDatasourcePublicMembers=28

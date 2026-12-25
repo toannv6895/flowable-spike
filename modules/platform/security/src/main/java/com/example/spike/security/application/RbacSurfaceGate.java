@@ -69,6 +69,26 @@ public class RbacSurfaceGate {
         return switch (surface) {
             case HUB -> hubPermission(p, write);
             case DESIGN -> {
+                if (p.contains("/record-templates")) {
+                    // Marketplace có permission riêng: grant
+                    // template-viewer/designer/admin mở đúng
+                    // endpoint mẫu, không cần design:model:*.
+                    if (p.endsWith("/preview")
+                            && !p.contains("/rollback/")) {
+                        yield "marketplace:template:preview";
+                    }
+                    if (p.contains("/install")
+                            && !p.endsWith("/installs")) {
+                        yield "marketplace:template:install";
+                    }
+                    if (p.contains("/rollback")) {
+                        yield "marketplace:template:install";
+                    }
+                    if (p.endsWith("/installs")) {
+                        yield "marketplace:template:preview";
+                    }
+                    yield "marketplace:template:view";
+                }
                 if (p.contains("/deploy") || p.contains("/publish")
                         || p.contains("/package/")) {
                     yield "design:model:publish";
