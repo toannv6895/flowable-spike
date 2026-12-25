@@ -1487,10 +1487,10 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
         }
         case "TOC": {
           const level = element.toc?.maxLevel;
-          if (!level || !Number.isInteger(level) || level < 1 || level > 6) {
+          if (!level || !Number.isInteger(level) || level < 1 || level > 3) {
             issues.push({ code: "TOC_LEVEL", severity: "error", ...at,
               property: "toc",
-              message: "Mục lục: cấp tối đa từ 1 đến 6" });
+              message: "Mục lục: cấp tối đa từ 1 đến 3" });
           }
           break;
         }

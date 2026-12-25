@@ -48,7 +48,7 @@ import {
 } from "./elementCatalog";
 import {
   BARCODE_SYMBOLOGIES, CHART_TYPES, MATRIX_AGGREGATIONS,
-  mm, pageSizeMm, printableWidthMm,
+  mm, pageSizeMm, printableHeightMm, printableWidthMm,
   type ElementType, type Expression, type ReportBand,
   type ReportDefinition, type ReportElement, type ReportParameter,
 } from "./reportTypes";
@@ -1595,10 +1595,32 @@ export default function ReportDesigner({
                           {band.height.value} mm
                         </small>
                       </button>
-                      {!isCollapsed && band.elements.length === 0 && (
+                      {!isCollapsed && band.elements.length === 0
+                        && band.type !== "DETAIL" && (
                         <span className="rd-band-empty" aria-hidden>
                           Kéo phần tử vào đây
                         </span>
+                      )}
+                      {!isCollapsed && band.elements.length === 0
+                        && band.type === "DETAIL" && (
+                        <div className="rd-detail-empty">
+                          <TableOutlined aria-hidden />
+                          <span>Dải chi tiết trống</span>
+                          {!locked && (
+                            <span className="rd-inline">
+                              <Button size="small"
+                                onClick={() => setWizardOpen(true)}>
+                                Thêm bảng
+                              </Button>
+                              {!value.dataset.sourceKey && (
+                                <Button size="small"
+                                  onClick={() => setLeftTab("data")}>
+                                  Chọn nguồn dữ liệu
+                                </Button>
+                              )}
+                            </span>
+                          )}
+                        </div>
                       )}
                       {!isCollapsed && band.elements.map((element) => {
                         const isSelected = selection.some((r) =>
@@ -1710,7 +1732,16 @@ export default function ReportDesigner({
                                 * pxPerMm,
                               width: table.width.value * pxPerMm,
                             }}>
-                            {[3, 4, 5, 6, 7].map((row) => (
+                            {Array.from({ length: Math.max(5,
+                              Math.min(28, Math.floor((
+                                printableHeightMm(value)
+                                - value.bands
+                                  .filter((b) => b.type !== "DETAIL")
+                                  .reduce((sum, b) =>
+                                    sum + b.height.value, 0)
+                                - table.y.value - table.height.value)
+                                / 6))) },
+                              (_, i) => i + 3).map((row) => (
                               <span key={row}
                                 className="rd-table-row rd-table-sample">
                                 {cols.map((c) => {
@@ -2228,7 +2259,7 @@ export default function ReportDesigner({
               </>
             )}
             {primary.type === "TOC" && propRow("Cấp tối đa", (
-              <InputNumber size="small" className="rd-grow" min={1} max={6}
+              <InputNumber size="small" className="rd-grow" min={1} max={3}
                 disabled={locked} value={primary.toc?.maxLevel ?? 3}
                 onChange={(v) => patchPrimary({
                   toc: { maxLevel: v ?? 3 },
@@ -2722,7 +2753,7 @@ export default function ReportDesigner({
       || paramValues[p.key] == null));
 
   const previewPanel = (
-    <aside className="rd-panel rd-properties" aria-label="Tham số">
+    <aside className="rd-panel rd-properties" aria-label="Tham số xem trước">
       <div className="rd-panel-head">Xem trước</div>
       <div className="rd-prop-body">
         {(value.parameters ?? []).length > 0 && (
@@ -2782,9 +2813,43 @@ export default function ReportDesigner({
             </Button>
           </div>
         )}
-        <Button block onClick={() => switchMode("design")}>
-          Quay lại thiết kế
-        </Button>
+        <div className="rd-prop-section">
+          {onPrint && (
+            <Button block disabled={missingParams.length > 0}
+              icon={<PrinterOutlined aria-hidden />}
+              onClick={() => onPrint(value, paramValues)}>
+              In báo cáo
+            </Button>
+          )}
+          <Button block icon={<EyeOutlined aria-hidden />}
+            onClick={() => switchMode("design")}>
+            Quay lại thiết kế
+          </Button>
+        </div>
+        <div className="rd-prop-section rd-preview-summary">
+          <div className="rd-group-title">Tóm tắt</div>
+          <dl className="rd-summary-list">
+            <div><dt>Nguồn dữ liệu</dt><dd>
+              {value.dataset.sourceKey
+                ? (dataSources.find(
+                    (d) => d.key === value.dataset.sourceKey)?.label
+                  ?? "Loại bản ghi")
+                : "Chưa chọn — xem trước mẫu"}
+            </dd></div>
+            <div><dt>Trường</dt>
+              <dd>{value.dataset.fields.length}</dd></div>
+            <div><dt>Khổ giấy</dt><dd>
+              {value.page.size} · {value.page.orientation === "LANDSCAPE"
+                ? "Ngang" : "Dọc"}
+            </dd></div>
+            <div><dt>Tối đa dòng</dt>
+              <dd>{value.dataset.maxRows.toLocaleString("vi-VN")}</dd></div>
+            <div><dt>Vấn đề</dt><dd>
+              {issues.length === 0 ? "Không có"
+                : `${errorCount} lỗi · ${issues.length - errorCount} cảnh báo`}
+            </dd></div>
+          </dl>
+        </div>
       </div>
     </aside>
   );

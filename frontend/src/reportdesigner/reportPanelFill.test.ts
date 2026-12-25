@@ -1,0 +1,42 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+const css = readFileSync(
+  "src/reportdesigner/reportDesigner.css", "utf8");
+const tsx = readFileSync(
+  "src/reportdesigner/ReportDesigner.tsx", "utf8");
+
+/** Regression cụm C 2026-12-25: panel trái/phải + canvas + status
+ *  bar cùng đáy ở desktop; root fill container cha thay vì
+ *  calc(100dvh - 104px)/min-height 600px làm trang cuộn thừa. */
+describe("report designer panel fill", () => {
+  it("rd-root fill container cha, không calc viewport/min-height cứng", () => {
+    const root = css.slice(css.indexOf(".rd-root {"),
+      css.indexOf("}", css.indexOf(".rd-root {")));
+    expect(root).toContain("height: 100%");
+    expect(root).toContain("min-height: 0");
+    expect(root).toContain("flex: 1 1 auto");
+    expect(css).not.toContain("calc(100dvh - 104px)");
+    expect(css).not.toContain("min-height: 600px");
+  });
+
+  it("chuỗi chiều cao Design shell chỉ áp cho tab báo cáo đang hiện", () => {
+    expect(css).toContain(
+      ".app:has(> div > div:not([hidden]) > .design-editor");
+    expect(css).toContain("height: 100dvh");
+    expect(css).toContain(
+      ".design-editor:has(> div:not([hidden]) .rd-root)");
+    expect(css).toContain(".design-editor-chrome + div");
+  });
+
+  it("không còn panel Xuất riêng bên phải; Xuất ở toolbar mở dialog combobox", () => {
+    expect(tsx).not.toContain(
+      '<div className="rd-group-title">Xuất báo cáo</div>');
+    expect(tsx).toContain("onClick={() => setExportOpen(true)}");
+    expect(tsx).toContain('<Modal open={exportOpen} title="Xuất báo cáo"');
+    expect(tsx).toContain('aria-label="Định dạng xuất"');
+    // Combobox lấy nhãn từ EXPORT_LABEL: PDF / Excel / Word.
+    const ui = readFileSync("src/reportdesigner/designerUi.ts", "utf8");
+    expect(ui).toContain('PDF: "PDF", XLSX: "Excel", DOCX: "Word"');
+  });
+});
