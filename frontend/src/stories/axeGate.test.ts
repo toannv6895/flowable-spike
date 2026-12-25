@@ -6,7 +6,11 @@ import {
 } from '../../scripts/axeGateCore.mjs';
 import { PALETTE } from '../formspike/builder';
 import exemptions from './axe-exemptions.json';
-import { ELEMENT_STORY_COVERAGE, UI_PRIMITIVE_STORIES } from './coverage';
+import { REGISTRY_PALETTE } from '../element-registry';
+import {
+  ELEMENT_STORY_COVERAGE, REGISTRY_PALETTE_TOTAL,
+  registryStatesOf, UI_PRIMITIVE_STORIES, UNCOVERED_ELEMENT_TYPES,
+} from './coverage';
 import { STORY_STATES } from './storyStates';
 
 const srcDir = join(process.cwd(), 'src');
@@ -80,11 +84,29 @@ describe('phủ sóng story', () => {
     }
   });
 
-  it('ma trận state khớp hợp đồng architect/QA mục 4.1', () => {
+  it('ma trận state suy ra từ registry khớp hợp đồng mục 4.1', () => {
+    // ugly-data/filled là tên canonical của registry (trước là
+    // 'ugly' khai riêng ở story); loading là state cấp story.
     expect([...STORY_STATES]).toEqual([
-      'empty', 'one', 'many', 'ugly', 'readonly', 'disabled',
-      'no-permission', 'error', 'loading', 'vi', 'en', 'keyboard',
+      'empty', 'one', 'many', 'ugly-data', 'filled', 'readonly',
+      'disabled', 'no-permission', 'error', 'loading', 'vi', 'en',
+      'keyboard',
     ]);
+  });
+
+  it('phủ sóng đo theo registry: mẫu số, chưa phủ, state từng element', () => {
+    expect(REGISTRY_PALETTE_TOTAL).toBe(97);
+    expect(REGISTRY_PALETTE.map((item) => item.type).sort())
+      .toEqual(PALETTE.map((item) => item.type).sort());
+    expect(ELEMENT_STORY_COVERAGE).toHaveLength(18);
+    expect(UNCOVERED_ELEMENT_TYPES).toHaveLength(97 - 18);
+    for (const type of ELEMENT_STORY_COVERAGE) {
+      const states = registryStatesOf(type);
+      expect(states.length, type).toBeGreaterThan(0);
+      for (const state of states) {
+        expect(STORY_STATES, `${type}:${state}`).toContain(state);
+      }
+    }
   });
 
   it('preview bật axe test=error, không tắt rule toàn cục', () => {

@@ -1,29 +1,8 @@
 [
     {
         "expires": "2027-03-25",
-        "issue": "SAILWIND-D-01",
-        "reason": "Element progress render antd Progress kh\u00f4ng g\u1eafn aria-label t\u1eeb label c\u1ee7a element; s\u1eeda \u1edf renderer element, ngo\u00e0i ph\u1ea1m vi l\u00e1t storybook-axe",
-        "rule": "aria-progressbar-name",
-        "storyId": "element-states--display-states"
-    },
-    {
-        "expires": "2027-03-25",
-        "issue": "SAILWIND-D-01",
-        "reason": "Element progress render antd Progress kh\u00f4ng g\u1eafn aria-label t\u1eeb label c\u1ee7a element; s\u1eeda \u1edf renderer element, ngo\u00e0i ph\u1ea1m vi l\u00e1t storybook-axe",
-        "rule": "aria-progressbar-name",
-        "storyId": "element-states--display-empty-and-one"
-    },
-    {
-        "expires": "2027-03-25",
-        "issue": "SAILWIND-D-02",
-        "reason": "Badge level info d\u00f9ng antd Tag m\u00e0u cyan, ch\u1eef tr\u00ean n\u1ec1n tag d\u01b0\u1edbi AA; \u0111\u1ed5i m\u00e0u thu\u1ed9c l\u00e1t token/fieldwrapper, kh\u00f4ng v\u00e1 trong story",
-        "rule": "color-contrast",
-        "storyId": "element-states--display-states"
-    },
-    {
-        "expires": "2027-03-25",
         "issue": "SAILWIND-D-03",
-        "reason": "M\u00f4 t\u1ea3 d\u01b0\u1edbi field (antd Form extra) m\u00e0u ch\u1eef m\u1edd d\u01b0\u1edbi AA tr\u00ean n\u1ec1n tr\u1eafng; s\u1eeda token/adapter thu\u1ed9c l\u00e1t fieldwrapper",
+        "reason": "Mô tả dưới field (antd Form extra) màu chữ mờ dưới AA trên nền trắng; sửa token/adapter thuộc lát fieldwrapper",
         "rule": "color-contrast",
         "storyId": "element-states--field-ugly"
     }

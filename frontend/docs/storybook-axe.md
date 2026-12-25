@@ -63,17 +63,15 @@ Chip, Field, TextField, SelectField, TextAreaField, CheckboxField)
 với state empty/one/many/ugly/readonly/disabled/error/loading/
 VI/EN/keyboard tuỳ bản chất control.
 
-Element: đo bằng `src/stories/coverage.ts` đối chiếu PALETTE 97 và
-nội dung story (test hai chiều). Đợt đầu phủ element đại diện mỗi
-kind field/item/container/display/action; phủ đủ 97 là đợt nối
-tiếp. Số x/97 chính xác ghi ở báo cáo lát + catalog sinh.
-
-Độ lệch so với hợp đồng cần integrator xử lý: registry chưa hợp
-nhất nên `states` chưa suy ra từ registry (ma trận state khai ở
-`src/stories/storyStates.ts`, test khóa tập state); khi registry
-vào, thay nguồn đo phủ sóng bằng registry và xoá bản khai trùng.
-FieldWrapper mở rộng thuộc lát fieldwrapper; story Field ở đây khóa
-hành vi hiện tại để thay đổi lặng bị bắt.
+Element: phủ 18/97 đợt đầu (đại diện mỗi kind
+field/item/container/display/action); phủ đủ 97 là đợt nối tiếp.
+Sau hợp nhất integrator (2026-12-25): ma trận state suy ra từ
+`states` của Element Registry (`src/stories/storyStates.ts`, tên
+canonical `ugly-data`/`filled`; `loading` là state cấp story khai
+riêng một chỗ), mẫu số + danh sách 79 element chưa phủ suy ra từ
+`REGISTRY_PALETTE` (`src/stories/coverage.ts`), test đối chiếu hai
+chiều với PALETTE + registry + nội dung story. `reduced-motion`
+(mục 4.1) chưa có trong registry lẫn story: carry-over.
 
 ## Finding axe thật lần chạy đầu (2026-12-25)
 
@@ -89,6 +87,14 @@ Cổng bắt 3 lỗi sản phẩm thật, đã ghi miễn trừ theo story kèm 
   extra) màu chữ mờ dưới AA. Sửa ở token/fieldwrapper.
 
 Hết hạn mà chưa sửa thì cổng đỏ lại theo đúng luật S14.
+
+Trạng thái sau hợp nhất FieldWrapper (axe Chromium thật
+2026-12-25, 82 story): `SAILWIND-D-01` đã hết (progress gắn
+`aria-label` từ label) và `SAILWIND-D-02` đã hết (badge chuyển
+sang StatusText icon + chữ, bỏ Tag cyan) — cổng báo miễn trừ thừa
+nên integrator đã xoá 3 miễn trừ D-01/D-02. `SAILWIND-D-03` còn
+thật (mô tả dưới field vẫn dưới AA) nên giữ 1 miễn trừ hạn
+2027-03-25; không vá lặng bằng đổi token trong đợt hợp nhất.
 
 ## Thay đổi package.json để integrator gom
 

@@ -1,26 +1,37 @@
-/**
- * Ma trận state bắt buộc cho story/fixture (hợp đồng architect/QA
- * mục 4.1). Khi lát registry hợp nhất, danh sách này phải suy ra từ
- * `states` trong element-registry thay vì khai riêng ở đây; test
- * axeGate.test.ts khóa tập state để hai nguồn không lệch lặng lẽ
- * trong lúc chờ hợp nhất.
- */
-export const STORY_STATES = [
-  'empty',
-  'one',
-  'many',
-  'ugly',
-  'readonly',
-  'disabled',
-  'no-permission',
-  'error',
-  'loading',
-  'vi',
-  'en',
-  'keyboard',
-] as const;
+import { ELEMENT_REGISTRY } from '../element-registry';
+import type { ElementState } from '../element-registry';
 
-export type StoryState = (typeof STORY_STATES)[number];
+/**
+ * Ma trận state cho story/fixture suy ra từ `states` của Element
+ * Registry (một nguồn sự thật, hợp đồng architect/QA mục 2.1 + 4.1).
+ * Thứ tự hiển thị cố định ở đây; tập state thì lấy hợp (union) từ
+ * registry nên element thêm state mới là ma trận tự mở rộng, test
+ * axeGate.test.ts khóa tập hiện tại để thay đổi không lặng lẽ.
+ * `loading` là state cấp story/fixture (không thuộc từng element
+ * trong registry) nên khai riêng một chỗ duy nhất dưới đây.
+ * `reduced-motion` của mục 4.1 chưa có trong registry lẫn story:
+ * carry-over ghi ở docs/sailwind-learnings-20261225.md.
+ */
+const STATE_ORDER: readonly ElementState[] = [
+  'empty', 'one', 'many', 'ugly-data', 'filled', 'readonly',
+  'disabled', 'no-permission', 'error', 'loading', 'vi', 'en',
+  'keyboard',
+];
+
+const registryStates = new Set<ElementState>(
+  ELEMENT_REGISTRY.flatMap((meta) => meta.states),
+);
+
+export const STORY_ONLY_STATES = ['loading'] as const;
+
+export const STORY_STATES: readonly ElementState[] = Object.freeze(
+  STATE_ORDER.filter(
+    (state) => registryStates.has(state)
+      || (STORY_ONLY_STATES as readonly string[]).includes(state),
+  ),
+);
+
+export type StoryState = ElementState;
 
 /** Dữ liệu xấu dùng chung: tên dài, số lớn, ngày biên. Dữ liệu giả,
  * không chứa dữ liệu bản ghi thật hay thông tin đăng nhập. */
