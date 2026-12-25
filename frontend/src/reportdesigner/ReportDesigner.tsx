@@ -54,6 +54,8 @@ import {
   type ElementType, type Expression, type ReportBand,
   type ReportDefinition, type ReportElement, type ReportParameter,
 } from "./reportTypes";
+import { solveTableLayout } from "./columnLayout";
+import { OVERFLOW_POLICIES } from "./reportTypes";
 import "./reportDesigner.css";
 
 const PreviewPane = lazy(() => import("./PreviewPane"));
@@ -607,32 +609,60 @@ export default function ReportDesigner({
         );
       }
       case "TABLE": {
-        const columns = element.table?.columns ?? [];
-        const total = columns.reduce((s, c) => s + c.width.value, 0) || 1;
-        const hasFooter = columns.some((c) => c.footerExpression);
+        const layout = solveTableLayout(element, value.dataset.fields,
+          printableWidthMm(value));
+        const leaves = layout.leaves;
+        const total = layout.totalMm || 1;
+        const hasFooter = leaves.some((leaf) => leaf.column.footerExpression);
+        const groupRows = layout.spans.length
+          ? Math.max(...layout.spans.map((span) => span.depth)) + 1 : 0;
+        const pct = (widthMm: number) => `${(widthMm / total) * 100}%`;
         return (
           <span className="rd-table">
+            {Array.from({ length: groupRows }, (_, depth) => {
+              let rowEndMm = 0;
+              return (
+              <span key={depth} className="rd-table-row rd-table-head">
+                {layout.spans.filter((span) => span.depth === depth)
+                  .map((span) => {
+                    const offsetMm = Math.max(0, span.xMm - rowEndMm);
+                    rowEndMm = span.xMm + span.widthMm;
+                    return (
+                    <span key={span.key} title={span.label}
+                      style={{ width: pct(span.widthMm),
+                        marginLeft: offsetMm > 0
+                          ? pct(offsetMm) : undefined,
+                        textAlign: "center" }}>
+                      {span.label}
+                    </span>
+                    );
+                  })}
+              </span>
+              );
+            })}
             <span className="rd-table-row rd-table-head">
-              {columns.map((c) => (
-                <span key={c.key} title={c.label}
+              {leaves.map((leaf) => (
+                <span key={leaf.key} title={leaf.column.label}
                   style={{
-                    width: `${(c.width.value / total) * 100}%`,
-                    textAlign: (c.align ?? "LEFT").toLowerCase() as
+                    width: pct(leaf.widthMm),
+                    textAlign: (leaf.column.align ?? "LEFT").toLowerCase() as
                       "left" | "center" | "right",
+                    whiteSpace: leaf.headerWrap ? "normal" : undefined,
                   }}>
-                  {c.label}
+                  {leaf.column.label}
                 </span>
               ))}
             </span>
             {[0, 1, 2].map((row) => (
               <span key={row} className="rd-table-row rd-table-sample">
-                {columns.map((c) => {
+                {leaves.map((leaf) => {
+                  const c = leaf.column;
                   const field = value.dataset.fields.find(
                     (f) => f.key === c.expression.ref);
                   return (
-                    <span key={c.key}
+                    <span key={leaf.key}
                       style={{
-                        width: `${(c.width.value / total) * 100}%`,
+                        width: pct(leaf.widthMm),
                         textAlign: (c.align ?? "LEFT").toLowerCase() as
                           "left" | "center" | "right",
                       }}>
@@ -645,14 +675,15 @@ export default function ReportDesigner({
             ))}
             {hasFooter && (
               <span className="rd-table-row rd-table-foot">
-                {columns.map((c, i) => (
-                  <span key={c.key}
+                {leaves.map((leaf, i) => (
+                  <span key={leaf.key}
                     style={{
-                      width: `${(c.width.value / total) * 100}%`,
-                      textAlign: (c.align ?? "LEFT").toLowerCase() as
-                        "left" | "center" | "right",
+                      width: pct(leaf.widthMm),
+                      textAlign: (leaf.column.align ?? "LEFT")
+                        .toLowerCase() as "left" | "center" | "right",
                     }}>
-                    {c.footerExpression ? footerSample(value, c)
+                    {leaf.column.footerExpression
+                      ? footerSample(value, leaf.column)
                       : i === 0 ? "Tổng cộng" : ""}
                   </span>
                 ))}
@@ -1972,7 +2003,8 @@ export default function ReportDesigner({
               <>
                 <div className="rd-columns">
                   {primary.table.columns.map((col, i) => (
-                    <div key={col.key} className="rd-column">
+                    <div key={col.key} className="rd-column-block">
+                    <div className="rd-column">
                       <Input size="small" value={col.label} disabled={locked}
                         aria-label={`Tên cột ${i + 1}`}
                         title={fieldLabel(value, col.expression.ref)}
@@ -2018,8 +2050,58 @@ export default function ReportDesigner({
                           },
                         }))}
                     </div>
+                    <div className="rd-column-sizing">
+                      <Checkbox disabled={locked}
+                        checked={col.visible !== false}
+                        onChange={(e) => patchPrimary({
+                          table: { ...primary.table!,
+                            columns: primary.table!.columns.map((c, j) =>
+                              j === i
+                                ? { ...c, visible: e.target.checked }
+                                : c) },
+                        })}>Hiện</Checkbox>
+                      <Checkbox disabled={locked}
+                        checked={col.fixed ?? false}
+                        onChange={(e) => patchPrimary({
+                          table: { ...primary.table!,
+                            columns: primary.table!.columns.map((c, j) =>
+                              j === i
+                                ? { ...c, fixed: e.target.checked }
+                                : c) },
+                        })}>Cố định</Checkbox>
+                      <InputNumber size="small" min={1} disabled={locked}
+                        value={col.minWidth?.value}
+                        placeholder="Min mm"
+                        aria-label={`Rộng tối thiểu cột ${i + 1} (mm)`}
+                        onChange={(v) => patchPrimary({
+                          table: { ...primary.table!,
+                            columns: primary.table!.columns.map((c, j) =>
+                              j === i ? { ...c,
+                                minWidth: v ? mm(v) : undefined } : c) },
+                        })} />
+                      <InputNumber size="small" min={0} max={100}
+                        disabled={locked} value={col.flexWeight}
+                        placeholder="Giãn"
+                        aria-label={`Trọng số giãn cột ${i + 1}`}
+                        onChange={(v) => patchPrimary({
+                          table: { ...primary.table!,
+                            columns: primary.table!.columns.map((c, j) =>
+                              j === i ? { ...c,
+                                flexWeight: v ?? undefined } : c) },
+                        })} />
+                    </div>
+                    </div>
                   ))}
                 </div>
+                {propRow("Khi tràn cột", (
+                  <Select size="small" className="rd-grow" disabled={locked}
+                    aria-label="Cách xử lý tràn cột"
+                    value={primary.table.overflowPolicy ?? "DESIGN_ERROR"}
+                    options={OVERFLOW_POLICIES}
+                    onChange={(overflowPolicy) => patchPrimary({
+                      table: { ...primary.table!, overflowPolicy },
+                    })} />
+                ))}
                 <div className="rd-inline rd-prop-actions">
                   <Button size="small" disabled={locked}
                     icon={<TableOutlined aria-hidden />}

@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { expandColumns } from "./columnLayout";
 import { Input, Segmented } from "antd";
 import {
   BarcodeOutlined, PictureOutlined, QrcodeOutlined, SearchOutlined,
@@ -119,8 +120,12 @@ export default function PagelessViewer({ value }: { value: ReportDefinition }) {
 
   const renderDetailTable = (band: ReportBand) => {
     const table = band.elements.find((e) => e.type === "TABLE")?.table;
-    const columns = table?.columns?.length
-      ? table.columns.map((c) => ({
+    const expanded = table?.columns?.length
+      ? expandColumns(table.columns, value.dataset.fields).columns
+          .filter((c) => c.visible !== false)
+      : [];
+    const columns = expanded.length
+      ? expanded.map((c) => ({
         key: c.key, label: c.label, align: c.align,
         field: fieldOf(c.expression.ref ?? c.key),
       }))
