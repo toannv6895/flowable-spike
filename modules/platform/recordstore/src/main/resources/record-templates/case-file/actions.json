@@ -1,0 +1,208 @@
+[
+  {
+    "actionKey": "approve_case_file",
+    "labels": {
+      "vi": "Phê duyệt hồ sơ",
+      "en": "Approve case_file"
+    },
+    "callerGroups": [
+      "case-manager"
+    ],
+    "targetTypeKey": "case_file",
+    "inputs": [],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    },
+    "steps": [
+      {
+        "kind": "forEach",
+        "stepId": "issue",
+        "source": {
+          "kind": "childCollection",
+          "childField": "lines"
+        },
+        "inner": {
+          "kind": "appendMovement",
+          "stepId": "issue",
+          "targetKind": "itemReference",
+          "typeKey": "case_item",
+          "referenceField": "item",
+          "deltas": {
+            "pendingCount": {
+              "kind": "expression",
+              "expression": "-$item.qty"
+            }
+          },
+          "reason": {
+            "kind": "literal",
+            "value": "Xử lý theo hồ sơ đã phê duyệt"
+          },
+          "guardOverride": false
+        }
+      },
+      {
+        "kind": "transition",
+        "stepId": "approve",
+        "transitionName": "approve"
+      }
+    ]
+  },
+  {
+    "actionKey": "add_case_items",
+    "labels": {
+      "vi": "Bổ sung hạng mục",
+      "en": "Add case items"
+    },
+    "callerGroups": [
+      "case-manager",
+      "case-viewer"
+    ],
+    "targetTypeKey": "case_item",
+    "inputs": [
+      {
+        "name": "qty",
+        "required": true
+      }
+    ],
+    "steps": [
+      {
+        "kind": "assert",
+        "stepId": "qty_positive",
+        "expression": "$input.qty > 0",
+        "message": "Số lượng hạng mục phải lớn hơn 0"
+      },
+      {
+        "kind": "appendMovement",
+        "stepId": "receive",
+        "targetKind": "self",
+        "deltas": {
+          "pendingCount": {
+            "kind": "expression",
+            "expression": "$input.qty"
+          }
+        },
+        "reason": {
+          "kind": "literal",
+          "value": "Bổ sung hạng mục"
+        },
+        "guardOverride": false
+      }
+    ]
+  },
+  {
+    "actionKey": "cancel_case_file",
+    "labels": {
+      "vi": "Huỷ hồ sơ",
+      "en": "Cancel issue case_file"
+    },
+    "callerGroups": [
+      "case-manager"
+    ],
+    "targetTypeKey": "case_file",
+    "inputs": [],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    },
+    "steps": [
+      {
+        "kind": "reverseMovementsOf",
+        "stepId": "reverse",
+        "allowEmpty": true,
+        "reason": {
+          "kind": "literal",
+          "value": "Hoàn hạng mục do huỷ hồ sơ"
+        },
+        "guardOverride": false
+      },
+      {
+        "kind": "transition",
+        "stepId": "cancel",
+        "transitionName": "cancel"
+      }
+    ]
+  },
+  {
+    "actionKey": "approve_case_receipt",
+    "labels": {
+      "vi": "Duyệt tiếp nhận",
+      "en": "Approve receipt"
+    },
+    "callerGroups": [
+      "case-manager"
+    ],
+    "targetTypeKey": "case_receipt",
+    "inputs": [],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    },
+    "steps": [
+      {
+        "kind": "forEach",
+        "stepId": "issue",
+        "source": {
+          "kind": "childCollection",
+          "childField": "lines"
+        },
+        "inner": {
+          "kind": "appendMovement",
+          "stepId": "issue",
+          "targetKind": "itemReference",
+          "typeKey": "case_item",
+          "referenceField": "item",
+          "deltas": {
+            "pendingCount": {
+              "kind": "expression",
+              "expression": "$item.qty"
+            }
+          },
+          "reason": {
+            "kind": "literal",
+            "value": "Tiếp nhận theo phiếu đã duyệt"
+          },
+          "guardOverride": false
+        }
+      },
+      {
+        "kind": "transition",
+        "stepId": "approve",
+        "transitionName": "approve"
+      }
+    ]
+  },
+  {
+    "actionKey": "cancel_case_receipt",
+    "labels": {
+      "vi": "Huỷ tiếp nhận",
+      "en": "Cancel receipt"
+    },
+    "callerGroups": [
+      "case-manager"
+    ],
+    "targetTypeKey": "case_receipt",
+    "inputs": [],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    },
+    "steps": [
+      {
+        "kind": "reverseMovementsOf",
+        "stepId": "reverse",
+        "allowEmpty": true,
+        "reason": {
+          "kind": "literal",
+          "value": "Đảo hạng mục do huỷ tiếp nhận"
+        },
+        "guardOverride": false
+      },
+      {
+        "kind": "transition",
+        "stepId": "cancel",
+        "transitionName": "cancel"
+      }
+    ]
+  }
+]

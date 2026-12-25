@@ -1,0 +1,208 @@
+[
+  {
+    "actionKey": "approve_acct_payment",
+    "labels": {
+      "vi": "Duyệt phiếu chi",
+      "en": "Approve acct_payment"
+    },
+    "callerGroups": [
+      "chief-accountant"
+    ],
+    "targetTypeKey": "acct_payment",
+    "inputs": [],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    },
+    "steps": [
+      {
+        "kind": "forEach",
+        "stepId": "issue",
+        "source": {
+          "kind": "childCollection",
+          "childField": "lines"
+        },
+        "inner": {
+          "kind": "appendMovement",
+          "stepId": "issue",
+          "targetKind": "itemReference",
+          "typeKey": "acct_account",
+          "referenceField": "item",
+          "deltas": {
+            "onHand": {
+              "kind": "expression",
+              "expression": "-$item.qty"
+            }
+          },
+          "reason": {
+            "kind": "literal",
+            "value": "Chi theo phiếu đã duyệt"
+          },
+          "guardOverride": false
+        }
+      },
+      {
+        "kind": "transition",
+        "stepId": "approve",
+        "transitionName": "approve"
+      }
+    ]
+  },
+  {
+    "actionKey": "adjust_balance",
+    "labels": {
+      "vi": "Điều chỉnh số dư",
+      "en": "Adjust balance"
+    },
+    "callerGroups": [
+      "chief-accountant",
+      "auditor"
+    ],
+    "targetTypeKey": "acct_account",
+    "inputs": [
+      {
+        "name": "qty",
+        "required": true
+      }
+    ],
+    "steps": [
+      {
+        "kind": "assert",
+        "stepId": "qty_positive",
+        "expression": "$input.qty > 0",
+        "message": "Số tiền điều chỉnh phải lớn hơn 0"
+      },
+      {
+        "kind": "appendMovement",
+        "stepId": "receive",
+        "targetKind": "self",
+        "deltas": {
+          "onHand": {
+            "kind": "expression",
+            "expression": "$input.qty"
+          }
+        },
+        "reason": {
+          "kind": "literal",
+          "value": "Điều chỉnh số dư"
+        },
+        "guardOverride": false
+      }
+    ]
+  },
+  {
+    "actionKey": "cancel_acct_payment",
+    "labels": {
+      "vi": "Huỷ phiếu chi",
+      "en": "Cancel issue acct_payment"
+    },
+    "callerGroups": [
+      "chief-accountant"
+    ],
+    "targetTypeKey": "acct_payment",
+    "inputs": [],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    },
+    "steps": [
+      {
+        "kind": "reverseMovementsOf",
+        "stepId": "reverse",
+        "allowEmpty": true,
+        "reason": {
+          "kind": "literal",
+          "value": "Hoàn số dư do huỷ phiếu chi"
+        },
+        "guardOverride": false
+      },
+      {
+        "kind": "transition",
+        "stepId": "cancel",
+        "transitionName": "cancel"
+      }
+    ]
+  },
+  {
+    "actionKey": "approve_acct_receipt",
+    "labels": {
+      "vi": "Duyệt phiếu thu",
+      "en": "Approve receipt"
+    },
+    "callerGroups": [
+      "chief-accountant"
+    ],
+    "targetTypeKey": "acct_receipt",
+    "inputs": [],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    },
+    "steps": [
+      {
+        "kind": "forEach",
+        "stepId": "issue",
+        "source": {
+          "kind": "childCollection",
+          "childField": "lines"
+        },
+        "inner": {
+          "kind": "appendMovement",
+          "stepId": "issue",
+          "targetKind": "itemReference",
+          "typeKey": "acct_account",
+          "referenceField": "item",
+          "deltas": {
+            "onHand": {
+              "kind": "expression",
+              "expression": "$item.qty"
+            }
+          },
+          "reason": {
+            "kind": "literal",
+            "value": "Thu theo phiếu đã duyệt"
+          },
+          "guardOverride": false
+        }
+      },
+      {
+        "kind": "transition",
+        "stepId": "approve",
+        "transitionName": "approve"
+      }
+    ]
+  },
+  {
+    "actionKey": "cancel_acct_receipt",
+    "labels": {
+      "vi": "Huỷ phiếu thu",
+      "en": "Cancel receipt"
+    },
+    "callerGroups": [
+      "chief-accountant"
+    ],
+    "targetTypeKey": "acct_receipt",
+    "inputs": [],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    },
+    "steps": [
+      {
+        "kind": "reverseMovementsOf",
+        "stepId": "reverse",
+        "allowEmpty": true,
+        "reason": {
+          "kind": "literal",
+          "value": "Đảo số dư do huỷ phiếu thu"
+        },
+        "guardOverride": false
+      },
+      {
+        "kind": "transition",
+        "stepId": "cancel",
+        "transitionName": "cancel"
+      }
+    ]
+  }
+]

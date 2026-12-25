@@ -1,0 +1,505 @@
+[
+  {
+    "typeKey": "acct_partner",
+    "labels": {
+      "vi": "Đối tác kế toán",
+      "en": "Accounting partner"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "accountant",
+      "chief-accountant",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã",
+          "en": "Code"
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true
+      },
+      {
+        "name": "name",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Tên",
+          "en": "Name"
+        },
+        "required": true,
+        "searchable": true
+      },
+      {
+        "name": "region",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Vùng",
+          "en": "Region"
+        },
+        "indexed": true
+      }
+    ],
+    "transitions": []
+  },
+  {
+    "typeKey": "acct_account",
+    "labels": {
+      "vi": "Tài khoản",
+      "en": "Account"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "accountant",
+      "chief-accountant",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã",
+          "en": "Code"
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true
+      },
+      {
+        "name": "name",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Tên",
+          "en": "Name"
+        },
+        "required": true,
+        "searchable": true
+      },
+      {
+        "name": "unit",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Đơn vị",
+          "en": "Unit"
+        }
+      },
+      {
+        "name": "region",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Vùng",
+          "en": "Region"
+        },
+        "indexed": true
+      },
+      {
+        "name": "costPrice",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Số dư đầu kỳ",
+          "en": "Cost price"
+        },
+        "sensitive": true,
+        "projectable": false
+      },
+      {
+        "name": "onHand",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Số dư",
+          "en": "On hand"
+        },
+        "movement": {
+          "scale": 3,
+          "minBalance": "0",
+          "guard": "$balanceAfter >= 0",
+          "guardMessage": "Số dư không được âm",
+          "reversalGuard": "enforce"
+        }
+      }
+    ],
+    "transitions": []
+  },
+  {
+    "typeKey": "acct_payment_line",
+    "labels": {
+      "vi": "Dòng phiếu chi",
+      "en": "Payment line"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "accountant",
+      "chief-accountant",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "item",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Hàng",
+          "en": "Item"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "acct_account",
+          "onDelete": "BLOCK"
+        },
+        "required": true
+      },
+      {
+        "name": "qty",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Số lượng",
+          "en": "Quantity"
+        },
+        "required": true,
+        "minValue": "0"
+      },
+      {
+        "name": "unitPrice",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Đơn giá",
+          "en": "Unit price"
+        },
+        "required": true,
+        "minValue": "0"
+      },
+      {
+        "name": "amount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Thành tiền",
+          "en": "Amount"
+        },
+        "aggregatable": true,
+        "computedExpression": "qty * unitPrice"
+      }
+    ],
+    "transitions": []
+  },
+  {
+    "typeKey": "acct_payment",
+    "labels": {
+      "vi": "Phiếu chi",
+      "en": "Issue acct_payment"
+    },
+    "initialStatus": "DRAFT",
+    "allowedGroups": [
+      "accountant",
+      "chief-accountant",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Số chứng từ",
+          "en": "Document number"
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true
+      },
+      {
+        "name": "acct_partner",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Đối tác kế toán",
+          "en": "Accounting partner"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "acct_partner",
+          "onDelete": "BLOCK"
+        },
+        "required": true
+      },
+      {
+        "name": "region",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Vùng",
+          "en": "Region"
+        },
+        "indexed": true,
+        "required": true
+      },
+      {
+        "name": "issuedOn",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Ngày lập",
+          "en": "Issued on"
+        },
+        "indexed": true
+      },
+      {
+        "name": "lines",
+        "typeRef": null,
+        "labels": {
+          "vi": "Dòng",
+          "en": "Lines"
+        },
+        "kind": "CHILD_COLLECTION",
+        "projectable": false,
+        "child": {
+          "childTypeKey": "acct_payment_line",
+          "orderBy": "amount"
+        }
+      },
+      {
+        "name": "totalAmount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tổng tiền",
+          "en": "Total"
+        },
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "acct_payment_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "amount",
+          "scale": 2
+        }
+      }
+    ],
+    "transitions": [
+      {
+        "name": "approve",
+        "fromStatuses": [
+          "DRAFT"
+        ],
+        "toStatus": "APPROVED",
+        "guardExpression": "totalAmount > 0",
+        "labels": {
+          "vi": "Duyệt",
+          "en": "Approve"
+        },
+        "callerGroups": [
+          "chief-accountant"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "cancel",
+        "fromStatuses": [
+          "DRAFT",
+          "APPROVED"
+        ],
+        "toStatus": "CANCELLED",
+        "guardExpression": null,
+        "labels": {
+          "vi": "Huỷ",
+          "en": "Cancel"
+        },
+        "callerGroups": [
+          "chief-accountant"
+        ],
+        "actionOnly": true
+      }
+    ],
+    "lockedStatuses": [
+      "APPROVED",
+      "CANCELLED"
+    ]
+  },
+  {
+    "typeKey": "acct_receipt_line",
+    "labels": {
+      "vi": "Dòng phiếu thu",
+      "en": "Receipt line"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "accountant",
+      "chief-accountant",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "item",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Hàng",
+          "en": "Item"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "acct_account",
+          "onDelete": "BLOCK"
+        },
+        "required": true
+      },
+      {
+        "name": "qty",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Số lượng",
+          "en": "Quantity"
+        },
+        "required": true,
+        "minValue": "0"
+      },
+      {
+        "name": "unitPrice",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Đơn giá",
+          "en": "Unit price"
+        },
+        "required": true,
+        "minValue": "0"
+      },
+      {
+        "name": "amount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Thành tiền",
+          "en": "Amount"
+        },
+        "aggregatable": true,
+        "computedExpression": "qty * unitPrice"
+      }
+    ],
+    "transitions": []
+  },
+  {
+    "typeKey": "acct_receipt",
+    "labels": {
+      "vi": "Phiếu thu",
+      "en": "Receipt voucher"
+    },
+    "initialStatus": "DRAFT",
+    "allowedGroups": [
+      "accountant",
+      "chief-accountant",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Số chứng từ",
+          "en": "Document number"
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true
+      },
+      {
+        "name": "acct_partner",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Đối tác kế toán",
+          "en": "Accounting partner"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "acct_partner",
+          "onDelete": "BLOCK"
+        },
+        "required": true
+      },
+      {
+        "name": "region",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Vùng",
+          "en": "Region"
+        },
+        "indexed": true,
+        "required": true
+      },
+      {
+        "name": "issuedOn",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Ngày lập",
+          "en": "Issued on"
+        },
+        "indexed": true
+      },
+      {
+        "name": "lines",
+        "typeRef": null,
+        "labels": {
+          "vi": "Dòng",
+          "en": "Lines"
+        },
+        "kind": "CHILD_COLLECTION",
+        "projectable": false,
+        "child": {
+          "childTypeKey": "acct_receipt_line",
+          "orderBy": "amount"
+        }
+      },
+      {
+        "name": "totalAmount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tổng tiền",
+          "en": "Total"
+        },
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "acct_receipt_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "amount",
+          "scale": 2
+        }
+      }
+    ],
+    "transitions": [
+      {
+        "name": "approve",
+        "fromStatuses": [
+          "DRAFT"
+        ],
+        "toStatus": "APPROVED",
+        "guardExpression": "totalAmount > 0",
+        "labels": {
+          "vi": "Duyệt thu",
+          "en": "Approve receipt"
+        },
+        "callerGroups": [
+          "chief-accountant"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "cancel",
+        "fromStatuses": [
+          "DRAFT",
+          "APPROVED"
+        ],
+        "toStatus": "CANCELLED",
+        "guardExpression": null,
+        "labels": {
+          "vi": "Huỷ thu",
+          "en": "Cancel receipt"
+        },
+        "callerGroups": [
+          "chief-accountant"
+        ],
+        "actionOnly": true
+      }
+    ],
+    "lockedStatuses": [
+      "APPROVED",
+      "CANCELLED"
+    ]
+  }
+]

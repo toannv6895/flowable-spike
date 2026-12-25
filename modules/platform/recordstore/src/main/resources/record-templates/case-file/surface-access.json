@@ -1,0 +1,58 @@
+[
+  {
+    "group": "case-officer",
+    "labels": {
+      "vi": "Hồ sơ — cán bộ xử lý",
+      "en": "Case file — officer"
+    },
+    "permissions": [
+      "work:task:view",
+      "work:task:update",
+      "work:case:view",
+      "work:document:view",
+      "data:record:view",
+      "data:record:create",
+      "data:record:update",
+      "dashboard:dashboard:view",
+      "identity:org:view"
+    ]
+  },
+  {
+    "group": "case-manager",
+    "labels": {
+      "vi": "Hồ sơ — trưởng bộ phận",
+      "en": "Case file — manager"
+    },
+    "permissions": [
+      "work:task:view",
+      "work:task:update",
+      "work:task:complete",
+      "work:case:view",
+      "work:case:update",
+      "work:document:view",
+      "data:record:view",
+      "data:record:update",
+      "dashboard:dashboard:view",
+      "identity:org:view",
+      "identity:user:view"
+    ]
+  },
+  {
+    "group": "case-viewer",
+    "labels": {
+      "vi": "Hồ sơ — tra cứu",
+      "en": "Case file — viewer"
+    },
+    "permissions": [
+      "work:task:view",
+      "work:task:update",
+      "work:case:view",
+      "work:document:view",
+      "data:record:view",
+      "data:record:update",
+      "data:record:export",
+      "dashboard:dashboard:view",
+      "identity:org:view"
+    ]
+  }
+]

@@ -1,0 +1,30 @@
+{
+  "templateKey": "accounting",
+  "version": 1,
+  "labels": {
+    "vi": "Kế toán",
+    "en": "Accounting"
+  },
+  "descriptions": {
+    "vi": "Đối tác kế toán, tài khoản quỹ/ngân hàng, phiếu thu tăng số dư, phiếu chi giảm số dư, duyệt tách nhiệm vụ, phân quyền theo chi nhánh, báo cáo phiếu chi đã duyệt. Không thay thế kế toán thuế, sổ cái hai bên hay kê khai hoá đơn điện tử.",
+    "en": "Accounting partners, cash/bank accounts, receipt vouchers increasing balances, payment vouchers decreasing balances, SoD approval, branch-scoped access, approved payment report. Not tax accounting, double-entry ledger, or e-invoice filing."
+  },
+  "domainLabels": {
+    "vi": "Tài chính",
+    "en": "Finance"
+  },
+  "workspace": {
+    "key": "accounting",
+    "labels": {
+      "vi": "Kế toán",
+      "en": "Accounting"
+    }
+  },
+  "app": {
+    "key": "accountingApp",
+    "labels": {
+      "vi": "Kế toán",
+      "en": "Accounting"
+    }
+  }
+}

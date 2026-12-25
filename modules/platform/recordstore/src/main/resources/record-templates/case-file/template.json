@@ -1,0 +1,30 @@
+{
+  "templateKey": "case-file",
+  "version": 1,
+  "labels": {
+    "vi": "Hồ sơ",
+    "en": "Case file"
+  },
+  "descriptions": {
+    "vi": "Đương sự, hạng mục hồ sơ, phiếu tiếp nhận, hồ sơ nhiều tài liệu, phê duyệt tách nhiệm vụ, phân quyền theo vùng, báo cáo hồ sơ đã phê duyệt, dữ liệu mẫu gieo sẵn.",
+    "en": "Case parties, case items, receipt vouchers, multi-document case files, SoD approval, region-scoped access, approved case report, seeded sample data."
+  },
+  "domainLabels": {
+    "vi": "Hành chính",
+    "en": "Administration"
+  },
+  "workspace": {
+    "key": "case-file",
+    "labels": {
+      "vi": "Hồ sơ",
+      "en": "Case file"
+    }
+  },
+  "app": {
+    "key": "caseFileApp",
+    "labels": {
+      "vi": "Hồ sơ",
+      "en": "Case file"
+    }
+  }
+}
