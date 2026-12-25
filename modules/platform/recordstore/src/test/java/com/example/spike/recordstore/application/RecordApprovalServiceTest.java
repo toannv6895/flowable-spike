@@ -357,6 +357,24 @@ class RecordApprovalServiceTest {
     }
 
     @Test
+    void snapshotMaskingEligibleApproverSeesDeclaredFields() {
+        open(List.of("boss"));
+        // Approver đủ điều kiện thấy trường snapshot đã khai dù
+        // quyền đọc bản ghi bị masking — không duyệt mù.
+        RecordApprovals.View approver = service.view(
+                actor("boss", "manager", "masked"), "doc_approval",
+                recordId).orElseThrow();
+        assertThat(approver.snapshotFields())
+                .containsEntry("amount", "1500000");
+        // Người không phải approver: trường ẩn vắng mặt.
+        RecordApprovals.View maker = service.view(
+                actor("maker", "masked"), "doc_approval", recordId)
+                .orElseThrow();
+        assertThat(maker.snapshotFields())
+                .containsOnlyKeys("code");
+    }
+
+    @Test
     void canonicalHashVectors() {
         assertThat(ApprovalSnapshotHasher.canonicalJson(
                 Map.of("b", 1, "a", List.of("x", true))))
@@ -421,9 +439,22 @@ class RecordApprovalServiceTest {
 
         public Optional<RecordView> get(ActorContext a, String typeKey,
                                         UUID id) {
-            return TENANT.equals(a.tenantId())
-                    ? Optional.ofNullable(record.get())
-                    : Optional.empty();
+            if (!TENANT.equals(a.tenantId())
+                    || record.get() == null) {
+                return Optional.empty();
+            }
+            if (a.groups().contains("masked")) {
+                RecordView current = record.get();
+                return Optional.of(new RecordView(current.id(),
+                        current.tenantId(), current.typeKey(),
+                        current.typeVersion(), null, null,
+                        current.businessKey(), null, current.status(),
+                        Map.of("code", "DOC-1"),
+                        current.rowVersion(), current.createdAt(),
+                        current.createdBy(), current.updatedAt(),
+                        current.updatedBy(), null));
+            }
+            return Optional.of(record.get());
         }
 
         public Optional<RecordView> getForUpdate(ActorContext a,

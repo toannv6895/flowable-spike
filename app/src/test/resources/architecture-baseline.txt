@@ -582,12 +582,20 @@
 # 986->987, apiSurfaceSecrets 8/32 -> 9/35 (one new api
 # port). PORT_CONSUMERS locks its consumer to
 # serviceregistry. Measured exact by ArchitectureRatchetTest.
+# P0 approval snapshot/SoD 2026-12-25 (p0-approval-20261225,
+# docs/p0-approval-snapshot-sod-2026-12-25.md): no new module/edge;
+# recordstore api +2 classes (RecordApprovalPolicy, RecordApprovals)
+# members 160->171, frameworkApiRecordstore 7->8 (Jackson annotation
+# on policy), edge recordstore->audit 4->5 (approval audit writer,
+# existing PORT_CONSUMERS consumer), work->recordstore 9->11
+# (RecordApprovals + ErrorCodes), crossModuleImports 1198->1201.
+# Measured exact by ArchitectureRatchetTest, no buffer.
 # Report designer 2026-12-25 (report-be-20261225b): module report
 # platform thu 42, edge report->audit/recordmodel/recordstore/web,
 # kernelImports +1 (ApiHeaders), apiSurfaceDesign +1 (model type
 # Bao cao), apiSurfaceReport tripwire tu dau. Exact, no buffer.
 metric.modules=42
-metric.crossModuleImports=1198
+metric.crossModuleImports=1201
 metric.moduleEdges=210
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
@@ -694,9 +702,9 @@ metric.frameworkApiExpression=0
 metric.apiSurfaceRecordmodelClasses=14
 metric.apiSurfaceRecordmodelPublicMembers=67
 metric.frameworkApiRecordmodel=9
-metric.apiSurfaceRecordstoreClasses=52
-metric.apiSurfaceRecordstorePublicMembers=160
-metric.frameworkApiRecordstore=7
+metric.apiSurfaceRecordstoreClasses=54
+metric.apiSurfaceRecordstorePublicMembers=171
+metric.frameworkApiRecordstore=8
 metric.apiSurfaceReportClasses=2
 metric.apiSurfaceReportPublicMembers=6
 metric.frameworkApiReport=0
@@ -849,7 +857,7 @@ edge.query->web=1
 edge.recordmodel->datadictionary=11
 edge.recordmodel->expression=12
 edge.recordstore->expression=14
-edge.recordstore->audit=4
+edge.recordstore->audit=5
 edge.recordstore->org=3
 edge.recordstore->recordmodel=89
 edge.recordstore->engineshared=3
@@ -899,7 +907,7 @@ edge.work->identity=5
 edge.work->notification=1
 edge.work->org=1
 edge.work->page=1
-edge.work->recordstore=9
+edge.work->recordstore=11
 edge.work->search=2
 edge.work->security=5
 edge.work->sla=9
