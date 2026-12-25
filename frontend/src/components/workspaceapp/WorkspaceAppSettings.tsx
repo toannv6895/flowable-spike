@@ -17,7 +17,8 @@ import { Identity } from '../../api/types';
 import { describeError } from '../../formspike/api';
 import { EditorLoading, IconBtn, toastError, toastSuccess, toastWarning } from '../ui';
 import {
-  AccessPolicy, NavNode, NavTargetKind, ShellActionKind, ShellItem,
+  AccessDirectory, AccessPolicy, EMPTY_ACCESS_DIRECTORY,
+  fetchAccessDirectory, NavNode, NavTargetKind, ShellActionKind, ShellItem,
   ShellItemType, ShellLayout, TargetModelOption, workspaceAppApi,
   WorkspaceAppConfig,
   WorkspaceAppKind, WorkspaceAppLayoutPreset,
@@ -34,7 +35,9 @@ import {
   updateHeaderItem, updateNavNode, validateShell,
 } from './shellLogic';
 import { Btn, SelectField, TextField } from '../../ui';
-import { AccessEditor } from './AccessEditor';
+import {
+  AccessEditor, accessSummarySentences, accessWarningLabels,
+} from './AccessEditor';
 import {
   accessFromLegacy, legacyFromAccess, normalizeAccess, serializeAccess,
   validateAccess,
@@ -150,6 +153,19 @@ export function WorkspaceAppSettings(props: {
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [syncedJson, setSyncedJson] = useState('');
+  const [directory, setDirectory] = useState<AccessDirectory>(
+    EMPTY_ACCESS_DIRECTORY);
+
+  // Danh ba quyen (nhom/vai tro/nguoi dung/don vi) cho picker;
+  // loi tai khong chan thiet ke, picker chi thieu goi y.
+  useEffect(() => {
+    if (!open) return undefined;
+    let cancelled = false;
+    fetchAccessDirectory(identity, locale)
+      .then((loaded) => { if (!cancelled) setDirectory(loaded); })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [identity, open, locale]);
   const [paletteKind, setPaletteKind] = useState<NavTargetKind>('page');
   const [dropHint, setDropHint] = useState<string | null>(null);
   const dragRef = useRef<DragPayload | null>(null);
@@ -507,6 +523,21 @@ export function WorkspaceAppSettings(props: {
 
   const synced = config !== null && !dirty
     && JSON.stringify(config) === syncedJson;
+  const menuPages = (config?.pages ?? []).map((page) => ({
+    id: page.pageKey,
+    label: labelOf(page.label, locale) || page.pageKey,
+  }));
+  const accessSummary = (policy: AccessPolicy) => (
+    <div className="wa-access-summary" aria-live="polite">
+      <h4>{tr('workspaceApp.accessSummary')}</h4>
+      {accessSummarySentences(policy, directory, menuPages)
+        .map((sentence, index) => <p key={index}>{sentence}</p>)}
+      {accessWarningLabels(policy).map((warning) => (
+        <p key={warning} className="wa-access-warning">{warning}</p>
+      ))}
+      {synced && <p>{tr('workspaceApp.accessSynced')}</p>}
+    </div>
+  );
   const patchAppAccess = (appAccess: AccessPolicy) => {
     patchConfig({ appAccess });
     const legacy = legacyFromAccess(appAccess);
@@ -1555,7 +1586,8 @@ export function WorkspaceAppSettings(props: {
               ?? accessFromLegacy([], node.accessGroups)}
             onChange={(access) => patchPageAccess(
               node.targetKey as string, access)}
-            synced={synced}
+            directory={directory}
+            menuPages={menuPages}
           />
         )}
         {isContainer && (
@@ -1717,9 +1749,10 @@ export function WorkspaceAppSettings(props: {
         <AccessEditor
           value={config.appAccess ?? accessFromLegacy([], [])}
           onChange={patchAppAccess}
-          synced={synced}
-          showSync
+          directory={directory}
+          menuPages={menuPages}
         />
+        {accessSummary(config.appAccess ?? accessFromLegacy([], []))}
         <p className="wa-designer-hint">
           <MinusOutlined aria-hidden /> {tr('workspaceApp.dHint')}
         </p>

@@ -265,3 +265,149 @@ export const workspaceAppApi = {
       method: 'DELETE',
     }),
 };
+
+/** Một mục chọn được trong danh bạ thật (id là khoá lưu vào spec). */
+export interface AccessDirectoryOption {
+  id: string;
+  label: string;
+  sub?: string;
+}
+
+export interface AccessRecordField {
+  name: string;
+  label: string;
+  sensitive: boolean;
+}
+
+export interface AccessRecordType {
+  typeKey: string;
+  label: string;
+  fields: AccessRecordField[];
+}
+
+/**
+ * Danh bạ cho picker Quyền truy cập. Nguồn nào lỗi/không quyền thì
+ * rỗng + ghi vào `failed` để UI hiện trạng thái và đường nhập mã thủ
+ * công, không bịa id và không chặn sửa phần còn lại.
+ */
+export interface AccessDirectory {
+  groups: AccessDirectoryOption[];
+  roles: AccessDirectoryOption[];
+  users: AccessDirectoryOption[];
+  orgUnits: AccessDirectoryOption[];
+  recordTypes: AccessRecordType[];
+  failed: string[];
+}
+
+export const EMPTY_ACCESS_DIRECTORY: AccessDirectory = {
+  groups: [], roles: [], users: [], orgUnits: [], recordTypes: [],
+  failed: [],
+};
+
+type DirectoryRow = Record<string, unknown>;
+
+function directoryRows(raw: unknown): DirectoryRow[] {
+  if (Array.isArray(raw)) return raw as DirectoryRow[];
+  const items = (raw as { items?: unknown } | null)?.items;
+  return Array.isArray(items) ? items as DirectoryRow[] : [];
+}
+
+function directoryText(row: DirectoryRow, ...fields: string[]): string {
+  for (const field of fields) {
+    const value = row[field];
+    if (typeof value === 'string' && value.trim()) return value.trim();
+    if (typeof value === 'number') return String(value);
+  }
+  return '';
+}
+
+function localizedLabel(row: DirectoryRow, locale: string): string {
+  const labels = row.labels;
+  if (labels && typeof labels === 'object' && !Array.isArray(labels)) {
+    const map = labels as Record<string, unknown>;
+    for (const key of [locale, 'vi', 'en']) {
+      const value = map[key];
+      if (typeof value === 'string' && value.trim()) return value.trim();
+    }
+  }
+  return '';
+}
+
+function toOptions(
+  raw: unknown,
+  idFields: string[],
+  labelFields: string[],
+  locale: string,
+): AccessDirectoryOption[] {
+  const seen = new Set<string>();
+  const options: AccessDirectoryOption[] = [];
+  for (const row of directoryRows(raw)) {
+    const id = directoryText(row, ...idFields);
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const label = localizedLabel(row, locale)
+      || directoryText(row, ...labelFields) || id;
+    const memberCount = typeof row.memberCount === 'number'
+      ? row.memberCount : null;
+    const sub = directoryText(row, 'email', 'description')
+      || (memberCount !== null && label !== id ? String(memberCount) : '');
+    options.push(sub ? { id, label, sub } : { id, label });
+  }
+  return options;
+}
+
+function toRecordTypes(raw: unknown, locale: string): AccessRecordType[] {
+  return directoryRows(raw).flatMap((row) => {
+    const typeKey = directoryText(row, 'typeKey', 'key');
+    if (!typeKey) return [];
+    const fields = directoryRows(row.fields).flatMap((field) => {
+      const name = directoryText(field, 'name', 'key');
+      if (!name) return [];
+      return [{
+        name,
+        label: localizedLabel(field, locale) || name,
+        sensitive: field.sensitive === true,
+      }];
+    });
+    return [{
+      typeKey,
+      label: localizedLabel(row, locale) || typeKey,
+      fields,
+    }];
+  });
+}
+
+/** Tải danh bạ thật song song; từng nguồn lỗi độc lập. */
+export async function fetchAccessDirectory(
+  identity: Identity,
+  locale: string,
+): Promise<AccessDirectory> {
+  const sources = [
+    ['groups', '/api/identity/groups'],
+    ['users', '/api/identity/users'],
+    ['roles', '/api/rbac/roles'],
+    ['orgUnits', '/api/org/units'],
+    ['recordTypes', '/api/records/definitions'],
+  ] as const;
+  const results = await Promise.all(sources.map(async ([name, url]) => {
+    try {
+      return { name, raw: await requestJson<unknown>(identity, url) };
+    } catch {
+      return { name, raw: null };
+    }
+  }));
+  const byName = new Map(results.map((result) => [result.name, result.raw]));
+  return {
+    groups: toOptions(byName.get('groups'), ['id', 'key', 'name'],
+      ['label', 'name'], locale),
+    users: toOptions(byName.get('users'), ['id', 'userId', 'key'],
+      ['displayName', 'label', 'name'], locale),
+    roles: toOptions(byName.get('roles'), ['roleKey', 'key', 'id'],
+      ['label', 'name'], locale),
+    orgUnits: toOptions(byName.get('orgUnits'), ['code', 'key', 'id'],
+      ['name', 'label'], locale),
+    recordTypes: toRecordTypes(byName.get('recordTypes'), locale),
+    failed: results.filter((result) => result.raw === null)
+      .map((result) => result.name),
+  };
+}

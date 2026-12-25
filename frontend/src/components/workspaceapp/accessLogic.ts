@@ -258,3 +258,76 @@ export function newRowRule(): AccessRowRule {
     predicate: { op: 'and', args: [newCondition()] },
   };
 }
+
+/** Bỏ dấu + thường hoá để tìm kiếm danh bạ không dấu. */
+export function foldSearchText(value: string): string {
+  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().trim();
+}
+
+export function matchesSearch(query: string, ...parts: string[]): boolean {
+  const folded = foldSearchText(query);
+  if (!folded) return true;
+  return folded.split(/\s+/).every((word) =>
+    parts.some((part) => foldSearchText(part).includes(word)));
+}
+
+/**
+ * Nhãn đọc được từ khoá kỹ thuật khi chưa có metadata nghiệp vụ:
+ * donHang -> "Don Hang", don_hang -> "Don Hang". Chỉ là fallback,
+ * nhãn thật từ danh bạ/định nghĩa bản ghi luôn thắng.
+ */
+export function humanizeKey(key: string): string {
+  const words = key.trim()
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/[_-]+/g, ' ')
+    .split(/\s+/).filter(Boolean);
+  if (!words.length) return key;
+  return words.map((word) =>
+    word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
+}
+
+export type AccessWarningCode = 'noSubjects' | 'directUser' | 'exportEnabled';
+
+/** Cảnh báo mở rộng quyền (không chặn lưu) cho cột tóm tắt hiệu lực. */
+export function accessWarnings(policy: AccessPolicy): AccessWarningCode[] {
+  if (policy.mode !== 'restricted') return [];
+  const warnings: AccessWarningCode[] = [];
+  if (!policy.subjects.length) warnings.push('noSubjects');
+  if (policy.subjects.some((subject) => subject.type === 'user')) {
+    warnings.push('directUser');
+  }
+  if (policy.rowAccess.some((rule) => rule.operations.includes('export'))) {
+    warnings.push('exportEnabled');
+  }
+  return warnings;
+}
+
+export function countConditions(node: AccessNode): number {
+  if (node.op === 'cmp') return 1;
+  return node.args.reduce((sum, arg) => sum + countConditions(arg), 0);
+}
+
+/**
+ * Câu điều kiện đọc được: "Mã bắt đầu bằng OUC- và (Đơn vị bằng A1
+ * hoặc Đơn vị trong danh sách A2, A3)". Nhãn trường/toán tử do nơi
+ * gọi cấp (metadata + i18n); logic thuần không tự suy nhãn.
+ */
+export function predicateText(
+  node: AccessNode,
+  fieldLabel: (field: string) => string,
+  opLabel: (op: AccessCmpOp) => string,
+  joiner: (op: 'and' | 'or') => string,
+): string {
+  if (node.op === 'cmp') {
+    const head = `${fieldLabel(node.field)} ${opLabel(node.cmp).toLowerCase()}`;
+    if (node.cmp === 'isNull' || node.cmp === 'isNotNull') return head;
+    const value = formatCmpValue(node).trim();
+    return value ? `${head} ${value}` : `${head} …`;
+  }
+  const parts = node.args.map((arg) => {
+    const text = predicateText(arg, fieldLabel, opLabel, joiner);
+    return arg.op !== 'cmp' && arg.op !== node.op ? `(${text})` : text;
+  });
+  return parts.join(` ${joiner(node.op).toLowerCase()} `);
+}

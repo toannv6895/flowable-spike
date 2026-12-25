@@ -135,3 +135,45 @@ describe('accessLogic', () => {
       .toBe('A1, A2');
   });
 });
+
+import {
+  accessWarnings, countConditions, foldSearchText, humanizeKey,
+  matchesSearch, predicateText,
+} from './accessLogic';
+
+describe('accessLogic UI tóm tắt/picker', () => {
+  it('tìm không dấu, humanize khoá kỹ thuật', () => {
+    expect(foldSearchText('Đơn hàng')).toBe('don hang');
+    expect(matchesSearch('don hang', 'Đơn hàng', 'donHang')).toBe(true);
+    expect(matchesSearch('khach', 'Đơn hàng')).toBe(false);
+    expect(humanizeKey('donHang')).toBe('Don Hang');
+    expect(humanizeKey('don_hang-page')).toBe('Don Hang Page');
+    expect(humanizeKey('id')).toBe('Id');
+  });
+
+  it('cảnh báo widening: rỗng, direct-user, export', () => {
+    expect(accessWarnings(sample)).toEqual(['directUser']);
+    expect(accessWarnings({
+      mode: 'restricted', subjects: [], scopes: [],
+      rowAccess: [{ typeKey: 't', operations: ['export'],
+        predicate: { op: 'and', args: [] } }],
+    })).toEqual(['noSubjects', 'exportEnabled']);
+    expect(accessWarnings({ ...sample, mode: 'inherit' })).toEqual([]);
+  });
+
+  it('câu điều kiện + đếm điều kiện lồng nhóm', () => {
+    const predicate = sample.rowAccess[0].predicate;
+    expect(countConditions(predicate)).toBe(4);
+    const text = predicateText(
+      predicate,
+      (field) => ({ id: 'Mã', donVi: 'Đơn vị', ghiChu: 'Ghi chú' })[field]
+        ?? field,
+      (op) => ({ startsWith: 'Bắt đầu bằng', eq: 'Bằng', in: 'Trong danh sách',
+        isNull: 'Trống' } as Record<string, string>)[op] ?? op,
+      (op) => (op === 'and' ? 'Và' : 'Hoặc'),
+    );
+    expect(text).toBe(
+      'Mã bắt đầu bằng OUC- và (Đơn vị bằng A1 hoặc '
+      + 'Đơn vị trong danh sách A2, A3 hoặc Ghi chú trống)');
+  });
+});
