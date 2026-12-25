@@ -16,19 +16,20 @@ export type BandType =
   | "TITLE" | "PAGE_HEADER" | "GROUP_HEADER" | "DETAIL"
   | "GROUP_FOOTER" | "SUMMARY" | "PAGE_FOOTER" | "NO_DATA";
 
-/** Frozen element catalog (23 types), grouped in the palette as
+/** Element catalog (23 canonical types + CROSSTAB lat render), grouped in the palette as
  * Chữ / Dữ liệu / Biểu đồ / Mã / Trang. */
 export type ElementType =
   | "TEXT" | "RICH_TEXT" | "FIELD" | "IMAGE" | "LINE" | "SHAPE"
   | "CONTAINER" | "TABLE" | "MATRIX" | "CHART" | "SPARKLINE" | "GAUGE"
   | "MAP" | "BARCODE" | "QR_CODE" | "CHECKBOX" | "SIGNATURE" | "HYPERLINK"
-  | "DATE_TIME" | "PAGE_NUMBER" | "PAGE_BREAK" | "TOC" | "SUBREPORT";
+  | "DATE_TIME" | "PAGE_NUMBER" | "PAGE_BREAK" | "TOC" | "SUBREPORT"
+  | "CROSSTAB";
 
 export const ELEMENT_TYPES: ElementType[] = [
   "TEXT", "RICH_TEXT", "FIELD", "IMAGE", "LINE", "SHAPE", "CONTAINER",
   "TABLE", "MATRIX", "CHART", "SPARKLINE", "GAUGE", "MAP", "BARCODE",
   "QR_CODE", "CHECKBOX", "SIGNATURE", "HYPERLINK", "DATE_TIME",
-  "PAGE_NUMBER", "PAGE_BREAK", "TOC", "SUBREPORT",
+  "PAGE_NUMBER", "PAGE_BREAK", "TOC", "SUBREPORT", "CROSSTAB",
 ];
 
 /** Short Vietnamese label per element type (palette, status, validation). */
@@ -56,6 +57,7 @@ export const ELEMENT_LABELS: Record<ElementType, string> = {
   PAGE_BREAK: "Ngắt trang",
   TOC: "Mục lục",
   SUBREPORT: "Báo cáo con",
+  CROSSTAB: "Bảng chéo",
 };
 
 export type ChartType = "BAR" | "COLUMN" | "LINE" | "AREA" | "PIE" | "DONUT";
@@ -90,28 +92,48 @@ export type MatrixProps = {
   aggregation: MatrixAggregation;
 };
 
-export type ContainerProps = { children: ReportElement[] };
+export type ContainerProps = {
+  children?: ReportElement[];
+  elements?: ReportElement[];
+};
+
+export type CrosstabProps = {
+  rowField: string;
+  columnField: string;
+  measureField: string;
+  aggregation: MatrixAggregation;
+  rowLabel?: string;
+  format?: string;
+  showTotals?: boolean;
+};
 
 export type SubreportProps = {
   reportKey: string;
   parameters: { key: string; expression?: Expression }[];
 };
 
-export type TocProps = { maxLevel: number };
+export type TocProps = {
+  maxLevel?: number;
+  entries?: { label: string; level?: 1 | 2 | 3 }[];
+};
 
 export type CheckboxProps = { label: string };
 
-export type GaugeProps = { min: number; max: number };
+export type GaugeProps = { min: number; max: number; label?: string };
 
 export type SparklineProps = {
   categoryExpression?: Expression;
   valueExpression?: Expression;
+  valueField?: string;
 };
 
 export type MapProps = {
-  latitudeField: string;
-  longitudeField: string;
+  latitudeField?: string;
+  longitudeField?: string;
   labelField?: string;
+  regionField?: string;
+  valueField?: string;
+  aggregation?: "SUM" | "COUNT";
 };
 
 /** url must be https (validated locally and server-side). */
@@ -143,6 +165,9 @@ export type ReportElement = {
   chart?: ChartProps;
   barcode?: BarcodeProps;
   matrix?: MatrixProps;
+  crosstab?: CrosstabProps;
+  shapeKind?: "RECTANGLE" | "ELLIPSE" | "ROUNDED_RECTANGLE";
+  direction?: "HORIZONTAL" | "VERTICAL";
   container?: ContainerProps;
   subreport?: SubreportProps;
   toc?: TocProps;
@@ -182,6 +207,8 @@ export type ReportParameter = {
   required: boolean;
   defaultValue?: string | number | boolean | null;
   options?: { value: string | number | boolean; label: string }[];
+  sensitive?: boolean;
+  filter?: { field: string; op: string };
 };
 
 export type ReportGroup = {
@@ -215,6 +242,9 @@ export type ReportStyle = {
 export type ReportDefinition = {
   schemaVersion: 1;
   key: string;
+  version?: number;
+  status?: "draft" | "published";
+  contentHash?: string;
   name: string;
   description?: string;
   locale: string;
@@ -225,7 +255,7 @@ export type ReportDefinition = {
     watermark?: string;
   };
   dataset: {
-    sourceType: "RECORD_TYPE" | "GRID_VIEW" | "SAVED_QUERY" | "DATA_OBJECT";
+    sourceType: "RECORD_TYPE" | "GRID_VIEW" | "SAVED_QUERY" | "DATA_OBJECT" | "SAMPLE";
     sourceKey: string;
     maxRows: number;
     fields: DatasetField[];

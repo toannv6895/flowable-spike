@@ -258,6 +258,84 @@ public class ReportRenderService {
                 false, null, true);
     }
 
+    /**
+     * Sample preview/export (design-time only). Rows come from the
+     * designer's sample JSON, so this path is deliberately separate
+     * from {@link #render}: definition must declare sourceType
+     * SAMPLE, watermark is forced by the renderer, audit carries
+     * {@code sample=true} category REPORT, cap 1.000 rows, and there
+     * is no action value that turns sample rows into a real
+     * print/export.
+     */
+    public RenderResult renderSample(String tenant, String user,
+                                     Map<String, Object> definition,
+                                     List<Map<String, Object>> sampleRows,
+                                     Map<String, Object> parameters,
+                                     JasperReportRenderer.Format format) {
+        long started = System.nanoTime();
+        String reportKey = reportKey(definition);
+        String contentHash = ReportContentHash.of(definition);
+        int version = ReportContentHash.versionOf(definition);
+        try {
+            List<ReportValidationError> errors =
+                    validator.validate(definition);
+            if (!errors.isEmpty()) {
+                throw new RenderRefused(
+                        "Định nghĩa báo cáo không hợp lệ: "
+                                + errors.get(0).message(),
+                        Kind.INVALID);
+            }
+            if (sampleRows == null || sampleRows.size() > 1_000) {
+                throw new RenderRefused(
+                        "Dữ liệu mẫu vượt quá 1.000 dòng",
+                        Kind.INVALID);
+            }
+            ReportParameterPolicy.Bound bound;
+            try {
+                bound = ReportParameterPolicy.bind(definition,
+                        parameters);
+            } catch (ReportParameterPolicy.InvalidParameter e) {
+                throw new RenderRefused(e.getMessage(),
+                        Kind.INVALID);
+            }
+            byte[] bytes = renderer.renderSample(definition,
+                    sampleRows, bound.values(), format);
+            if (bytes.length > renderer.limits().maxOutputBytes()) {
+                throw new RenderRefused(
+                        "Báo cáo vượt giới hạn kích thước", 413,
+                        Kind.INVALID);
+            }
+            audit(tenant, user, reportKey, "sample-export", format,
+                    sampleRows.size(), sampleRows.size(), false, true,
+                    contentHash, List.of(), bound.maskedForAudit(),
+                    started, "SUCCESS", version, "draft", "sample",
+                    null);
+            return new RenderResult(bytes, sampleRows.size(),
+                    sampleRows.size(), false, true, List.of(), format,
+                    "sample", version, contentHash);
+        } catch (RenderRefused refused) {
+            audit(tenant, user, reportKey, "sample-export", format, 0,
+                    0, false, true, contentHash, List.of(), null,
+                    started, refused.kind().name(), version, "draft",
+                    "sample", null);
+            throw refused;
+        } catch (JasperReportRenderer.InvalidDefinition invalid) {
+            audit(tenant, user, reportKey, "sample-export", format, 0,
+                    0, false, true, contentHash, List.of(), null,
+                    started, Kind.INVALID.name(), version, "draft",
+                    "sample", null);
+            throw new RenderRefused(invalid.getMessage(),
+                    Kind.INVALID);
+        } catch (Exception e) {
+            audit(tenant, user, reportKey, "sample-export", format, 0,
+                    0, false, true, contentHash, List.of(), null,
+                    started, Kind.ERROR.name(), version, "draft",
+                    "sample", null);
+            throw new RenderRefused("Không tạo được bản mẫu",
+                    Kind.ERROR);
+        }
+    }
+
     private RenderResult renderInternal(
             String tenant, String user, Set<String> groups,
             Map<String, Object> definition,

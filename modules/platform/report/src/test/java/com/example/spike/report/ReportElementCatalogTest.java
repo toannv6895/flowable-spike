@@ -417,12 +417,10 @@ class ReportElementCatalogTest {
                         Map.of("reportKey", "Bad Key!")))));
         cases.put("REPORT_TOC_PROPS", List.of(
                 el("x", "TOC", 0, 0, 100, 30, Map.of("toc", Map.of("maxLevel", 4)))));
+        // TOC maxLevel-only chua render duoc; TOC entries va
+        // SUBREPORT (lat render) da render that.
         cases.put("REPORT_ELEMENT_NOT_RENDERABLE", List.of(
-                el("x", "TOC", 0, 0, 100, 30, Map.of("toc", Map.of("maxLevel", 2))),
-                el("x", "SUBREPORT", 0, 0, 100, 30, Map.of("subreport", Map.of(
-                        "reportKey", "chi-tiet",
-                        "parameters", List.of(Map.of("key", "region",
-                                "expression", ref("FIELD", "region"))))))));
+                el("x", "TOC", 0, 0, 100, 30, Map.of("toc", Map.of("maxLevel", 2)))));
         cases.put("REPORT_EXPRESSION_REF", List.of(
                 el("x", "SPARKLINE", 0, 0, 90, 20, Map.of("sparkline", Map.of(
                         "categoryExpression", ref("FIELD", "khongCo"),
@@ -508,28 +506,45 @@ class ReportElementCatalogTest {
     }
 
     @Test
-    void tocAndSubreportFailExplicitlyInCompiler() {
-        for (Map<String, Object> element : List.of(
-                el("x", "TOC", 0, 0, 100, 30, Map.of("toc", Map.of("maxLevel", 2))),
-                el("x", "SUBREPORT", 0, 0, 100, 30, Map.of("subreport",
-                        Map.of("reportKey", "chi-tiet"))))) {
-            Map<String, Object> def = baseDef();
-            def.put("bands", List.of(
-                    band("title", "TITLE", 30, List.of(element)),
-                    band("detail", "DETAIL", 7, List.of(
-                            el("dRegion", "FIELD", 0, 0, 60, 7,
-                                    Map.of("expression", ref("FIELD", "region")))))));
-            IllegalStateException error = assertThrows(IllegalStateException.class,
-                    () -> new JasperDesignCompiler().compile(def));
-            assertTrue(error.getMessage().contains("REPORT_ELEMENT_NOT_RENDERABLE"),
-                    error.getMessage());
-            JasperReportRenderer.InvalidDefinition invalid = assertThrows(
-                    JasperReportRenderer.InvalidDefinition.class,
-                    () -> renderer.fill(def, rows(), params()));
-            assertTrue(invalid.errors().stream()
-                    .map(ReportValidationError::code).toList()
-                    .contains("REPORT_ELEMENT_NOT_RENDERABLE"));
-        }
+    void tocMaxLevelOnlyFailsAndUnresolvedSubreportRefused() {
+        Map<String, Object> tocDef = baseDef();
+        tocDef.put("bands", List.of(
+                band("title", "TITLE", 30, List.of(
+                        el("x", "TOC", 0, 0, 100, 30,
+                                Map.of("toc", Map.of("maxLevel", 2))))),
+                band("detail", "DETAIL", 7, List.of(
+                        el("dRegion", "FIELD", 0, 0, 60, 7,
+                                Map.of("expression",
+                                        ref("FIELD", "region")))))));
+        JasperReportRenderer.InvalidDefinition tocInvalid =
+                assertThrows(
+                        JasperReportRenderer.InvalidDefinition.class,
+                        () -> renderer.fill(tocDef, rows(), params()));
+        assertTrue(tocInvalid.errors().stream()
+                .map(ReportValidationError::code).toList()
+                .contains("REPORT_ELEMENT_NOT_RENDERABLE"));
+
+        // Subreport hop le o validator/compiler, nhung chua duoc
+        // server phan giai thi renderer tu choi, khong render trang.
+        Map<String, Object> subDef = baseDef();
+        subDef.put("bands", List.of(
+                band("title", "TITLE", 30, List.of(
+                        el("x", "SUBREPORT", 0, 0, 100, 30,
+                                Map.of("subreport", Map.of(
+                                        "reportKey", "chi-tiet"))))),
+                band("detail", "DETAIL", 7, List.of(
+                        el("dRegion", "FIELD", 0, 0, 60, 7,
+                                Map.of("expression",
+                                        ref("FIELD", "region")))))));
+        assertEquals(List.of(), validator.validate(subDef));
+        JasperReportRenderer.InvalidDefinition unresolved =
+                assertThrows(
+                        JasperReportRenderer.InvalidDefinition.class,
+                        () -> renderer.fill(subDef, rows(), params()));
+        assertTrue(unresolved.errors().stream()
+                .map(ReportValidationError::code).toList()
+                .contains("REPORT_SUBREPORT_UNRESOLVED"),
+                unresolved.errors().toString());
     }
 
     @Test
@@ -596,7 +611,7 @@ class ReportElementCatalogTest {
     }
 
     @Test
-    void schemaDeclaresAll23Types() throws Exception {
+    void schemaDeclaresAll24Types() throws Exception {
         Path schema = null;
         Path dir = Path.of("").toAbsolutePath();
         for (int i = 0; i < 6 && dir != null; i++) {
@@ -614,7 +629,7 @@ class ReportElementCatalogTest {
             assertTrue(text.contains("\"" + type + "\""),
                     "schema missing element type " + type);
         }
-        assertEquals(23, ReportDefinitionValidator.ELEMENT_TYPES.size());
+        assertEquals(24, ReportDefinitionValidator.ELEMENT_TYPES.size());
         for (String prop : List.of("barcode", "matrix", "container", "subreport",
                 "toc", "checkbox", "gauge", "sparkline", "map", "hyperlink",
                 "DOUGHNUT", "AREA")) {
