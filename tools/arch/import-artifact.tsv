@@ -89,3 +89,5 @@ org.postgresql	org.postgresql:postgresql	recordstore PG integration test only
 com.zaxxer.hikari	com.zaxxer:HikariCP	engineshared TenantDeployLock dedicated advisory-lock pool (ADR-0004); already runtime via starter-data-jpa
 net.sf.jasperreports.pdf	net.sf.jasperreports:jasperreports-pdf	report designer PDF exporter
 net.sf.jasperreports	net.sf.jasperreports:jasperreports	report designer engine (LGPL)
+com.google.zxing	com.google.zxing:core	report barcode/QR encoder (Apache-2.0)
+net.sf.jasperreports.charts	net.sf.jasperreports:jasperreports-charts	report chart element (LGPL)

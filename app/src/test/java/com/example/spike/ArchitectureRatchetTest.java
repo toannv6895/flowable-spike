@@ -368,7 +368,9 @@ class ArchitectureRatchetTest {
                     "masterdata", "notification", "org", "page",
                     "query", "search", "secrets", "security",
                     "serviceregistry", "sla", "web",
-                    "expression", "recordmodel", "recordstore")) {
+                    "expression", "recordmodel", "recordstore",
+                // Report designer (PR #2): platform renderer module.
+                "report")) {
                 edges.add(core + "->" + platform);
             }
             for (String surface : List.of("design", "work", "hub",
@@ -421,7 +423,7 @@ class ArchitectureRatchetTest {
                     Set.of("form", "page", "work", "action", "assignment",
                             "dashboard", "decisionservice", "design",
                             "history", "hub", "identity", "inspect",
-                            "query", "search")),
+                            "query", "report", "search")),
             Map.entry("com.example.spike.form.api.FormDefinitions",
                     Set.of("form", "work", "design", "testmodel")),
             Map.entry("com.example.spike.form.api.FormTasks",
@@ -616,8 +618,8 @@ class ArchitectureRatchetTest {
                     Set.of("audit", "assignment", "comments", "content",
                             "dataobject", "design", "eventregistry", "form",
                             "governance", "history", "hub", "identity",
-                            "inspect", "page", "recordstore", "security",
-                            "sla", "work")),
+                            "inspect", "page", "recordstore", "report",
+                            "security", "sla", "work")),
             Map.entry("com.example.spike.audit.api.AuditTrailReader",
                     Set.of("audit", "hub", "inspect")),
             Map.entry("com.example.spike.audit.api.AuditSearch",
@@ -862,7 +864,9 @@ class ArchitectureRatchetTest {
                 "query", "search", "secrets", "security", "serviceregistry",
                 "sla", "web",
                 // Core generic GĐ1 (ADR-0002): three platform modules.
-                "expression", "recordmodel", "recordstore")) {
+                "expression", "recordmodel", "recordstore",
+                // Report designer (PR #2): platform renderer module.
+                "report")) {
             tier.put(module, 2);
         }
         for (String module : List.of("design", "work", "hub", "inspect",
@@ -2021,7 +2025,7 @@ class ArchitectureRatchetTest {
                 "class X { com.example.spike.work.api.ApiPaths p; }",
                 "form", "application");
         assertTrue(isTierViolation("form", "work"), "tier FQCN inline");
-        assertEquals(41, TIER.size(), "tier map covers every module");
+        assertEquals(42, TIER.size(), "tier map covers every module");
         assertEquals(2, TIER.get("content"));
         assertEquals(3, TIER.get("work"));
         // Forbidden edges stay absent in every spelling, including a
