@@ -1,5 +1,9 @@
 /** Canonical report schema v1 (contracts/report/report-definition.schema.json).
- * The designer edits this shape only; JRXML is a server-side compile output. */
+ * The designer edits this shape only; JRXML is a server-side compile output.
+ * `views` is an additive frontend extension (pageless phase 1): it never
+ * mutates `bands`, so a paged render of the same definition is unchanged.
+ * The contract schema still needs a matching `views` property before the
+ * server validator accepts it as a first-class field (integrator note). */
 
 export type Length = { value: number; unit: "mm" | "pt" };
 
@@ -66,6 +70,24 @@ export type DatasetField = {
   sensitive?: boolean;
 };
 
+/** Pageless (continuous scroll) view, phase 1: sections reference existing
+ * bands by key; the banded definition stays the single source of truth. */
+export type PagelessSection = {
+  key: string;
+  title?: string;
+  bandKeys: string[];
+  hidden?: boolean;
+};
+
+export type PagelessView = {
+  enabled: boolean;
+  sections: PagelessSection[];
+};
+
+export type ReportViews = {
+  pageless?: PagelessView;
+};
+
 export type ReportDefinition = {
   schemaVersion: 1;
   key: string;
@@ -95,6 +117,7 @@ export type ReportDefinition = {
   }[];
   styles?: { key: string; fontSizePt?: number; bold?: boolean; italic?: boolean }[];
   bands: ReportBand[];
+  views?: ReportViews;
 };
 
 export const mm = (value: number): Length => ({ value, unit: "mm" });
@@ -109,4 +132,9 @@ export function printableWidthMm(def: ReportDefinition): number {
   const [w, h] = PAGE_MM[def.page.size] ?? PAGE_MM.A4;
   const pageWidth = def.page.orientation === "LANDSCAPE" ? h : w;
   return pageWidth - def.page.margins.left.value - def.page.margins.right.value;
+}
+
+export function pageSizeMm(def: ReportDefinition): [number, number] {
+  const [w, h] = PAGE_MM[def.page.size] ?? PAGE_MM.A4;
+  return def.page.orientation === "LANDSCAPE" ? [h, w] : [w, h];
 }

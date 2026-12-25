@@ -2,7 +2,9 @@ import {
   mm,
   printableWidthMm,
   type BandType,
+  type DatasetField,
   type ElementType,
+  type PagelessSection,
   type ReportBand,
   type ReportDefinition,
   type ReportElement,
@@ -186,6 +188,26 @@ export function updateElement(
   }));
 }
 
+/** Copy an element offset by 4mm, clamped; returns the new definition and
+ * the copy key so the view can select it. */
+export function duplicateElement(
+  def: ReportDefinition,
+  bandKey: string,
+  elementKey: string,
+): { def: ReportDefinition; key: string } | null {
+  const band = def.bands.find((b) => b.key === bandKey);
+  const source = band?.elements.find((e) => e.key === elementKey);
+  if (!band || !source) return null;
+  const copy: ReportElement = {
+    ...structuredClone(source),
+    key: nextKey(source.type.toLowerCase()),
+  };
+  const added = addElement(def, bandKey, copy);
+  const moved = moveElement(
+    added, bandKey, copy.key, source.x.value + 4, source.y.value + 4);
+  return { def: moved, key: copy.key };
+}
+
 export function addBand(def: ReportDefinition, type: BandType): ReportDefinition {
   const band: ReportBand = {
     key: nextKey(type.toLowerCase()),
@@ -193,7 +215,146 @@ export function addBand(def: ReportDefinition, type: BandType): ReportDefinition
     height: mm(10),
     elements: [],
   };
+  // Keep PAGE_FOOTER last: insert before it so the footer stays anchored.
+  const footerAt = def.bands.findIndex((b) => b.type === "PAGE_FOOTER");
+  if (type !== "PAGE_FOOTER" && footerAt >= 0) {
+    const bands = [...def.bands];
+    bands.splice(footerAt, 0, band);
+    return { ...def, bands };
+  }
   return { ...def, bands: [...def.bands, band] };
+}
+
+/** Reorder a band by dragging its pill (or keyboard up/down). PAGE_FOOTER
+ * stays last and TITLE stays first: those anchors are layout invariants,
+ * not user preference. */
+export function moveBand(
+  def: ReportDefinition,
+  bandKey: string,
+  targetIndex: number,
+): ReportDefinition {
+  const from = def.bands.findIndex((b) => b.key === bandKey);
+  if (from < 0) return def;
+  const band = def.bands[from];
+  if (band.type === "PAGE_FOOTER" || band.type === "TITLE") return def;
+  const bands = def.bands.filter((b) => b.key !== bandKey);
+  let to = Math.max(0, Math.min(targetIndex, bands.length));
+  const titleAt = bands.findIndex((b) => b.type === "TITLE");
+  if (titleAt >= 0 && to <= titleAt) to = titleAt + 1;
+  const footerAt = bands.findIndex((b) => b.type === "PAGE_FOOTER");
+  if (footerAt >= 0 && to > footerAt) to = footerAt;
+  bands.splice(to, 0, band);
+  return { ...def, bands };
+}
+
+export function resizeBand(
+  def: ReportDefinition,
+  bandKey: string,
+  heightMm: number,
+): ReportDefinition {
+  const height = Math.max(4, Math.min(200, round1(heightMm)));
+  return mapBand(def, bandKey, (b) => ({ ...b, height: mm(height) }));
+}
+
+/** Default pageless sections derived from bands (clean-room behaviour:
+ * header / repeating detail / summary / footer as scroll sections).
+ * PAGE_FOOTER becomes a closing section, not a repeated page footer. */
+export function derivePagelessSections(def: ReportDefinition): PagelessSection[] {
+  const sections: PagelessSection[] = [];
+  const head = def.bands
+    .filter((b) => b.type === "TITLE" || b.type === "PAGE_HEADER")
+    .map((b) => b.key);
+  if (head.length) sections.push({ key: "head", title: "Đầu báo cáo", bandKeys: head });
+  for (const band of def.bands) {
+    if (band.type === "GROUP_HEADER" || band.type === "DETAIL"
+      || band.type === "GROUP_FOOTER") {
+      sections.push({
+        key: `band-${band.key}`,
+        title: band.type === "DETAIL" ? "Chi tiết" : undefined,
+        bandKeys: [band.key],
+      });
+    }
+  }
+  const tail = def.bands
+    .filter((b) => b.type === "SUMMARY" || b.type === "NO_DATA")
+    .map((b) => b.key);
+  if (tail.length) sections.push({ key: "tail", title: "Tổng kết", bandKeys: tail });
+  const footer = def.bands.filter((b) => b.type === "PAGE_FOOTER").map((b) => b.key);
+  if (footer.length) sections.push({ key: "foot", bandKeys: footer });
+  return sections;
+}
+
+/** Additive: returns a definition with `views.pageless` present. The
+ * `bands` array reference is preserved when nothing else changes, so a
+ * paged render/export of the same definition cannot drift. */
+export function ensurePagelessView(def: ReportDefinition): ReportDefinition {
+  if (def.views?.pageless) return def;
+  return {
+    ...def,
+    views: {
+      ...def.views,
+      pageless: { enabled: true, sections: derivePagelessSections(def) },
+    },
+  };
+}
+
+export function setPagelessEnabled(
+  def: ReportDefinition,
+  enabled: boolean,
+): ReportDefinition {
+  const base = ensurePagelessView(def);
+  return {
+    ...base,
+    views: {
+      ...base.views,
+      pageless: { ...base.views!.pageless!, enabled },
+    },
+  };
+}
+
+/** Zoom (relative to BASE_PX_PER_MM in the view) that fits the sheet into
+ * the canvas box. Pure so the fit rule is unit-testable. */
+export function fitZoom(
+  canvasW: number,
+  canvasH: number,
+  sheetWmm: number,
+  sheetHmm: number,
+  basePxPerMm: number,
+  mode: "page" | "width",
+): number {
+  if (canvasW <= 0 || canvasH <= 0) return 1;
+  const pad = 48;
+  const byWidth = (canvasW - pad) / (sheetWmm * basePxPerMm);
+  if (mode === "width") return clampZoom(byWidth);
+  const byHeight = (canvasH - pad) / (sheetHmm * basePxPerMm);
+  return clampZoom(Math.min(byWidth, byHeight));
+}
+
+export const clampZoom = (z: number) =>
+  Math.max(0.4, Math.min(2, Math.round(z * 100) / 100));
+
+const SAMPLE_TEXT = [
+  "Hàng mẫu một", "Hàng mẫu hai", "Hàng mẫu ba", "Hàng mẫu bốn",
+  "Hàng mẫu năm", "Hàng mẫu sáu", "Hàng mẫu bảy", "Hàng mẫu tám",
+];
+
+/** Deterministic sample value for designer ghost rows and the pageless
+ * viewer. Never real data; sensitive fields stay masked. */
+export function sampleValue(field: DatasetField | undefined, row = 0): string {
+  if (!field) return "Mẫu";
+  if (field.sensitive) return "•••";
+  switch (field.type) {
+    case "MONEY": {
+      const v = 1250000 + row * 370000;
+      return v.toLocaleString("vi-VN");
+    }
+    case "NUMBER": return String(2 + row * 3);
+    case "DATE": return `${String(3 + (row % 25)).padStart(2, "0")}/12/2026`;
+    case "DATETIME": return `${String(3 + (row % 25)).padStart(2, "0")}/12/2026 14:30`;
+    case "BOOLEAN": return row % 2 ? "Không" : "Có";
+    case "IMAGE_REF": return "Ảnh mẫu";
+    default: return SAMPLE_TEXT[row % SAMPLE_TEXT.length];
+  }
 }
 
 export type LocalIssue = { code: string; message: string };
