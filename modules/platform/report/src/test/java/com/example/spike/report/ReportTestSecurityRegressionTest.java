@@ -29,6 +29,7 @@ import com.example.spike.report.application.ReportRenderService;
 import com.example.spike.report.domain.ReportAclPolicy;
 import com.example.spike.report.domain.ReportBarcodeRenderer;
 import com.example.spike.report.domain.ReportContentHash;
+import com.example.spike.report.domain.ReportDefinitionValidator;
 import com.example.spike.report.domain.ReportParameterPolicy;
 
 /**
@@ -216,5 +217,31 @@ class ReportTestSecurityRegressionTest {
                 () -> resolver.resolve(actor, definition,
                         Map.of("min", "1"), Operation.EXPORT, 100,
                         false));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void hyperlinkEncodedControlRefused() {
+        var definition = new HashMap<>(
+                ReportTestSupport.definition());
+        var bands = new ArrayList<>((List<Map<String, Object>>)
+                definition.get("bands"));
+        var title = new HashMap<>(bands.get(0));
+        title.put("elements", List.of(Map.of(
+                "key", "lnk", "type", "HYPERLINK",
+                "text", "Xem",
+                "x", Map.of("value", 0, "unit", "mm"),
+                "y", Map.of("value", 0, "unit", "mm"),
+                "width", Map.of("value", 60, "unit", "mm"),
+                "height", Map.of("value", 8, "unit", "mm"),
+                "hyperlink", Map.of("url",
+                        "https://example.com/a%0aSet-Cookie:x"))));
+        bands.set(0, title);
+        definition.put("bands", bands);
+        var codes = new ReportDefinitionValidator()
+                .validate(definition).stream()
+                .map(e -> e.code()).toList();
+        assertTrue(codes.contains("REPORT_HYPERLINK_URL"),
+                codes.toString());
     }
 }
