@@ -102,12 +102,12 @@ function glyphEm(ch: string): number {
   const cp = ch.codePointAt(0) ?? 0;
   if (cp >= 0x300 && cp <= 0x36f) return 0; // combining marks
   if (ch === " ") return 0.31;
-  if ("iljtf.,:;|'()[]".includes(ch)) return 0.32;
+  if ("iljtf.,:;|'()[]".includes(ch)) return 0.34;
   if ("mwMW".includes(ch)) return 0.94;
-  if (ch >= "0" && ch <= "9") return 0.602;
+  if (ch >= "0" && ch <= "9") return 0.64;
   if (cp >= 0x2e80) return 1.0; // CJK / wide
-  if (ch >= "A" && ch <= "Z") return 0.72;
-  return 0.60;
+  if (ch >= "A" && ch <= "Z") return 0.74;
+  return 0.63;
 }
 
 export function measureTextMm(text: string, bold = true,
@@ -191,9 +191,9 @@ export function headerLines(label: string, widthMm: number,
  *  column, so a money/quantity/date cell never has to wrap mid-value
  *  or clip a digit at its minimum width. */
 const FORMAT_SAMPLE: Record<string, string> = {
-  "#,##0": "123.456.789",
-  "#,##0.00": "123.456,78",
-  "#,##0.##": "12.345,67",
+  "#,##0": "12.345.678",
+  "#,##0.00": "12.345,67",
+  "#,##0.##": "1.234,56",
   "0.00%": "100,00%",
   "0.0%": "100,0%",
   "dd/MM/yyyy": "25/12/2026",
@@ -206,9 +206,9 @@ const FORMAT_SAMPLE: Record<string, string> = {
 export function formatSample(format?: string): string | undefined {
   if (!format) return undefined;
   if (FORMAT_SAMPLE[format]) return FORMAT_SAMPLE[format];
-  if (format.includes("₫")) return "123.456.789 ₫";
+  if (format.includes("₫")) return "12.345.678 ₫";
   if (format.includes("%")) return "100,00%";
-  if (format.includes("#")) return "123.456.789";
+  if (format.includes("#")) return "12.345.678";
   return undefined;
 }
 
@@ -318,7 +318,6 @@ export function formatCellValue(
     return pattern?.includes("₫") ? `${text} ₫` : text;
   }
   return String(value);
-}
 }
 
 /** Expand the dynamic template; sensitive/explicit fields excluded
@@ -455,6 +454,24 @@ export function solveTableLayout(
       : Math.min(base, explicitMin ?? contentMin);
     return { column, field, min, base };
   });
+  // Mirror of the server: a derived floor raise must not turn a
+  // legacy authored table that fits into a design error.
+  if (policy === "DESIGN_ERROR"
+      && specs.reduce((sum, s) => sum + s.base, 0)
+        > usable0 - rowNumberMm + EPS
+      && specs.reduce((sum, s) => sum
+          + (s.column.preferredWidth?.value ?? s.column.width.value),
+          0) <= usable0 - rowNumberMm + EPS) {
+    for (const spec of specs) {
+      const authored = spec.column.preferredWidth?.value
+        ?? spec.column.width.value;
+      if (!spec.column.fixed && spec.column.minWidth === undefined
+          && spec.base > authored + EPS) {
+        spec.base = authored;
+        spec.min = Math.min(spec.min, authored);
+      }
+    }
+  }
   const width = specs.map((s) => s.base);
   const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
   const shrinkable = (i: number) =>

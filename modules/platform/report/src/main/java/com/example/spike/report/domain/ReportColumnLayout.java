@@ -63,7 +63,7 @@ public final class ReportColumnLayout {
                       boolean sensitive, double maxMm) {
             this(key, label, minMm, preferredMm, fixed, flexWeight,
                     allowWrap, allowShrink, visible, sensitive, maxMm,
-                    false);
+                    minMm > 0);
         }
 
         public Column(String key, String label, double minMm,
@@ -73,7 +73,7 @@ public final class ReportColumnLayout {
                       boolean sensitive) {
             this(key, label, minMm, preferredMm, fixed, flexWeight,
                     allowWrap, allowShrink, visible, sensitive, 0,
-                    false);
+                    minMm > 0);
         }
 
         public static Column legacy(String key, String label, double widthMm) {
@@ -256,6 +256,8 @@ public final class ReportColumnLayout {
         int n = visible.size();
         double[] base = new double[n];
         double[] min = new double[n];
+        double[] authored = new double[n];
+        boolean[] derivedRaise = new boolean[n];
         for (int i = 0; i < n; i++) {
             Column column = visible.get(i);
             double preferred = column.preferredMm();
@@ -306,9 +308,27 @@ public final class ReportColumnLayout {
                 diagnostics.add(new Diagnostic("COLUMN_WIDTH", i, true,
                         "Chiều rộng tối đa của cột không hợp lệ"));
             }
+            authored[i] = column.preferredMm();
+            derivedRaise[i] = !column.fixed() && !column.explicitMin()
+                    && preferred > authored[i] + EPS;
             base[i] = preferred;
             min[i] = column.fixed() ? preferred
                     : Math.min(minimum, preferred);
+        }
+        // A derived floor raise must not turn a legacy authored
+        // table that fits into a design error: under DESIGN_ERROR
+        // the authored widths stand (header wraps, band grows).
+        // Under a shrink policy the raise stands and shrink
+        // redistributes inside the usable width instead.
+        if (effective == OverflowPolicy.DESIGN_ERROR
+                && sum(base) > usableMm + EPS
+                && sum(authored) <= usableMm + EPS) {
+            for (int i = 0; i < n; i++) {
+                if (derivedRaise[i]) {
+                    base[i] = authored[i];
+                    min[i] = Math.min(min[i], authored[i]);
+                }
+            }
         }
         double baseTotal = sum(base);
         double minTotal = sum(min);
@@ -811,9 +831,9 @@ public final class ReportColumnLayout {
     public static String formatSample(String format, String fieldType) {
         if (format != null) {
             String sample = switch (format) {
-                case "#,##0" -> "123.456.789";
-                case "#,##0.00" -> "123.456,78";
-                case "#,##0.##" -> "12.345,67";
+                case "#,##0" -> "12.345.678";
+                case "#,##0.00" -> "12.345,67";
+                case "#,##0.##" -> "1.234,56";
                 case "0.00%" -> "100,00%";
                 case "0.0%" -> "100,0%";
                 case "dd/MM/yyyy" -> "25/12/2026";
@@ -827,19 +847,19 @@ public final class ReportColumnLayout {
                 return sample;
             }
             if (format.contains("₫")) {
-                return "123.456.789 ₫";
+                return "12.345.678 ₫";
             }
             if (format.contains("%")) {
                 return "100,00%";
             }
             if (format.contains("#")) {
-                return "123.456.789";
+                return "12.345.678";
             }
             return null;
         }
         return switch (fieldType == null ? "" : fieldType) {
-            case "MONEY" -> "123.456.789";
-            case "NUMBER" -> "12.345,67";
+            case "MONEY" -> "12.345.678";
+            case "NUMBER" -> "1.234,56";
             case "DATE" -> "25/12/2026";
             case "DATETIME" -> "25/12/2026 23:59";
             case "BOOLEAN" -> "Không";

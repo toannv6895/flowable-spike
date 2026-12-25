@@ -253,22 +253,25 @@ class ReportTableDefRegressionTest {
         table.put("repeatHeader", true);
         table.put("overflowPolicy", "SHRINK_PROPORTIONAL");
         Map<String, Object> def = definition(table, invoiceColumns());
-        // Narrow the authored table to 120mm: solver must shrink,
-        // but qty (content floor = its 22mm preferred for #,##0.##)
-        // and money columns keep readable floors.
+        // Measured min-content floors sum to ~125mm, so 120mm must
+        // refuse (never crush); at 130mm shrink keeps every floor.
         @SuppressWarnings("unchecked")
         Map<String, Object> element = ((List<Map<String, Object>>)
                 ((List<Map<String, Object>>) def.get("bands")).get(0)
                         .get("elements")).get(0);
         element.put("width", mm(120));
+        var refused = com.example.spike.report.domain.ReportTableLayout
+                .parse(element, List.of(), 273, 0.01);
+        assertFalse(refused.result().ok());
+        element.put("width", mm(130));
         var parsed = com.example.spike.report.domain.ReportTableLayout
                 .parse(element, List.of(), 273, 0.01);
         assertTrue(parsed.result().ok(),
                 parsed.result().diagnostics().toString());
         assertTrue(parsed.result().leaf("qty").widthMm() >= 18,
                 "qty floor: " + parsed.result().leaf("qty"));
-        assertTrue(parsed.result().leaf("amount").widthMm() >= 19.9);
-        assertTrue(parsed.result().totalMm() <= 120.01);
+        assertTrue(parsed.result().leaf("amount").widthMm() >= 22);
+        assertTrue(parsed.result().totalMm() <= 130.01);
     }
 
     @Test

@@ -991,6 +991,9 @@ export default function ReportDesigner({
             { value: "pageless", label: "Cuộn dài" },
             { value: "preview", label: "Xem trước" },
           ]} />
+        {mode === "preview" && previewMode === "sample" && (
+          <span className="rd-sample-tag">Dữ liệu mẫu</span>
+        )}
         {mode === "design" && (
           <>
             <span className="rd-divider" aria-hidden />
@@ -4332,26 +4335,6 @@ export default function ReportDesigner({
               </span>
             </label>
           ))}
-        </div>
-        <Button block onClick={() => switchMode("design")}>
-          Quay lại thiết kế
-        </Button>
-        <div className="rd-prop-section rd-prop-summary">
-          <div className="rd-group-title">Tóm tắt</div>
-          <dl className="rd-summary-list">
-            <div><dt>Mục hiển thị</dt><dd>
-              {(value.views?.pageless?.sections ?? [])
-                .filter((s) => !s.hidden).length}
-              /{(value.views?.pageless?.sections ?? []).length}
-            </dd></div>
-            <div><dt>Dải</dt><dd>{value.bands.length}</dd></div>
-            <div><dt>Trường</dt>
-              <dd>{value.dataset.fields.length}</dd></div>
-            <div><dt>Khổ giấy khi in</dt><dd>
-              {value.page.size} · {value.page.orientation === "LANDSCAPE"
-                ? "Ngang" : "Dọc"}
-            </dd></div>
-          </dl>
         </div>
       </div>
     </aside>
