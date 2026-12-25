@@ -1082,6 +1082,532 @@ class ReportPaginationQa20261225Test {
     }
 
     @Test
+    void emptyAndSingleRow() throws Exception {
+        Map<String, Object> d = base("qa-empty");
+        d.put("dataset", stdDataset());
+        d.put("bands", List.of(
+                band("title", "TITLE", 10, List.of(
+                        el("t", "TEXT", "TITLEX", 0, 0, 186, 8))),
+                band("detail", "DETAIL", 6,
+                        List.of(tableEl("REPEAT", stdCols()))),
+                band("summary", "SUMMARY", 10, List.of(
+                        el("sx", "TEXT", "SUMMARYX", 0, 0, 186, 8))),
+                band("nodata", "NO_DATA", 10, List.of(
+                        el("nd", "TEXT", "NODATAX", 0, 0, 186, 8))),
+                band("pf", "PAGE_FOOTER", 10, List.of(
+                        el("pfx", "TEXT", "PAGEFTRX", 0, 0, 100, 8)))));
+        JasperPrint empty = big.fill(d, List.of(), Map.of());
+        System.out.println("EMPTY pages=" + empty.getPages().size()
+                + " texts=" + pageTexts(empty, 0));
+        assertEquals(1, empty.getPages().size());
+        assertTrue(allText(empty).contains("NODATAX"),
+                "0 dong phai in NO_DATA: " + allText(empty));
+        JasperPrint one = big.fill(d, rows(1), Map.of());
+        assertEquals(expectedCodes(1), codesOf(one));
+        assertTrue(allText(one).contains("SUMMARYX"));
+        assertFalse(allText(one).contains("NODATAX"));
+        // XLSX/DOCX/PDF rong khong crash.
+        for (JasperReportRenderer.Format f
+                : JasperReportRenderer.Format.values()) {
+            byte[] out = big.render(d, List.of(), Map.of(), f);
+            assertTrue(out.length > 100, "empty " + f);
+        }
+    }
+
+    @Test
+    void pageTotalAndDetailPercent() throws Exception {
+        Map<String, Object> d = base("qa-page-total");
+        d.put("dataset", stdDataset());
+        Map<String, Object> pageSum = new LinkedHashMap<>();
+        pageSum.put("key", "pageSum");
+        pageSum.put("calculation", "SUM");
+        pageSum.put("resetScope", "PAGE");
+        pageSum.put("evaluationTime", "PAGE");
+        pageSum.put("expression", fld("amount"));
+        Map<String, Object> grand = new LinkedHashMap<>();
+        grand.put("key", "grand");
+        grand.put("calculation", "SUM");
+        grand.put("resetScope", "REPORT");
+        grand.put("evaluationTime", "REPORT");
+        grand.put("expression", fld("amount"));
+        d.put("variables", List.of(pageSum, grand));
+        Map<String, Object> amount = col("amount", "HDRAMT", 46,
+                fld("amount"), "#,##0");
+        amount.put("footerExpression", fn("SUM", fld("amount")));
+        Map<String, Object> pct = col("pct", "HDRPCT", 40,
+                bin("DIVIDE", fld("amount"), vref("grand")), "0.00%");
+        Map<String, Object> pfTotal = el("pgt", "FIELD", null, 100, 0,
+                46, 6);
+        pfTotal.put("format", "#,##0");
+        pfTotal.put("expression", vref("pageSum"));
+        d.put("bands", List.of(
+                band("detail", "DETAIL", 6, List.of(tableEl("REPEAT",
+                        List.of(col("code", "HDRCODE", 40, fld("code"),
+                                        null),
+                                col("desc", "HDRDESC", 60, fld("desc"),
+                                        null),
+                                amount, pct)))),
+                band("pf", "PAGE_FOOTER", 10, List.of(
+                        el("pgl", "TEXT", "PGTOTALX", 0, 0, 60, 6),
+                        pfTotal,
+                        el("pn", "PAGE_NUMBER", null, 150, 0, 36, 6)))));
+        int n = 200;
+        JasperPrint p = big.fill(d, rows(n), Map.of());
+        long grandTotal = (long) n * (n + 1) / 2;
+        // Tong tung trang: doc gia tri sau PGTOTALX theo thu tu y/x.
+        long sumPages = 0;
+        int pageTotals = 0;
+        for (int i = 0; i < p.getPages().size(); i++) {
+            List<String> tx = visualTexts(p, i);
+            int at = tx.indexOf("PGTOTALX");
+            assertTrue(at >= 0, "thieu page total trang " + i);
+            String v = tx.get(at + 1).replace(".", "");
+            sumPages += Long.parseLong(v);
+            pageTotals++;
+        }
+        System.out.println("PAGETOTAL pages=" + p.getPages().size()
+                + " sumPages=" + sumPages + " grand=" + grandTotal
+                + " firstPct=" + visualTexts(p, 0).stream()
+                        .filter(s -> s.endsWith("%")).limit(3).toList());
+        assertEquals(p.getPages().size(), pageTotals);
+        assertEquals(grandTotal, sumPages,
+                "tong cac trang phai bang grand total");
+        // % tung dong: dong 200 -> 200/20100 = 1,00% (lam tron).
+        assertTrue(allText(p).contains("1,00%"),
+                "pct dong cuoi: " + allText(p).substring(0, 400));
+        assertTrue(allText(p).contains(fmt(grandTotal)),
+                "footer grand");
+    }
+
+    @Test
+    void footerAggregatesWeightedAverage() throws Exception {
+        Map<String, Object> d = base("qa-footer-agg");
+        d.put("dataset", Map.of("sourceType", "RECORD_TYPE",
+                "sourceKey", "x", "maxRows", 1000,
+                "fields", List.of(field("code", "STRING"),
+                        field("qty", "NUMBER"),
+                        field("amount", "MONEY"))));
+        Map<String, Object> qty = col("qty", "HDRQTY", 40, fld("qty"),
+                "#,##0");
+        qty.put("footerExpression", fn("COUNT", fld("qty")));
+        Map<String, Object> amount = col("amount", "HDRAMT", 46,
+                fld("amount"), "#,##0");
+        amount.put("footerExpression", bin("DIVIDE",
+                fn("SUM", fld("amount")), fn("SUM", fld("qty"))));
+        Map<String, Object> code = col("code", "HDRCODE", 60,
+                fld("code"), null);
+        code.put("footerExpression", fn("COUNT", fld("code")));
+        d.put("bands", List.of(band("detail", "DETAIL", 6,
+                List.of(tableEl("REPEAT", List.of(code, qty, amount))))));
+        List<Map<String, Object>> r = new ArrayList<>();
+        // qty 2+3+5=10, amount 100+300+600=1000, weighted avg=100.
+        Object[][] data = {{"ROW-000001", 2, 100},
+                {"ROW-000002", 3, 300}, {"ROW-000003", 5, 600}};
+        for (Object[] x : data) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("code", x[0]);
+            m.put("qty", new BigDecimal((Integer) x[1]));
+            m.put("amount", new BigDecimal((Integer) x[2]));
+            r.add(m);
+        }
+        JasperPrint p = big.fill(d, r, Map.of());
+        List<String> tx = visualTexts(p, 0);
+        System.out.println("FOOTERAGG texts=" + tx);
+        // Footer: COUNT(code)=3, COUNT(qty)=3, avg=100.
+        assertEquals(3, tx.stream().filter("3"::equals).count(),
+                "qty dong 3 + COUNT footer code+qty: " + tx);
+        assertTrue(tx.contains("100"), "weighted average 100: " + tx);
+    }
+
+    @Test
+    void groupRepeatHeaderAndStartNewPage() throws Exception {
+        for (boolean repeat : new boolean[]{true, false}) {
+            Map<String, Object> d = groupTableDef(
+                    "qa-grp-repeat-" + repeat, false, false);
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> groups =
+                    (List<Map<String, Object>>) d.get("groups");
+            Map<String, Object> g = new LinkedHashMap<>(groups.get(0));
+            g.put("repeatHeader", repeat);
+            d.put("groups", List.of(g));
+            JasperPrint p = big.fill(d, groupRows(120, 5, 0),
+                    Map.of());
+            long grpA = 0;
+            for (int i = 0; i < p.getPages().size(); i++) {
+                if (pageTexts(p, i).contains("GRP-A")) {
+                    grpA++;
+                }
+            }
+            System.out.println("GRPREPEAT repeat=" + repeat + " pages="
+                    + p.getPages().size() + " grpAPages=" + grpA);
+            if (repeat) {
+                assertTrue(grpA > 1,
+                        "group header lap khi nhom keo dai nhieu trang");
+            } else {
+                assertEquals(1, grpA,
+                        "group header khong lap chi 1 trang");
+            }
+        }
+        Map<String, Object> d = groupTableDef("qa-grp-newpage", false,
+                false);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> groups =
+                (List<Map<String, Object>>) d.get("groups");
+        Map<String, Object> g = new LinkedHashMap<>(groups.get(0));
+        g.put("startNewPage", true);
+        d.put("groups", List.of(g));
+        JasperPrint p = big.fill(d, groupRows(10, 10, 0), Map.of());
+        int grpBPage = -1;
+        for (int i = 0; i < p.getPages().size(); i++) {
+            if (pageTexts(p, i).contains("GRP-B")) {
+                grpBPage = i;
+            }
+        }
+        System.out.println("GRPNEWPAGE pages=" + p.getPages().size()
+                + " grpBPage=" + grpBPage);
+        assertTrue(grpBPage > 0, "GRP-B phai bat dau trang moi");
+        assertFalse(pageTexts(p, grpBPage).contains("ROW-000010"),
+                "dong nhom A khong o trang cua GRP-B");
+    }
+
+    @Test
+    void pageSizesAndLandscape() throws Exception {
+        for (String[] cfg : new String[][]{{"A4", "PORTRAIT"},
+                {"A4", "LANDSCAPE"}, {"A5", "PORTRAIT"},
+                {"LETTER", "PORTRAIT"}, {"LETTER", "LANDSCAPE"}}) {
+            Map<String, Object> d = tableDef(
+                    "qa-page-" + cfg[0] + cfg[1], true, false, false);
+            Map<String, Object> page = new LinkedHashMap<>();
+            page.put("size", cfg[0]);
+            page.put("orientation", cfg[1]);
+            page.put("margins", Map.of("top", mm(12), "right", mm(12),
+                    "bottom", mm(12), "left", mm(12)));
+            d.put("page", page);
+            if ("A5".equals(cfg[0])) {
+                // Bang khai 186mm khong vua A5 (in duoc 124mm):
+                // validator tu choi ro, khong cat cot im lang.
+                try {
+                    big.fill(d, rows(200), Map.of());
+                    fail("A5 voi bang 186mm phai bi tu choi ro");
+                } catch (JasperReportRenderer.InvalidDefinition e) {
+                    System.out.println("PAGESIZE A5 refused: "
+                            + e.getMessage());
+                    continue;
+                }
+            }
+            JasperPrint p = big.fill(d, rows(200), Map.of());
+            assertEquals(expectedCodes(200), codesOf(p),
+                    cfg[0] + " " + cfg[1]);
+            int maxRight = 0;
+            int maxBottom = 0;
+            for (int i = 0; i < p.getPages().size(); i++) {
+                for (JRPrintElement e
+                        : p.getPages().get(i).getElements()) {
+                    maxRight = Math.max(maxRight,
+                            e.getX() + e.getWidth());
+                    maxBottom = Math.max(maxBottom,
+                            e.getY() + e.getHeight());
+                }
+            }
+            System.out.printf(
+                    "PAGESIZE %s %s pages=%d w=%d h=%d maxRight=%d maxBottom=%d est=%d%n",
+                    cfg[0], cfg[1], p.getPages().size(),
+                    p.getPageWidth(), p.getPageHeight(), maxRight,
+                    maxBottom,
+                    JasperReportRenderer.estimatePages(d, 200));
+            assertTrue(maxRight <= p.getPageWidth() + 2,
+                    "tran ngang " + cfg[0] + cfg[1]);
+            assertTrue(maxBottom <= p.getPageHeight() + 2,
+                    "tran doc " + cfg[0] + cfg[1]);
+            assertNoOverlap(p, cfg[0] + cfg[1]);
+        }
+    }
+
+    @Test
+    void overflowPoliciesWideColumns() throws Exception {
+        for (String policy : List.of("SHRINK_PROPORTIONAL",
+                "LANDSCAPE", "SPLIT_HORIZONTAL", "HEADER_WRAP")) {
+            Map<String, Object> d = base("qa-overflow-" + policy);
+            List<Object> fields = new ArrayList<>();
+            List<Map<String, Object>> cols = new ArrayList<>();
+            for (int i = 1; i <= 10; i++) {
+                fields.add(field("f" + i, "STRING"));
+                cols.add(col("f" + i, "COL" + i, 40, fld("f" + i),
+                        null));
+            }
+            d.put("dataset", Map.of("sourceType", "RECORD_TYPE",
+                    "sourceKey", "x", "maxRows", 1000,
+                    "fields", fields));
+            Map<String, Object> table = tableEl("REPEAT", cols);
+            @SuppressWarnings("unchecked")
+            Map<String, Object> tableMap =
+                    (Map<String, Object>) table.get("table");
+            tableMap.put("overflowPolicy", policy);
+            d.put("bands", List.of(band("detail", "DETAIL", 6,
+                    List.of(table))));
+            List<Map<String, Object>> r = new ArrayList<>();
+            for (int row = 1; row <= 60; row++) {
+                Map<String, Object> m = new LinkedHashMap<>();
+                for (int i = 1; i <= 10; i++) {
+                    m.put("f" + i, "R" + row + "C" + i);
+                }
+                r.add(m);
+            }
+            try {
+                JasperPrint p = big.fill(d, r, Map.of());
+                int maxRight = 0;
+                for (int i = 0; i < p.getPages().size(); i++) {
+                    for (JRPrintElement e
+                            : p.getPages().get(i).getElements()) {
+                        maxRight = Math.max(maxRight,
+                                e.getX() + e.getWidth());
+                    }
+                }
+                String txt = allText(p);
+                System.out.printf(
+                        "OVERFLOW %s pages=%d w=%d h=%d maxRight=%d col10=%s%n",
+                        policy, p.getPages().size(), p.getPageWidth(),
+                        p.getPageHeight(), maxRight,
+                        txt.contains("R60C10"));
+                assertTrue(maxRight <= p.getPageWidth() + 2,
+                        policy + " tran ra ngoai trang maxRight="
+                                + maxRight + " w=" + p.getPageWidth());
+                assertTrue(txt.contains("R60C10"),
+                        policy + " mat cot cuoi");
+                assertNoOverlap(p, "overflow " + policy);
+            } catch (JasperReportRenderer.InvalidDefinition e) {
+                System.out.println("OVERFLOW " + policy
+                        + " refused: " + e.getMessage());
+                // SPLIT_HORIZONTAL chua ho tro in: tu choi ro kem
+                // goi y la dung, khong cat cot im lang.
+                assertEquals("SPLIT_HORIZONTAL", policy,
+                        policy + " khong duoc tu choi: "
+                                + e.getMessage());
+                assertTrue(e.getMessage().contains(
+                        "REPORT_TABLE_SPLIT_UNSUPPORTED"));
+            }
+        }
+    }
+
+    @Test
+    void rowNumberGroupScopeTwoLevels() throws Exception {
+        Map<String, Object> d = base("qa-rownum-group");
+        d.put("dataset", Map.of("sourceType", "RECORD_TYPE",
+                "sourceKey", "x", "maxRows", 1000,
+                "sort", List.of(
+                        Map.of("field", "customer", "direction", "ASC"),
+                        Map.of("field", "bucket", "direction", "ASC")),
+                "fields", List.of(field("customer", "STRING"),
+                        field("bucket", "STRING"),
+                        field("code", "STRING"),
+                        field("amount", "MONEY"))));
+        d.put("groups", List.of(
+                Map.of("key", "byCustomer", "field", "customer",
+                        "repeatHeader", false),
+                Map.of("key", "byBucket", "field", "bucket",
+                        "repeatHeader", false)));
+        Map<String, Object> table = tableEl("REPEAT", List.of(
+                col("code", "HDRCODE", 80, fld("code"), null),
+                col("bucket", "HDRBUCKET", 60, fld("bucket"), null),
+                col("amount", "HDRAMT", 46, fld("amount"), "#,##0")));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> tableMap =
+                (Map<String, Object>) table.get("table");
+        tableMap.put("rowNumber", Map.of("enabled", true,
+                "scope", "GROUP", "widthMm", 12));
+        Map<String, Object> ghC = new LinkedHashMap<>(band("ghC",
+                "GROUP_HEADER", 8,
+                List.of(fieldEl("c", "customer", 0, 186, null))));
+        ghC.put("groupKey", "byCustomer");
+        Map<String, Object> ghB = new LinkedHashMap<>(band("ghB",
+                "GROUP_HEADER", 8,
+                List.of(fieldEl("b", "bucket", 0, 186, null))));
+        ghB.put("groupKey", "byBucket");
+        d.put("bands", List.of(ghC, ghB,
+                band("detail", "DETAIL", 6, List.of(table))));
+        List<Map<String, Object>> r = new ArrayList<>();
+        Object[][] data = {{"CustA", "B1", "ROW-000001", 10},
+                {"CustA", "B1", "ROW-000002", 20},
+                {"CustA", "B2", "ROW-000003", 40},
+                {"CustB", "B1", "ROW-000004", 80}};
+        for (Object[] x : data) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("customer", x[0]);
+            m.put("bucket", x[1]);
+            m.put("code", x[2]);
+            m.put("amount", new BigDecimal((Integer) x[3]));
+            r.add(m);
+        }
+        JasperPrint p = big.fill(d, r, Map.of());
+        List<String> tx = visualTexts(p, 0);
+        System.out.println("ROWNUM texts=" + tx);
+        // STT theo nhom trong (bucket): 1,2,1,1. Theo nhom ngoai
+        // (customer): 1,2,3,1.
+        int at3 = tx.indexOf("ROW-000003");
+        assertTrue(at3 > 0);
+        assertEquals("1", tx.get(at3 - 1),
+                "STT phai reset theo nhom trong B2: " + tx);
+    }
+
+    @Test
+    void xlsxPercentDateNumericCells() throws Exception {
+        Map<String, Object> d = base("qa-xlsx-types");
+        d.put("dataset", Map.of("sourceType", "RECORD_TYPE",
+                "sourceKey", "x", "maxRows", 1000,
+                "fields", List.of(field("code", "STRING"),
+                        field("day", "DATE"),
+                        field("amount", "MONEY"),
+                        field("pct", "NUMBER"))));
+        d.put("bands", List.of(band("detail", "DETAIL", 6,
+                List.of(tableEl("REPEAT", List.of(
+                        col("code", "HDRCODE", 40, fld("code"), null),
+                        col("day", "HDRDAY", 40, fld("day"),
+                                "dd/MM/yyyy"),
+                        col("amount", "HDRAMT", 53, fld("amount"),
+                                "#,##0"),
+                        col("pct", "HDRPCT", 53, fld("pct"),
+                                "0.00%")))))));
+        List<Map<String, Object>> r = new ArrayList<>();
+        for (int i = 1; i <= 20; i++) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("code", String.format("ROW-%06d", i));
+            m.put("day", java.time.LocalDate.of(2026, 12, i));
+            m.put("amount", new BigDecimal(i * 1000L));
+            m.put("pct", new BigDecimal("0.1234"));
+            r.add(m);
+        }
+        JasperPrint p = big.fill(d, r, Map.of());
+        assertTrue(allText(p).contains("01/12/2026"),
+                "PDF/fill ngay dd/MM/yyyy: " + pageTexts(p, 0));
+        assertTrue(allText(p).contains("12,34%"), "pct fill");
+        byte[] xlsx = big.render(d, r, Map.of(),
+                JasperReportRenderer.Format.XLSX);
+        String xall = String.join("\n", unzip(xlsx).values());
+        System.out.println("XLSXTYPES numericPct="
+                + Pattern.compile("<v>0\\.1234</v>").matcher(xall)
+                        .results().count()
+                + " dateSerialCells="
+                + Pattern.compile("<v>46[0-9]{3}(\\.0+)?</v>")
+                        .matcher(xall).results().count()
+                + " pctText=" + count(xall, "12,34%")
+                + " dateText=" + count(xall, "01/12/2026"));
+        assertTrue(Pattern.compile("<v>0\\.1234</v>").matcher(xall)
+                        .find(),
+                "XLSX pct phai la numeric 0.1234, khong phai text");
+        assertFalse(xall.contains("<f>"), "XLSX formula song");
+        // Ngay phai la date cell (serial) de Excel sap xep duoc,
+        // khong phai chuoi dd/MM/yyyy.
+        assertTrue(Pattern.compile("<v>46[0-9]{3}(\\.0+)?</v>")
+                        .matcher(xall).find(),
+                "XLSX ngay phai la date serial cell");
+        byte[] docx = big.render(d, r, Map.of(),
+                JasperReportRenderer.Format.DOCX);
+        String dall = String.join("\n", unzip(docx).values());
+        assertTrue(dall.contains("01/12/2026")
+                && dall.contains("12,34%"), "DOCX ngay/pct");
+    }
+
+    @Test
+    void summaryFooterSpacing() throws Exception {
+        for (double spacing : new double[]{0, 3, 10}) {
+            Map<String, Object> d = base("qa-spacing-" + spacing);
+            d.put("dataset", stdDataset());
+            Map<String, Object> table = tableEl("REPEAT", stdCols());
+            @SuppressWarnings("unchecked")
+            Map<String, Object> tableMap =
+                    (Map<String, Object>) table.get("table");
+            tableMap.put("style", Map.of("footerSpacingMm", spacing));
+            d.put("bands", List.of(
+                    band("detail", "DETAIL", 6, List.of(table)),
+                    band("summary", "SUMMARY", 10, List.of(
+                            el("sx", "TEXT", "SUMMARYX", 0, 0, 186, 8))),
+                    band("pf", "PAGE_FOOTER", 10, List.of(
+                            el("pfx", "TEXT", "PAGEFTRX", 0, 0, 100,
+                                    8)))));
+            JasperPrint p = big.fill(d, rows(50), Map.of());
+            int last = p.getPages().size() - 1;
+            JRPrintText summary = null;
+            JRPrintText total = null;
+            for (JRPrintText t : texts(p, last)) {
+                if ("SUMMARYX".equals(t.getFullText())) {
+                    summary = t;
+                }
+                if (fmt(1275).equals(t.getFullText())) {
+                    total = t;
+                }
+            }
+            assertTrue(summary != null && total != null,
+                    "thieu summary/total spacing=" + spacing);
+            int gap = total.getY()
+                    - (summary.getY() + summary.getHeight());
+            System.out.printf(
+                    "SPACING footerSpacingMm=%.0f gapPt=%d summaryY=%d totalY=%d%n",
+                    spacing, gap, summary.getY(), total.getY());
+            assertTrue(gap >= 0,
+                    "footer de len summary spacing=" + spacing);
+            assertNoOverlap(p, "spacing " + spacing);
+        }
+    }
+
+    @Test
+    void estimateIsLowerBound() throws Exception {
+        for (int n : new int[]{200, 1000, 10000}) {
+            Map<String, Object> d = tableDef("qa-est-" + n, true,
+                    true, true);
+            JasperPrint p = big.fill(d, rows(n), Map.of());
+            int est = JasperReportRenderer.estimatePages(d, n);
+            System.out.printf("ESTIMATE n=%d est=%d actual=%d%n", n,
+                    est, p.getPages().size());
+            assertTrue(est > 0 && est <= p.getPages().size(),
+                    "estimate phai la can duoi: est=" + est
+                            + " actual=" + p.getPages().size());
+        }
+        Map<String, Object> land = tableDef("qa-est-land", true,
+                false, false);
+        Map<String, Object> page = new LinkedHashMap<>();
+        page.put("size", "A4");
+        page.put("orientation", "LANDSCAPE");
+        page.put("margins", Map.of("top", mm(12), "right", mm(12),
+                "bottom", mm(12), "left", mm(12)));
+        land.put("page", page);
+        JasperPrint lp = big.fill(land, rows(200), Map.of());
+        int lest = JasperReportRenderer.estimatePages(land, 200);
+        System.out.printf("ESTIMATE landscape est=%d actual=%d%n",
+                lest, lp.getPages().size());
+        assertTrue(lest <= lp.getPages().size()
+                        && lest >= lp.getPages().size() - 1,
+                "estimate landscape sat trang that: est=" + lest
+                        + " actual=" + lp.getPages().size());
+    }
+
+    @Test
+    void allowWrapFalseColumn() throws Exception {
+        Map<String, Object> d = base("qa-nowrap");
+        d.put("dataset", stdDataset());
+        Map<String, Object> desc = col("desc", "HDRDESC", 60,
+                fld("desc"), null);
+        desc.put("allowWrap", false);
+        d.put("bands", List.of(band("detail", "DETAIL", 6,
+                List.of(tableEl("REPEAT", List.of(
+                        col("code", "HDRCODE", 40, fld("code"), null),
+                        desc,
+                        col("amount", "HDRAMT", 46, fld("amount"),
+                                "#,##0")))))));
+        List<Map<String, Object>> r = List.of(Map.of(
+                "code", "ROW-000001",
+                "desc", "Mô tả dài không xuống dòng ".repeat(6)
+                        + "TAILNOWRAP",
+                "amount", new BigDecimal(1)));
+        JasperPrint p = big.fill(d, r, Map.of());
+        System.out.println("NOWRAP pages=" + p.getPages().size()
+                + " texts=" + pageTexts(p, 0));
+        assertNoOverlap(p, "nowrap");
+        // allowWrap=false la lua chon tac gia: mot dong, khong de
+        // chu; duoi co the bi cat theo dung nghia CUT_TEXT.
+        assertEquals(1, p.getPages().size());
+    }
+
+    @Test
     void unknownFieldTypeRefusedByValidator() {
         Map<String, Object> d = base("qa-field-type");
         d.put("dataset", Map.of("sourceType", "RECORD_TYPE",
@@ -1205,11 +1731,8 @@ class ReportPaginationQa20261225Test {
                                 amount))))));
         for (long total : new long[]{1_000, 10_000, 100_000}) {
             for (String action : List.of("preview", "export")) {
-                var page = new com.example.spike.recordstore.api
-                        .RecordPage(views((int) Math.min(total, 10_000)),
-                                null, total);
                 ReportRenderService svc = new ReportRenderService(
-                        ReportTestSupport.store(page, null),
+                        pagingStore(total),
                         ReportTestSupport.audit(new ArrayList<>()),
                         ReportTestSupport.gate(
                                 java.util.Set.of("customer", "amount"),
@@ -1219,6 +1742,15 @@ class ReportPaginationQa20261225Test {
                     var res = svc.render("tenant-a", "user-a",
                             java.util.Set.of(), d, Map.of(),
                             JasperReportRenderer.Format.PDF, action);
+                    if ("preview".equals(action)) {
+                        assertTrue(res.rowCount() <= 500,
+                                "preview vuot tran 500: "
+                                        + res.rowCount());
+                    }
+                    if ("export".equals(action)) {
+                        assertEquals(Math.min(total, 10_000),
+                                res.rowCount(), "export rows");
+                    }
                     System.out.printf(
                             "API total=%d action=%s rows=%d totalCount=%d truncated=%b bytes=%d ms=%d%n",
                             total, action, res.rowCount(),
@@ -1235,6 +1767,44 @@ class ReportPaginationQa20261225Test {
                 }
             }
         }
+    }
+
+    /** Fake store honouring limit/cursor like the real one. */
+    static com.example.spike.recordstore.api.RecordStore pagingStore(
+            long total) {
+        List<com.example.spike.recordstore.api.RecordView> all =
+                views((int) Math.min(total, 10_000));
+        return (com.example.spike.recordstore.api.RecordStore)
+                java.lang.reflect.Proxy.newProxyInstance(
+                        ReportPaginationQa20261225Test.class
+                                .getClassLoader(),
+                        new Class<?>[]{com.example.spike.recordstore
+                                .api.RecordStore.class},
+                        (proxy, method, args) -> switch (
+                                method.getName()) {
+                            case "definition" -> java.util.Optional.of(
+                                    ReportTestSupport.invoiceType());
+                            case "query" -> {
+                                var q = (com.example.spike.recordstore
+                                        .api.RecordQuery) args[2];
+                                int from = q.cursor() == null ? 0
+                                        : Integer.parseInt(q.cursor());
+                                int to = Math.min(all.size(),
+                                        from + q.limit());
+                                yield new com.example.spike.recordstore
+                                        .api.RecordPage(
+                                                all.subList(from, to),
+                                                to < total
+                                                        ? String.valueOf(
+                                                                to)
+                                                        : null,
+                                                total);
+                            }
+                            case "toString" -> "paging-store";
+                            default -> throw new
+                                    UnsupportedOperationException(
+                                            method.getName());
+                        });
     }
 
     static List<com.example.spike.recordstore.api.RecordView> views(

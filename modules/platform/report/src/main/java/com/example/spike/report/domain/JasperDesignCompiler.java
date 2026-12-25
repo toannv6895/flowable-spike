@@ -1429,7 +1429,11 @@ public final class JasperDesignCompiler {
                                        Map<String, Object> tableElement) {
         Map<String, Object> rowNumber = map(map(tableElement.get("table"))
                 .get("rowNumber"));
-        String group = firstGroupKey(ctx);
+        // GROUP scope restarts at the innermost group (the group
+        // each row most specifically belongs to, matching the
+        // wizard's group-total default); first-group reset kept
+        // counting across inner groups (QA pagination).
+        String group = lastGroupKey(ctx);
         if (!"GROUP".equals(str(rowNumber.get("scope"))) || group == null) {
             return "$V{REPORT_COUNT}";
         }
@@ -1632,9 +1636,10 @@ public final class JasperDesignCompiler {
         return band;
     }
 
-    private String firstGroupKey(Ctx ctx) {
+    private String lastGroupKey(Ctx ctx) {
         List<Map<String, Object>> groups = list(ctx.definition().get("groups"));
-        return groups.isEmpty() ? null : str(groups.get(0).get("key"));
+        return groups.isEmpty() ? null
+                : str(groups.get(groups.size() - 1).get("key"));
     }
 
     /**
