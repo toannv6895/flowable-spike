@@ -65,6 +65,17 @@
             <artifactId>jasperreports-fonts</artifactId>
             <version>${jasperreports.version}</version>
         </dependency>
+        <dependency>
+            <groupId>net.sf.jasperreports</groupId>
+            <artifactId>jasperreports-charts</artifactId>
+            <version>${jasperreports.version}</version>
+        </dependency>
+        <!-- ZXing (Apache-2.0): barcode/QR encoder, adopted not hand-written. -->
+        <dependency>
+            <groupId>com.google.zxing</groupId>
+            <artifactId>core</artifactId>
+            <version>3.5.3</version>
+        </dependency>
         <!-- Stock OpenPDF from Maven Central: jasperreports-pdf otherwise
              pulls a Jaspersoft variant from JFrog, which timed out in the
              2026-12-25 spike; the PDF writer accepts the stock artifact. -->

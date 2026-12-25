@@ -40,7 +40,7 @@ import java.util.Map;
  * reset, table elements flattened into the detail band with a repeating
  * column header in the page header and footer expressions in the summary,
  * text/field/line/shape/page-number elements, DejaVu Sans for Vietnamese.
- * Chart/barcode/QR/signature elements fail explicitly until their slice.
+ * Chart (jasperreports-charts), barcode/QR (ZXing) and image elements map to Jasper image/chart elements.
  */
 public final class JasperDesignCompiler {
 
@@ -302,10 +302,71 @@ public final class JasperDesignCompiler {
                 band.addElement(rect);
             }
             case "TABLE" -> addTableColumns(band, element);
+            case "BARCODE", "QR_CODE" -> {
+                var image = new net.sf.jasperreports.engine.design.JRDesignImage(null);
+                String kind = "QR_CODE".equals(type) ? "QR" : "CODE128";
+                image.setExpression(new JRDesignExpression(
+                        "com.example.spike.report.domain.BarcodeImages.render("
+                                + expressions.compile(map(element.get("expression")))
+                                + ", \"" + kind + "\")"));
+                image.setScaleImage(net.sf.jasperreports.engine.type.ScaleImageEnum.RETAIN_SHAPE);
+                place(image, x, y, width, height, style, element);
+                band.addElement(image);
+            }
+            case "IMAGE" -> {
+                var image = new net.sf.jasperreports.engine.design.JRDesignImage(null);
+                image.setExpression(new JRDesignExpression(
+                        expressions.compile(map(element.get("expression")))));
+                image.setScaleImage(net.sf.jasperreports.engine.type.ScaleImageEnum.RETAIN_SHAPE);
+                place(image, x, y, width, height, style, element);
+                band.addElement(image);
+            }
+            case "CHART" -> band.addElement(chart(element, x, y, width, height));
             default -> throw new IllegalArgumentException(
                     "Phần tử chưa hỗ trợ ở lát này: " + type
                             + " (chart/barcode/QR/image thuộc lát sau)");
         }
+    }
+
+    private net.sf.jasperreports.charts.design.JRDesignChart chart(
+            Map<String, Object> element, int x, int y, int width, int height) {
+        Map<String, Object> spec = map(element.get("chart"));
+        String chartType = str(spec.get("chartType"));
+        var type = switch (chartType == null ? "BAR" : chartType) {
+            case "LINE" -> net.sf.jasperreports.charts.type.ChartTypeEnum.LINE;
+            case "PIE" -> net.sf.jasperreports.charts.type.ChartTypeEnum.PIE;
+            default -> net.sf.jasperreports.charts.type.ChartTypeEnum.BAR;
+        };
+        var chart = new net.sf.jasperreports.charts.design.JRDesignChart(null, type);
+        chart.setX(x); chart.setY(y); chart.setWidth(width); chart.setHeight(height);
+        chart.setShowLegend(Boolean.TRUE);
+        chart.setEvaluationTime(
+                net.sf.jasperreports.engine.type.EvaluationTimeEnum.REPORT);
+        if (str(spec.get("title")) != null) {
+            chart.setTitleExpression(new JRDesignExpression(
+                    "\"" + str(spec.get("title")).replace("\\", "").replace("\"", "") + "\""));
+        }
+        if (type == net.sf.jasperreports.charts.type.ChartTypeEnum.PIE) {
+            var dataset = new net.sf.jasperreports.charts.design.JRDesignPieDataset(null);
+            var series = new net.sf.jasperreports.charts.design.JRDesignPieSeries();
+            series.setKeyExpression(new JRDesignExpression(
+                    expressions.compile(map(spec.get("categoryExpression")))));
+            series.setValueExpression(new JRDesignExpression(
+                    expressions.compile(map(spec.get("valueExpression")))));
+            dataset.addPieSeries(series);
+            chart.setDataset(dataset);
+        } else {
+            var dataset = new net.sf.jasperreports.charts.design.JRDesignCategoryDataset(null);
+            var series = new net.sf.jasperreports.charts.design.JRDesignCategorySeries();
+            series.setSeriesExpression(new JRDesignExpression("\"\""));
+            series.setCategoryExpression(new JRDesignExpression(
+                    expressions.compile(map(spec.get("categoryExpression")))));
+            series.setValueExpression(new JRDesignExpression(
+                    expressions.compile(map(spec.get("valueExpression")))));
+            dataset.addCategorySeries(series);
+            chart.setDataset(dataset);
+        }
+        return chart;
     }
 
     private void addTableColumns(JRDesignBand band, Map<String, Object> element) {
