@@ -298,8 +298,14 @@ public class RecordApprovalService implements RecordApprovals,
                 current).equals(request.get("snapshot_hash"));
         // Lọc trường theo quyền đọc của actor: trường ẩn vắng mặt
         // trong bản ghi actor đọc được thì cũng vắng trong snapshot.
+        // Ngoại lệ: người duyệt đủ điều kiện thấy đúng tập trường
+        // snapshot đã khai trong binding — không duyệt mù; trường
+        // ngoài snapshot không bao giờ lộ qua đường này.
         RecordStore store = storeProvider.getIfAvailable();
-        if (store != null && !actor.groups().contains("admin")
+        boolean eligibleApprover = eligibility(actor, binding,
+                request) != null;
+        if (store != null && !eligibleApprover
+                && !actor.groups().contains("admin")
                 && !CORE_USER.equals(actor.userId())) {
             try {
                 Optional<RecordView> mine = store.get(actor,
