@@ -37,7 +37,10 @@ import tools.jackson.databind.ObjectMapper;
  * map tung endpoint: preview=report:report:view,
  * preview/sample+validate=report:report:update (OR
  * design:model:update), print/export=report:report:export,
- * datasets=view. Rows client chi o preview/sample; print/export
+ * datasets=view, pageless/rows=export (dong that roi he thong
+ * theo trang cursor, dataset EXPORT bat buoc o resolver; thieu
+ * quyen thi 403 de frontend fallback mau co nhan). Rows client
+ * chi o preview/sample; print/export
  * tu choi sample mode. Body co the gui reportKey thay definition
  * de render ban published nap tu server (kiem hash); preview
  * khong EXPORT tra mau tong hop kem X-Report-Mode: sample. Gioi han: body 2MB, definition 256KB,
@@ -145,6 +148,154 @@ public class ReportRenderController {
                                 "path", error.path(),
                                 "message", error.message()))
                                 .toList()));
+    }
+
+    /**
+     * Mot trang Pageless du lieu that (cursor keyset, khong tai
+     * toan tap). Body: definition hoac reportKey, parameters,
+     * cursor, pageSize (kep 200 o resolver), search, filters
+     * [{field,op,value}], sort {field,direction}, includeTotals.
+     * Rows/sample client bi tu choi: duong nay chi du lieu that.
+     * Gia tri so tra dang chuoi thap phan de khong mat do chinh
+     * xac, ngay/gio ISO, truong bi che null + maskedFields.
+     */
+    @PostMapping("/pageless/rows")
+    public ResponseEntity<Map<String, Object>> pagelessRows(
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups,
+            @RequestBody(required = false) byte[] rawBody) {
+        var identity = identity(user, tenant, groups);
+        JsonNode body = parseBody(rawBody);
+        if (body.has("rows") || body.path("sample").asBoolean(false)
+                || "sample".equalsIgnoreCase(
+                        body.path("mode").asText(""))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Trang cuộn dài chỉ nhận dữ liệu thật từ máy chủ");
+        }
+        boolean storedKey = !body.path("definition").isObject()
+                && body.path("reportKey").isTextual();
+        Map<String, Object> definition = storedKey ? null
+                : definition(body);
+        if (body.has("parameters")
+                && !body.path("parameters").isObject()
+                && !body.path("parameters").isNull()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Tham số báo cáo không hợp lệ");
+        }
+        Map<String, Object> parameters =
+                body.path("parameters").isObject()
+                        ? objectMapper.convertValue(
+                                body.path("parameters"),
+                                new TypeReference<
+                                        Map<String, Object>>() { })
+                        : Map.of();
+        ReportDatasetResolver.PageRequest request =
+                pageRequest(body);
+        ReportRenderService.PagelessResult result = storedKey
+                ? service.pagelessStored(
+                        identity.effectiveTenant(),
+                        identity.userId(), identity.groups(),
+                        body.path("reportKey").asText(), parameters,
+                        request)
+                : service.pagelessRows(
+                        identity.effectiveTenant(),
+                        identity.userId(), identity.groups(),
+                        definition, parameters, request);
+        var page = result.page();
+        Map<String, Object> payload = new java.util.LinkedHashMap<>();
+        payload.put("mode", page.mode());
+        payload.put("rows", page.rows().stream()
+                .map(ReportRenderController::jsonRow).toList());
+        payload.put("nextCursor", page.nextCursor());
+        payload.put("totalCount", page.totalCount());
+        payload.put("maskedFields", page.maskedFields());
+        payload.put("fieldKeys", page.fieldKeys());
+        payload.put("totals", jsonRow(page.totals()));
+        payload.put("totalsTruncated", page.totalsTruncated());
+        payload.put("version", result.version());
+        payload.put("contentHash", result.contentHash());
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .header("X-Report-Mode", page.mode())
+                .header("X-Report-Total",
+                        String.valueOf(page.totalCount()))
+                .body(payload);
+    }
+
+    private ReportDatasetResolver.PageRequest pageRequest(
+            JsonNode body) {
+        String cursor = body.path("cursor").isTextual()
+                ? body.path("cursor").asText() : null;
+        if (cursor != null && cursor.length() > 4_096) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Cursor phân trang không hợp lệ");
+        }
+        int pageSize = body.path("pageSize").isNumber()
+                ? body.path("pageSize").asInt() : 100;
+        String search = body.path("search").isTextual()
+                ? body.path("search").asText() : null;
+        List<ReportDatasetResolver.RuntimeFilter> filters =
+                new java.util.ArrayList<>();
+        if (body.has("filters") && !body.path("filters").isNull()) {
+            if (!body.path("filters").isArray()) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "Bộ lọc không hợp lệ");
+            }
+            for (JsonNode item : body.path("filters")) {
+                if (!item.isObject()
+                        || !item.path("field").isTextual()
+                        || !item.path("op").isTextual()) {
+                    throw new ResponseStatusException(
+                            HttpStatus.BAD_REQUEST,
+                            "Bộ lọc không hợp lệ");
+                }
+                Object value = item.has("value")
+                        ? objectMapper.convertValue(
+                                item.path("value"), Object.class)
+                        : null;
+                filters.add(new ReportDatasetResolver
+                        .RuntimeFilter(
+                                item.path("field").asText(),
+                                item.path("op").asText(), value));
+            }
+        }
+        String sortField = body.path("sort").path("field")
+                .isTextual()
+                ? body.path("sort").path("field").asText() : null;
+        String sortDirection = body.path("sort").path("direction")
+                .isTextual()
+                ? body.path("sort").path("direction").asText()
+                : null;
+        boolean includeTotals = body.path("includeTotals")
+                .asBoolean(false);
+        return new ReportDatasetResolver.PageRequest(cursor,
+                pageSize, search, filters, sortField, sortDirection,
+                includeTotals);
+    }
+
+    /** Gia tri dong/tong ve JSON an toan, so giu nguyen thap phan. */
+    private static Map<String, Object> jsonRow(
+            Map<String, Object> row) {
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        row.forEach((key, value) -> out.put(key, switch (value) {
+            case null -> null;
+            case java.math.BigDecimal decimal ->
+                    decimal.toPlainString();
+            case java.time.LocalDate date -> date.toString();
+            case java.time.LocalDateTime dateTime ->
+                    dateTime.toString();
+            case java.time.Instant instant -> instant.toString();
+            case String text -> text;
+            case Boolean bool -> bool;
+            case Number number -> number;
+            default -> String.valueOf(value);
+        }));
+        return out;
     }
 
     @GetMapping("/datasets/{sourceKey}")

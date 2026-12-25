@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createEmptyReport } from "./designerModel";
 import {
-  fetchReportDataset, parseReportDefinition, renderReport,
-  renderReportWithMeta, validateReport,
+  fetchPagelessRows, fetchReportDataset, parseReportDefinition,
+  renderReport, renderReportWithMeta, ReportApiError,
+  validateReport,
 } from "./reportApi";
 
 // Integrator 2026-12-25: contract /api/report-templates/*, preview
@@ -88,6 +89,53 @@ describe("reportApi", () => {
     expect(result.sample).toBe(true);
     expect(result.rowCount).toBe(3);
     expect(result.truncated).toBe(false);
+  });
+
+  it("pageless rows: cursor/search/sort/totals, khong rows", async () => {
+    const fetchMock = vi.fn(async (_url: string,
+      _init?: RequestInit) => new Response(JSON.stringify({
+        mode: "real",
+        rows: [{ __rowId: "id-1", customer: "Khách A",
+          amount: "1000", salary: null }],
+        nextCursor: "cursor-2", totalCount: 5,
+        maskedFields: ["salary"],
+        totals: { amount: "15000", salary: null },
+        totalsTruncated: false,
+      }), { status: 200,
+        headers: { "Content-Type": "application/json" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const page = await fetchPagelessRows(identity,
+      createEmptyReport("invoice", "Hoa don"), { minAmount: 2000 },
+      { cursor: null, pageSize: 200, search: "Khách",
+        sort: { field: "amount", direction: "DESC" },
+        includeTotals: true });
+    expect(String(fetchMock.mock.calls[0][0]))
+      .toBe("/api/report-templates/pageless/rows");
+    const body = JSON.parse(String(
+      (fetchMock.mock.calls[0][1] as RequestInit).body));
+    expect(body.rows).toBeUndefined();
+    expect(body.search).toBe("Khách");
+    expect(body.sort).toEqual(
+      { field: "amount", direction: "DESC" });
+    expect(body.includeTotals).toBe(true);
+    expect(page.totalCount).toBe(5);
+    expect(page.nextCursor).toBe("cursor-2");
+    expect(page.maskedFields).toEqual(["salary"]);
+    expect(page.totals.amount).toBe("15000");
+  });
+
+  it("pageless 403 giu status de fallback mau", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () =>
+      new Response(JSON.stringify({
+        errorCode: "REPORT_REFUSED",
+        message: "Không có quyền xuất dữ liệu",
+      }), { status: 403,
+        headers: { "Content-Type": "application/json" } })));
+    const error = await fetchPagelessRows(identity,
+      createEmptyReport("invoice", "Hoa don"), {}, {})
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ReportApiError);
+    expect((error as ReportApiError).status).toBe(403);
   });
 
   it("parse definition hop le / hong", () => {

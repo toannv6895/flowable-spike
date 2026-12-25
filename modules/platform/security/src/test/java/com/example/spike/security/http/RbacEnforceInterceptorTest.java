@@ -206,6 +206,7 @@ class RbacEnforceInterceptorTest {
                 "/api/report-templates/print",
                 "/api/report-templates/export",
                 "/api/report-templates/validate",
+                "/api/report-templates/pageless/rows",
                 "/api/report-templates/datasets/invoice"}) {
             Outcome o = call("POST", path, "u-workonly", null);
             assertThat(o.passed()).as(path).isFalse();
@@ -223,6 +224,11 @@ class RbacEnforceInterceptorTest {
         assertThat(call("POST", "/api/report-templates/print",
                 "u-rview", null).passed()).isFalse();
         assertThat(call("POST", "/api/report-templates/export",
+                "u-rview", null).passed()).isFalse();
+        // Pageless rows la du lieu that theo trang: view khong du,
+        // bat export nhu print/export.
+        assertThat(call("POST",
+                "/api/report-templates/pageless/rows",
                 "u-rview", null).passed()).isFalse();
         // update: preview nhap rows mau + validate.
         role("report-update", "report:report:update", "allow",
@@ -244,6 +250,9 @@ class RbacEnforceInterceptorTest {
                 "u-rexport", null).passed()).isTrue();
         assertThat(call("POST", "/api/report-templates/export",
                 "u-rexport", null).passed()).isTrue();
+        assertThat(call("POST",
+                "/api/report-templates/pageless/rows",
+                "u-rexport", null).passed()).isTrue();
         role("legacy-report-export", "design:report:export",
                 "allow", "user", "u-lexport", Scope.tenant());
         assertThat(call("POST", "/api/report-templates/export",
@@ -255,6 +264,9 @@ class RbacEnforceInterceptorTest {
         assertThat(call("POST", "/api/report-templates/preview/sample",
                 "u-d", "access-design").passed()).isFalse();
         assertThat(call("POST", "/api/report-templates/export",
+                "u-d", "access-design").passed()).isFalse();
+        assertThat(call("POST",
+                "/api/report-templates/pageless/rows",
                 "u-d", "access-design").passed()).isFalse();
         assertThat(call("POST", "/api/report-templates/preview/sample",
                 "u-m", "access-modeling-write").passed()).isTrue();

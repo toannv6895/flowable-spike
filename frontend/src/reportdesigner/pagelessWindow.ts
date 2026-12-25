@@ -100,6 +100,9 @@ export function pagelessFooterValue(
   }
   const field = fields.find((f) => f.key === expr.args?.[0]?.ref);
   if (!field || rows.length === 0) return "—";
+  // Tong mau tren truong nhay cam: che, khong hien 0 gay hieu
+  // nham la tong that bang khong.
+  if (field.sensitive) return "•••";
   let sum = 0;
   let min = Number.POSITIVE_INFINITY;
   let max = Number.NEGATIVE_INFINITY;
@@ -114,4 +117,77 @@ export function pagelessFooterValue(
       : expr.function === "MIN" ? min : max;
   return new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 })
     .format(value);
+}
+
+/** Server row feed contract (POST /pageless/rows): cursor keyset,
+ * one page at a time, totals over the whole filtered set. */
+export type PagelessFeedRequest = {
+  cursor?: string | null;
+  pageSize?: number;
+  search?: string;
+  sort?: { field: string; direction: "ASC" | "DESC" } | null;
+  includeTotals?: boolean;
+};
+
+export type PagelessFeedPage = {
+  mode: string;
+  rows: Record<string, unknown>[];
+  nextCursor: string | null;
+  totalCount: number;
+  maskedFields: string[];
+  totals: Record<string, unknown>;
+  totalsTruncated: boolean;
+};
+
+export type PagelessFeedFn = (
+  definition: import("./reportTypes").ReportDefinition,
+  parameters: Record<string, unknown>,
+  request: PagelessFeedRequest,
+) => Promise<PagelessFeedPage>;
+
+/** Format one real feed cell. Numbers arrive as decimal strings
+ * (exact), dates ISO; masked fields render as bullets, never the
+ * underlying value (the server already sent null). */
+export function formatPagelessCell(
+  field: DatasetField | undefined,
+  value: unknown,
+  masked = false,
+): string {
+  if (masked) return "•••";
+  if (value == null || value === "") return "—";
+  switch (field?.type) {
+    case "MONEY":
+    case "NUMBER": {
+      const n = Number(value);
+      return Number.isFinite(n)
+        ? new Intl.NumberFormat("vi-VN",
+          { maximumFractionDigits: 2 }).format(n)
+        : String(value);
+    }
+    case "DATE": {
+      const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value));
+      return m ? `${m[3]}/${m[2]}/${m[1]}` : String(value);
+    }
+    case "DATETIME": {
+      const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/
+        .exec(String(value));
+      return m
+        ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}:${m[5]}`
+        : String(value);
+    }
+    case "BOOLEAN":
+      return value === true || value === "true" ? "Có" : "Không";
+    default:
+      return String(value);
+  }
+}
+
+/** Footer total from the server (decimal string or count). */
+export function formatPagelessTotal(value: unknown): string {
+  if (value == null) return "—";
+  const n = Number(value);
+  return Number.isFinite(n)
+    ? new Intl.NumberFormat("vi-VN",
+      { maximumFractionDigits: 2 }).format(n)
+    : String(value);
 }

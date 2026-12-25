@@ -1,6 +1,7 @@
 package com.example.spike.report.application;
 
 import java.math.BigDecimal;
+import java.math.MathContext;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -87,12 +88,59 @@ public final class ReportDatasetResolver {
                                 boolean declaredSensitive) {
     }
 
+    /** Loc runtime tu Pageless (client chi neu field/op/value). */
+    public record RuntimeFilter(String field, String op,
+                                Object value) {
+    }
+
+    /**
+     * Yeu cau mot trang Pageless: cursor keyset mo (null = trang
+     * dau), pageSize bi kep 1..200 (tran query cua recordstore),
+     * search/filter/sort runtime deu qua cung cong masking nhu
+     * export. includeTotals chi can o trang dau / khi doi loc.
+     */
+    public record PageRequest(String cursor, int pageSize,
+                              String search,
+                              List<RuntimeFilter> filters,
+                              String sortField, String sortDirection,
+                              boolean includeTotals) {
+    }
+
+    /**
+     * Mot trang du lieu that. totals theo khoa cot bang (footer
+     * expression trong definition), tinh tren toan tap da loc chu
+     * khong chi trang hien tai; totalsTruncated=true khi tap vuot
+     * tran quet (gia tri tong luc do la null, khong tra tong sai
+     * mot phan). Cot tong tren truong bi che: null.
+     */
+    public record PageResult(List<Map<String, Object>> rows,
+                             String nextCursor, long totalCount,
+                             List<String> maskedFields,
+                             List<String> fieldKeys,
+                             Map<String, Object> totals,
+                             boolean totalsTruncated, String mode) {
+    }
+
     private static final Pattern SOURCE_KEY =
             Pattern.compile("^[A-Za-z][A-Za-z0-9_-]{0,127}$");
     private static final Pattern FIELD_KEY =
             Pattern.compile("^[A-Za-z][A-Za-z0-9_]{0,63}$");
     private static final int MAX_FIELDS = 200;
     private static final int MAX_FILTERS = 20;
+    private static final int MAX_RUNTIME_FILTERS = 10;
+    private static final int MAX_PAGE_SIZE = 200;
+    /**
+     * Tran quet tinh tong footer: bang tran tenant cua export
+     * (10.000) de tong Pageless doi chieu duoc voi PDF/XLSX.
+     * Tap lon hon: totalsTruncated, cho aggregate pushdown sau.
+     */
+    static final int TOTALS_SCAN_CAP = 10_000;
+    private static final Set<String> SYSTEM_SORT_FIELDS = Set.of(
+            "createdAt", "updatedAt", "status", "businessKey",
+            "externalId", "lineNo");
+    private static final Set<String> RUNTIME_OPS = Set.of(
+            "EQ", "NE", "LT", "LTE", "GT", "GTE", "CONTAINS",
+            "STARTS_WITH");
     private static final int MAX_STRING = 10_000;
     private static final Map<String, String> SYSTEM_FIELDS = Map.of(
             "id", "STRING", "status", "STRING",
@@ -204,21 +252,7 @@ public final class ReportDatasetResolver {
         }
         Set<String> masked = maskedFields(fields, catalogFields,
                 tainted, compiled, operation);
-        for (DatasetField field : fields) {
-            FieldDef catalogField = catalogFields.get(field.key());
-            if (catalogField != null
-                    && (catalogField.effectiveKind()
-                            == FieldKind.CHILD_COLLECTION
-                    || catalogField.effectiveKind()
-                            == FieldKind.RELATION)) {
-                throw new Refused("Trường " + field.key()
-                        + " là tập dòng con/quan hệ, chưa dùng được"
-                        + " trong báo cáo");
-            }
-            if (catalogField != null && !masked.contains(field.key())) {
-                assertTypeCompatible(field, catalogField);
-            }
-        }
+        assertFieldsUsable(fields, catalogFields, masked);
         List<RecordQuery.SortKey> sort = sort(dataset, fields,
                 catalogFields, masked, compiled);
         RecordQuery.FilterNode filter = filter(dataset, catalogFields,
@@ -230,22 +264,38 @@ public final class ReportDatasetResolver {
             throw new Refused("Giới hạn dòng không hợp lệ");
         }
         int effectiveCap = Math.min(cap, definitionMaxRows);
-        RecordPage page;
+        // Recordstore kep moi query toi da 200 dong: lap cursor
+        // toi effectiveCap thay vi xin mot lan roi bi cat lang
+        // (export >200 dong truoc day thieu dong ma truncated
+        // van false khi tong duoi cap).
+        List<RecordView> views = new ArrayList<>();
+        long totalCount = 0;
+        String cursor = null;
         try {
-            page = recordStore.query(actor, sourceKey,
-                    new RecordQuery(filter, sort, null,
-                            effectiveCap, 0));
+            while (views.size() < effectiveCap) {
+                int limit = Math.min(MAX_PAGE_SIZE,
+                        effectiveCap - views.size());
+                RecordPage page = recordStore.query(actor,
+                        sourceKey, new RecordQuery(filter, sort,
+                                cursor, limit, null));
+                totalCount = page.totalCount();
+                views.addAll(page.items());
+                cursor = page.nextCursor();
+                if (cursor == null || page.items().isEmpty()) {
+                    break;
+                }
+            }
         } catch (RecordStoreException e) {
             throw new Refused("Không đọc được nguồn dữ liệu báo cáo",
                     403);
         }
-        boolean truncated = page.totalCount() > effectiveCap;
+        boolean truncated = totalCount > effectiveCap;
         if (truncated && !allowTruncate) {
             throw new Refused("Dữ liệu vượt giới hạn " + effectiveCap
                     + " dòng của báo cáo; hãy thu hẹp bộ lọc");
         }
         List<Map<String, Object>> rows = new ArrayList<>();
-        for (RecordView view : page.items()) {
+        for (RecordView view : views) {
             Map<String, Object> row = new LinkedHashMap<>();
             for (DatasetField field : fields) {
                 if (masked.contains(field.key())) {
@@ -260,10 +310,474 @@ public final class ReportDatasetResolver {
         if (rows.isEmpty()) {
             rows.add(blankRow(fields));
         }
-        return new Resolved(rows, page.totalCount(), truncated,
+        return new Resolved(rows, totalCount, truncated,
                 List.copyOf(masked),
                 fields.stream().map(DatasetField::key).toList(),
                 "real");
+    }
+
+
+    /**
+     * Mot trang Pageless du lieu that, cung resolver/quyen/masking
+     * nhu print/export: bat EXPORT tren nguon (khong co thi 403,
+     * khong tra mau tong hop o duong nay — frontend tu fallback
+     * mau co nhan), tenant/ABAC predicate o recordstore, truong
+     * bi che thanh null va bi cam lam khoa loc/sap xep/tong
+     * (oracle). Khong tai toan tap: cursor keyset cua recordstore,
+     * moi trang toi da 200 dong; tong footer quet cursor rieng
+     * tren toan tap da loc toi tran TOTALS_SCAN_CAP.
+     */
+    public PageResult resolvePage(
+            ActorContext actor, Map<String, Object> definition,
+            Map<String, Object> boundParameters,
+            List<ReportParameterPolicy.FilterBinding> paramFilters,
+            PageRequest request) {
+        Map<String, Object> dataset = dataset(definition);
+        String sourceType = String.valueOf(dataset.get("sourceType"));
+        String sourceKey = String.valueOf(dataset.get("sourceKey"));
+        List<DatasetField> fields = datasetFields(dataset);
+        RecordTypeDefinition catalog = catalogDefinition(
+                actor, sourceType, sourceKey);
+        CompiledAccess compiled = authorize(actor, catalog,
+                sourceKey, Operation.EXPORT);
+        Set<String> tainted = FieldSensitivity.taintedFieldNames(
+                catalog.safeFields());
+        Map<String, FieldDef> catalogFields = new LinkedHashMap<>();
+        for (FieldDef field : catalog.safeFields()) {
+            catalogFields.put(field.name(), field);
+        }
+        Set<String> masked = maskedFields(fields, catalogFields,
+                tainted, compiled, Operation.EXPORT);
+        assertFieldsUsable(fields, catalogFields, masked);
+        List<RecordQuery.SortKey> sort = request.sortField() != null
+                && !request.sortField().isBlank()
+                ? runtimeSort(request, fields, catalogFields,
+                        masked, compiled)
+                : sort(dataset, fields, catalogFields, masked,
+                        compiled);
+        sort.forEach(key -> assertSortable(key.field(),
+                catalogFields));
+        List<RecordQuery.FilterNode> nodes = new ArrayList<>();
+        RecordQuery.FilterNode base = filter(dataset, catalogFields,
+                masked, compiled, boundParameters, paramFilters,
+                fields);
+        if (base != null) {
+            nodes.add(base);
+        }
+        nodes.addAll(runtimeFilters(request, fields, catalogFields,
+                masked, compiled));
+        RecordQuery.FilterNode search = searchNode(request, fields,
+                catalogFields, masked, compiled);
+        if (search != null) {
+            nodes.add(search);
+        }
+        RecordQuery.FilterNode filter = combine(nodes);
+        int pageSize = request.pageSize() <= 0 ? 100
+                : Math.min(request.pageSize(), MAX_PAGE_SIZE);
+        String cursor = request.cursor() == null
+                || request.cursor().isBlank()
+                ? null : request.cursor();
+        RecordPage page = queryPage(actor, sourceKey, filter, sort,
+                cursor, pageSize);
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (RecordView view : page.items()) {
+            rows.add(pageRow(view, fields, masked));
+        }
+        Map<String, Object> totals = Map.of();
+        boolean totalsTruncated = false;
+        if (request.includeTotals()) {
+            TotalsOutcome outcome = footerTotals(actor, sourceKey,
+                    definition, fields, masked, filter, sort,
+                    page.totalCount());
+            totals = outcome.values();
+            totalsTruncated = outcome.truncated();
+        }
+        return new PageResult(rows, page.nextCursor(),
+                page.totalCount(), List.copyOf(masked),
+                fields.stream().map(DatasetField::key).toList(),
+                totals, totalsTruncated, "real");
+    }
+
+    private void assertFieldsUsable(List<DatasetField> fields,
+                                    Map<String, FieldDef> catalog,
+                                    Set<String> masked) {
+        for (DatasetField field : fields) {
+            FieldDef catalogField = catalog.get(field.key());
+            if (catalogField != null
+                    && (catalogField.effectiveKind()
+                            == FieldKind.CHILD_COLLECTION
+                    || catalogField.effectiveKind()
+                            == FieldKind.RELATION)) {
+                throw new Refused("Trường " + field.key()
+                        + " là tập dòng con/quan hệ, chưa dùng được"
+                        + " trong báo cáo");
+            }
+            if (catalogField != null && !masked.contains(field.key())) {
+                assertTypeCompatible(field, catalogField);
+            }
+        }
+    }
+
+    private Map<String, Object> pageRow(RecordView view,
+                                        List<DatasetField> fields,
+                                        Set<String> masked) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        // Khoa doi chieu dong voi ban in/xuat; dataset field khong
+        // the trung (FIELD_KEY bat dau bang chu cai).
+        row.put("__rowId", view.id() == null ? null
+                : view.id().toString());
+        for (DatasetField field : fields) {
+            row.put(field.key(), masked.contains(field.key())
+                    ? null
+                    : coerce(field, rawValue(view, field.key())));
+        }
+        return row;
+    }
+
+    private RecordPage queryPage(ActorContext actor,
+                                 String sourceKey,
+                                 RecordQuery.FilterNode filter,
+                                 List<RecordQuery.SortKey> sort,
+                                 String cursor, int limit) {
+        try {
+            return recordStore.query(actor, sourceKey,
+                    new RecordQuery(filter, sort, cursor, limit,
+                            null));
+        } catch (RecordStoreException e) {
+            // Cursor hong / khoa loc-sap xep khong hop le la loi
+            // yeu cau (400), khong phai thieu quyen: frontend chi
+            // fallback mau khi 403.
+            // Ma loi recordstore (ErrorCodes) so bang chuoi de
+            // khong tang coupling report->recordstore.
+            if ("RECORD_VALIDATION_FAILED".equals(e.errorCode())
+                    || "RECORD_QUERY_FIELD_NOT_ALLOWED"
+                            .equals(e.errorCode())) {
+                throw new Refused(e.getMessage(), 400);
+            }
+            throw new Refused(
+                    "Không đọc được nguồn dữ liệu báo cáo", 403);
+        }
+    }
+
+    private List<RecordQuery.SortKey> runtimeSort(
+            PageRequest request, List<DatasetField> fields,
+            Map<String, FieldDef> catalog, Set<String> masked,
+            CompiledAccess compiled) {
+        String field = request.sortField();
+        boolean declared = fields.stream()
+                .anyMatch(f -> f.key().equals(field));
+        if (!declared || masked.contains(field)
+                || !catalog.containsKey(field)
+                        && !SYSTEM_FIELDS.containsKey(field)) {
+            throw new Refused("Trường sắp xếp không dùng được: "
+                    + field, 400);
+        }
+        String direction = request.sortDirection() == null
+                ? "ASC" : request.sortDirection().toUpperCase();
+        if (!"ASC".equals(direction) && !"DESC".equals(direction)) {
+            throw new Refused("Hướng sắp xếp không hợp lệ: "
+                    + direction, 400);
+        }
+        assertQueryable(compiled, field);
+        return List.of(new RecordQuery.SortKey(field,
+                "ASC".equals(direction)));
+    }
+
+    /**
+     * Recordstore chi sap xep duoc truong indexed/searchable/
+     * promotion hoac cot he thong; kiem truoc de tra 400 ro rang
+     * thay vi loi truy van sau khi da qua cong quyen.
+     */
+    private void assertSortable(String field,
+                                Map<String, FieldDef> catalog) {
+        if (SYSTEM_SORT_FIELDS.contains(field)) {
+            return;
+        }
+        FieldDef def = catalog.get(field);
+        boolean promoted = def != null && (def.aggregatable()
+                || def.unique() || def.hasMovement()
+                || def.hasRollup());
+        if (def == null || !(def.indexed() || def.searchable()
+                || promoted)) {
+            throw new Refused("Trường " + field
+                    + " chưa khai chỉ mục, không sắp xếp được", 400);
+        }
+    }
+
+    private List<RecordQuery.FilterNode> runtimeFilters(
+            PageRequest request, List<DatasetField> fields,
+            Map<String, FieldDef> catalog, Set<String> masked,
+            CompiledAccess compiled) {
+        List<RuntimeFilter> filters = request.filters() == null
+                ? List.of() : request.filters();
+        if (filters.size() > MAX_RUNTIME_FILTERS) {
+            throw new Refused("Bộ lọc vượt quá "
+                    + MAX_RUNTIME_FILTERS + " điều kiện", 400);
+        }
+        Map<String, DatasetField> declared = new LinkedHashMap<>();
+        fields.forEach(f -> declared.put(f.key(), f));
+        List<RecordQuery.FilterNode> nodes = new ArrayList<>();
+        for (RuntimeFilter runtime : filters) {
+            DatasetField field = declared.get(runtime.field());
+            String op = runtime.op() == null ? ""
+                    : runtime.op().toUpperCase();
+            if (field == null || masked.contains(runtime.field())
+                    || !catalog.containsKey(runtime.field())
+                            && !SYSTEM_FIELDS.containsKey(
+                                    runtime.field())) {
+                // Loc tren truong bi che/ngoai dataset la oracle.
+                throw new Refused(
+                        "Trường lọc không khả dụng cho báo cáo",
+                        403);
+            }
+            if (!RUNTIME_OPS.contains(op)) {
+                throw new Refused("Toán tử lọc không hỗ trợ: "
+                        + op, 400);
+            }
+            FieldDef def = catalog.get(runtime.field());
+            if (("CONTAINS".equals(op)
+                    || "STARTS_WITH".equals(op))
+                    && !"STRING".equals(field.type())) {
+                throw new Refused("Trường " + runtime.field()
+                        + " không phải chuỗi, không lọc chuỗi con",
+                        400);
+            }
+            if ("CONTAINS".equals(op) && def != null
+                    && !def.searchable()) {
+                throw new Refused("Trường " + runtime.field()
+                        + " chưa khai searchable, không tìm chuỗi con",
+                        400);
+            }
+            assertQueryable(compiled, runtime.field());
+            Object value = coerce(field, runtime.value());
+            if (value instanceof BigDecimal decimal) {
+                value = decimal.toPlainString();
+            } else if (value instanceof LocalDate
+                    || value instanceof LocalDateTime) {
+                value = value.toString();
+            }
+            nodes.add(new RecordQuery.FilterNode.Comparison(
+                    runtime.field(),
+                    RecordQuery.FilterOp.valueOf(op), value));
+        }
+        return nodes;
+    }
+
+    /**
+     * Tim nhanh Pageless: OR tren cac truong chu khong bi che va
+     * queryable duoc cua dataset (searchable thi CONTAINS, con lai
+     * STARTS_WITH vi recordstore bat searchable cho chuoi con).
+     * Truong bi che khong bao gio vao nut tim kiem.
+     */
+    private RecordQuery.FilterNode searchNode(
+            PageRequest request, List<DatasetField> fields,
+            Map<String, FieldDef> catalog, Set<String> masked,
+            CompiledAccess compiled) {
+        String search = request.search() == null ? ""
+                : request.search().trim();
+        if (search.isEmpty()) {
+            return null;
+        }
+        if (search.length() > 200) {
+            throw new Refused("Từ khoá lọc quá dài", 400);
+        }
+        List<RecordQuery.FilterNode> nodes = new ArrayList<>();
+        for (DatasetField field : fields) {
+            FieldDef def = catalog.get(field.key());
+            if (def == null || masked.contains(field.key())
+                    || !"STRING".equals(field.type())) {
+                continue;
+            }
+            try {
+                assertQueryable(compiled, field.key());
+            } catch (Refused notQueryable) {
+                continue;
+            }
+            nodes.add(new RecordQuery.FilterNode.Comparison(
+                    field.key(),
+                    def.searchable()
+                            ? RecordQuery.FilterOp.CONTAINS
+                            : RecordQuery.FilterOp.STARTS_WITH,
+                    search));
+        }
+        if (nodes.isEmpty()) {
+            throw new Refused("Báo cáo không có trường chữ khả dụng"
+                    + " để lọc nhanh", 400);
+        }
+        return nodes.size() == 1 ? nodes.get(0)
+                : new RecordQuery.FilterNode.Or(nodes);
+    }
+
+    private record TotalsOutcome(Map<String, Object> values,
+                                 boolean truncated) {
+    }
+
+    private record FooterTotal(String columnKey, String function,
+                               String fieldKey) {
+    }
+
+    /**
+     * Tong footer toan tap da loc, suy tu footerExpression cua cot
+     * bang trong definition (cung nguon voi ban in/xuat, client
+     * khong tu khai aggregate). Quet cursor 200 dong/trang toi
+     * tran; vuot tran thi tra null + truncated thay vi tong mot
+     * phan. Tong tren truong bi che/ngoai dataset: null.
+     */
+    private TotalsOutcome footerTotals(
+            ActorContext actor, String sourceKey,
+            Map<String, Object> definition,
+            List<DatasetField> fields, Set<String> masked,
+            RecordQuery.FilterNode filter,
+            List<RecordQuery.SortKey> sort, long totalCount) {
+        List<FooterTotal> wanted = footerTotalsOf(definition);
+        if (wanted.isEmpty()) {
+            return new TotalsOutcome(Map.of(), false);
+        }
+        Set<String> declared = new LinkedHashSet<>();
+        fields.forEach(f -> declared.add(f.key()));
+        Map<String, Object> values = new LinkedHashMap<>();
+        List<FooterTotal> scannable = new ArrayList<>();
+        for (FooterTotal total : wanted) {
+            if ("COUNT".equals(total.function())) {
+                values.put(total.columnKey(), totalCount);
+            } else if (total.fieldKey() == null
+                    || masked.contains(total.fieldKey())
+                    || !declared.contains(total.fieldKey())) {
+                values.put(total.columnKey(), null);
+            } else {
+                scannable.add(total);
+            }
+        }
+        if (scannable.isEmpty()) {
+            return new TotalsOutcome(values, false);
+        }
+        if (totalCount > TOTALS_SCAN_CAP) {
+            scannable.forEach(t -> values.put(t.columnKey(), null));
+            return new TotalsOutcome(values, true);
+        }
+        Map<String, DatasetField> byKey = new LinkedHashMap<>();
+        fields.forEach(f -> byKey.put(f.key(), f));
+        Map<String, BigDecimal> sums = new LinkedHashMap<>();
+        Map<String, BigDecimal> mins = new LinkedHashMap<>();
+        Map<String, BigDecimal> maxs = new LinkedHashMap<>();
+        Map<String, Long> counts = new LinkedHashMap<>();
+        long scanned = 0;
+        String cursor = null;
+        int maxPages = TOTALS_SCAN_CAP / MAX_PAGE_SIZE + 2;
+        for (int pageNo = 0; pageNo < maxPages; pageNo++) {
+            RecordPage page = queryPage(actor, sourceKey, filter,
+                    sort, cursor, MAX_PAGE_SIZE);
+            for (RecordView view : page.items()) {
+                scanned++;
+                for (FooterTotal total : scannable) {
+                    Object raw = coerce(byKey.get(total.fieldKey()),
+                            rawValue(view, total.fieldKey()));
+                    if (!(raw instanceof BigDecimal decimal)) {
+                        continue;
+                    }
+                    String key = total.columnKey();
+                    sums.merge(key, decimal, BigDecimal::add);
+                    counts.merge(key, 1L, Long::sum);
+                    mins.merge(key, decimal,
+                            (a, b) -> a.compareTo(b) <= 0 ? a : b);
+                    maxs.merge(key, decimal,
+                            (a, b) -> a.compareTo(b) >= 0 ? a : b);
+                }
+            }
+            cursor = page.nextCursor();
+            if (cursor == null || page.items().isEmpty()) {
+                break;
+            }
+        }
+        boolean truncated = scanned < totalCount;
+        for (FooterTotal total : scannable) {
+            String key = total.columnKey();
+            long count = counts.getOrDefault(key, 0L);
+            Object value = truncated ? null : switch (
+                    total.function()) {
+                case "SUM" -> sums.getOrDefault(key,
+                        BigDecimal.ZERO);
+                case "AVERAGE" -> count == 0 ? null
+                        : sums.getOrDefault(key, BigDecimal.ZERO)
+                                .divide(BigDecimal.valueOf(count),
+                                        MathContext.DECIMAL64);
+                case "MIN" -> mins.get(key);
+                case "MAX" -> maxs.get(key);
+                default -> null;
+            };
+            values.put(key, value);
+        }
+        return new TotalsOutcome(values, truncated);
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<FooterTotal> footerTotalsOf(
+            Map<String, Object> definition) {
+        List<FooterTotal> out = new ArrayList<>();
+        if (!(definition.get("bands") instanceof List<?> bands)) {
+            return out;
+        }
+        for (Object bandItem : bands) {
+            if (!(bandItem instanceof Map<?, ?> bandRaw)) {
+                continue;
+            }
+            Map<String, Object> band = (Map<String, Object>) bandRaw;
+            if (!(band.get("elements") instanceof List<?> elements)) {
+                continue;
+            }
+            for (Object elementItem : elements) {
+                if (!(elementItem instanceof Map<?, ?> elementRaw)) {
+                    continue;
+                }
+                Map<String, Object> element =
+                        (Map<String, Object>) elementRaw;
+                if (!"TABLE".equals(element.get("type"))
+                        || !(element.get("table")
+                                instanceof Map<?, ?> tableRaw)) {
+                    continue;
+                }
+                Map<String, Object> table =
+                        (Map<String, Object>) tableRaw;
+                if (!(table.get("columns") instanceof List<?> cols)) {
+                    continue;
+                }
+                for (Object columnItem : cols) {
+                    if (!(columnItem instanceof Map<?, ?> colRaw)) {
+                        continue;
+                    }
+                    Map<String, Object> column =
+                            (Map<String, Object>) colRaw;
+                    if (!(column.get("footerExpression")
+                            instanceof Map<?, ?> exprRaw)) {
+                        continue;
+                    }
+                    Map<String, Object> expr =
+                            (Map<String, Object>) exprRaw;
+                    String function = String.valueOf(
+                            expr.get("function"));
+                    if (!Set.of("SUM", "COUNT", "AVERAGE", "MIN",
+                            "MAX").contains(function)) {
+                        continue;
+                    }
+                    String fieldKey = null;
+                    if (expr.get("args") instanceof List<?> args
+                            && !args.isEmpty()
+                            && args.get(0) instanceof Map<?, ?> arg) {
+                        Object ref = ((Map<String, Object>) arg)
+                                .get("ref");
+                        fieldKey = ref == null ? null
+                                : String.valueOf(ref);
+                    }
+                    Object columnKey = column.get("key");
+                    if (columnKey != null) {
+                        out.add(new FooterTotal(
+                                String.valueOf(columnKey), function,
+                                fieldKey));
+                    }
+                }
+            }
+        }
+        return out;
     }
 
     /**

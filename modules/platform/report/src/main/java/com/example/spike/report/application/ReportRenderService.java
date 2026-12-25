@@ -567,6 +567,167 @@ public class ReportRenderService {
                 : stores == null ? null : stores.getIfAvailable();
     }
 
+    /** Ket qua mot trang Pageless (du lieu that, mode=real). */
+    public record PagelessResult(
+            ReportDatasetResolver.PageResult page, String contentHash,
+            int version) {
+    }
+
+    /**
+     * Mot trang Pageless du lieu that: cung validate/parameter
+     * policy/ACL/resolver nhu export (ACL action export, dataset
+     * EXPORT bat buoc trong resolver), audit category REPORT
+     * action pageless.rows; ghi audit that bai thi khong tra dong
+     * that. Khong co duong mau o day: thieu EXPORT la 403 de
+     * frontend fallback mau co nhan ro.
+     */
+    public PagelessResult pagelessRows(
+            String tenant, String user, Set<String> groups,
+            Map<String, Object> definition,
+            Map<String, Object> parameters,
+            ReportDatasetResolver.PageRequest request) {
+        return pagelessInternal(tenant, user, groups, definition,
+                parameters, request, false);
+    }
+
+    /** Trang Pageless cua ban published nap tu server theo key. */
+    public PagelessResult pagelessStored(
+            String tenant, String user, Set<String> groups,
+            String reportKey, Map<String, Object> parameters,
+            ReportDatasetResolver.PageRequest request) {
+        long started = System.nanoTime();
+        ReportPolicyStore.StoredDefinition stored;
+        try {
+            ReportPolicyStore store = policyStore();
+            if (store == null) {
+                throw new RenderRefused(
+                        "Lưu trữ định nghĩa báo cáo chưa sẵn sàng",
+                        Kind.ERROR);
+            }
+            stored = store.findPublished(tenant, reportKey)
+                    .orElseThrow(() -> new RenderRefused(
+                            "Không tìm thấy báo cáo đã phát hành",
+                            Kind.DENIED));
+            if (!ReportContentHash.matches(stored.definition(),
+                    stored.contentHash())) {
+                throw new RenderRefused(
+                        "Định nghĩa báo cáo đã phát hành không "
+                                + "khớp dấu vân tay nội dung",
+                        Kind.ERROR);
+            }
+        } catch (RenderRefused refused) {
+            audit(tenant, user, reportKey, "pageless.rows", null, 0,
+                    0, false, false, "", List.of(), null, started,
+                    refused.kind().name(), null, null, "stored",
+                    null);
+            throw refused;
+        }
+        return pagelessInternal(tenant, user, groups,
+                stored.definition(), parameters, request, true);
+    }
+
+    private PagelessResult pagelessInternal(
+            String tenant, String user, Set<String> groups,
+            Map<String, Object> definition,
+            Map<String, Object> parameters,
+            ReportDatasetResolver.PageRequest request,
+            boolean stored) {
+        long started = System.nanoTime();
+        String reportKey = reportKey(definition);
+        String contentHash = ReportContentHash.of(definition);
+        int version = ReportContentHash.versionOf(definition);
+        String status = stored
+                ? ReportContentHash.statusOf(definition) : "draft";
+        if (!bulkhead.tryAcquire()) {
+            audit(tenant, user, reportKey, "pageless.rows", null, 0,
+                    0, false, false, contentHash, List.of(), null,
+                    started, Kind.ERROR.name(), version, status,
+                    null, null);
+            throw new RenderRefused(
+                    "Hệ thống đang tạo nhiều báo cáo, hãy thử lại",
+                    429, Kind.ERROR);
+        }
+        String maskedParams = null;
+        try {
+            List<ReportValidationError> errors =
+                    validator.validate(definition);
+            if (!errors.isEmpty()) {
+                throw new RenderRefused(
+                        "Định nghĩa báo cáo không hợp lệ: "
+                                + errors.get(0).message(),
+                        Kind.INVALID);
+            }
+            Object declaredHash = definition == null ? null
+                    : definition.get("contentHash");
+            if (declaredHash != null && !contentHash.equals(
+                    String.valueOf(declaredHash))) {
+                throw new RenderRefused(
+                        "Định nghĩa báo cáo không khớp dấu vân tay "
+                                + "nội dung", Kind.INVALID);
+            }
+            ReportParameterPolicy.Bound bound;
+            try {
+                bound = ReportParameterPolicy.bind(definition,
+                        parameters);
+            } catch (ReportParameterPolicy.InvalidParameter e) {
+                throw new RenderRefused(e.getMessage(),
+                        Kind.INVALID);
+            }
+            maskedParams = bound.maskedForAudit();
+            String acl = enforceAcl(tenant, user, groups,
+                    reportKey, "export");
+            ActorContext actor = new ActorContext(tenant, user,
+                    groups, ActorContext.Source.UI);
+            ReportDatasetResolver.PageResult page =
+                    resolver.resolvePage(actor, definition,
+                            bound.values(), bound.filters(), request);
+            Long auditId = audit(tenant, user, reportKey,
+                    "pageless.rows", null, page.rows().size(),
+                    page.totalCount(), page.totalsTruncated(),
+                    false, contentHash, page.maskedFields(),
+                    maskedParams, started, "SUCCESS", version,
+                    status, page.mode(), "acl=" + acl);
+            if (auditId == null) {
+                throw new RenderRefused(
+                        "Không ghi được nhật ký kiểm toán, "
+                                + "dữ liệu chưa được trả", Kind.ERROR);
+            }
+            return new PagelessResult(page, contentHash, version);
+        } catch (RenderRefused refused) {
+            if (refused.kind() != Kind.ERROR
+                    || maskedParams != null) {
+                audit(tenant, user, reportKey, "pageless.rows",
+                        null, 0, 0, false, false, contentHash,
+                        List.of(), maskedParams, started,
+                        refused.kind().name(), version, status,
+                        null, null);
+            }
+            throw refused;
+        } catch (ReportDatasetResolver.Refused refused) {
+            Kind kind = refused.status() == 403
+                    || refused.status() == 404 ? Kind.DENIED
+                    : refused.status() >= 500 ? Kind.ERROR
+                    : Kind.INVALID;
+            audit(tenant, user, reportKey, "pageless.rows", null, 0,
+                    0, false, false, contentHash, List.of(),
+                    maskedParams, started, kind.name(), version,
+                    status, null, null);
+            throw new RenderRefused(refused.getMessage(),
+                    refused.status(), kind);
+        } catch (Exception e) {
+            LOG.warn("Pageless feed failed tenant={} report={}: {}",
+                    tenant, reportKey, e.getMessage());
+            audit(tenant, user, reportKey, "pageless.rows", null, 0,
+                    0, false, false, contentHash, List.of(),
+                    maskedParams, started, Kind.ERROR.name(),
+                    version, status, null, null);
+            throw new RenderRefused("Không đọc được dữ liệu báo cáo",
+                    Kind.ERROR);
+        } finally {
+            bulkhead.release();
+        }
+    }
+
     /** Catalog dataset cho designer (field actor thay duoc). */
     public ReportDatasetResolver.Catalog catalog(
             String tenant, String user, Set<String> groups,

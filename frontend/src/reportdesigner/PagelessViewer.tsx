@@ -2,12 +2,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { expandColumns } from "./columnLayout";
 import { Input } from "antd";
 import {
-  BarcodeOutlined, PictureOutlined, QrcodeOutlined, SearchOutlined,
+  ArrowDownOutlined, ArrowUpOutlined, BarcodeOutlined,
+  PictureOutlined, QrcodeOutlined, SearchOutlined,
 } from "@ant-design/icons";
 import { derivePagelessSections, sampleValue } from "./designerModel";
 import {
-  computePagelessWindow, filterSampleRows,
-  pagelessFooterValue,
+  computePagelessWindow, filterSampleRows, formatPagelessCell,
+  formatPagelessTotal, pagelessFooterValue,
+  type PagelessFeedFn,
 } from "./pagelessWindow";
 import { ELEMENT_LABEL } from "./designerUi";
 import {
@@ -16,23 +18,58 @@ import {
   type ReportElement,
 } from "./reportTypes";
 
-/** Pageless viewer, phase 1: the same banded definition rendered as one
- * continuous scroll (sections from `views.pageless`, derived when absent).
- * Bands are read, never mutated. Rows shown are deterministic samples
- * until the server exposes a row feed for this view; the filter below
- * exercises the runtime-filter behaviour on those samples. The detail
- * table is windowed (see pagelessWindow): at most a viewport of rows
- * plus overscan is in the DOM, so a large row feed scrolls without a
- * 600k-node table. */
+/** Pageless viewer: the same banded definition rendered as one
+ * continuous scroll (sections from `views.pageless`, derived when
+ * absent). Bands are read, never mutated.
+ *
+ * With a server feed (`feed` prop + a chosen RECORD_TYPE source)
+ * rows are real: cursor pages of 200 from /pageless/rows (RBAC
+ * export + dataset EXPORT grant server-side), search/sort/filter
+ * and footer totals computed server-side over the whole filtered
+ * set. Without the feed, or when the server refuses (403: no
+ * EXPORT), the viewer falls back to deterministic sample rows,
+ * always labelled "Dữ liệu mẫu" so sample never reads as real.
+ * The detail table is windowed (see pagelessWindow): at most a
+ * viewport of rows plus overscan is in the DOM. */
 
 const SAMPLE_ROWS = 24;
+const PAGE_SIZE = 200;
 
-export default function PagelessViewer({ value }: { value: ReportDefinition }) {
+type FeedState = {
+  status: "sample" | "loading" | "real";
+  rows: Record<string, unknown>[];
+  total: number;
+  nextCursor: string | null;
+  totals: Record<string, unknown>;
+  totalsTruncated: boolean;
+  masked: Set<string>;
+  notice: string | null;
+};
+
+const SAMPLE_STATE: FeedState = {
+  status: "sample", rows: [], total: 0, nextCursor: null,
+  totals: {}, totalsTruncated: false, masked: new Set(),
+  notice: null,
+};
+
+export default function PagelessViewer({ value, parameters = {},
+  feed }: {
+  value: ReportDefinition;
+  parameters?: Record<string, unknown>;
+  feed?: PagelessFeedFn;
+}) {
   const rowCount = SAMPLE_ROWS;
   const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [sort, setSort] = useState<
+    { field: string; direction: "ASC" | "DESC" } | null>(null);
+  const [feedState, setFeedState] = useState<FeedState>(SAMPLE_STATE);
+  const [loadingMore, setLoadingMore] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const tableWrapRef = useRef<HTMLDivElement>(null);
   const rafRef = useRef(0);
+  const requestToken = useRef(0);
+  const loadingMoreRef = useRef(false);
   const [scroll, setScroll] = useState(
     { top: 0, viewport: 0, tableTop: 0 });
   const sections = value.views?.pageless?.sections?.length
@@ -42,13 +79,100 @@ export default function PagelessViewer({ value }: { value: ReportDefinition }) {
     () => new Map(value.bands.map((b) => [b.key, b])),
     [value.bands]);
 
-  const rows = useMemo(
+  const canReal = Boolean(feed && value.dataset.sourceKey
+    && value.dataset.fields.length > 0);
+  const real = feedState.status === "real";
+  // Refetch only when the data definition changes, not on every
+  // band/element edit: dataset + parameters + footer columns.
+  const signature = useMemo(() => JSON.stringify({
+    dataset: value.dataset,
+    parameters,
+    footers: value.bands.flatMap((b) => b.elements
+      .filter((e) => e.type === "TABLE")
+      .flatMap((e) => (e.table?.columns ?? []).map((c) => [
+        c.key, c.footerExpression?.function ?? null,
+        c.footerExpression?.args?.[0]?.ref ?? null]))),
+  }), [value.dataset, value.bands, parameters]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(
+      () => setDebouncedQuery(query.trim()), 300);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+
+  useEffect(() => {
+    if (!canReal || !feed) {
+      setFeedState(SAMPLE_STATE);
+      return;
+    }
+    const token = ++requestToken.current;
+    setFeedState((prev) => ({ ...prev, status: "loading",
+      notice: null }));
+    feed(value, parameters, {
+      cursor: null, pageSize: PAGE_SIZE, search: debouncedQuery,
+      sort, includeTotals: true,
+    }).then((page) => {
+      if (requestToken.current !== token) return;
+      setFeedState({
+        status: "real", rows: page.rows, total: page.totalCount,
+        nextCursor: page.nextCursor, totals: page.totals,
+        totalsTruncated: page.totalsTruncated,
+        masked: new Set(page.maskedFields), notice: null,
+      });
+    }).catch((error: unknown) => {
+      if (requestToken.current !== token) return;
+      const status = (error as { status?: number })?.status;
+      const message = error instanceof Error ? error.message : "";
+      setFeedState({ ...SAMPLE_STATE, notice: status === 403
+        ? "Chưa có quyền xuất dữ liệu thật của nguồn này"
+        : message || "Chưa nối được dữ liệu thật" });
+    });
+    // value identity changes on every edit; signature gates refetch.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canReal, feed, signature, debouncedQuery, sort]);
+
+  const sampleRows = useMemo(
     () => filterSampleRows(rowCount, query, value.dataset.fields,
       (f, row) => sampleValue(f, row)),
     [rowCount, query, value.dataset.fields]);
-
+  const totalRows = real ? feedState.total : sampleRows.length;
   const win = computePagelessWindow(
-    rows.length, scroll.top, scroll.viewport, scroll.tableTop);
+    totalRows, scroll.top, scroll.viewport, scroll.tableTop);
+
+  // Cursor feed is sequential: fetch the next page as the window
+  // approaches the loaded prefix. A jump to the end of a huge set
+  // loads pages in order (placeholder rows meanwhile).
+  useEffect(() => {
+    if (!real || !feed || !feedState.nextCursor
+      || loadingMoreRef.current
+      || win.end < feedState.rows.length - 20) {
+      return;
+    }
+    const token = requestToken.current;
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+    feed(value, parameters, {
+      cursor: feedState.nextCursor, pageSize: PAGE_SIZE,
+      search: debouncedQuery, sort, includeTotals: false,
+    }).then((page) => {
+      if (requestToken.current !== token) return;
+      setFeedState((prev) => prev.status !== "real" ? prev : {
+        ...prev,
+        rows: [...prev.rows, ...page.rows],
+        total: page.totalCount,
+        nextCursor: page.nextCursor,
+      });
+    }).catch(() => {
+      if (requestToken.current !== token) return;
+      setFeedState((prev) => ({ ...prev, nextCursor: null,
+        notice: "Không tải thêm được dòng dữ liệu" }));
+    }).finally(() => {
+      loadingMoreRef.current = false;
+      setLoadingMore(false);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [real, feed, win.end, feedState.rows.length,
+    feedState.nextCursor, debouncedQuery, sort, signature]);
 
   const measure = () => {
     const sc = scrollRef.current;
@@ -72,7 +196,7 @@ export default function PagelessViewer({ value }: { value: ReportDefinition }) {
     if (sc) sc.scrollTop = 0;
     const raf = requestAnimationFrame(measure);
     return () => cancelAnimationFrame(raf);
-  }, [rowCount, query]);
+  }, [rowCount, query, sort, signature]);
 
   useEffect(() => {
     const onResize = () => measure();
@@ -92,6 +216,23 @@ export default function PagelessViewer({ value }: { value: ReportDefinition }) {
     field ? sampleValue(field, row) : "—";
   const fieldOf = (key?: string) =>
     value.dataset.fields.find((f) => f.key === key);
+  /** Cell text: real feed value (masked -> bullets) or sample. */
+  const cellText = (field: DatasetField | undefined,
+    rowIndex: number) => {
+    if (!real) return sv(field, rowIndex);
+    if (!field) return "—";
+    return formatPagelessCell(field,
+      feedState.rows[rowIndex]?.[field.key],
+      feedState.masked.has(field.key));
+  };
+
+  const toggleSort = (fieldKey: string) => {
+    setSort((prev) => prev?.field !== fieldKey
+      ? { field: fieldKey, direction: "ASC" }
+      : prev.direction === "ASC"
+        ? { field: fieldKey, direction: "DESC" }
+        : null);
+  };
 
   const renderElement = (element: ReportElement, row = 0) => {
     switch (element.type) {
@@ -105,7 +246,7 @@ export default function PagelessViewer({ value }: { value: ReportDefinition }) {
         return (
           <div className="rd-pl-field">
             <span>{field?.label ?? "Trường"}</span>
-            <strong>{sv(field, row)}</strong>
+            <strong>{cellText(field, row)}</strong>
           </div>
         );
       }
@@ -194,11 +335,15 @@ export default function PagelessViewer({ value }: { value: ReportDefinition }) {
     if (!columns.length) {
       return <div className="rd-pl-muted">Chưa có trường dữ liệu</div>;
     }
-    const visibleRows = rows.slice(win.start, win.end);
+    const visibleIndices = real
+      ? Array.from({ length: win.end - win.start },
+        (_, i) => win.start + i)
+      : sampleRows.slice(win.start, win.end);
     return (
       <div className="rd-pl-table-wrap" ref={tableWrapRef}>
         <table className={`rd-pl-table border-${style.borderPreset.toLowerCase()}`}
-          aria-rowcount={rows.length}
+          aria-rowcount={totalRows}
+          aria-busy={loadingMore || feedState.status === "loading"}
           style={{
             ["--rd-border" as string]:
               `${style.borderWidthPt}px ${style.borderStyle.toLowerCase()} ${style.borderColor}`,
@@ -225,12 +370,26 @@ export default function PagelessViewer({ value }: { value: ReportDefinition }) {
               {columns.map((c) => (
                 <th key={c.key}
                   className={c.align === "RIGHT" ? "num" : undefined}
+                  aria-sort={real && sort && sort.field === c.field?.key
+                    ? sort.direction === "ASC"
+                      ? "ascending" : "descending"
+                    : undefined}
                   style={{
                     background: style.headerBackgroundColor,
                     color: style.headerColor,
                     fontWeight: style.headerBold ? 700 : 400,
                   }}>
-                  {c.label}
+                  {real && c.field ? (
+                    <button type="button" className="rd-pl-sort"
+                      aria-label={`Sắp xếp theo ${c.label}`}
+                      onClick={() => toggleSort(c.field!.key)}>
+                      {c.label}
+                      {sort?.field === c.field.key && (
+                        sort.direction === "ASC"
+                          ? <ArrowUpOutlined aria-hidden />
+                          : <ArrowDownOutlined aria-hidden />)}
+                    </button>
+                  ) : c.label}
                 </th>
               ))}
             </tr>
@@ -243,28 +402,33 @@ export default function PagelessViewer({ value }: { value: ReportDefinition }) {
                   style={{ height: win.topSpacer }} />
               </tr>
             )}
-            {visibleRows.map((row, i) => (
-              <tr key={row} aria-rowindex={win.start + i + 1}
-                style={style.zebra ? {
-                  background: row % 2 === 0
-                    ? style.oddRowColor : style.evenRowColor,
-                } : undefined}>
-                {showStt && <td className="center">{row + 1}</td>}
-                {columns.map((c) => (
-                  <td key={c.key}
-                    className={c.align === "RIGHT" ? "num" : undefined}>
-                    {sv(c.field, row)}
-                  </td>
-                ))}
-              </tr>
-            ))}
+            {visibleIndices.map((row, i) => {
+              const loaded = !real || row < feedState.rows.length;
+              return (
+                <tr key={row} aria-rowindex={win.start + i + 1}
+                  style={style.zebra ? {
+                    background: row % 2 === 0
+                      ? style.oddRowColor : style.evenRowColor,
+                  } : undefined}>
+                  {showStt && <td className="center">{row + 1}</td>}
+                  {columns.map((c, colIndex) => (
+                    <td key={c.key}
+                      className={c.align === "RIGHT" ? "num" : undefined}>
+                      {loaded
+                        ? cellText(c.field, row)
+                        : colIndex === 0 ? "Đang tải…" : ""}
+                    </td>
+                  ))}
+                </tr>
+              );
+            })}
             {win.bottomSpacer > 0 && (
               <tr data-spacer aria-hidden>
                 <td colSpan={columns.length + (showStt ? 1 : 0)} className="rd-pl-spacer"
                   style={{ height: win.bottomSpacer }} />
               </tr>
             )}
-            {rows.length === 0 && (
+            {totalRows === 0 && (
               <tr>
                 <td colSpan={columns.length + (showStt ? 1 : 0)} className="rd-pl-empty-cell">
                   Không có dòng khớp bộ lọc
@@ -272,7 +436,7 @@ export default function PagelessViewer({ value }: { value: ReportDefinition }) {
               </tr>
             )}
           </tbody>
-          {hasFooter && rows.length > 0 && (
+          {hasFooter && totalRows > 0 && (
             <tfoot>
               <tr>
                 {showStt && <td aria-hidden />}
@@ -280,9 +444,12 @@ export default function PagelessViewer({ value }: { value: ReportDefinition }) {
                   <td key={c.key}
                     className={c.align === "RIGHT" ? "num" : undefined}>
                     {c.footerExpression
-                      ? pagelessFooterValue(value.dataset.fields,
-                        c.footerExpression, rows,
-                        (f, row) => sampleValue(f, row))
+                      ? real
+                        ? formatPagelessTotal(
+                          feedState.totals[c.key])
+                        : pagelessFooterValue(value.dataset.fields,
+                          c.footerExpression, sampleRows,
+                          (f, row) => sampleValue(f, row))
                       : i === 0 ? "Tổng cộng" : ""}
                   </td>
                 ))}
@@ -294,19 +461,37 @@ export default function PagelessViewer({ value }: { value: ReportDefinition }) {
     );
   };
 
+  const countLabel = !value.dataset.fields.length
+    ? "Chưa có trường dữ liệu"
+    : feedState.status === "loading"
+      ? "Đang tải dữ liệu thật…"
+      : real
+        ? `${totalRows.toLocaleString("vi-VN")} dòng`
+          + (feedState.rows.length < totalRows
+            ? ` · đã tải ${feedState.rows.length
+              .toLocaleString("vi-VN")}` : "")
+          + (feedState.totalsTruncated
+            ? " · tổng chưa tính hết tập lớn" : "")
+        : `${sampleRows.length.toLocaleString("vi-VN")}/`
+          + `${rowCount.toLocaleString("vi-VN")} dòng mẫu`;
+
   return (
     <div className="rd-pageless" data-region="report.pageless">
       <div className="rd-pl-toolbar">
         <Input size="small" allowClear className="rd-pl-search"
           prefix={<SearchOutlined aria-hidden />}
-          placeholder="Lọc dòng mẫu" aria-label="Lọc dòng mẫu"
+          placeholder={canReal ? "Lọc dữ liệu thật" : "Lọc dòng mẫu"}
+          aria-label={canReal ? "Lọc dữ liệu thật" : "Lọc dòng mẫu"}
           value={query} onChange={(e) => setQuery(e.target.value)} />
-        <span className="rd-pl-count">
-          {value.dataset.fields.length
-            ? `${rows.length.toLocaleString("vi-VN")}/`
-              + `${rowCount.toLocaleString("vi-VN")} dòng mẫu`
-            : "Chưa có trường dữ liệu"}
+        <span className={`rd-pl-badge${real ? " real" : ""}`}>
+          {real ? "Dữ liệu thật" : "Dữ liệu mẫu"}
         </span>
+        <span className="rd-pl-count">{countLabel}</span>
+        {feedState.notice && (
+          <span className="rd-pl-notice" role="status">
+            {feedState.notice}
+          </span>
+        )}
       </div>
       <div className="rd-pl-scroll" ref={scrollRef} onScroll={onScroll}
         tabIndex={0} role="region"
