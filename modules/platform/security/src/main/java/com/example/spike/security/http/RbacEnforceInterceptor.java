@@ -2,6 +2,7 @@ package com.example.spike.security.http;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.List;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -42,7 +43,13 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
 
     private record Route(RbacSurface surface, String permission,
                          boolean legacyAllowed,
-                         String augmentedGroup) {
+                         String augmentedGroup,
+                         List<String> alternativePermissions) {
+        Route(RbacSurface surface, String permission,
+              boolean legacyAllowed, String augmentedGroup) {
+            this(surface, permission, legacyAllowed,
+                    augmentedGroup, List.of());
+        }
     }
 
     private final RbacSurfaceGate gate;
@@ -77,6 +84,21 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
                 request.getHeader("X-Tenant"), user, groups);
         if (!result.enforceEnabled()) {
             return true;
+        }
+        // OR-permission (report-templates: report:report:update
+        // hoac design:model:update): chi kiem quyen thay the khi
+        // quyen chinh bi chan; mot quyen allow la du.
+        if (!result.effectiveAllowed()) {
+            for (String alternative
+                    : route.alternativePermissions()) {
+                var alt = gate.check(route.surface(), alternative,
+                        route.legacyAllowed(),
+                        request.getHeader("X-Tenant"), user, groups);
+                if (alt.effectiveAllowed()) {
+                    result = alt;
+                    break;
+                }
+            }
         }
         if (result.effectiveAllowed()) {
             if (!route.legacyAllowed()
@@ -181,16 +203,39 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
         if (under(path, "/api/design/governance")) {
             return null;
         }
-        if (under(path, "/api/design/reports")) {
-            // Report designer render: preview is view, export/print
-            // is a separate export permission (data leaves the system).
-            boolean export = path.endsWith("/export");
+        if (under(path, "/api/report-templates")) {
+            // Report designer render tren prefix rieng: KHONG dung
+            // /api/reports (search-reports count/facet, work:task:view)
+            // va khong nam duoi /api/design. Preview du lieu that =
+            // view; preview nhap rows mau + validate = update (hoac
+            // design:model:update); print/export = export (du lieu
+            // roi he thong). Quyen design:report:* cu van duoc chap
+            // nhan qua alternative de khong vo role da gan.
+            boolean designRead = RbacSurfaceGate.legacyAllowed(
+                    RbacSurface.DESIGN, false, user, groups);
+            boolean designWrite = RbacSurfaceGate.legacyAllowed(
+                    RbacSurface.DESIGN, true, user, groups);
+            if (path.endsWith("/preview/sample")
+                    || path.endsWith("/validate")) {
+                return new Route(RbacSurface.DESIGN,
+                        "report:report:update", designWrite,
+                        "access-modeling-write",
+                        List.of("design:model:update"));
+            }
+            if (path.endsWith("/export")
+                    || path.endsWith("/print")) {
+                return new Route(RbacSurface.DESIGN,
+                        "report:report:export", designWrite,
+                        "access-modeling-write",
+                        List.of("design:report:export"));
+            }
+            // preview (du lieu that), datasets catalog va duong
+            // con lai duoi prefix: view, fail-closed.
             return new Route(RbacSurface.DESIGN,
-                    export ? "design:report:export"
-                            : "design:report:view",
-                    RbacSurfaceGate.legacyAllowed(
-                            RbacSurface.DESIGN, export, user, groups),
-                    export ? "access-modeling-write" : "access-design");
+                    "report:report:view", designRead,
+                    "access-design",
+                    List.of("design:report:view",
+                            "design:model:view"));
         }
         if (under(path, "/api/design")
                 || under(path, "/api/modeling")) {

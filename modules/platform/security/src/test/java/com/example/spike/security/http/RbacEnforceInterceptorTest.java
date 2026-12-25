@@ -193,6 +193,76 @@ class RbacEnforceInterceptorTest {
     }
 
     @Test
+    void reportTemplatesPrefixHasOwnPermissions() throws Exception {
+        // /api/reports la search-reports (work:task:view), khong
+        // phai report designer: quyen Work khong mo report-templates.
+        role("work-only", "work:task:view", "allow", "user",
+                "u-workonly", Scope.tenant());
+        assertThat(call("POST", "/api/reports/case-instance-count",
+                "u-workonly", null).passed()).isTrue();
+        for (String path : new String[] {
+                "/api/report-templates/preview",
+                "/api/report-templates/preview/sample",
+                "/api/report-templates/print",
+                "/api/report-templates/export",
+                "/api/report-templates/validate",
+                "/api/report-templates/datasets/invoice"}) {
+            Outcome o = call("POST", path, "u-workonly", null);
+            assertThat(o.passed()).as(path).isFalse();
+            assertThat(o.status()).as(path).isEqualTo(403);
+        }
+        // view: preview du lieu that + catalog, khong sample/print/export.
+        role("report-view", "report:report:view", "allow", "user",
+                "u-rview", Scope.tenant());
+        assertThat(call("POST", "/api/report-templates/preview",
+                "u-rview", null).passed()).isTrue();
+        assertThat(call("GET", "/api/report-templates/datasets/invoice",
+                "u-rview", null).passed()).isTrue();
+        assertThat(call("POST", "/api/report-templates/preview/sample",
+                "u-rview", null).passed()).isFalse();
+        assertThat(call("POST", "/api/report-templates/print",
+                "u-rview", null).passed()).isFalse();
+        assertThat(call("POST", "/api/report-templates/export",
+                "u-rview", null).passed()).isFalse();
+        // update: preview nhap rows mau + validate.
+        role("report-update", "report:report:update", "allow",
+                "user", "u-rupdate", Scope.tenant());
+        assertThat(call("POST", "/api/report-templates/preview/sample",
+                "u-rupdate", null).passed()).isTrue();
+        assertThat(call("POST", "/api/report-templates/validate",
+                "u-rupdate", null).passed()).isTrue();
+        // OR: design:model:update cung mo preview nhap.
+        role("model-update", "design:model:update", "allow", "user",
+                "u-mupdate", Scope.tenant());
+        assertThat(call("POST", "/api/report-templates/preview/sample",
+                "u-mupdate", null).passed()).isTrue();
+        // export: print + export; quyen design:report:export cu
+        // van duoc chap nhan (alternative).
+        role("report-export", "report:report:export", "allow",
+                "user", "u-rexport", Scope.tenant());
+        assertThat(call("POST", "/api/report-templates/print",
+                "u-rexport", null).passed()).isTrue();
+        assertThat(call("POST", "/api/report-templates/export",
+                "u-rexport", null).passed()).isTrue();
+        role("legacy-report-export", "design:report:export",
+                "allow", "user", "u-lexport", Scope.tenant());
+        assertThat(call("POST", "/api/report-templates/export",
+                "u-lexport", null).passed()).isTrue();
+        // Persona legacy: reader Design xem preview, khong sample/
+        // export; modeler lam duoc ca ba.
+        assertThat(call("POST", "/api/report-templates/preview",
+                "u-d", "access-design").passed()).isTrue();
+        assertThat(call("POST", "/api/report-templates/preview/sample",
+                "u-d", "access-design").passed()).isFalse();
+        assertThat(call("POST", "/api/report-templates/export",
+                "u-d", "access-design").passed()).isFalse();
+        assertThat(call("POST", "/api/report-templates/preview/sample",
+                "u-m", "access-modeling-write").passed()).isTrue();
+        assertThat(call("POST", "/api/report-templates/export",
+                "u-m", "access-modeling-write").passed()).isTrue();
+    }
+
+    @Test
     void slaSurfaceRequiresSlaPermission() throws Exception {
         // Không quyền SLA: API SLA chặn 403 tại interceptor.
         Outcome blocked = call("GET", "/api/sla/dashboard",

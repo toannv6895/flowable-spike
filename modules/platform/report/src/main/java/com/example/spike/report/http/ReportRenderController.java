@@ -31,7 +31,7 @@ import tools.jackson.databind.ObjectMapper;
  * server-side under the caller's tenant and data permissions.
  */
 @RestController
-@RequestMapping("/api/design/reports")
+@RequestMapping("/api/report-templates")
 public class ReportRenderController {
 
     private final ReportRenderService service;
