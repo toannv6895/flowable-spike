@@ -21,6 +21,7 @@ export interface AllocationPool {
   waitlistEnabled: boolean;
   status: string;
   version: number;
+  sortAt: string | null;
 }
 
 export interface AllocationReservation {
@@ -47,6 +48,7 @@ export interface AllocationMatchGroup {
   documents: {
     docKey: string; side: string; total: number; matched: number;
     remaining: number; status: string; masked: boolean;
+    quantity: number | null; unitPrice: number | null;
   }[];
   links: {
     id: string; leftDocKey: string; rightDocKey: string;
@@ -55,6 +57,17 @@ export interface AllocationMatchGroup {
   sideTotals: Record<string, number>;
   variance: number;
   status: string;
+  sideQuantities: Record<string, number>;
+  quantityVariance: number;
+  priceSpread: number;
+}
+
+export interface AllocationReserveAcrossResult {
+  batchId: string;
+  reservations: AllocationReservation[];
+  requested: number;
+  granted: number;
+  shortfall: number;
 }
 
 async function request<T>(
@@ -105,6 +118,25 @@ export function getAllocationPool(
   identity: Identity, poolKey: string,
 ): Promise<AllocationPool> {
   return request(identity, `/pools/${encodeURIComponent(poolKey)}`);
+}
+
+export function listAllocationPools(
+  identity: Identity,
+): Promise<AllocationPool[]> {
+  return request(identity, '/pools');
+}
+
+export function reserveAllocationAcross(
+  identity: Identity,
+  body: {
+    pools: { poolKey: string; sortAt?: string | null }[];
+    demandTypeKey?: string; demandRef?: string;
+    amount: number; priority?: number; allowPartial: boolean;
+  },
+): Promise<AllocationReserveAcrossResult> {
+  return request(identity, '/reservations/across', {
+    method: 'POST', body: JSON.stringify(body),
+  }, { 'Idempotency-Key': idempotencyKey() });
 }
 
 export function listAllocationReservations(

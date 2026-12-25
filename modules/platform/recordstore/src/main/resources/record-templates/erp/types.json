@@ -890,6 +890,117 @@
     ]
   },
   {
+    "typeKey": "erp_stock_lot",
+    "labels": {
+      "vi": "Tồn theo lô",
+      "en": "Stock by lot"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "warehouse",
+      "accountant",
+      "manager",
+      "admin"
+    ],
+    "transitions": [],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã lô tồn (hàng@kho@lô)",
+          "en": "Lot balance code (item@warehouse@lot)"
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "searchable": true,
+        "order": 1
+      },
+      {
+        "name": "item",
+        "typeRef": null,
+        "labels": {
+          "vi": "Hàng",
+          "en": "Item"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_item",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "warehouse",
+        "typeRef": null,
+        "labels": {
+          "vi": "Kho",
+          "en": "Warehouse"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_warehouse",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "lotCode",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Số lô",
+          "en": "Lot number"
+        },
+        "required": true,
+        "indexed": true,
+        "searchable": true,
+        "order": 4
+      },
+      {
+        "name": "receivedDate",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Ngày nhập lô",
+          "en": "Lot received date"
+        },
+        "indexed": true,
+        "order": 5
+      },
+      {
+        "name": "expiryDate",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Hạn dùng",
+          "en": "Expiry date"
+        },
+        "indexed": true,
+        "order": 6
+      },
+      {
+        "name": "qty",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Số lượng tồn lô",
+          "en": "Lot quantity on hand"
+        },
+        "aggregatable": true,
+        "movement": {
+          "scale": 3,
+          "reversalGuard": "enforce",
+          "minBalance": "0",
+          "guard": "$balanceAfter >= 0",
+          "guardMessage": "Tồn lô không được âm"
+        },
+        "order": 7
+      }
+    ]
+  },
+  {
     "typeKey": "erp_cash_account",
     "labels": {
       "vi": "Quỹ / tài khoản ngân hàng",
@@ -1570,6 +1681,37 @@
         "aggregatable": true,
         "computedExpression": "round(qty * unitPrice * (1 - discountRate / 100), 0) + round(round(qty * unitPrice * (1 - discountRate / 100), 0) * vatRate / 100, 0)",
         "order": 11
+      },
+      {
+        "name": "lotCode",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Số lô",
+          "en": "Lot number"
+        },
+        "indexed": true,
+        "searchable": true,
+        "order": 12
+      },
+      {
+        "name": "expiryDate",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Hạn dùng",
+          "en": "Expiry date"
+        },
+        "indexed": true,
+        "order": 13
+      },
+      {
+        "name": "receivedDate",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Ngày nhập lô",
+          "en": "Lot received date"
+        },
+        "indexed": true,
+        "order": 14
       }
     ],
     "constraints": [
@@ -3250,6 +3392,27 @@
         "aggregatable": true,
         "computedExpression": "round(qty * unitPrice * (1 - discountRate / 100), 0) + round(round(qty * unitPrice * (1 - discountRate / 100), 0) * vatRate / 100, 0)",
         "order": 11
+      },
+      {
+        "name": "lotCode",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Số lô",
+          "en": "Lot number"
+        },
+        "indexed": true,
+        "searchable": true,
+        "order": 12
+      },
+      {
+        "name": "expiryDate",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Hạn dùng",
+          "en": "Expiry date"
+        },
+        "indexed": true,
+        "order": 13
       }
     ],
     "constraints": [

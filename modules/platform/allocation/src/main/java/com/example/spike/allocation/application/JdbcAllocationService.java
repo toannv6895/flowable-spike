@@ -6,6 +6,7 @@ import java.security.MessageDigest;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -14,6 +15,7 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -21,6 +23,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.example.spike.allocation.api.AllocationApi.AmountCommand;
+import com.example.spike.allocation.api.AllocationApi.ConsumeWithMovementCommand;
 import com.example.spike.allocation.api.AllocationApi.CreateMatchDocument;
 import com.example.spike.allocation.api.AllocationApi.CreateMatchLink;
 import com.example.spike.allocation.api.AllocationApi.CreatePool;
@@ -29,14 +32,20 @@ import com.example.spike.allocation.api.AllocationApi.MatchDocumentView;
 import com.example.spike.allocation.api.AllocationApi.MatchGroupView;
 import com.example.spike.allocation.api.AllocationApi.MatchLinkView;
 import com.example.spike.allocation.api.AllocationApi.MatchStatus;
+import com.example.spike.allocation.api.AllocationApi.MovementBinding;
+import com.example.spike.allocation.api.AllocationApi.PoolCandidate;
 import com.example.spike.allocation.api.AllocationApi.PoolView;
 import com.example.spike.allocation.api.AllocationApi.ReservationStatus;
 import com.example.spike.allocation.api.AllocationApi.ReservationView;
+import com.example.spike.allocation.api.AllocationApi.ReserveAcrossCommand;
+import com.example.spike.allocation.api.AllocationApi.ReserveAcrossResult;
 import com.example.spike.allocation.api.AllocationApi.ReserveCommand;
 import com.example.spike.allocation.api.AllocationApi.SweepResult;
 import com.example.spike.allocation.api.AllocationException;
 import com.example.spike.audit.api.AuditTrail;
 import com.example.spike.recordstore.api.ActorContext;
+import com.example.spike.recordstore.api.MovementApi;
+import com.example.spike.recordstore.api.RecordStore;
 
 /**
  * Engine allocation JDBC (ADR-0014). Cơ học adopt: khoá hàng
@@ -56,12 +65,22 @@ class JdbcAllocationService
     private final JdbcTemplate jdbc;
     private final AllocationAccess access;
     private final ObjectProvider<AuditTrail> audit;
+    private final ObjectProvider<RecordStore> recordStore;
 
+    @Autowired
     JdbcAllocationService(JdbcTemplate jdbc, AllocationAccess access,
-                          ObjectProvider<AuditTrail> audit) {
+                          ObjectProvider<AuditTrail> audit,
+                          ObjectProvider<RecordStore> recordStore) {
         this.jdbc = jdbc;
         this.access = access;
         this.audit = audit;
+        this.recordStore = recordStore;
+    }
+
+    /** Constructor test/cũ: không gắn movement. */
+    JdbcAllocationService(JdbcTemplate jdbc, AllocationAccess access,
+                          ObjectProvider<AuditTrail> audit) {
+        this(jdbc, access, audit, null);
     }
 
     // ---------- Pool ----------
@@ -77,13 +96,15 @@ class JdbcAllocationService
             jdbc.update("insert into allocation_pool (tenant_id, pool_key,"
                     + " label, unit, capacity, held, consumed,"
                     + " allow_partial, waitlist_enabled, status, version,"
-                    + " created_by, created_at, updated_at)"
-                    + " values (?,?,?,?,?,0,0,?,?,'ACTIVE',1,?,?,?)",
+                    + " created_by, created_at, updated_at, sort_at)"
+                    + " values (?,?,?,?,?,0,0,?,?,'ACTIVE',1,?,?,?,?)",
                     actor.tenantId(), poolKey, command.label(),
                     command.unit(), command.capacity(),
                     command.allowPartial(), command.waitlistEnabled(),
                     actor.userId(), Timestamp.from(now),
-                    Timestamp.from(now));
+                    Timestamp.from(now),
+                    command.sortAt() == null ? null
+                            : Timestamp.from(command.sortAt()));
         } catch (DuplicateKeyException e) {
             throw AllocationException.conflict("Pool đã tồn tại: " + poolKey);
         }
@@ -211,6 +232,143 @@ class JdbcAllocationService
         return reservationRow(actor, id);
     }
 
+
+    @Override
+    @Transactional
+    public ReserveAcrossResult reserveAcross(
+            ActorContext actor, ReserveAcrossCommand command,
+            String idempotencyKey) {
+        access.require(actor, AllocationPermissions.RESERVATION_CREATE);
+        requirePositive(command.amount(), "amount");
+        if (command.pools() == null || command.pools().isEmpty()) {
+            throw AllocationException.invalid(
+                    "Cần ít nhất một pool ứng viên");
+        }
+        // Khử trùng poolKey, giữ sortAt khai đầu tiên.
+        Map<String, Instant> declared = new LinkedHashMap<>();
+        for (PoolCandidate candidate : command.pools()) {
+            declared.putIfAbsent(
+                    requireKey(candidate.poolKey(), "poolKey"),
+                    candidate.sortAt());
+        }
+        String hash = hash("reserve-across",
+                String.join(",", declared.keySet()),
+                command.demandTypeKey(), str(command.demandRecordId()),
+                command.demandRef(), command.amount().toPlainString(),
+                str(command.priority()), str(command.expiresAt()),
+                String.valueOf(command.allowPartial()));
+        // Khoá mọi pool theo poolKey tăng dần (thứ tự chuẩn hoá toàn
+        // cục) trước khi cấp phát theo thứ tự chiến lược: hai lệnh
+        // ngược thứ tự FIFO/FEFO không deadlock, không vượt sức chứa.
+        List<String> lockOrder = new ArrayList<>(declared.keySet());
+        lockOrder.sort(String::compareTo);
+        Map<String, PoolView> locked = new LinkedHashMap<>();
+        for (String poolKey : lockOrder) {
+            locked.put(poolKey, lockPool(actor.tenantId(), poolKey));
+        }
+        UUID replayBatch = replay(actor, "reserve-across",
+                idempotencyKey, hash);
+        if (replayBatch != null) {
+            return batchResult(actor, replayBatch, command.amount());
+        }
+        // Hold hết hạn nhường chỗ + waitlist cũ thăng trước, như
+        // reserve một pool: không nhảy cóc hàng đợi từng pool.
+        for (String poolKey : lockOrder) {
+            expireDue(actor, poolKey);
+            promote(actor, poolKey);
+        }
+        List<PoolView> strategyOrder = new ArrayList<>();
+        for (String poolKey : lockOrder) {
+            strategyOrder.add(poolRow(actor.tenantId(), poolKey));
+        }
+        strategyOrder.sort(Comparator
+                .comparing((PoolView pool) -> {
+                    Instant declaredAt = declared.get(pool.poolKey());
+                    return declaredAt != null ? declaredAt
+                            : pool.sortAt();
+                }, Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(PoolView::poolKey));
+        BigDecimal totalAvailable = strategyOrder.stream()
+                .map(PoolView::available).reduce(ZERO, BigDecimal::add);
+        BigDecimal grantTotal = totalAvailable.min(command.amount());
+        if (grantTotal.signum() == 0
+                || (!command.allowPartial()
+                        && grantTotal.compareTo(command.amount()) < 0)) {
+            throw AllocationException.insufficient(
+                    "Tổng khả dụng các pool không đủ: còn "
+                            + totalAvailable.toPlainString()
+                            + ", cần " + command.amount().toPlainString());
+        }
+        UUID batchId = UUID.randomUUID();
+        Instant now = Instant.now();
+        BigDecimal remaining = grantTotal;
+        List<ReservationView> created = new ArrayList<>();
+        for (PoolView pool : strategyOrder) {
+            if (remaining.signum() == 0) {
+                break;
+            }
+            BigDecimal grant = pool.available().min(remaining);
+            if (grant.signum() == 0) {
+                continue;
+            }
+            UUID id = UUID.randomUUID();
+            ReservationStatus status =
+                    grant.compareTo(command.amount()) == 0
+                            ? ReservationStatus.HELD
+                            : ReservationStatus.PARTIAL;
+            jdbc.update("insert into allocation_reservation (id,"
+                    + " tenant_id, pool_key, demand_type_key,"
+                    + " demand_record_id, demand_ref, requested, held,"
+                    + " consumed, released, status, priority, expires_at,"
+                    + " owner_id, owner_group, version, created_at,"
+                    + " updated_at, batch_id)"
+                    + " values (?,?,?,?,?,?,?,?,0,0,?,?,?,?,?,1,?,?,?)",
+                    id.toString(), actor.tenantId(), pool.poolKey(),
+                    command.demandTypeKey(),
+                    str(command.demandRecordId()), command.demandRef(),
+                    command.amount(), grant, status.name(),
+                    command.priority() == null ? 0 : command.priority(),
+                    command.expiresAt() == null ? null
+                            : Timestamp.from(command.expiresAt()),
+                    actor.userId(), command.ownerGroup(),
+                    Timestamp.from(now), Timestamp.from(now),
+                    batchId.toString());
+            jdbc.update("update allocation_pool set held=held+?,"
+                    + " version=version+1, updated_at=?"
+                    + " where tenant_id=? and pool_key=?",
+                    grant, Timestamp.from(now), actor.tenantId(),
+                    pool.poolKey());
+            event(actor, "reservation", id.toString(),
+                    "RESERVE_" + status.name(), grant, command.demandRef(),
+                    pool.poolKey(), null);
+            created.add(reservationRow(actor, id));
+            remaining = remaining.subtract(grant);
+        }
+        remember(actor, "reserve-across", idempotencyKey, hash,
+                batchId.toString());
+        audit(actor, "reservation.create-across",
+                "allocation_reservation", batchId.toString());
+        return new ReserveAcrossResult(batchId, created,
+                command.amount(), grantTotal,
+                command.amount().subtract(grantTotal));
+    }
+
+    private ReserveAcrossResult batchResult(ActorContext actor,
+                                           UUID batchId,
+                                           BigDecimal requested) {
+        List<ReservationView> rows = jdbc.query(
+                "select * from allocation_reservation where tenant_id=?"
+                        + " and batch_id=? order by created_at, pool_key",
+                (rs, n) -> reservationView(actor, rs), actor.tenantId(),
+                batchId.toString());
+        BigDecimal granted = rows.stream()
+                .map(row -> row.held().add(row.consumed())
+                        .add(row.released()))
+                .reduce(ZERO, BigDecimal::add);
+        return new ReserveAcrossResult(batchId, rows, requested, granted,
+                requested.subtract(granted).max(ZERO));
+    }
+
     @Override
     @Transactional(readOnly = true)
     public List<ReservationView> reservations(ActorContext actor,
@@ -246,7 +404,21 @@ class JdbcAllocationService
     public ReservationView consume(ActorContext actor, UUID id,
                                    AmountCommand command,
                                    String idempotencyKey) {
-        return moveHeld(actor, id, command, idempotencyKey, true);
+        return moveHeld(actor, id, command, idempotencyKey, true, null);
+    }
+
+    @Override
+    @Transactional
+    public ReservationView consumeWithMovement(
+            ActorContext actor, UUID id,
+            ConsumeWithMovementCommand command, String idempotencyKey) {
+        if (command == null || command.movement() == null) {
+            throw AllocationException.invalid(
+                    "consumeWithMovement cần khai biến động");
+        }
+        return moveHeld(actor, id,
+                new AmountCommand(command.amount(), command.reason()),
+                idempotencyKey, true, command.movement());
     }
 
     @Override
@@ -254,15 +426,17 @@ class JdbcAllocationService
     public ReservationView release(ActorContext actor, UUID id,
                                    AmountCommand command,
                                    String idempotencyKey) {
-        return moveHeld(actor, id, command, idempotencyKey, false);
+        return moveHeld(actor, id, command, idempotencyKey, false, null);
     }
 
     private ReservationView moveHeld(ActorContext actor, UUID id,
                                      AmountCommand command,
                                      String idempotencyKey,
-                                     boolean consume) {
+                                     boolean consume,
+                                     MovementBinding movement) {
         access.require(actor, AllocationPermissions.RESERVATION_UPDATE);
-        String operation = consume ? "consume" : "release";
+        String operation = movement != null ? "consume-movement"
+                : consume ? "consume" : "release";
         // Khoá pool trước reservation theo thứ tự chuẩn hoá: cần
         // poolKey nên đọc không khoá trước, rồi khoá lại và đọc lại.
         ReservationView probe = reservationRow(actor, id);
@@ -271,7 +445,12 @@ class JdbcAllocationService
         String hash = hash(operation, id.toString(),
                 command.amount() == null ? "all"
                         : command.amount().toPlainString(),
-                command.reason());
+                command.reason(),
+                movement == null ? null : movement.targetTypeKey(),
+                movement == null ? null : str(movement.targetId()),
+                movement == null ? null : movement.fieldKey(),
+                movement == null || movement.delta() == null ? null
+                        : movement.delta().toPlainString());
         if (replay(actor, operation, idempotencyKey, hash) != null) {
             return current;
         }
@@ -287,6 +466,9 @@ class JdbcAllocationService
         if (amount.compareTo(current.held()) > 0) {
             throw AllocationException.insufficient(
                     "Số lượng vượt phần đang giữ");
+        }
+        if (movement != null) {
+            postMovement(actor, movement, amount, command.reason());
         }
         BigDecimal held = current.held().subtract(amount);
         BigDecimal consumed = current.consumed()
@@ -317,6 +499,43 @@ class JdbcAllocationService
         audit(actor, "reservation." + operation,
                 "allocation_reservation", id.toString());
         return reservationRow(actor, id);
+    }
+
+    /**
+     * Ghi biến động cùng giao dịch với consume. Thứ tự khoá: pool ->
+     * reservation -> đích biến động (movement engine tự tiền-khoá
+     * chuẩn hoá). Delta phải khớp lượng tiêu thụ để tồn và giữ chỗ
+     * không lệch nhau.
+     */
+    private void postMovement(ActorContext actor,
+                              MovementBinding movement,
+                              BigDecimal amount, String reason) {
+        if (movement.targetTypeKey() == null
+                || movement.targetTypeKey().isBlank()
+                || movement.targetId() == null
+                || movement.fieldKey() == null
+                || movement.fieldKey().isBlank()
+                || movement.delta() == null) {
+            throw AllocationException.invalid(
+                    "Biến động cần loại/đích/trường/delta");
+        }
+        if (movement.delta().abs().compareTo(amount) != 0) {
+            throw AllocationException.invalid(
+                    "Delta biến động phải bằng lượng tiêu thụ giữ chỗ");
+        }
+        RecordStore store = recordStore == null ? null
+                : recordStore.getIfAvailable();
+        if (store == null) {
+            throw AllocationException.conflict(
+                    "Kho bản ghi chưa sẵn sàng cho biến động");
+        }
+        store.appendMovements(actor, List.of(
+                new MovementApi.AppendCommand(movement.targetTypeKey(),
+                        movement.targetId(), movement.fieldKey(),
+                        movement.delta(), MovementApi.Kind.NORMAL,
+                        movement.sourceRecordId(),
+                        movement.sourceTypeKey(), "allocation-consume",
+                        null, null, null, reason, false, null)));
     }
 
     @Override
@@ -444,18 +663,26 @@ class JdbcAllocationService
             requireKey(command.groupKey(), "groupKey");
         }
         requirePositive(command.total(), "total");
+        if (command.quantity() != null) {
+            requirePositive(command.quantity(), "quantity");
+        }
+        if (command.unitPrice() != null) {
+            requireNonNegative(command.unitPrice(), "unitPrice");
+        }
         Instant now = Instant.now();
         try {
             jdbc.update("insert into allocation_match_document"
                     + " (tenant_id, doc_key, type_key, record_id, ref,"
                     + " side, group_key, total, matched, owner_id,"
-                    + " owner_group, version, created_at, updated_at)"
-                    + " values (?,?,?,?,?,?,?,?,0,?,?,1,?,?)",
+                    + " owner_group, version, created_at, updated_at,"
+                    + " quantity, unit_price)"
+                    + " values (?,?,?,?,?,?,?,?,0,?,?,1,?,?,?,?)",
                     actor.tenantId(), docKey, command.typeKey(),
                     str(command.recordId()), command.ref(),
                     command.side(), command.groupKey(), command.total(),
                     actor.userId(), command.ownerGroup(),
-                    Timestamp.from(now), Timestamp.from(now));
+                    Timestamp.from(now), Timestamp.from(now),
+                    command.quantity(), command.unitPrice());
         } catch (DuplicateKeyException e) {
             throw AllocationException.conflict(
                     "Chứng từ cấn trừ đã tồn tại: " + docKey);
@@ -517,7 +744,15 @@ class JdbcAllocationService
         }
         String groupKey = resolveGroup(command.groupKey(), leftDoc,
                 rightDoc);
-        BigDecimal max = leftDoc.remaining().min(rightDoc.remaining());
+        // Trần tích luỹ theo từng phía đối tác: chứng từ giữa của
+        // chuỗi 3 chiều (vd phiếu nhập nối cả đơn mua lẫn hoá đơn)
+        // không bị đếm hai lần, nhưng tổng nối với cùng một phía
+        // không vượt tổng chứng từ.
+        BigDecimal leftCap = leftDoc.total().subtract(
+                matchedWithSide(actor.tenantId(), left, rightDoc.side()));
+        BigDecimal rightCap = rightDoc.total().subtract(
+                matchedWithSide(actor.tenantId(), right, leftDoc.side()));
+        BigDecimal max = leftCap.min(rightCap);
         if (command.amount().compareTo(max) > 0) {
             throw AllocationException.insufficient(
                     "Số cấn trừ vượt phần còn lại của một phía");
@@ -530,13 +765,8 @@ class JdbcAllocationService
                 + " values (?,?,?,?,?,?,'ACTIVE',?,?)",
                 id.toString(), actor.tenantId(), groupKey, left, right,
                 command.amount(), actor.userId(), Timestamp.from(now));
-        for (String docKey : List.of(left, right)) {
-            jdbc.update("update allocation_match_document"
-                    + " set matched=matched+?, version=version+1,"
-                    + " updated_at=? where tenant_id=? and doc_key=?",
-                    command.amount(), Timestamp.from(now),
-                    actor.tenantId(), docKey);
-        }
+        recomputeMatched(actor, left);
+        recomputeMatched(actor, right);
         event(actor, "match_link", id.toString(), "MATCH",
                 command.amount(), left, right, null);
         remember(actor, "match-link", idempotencyKey, hash, id.toString());
@@ -570,14 +800,8 @@ class JdbcAllocationService
                 + " where tenant_id=? and id=?",
                 reason, Timestamp.from(now), actor.userId(),
                 actor.tenantId(), id.toString());
-        for (String docKey : List.of(current.leftDocKey(),
-                current.rightDocKey())) {
-            jdbc.update("update allocation_match_document"
-                    + " set matched=matched-?, version=version+1,"
-                    + " updated_at=? where tenant_id=? and doc_key=?",
-                    current.amount(), Timestamp.from(now),
-                    actor.tenantId(), docKey);
-        }
+        recomputeMatched(actor, current.leftDocKey());
+        recomputeMatched(actor, current.rightDocKey());
         event(actor, "match_link", id.toString(), "MATCH_REVERSE",
                 current.amount(), current.leftDocKey(),
                 current.rightDocKey(), reason);
@@ -588,39 +812,115 @@ class JdbcAllocationService
         return matchLinkRow(actor, id);
     }
 
+    /** Tổng đã nối của một chứng từ với một phía đối tác. */
+    private BigDecimal matchedWithSide(String tenant, String docKey,
+                                       String side) {
+        BigDecimal sum = jdbc.queryForObject(
+                "select coalesce(sum(l.amount),0)"
+                        + " from allocation_match_link l"
+                        + " join allocation_match_document other"
+                        + " on other.tenant_id=l.tenant_id"
+                        + " and other.doc_key = case"
+                        + " when l.left_doc_key=? then l.right_doc_key"
+                        + " else l.left_doc_key end"
+                        + " where l.tenant_id=? and l.status='ACTIVE'"
+                        + " and (l.left_doc_key=? or l.right_doc_key=?)"
+                        + " and other.side=?",
+                BigDecimal.class, docKey, tenant, docKey, docKey, side);
+        return sum == null ? ZERO : sum;
+    }
+
+    /**
+     * matched vật chất hoá = phần lớn nhất đã khớp với một phía đối
+     * tác, chặn ở tổng chứng từ. Chuỗi PO-GRN-INV: GRN khớp đủ cả
+     * hai phía vẫn matched = tổng, không gấp đôi.
+     */
+    private void recomputeMatched(ActorContext actor, String docKey) {
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "select other.side as side, sum(l.amount) as total"
+                        + " from allocation_match_link l"
+                        + " join allocation_match_document other"
+                        + " on other.tenant_id=l.tenant_id"
+                        + " and other.doc_key = case"
+                        + " when l.left_doc_key=? then l.right_doc_key"
+                        + " else l.left_doc_key end"
+                        + " where l.tenant_id=? and l.status='ACTIVE'"
+                        + " and (l.left_doc_key=? or l.right_doc_key=?)"
+                        + " group by other.side",
+                docKey, actor.tenantId(), docKey, docKey);
+        BigDecimal matched = ZERO;
+        for (Map<String, Object> row : rows) {
+            BigDecimal sideTotal = (BigDecimal) row.get("total");
+            if (sideTotal != null) {
+                matched = matched.max(sideTotal);
+            }
+        }
+        jdbc.update("update allocation_match_document"
+                + " set matched=least(total, ?), version=version+1,"
+                + " updated_at=? where tenant_id=? and doc_key=?",
+                matched, Timestamp.from(Instant.now()),
+                actor.tenantId(), docKey);
+    }
+
     @Override
     @Transactional(readOnly = true)
     public MatchGroupView matchGroup(ActorContext actor, String groupKey,
                                      BigDecimal tolerance) {
+        return matchGroup(actor, groupKey, tolerance, null);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public MatchGroupView matchGroup(ActorContext actor, String groupKey,
+                                     BigDecimal amountTolerance,
+                                     BigDecimal quantityTolerance) {
         access.require(actor, AllocationPermissions.MATCHING_VIEW);
         requireKey(groupKey, "groupKey");
-        BigDecimal tol = tolerance == null ? ZERO : tolerance;
+        BigDecimal tol = amountTolerance == null ? ZERO
+                : amountTolerance;
         requireNonNegative(tol, "tolerance");
+        if (quantityTolerance != null) {
+            requireNonNegative(quantityTolerance, "quantityTolerance");
+        }
         List<MatchDocumentView> docs = matchDocuments(actor, groupKey, 500);
         List<MatchLinkView> links = jdbc.query(
                 "select * from allocation_match_link where tenant_id=?"
                         + " and group_key=? order by created_at, id",
                 (rs, n) -> matchLinkView(rs), actor.tenantId(), groupKey);
         Map<String, BigDecimal> sideTotals = new LinkedHashMap<>();
+        Map<String, BigDecimal> sideQuantities = new LinkedHashMap<>();
         boolean allMatched = !docs.isEmpty();
         boolean anyMatched = false;
+        BigDecimal minPrice = null;
+        BigDecimal maxPrice = null;
         for (MatchDocumentView doc : docs) {
             sideTotals.merge(doc.side(), doc.total(), BigDecimal::add);
+            if (doc.quantity() != null) {
+                sideQuantities.merge(doc.side(), doc.quantity(),
+                        BigDecimal::add);
+            }
+            if (doc.unitPrice() != null) {
+                minPrice = minPrice == null ? doc.unitPrice()
+                        : minPrice.min(doc.unitPrice());
+                maxPrice = maxPrice == null ? doc.unitPrice()
+                        : maxPrice.max(doc.unitPrice());
+            }
             allMatched &= doc.remaining().signum() == 0;
             anyMatched |= doc.matched().signum() > 0;
         }
-        BigDecimal variance = ZERO;
-        if (!sideTotals.isEmpty()) {
-            BigDecimal max = sideTotals.values().stream()
-                    .max(BigDecimal::compareTo).orElse(ZERO);
-            BigDecimal min = sideTotals.values().stream()
-                    .min(BigDecimal::compareTo).orElse(ZERO);
-            variance = max.subtract(min);
-        }
+        BigDecimal variance = spread(sideTotals);
+        BigDecimal quantityVariance = spread(sideQuantities);
+        BigDecimal priceSpread = minPrice == null ? ZERO
+                : maxPrice.subtract(minPrice);
+        boolean amountVariance = variance.compareTo(tol) > 0
+                && sideTotals.size() > 1;
+        boolean qtyVariance = quantityTolerance != null
+                && quantityVariance.compareTo(quantityTolerance) > 0
+                && sideQuantities.size() > 1;
         MatchStatus status;
         if (docs.isEmpty()) {
             status = MatchStatus.OPEN;
-        } else if (variance.compareTo(tol) > 0 && sideTotals.size() > 1) {
+        } else if (amountVariance || qtyVariance) {
             status = MatchStatus.VARIANCE;
         } else if (allMatched) {
             status = MatchStatus.MATCHED;
@@ -630,7 +930,8 @@ class JdbcAllocationService
             status = MatchStatus.OPEN;
         }
         return new MatchGroupView(groupKey, docs, links, sideTotals,
-                variance, status);
+                variance, status, sideQuantities, quantityVariance,
+                priceSpread);
     }
 
     @Override
@@ -656,6 +957,17 @@ class JdbcAllocationService
     }
 
     // ---------- helpers ----------
+
+    private static BigDecimal spread(Map<String, BigDecimal> totals) {
+        if (totals.isEmpty()) {
+            return ZERO;
+        }
+        BigDecimal max = totals.values().stream()
+                .max(BigDecimal::compareTo).orElse(ZERO);
+        BigDecimal min = totals.values().stream()
+                .min(BigDecimal::compareTo).orElse(ZERO);
+        return max.subtract(min);
+    }
 
     private static String resolveGroup(String requested,
                                        MatchDocumentView left,
@@ -822,7 +1134,9 @@ class JdbcAllocationService
                 total, matched, remaining, status,
                 masked ? null : ownerId, ownerGroup, masked,
                 rs.getTimestamp("created_at").toInstant(),
-                rs.getTimestamp("updated_at").toInstant());
+                rs.getTimestamp("updated_at").toInstant(),
+                rs.getBigDecimal("quantity"),
+                rs.getBigDecimal("unit_price"));
     }
 
     private static MatchLinkView matchLinkView(java.sql.ResultSet rs)
@@ -848,7 +1162,9 @@ class JdbcAllocationService
                 rs.getBoolean("waitlist_enabled"), rs.getString("status"),
                 rs.getLong("version"),
                 rs.getTimestamp("created_at").toInstant(),
-                rs.getTimestamp("updated_at").toInstant());
+                rs.getTimestamp("updated_at").toInstant(),
+                rs.getTimestamp("sort_at") == null ? null
+                        : rs.getTimestamp("sort_at").toInstant());
     };
 
     private void event(ActorContext actor, String kind, String entityId,

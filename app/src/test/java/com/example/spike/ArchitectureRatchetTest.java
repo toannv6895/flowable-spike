@@ -2049,7 +2049,7 @@ class ArchitectureRatchetTest {
                 "class X { com.example.spike.work.api.ApiPaths p; }",
                 "form", "application");
         assertTrue(isTierViolation("form", "work"), "tier FQCN inline");
-        assertEquals(43, TIER.size(), "tier map covers every module");
+        assertEquals(44, TIER.size(), "tier map covers every module");
         assertEquals(2, TIER.get("content"));
         assertEquals(3, TIER.get("work"));
         // Forbidden edges stay absent in every spelling, including a

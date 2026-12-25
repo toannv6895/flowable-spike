@@ -56,7 +56,7 @@ không tự ghi tồn/số dư/trạng thái.
   role admin hệ thống bổ sung `allocation:*:*` cho tenant mới.
   ABAC/masking: reservation/chứng từ của chủ thể khác (không admin,
   không cùng ownerGroup) bị che demandRef/recordId khi đọc.
-- Flyway V68 (postgres) + schema initializer idempotent khi Flyway tắt
+- Flyway V72 + V74 lát dọc 1 (postgres) + schema initializer idempotent khi Flyway tắt
   (dev/H2), cùng mẫu RBAC.
 
 ## Hệ quả / carry-over

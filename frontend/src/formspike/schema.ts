@@ -1250,6 +1250,10 @@ export interface OperationsPanelConfig {
 
 export interface AllocationPanelConfig {
   poolKey?: string;
+  /** Nhiều pool cách nhau dấu phẩy: giữ xuyên pool theo sortAt. */
+  poolKeys?: string;
+  /** Nhãn chiến lược template: FIFO ngày nhập, FEFO hạn dùng. */
+  strategy?: 'FIFO' | 'FEFO';
   demandTypeKey?: string;
   demandRef?: string;
   /** Biến form/page chứa tham chiếu demand (ưu tiên hơn demandRef). */

@@ -118,5 +118,18 @@ public final class AllocationSchema {
                     + "request_hash varchar(64) not null, "
                     + "result_id varchar(128) not null, "
                     + "created_at timestamp not null, "
-                    + "primary key (tenant_id, operation, idem_key))");
+                    + "primary key (tenant_id, operation, idem_key))",
+            // Lát dọc 1 (V74): cột bổ sung cho DB đã tạo trước đó;
+            // create-table ở trên giữ nguyên cho DB mới + alter này
+            // idempotent trên cả PostgreSQL và H2.
+            "alter table allocation_pool add column if not exists"
+                    + " sort_at timestamp",
+            "alter table allocation_reservation add column"
+                    + " if not exists batch_id varchar(36)",
+            "create index if not exists ix_alloc_res_batch"
+                    + " on allocation_reservation (tenant_id, batch_id)",
+            "alter table allocation_match_document add column"
+                    + " if not exists quantity numeric(38,10)",
+            "alter table allocation_match_document add column"
+                    + " if not exists unit_price numeric(38,10)");
 }

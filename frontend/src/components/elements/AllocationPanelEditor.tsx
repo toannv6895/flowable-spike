@@ -16,7 +16,8 @@ export function AllocationPanelEditor({
     allocationPanel: { ...config, ...next },
   });
   const field = (
-    labelKey: 'allocation.poolKey' | 'allocation.demandTypeKey'
+    labelKey: 'allocation.poolKey' | 'allocation.poolKeys'
+      | 'allocation.strategy' | 'allocation.demandTypeKey'
       | 'allocation.demandRef' | 'allocation.demandRefVariable'
       | 'allocation.matchGroupKey',
     value: string | undefined,
@@ -33,6 +34,13 @@ export function AllocationPanelEditor({
     <>
       {field('allocation.poolKey', config.poolKey,
         (poolKey) => patch({ poolKey }))}
+      {field('allocation.poolKeys', config.poolKeys,
+        (poolKeys) => patch({ poolKeys }))}
+      {field('allocation.strategy', config.strategy,
+        (strategy) => patch({
+          strategy: strategy === 'FEFO' ? 'FEFO'
+            : strategy === 'FIFO' ? 'FIFO' : undefined,
+        }))}
       {field('allocation.demandTypeKey', config.demandTypeKey,
         (demandTypeKey) => patch({ demandTypeKey }))}
       {field('allocation.demandRef', config.demandRef,

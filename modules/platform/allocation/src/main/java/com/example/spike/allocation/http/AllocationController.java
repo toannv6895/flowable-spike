@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.example.spike.allocation.api.AllocationApi.AmountCommand;
+import com.example.spike.allocation.api.AllocationApi.ConsumeWithMovementCommand;
 import com.example.spike.allocation.api.AllocationApi.CreateMatchDocument;
 import com.example.spike.allocation.api.AllocationApi.CreateMatchLink;
 import com.example.spike.allocation.api.AllocationApi.CreatePool;
@@ -26,6 +27,8 @@ import com.example.spike.allocation.api.AllocationApi.MatchGroupView;
 import com.example.spike.allocation.api.AllocationApi.MatchLinkView;
 import com.example.spike.allocation.api.AllocationApi.PoolView;
 import com.example.spike.allocation.api.AllocationApi.ReservationView;
+import com.example.spike.allocation.api.AllocationApi.ReserveAcrossCommand;
+import com.example.spike.allocation.api.AllocationApi.ReserveAcrossResult;
 import com.example.spike.allocation.api.AllocationApi.ReserveCommand;
 import com.example.spike.allocation.api.AllocationApi.SweepResult;
 import com.example.spike.allocation.api.AllocationException;
@@ -121,6 +124,21 @@ class AllocationController {
                 idempotencyKey);
     }
 
+    @PostMapping("/reservations/across")
+    ReserveAcrossResult reserveAcross(
+            @RequestBody ReserveAcrossCommand command,
+            @RequestHeader(value = "Idempotency-Key", required = false)
+            String idempotencyKey,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        return service.reserveAcross(actor(user, tenant, groups), command,
+                idempotencyKey);
+    }
+
     @GetMapping("/reservations")
     List<ReservationView> reservations(
             @RequestParam(required = false) String poolKey,
@@ -161,6 +179,22 @@ class AllocationController {
             String groups) {
         return service.consume(actor(user, tenant, groups), id, command,
                 idempotencyKey);
+    }
+
+    @PostMapping("/reservations/{id}/consume-movement")
+    ReservationView consumeWithMovement(
+            @PathVariable UUID id,
+            @RequestBody ConsumeWithMovementCommand command,
+            @RequestHeader(value = "Idempotency-Key", required = false)
+            String idempotencyKey,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        return service.consumeWithMovement(actor(user, tenant, groups),
+                id, command, idempotencyKey);
     }
 
     @PostMapping("/reservations/{id}/release")
@@ -251,6 +285,7 @@ class AllocationController {
     MatchGroupView matchGroup(
             @PathVariable String groupKey,
             @RequestParam(required = false) BigDecimal tolerance,
+            @RequestParam(required = false) BigDecimal toleranceQty,
             @RequestHeader(value = ApiHeaders.USER, required = false)
             String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false)
@@ -258,7 +293,7 @@ class AllocationController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
         return service.matchGroup(actor(user, tenant, groups), groupKey,
-                tolerance);
+                tolerance, toleranceQty);
     }
 
     @GetMapping("/events")
