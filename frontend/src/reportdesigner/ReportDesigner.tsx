@@ -2118,7 +2118,7 @@ export default function ReportDesigner({
               </>
             )}
             {primary.type === "TOC" && propRow("Cấp tối đa", (
-              <InputNumber size="small" className="rd-grow" min={1} max={6}
+              <InputNumber size="small" className="rd-grow" min={1} max={3}
                 disabled={locked} value={primary.toc?.maxLevel ?? 3}
                 onChange={(v) => patchPrimary({
                   toc: { maxLevel: v ?? 3 },
