@@ -13,6 +13,7 @@ import {
 } from "./designerModel";
 import { FIELD_TYPE_LABEL } from "./designerUi";
 import type { ReportDefinition } from "./reportTypes";
+import { t, useLocale } from "../i18n";
 
 /**
  * Table wizard: columns -> group/sort -> totals. Produces the table,
@@ -26,6 +27,7 @@ export function TableWizard({ open, def, onCancel, onOk }: {
   onCancel: () => void;
   onOk: (next: ReportDefinition, ref: ElementRef | null) => void;
 }) {
+  useLocale();
   const [step, setStep] = useState(0);
   const [columns, setColumns] = useState<string[]>([]);
   const [groups, setGroups] = useState<string[]>([]);
@@ -107,27 +109,27 @@ export function TableWizard({ open, def, onCancel, onOk }: {
         <HolderOutlined aria-hidden className="rd-grip" />
         <span className="rd-field-name">{field.label}</span>
         {field.sensitive && (
-          <LockOutlined aria-label="Trường nhạy cảm" className="rd-sensitive" />
+          <LockOutlined aria-label={t('reportDesigner.panels.table.sensitiveField' as never)} className="rd-sensitive" />
         )}
         <span className="rd-field-type">
           {FIELD_TYPE_LABEL[field.type] ?? field.type}
         </span>
         {index != null && (
           <>
-            <Tooltip title="Đưa lên">
-              <Button type="text" size="small" aria-label="Đưa cột lên"
+            <Tooltip title={t('reportDesigner.panels.table.moveUpTip' as never)}>
+              <Button type="text" size="small" aria-label={t('reportDesigner.panels.table.moveUp' as never)}
                 icon={<ArrowUpOutlined aria-hidden />}
                 disabled={index === 0}
                 onClick={() => moveColumn(index, -1)} />
             </Tooltip>
-            <Tooltip title="Đưa xuống">
-              <Button type="text" size="small" aria-label="Đưa cột xuống"
+            <Tooltip title={t('reportDesigner.panels.table.moveDownTip' as never)}>
+              <Button type="text" size="small" aria-label={t('reportDesigner.panels.table.moveDown' as never)}
                 icon={<ArrowDownOutlined aria-hidden />}
                 disabled={index === columns.length - 1}
                 onClick={() => moveColumn(index, 1)} />
             </Tooltip>
-            <Tooltip title="Bỏ cột">
-              <Button type="text" size="small" danger aria-label="Bỏ cột"
+            <Tooltip title={t('reportDesigner.panels.table.removeColumn' as never)}>
+              <Button type="text" size="small" danger aria-label={t('reportDesigner.panels.table.removeColumn' as never)}
                 icon={<DeleteOutlined aria-hidden />}
                 onClick={() => setColumns(
                   columns.filter((k) => k !== fieldKey))} />
@@ -139,38 +141,39 @@ export function TableWizard({ open, def, onCancel, onOk }: {
   };
 
   return (
-    <Modal open={open} title="Bảng dữ liệu" width={720} destroyOnHidden
+    <Modal open={open} title={t('reportDesigner.panels.table.title' as never)} width={720} destroyOnHidden
       onCancel={onCancel}
       footer={[
-        <Button key="cancel" onClick={onCancel}>Huỷ</Button>,
+        <Button key="cancel" onClick={onCancel}>{t('reportDesigner.panels.common.cancel' as never)}</Button>,
         step > 0 && (
           <Button key="back" onClick={() => setStep(step - 1)}>
-            Quay lại
+            {t('reportDesigner.panels.table.back' as never)}
           </Button>
         ),
         step < 2 ? (
           <Button key="next" type="primary" disabled={columns.length === 0}
             onClick={() => setStep(step + 1)}>
-            Tiếp tục
+            {t('reportDesigner.panels.table.next' as never)}
           </Button>
         ) : (
           <Button key="ok" type="primary" disabled={columns.length === 0}
             onClick={finish}>
-            Tạo bảng
+            {t('reportDesigner.panels.table.create' as never)}
           </Button>
         ),
       ]}>
       <Steps size="small" current={step} className="rd-wizard-steps"
         items={[
-          { title: "Cột" }, { title: "Nhóm & sắp xếp" }, { title: "Tổng" },
+          { title: t('reportDesigner.panels.table.stepColumns' as never) }, { title: t('reportDesigner.panels.table.stepGroupSort' as never) },
+          { title: t('reportDesigner.panels.table.stepTotals' as never) },
         ]} />
       {step === 0 && (
         <div className="rd-wizard">
           <div className="rd-wizard-col">
-            <div className="rd-wizard-head">Trường dữ liệu</div>
+            <div className="rd-wizard-head">{t('reportDesigner.panels.table.dataFields' as never)}</div>
             <div className="rd-wizard-list">
               {def.dataset.fields.length === 0 && (
-                <p className="rd-muted">Chưa chọn nguồn dữ liệu</p>
+                <p className="rd-muted">{t('reportDesigner.panels.table.noSource' as never)}</p>
               )}
               {def.dataset.fields.map((field) => (
                 <label key={field.key} className="rd-wizard-check">
@@ -181,7 +184,7 @@ export function TableWizard({ open, def, onCancel, onOk }: {
                       : columns.filter((k) => k !== field.key))} />
                   <span className="rd-field-name">{field.label}</span>
                   {field.sensitive && (
-                    <LockOutlined aria-label="Trường nhạy cảm"
+                    <LockOutlined aria-label={t('reportDesigner.panels.table.sensitiveField' as never)}
                       className="rd-sensitive" />
                   )}
                   <span className="rd-field-type">
@@ -193,16 +196,16 @@ export function TableWizard({ open, def, onCancel, onOk }: {
           </div>
           <div className="rd-wizard-col">
             <div className="rd-wizard-head">
-              Cột trong bảng ({columns.length})
+              {t('reportDesigner.panels.table.columnsInTable' as never, [columns.length])}
             </div>
             <div className="rd-wizard-list">
               {columns.length === 0
-                ? <p className="rd-muted">Chọn ít nhất một trường</p>
+                ? <p className="rd-muted">{t('reportDesigner.panels.table.selectAtLeastOne' as never)}</p>
                 : columns.map((key, i) => fieldRow(key, i))}
             </div>
             <label className="rd-switch-row">
-              <span>Lặp tiêu đề cột mỗi trang</span>
-              <Switch size="small" checked={repeatHeader} aria-label="Lặp tiêu đề cột mỗi trang"
+              <span>{t('reportDesigner.panels.table.repeatHeader' as never)}</span>
+              <Switch size="small" checked={repeatHeader} aria-label={t('reportDesigner.panels.table.repeatHeader' as never)}
                 onChange={setRepeatHeader} />
             </label>
           </div>
@@ -212,10 +215,10 @@ export function TableWizard({ open, def, onCancel, onOk }: {
         <div className="rd-wizard-single">
           {[0, 1].map((level) => (
             <label key={level} className="rd-row">
-              <span>Nhóm cấp {level + 1}</span>
+              <span>{t('reportDesigner.panels.table.groupLevel' as never, [level + 1])}</span>
               <Select size="small" allowClear showSearch
-                aria-label={`Nhóm cấp ${level + 1}`}
-                placeholder="Không nhóm"
+                aria-label={t('reportDesigner.panels.table.groupLevel' as never, [level + 1])}
+                placeholder={t('reportDesigner.panels.table.noGroup' as never)}
                 value={groups[level]}
                 options={def.dataset.fields
                   .filter((f) => !groups.includes(f.key)
@@ -230,10 +233,10 @@ export function TableWizard({ open, def, onCancel, onOk }: {
             </label>
           ))}
           <label className="rd-row">
-            <span>Sắp xếp theo</span>
+            <span>{t('reportDesigner.panels.table.sortBy' as never)}</span>
             <span className="rd-inline">
               <Select size="small" allowClear showSearch
-                aria-label="Sắp xếp theo" placeholder="Thứ tự gốc"
+                aria-label={t('reportDesigner.panels.table.sortBy' as never)} placeholder={t('reportDesigner.panels.table.originalOrder' as never)}
                 className="rd-grow" value={sortField}
                 options={def.dataset.fields
                   .filter((f) => !groups.includes(f.key))
@@ -242,25 +245,20 @@ export function TableWizard({ open, def, onCancel, onOk }: {
               <Segmented size="small" value={sortDir}
                 onChange={(v) => setSortDir(v as "ASC" | "DESC")}
                 options={[
-                  { value: "ASC", label: "Tăng" },
-                  { value: "DESC", label: "Giảm" },
+                  { value: "ASC", label: t('reportDesigner.panels.table.asc' as never) },
+                  { value: "DESC", label: t('reportDesigner.panels.table.desc' as never) },
                 ]} />
             </span>
           </label>
           {groups.length > 0 && (
-            <p className="rd-muted">
-              Dữ liệu tự sắp xếp theo {groups.map(
-                (g) => fieldLabel(def, g)).join(" rồi ")} trước khi nhóm.
-            </p>
+            <p className="rd-muted">{t('reportDesigner.panels.table.groupSortNote' as never, [groups.map((g) => fieldLabel(def, g)).join(t('reportDesigner.panels.table.groupJoiner' as never))])}</p>
           )}
         </div>
       )}
       {step === 2 && (
         <div className="rd-wizard-single">
           {numericColumns.length === 0 && (
-            <p className="rd-muted">
-              Bảng chưa có cột số hoặc tiền để tính tổng.
-            </p>
+            <p className="rd-muted">{t('reportDesigner.panels.table.noNumeric' as never)}</p>
           )}
           {numericColumns.map((fieldKey) => (
             <div key={fieldKey} className="rd-total-row">
@@ -274,10 +272,10 @@ export function TableWizard({ open, def, onCancel, onOk }: {
                 const disabled = scope === "GROUP" && groups.length === 0;
                 return (
                   <label key={scope} className="rd-total-scope">
-                    <span>{scope === "GROUP" ? "Cộng nhóm" : "Tổng cuối"}</span>
+                    <span>{scope === "GROUP" ? t('reportDesigner.panels.table.groupTotal' as never) : t('reportDesigner.panels.table.grandTotal' as never)}</span>
                     <Select size="small" allowClear disabled={disabled}
-                      aria-label={`${scope === "GROUP" ? "Cộng nhóm" : "Tổng cuối"} ${fieldLabel(def, fieldKey)}`}
-                      placeholder={disabled ? "Chưa nhóm" : "Không tính"}
+                      aria-label={t('reportDesigner.panels.table.totalForField' as never, [scope === "GROUP" ? t('reportDesigner.panels.table.groupTotal' as never) : t('reportDesigner.panels.table.grandTotal' as never), fieldLabel(def, fieldKey)])}
+                      placeholder={disabled ? t('reportDesigner.panels.table.notGrouped' as never) : t('reportDesigner.panels.table.noTotal' as never)}
                       value={current?.aggregate}
                       options={AGGREGATES.map((a) => ({
                         value: a, label: AGGREGATE_LABEL[a],
@@ -290,8 +288,7 @@ export function TableWizard({ open, def, onCancel, onOk }: {
             </div>
           ))}
           <p className="rd-muted">
-            <PlusOutlined aria-hidden /> Có thể thêm tổng sau bằng nút
-            “Thêm tổng” khi chọn bảng.
+            <PlusOutlined aria-hidden /> {t('reportDesigner.panels.table.addTotalLater' as never)}
           </p>
         </div>
       )}
