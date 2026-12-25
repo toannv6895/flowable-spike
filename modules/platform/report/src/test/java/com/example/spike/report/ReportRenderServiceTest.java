@@ -133,9 +133,38 @@ class ReportRenderServiceTest {
         assertEquals("FAILURE", auditEvents.get(0).outcome());
     }
 
-    /** Minimal RecordStore stub: only query is exercised. */
-    private record StubRecordStore(RecordPage page)
+    @Test
+    void exportRequiresExportOperationNotJustRead() {
+        var page = new RecordPage(List.of(), null, 0);
+        var readOnly = new ReportRenderService(
+                new StubRecordStore(page, List.of("READ")), auditTrail());
+        assertThrows(ReportRenderService.RenderRefused.class, () ->
+                readOnly.render("tenant-a", "user-a", Set.of(),
+                        definition("RECORD_TYPE"), Map.of(),
+                        JasperReportRenderer.Format.PDF, "export"));
+        var exporter = new ReportRenderService(
+                new StubRecordStore(page, List.of("READ", "EXPORT")),
+                auditTrail());
+        var result = exporter.render("tenant-a", "user-a", Set.of(),
+                definition("RECORD_TYPE"), Map.of(),
+                JasperReportRenderer.Format.PDF, "export");
+        assertTrue(result.bytes().length > 100);
+        // Blank layout row must not inflate the reported row count.
+        assertEquals(0, result.rowCount());
+    }
+
+    /** Minimal RecordStore stub: query + myOperations exercised. */
+    private record StubRecordStore(RecordPage page,
+                                   List<String> operations)
             implements com.example.spike.recordstore.api.RecordStore {
+        StubRecordStore(RecordPage page) {
+            this(page, List.of("READ", "EXPORT"));
+        }
+        @Override public List<String> myOperations(
+                com.example.spike.recordstore.api.ActorContext a,
+                String typeKey) {
+            return operations;
+        }
         @Override public java.util.Optional<
                 com.example.spike.recordmodel.api.RecordTypeDefinition>
                 definition(com.example.spike.recordstore.api.ActorContext a,

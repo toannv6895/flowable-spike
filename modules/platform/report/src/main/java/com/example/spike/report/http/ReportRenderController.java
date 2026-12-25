@@ -114,11 +114,12 @@ public class ReportRenderController {
             ResponseEntity.BodyBuilder response = ResponseEntity.ok()
                     .contentType(mediaType)
                     .header("X-Report-Rows",
-                            String.valueOf(result.rowCount()));
+                            String.valueOf(result.rowCount()))
+                    .header(HttpHeaders.CACHE_CONTROL, "no-store");
             if (attachment) {
                 response.header(HttpHeaders.CONTENT_DISPOSITION,
                         ContentDisposition.attachment()
-                                .filename(key + "." + format.name()
+                                .filename(key.replaceAll("[^A-Za-z0-9._-]", "_") + "." + format.name()
                                         .toLowerCase())
                                 .build().toString());
             }

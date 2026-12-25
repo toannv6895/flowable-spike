@@ -38,6 +38,7 @@ public class ReportRenderService {
     }
 
     private static final int TENANT_MAX_ROWS = 10_000;
+    static final int MAX_OUTPUT_BYTES = 20 * 1024 * 1024;
 
     private final RecordStore recordStore;
     private final AuditTrail auditTrail;
@@ -59,13 +60,18 @@ public class ReportRenderService {
         String reportKey = String.valueOf(
                 definition.getOrDefault("key", "report"));
         try {
-            List<Map<String, Object>> rows = resolveRows(
-                    tenant, user, groups, definition);
+            ResolvedRows resolved = resolveRows(
+                    tenant, user, groups, definition, action);
             byte[] bytes = renderer.render(
-                    definition, rows, parameters, format);
+                    definition, resolved.rows(), parameters, format);
+            if (bytes.length > MAX_OUTPUT_BYTES) {
+                throw new RenderRefused(
+                        "Báo cáo vượt giới hạn dung lượng xuất");
+            }
             audit(tenant, user, reportKey, action, format,
-                    rows.size(), started, "SUCCESS");
-            return new RenderResult(bytes, rows.size(), format);
+                    resolved.realRowCount(), started, "SUCCESS");
+            return new RenderResult(bytes, resolved.realRowCount(),
+                    format);
         } catch (Exception e) {
             audit(tenant, user, reportKey, action, format,
                     0, started, "FAILURE");
@@ -81,9 +87,13 @@ public class ReportRenderService {
     }
 
     @SuppressWarnings("unchecked")
-    private List<Map<String, Object>> resolveRows(
+    private record ResolvedRows(List<Map<String, Object>> rows,
+                                int realRowCount) {
+    }
+
+    private ResolvedRows resolveRows(
             String tenant, String user, Set<String> groups,
-            Map<String, Object> definition) {
+            Map<String, Object> definition, String action) {
         Map<String, Object> dataset = definition.get("dataset")
                 instanceof Map<?, ?> map
                 ? (Map<String, Object>) map : Map.of();
@@ -109,6 +119,15 @@ public class ReportRenderService {
         }
         ActorContext actor = new ActorContext(
                 tenant, user, groups, ActorContext.Source.UI);
+        // Export/print takes data out of the system: READ alone is
+        // not enough, the data policy must grant EXPORT explicitly
+        // (Operation.EXPORT is a separate exfiltration surface).
+        if (!"preview".equals(action)
+                && !recordStore.myOperations(actor, sourceKey)
+                        .contains("EXPORT")) {
+            throw new RenderRefused(
+                    "Không có quyền xuất dữ liệu nguồn báo cáo");
+        }
         List<RecordQuery.SortKey> sort = new ArrayList<>();
         if (dataset.get("sort") instanceof List<?> list) {
             for (Object item : list) {
@@ -153,7 +172,7 @@ public class ReportRenderService {
             }
             rows.add(blank);
         }
-        return rows;
+        return new ResolvedRows(rows, (int) page.totalCount());
     }
 
     /**
