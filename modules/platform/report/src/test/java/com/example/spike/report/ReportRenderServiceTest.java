@@ -110,7 +110,7 @@ class ReportRenderServiceTest {
                         Map.of("customer", "Công ty A", "salary", 999),
                         1, Instant.now(), "user-a",
                         Instant.now(), "user-a", null)), null, 1));
-        var service = new ReportRenderService(store, auditTrail());
+        var service = new ReportRenderService(store, auditTrail(), ReportTestSupport.gate(Set.of("customer", "salary"), Set.of(), null));
         var result = service.render("tenant-a", "user-a",
                 Set.of("access-design"), definition("RECORD_TYPE"),
                 Map.of(), JasperReportRenderer.Format.PDF, "preview");
@@ -125,7 +125,8 @@ class ReportRenderServiceTest {
     void unsupportedSourceRefusedAndAudited() {
         var service = new ReportRenderService(
                 new StubRecordStore(new RecordPage(List.of(), null, 0)),
-                auditTrail());
+                auditTrail(), ReportTestSupport.gate(
+                        Set.of("customer", "salary"), Set.of(), null));
         assertThrows(ReportRenderService.RenderRefused.class, () ->
                 service.render("tenant-a", "user-a", Set.of(),
                         definition("DATA_OBJECT"), Map.of(),
@@ -140,7 +141,7 @@ class ReportRenderServiceTest {
                 com.example.spike.recordmodel.api.RecordTypeDefinition>
                 definition(com.example.spike.recordstore.api.ActorContext a,
                            String typeKey) {
-            return java.util.Optional.empty();
+            return java.util.Optional.of(ReportTestSupport.invoiceType());
         }
         @Override public RecordView create(
                 com.example.spike.recordstore.api.ActorContext a,

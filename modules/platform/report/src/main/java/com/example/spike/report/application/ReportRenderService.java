@@ -1,174 +1,356 @@
 package com.example.spike.report.application;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.concurrent.Semaphore;
 
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import com.example.spike.audit.api.AuditTrail;
 import com.example.spike.recordstore.api.ActorContext;
-import com.example.spike.recordstore.api.RecordPage;
-import com.example.spike.recordstore.api.RecordQuery;
+import com.example.spike.recordstore.api.DataAccessGate;
+import com.example.spike.recordstore.api.Operation;
 import com.example.spike.recordstore.api.RecordStore;
-import com.example.spike.recordstore.api.RecordView;
+import com.example.spike.report.api.ReportValidationError;
+import com.example.spike.report.domain.ReportDefinitionValidator;
 
 /**
- * Server-side render path for the report designer: resolves the
- * dataset under the caller's tenant/RBAC/ABAC (record store gate),
- * drops sensitive fields, renders with JasperReports and audits
- * every preview/export. Client-supplied rows are never accepted:
- * a definition names a registered source, the server reads it.
+ * Duong render phia server: validate -> gan tham so allowlist ->
+ * resolve dataset theo tenant/RBAC/ABAC (hoac rows mau cho preview
+ * nhap) -> render Jasper co governor -> audit AuditTrail truc
+ * tiep. Rows client chi duoc o preview/sample; print/export tu
+ * choi sample mode. Bulkhead dong bo: qua so luong render dong
+ * thoi tra 429 thay vi xep hang vo han.
  */
 @Service
 public class ReportRenderService {
 
-    /** Render refused with a user-facing reason (HTTP 400). */
+    /** Tu choi render; status HTTP cho controller. */
     public static final class RenderRefused extends RuntimeException {
+        private final int status;
+
         public RenderRefused(String message) {
+            this(message, 400);
+        }
+
+        public RenderRefused(String message, int status) {
             super(message);
+            this.status = status;
+        }
+
+        public int status() {
+            return status;
         }
     }
 
     public record RenderResult(byte[] bytes, int rowCount,
+                               long totalCount, boolean truncated,
+                               boolean sample,
+                               List<String> maskedFields,
                                JasperReportRenderer.Format format) {
     }
 
-    private static final int TENANT_MAX_ROWS = 10_000;
+    static final int TENANT_MAX_ROWS = 10_000;
+    static final int PREVIEW_MAX_ROWS = 500;
+    static final int SAMPLE_MAX_ROWS = 500;
+    static final int MAX_CONCURRENT_RENDERS = 4;
 
-    private final RecordStore recordStore;
+    private final ReportDatasetResolver resolver;
     private final AuditTrail auditTrail;
-    private final JasperReportRenderer renderer = new JasperReportRenderer();
+    private final JasperReportRenderer renderer;
+    private final ReportDefinitionValidator validator =
+            new ReportDefinitionValidator();
+    private final Semaphore bulkhead;
 
+    @Autowired
     public ReportRenderService(RecordStore recordStore,
-                               AuditTrail auditTrail) {
-        this.recordStore = recordStore;
-        this.auditTrail = auditTrail;
+                               AuditTrail auditTrail,
+                               ObjectProvider<DataAccessGate> gate) {
+        this(recordStore, auditTrail,
+                gate == null ? null : gate.getIfAvailable(),
+                new JasperReportRenderer(),
+                MAX_CONCURRENT_RENDERS);
     }
 
+    public ReportRenderService(RecordStore recordStore,
+                               AuditTrail auditTrail,
+                               DataAccessGate gate) {
+        this(recordStore, auditTrail, gate,
+                new JasperReportRenderer(),
+                MAX_CONCURRENT_RENDERS);
+    }
+
+    /** Tuong thich cu: khong gate thi export bi tu choi 503. */
+    public ReportRenderService(RecordStore recordStore,
+                               AuditTrail auditTrail) {
+        this(recordStore, auditTrail, null,
+                new JasperReportRenderer(),
+                MAX_CONCURRENT_RENDERS);
+    }
+
+    public ReportRenderService(RecordStore recordStore,
+                        AuditTrail auditTrail, DataAccessGate gate,
+                        JasperReportRenderer renderer,
+                        int maxConcurrent) {
+        this.resolver = new ReportDatasetResolver(recordStore, gate);
+        this.auditTrail = auditTrail;
+        this.renderer = renderer;
+        this.bulkhead = new Semaphore(maxConcurrent);
+    }
+
+    /** Render du lieu that (preview/print/export). */
     public RenderResult render(String tenant, String user,
                                Set<String> groups,
                                Map<String, Object> definition,
                                Map<String, Object> parameters,
                                JasperReportRenderer.Format format,
                                String action) {
+        return render(tenant, user, groups, definition, parameters,
+                format, action, false, null);
+    }
+
+    /**
+     * @param sample true chi hop le voi action preview.sample;
+     *               print/export/preview that tu choi rows client.
+     */
+    public RenderResult render(String tenant, String user,
+                               Set<String> groups,
+                               Map<String, Object> definition,
+                               Map<String, Object> parameters,
+                               JasperReportRenderer.Format format,
+                               String action, boolean sample,
+                               List<Map<String, Object>> sampleRows) {
         long started = System.nanoTime();
-        String reportKey = String.valueOf(
-                definition.getOrDefault("key", "report"));
-        try {
-            List<Map<String, Object>> rows = resolveRows(
-                    tenant, user, groups, definition);
-            byte[] bytes = renderer.render(
-                    definition, rows, parameters, format);
-            audit(tenant, user, reportKey, action, format,
-                    rows.size(), started, "SUCCESS");
-            return new RenderResult(bytes, rows.size(), format);
-        } catch (Exception e) {
-            audit(tenant, user, reportKey, action, format,
-                    0, started, "FAILURE");
-            if (e instanceof RenderRefused refused) {
-                throw refused;
-            }
-            if (e instanceof JasperReportRenderer.InvalidDefinition invalid) {
-                throw new RenderRefused(invalid.getMessage());
-            }
+        String reportKey = reportKey(definition);
+        String hash = definitionHash(definition);
+        if (!bulkhead.tryAcquire()) {
+            audit(tenant, user, reportKey, action, format, 0, 0,
+                    false, sample, hash, List.of(), parameters,
+                    started, "FAILURE");
             throw new RenderRefused(
-                    "Không tạo được báo cáo: " + e.getMessage());
+                    "Hệ thống đang tạo nhiều báo cáo, hãy thử lại", 429);
+        }
+        try {
+            boolean sampleAction = "preview.sample".equals(action);
+            if (sample && !sampleAction) {
+                throw new RenderRefused("Dữ liệu mẫu chỉ dùng cho"
+                        + " xem trước nháp, không dùng cho in/xuất");
+            }
+            if (!sample && sampleRows != null) {
+                throw new RenderRefused("Không nhận dòng dữ liệu từ"
+                        + " client ngoài xem trước nháp");
+            }
+            if (sampleAction && !sample) {
+                throw new RenderRefused(
+                        "Xem trước nháp cần dữ liệu mẫu");
+            }
+            if (sample && format != JasperReportRenderer.Format.PDF) {
+                throw new RenderRefused(
+                        "Xem trước nháp chỉ xuất PDF");
+            }
+            List<ReportValidationError> errors =
+                    validator.validate(definition);
+            if (!errors.isEmpty()) {
+                throw new RenderRefused(
+                        "Định nghĩa báo cáo không hợp lệ: "
+                                + errors.get(0).message());
+            }
+            Map<String, Object> bound = ReportParameters.bind(
+                    definition, parameters);
+            ReportDatasetResolver.Resolved resolved;
+            if (sample) {
+                resolved = resolver.sample(definition, sampleRows,
+                        SAMPLE_MAX_ROWS);
+            } else {
+                ActorContext actor = new ActorContext(tenant, user,
+                        groups, ActorContext.Source.UI);
+                boolean preview = "preview".equals(action);
+                Operation operation = "export".equals(action)
+                        ? Operation.EXPORT : Operation.READ;
+                resolved = resolver.resolve(actor, definition, bound,
+                        operation,
+                        preview ? PREVIEW_MAX_ROWS : TENANT_MAX_ROWS,
+                        preview);
+            }
+            byte[] bytes = renderer.render(definition,
+                    resolved.rows(), bound, format);
+            if (bytes.length > renderer.limits().maxOutputBytes()) {
+                throw new RenderRefused(
+                        "Báo cáo vượt giới hạn kích thước", 413);
+            }
+            int renderedRows = (int) Math.min(resolved.totalCount(),
+                    resolved.rows().size());
+            if (resolved.totalCount() == 0) {
+                renderedRows = 0;
+            }
+            audit(tenant, user, reportKey, action, format,
+                    renderedRows, resolved.totalCount(),
+                    resolved.truncated(), sample, hash,
+                    resolved.maskedFields(), bound, started,
+                    "SUCCESS");
+            return new RenderResult(bytes, renderedRows,
+                    resolved.totalCount(), resolved.truncated(),
+                    sample, resolved.maskedFields(), format);
+        } catch (RenderRefused refused) {
+            audit(tenant, user, reportKey, action, format, 0, 0,
+                    false, sample, hash, List.of(), parameters,
+                    started, "FAILURE");
+            throw refused;
+        } catch (ReportDatasetResolver.Refused refused) {
+            audit(tenant, user, reportKey, action, format, 0, 0,
+                    false, sample, hash, List.of(), parameters,
+                    started, "FAILURE");
+            throw new RenderRefused(refused.getMessage(),
+                    refused.status());
+        } catch (ReportParameters.Refused refused) {
+            audit(tenant, user, reportKey, action, format, 0, 0,
+                    false, sample, hash, List.of(), parameters,
+                    started, "FAILURE");
+            throw new RenderRefused(refused.getMessage());
+        } catch (JasperReportRenderer.InvalidDefinition invalid) {
+            audit(tenant, user, reportKey, action, format, 0, 0,
+                    false, sample, hash, List.of(), parameters,
+                    started, "FAILURE");
+            throw new RenderRefused(invalid.getMessage());
+        } catch (JasperReportRenderer.OutputTooLarge tooLarge) {
+            audit(tenant, user, reportKey, action, format, 0, 0,
+                    false, sample, hash, List.of(), parameters,
+                    started, "FAILURE");
+            throw new RenderRefused(tooLarge.getMessage(), 413);
+        } catch (Exception e) {
+            audit(tenant, user, reportKey, action, format, 0, 0,
+                    false, sample, hash, List.of(), parameters,
+                    started, "FAILURE");
+            String message = e.getMessage() != null
+                    && e.getMessage().contains("vượt giới hạn")
+                    ? e.getMessage() : "Không tạo được báo cáo";
+            throw new RenderRefused(message);
+        } finally {
+            bulkhead.release();
         }
     }
 
-    @SuppressWarnings("unchecked")
-    private List<Map<String, Object>> resolveRows(
+    /** Catalog dataset cho designer (field actor thay duoc). */
+    public ReportDatasetResolver.Catalog catalog(
             String tenant, String user, Set<String> groups,
-            Map<String, Object> definition) {
-        Map<String, Object> dataset = definition.get("dataset")
-                instanceof Map<?, ?> map
-                ? (Map<String, Object>) map : Map.of();
-        String sourceType = String.valueOf(dataset.get("sourceType"));
-        String sourceKey = String.valueOf(dataset.get("sourceKey"));
-        List<Map<String, Object>> fields = new ArrayList<>();
-        if (dataset.get("fields") instanceof List<?> list) {
-            for (Object item : list) {
-                if (item instanceof Map<?, ?> field) {
-                    fields.add((Map<String, Object>) field);
-                }
-            }
+            String sourceType, String sourceKey) {
+        long started = System.nanoTime();
+        try {
+            ActorContext actor = new ActorContext(tenant, user,
+                    groups, ActorContext.Source.UI);
+            ReportDatasetResolver.Catalog catalog =
+                    resolver.catalog(actor, sourceType, sourceKey);
+            audit(tenant, user, sourceKey, "datasets", null,
+                    catalog.fields().size(), catalog.fields().size(),
+                    false, false, "", List.of(), Map.of(), started,
+                    "SUCCESS");
+            return catalog;
+        } catch (ReportDatasetResolver.Refused refused) {
+            audit(tenant, user, sourceKey, "datasets", null, 0, 0,
+                    false, false, "", List.of(), Map.of(), started,
+                    "FAILURE");
+            throw new RenderRefused(refused.getMessage(),
+                    refused.status());
         }
-        int maxRows = dataset.get("maxRows") instanceof Number number
-                ? number.intValue() : TENANT_MAX_ROWS;
-        if (maxRows < 1) {
-            throw new RenderRefused("Giới hạn dòng không hợp lệ");
-        }
+    }
 
-        if (!"RECORD_TYPE".equals(sourceType)) {
-            throw new RenderRefused("Nguồn dữ liệu " + sourceType
-                    + " chưa được nối; hiện hỗ trợ Loại bản ghi");
+    /** Validate definition, tra loi (rong = hop le). */
+    public List<ReportValidationError> validate(
+            String tenant, String user,
+            Map<String, Object> definition) {
+        long started = System.nanoTime();
+        List<ReportValidationError> errors =
+                validator.validate(definition);
+        audit(tenant, user, reportKey(definition), "validate", null,
+                errors.size(), errors.size(), false, false,
+                definitionHash(definition), List.of(), Map.of(),
+                started, errors.isEmpty() ? "SUCCESS" : "FAILURE");
+        return errors;
+    }
+
+    private String reportKey(Map<String, Object> definition) {
+        Object key = definition == null ? null
+                : definition.get("key");
+        String text = key == null ? "report" : String.valueOf(key);
+        return text.length() > 128 ? text.substring(0, 128) : text;
+    }
+
+    /** SHA-256 tren dang chuan hoa (khoa sap xep de quy). */
+    static String definitionHash(Map<String, Object> definition) {
+        try {
+            MessageDigest digest =
+                    MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest(canonical(definition)
+                    .getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(hash);
+        } catch (NoSuchAlgorithmException e) {
+            return "";
         }
-        ActorContext actor = new ActorContext(
-                tenant, user, groups, ActorContext.Source.UI);
-        List<RecordQuery.SortKey> sort = new ArrayList<>();
-        if (dataset.get("sort") instanceof List<?> list) {
-            for (Object item : list) {
-                if (item instanceof Map<?, ?> entry) {
-                    sort.add(new RecordQuery.SortKey(
-                            String.valueOf(entry.get("field")),
-                            !"DESC".equals(entry.get("direction"))));
-                }
-            }
+    }
+
+    private static String canonical(Object value) {
+        if (value == null) {
+            return "null";
         }
-        RecordPage page = recordStore.query(actor, sourceKey,
-                new RecordQuery(null, sort, null,
-                        Math.min(maxRows, TENANT_MAX_ROWS), 0));
-        if (page.totalCount() > maxRows) {
-            throw new RenderRefused("Dữ liệu vượt giới hạn "
-                    + maxRows + " dòng của báo cáo");
+        if (value instanceof Map<?, ?> map) {
+            Map<String, Object> sorted = new TreeMap<>();
+            map.forEach((k, v) -> sorted.put(String.valueOf(k), v));
+            StringBuilder out = new StringBuilder("{");
+            sorted.forEach((k, v) -> out.append(k).append("=")
+                    .append(canonical(v)).append(";"));
+            return out.append("}").toString();
         }
-        List<Map<String, Object>> rows = new ArrayList<>();
-        for (RecordView view : page.items()) {
-            Map<String, Object> row = new LinkedHashMap<>();
-            for (Map<String, Object> field : fields) {
-                String key = String.valueOf(field.get("key"));
-                // Sensitive fields never reach the renderer, even if
-                // the definition declares them.
-                if (Boolean.TRUE.equals(field.get("sensitive"))) {
-                    row.put(key, null);
-                } else {
-                    row.put(key, view.data().get(key));
-                }
-            }
-            rows.add(row);
+        if (value instanceof List<?> list) {
+            StringBuilder out = new StringBuilder("[");
+            list.forEach(item -> out.append(canonical(item))
+                    .append(";"));
+            return out.append("]").toString();
         }
-        if (rows.isEmpty()) {
-            // Layout preview with no data yet: one blank row so bands
-            // render; rowCount in audit stays the real count via
-            // page size check above (0 here is reported as 1 row
-            // rendered, detail says layout-only in audit action).
-            Map<String, Object> blank = new LinkedHashMap<>();
-            for (Map<String, Object> field : fields) {
-                blank.put(String.valueOf(field.get("key")), null);
-            }
-            rows.add(blank);
-        }
-        return rows;
+        return String.valueOf(value);
     }
 
     private void audit(String tenant, String user, String reportKey,
-                       String action, JasperReportRenderer.Format format,
-                       int rowCount, long startedNanos, String outcome) {
-        long durationMs = (System.nanoTime() - startedNanos) / 1_000_000;
+                       String action,
+                       JasperReportRenderer.Format format,
+                       int rowCount, long totalCount,
+                       boolean truncated, boolean sample,
+                       String definitionHash,
+                       List<String> maskedFields,
+                       Map<String, Object> parameters,
+                       long startedNanos, String outcome) {
+        long durationMs =
+                (System.nanoTime() - startedNanos) / 1_000_000;
+        List<String> parameterKeys = parameters == null
+                ? List.of()
+                : new ArrayList<>(parameters.keySet());
+        parameterKeys.sort(String::compareTo);
+        String detail = "format=" + format
+                + " rows=" + rowCount
+                + " total=" + totalCount
+                + " truncated=" + truncated
+                + " sample=" + sample
+                + " definitionHash=" + definitionHash
+                + " maskedFields=" + maskedFields
+                + " parameters=" + parameterKeys + ":***"
+                + " durationMs=" + durationMs;
         try {
             auditTrail.record(AuditTrail.AuditEvent
                     .user(tenant, "report", "report." + action, user,
-                            "report", reportKey, outcome,
-                            "format=" + format + " rows=" + rowCount
-                                    + " durationMs=" + durationMs)
+                            "report", reportKey, outcome, detail)
                     .withContext(AuditTrail.Context
-                            .of("design", "report-designer")
+                            .of("report", "report-designer")
                             .withSensitive(true)));
         } catch (RuntimeException ignored) {
-            // Audit failure never breaks the render (AuditTrail contract).
+            // Audit failure never breaks the render.
         }
     }
 }

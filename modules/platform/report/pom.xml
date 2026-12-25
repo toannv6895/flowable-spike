@@ -32,6 +32,10 @@
         </dependency>
         <dependency>
             <groupId>com.example</groupId>
+            <artifactId>spike-recordmodel</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.example</groupId>
             <artifactId>spike-recordstore</artifactId>
         </dependency>
         <dependency>
