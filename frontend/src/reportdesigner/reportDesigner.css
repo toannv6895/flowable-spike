@@ -3,8 +3,9 @@
 .rd-root {
   display: grid;
   grid-template-rows: 44px minmax(0, 1fr) auto auto;
-  height: calc(100dvh - 104px);
-  min-height: 600px;
+  height: 100%;
+  min-height: min(600px, 100%);
+  flex: 1 1 auto;
   background: var(--ds-bg);
   color: var(--ds-text);
   font-size: 13px;
@@ -56,9 +57,13 @@
   display: grid;
   grid-template-columns: 264px minmax(0, 1fr) 320px;
   min-height: 0;
+  height: 100%;
 }
 .rd-workspace.preview { grid-template-columns: minmax(0, 1fr) 300px; }
-.rd-left { display: grid; grid-template-columns: 56px minmax(0, 1fr); min-height: 0; }
+.rd-left {
+  display: grid; grid-template-columns: 56px minmax(0, 1fr);
+  min-height: 0; height: 100%;
+}
 .rd-rail {
   display: flex; flex-direction: column; gap: 4px; padding: 8px 6px;
   background: var(--ds-surface);
@@ -73,7 +78,10 @@
 .rd-rail-btn .anticon { font-size: 18px; }
 .rd-rail-btn:hover { color: var(--ds-primary); background: var(--ds-primary-tint); }
 .rd-rail-btn.active { color: var(--ds-primary); background: var(--ds-primary-tint); font-weight: 600; }
-.rd-panel { display: flex; flex-direction: column; min-height: 0; background: var(--ds-surface); }
+.rd-panel {
+  display: flex; flex-direction: column;
+  min-height: 0; height: 100%; background: var(--ds-surface);
+}
 .rd-left-panel { border-right: 1px solid var(--ds-border-subtle); }
 .rd-properties { border-left: 1px solid var(--ds-border-subtle); }
 .rd-panel-head {
@@ -170,7 +178,10 @@
 .rd-template-name { font-weight: 600; }
 
 /* Canvas */
-.rd-canvas { min-width: 0; min-height: 0; overflow: auto; background: var(--ds-surface-2); }
+.rd-canvas {
+  min-width: 0; min-height: 0; height: 100%;
+  overflow: auto; background: var(--ds-surface-2);
+}
 .rd-canvas-empty { min-height: 100%; }
 .rd-sheet-wrap { margin: 12px auto 32px; }
 .rd-ruler { position: relative; color: var(--ds-text-muted); font-size: 10px; }
@@ -686,3 +697,11 @@
 
 
 .rd-pl-placeholder { display:flex; align-items:center; justify-content:center; min-height:56px; color:var(--ds-text-muted); border:1px dashed var(--ds-border-mid); border-radius:var(--ds-radius); font-size:12px; }
+
+/* Empty states centre in the panel/canvas they belong to. */
+.rd-panel-body > .rd-empty,
+.rd-prop-body > .rd-empty { flex: 1 1 auto; min-height: 0; }
+.rd-export-dialog {
+  display: flex; flex-direction: column; gap: 12px; padding-top: 4px;
+}
+.rd-export-warn { color: var(--ds-warning); margin: 0; font-size: 12px; }
