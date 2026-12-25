@@ -275,6 +275,46 @@ class RbacEnforceInterceptorTest {
     }
 
     @Test
+    void dataGraphsPrefixHasOwnPermissions() throws Exception {
+        // Quyen Work khong mo graph du lieu.
+        role("work-only-dg", "work:task:view", "allow", "user",
+                "u-dgwork", Scope.tenant());
+        assertThat(call("GET", "/api/data-graphs", "u-dgwork", null)
+                .passed()).isFalse();
+        // view: doc/explode/where-used, khong ghi/publish.
+        role("dg-view", "datagraph:graph:view", "allow", "user",
+                "u-dgview", Scope.tenant());
+        assertThat(call("GET", "/api/data-graphs/g/explode",
+                "u-dgview", null).passed()).isTrue();
+        assertThat(call("POST", "/api/data-graphs/g/nodes",
+                "u-dgview", null).passed()).isFalse();
+        assertThat(call("POST",
+                "/api/data-graphs/g/versions/v1/publish",
+                "u-dgview", null).passed()).isFalse();
+        // update ghi node/version nhung khong publish.
+        role("dg-update", "datagraph:graph:update", "allow", "user",
+                "u-dgupdate", Scope.tenant());
+        assertThat(call("POST", "/api/data-graphs/g/nodes",
+                "u-dgupdate", null).passed()).isTrue();
+        assertThat(call("POST",
+                "/api/data-graphs/g/versions/v1/publish",
+                "u-dgupdate", null).passed()).isFalse();
+        // publish rieng.
+        role("dg-publish", "datagraph:graph:publish", "allow",
+                "user", "u-dgpub", Scope.tenant());
+        assertThat(call("POST",
+                "/api/data-graphs/g/versions/v1/publish",
+                "u-dgpub", null).passed()).isTrue();
+        // Persona legacy: access-design doc, access-modeling-write ghi.
+        assertThat(call("GET", "/api/data-graphs", "u-dgd",
+                "access-design").passed()).isTrue();
+        assertThat(call("POST", "/api/data-graphs/g/nodes", "u-dgd",
+                "access-design").passed()).isFalse();
+        assertThat(call("POST", "/api/data-graphs/g/nodes", "u-dgm",
+                "access-modeling-write").passed()).isTrue();
+    }
+
+    @Test
     void slaSurfaceRequiresSlaPermission() throws Exception {
         // Không quyền SLA: API SLA chặn 403 tại interceptor.
         Outcome blocked = call("GET", "/api/sla/dashboard",

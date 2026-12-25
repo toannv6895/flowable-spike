@@ -264,6 +264,16 @@ public class PermissionRegistry {
                 def("report:report:view", "Xem trước báo cáo"),
                 def("report:report:update", "Thiết kế báo cáo"),
                 def("report:report:export", "Xuất/in báo cáo"),
+                // Graph du lieu generic (/api/data-graphs, ADR-0013):
+                // publish la hanh dong nhay cam theo luat registry.
+                def("datagraph:graph:view", "Xem graph dữ liệu"),
+                def("datagraph:graph:create", "Tạo graph dữ liệu"),
+                def("datagraph:graph:update",
+                        "Sửa node/version graph dữ liệu"),
+                def("datagraph:graph:publish",
+                        "Phát hành version graph dữ liệu"),
+                def("datagraph:node:view-sensitive",
+                        "Xem node graph nhạy cảm"),
                 // Work.
                 def("work:case:view", "Xem hồ sơ"),
                 def("work:case:create", "Tạo hồ sơ"),
