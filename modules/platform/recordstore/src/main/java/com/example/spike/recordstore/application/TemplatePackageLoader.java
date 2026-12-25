@@ -805,11 +805,13 @@ public class TemplatePackageLoader {
                             printKeys);
                 }
                 JsonNode source = component.get("valueSource");
-                if (source != null && source.isObject()
-                        && !externalAllowed) {
-                    checkScreenRef(screen, "loại bản ghi",
-                            text(source, "typeKey"), typeKeys);
-                    validateValueSource(screen, source, typeKeys);
+                if (source != null && source.isObject()) {
+                    if (!externalAllowed) {
+                        checkScreenRef(screen, "loại bản ghi",
+                                text(source, "typeKey"), typeKeys);
+                    }
+                    validateValueSource(screen, source, typeKeys,
+                            externalAllowed);
                 }
             }
         }
@@ -824,7 +826,7 @@ public class TemplatePackageLoader {
      */
     private void validateValueSource(
             TemplatePackage.ScreenDefinition screen, JsonNode source,
-            Set<String> typeKeys) {
+            Set<String> typeKeys, boolean externalAllowed) {
         String kind = text(source, "kind");
         if ("system".equals(kind)) {
             String systemSource = text(source, "source");
@@ -843,7 +845,7 @@ public class TemplatePackageLoader {
                         + " valueSource custom không hợp lệ: "
                         + sourceType);
             }
-            if ("recordType".equals(sourceType)
+            if ("recordType".equals(sourceType) && !externalAllowed
                     && !typeKeys.contains(sourceKey)) {
                 throw invalid("Màn hình " + screen.key()
                         + " valueSource custom trỏ loại ngoài gói: "
