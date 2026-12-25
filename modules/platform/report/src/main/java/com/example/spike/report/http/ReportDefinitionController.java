@@ -112,8 +112,10 @@ public class ReportDefinitionController {
                 identity.effectiveTenant(), identity.userId(),
                 identity.groups(), key));
         return ok(Map.of("reportKey", key, "versions",
-                versions.stream().map(
-                        ReportDefinitionController::versionPayload)
+                versions.stream().map(v -> Map.<String, Object>of(
+                        "reportKey", key,
+                        "version", v.version(),
+                        "status", v.status()))
                         .toList()));
     }
 

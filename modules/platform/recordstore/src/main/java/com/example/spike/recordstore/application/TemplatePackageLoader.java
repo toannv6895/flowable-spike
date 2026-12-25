@@ -850,6 +850,8 @@ public class TemplatePackageLoader {
                         + sourceKey);
             }
         }
+    }
+
     /** Mọi element kể cả lồng trong container (tabs/panel/...). */
     private List<JsonNode> allComponents(JsonNode components) {
         List<JsonNode> out = new ArrayList<>();
@@ -866,6 +868,8 @@ public class TemplatePackageLoader {
                                 group.path("components")));
                     }
                 }
+            }
+        }
         return out;
     }
 

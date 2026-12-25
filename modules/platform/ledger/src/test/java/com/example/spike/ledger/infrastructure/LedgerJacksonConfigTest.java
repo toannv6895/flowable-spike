@@ -26,7 +26,9 @@ class LedgerJacksonConfigTest {
     void moneySerializesAsStringAndParsesBack() {
         LedgerApi.BalanceRow row = new LedgerApi.BalanceRow("cash", "VND",
                 new BigDecimal("123456789012345678.90"), BigDecimal.ZERO,
-                new BigDecimal("123456789012345678.90"), LedgerApi.Side.DEBIT);
+                new BigDecimal("123456789012345678.90"), LedgerApi.Side.DEBIT,
+                new BigDecimal("123456789012345678.90"), BigDecimal.ZERO,
+                new BigDecimal("123456789012345678.90"));
         String json = mapper.writeValueAsString(row);
         assertTrue(json.contains("\"debitTotal\":\"123456789012345678.90\""), json);
         assertTrue(json.contains("\"balance\":\"123456789012345678.90\""), json);
@@ -34,7 +36,8 @@ class LedgerJacksonConfigTest {
 
         LedgerApi.TrialBalanceView trial = new LedgerApi.TrialBalanceView(
                 "main", LocalDate.of(2026, 12, 25), null, List.of(row),
-                Map.of("VND", new BigDecimal("0.00")), true);
+                Map.of("VND", new BigDecimal("0.00")), true, "VND",
+                new BigDecimal("123456789012345678.90"), BigDecimal.ZERO);
         String trialJson = mapper.writeValueAsString(trial);
         assertTrue(trialJson.contains("\"VND\":\"0.00\""), trialJson);
 

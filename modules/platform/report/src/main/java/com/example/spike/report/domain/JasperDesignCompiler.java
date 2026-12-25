@@ -1924,7 +1924,6 @@ public final class JasperDesignCompiler {
                 groupFooter ? "groupFooter" : "footer");
         int spacing = pt(style.footerSpacingMm());
         int originX = pt(lengthMm(map(tableElement.get("x"))));
-        double scale = leafScale(parsed, tableElement);
         int sttWidth = pt(parsed.rowNumberMm());
         String resetGroup = groupFooter ? resetGroupKey : null;
         var leaves = parsed.result().leaves();
