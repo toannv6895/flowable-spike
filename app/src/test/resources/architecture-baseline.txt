@@ -1,3 +1,4 @@
+# Application permission sync 2026-12-25 (integrator): workspaceapp->recordstore/security managed grant sync + recordstore->audit, cross 1182->1198, moduleEdges 208->210, recordstore api 51/159->52/160 (ManagedDataGrantSync). Exact, no buffer; removal: move sync behind design port.
 # Branch review merge 2026-12-25: apiSurfaceFormPublicMembers 287->289 exact do 2 hang schema FieldWrapper ACCESSIBILITY_TEXT/HEADING_LEVEL (sailwind-learnings), khong canh/module moi, khong buffer.
 # Grid full integrator 2026-12-25 (ADR-0012): grid backend trong
 # form; da gop FormGridController vao FormQueryTableController de
@@ -586,8 +587,8 @@
 # kernelImports +1 (ApiHeaders), apiSurfaceDesign +1 (model type
 # Bao cao), apiSurfaceReport tripwire tu dau. Exact, no buffer.
 metric.modules=42
-metric.crossModuleImports=1182
-metric.moduleEdges=208
+metric.crossModuleImports=1198
+metric.moduleEdges=210
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
 metric.nonApiCrossPairs=9
@@ -693,8 +694,8 @@ metric.frameworkApiExpression=0
 metric.apiSurfaceRecordmodelClasses=14
 metric.apiSurfaceRecordmodelPublicMembers=67
 metric.frameworkApiRecordmodel=9
-metric.apiSurfaceRecordstoreClasses=51
-metric.apiSurfaceRecordstorePublicMembers=159
+metric.apiSurfaceRecordstoreClasses=52
+metric.apiSurfaceRecordstorePublicMembers=160
 metric.frameworkApiRecordstore=7
 metric.apiSurfaceReportClasses=2
 metric.apiSurfaceReportPublicMembers=6
@@ -848,7 +849,7 @@ edge.query->web=1
 edge.recordmodel->datadictionary=11
 edge.recordmodel->expression=12
 edge.recordstore->expression=14
-edge.recordstore->audit=2
+edge.recordstore->audit=4
 edge.recordstore->org=3
 edge.recordstore->recordmodel=89
 edge.recordstore->engineshared=3
@@ -907,8 +908,8 @@ edge.workspaceapp->design=6
 edge.workspaceapp->engineshared=2
 edge.workspaceapp->governance=1
 edge.workspaceapp->page=3
-edge.workspaceapp->recordstore=1
-edge.workspaceapp->security=4
+edge.workspaceapp->recordstore=7
+edge.workspaceapp->security=7
 internal.businessapimodel->design.application=1
 internal.businessapimodel->design.infrastructure=2
 internal.testmodel->design.application=1

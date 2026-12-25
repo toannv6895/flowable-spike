@@ -83,3 +83,4 @@ report	com.github.librepdf:openpdf	compile	stock OpenPDF for jasperreports-pdf (
 report	org.springframework.boot:spring-boot-starter-test	test	staying module tests (design section 5); report validator/renderer tests
 report	org.springframework:spring-core	compile	spring-web signatures expose spring-core types (MediaType extends MimeType); generator rule spring-web => spring-core, 8b-0
 report	com.h2database:h2	test	JDBC policy store test only (H2 driver)
+workspaceapp	org.springframework.boot:spring-boot-starter-test	test	staying module tests (design section 5); workspaceapp shell/access tests
