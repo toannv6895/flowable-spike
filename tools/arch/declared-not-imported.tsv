@@ -78,3 +78,6 @@ security	com.h2database:h2	test	RBAC JDBC store test only
 audit	com.h2database:h2	test	AuditHashChainH2Test uses H2 driver in test sources only
 audit	org.postgresql:postgresql	test	AuditHashChainPgTest imports driver in test sources only
 security	org.postgresql:postgresql	test	PG integration test (RbacEnforcePgTest) imports driver in test sources only; main sources use JdbcTemplate
+report	net.sf.jasperreports:jasperreports-fonts	compile	font runtime DejaVu cho JasperReports, khong import truc tiep (report designer 2026-12-25)
+report	com.github.librepdf:openpdf	compile	PDF writer runtime cua jasperreports-pdf (ban stock Maven Central thay ban Jaspersoft/JFrog), khong import truc tiep
+report	org.springframework.boot:spring-boot-starter-test	test	staying module tests (design section 5)

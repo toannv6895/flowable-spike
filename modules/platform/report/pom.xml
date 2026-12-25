@@ -17,10 +17,6 @@
     <artifactId>spike-report</artifactId>
     <name>spike-report</name>
 
-    <properties>
-        <jasperreports.version>7.1.1</jasperreports.version>
-    </properties>
-
     <dependencies>
         <dependency>
             <groupId>com.example</groupId>
@@ -52,22 +48,23 @@
         </dependency>
         <dependency>
             <groupId>tools.jackson.core</groupId>
+            <artifactId>jackson-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>tools.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
         </dependency>
         <dependency>
             <groupId>net.sf.jasperreports</groupId>
             <artifactId>jasperreports</artifactId>
-            <version>${jasperreports.version}</version>
         </dependency>
         <dependency>
             <groupId>net.sf.jasperreports</groupId>
             <artifactId>jasperreports-pdf</artifactId>
-            <version>${jasperreports.version}</version>
         </dependency>
         <dependency>
             <groupId>net.sf.jasperreports</groupId>
             <artifactId>jasperreports-fonts</artifactId>
-            <version>${jasperreports.version}</version>
         </dependency>
         <!-- Stock OpenPDF from Maven Central: jasperreports-pdf otherwise
              pulls a Jaspersoft variant from JFrog, which timed out in the
@@ -75,7 +72,6 @@
         <dependency>
             <groupId>com.github.librepdf</groupId>
             <artifactId>openpdf</artifactId>
-            <version>1.3.43</version>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
