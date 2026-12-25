@@ -21,6 +21,7 @@ import { DataObjectsPanel } from './DataObjectsPanel';
 import { DefinitionDetail } from './DefinitionDetail';
 import { DefinitionEditor, newDefinition } from './DefinitionEditor';
 import { LogsPanel } from './LogsPanel';
+import { LedgerClosePanel } from './ledger/LedgerClosePanel';
 import { MasterDataPanel } from './MasterDataPanel';
 import { OpenApiImport } from './OpenApiImport';
 import { SlaPanel } from './SlaPanel';
@@ -143,7 +144,7 @@ const RecordHomePanel = lazy(() =>
 // visual editors (diagram-js canvas / decision table).
 // Logs & OpenAPI import stay reachable as utility views inside Design.
 
-export type UtilityView = 'models' | 'records' | 'org' | 'identity' | 'logs' | 'import';
+export type UtilityView = 'models' | 'records' | 'org' | 'identity' | 'ledger' | 'logs' | 'import';
 
 // Đọc label mỗi lần gọi để đổi VI/EN không bị đóng băng lúc load module.
 /** Key tự sinh từ tên (docs: key automatically filled from name):
@@ -886,6 +887,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
           <Btn variant="ghost" size="sm" className="current">
             {{ records: tr('design.records'),
               org: tr('common.organization'), identity: tr('common.identity'),
+              ledger: tr('ledger.title'),
               logs: tr('common.logs'), import: tr('design.importOpenAPI') }[utility]}
           </Btn>
           <span className="design-quick-btn">
@@ -912,6 +914,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
             initialTypeKey={recordTypeKey ?? undefined} />
         </Suspense>
       )}
+      {utility === 'ledger' && designViews.includes('ledger') && <LedgerClosePanel identity={identity} />}
       {utility === 'logs' && designViews.includes('logs') && <LogsPanel identity={identity} />}
       {utility === 'import' && designViews.includes('import') && (
         <OpenApiImport
@@ -1055,6 +1058,13 @@ export function DesignShell({ identity, utility, onUtilityChange,
                 <small>{tr('design.tileIdentitySub')}</small>
               </Btn>
               </>)}
+              {designViews.includes('ledger') && (
+              <Btn variant="ghost" className="design-home-tile"
+                onClick={() => setUtility('ledger')}>
+                <BookOutlined aria-hidden /><span>{tr('ledger.title')}</span>
+                <small>{tr('ledger.tileSub')}</small>
+              </Btn>
+              )}
               {designViews.includes('logs') && (
               <Btn variant="ghost" className="design-home-tile"
                 onClick={() => setUtility('logs')}>
@@ -2409,6 +2419,7 @@ function QuickSearch({ identity, models, workspaces, apps, activeType, onClose,
     { view: 'home', get label() { return tr('common.home'); } },
     { view: 'org', get label() { return tr('common.organization'); } },
     { view: 'identity', get label() { return tr('common.identity'); } },
+    { view: 'ledger', get label() { return tr('ledger.title'); } },
     { view: 'logs', get label() { return tr('common.logs'); } },
     { view: 'import', get label() { return tr('design.importOpenAPI'); } },
   ];

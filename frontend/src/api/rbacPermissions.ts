@@ -184,7 +184,7 @@ export function hasAnyPermission(
 
 export type AppArea = 'design' | 'work' | 'hub' | 'inspect';
 export type DesignView = 'models' | 'records' | 'org' | 'identity'
-  | 'logs' | 'import';
+  | 'ledger' | 'logs' | 'import';
 export type WorkSection = 'home' | 'work' | 'tasks' | 'reports'
   | 'dashboards' | 'documents';
 export type HubSectionKey = 'instances' | 'health' | 'jobs'
@@ -209,6 +209,9 @@ export const NAV_PERMISSIONS = {
     // nhà cung cấp mới thấy; role-only đi Hub > Bảo mật.
     identity: ['identity:user:view', 'identity:group:view',
       'identity:provider:admin'],
+    // Đóng kỳ kế toán: quyền xem sổ/đóng kỳ của module ledger.
+    ledger: ['ledger:close:view', 'ledger:book:view',
+      'ledger:balance:view'],
     // Nhật ký service-registry: gate backend là design:model:view;
     // hub:log:read chỉ mở Hub>Nhật ký, không kéo topbar Design.
     logs: ['design:model:view', 'audit:log:view'],
@@ -309,7 +312,7 @@ export function canWriteSecurityTab(
 // ---- Selector thuần (test được không cần render) ----
 
 export const DESIGN_VIEWS: DesignView[] = [
-  'models', 'records', 'org', 'identity', 'logs', 'import'];
+  'models', 'records', 'org', 'identity', 'ledger', 'logs', 'import'];
 export const WORK_SECTIONS: WorkSection[] = [
   'home', 'work', 'tasks', 'reports', 'dashboards', 'documents'];
 export const HUB_SECTION_KEYS: HubSectionKey[] = [

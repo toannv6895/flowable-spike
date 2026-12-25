@@ -56,3 +56,58 @@ Element không tự ghi số dư.
 - Opening balance workflow/import, FX/revaluation, allocation,
   recurring journal, báo cáo tài chính: ngoài P0, template khai.
 - Số Flyway V68 kiểm lại khi hợp nhất với branch song song.
+
+## Lát dọc đóng kỳ (2026-12-25, branch finance-period-close-20261225)
+
+Trên lõi P0 ở trên, không đổi hợp đồng cũ (constructor cũ giữ
+nguyên, hash chain journal cũ không đổi vì tỷ giá chỉ vào
+canonical khi có):
+
+- **Functional currency theo sách** (mặc định VND, khai tường
+  minh khi tạo sách): cân bằng debit = credit kiểm theo số quy
+  đổi functional. Chân ngoại tệ bắt buộc `exchangeRate`, số
+  functional = amount × rate (HALF_UP 2 thập phân) lưu trên
+  chân; thiếu tỷ giá hoặc lệch quy đổi bị chặn fail-closed.
+  Trial balance `balanced` theo functional, vẫn trả
+  `netByCurrency` số gốc. Mẫu journal mang tỷ giá theo chân.
+- **Đóng kỳ lập lịch idempotent**: `ledger_close_run` theo
+  `runKey` (cùng khoá + payload trả run cũ, khác payload 409),
+  `scheduledFor` + `execute-due` chạy run tới hạn; chạy lại run
+  COMPLETED trả kết quả cũ, không journal trùng. Điểm gắn với
+  module schedule: handler gọi execute/execute-due với runKey
+  làm khoá idempotency (chưa hợp nhất hai branch).
+- **Kết chuyển generic**: luật `source -> clearing (+dimension)`
+  do template khai; mô phỏng số dư theo thứ tự luật nên chuỗi
+  doanh thu/chi phí -> 911 -> 421 đúng trong một journal
+  `CLOSING` hiệu lực ngày cuối kỳ. Mọi kiểm tra (kỳ OPEN, cân
+  đối functional, tài khoản/dimension còn hoạt động, chưa có
+  lần đóng hoàn tất, dimension bắt buộc) chạy trước khi ghi:
+  không đạt = run FAILED kèm findings, kỳ giữ OPEN, không
+  journal (fail-closed). Đạt = journal kết chuyển (nếu có số
+  dư) + OPEN→CLOSED (+→LOCKED nếu `lockAfterClose`) + audit
+  cùng transaction. Kỳ LOCKED ghi/đảo vào bị chặn; đảo journal
+  kết chuyển đi sang kỳ OPEN kế tiếp, kỳ cũ vẫn khoá.
+- **Báo cáo dimension**: `GET .../reports/dimension` theo
+  functional currency, chân chưa gắn vào dòng riêng, tổng dòng
+  đối chiếu tổng cân đối phát sinh cùng phạm vi
+  (`reconciled`), dimension nhạy cảm cần quyền riêng.
+- **Gói template TT133/TT99** (`ledger-templates/tt133-tt99.json`,
+  31 tài khoản rút gọn, 4 dimension, 12 luật kết chuyển theo
+  chi nhánh): `POST /api/ledger/template-packs/{pack}/apply`
+  tạo sách nếu chưa có, chỉ thêm định nghĩa thiếu (áp lại
+  idempotent), lệch functional currency bị chặn 409. Chế độ kế
+  toán nằm trong dữ liệu gói, core vẫn business-blind.
+- Quyền mới `ledger:close:view|create|execute` (execute nhạy
+  cảm). Flyway V72 (tránh V68–V71 của branch song song; kiểm
+  lại số khi hợp nhất).
+
+Carry-over: hợp nhất với `p0-schedule-20261225` (handler gọi
+execute-due, hai branch cùng chiếm V68), PostgreSQL integration
+test trigger/race, FX revaluation cuối kỳ, kết chuyển theo
+nhiều dimension khác nhau trong một chuỗi (hiện bị chặn
+fail-closed), seed role ledger bỏ fallback operator.
+- Baseline kiến trúc: `apiSurfaceLedgerPublicMembers` 38 -> 53
+  (đo exact bằng ArchitectureRatchetTest) cho API đóng kỳ/báo
+  cáo dimension/gói template; không cạnh dependency module mới
+  (chỉ thêm Jackson databind cho loader gói, đã có trong
+  import-artifact).

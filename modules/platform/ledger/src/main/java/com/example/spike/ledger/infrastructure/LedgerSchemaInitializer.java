@@ -8,7 +8,7 @@ import org.springframework.stereotype.Component;
 /**
  * Tạo bảng ledger khi Flyway không chạy (profile dev/default),
  * theo mẫu RbacSchemaInitializer: DDL idempotent tương đương
- * Flyway V68 (trừ trigger append-only chỉ có trên PostgreSQL),
+ * Flyway V68 + V72 (trừ trigger append-only chỉ PostgreSQL),
  * chỉ chạy khi {@code spring.flyway.enabled=false}.
  */
 @Component
@@ -19,6 +19,8 @@ public class LedgerSchemaInitializer implements InitializingBean {
                     + "tenant_id varchar(255) not null,"
                     + " book_key varchar(128) not null,"
                     + " name varchar(512) not null,"
+                    + " functional_currency varchar(3) not null"
+                    + " default 'VND',"
                     + " last_seq bigint not null default 0,"
                     + " last_hash varchar(64),"
                     + " created_by varchar(255),"
@@ -108,6 +110,8 @@ public class LedgerSchemaInitializer implements InitializingBean {
                     + " side varchar(8) not null,"
                     + " amount numeric(38,10) not null,"
                     + " currency varchar(3) not null,"
+                    + " exchange_rate numeric(38,10),"
+                    + " functional_amount numeric(38,10),"
                     + " dimensions_text varchar(4000), memo varchar(2000),"
                     + " primary key (journal_id, line_no))",
             "create table if not exists ledger_journal_line_dimension ("
@@ -134,6 +138,25 @@ public class LedgerSchemaInitializer implements InitializingBean {
                     + " actual numeric(38,10) not null,"
                     + " diff numeric(38,10) not null,"
                     + " primary key (run_id, account_key, currency))",
+            "create table if not exists ledger_close_run ("
+                    + "tenant_id varchar(255) not null,"
+                    + " book_key varchar(128) not null,"
+                    + " run_key varchar(128) not null,"
+                    + " period_key varchar(128) not null,"
+                    + " scheduled_for timestamp,"
+                    + " lock_after_close boolean not null default false,"
+                    + " rules_text text not null,"
+                    + " payload_hash varchar(64) not null,"
+                    + " status varchar(16) not null,"
+                    + " findings_text text,"
+                    + " closing_journal_id varchar(36),"
+                    + " created_by varchar(255) not null,"
+                    + " created_at timestamp not null,"
+                    + " executed_by varchar(255), executed_at timestamp,"
+                    + " primary key (tenant_id, book_key, run_key))",
+            "create index if not exists ix_ledger_close_run_due"
+                    + " on ledger_close_run (tenant_id, book_key, status,"
+                    + " scheduled_for)",
             "create index if not exists ix_ledger_journal_source"
                     + " on ledger_journal (tenant_id, book_key, source_type,"
                     + " source_id, seq)",

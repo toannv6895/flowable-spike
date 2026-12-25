@@ -33,6 +33,9 @@ public class LedgerPermissions implements PermissionContribution {
             "ledger:reconciliation:view";
     public static final String RECONCILIATION_CREATE =
             "ledger:reconciliation:create";
+    public static final String CLOSE_VIEW = "ledger:close:view";
+    public static final String CLOSE_CREATE = "ledger:close:create";
+    public static final String CLOSE_EXECUTE = "ledger:close:execute";
 
     @Override
     public List<PermissionDef> permissions() {
@@ -59,6 +62,10 @@ public class LedgerPermissions implements PermissionContribution {
                 new PermissionDef(BALANCE_VIEW, "Xem số dư sổ cái"),
                 new PermissionDef(RECONCILIATION_VIEW, "Xem đối soát"),
                 new PermissionDef(RECONCILIATION_CREATE,
-                        "Chạy đối soát sổ cái"));
+                        "Chạy đối soát sổ cái"),
+                new PermissionDef(CLOSE_VIEW, "Xem lần đóng kỳ"),
+                new PermissionDef(CLOSE_CREATE, "Lập lịch đóng kỳ"),
+                new PermissionDef(CLOSE_EXECUTE,
+                        "Chạy đóng kỳ/khoá kỳ", true));
     }
 }

@@ -1,0 +1,250 @@
+{
+  "accounts": [
+    {
+      "accountKey": "111",
+      "name": "Tiền mặt",
+      "normalSide": "DEBIT"
+    },
+    {
+      "accountKey": "112",
+      "name": "Tiền gửi ngân hàng",
+      "normalSide": "DEBIT"
+    },
+    {
+      "accountKey": "131",
+      "name": "Phải thu của khách hàng",
+      "normalSide": "DEBIT"
+    },
+    {
+      "accountKey": "133",
+      "name": "Thuế GTGT được khấu trừ",
+      "normalSide": "DEBIT"
+    },
+    {
+      "accountKey": "152",
+      "name": "Nguyên liệu, vật liệu",
+      "normalSide": "DEBIT"
+    },
+    {
+      "accountKey": "153",
+      "name": "Công cụ, dụng cụ",
+      "normalSide": "DEBIT"
+    },
+    {
+      "accountKey": "155",
+      "name": "Thành phẩm",
+      "normalSide": "DEBIT"
+    },
+    {
+      "accountKey": "156",
+      "name": "Hàng hoá",
+      "normalSide": "DEBIT"
+    },
+    {
+      "accountKey": "211",
+      "name": "Tài sản cố định hữu hình",
+      "normalSide": "DEBIT"
+    },
+    {
+      "accountKey": "214",
+      "name": "Hao mòn tài sản cố định",
+      "normalSide": "CREDIT"
+    },
+    {
+      "accountKey": "242",
+      "name": "Chi phí trả trước",
+      "normalSide": "DEBIT"
+    },
+    {
+      "accountKey": "331",
+      "name": "Phải trả cho người bán",
+      "normalSide": "CREDIT"
+    },
+    {
+      "accountKey": "333",
+      "name": "Thuế và các khoản phải nộp Nhà nước",
+      "normalSide": "CREDIT"
+    },
+    {
+      "accountKey": "334",
+      "name": "Phải trả người lao động",
+      "normalSide": "CREDIT"
+    },
+    {
+      "accountKey": "335",
+      "name": "Chi phí phải trả",
+      "normalSide": "CREDIT"
+    },
+    {
+      "accountKey": "338",
+      "name": "Phải trả, phải nộp khác",
+      "normalSide": "CREDIT"
+    },
+    {
+      "accountKey": "341",
+      "name": "Vay và nợ thuê tài chính",
+      "normalSide": "CREDIT"
+    },
+    {
+      "accountKey": "411",
+      "name": "Vốn đầu tư của chủ sở hữu",
+      "normalSide": "CREDIT"
+    },
+    {
+      "accountKey": "421",
+      "name": "Lợi nhuận sau thuế chưa phân phối",
+      "normalSide": "CREDIT"
+    },
+    {
+      "accountKey": "511",
+      "name": "Doanh thu bán hàng và cung cấp dịch vụ",
+      "normalSide": "CREDIT"
+    },
+    {
+      "accountKey": "512",
+      "name": "Doanh thu bán hàng nội bộ",
+      "normalSide": "CREDIT"
+    },
+    {
+      "accountKey": "515",
+      "name": "Doanh thu hoạt động tài chính",
+      "normalSide": "CREDIT"
+    },
+    {
+      "accountKey": "521",
+      "name": "Các khoản giảm trừ doanh thu",
+      "normalSide": "DEBIT"
+    },
+    {
+      "accountKey": "632",
+      "name": "Giá vốn hàng bán",
+      "normalSide": "DEBIT"
+    },
+    {
+      "accountKey": "635",
+      "name": "Chi phí tài chính",
+      "normalSide": "DEBIT"
+    },
+    {
+      "accountKey": "641",
+      "name": "Chi phí bán hàng",
+      "normalSide": "DEBIT"
+    },
+    {
+      "accountKey": "642",
+      "name": "Chi phí quản lý doanh nghiệp",
+      "normalSide": "DEBIT"
+    },
+    {
+      "accountKey": "711",
+      "name": "Thu nhập khác",
+      "normalSide": "CREDIT"
+    },
+    {
+      "accountKey": "811",
+      "name": "Chi phí khác",
+      "normalSide": "DEBIT"
+    },
+    {
+      "accountKey": "821",
+      "name": "Chi phí thuế thu nhập doanh nghiệp",
+      "normalSide": "DEBIT"
+    },
+    {
+      "accountKey": "911",
+      "name": "Xác định kết quả kinh doanh",
+      "normalSide": "DEBIT"
+    }
+  ],
+  "closingRules": [
+    {
+      "clearingAccountKey": "911",
+      "dimensionKey": "branch",
+      "sourceAccountKey": "511"
+    },
+    {
+      "clearingAccountKey": "911",
+      "dimensionKey": "branch",
+      "sourceAccountKey": "512"
+    },
+    {
+      "clearingAccountKey": "911",
+      "dimensionKey": "branch",
+      "sourceAccountKey": "515"
+    },
+    {
+      "clearingAccountKey": "911",
+      "dimensionKey": "branch",
+      "sourceAccountKey": "711"
+    },
+    {
+      "clearingAccountKey": "911",
+      "dimensionKey": "branch",
+      "sourceAccountKey": "521"
+    },
+    {
+      "clearingAccountKey": "911",
+      "dimensionKey": "branch",
+      "sourceAccountKey": "632"
+    },
+    {
+      "clearingAccountKey": "911",
+      "dimensionKey": "branch",
+      "sourceAccountKey": "635"
+    },
+    {
+      "clearingAccountKey": "911",
+      "dimensionKey": "branch",
+      "sourceAccountKey": "641"
+    },
+    {
+      "clearingAccountKey": "911",
+      "dimensionKey": "branch",
+      "sourceAccountKey": "642"
+    },
+    {
+      "clearingAccountKey": "911",
+      "dimensionKey": "branch",
+      "sourceAccountKey": "811"
+    },
+    {
+      "clearingAccountKey": "911",
+      "dimensionKey": "branch",
+      "sourceAccountKey": "821"
+    },
+    {
+      "clearingAccountKey": "421",
+      "dimensionKey": "branch",
+      "sourceAccountKey": "911"
+    }
+  ],
+  "dimensions": [
+    {
+      "dimensionKey": "branch",
+      "name": "Chi nhánh",
+      "requiredOnPost": false,
+      "sensitive": false
+    },
+    {
+      "dimensionKey": "costCenter",
+      "name": "Trung tâm chi phí",
+      "requiredOnPost": false,
+      "sensitive": false
+    },
+    {
+      "dimensionKey": "project",
+      "name": "Dự án",
+      "requiredOnPost": false,
+      "sensitive": false
+    },
+    {
+      "dimensionKey": "partner",
+      "name": "Đối tác",
+      "requiredOnPost": false,
+      "sensitive": false
+    }
+  ],
+  "functionalCurrency": "VND",
+  "name": "Kế toán Việt Nam TT133/TT99 (rút gọn)",
+  "packKey": "tt133-tt99"
+}

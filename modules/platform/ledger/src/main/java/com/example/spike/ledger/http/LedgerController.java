@@ -24,6 +24,10 @@ import com.example.spike.ledger.api.LedgerApi.BalanceRow;
 import com.example.spike.ledger.api.LedgerApi.BookCmd;
 import com.example.spike.ledger.api.LedgerApi.BookView;
 import com.example.spike.ledger.api.LedgerApi.ChainVerifyView;
+import com.example.spike.ledger.api.LedgerApi.CloseRunCmd;
+import com.example.spike.ledger.api.LedgerApi.CloseRunView;
+import com.example.spike.ledger.api.LedgerApi.DimensionReportView;
+import com.example.spike.ledger.api.LedgerApi.ExecuteDueCmd;
 import com.example.spike.ledger.api.LedgerApi.DimensionCmd;
 import com.example.spike.ledger.api.LedgerApi.DimensionValueCmd;
 import com.example.spike.ledger.api.LedgerApi.DimensionValueView;
@@ -39,6 +43,8 @@ import com.example.spike.ledger.api.LedgerApi.ReconcileCmd;
 import com.example.spike.ledger.api.LedgerApi.ReconciliationRunView;
 import com.example.spike.ledger.api.LedgerApi.ReverseJournalCmd;
 import com.example.spike.ledger.api.LedgerApi.TemplateCmd;
+import com.example.spike.ledger.api.LedgerApi.TemplatePackApplyCmd;
+import com.example.spike.ledger.api.LedgerApi.TemplatePackView;
 import com.example.spike.ledger.api.LedgerApi.TemplateView;
 import com.example.spike.ledger.api.LedgerApi.TrialBalanceView;
 import com.example.spike.ledger.api.LedgerService;
@@ -381,6 +387,90 @@ public class LedgerController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
         return service.verifyChain(actor(user, tenant, groups), bookKey);
+    }
+
+    @PostMapping(ApiPaths.CLOSE_RUNS)
+    public CloseRunView scheduleClose(
+            @PathVariable String bookKey,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups,
+            @RequestBody CloseRunCmd cmd) {
+        return service.scheduleClose(actor(user, tenant, groups), bookKey,
+                cmd);
+    }
+
+    @GetMapping(ApiPaths.CLOSE_RUNS)
+    public List<CloseRunView> closeRuns(
+            @PathVariable String bookKey,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        return service.closeRuns(actor(user, tenant, groups), bookKey);
+    }
+
+    @PostMapping(ApiPaths.CLOSE_RUN_EXECUTE)
+    public CloseRunView executeClose(
+            @PathVariable String bookKey,
+            @PathVariable String runKey,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        return service.executeClose(actor(user, tenant, groups), bookKey,
+                runKey);
+    }
+
+    @PostMapping(ApiPaths.CLOSE_RUNS_EXECUTE_DUE)
+    public List<CloseRunView> executeDueCloses(
+            @PathVariable String bookKey,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups,
+            @RequestBody(required = false) ExecuteDueCmd cmd) {
+        return service.executeDueCloses(actor(user, tenant, groups),
+                bookKey, cmd == null ? null : cmd.now());
+    }
+
+    @GetMapping(ApiPaths.DIMENSION_REPORT)
+    public DimensionReportView dimensionReport(
+            @PathVariable String bookKey,
+            @RequestParam String dimensionKey,
+            @RequestParam(required = false) LocalDate asOfDate,
+            @RequestParam(required = false) String periodKey,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        return service.dimensionReport(actor(user, tenant, groups), bookKey,
+                dimensionKey, asOfDate, periodKey);
+    }
+
+    @PostMapping(ApiPaths.TEMPLATE_PACK_APPLY)
+    public TemplatePackView applyTemplatePack(
+            @PathVariable String packKey,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups,
+            @RequestBody TemplatePackApplyCmd cmd) {
+        return service.applyTemplatePack(actor(user, tenant, groups),
+                packKey, cmd);
     }
 
     /** dimension=key:value,key2:value2 (khoá đã validate ở service). */

@@ -1,5 +1,6 @@
 package com.example.spike.ledger.api;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -11,7 +12,13 @@ import com.example.spike.ledger.api.LedgerApi.AccountView;
 import com.example.spike.ledger.api.LedgerApi.BalanceRow;
 import com.example.spike.ledger.api.LedgerApi.BookCmd;
 import com.example.spike.ledger.api.LedgerApi.BookView;
+import com.example.spike.ledger.api.LedgerApi.CloseRunCmd;
 import com.example.spike.ledger.api.LedgerApi.ChainVerifyView;
+import com.example.spike.ledger.api.LedgerApi.CloseRunCmd;
+import com.example.spike.ledger.api.LedgerApi.CloseRunView;
+import com.example.spike.ledger.api.LedgerApi.DimensionReportView;
+import com.example.spike.ledger.api.LedgerApi.TemplatePackApplyCmd;
+import com.example.spike.ledger.api.LedgerApi.TemplatePackView;
 import com.example.spike.ledger.api.LedgerApi.DimensionCmd;
 import com.example.spike.ledger.api.LedgerApi.DimensionValueCmd;
 import com.example.spike.ledger.api.LedgerApi.DimensionValueView;
@@ -101,4 +108,32 @@ public interface LedgerService {
                                     ReconcileCmd cmd);
 
     ChainVerifyView verifyChain(Actor actor, String bookKey);
+
+    // --- đóng kỳ / báo cáo dimension / gói template ---
+
+    /** Lập lịch đóng kỳ idempotent theo runKey. */
+    CloseRunView scheduleClose(Actor actor, String bookKey,
+                               CloseRunCmd cmd);
+
+    List<CloseRunView> closeRuns(Actor actor, String bookKey);
+
+    /**
+     * Chạy một lần đóng kỳ: fail-closed (kiểm không đạt = FAILED
+     * kèm findings, kỳ giữ OPEN, không journal kết chuyển).
+     * Chạy lại run COMPLETED trả kết quả cũ, không ghi trùng.
+     */
+    CloseRunView executeClose(Actor actor, String bookKey, String runKey);
+
+    /** Chạy mọi run SCHEDULED tới hạn tại {@code now} (idempotent). */
+    List<CloseRunView> executeDueCloses(Actor actor, String bookKey,
+                                        Instant now);
+
+    DimensionReportView dimensionReport(Actor actor, String bookKey,
+                                        String dimensionKey,
+                                        LocalDate asOfDate,
+                                        String periodKey);
+
+    /** Áp gói template (vd tt133-tt99) vào sách, idempotent. */
+    TemplatePackView applyTemplatePack(Actor actor, String packKey,
+                                       TemplatePackApplyCmd cmd);
 }
