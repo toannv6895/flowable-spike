@@ -17,6 +17,7 @@ import {
 } from "./reportApi";
 import { sampleValue } from "./designerModel";
 import type { DatasetField, ReportDefinition } from "./reportTypes";
+import { getLocale, t, useLocale } from "../i18n";
 
 /**
  * Host Báo cáo trong Design shell: definition lưu ở content của
@@ -45,8 +46,9 @@ export function ReportModelEditor({ identity, model, saveTabId,
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [previewMode, setPreviewMode] = useState<string | null>(null);
+  const locale = useLocale();
   const [dataSources, setDataSources] =
-    useState<{ key: string; label: string }[]>([]);
+    useState<{ key: string; labels?: Record<string, string> }[]>([]);
   const previewUrlRef = useRef<string | null>(null);
   usePublishEditorVersion(`${model.type}/${model.key}`, version);
 
@@ -76,7 +78,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
           .filter((d) => d.status === "PUBLISHED")
           .map((d) => ({
             key: d.typeKey,
-            label: d.labels?.vi ?? d.labels?.en ?? d.typeKey,
+            labels: d.labels,
           })));
       })
       .catch(() => undefined);
@@ -100,7 +102,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
         identity, model, JSON.stringify(definition), version);
       setVersion(saved.version);
       setSavedJson(JSON.stringify(definition));
-      toastSuccess("Đã lưu");
+      toastSuccess(t('reportDesigner.panels.model.saved' as never));
     } catch (e) {
       toastApiError(e);
       throw e;
@@ -149,7 +151,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
       setPreviewUrl(url);
     } catch (e) {
       const message = e instanceof Error
-        ? e.message : "Không tạo được bản xem trước";
+        ? e.message : t('reportDesigner.panels.model.previewFailed' as never);
       setPreviewError(message);
       toastError(message);
     } finally {
@@ -166,7 +168,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
       const result = await renderReportWithMeta(
         identity, "preview/sample",
         { ...def, page: { ...def.page,
-          watermark: def.page.watermark ?? "MẪU" } },
+          watermark: def.page.watermark ?? t('reportDesigner.panels.model.sampleWatermark' as never) } },
         "PDF", {}, rows);
       setPreviewMode("sample");
       if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
@@ -175,7 +177,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
       setPreviewUrl(url);
     } catch (e) {
       const message = e instanceof Error
-        ? e.message : "Không tạo được bản xem trước mẫu";
+        ? e.message : t('reportDesigner.panels.model.samplePreviewFailed' as never);
       setPreviewError(message);
       toastError(message);
     } finally {
@@ -192,7 +194,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
         identity, "export", def, format, parameters);
       downloadBlob(blob, `${def.key}.${format.toLowerCase()}`);
     } catch (e) {
-      toastError(e instanceof Error ? e.message : "Không xuất được báo cáo");
+      toastError(e instanceof Error ? e.message : t('reportDesigner.panels.model.exportFailed' as never));
     }
   }, [identity]);
 
@@ -205,7 +207,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
         identity, "print", def, "PDF", parameters);
       printBlob(blob);
     } catch (e) {
-      toastError(e instanceof Error ? e.message : "Không in được báo cáo");
+      toastError(e instanceof Error ? e.message : t('reportDesigner.panels.model.printFailed' as never));
     }
   }, [identity]);
 
@@ -244,7 +246,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
             .filter((f) => f.kind === "SCALAR")
             .map((f) => ({
               key: f.name,
-              label: f.labels?.vi ?? f.labels?.en ?? f.name,
+              label: f.labels?.[getLocale()] ?? f.labels?.vi ?? f.labels?.en ?? f.name,
               type: FIELD_TYPE[(f.typeRef ?? "string").toLowerCase()]
                 ?? "STRING",
               sensitive: f.sensitive || undefined,
@@ -280,7 +282,10 @@ export function ReportModelEditor({ identity, model, saveTabId,
       previewMode={previewMode}
       previewLoading={previewLoading}
       previewError={previewError}
-      dataSources={dataSources}
+      dataSources={dataSources.map((d) => ({
+        key: d.key,
+        label: d.labels?.[locale] ?? d.labels?.vi ?? d.labels?.en ?? d.key,
+      }))}
       onDataSourceChange={(key) => void onDataSourceChange(key)}
       pagelessFeed={pagelessFeed}
     />
