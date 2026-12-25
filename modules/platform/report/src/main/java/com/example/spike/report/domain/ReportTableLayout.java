@@ -84,13 +84,20 @@ public final class ReportTableLayout {
                     str(field.get("key")), str(field.get("label")),
                     sensitive));
         }
+        // Every FIELD ref inside an explicit column expression counts
+        // as bound: a computed column over amount must not let the
+        // dynamic template re-expand raw amount beside it.
         Set<String> explicitFieldKeys = new LinkedHashSet<>();
         for (Map<String, Object> column : authored) {
-            Map<String, Object> expression = map(column.get("expression"));
-            if (!Boolean.TRUE.equals(column.get("dynamic"))
-                    && "FIELD".equals(str(expression.get("kind")))) {
-                explicitFieldKeys.add(str(expression.get("ref")));
+            if (!Boolean.TRUE.equals(column.get("dynamic"))) {
+                collectFieldRefs(map(column.get("expression")),
+                        explicitFieldKeys);
             }
+        }
+        Map<String, Map<String, Object>> fieldByKey =
+                new LinkedHashMap<>();
+        for (Map<String, Object> field : datasetFields) {
+            fieldByKey.putIfAbsent(str(field.get("key")), field);
         }
         List<Map<String, Object>> columns = new ArrayList<>();
         List<ReportColumnLayout.Column> specs = new ArrayList<>();
@@ -112,6 +119,16 @@ public final class ReportTableLayout {
                     copy.remove("groupFooterExpression");
                     copy.put("key", leaf.key());
                     copy.put("label", leaf.label());
+                    // Format follows the expanded field type, never a
+                    // verbatim template copy onto a mixed schema.
+                    String format = dynamicFormat(
+                            str(column.get("format")),
+                            fieldByKey.get(leaf.key()));
+                    if (format == null) {
+                        copy.remove("format");
+                    } else {
+                        copy.put("format", format);
+                    }
                     copy.put("expression", Map.of("kind", "FIELD",
                             "ref", leaf.key()));
                     columns.add(copy);
@@ -223,5 +240,59 @@ public final class ReportTableLayout {
 
     static String str(Object value) {
         return value instanceof String s ? s : null;
+    }
+
+    private static void collectFieldRefs(Map<String, Object> expression,
+                                         Set<String> out) {
+        if (expression == null || expression.isEmpty()) {
+            return;
+        }
+        if ("FIELD".equals(str(expression.get("kind")))) {
+            String ref = str(expression.get("ref"));
+            if (ref != null && !"*".equals(ref)) {
+                out.add(ref);
+            }
+        }
+        Object args = expression.get("args");
+        if (args instanceof List<?> list) {
+            for (Object arg : list) {
+                collectFieldRefs(map(arg), out);
+            }
+        }
+    }
+
+    private static final Set<String> NUMBER_FORMATS =
+            Set.of("#,##0", "#,##0.##", "#,##0.00", "0.00%");
+    private static final Set<String> DATE_FORMATS = Set.of("dd/MM/yyyy",
+            "dd/MM/yyyy HH:mm", "dd/MM/yyyy HH:mm:ss", "yyyy-MM-dd",
+            "HH:mm");
+
+    /** Per-field authored format wins; the template format applies
+     *  only when it matches the field type family; otherwise a
+     *  type default (money/date) or no format. */
+    private static String dynamicFormat(String templateFormat,
+                                        Map<String, Object> field) {
+        if (field == null) {
+            return null;
+        }
+        String authored = str(field.get("format"));
+        if (authored != null && !authored.isBlank()) {
+            return authored;
+        }
+        String type = str(field.get("type"));
+        boolean numeric = "NUMBER".equals(type) || "MONEY".equals(type);
+        boolean dated = "DATE".equals(type) || "DATETIME".equals(type);
+        if (templateFormat != null
+                && ((numeric && NUMBER_FORMATS.contains(templateFormat))
+                        || (dated && DATE_FORMATS.contains(
+                                templateFormat)))) {
+            return templateFormat;
+        }
+        return switch (type == null ? "" : type) {
+            case "MONEY" -> "#,##0";
+            case "DATE" -> "dd/MM/yyyy";
+            case "DATETIME" -> "dd/MM/yyyy HH:mm";
+            default -> null;
+        };
     }
 }

@@ -99,6 +99,39 @@ describe("column layout solver (mirror of server)", () => {
     expect(diagnostics[0].message).not.toContain("salary");
   });
 
+  it("dynamic excludes computed-bound field, format follows type", () => {
+    const { columns } = expandColumns([
+      col("amountPlus", 40, { expression: { kind: "BINARY",
+        operator: "ADD", args: [{ kind: "FIELD", ref: "amount" },
+          { kind: "LITERAL", value: 0 }] } }),
+      col("dyn", 40, { dynamic: true, format: "#,##0.00",
+        expression: { kind: "FIELD", ref: "*" } }),
+    ], [
+      { key: "customer", label: "Khách hàng", type: "STRING" },
+      { key: "amount", label: "Số tiền", type: "MONEY" },
+      { key: "due", label: "Hạn", type: "DATE" },
+    ]);
+    expect(columns.map((c) => c.key))
+      .toEqual(["amountPlus", "customer", "due"]);
+    expect(columns[1].format).toBeUndefined();
+    expect(columns[2].format).toBe("dd/MM/yyyy");
+  });
+
+  it("group over dynamic template is a design error", () => {
+    const layout = solveTableLayout(table([
+      col("customer", 60),
+      col("dyn", 40, { dynamic: true,
+        expression: { kind: "FIELD", ref: "*" } }),
+    ], 186, { columnGroups: [{ key: "grp", label: "Nhóm động",
+      children: ["dyn"] }] }), [
+      { key: "customer", label: "Khách hàng", type: "STRING" },
+      { key: "amount", label: "Số tiền", type: "MONEY" },
+    ], 273);
+    expect(layout.ok).toBe(false);
+    expect(layout.diagnostics.some((d) => d.error
+      && d.code === "GROUP_LEAF")).toBe(true);
+  });
+
   it("Vietnamese long header wraps", () => {
     expect(headerLines(
       "Tổng giá trị thanh toán còn phải thu của khách hàng", 30))

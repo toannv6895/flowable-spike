@@ -48,6 +48,29 @@ export type ColumnLayout = {
   diagnostics: ColumnDiagnostic[];
 };
 
+const NUMBER_FORMATS = new Set(["#,##0", "#,##0.##", "#,##0.00", "0.00%"]);
+const DATE_FORMATS = new Set(["dd/MM/yyyy", "dd/MM/yyyy HH:mm",
+  "dd/MM/yyyy HH:mm:ss", "yyyy-MM-dd", "HH:mm"]);
+
+/** Mirror of server dynamicFormat: per-field format wins, template
+ *  format only within its type family, else a type default. */
+export function dynamicFormat(
+  templateFormat: string | undefined, field: DatasetField,
+): string | undefined {
+  if (field.format) return field.format;
+  const numeric = field.type === "NUMBER" || field.type === "MONEY";
+  const dated = field.type === "DATE" || field.type === "DATETIME";
+  if (templateFormat
+    && ((numeric && NUMBER_FORMATS.has(templateFormat))
+      || (dated && DATE_FORMATS.has(templateFormat)))) {
+    return templateFormat;
+  }
+  if (field.type === "MONEY") return "#,##0";
+  if (field.type === "DATE") return "dd/MM/yyyy";
+  if (field.type === "DATETIME") return "dd/MM/yyyy HH:mm";
+  return undefined;
+}
+
 const EPS = 1e-9;
 const CHAR_MM = 1.9;
 
@@ -63,9 +86,16 @@ export function headerLines(label: string, widthMm: number): number {
 export function expandColumns(
   columns: TableColumn[], fields: DatasetField[],
 ): { columns: TableColumn[]; diagnostics: ColumnDiagnostic[] } {
-  const explicit = new Set(columns
-    .filter((c) => !c.dynamic && c.expression.kind === "FIELD")
-    .map((c) => c.expression.ref));
+  const explicit = new Set<string>();
+  const collectRefs = (expr: TableColumn["expression"]): void => {
+    if (expr.kind === "FIELD" && expr.ref && expr.ref !== "*") {
+      explicit.add(expr.ref);
+    }
+    for (const arg of expr.args ?? []) collectRefs(arg);
+  };
+  for (const c of columns) {
+    if (!c.dynamic) collectRefs(c.expression);
+  }
   const out: TableColumn[] = [];
   const diagnostics: ColumnDiagnostic[] = [];
   for (const column of columns) {
@@ -82,7 +112,7 @@ export function expandColumns(
       out.push({
         ...column, dynamic: undefined, footerExpression: undefined,
         groupFooterExpression: undefined, key: field.key,
-        label: field.label,
+        label: field.label, format: dynamicFormat(column.format, field),
         expression: { kind: "FIELD", ref: field.key },
       });
     }
@@ -258,7 +288,16 @@ export function solveTableLayout(
   const collect = (group: ColumnGroup, into: string[]): void => {
     for (const child of group.children) {
       if (typeof child === "string") {
-        if (byKey.has(child)) into.push(child);
+        if (byKey.has(child)) {
+          into.push(child);
+        } else {
+          // Hidden/unknown/dynamic-template leaf: design error,
+          // never a silently dropped group header (server mirror).
+          diagnostics.push({ code: "GROUP_LEAF", error: true,
+            message: "Nhóm cột chứa cột không hiển thị, cột mẫu "
+              + "động hoặc cột không tồn tại" });
+          ok = false;
+        }
       } else {
         collect(child, into);
       }

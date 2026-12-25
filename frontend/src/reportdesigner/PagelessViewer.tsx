@@ -384,7 +384,7 @@ export default function PagelessViewer({ value, parameters = {},
           const totalKey = variable?.expression?.ref;
           return (
             <div className="rd-pl-field">
-              <span>{variable?.label ?? "Tổng"}</span>
+              <span>{(totalKey ? fieldOf(totalKey)?.label : undefined) ?? "Tổng"}</span>
               <strong>
                 {real && totalKey && feedState.totals[totalKey] != null
                   ? formatPagelessTotal(feedState.totals[totalKey])

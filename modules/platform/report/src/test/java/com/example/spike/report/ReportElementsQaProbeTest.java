@@ -25,11 +25,11 @@ import com.example.spike.report.domain.ReportTableLayout;
 
 /**
  * QA D (2026-12-25) adversarial probes: dynamic columns, master-detail,
- * palette defaults and empty data. Several tests are CHARACTERISATION
- * pins of behaviour that FAILS the QA oracle (see
- * report-elements-qa-20261225/REPORT.md); they exist so a fix is a
- * deliberate, reviewed change to the pin, not a silent drift. They are
- * not evidence that the pinned behaviour is correct.
+ * palette defaults and empty data. Originally CHARACTERISATION pins of
+ * behaviour that FAILED the QA oracle; updated 2026-12-25 on the
+ * integration branch after the element/master-detail/dynamic fixes
+ * landed, so each test now asserts the oracle behaviour. Remaining
+ * partials (e.g. RELATION lookup) stay pinned as such.
  */
 class ReportElementsQaProbeTest {
 
@@ -138,12 +138,11 @@ class ReportElementsQaProbeTest {
                 "hidden region became a visible leaf");
     }
 
-    /** CHARACTERISATION (oracle FAIL): a field already bound through a
-     * computed (non-FIELD) explicit column is duplicated as a raw
-     * dynamic column, because exclusion only sees FIELD-kind columns.
-     * Fix should collect every FIELD ref inside explicit expressions. */
+    /** Oracle: a field bound through a computed (non-FIELD) explicit
+     * column is not duplicated as a raw dynamic column; exclusion
+     * collects every FIELD ref inside explicit expressions. */
     @Test
-    void dynamicDuplicatesFieldBoundByComputedColumn() {
+    void dynamicDoesNotDuplicateComputedBoundField() {
         Map<String, Object> computed = Map.of("kind", "BINARY",
                 "operator", "ADD",
                 "args", List.of(fieldRef("amount"),
@@ -158,40 +157,41 @@ class ReportElementsQaProbeTest {
                 0.01);
         List<String> keys = parsed.columns().stream()
                 .map(c -> String.valueOf(c.get("key"))).toList();
-        assertTrue(keys.contains("amountPlus") && keys.contains("amount"),
-                "pin changed: dynamic no longer duplicates computed "
-                        + "field, update QA report: " + keys);
+        assertTrue(keys.contains("amountPlus"), keys.toString());
+        assertFalse(keys.contains("amount"),
+                "dynamic duplicated computed-bound field: " + keys);
+        assertTrue(keys.contains("customer")
+                && keys.contains("region"), keys.toString());
     }
 
-    /** CHARACTERISATION (oracle FAIL): the dynamic template's format is
-     * copied verbatim onto every expanded field, including STRING
-     * fields, so one authored format cannot be right for a mixed-type
-     * schema. Fix should derive format from field type. */
+    /** Oracle: the dynamic template format applies only within its
+     * type family; a STRING field gets no numeric format while a
+     * MONEY field keeps the authored numeric pattern. */
     @Test
-    void dynamicTemplateFormatCopiedToStringField() {
+    void dynamicFormatFollowsFieldType() {
         Map<String, Object> table = tableElement(List.of(
                 column("dyn", "Cột động", fieldRef("*"), 40,
                         Map.of("dynamic", true, "minWidth", mm(20),
-                                "format", "MONEY_VND"))),
+                                "format", "#,##0.00"))),
                 Map.of());
         var parsed = ReportTableLayout.parse(table, baseFields(), 273,
                 0.01);
         var customer = parsed.columns().stream()
                 .filter(c -> "customer".equals(c.get("key")))
                 .findFirst().orElseThrow();
-        assertEquals("MONEY_VND", customer.get("format"),
-                "pin changed: dynamic format is now type-aware, "
-                        + "update QA report");
+        assertEquals(null, customer.get("format"),
+                "numeric format leaked onto STRING field");
+        var amount = parsed.columns().stream()
+                .filter(c -> "amount".equals(c.get("key")))
+                .findFirst().orElseThrow();
+        assertEquals("#,##0.00", amount.get("format"));
     }
 
-    /** CHARACTERISATION (oracle FAIL): grouping the dynamic template
-     * itself validates cleanly; GROUP_LEAF is only a warning the
-     * validator does not promote, so the authored group header is
-     * silently dropped from canvas and print while save/read-back
-     * still shows the group. Same for a group over a hidden, sensitive
-     * or renamed field. */
+    /** Oracle: grouping the dynamic template (or a hidden/sensitive/
+     * renamed leaf) is a loud design error, never a silently dropped
+     * group header. */
     @Test
-    void columnGroupOverDynamicTemplateSilentlyDropped() {
+    void columnGroupOverDynamicTemplateIsDesignError() {
         Map<String, Object> table = tableElement(List.of(
                 column("customer", "Khách hàng", fieldRef("customer"),
                         60, Map.of()),
@@ -203,14 +203,13 @@ class ReportElementsQaProbeTest {
         Map<String, Object> def = definition(baseFields(),
                 List.of(band("detail", "DETAIL", List.of(table))));
         var errors = new ReportDefinitionValidator().validate(def);
-        assertTrue(errors.isEmpty(),
-                "pin changed: group over dynamic template now "
-                        + "rejected, update QA report: " + errors);
+        assertTrue(errors.stream().anyMatch(e ->
+                e.message().contains("Nhóm cột")), errors.toString());
         var parsed = ReportTableLayout.parse(table, baseFields(), 273,
                 0.01);
-        assertTrue(parsed.result().spans().isEmpty(),
-                "pin changed: group header now rendered: "
-                        + parsed.result().spans());
+        assertTrue(parsed.result().diagnostics().stream().anyMatch(d ->
+                d.error() && "GROUP_LEAF".equals(d.code())),
+                parsed.result().diagnostics().toString());
     }
 
     /** Oracle: schema growth past the column cap is a loud design
@@ -232,17 +231,24 @@ class ReportElementsQaProbeTest {
                 e.message().contains("50")), errors.toString());
     }
 
-    /** CHARACTERISATION (oracle FAIL / not built): master-detail has
-     * no data path — CHILD_COLLECTION and RELATION fields are dropped
-     * from the report catalog, so invoice lines under a header cannot
-     * be bound at all; only flat grouping remains. */
+    /** Oracle: CHILD_COLLECTION is catalogued as a detail source and
+     * REFERENCE as a STRING display field (never a raw UUID), so
+     * invoice header + lines can be bound. RELATION lookup remains
+     * not-built and stays dropped (partial pin). */
     @Test
-    void catalogDropsChildCollectionAndRelationFields() {
-        FieldDef lines = new FieldDef("lines", "child:invoice_line",
+    void catalogExposesDetailAndReferenceFields() {
+        FieldDef lines = new FieldDef("lines", null,
                 FieldKind.CHILD_COLLECTION, false, false, false, false,
-                false, null, null, null, null, null, null, null, null,
+                false, null, null, null, null, null, null, null,
+                new FieldDef.ChildDef("invoice_line", "lineNo"),
                 Map.of(), null, false, false, null, null);
-        FieldDef customerRef = new FieldDef("customerRef", "ref:customer",
+        FieldDef customerRef = new FieldDef("customerRef", null,
+                FieldKind.REFERENCE, false, false, false, false, false,
+                null, null, null, null, null, null,
+                new FieldDef.ReferenceDef("customer",
+                        FieldDef.OnDeleteBehavior.BLOCK),
+                null, Map.of(), null, false, false, null, null);
+        FieldDef relationRef = new FieldDef("relationRef", "ref:customer",
                 FieldKind.RELATION, false, false, false, false, false,
                 null, null, null, null, null, null, null, null,
                 Map.of(), null, false, false, null, null);
@@ -250,34 +256,36 @@ class ReportElementsQaProbeTest {
                 "invoice", 1,
                 RecordTypeDefinition.DefinitionStatus.PUBLISHED, null,
                 List.of(ReportTestSupport.field("customer", "text",
-                        false), lines, customerRef),
+                        false), lines, customerRef, relationRef),
                 List.of("access-design"), "DRAFT", "hash", Map.of());
         var resolver = new ReportDatasetResolver(
                 ReportTestSupport.store(Optional.of(type),
                         new RecordPage(List.of(), null, 0), null),
-                ReportTestSupport.gate(Set.of("customer"), Set.of(),
+                ReportTestSupport.gate(Set.of("customer", "customerRef"), Set.of(),
                         null));
         ActorContext actor = new ActorContext("tenant-a", "user-a",
                 Set.of("access-design"), ActorContext.Source.UI);
-        List<String> keys = resolver
-                .catalog(actor, "RECORD_TYPE", "invoice").fields()
-                .stream()
+        var catalog = resolver.catalog(actor, "RECORD_TYPE", "invoice");
+        List<String> keys = catalog.fields().stream()
                 .map(ReportDatasetResolver.CatalogField::key).toList();
         assertTrue(keys.contains("customer"), keys.toString());
         assertFalse(keys.contains("lines"),
-                "pin changed: child collection now catalogued, "
-                        + "update QA report: " + keys);
-        assertFalse(keys.contains("customerRef"),
-                "pin changed: relation now catalogued, "
-                        + "update QA report: " + keys);
+                "child collection must be a detail, not a flat field");
+        assertEquals(1, catalog.details().size());
+        assertEquals("lines", catalog.details().get(0).childField());
+        assertTrue(catalog.fields().stream().anyMatch(f ->
+                f.key().equals("customerRef")
+                        && f.type().equals("STRING")),
+                "reference display field missing: " + keys);
+        assertFalse(keys.contains("relationRef"),
+                "RELATION lookup is still not-built (partial pin)");
     }
 
-    /** CHARACTERISATION (oracle FAIL): zero real rows resolve to one
-     * synthetic blank row while totalCount stays 0, so detail/count/
-     * aggregate surfaces disagree with the reported total and the
-     * NO_DATA band can never fire through the service path. */
+    /** Oracle: zero real rows resolve to zero rows with totalCount 0,
+     * so the NO_DATA band / ALL_SECTIONS_NO_DETAIL path can fire and
+     * count/aggregate surfaces agree with the reported total. */
     @Test
-    void emptyRealDataResolvesToOneBlankRow() {
+    void emptyRealDataResolvesToZeroRows() {
         var resolver = new ReportDatasetResolver(
                 ReportTestSupport.store(
                         new RecordPage(List.of(), null, 0), null),
@@ -290,42 +298,57 @@ class ReportElementsQaProbeTest {
                 ReportTestSupport.definition(), Map.of(),
                 Operation.READ, 500, true);
         assertEquals(0, resolved.totalCount());
-        assertEquals(1, resolved.rows().size(),
-                "pin changed: empty data no longer blank-rowed, "
-                        + "update QA report");
-        assertTrue(resolved.rows().get(0).values().stream()
-                .allMatch(v -> v == null));
+        assertEquals(0, resolved.rows().size(),
+                "empty data must not fabricate a blank row");
     }
 
-    /** Palette-default contract pins: the values the designer creates
-     * for CHART (COLUMN/DONUT), TOC (no entries) and CONTAINER (no
-     * children) are rejected by the server validator, so create ->
-     * preview fails out of the box. Fix belongs to the FE defaults /
-     * editors; this pin proves the server side of the mismatch. */
+    /** Palette-default contract: the values the designer now creates
+     * for CHART (COLUMN), TOC (seeded entries) and CONTAINER (one
+     * child) pass the server validator in their legal bands, so
+     * create -> preview works out of the box. The old empty TOC /
+     * container shapes stay rejected (fail-closed, not silently
+     * repaired). */
     @Test
-    void paletteDefaultsForChartTocContainerRejectedByServer() {
+    void paletteDefaultsAcceptedByServer() {
         Map<String, Object> chart = element("chart", "CHART",
                 Map.of("chart", Map.of("chartType", "COLUMN",
                         "categoryExpression", fieldRef("region"),
                         "valueExpression", fieldRef("amount"))));
         Map<String, Object> toc = element("toc", "TOC",
-                Map.of("toc", Map.of("maxLevel", 3)));
+                Map.of("toc", Map.of("maxLevel", 3, "entries",
+                        List.of(Map.of("label", "Mục 1", "level", 1),
+                                Map.of("label", "Mục 2", "level", 1),
+                                Map.of("label", "Mục con",
+                                        "level", 2)))));
         Map<String, Object> container = element("box", "CONTAINER",
-                Map.of("container", Map.of("children", List.of())));
+                Map.of("container", Map.of("children", List.of(
+                        element("boxChild", "TEXT",
+                                Map.of("text", "Nhãn"))))));
         Map<String, Object> def = definition(baseFields(), List.of(
                 band("title", "TITLE", List.of(toc)),
-                band("detail", "DETAIL", List.of(chart, container))));
+                band("detail", "DETAIL", List.of(container)),
+                band("summary", "SUMMARY", List.of(chart))));
         var errors = new ReportDefinitionValidator().validate(def);
-        assertTrue(errors.size() >= 3,
-                "expected chart+toc+container defaults rejected: "
-                        + errors);
+        assertTrue(errors.isEmpty(),
+                "palette defaults must validate: " + errors);
+
+        Map<String, Object> emptyToc = element("toc", "TOC",
+                Map.of("toc", Map.of("maxLevel", 3)));
+        Map<String, Object> emptyBox = element("box", "CONTAINER",
+                Map.of("container", Map.of("children", List.of())));
+        Map<String, Object> bad = definition(baseFields(), List.of(
+                band("title", "TITLE", List.of(emptyToc)),
+                band("detail", "DETAIL", List.of(emptyBox))));
+        assertTrue(new ReportDefinitionValidator().validate(bad)
+                        .size() >= 2,
+                "empty toc/container must stay rejected");
     }
 
-    /** CHARACTERISATION (oracle FAIL): aggregate elements in DETAIL
-     * and a table in SUMMARY validate cleanly, so a chart repeats per
-     * row and a table prints once with no placement warning. */
+    /** Oracle: aggregate elements in DETAIL and a table in SUMMARY
+     * are placement design errors, so a chart cannot repeat per row
+     * and a table cannot print once by accident. */
     @Test
-    void aggregatePlacementHasNoGuard() {
+    void aggregatePlacementIsGuarded() {
         Map<String, Object> chart = element("chart", "CHART",
                 Map.of("chart", Map.of("chartType", "BAR",
                         "categoryExpression", fieldRef("region"),
@@ -337,8 +360,8 @@ class ReportElementsQaProbeTest {
                 band("detail", "DETAIL", List.of(chart)),
                 band("summary", "SUMMARY", List.of(table))));
         var errors = new ReportDefinitionValidator().validate(def);
-        assertTrue(errors.isEmpty(),
-                "pin changed: placement guard added, update QA "
-                        + "report: " + errors);
+        assertEquals(2, errors.stream()
+                .filter(e -> "REPORT_ELEMENT_PLACEMENT"
+                        .equals(e.code())).count(), errors.toString());
     }
 }

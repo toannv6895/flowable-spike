@@ -505,10 +505,12 @@ public final class ReportColumnLayout {
                 ? List.of() : group.children()) {
             if (child instanceof String key) {
                 if (!order.containsKey(key)) {
-                    // Hidden/unknown leaf: no key echoed back.
-                    diagnostics.add(new Diagnostic("GROUP_LEAF", -1, false,
-                            "Nhóm cột chứa cột không hiển thị hoặc "
-                                    + "không tồn tại, đã bỏ khỏi tiêu đề nhóm"));
+                    // Hidden/unknown/dynamic-template leaf: design
+                    // error, never a silently dropped group header.
+                    // No key echoed back (may name a masked field).
+                    diagnostics.add(new Diagnostic("GROUP_LEAF", -1, true,
+                            "Nhóm cột chứa cột không hiển thị, cột mẫu "
+                                    + "động hoặc cột không tồn tại"));
                     continue;
                 }
                 if (!groupedLeaves.add(key)) {
