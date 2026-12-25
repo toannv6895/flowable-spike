@@ -14,6 +14,7 @@
 # Data Source custom providers 2026-12-25 (ADR-0013): 5 edge provider -> datasource.api (recordstore/dataobject/datadictionary/masterdata/serviceregistry), moduleEdges 217->222, recordmodel api +listCurrent. Exact import counts re-measured by ratchet in QA gate.
 # Data Source system providers 2026-12-25 (ADR-0013): 6 edge provider/gate -> datasource.api (work/identity/org/content/audit/security), moduleEdges 211->217. Exact import counts re-measured by ratchet in QA gate.
 # Data Source registry 2026-12-25 (ADR-0013): module platform 43 datasource (kernel+web only), edge datasource->web=1, modules 42->43, moduleEdges 210->211. Exact counts re-measured by ArchitectureRatchetTest in this branch.
+# Allocation P0 2026-12-25 (ADR-0014): module platform allocation, canh allocation->audit=1/recordstore=4/security=4, cross +12, kernel +3, apiSurfaceAllocation tripwire tu dau. Exact, no buffer.
 # Application permission sync 2026-12-25 (integrator): workspaceapp->recordstore/security managed grant sync + recordstore->audit, cross 1182->1198, moduleEdges 208->210, recordstore api 51/159->52/160 (ManagedDataGrantSync). Exact, no buffer; removal: move sync behind design port.
 # Branch review merge 2026-12-25: apiSurfaceFormPublicMembers 287->289 exact do 2 hang schema FieldWrapper ACCESSIBILITY_TEXT/HEADING_LEVEL (sailwind-learnings), khong canh/module moi, khong buffer.
 # Grid full integrator 2026-12-25 (ADR-0012): grid backend trong
@@ -719,10 +720,16 @@ metric.frameworkApiDatasource=0
 metric.apiSurfaceReportClasses=2
 metric.apiSurfaceReportPublicMembers=6
 metric.frameworkApiReport=0
+metric.apiSurfaceAllocationClasses=3
+metric.apiSurfaceAllocationPublicMembers=14
+metric.frameworkApiAllocation=0
 edge.action->cmmn=2
 edge.action->engineshared=2
 edge.action->form=2
 edge.action->web=1
+edge.allocation->audit=1
+edge.allocation->recordstore=4
+edge.allocation->security=4
 edge.assignment->audit=2
 edge.assignment->engineshared=3
 edge.assignment->identity=2

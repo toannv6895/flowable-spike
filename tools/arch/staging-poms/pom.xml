@@ -40,6 +40,7 @@
         <module>modules/core/dmn</module>
         <module>modules/core/engineshared</module>
         <module>modules/platform/action</module>
+        <module>modules/platform/allocation</module>
         <module>modules/platform/assignment</module>
         <module>modules/platform/audit</module>
         <module>modules/platform/comments</module>
@@ -84,6 +85,11 @@
             <dependency>
                 <groupId>com.example</groupId>
                 <artifactId>spike-action</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.example</groupId>
+                <artifactId>spike-allocation</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

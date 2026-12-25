@@ -135,6 +135,7 @@ const TYPE_ICONS: Partial<Record<ComponentType, ReactComponentType>> = {
   operationsPanel: CheckSquareFilled,
   commandBar: MenuOutlined,
   sidePanel: LayoutOutlined,
+  allocationPanel: SplitCellsOutlined,
   hidden: EyeInvisibleOutlined,
 };
 

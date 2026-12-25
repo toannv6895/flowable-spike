@@ -93,6 +93,7 @@ GROUPS = {
     "report": "Trình bày & biểu mẫu",
     "recordstore": "Dữ liệu, nội dung & truy vấn",
     "datasource": "Dữ liệu, nội dung & truy vấn",
+    "allocation": "Vận hành nghiệp vụ",
 }
 
 
