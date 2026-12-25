@@ -18,7 +18,8 @@ public record RecordTemplateSummary(String templateKey, int version,
                                     int printTemplateCount,
                                     int sampleRowCount,
                                     int screenCount,
-                                    List<String> typeKeys) {
+                                    List<String> typeKeys,
+                                    List<String> dependsOn) {
 
     public RecordTemplateSummary {
         labels = labels == null ? Map.of() : Map.copyOf(labels);
@@ -27,5 +28,7 @@ public record RecordTemplateSummary(String templateKey, int version,
         domainLabels = domainLabels == null ? Map.of()
                 : Map.copyOf(domainLabels);
         typeKeys = typeKeys == null ? List.of() : List.copyOf(typeKeys);
+        dependsOn = dependsOn == null ? List.of()
+                : List.copyOf(dependsOn);
     }
 }

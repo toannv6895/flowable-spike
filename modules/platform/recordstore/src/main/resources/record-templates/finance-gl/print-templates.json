@@ -1,0 +1,52 @@
+[
+  {
+    "key": "fin_journal_entry_print",
+    "labels": {
+      "vi": "Phiếu kế toán",
+      "en": "Journal voucher"
+    },
+    "definition": {
+      "typeKey": "fin_journal_entry",
+      "titleField": "code",
+      "fields": [
+        "code",
+        "entryDate",
+        "sourceCode",
+        "description",
+        "totalDebit",
+        "totalCredit"
+      ],
+      "childField": "lines",
+      "childFields": [
+        "accountCode",
+        "accountName",
+        "partnerCode",
+        "debit",
+        "credit"
+      ],
+      "totalFields": [
+        "debit",
+        "credit"
+      ]
+    }
+  },
+  {
+    "key": "fin_trial_balance_print",
+    "labels": {
+      "vi": "Bảng cân đối phát sinh",
+      "en": "Trial balance"
+    },
+    "definition": {
+      "typeKey": "fin_account_period_balance",
+      "titleField": "code",
+      "fields": [
+        "accountCode",
+        "accountName",
+        "periodCode",
+        "debitTotal",
+        "creditTotal",
+        "balance"
+      ]
+    }
+  }
+]

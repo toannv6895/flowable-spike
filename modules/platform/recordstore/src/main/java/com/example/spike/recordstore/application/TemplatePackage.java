@@ -29,7 +29,17 @@ public record TemplatePackage(String templateKey, int version,
                               List<SampleRow> sampleRows,
                               List<ScreenDefinition> screens,
                               List<SurfaceAccess> surfaceAccess,
-                              List<RecordApprovalBinding> approvals) {
+                              List<RecordApprovalBinding> approvals,
+                              List<Dependency> dependsOn) {
+
+    /**
+     * Gói phụ thuộc phải cài trước trong cùng tenant (manifest
+     * {@code dependsOn}): gói này được phép tham chiếu loại/hành
+     * động/báo cáo của gói phụ thuộc; preview/cài bị chặn khi gói
+     * phụ thuộc chưa cài đủ version tối thiểu. Không tự cài ngầm.
+     */
+    public record Dependency(String templateKey, int minVersion) {
+    }
 
 
     /**
@@ -63,7 +73,7 @@ public record TemplatePackage(String templateKey, int version,
                            List<ScreenDefinition> screens) {
         this(templateKey, version, labels, descriptions, domainLabels,
                 null, types, actions, grants, reports, printTemplates,
-                sampleRows, screens, List.of(), List.of());
+                sampleRows, screens, List.of(), List.of(), List.of());
     }
 
     /**
@@ -117,7 +127,28 @@ public record TemplatePackage(String templateKey, int version,
         this(templateKey, version, labels, descriptions,
                 domainLabels, workspaceApp, types, actions, grants,
                 reports, printTemplates, sampleRows, screens,
-                List.of(), List.of());
+                List.of(), List.of(), List.of());
+    }
+
+    /** Constructor tương thích gói chưa khai phụ thuộc. */
+    public TemplatePackage(String templateKey, int version,
+                           Map<String, String> labels,
+                           Map<String, String> descriptions,
+                           Map<String, String> domainLabels,
+                           WorkspaceApp workspaceApp,
+                           List<RecordTypeDefinition> types,
+                           List<DataActionDefinition> actions,
+                           List<DataGrant> grants,
+                           List<NamedDefinition> reports,
+                           List<NamedDefinition> printTemplates,
+                           List<SampleRow> sampleRows,
+                           List<ScreenDefinition> screens,
+                           List<SurfaceAccess> surfaceAccess,
+                           List<RecordApprovalBinding> approvals) {
+        this(templateKey, version, labels, descriptions,
+                domainLabels, workspaceApp, types, actions, grants,
+                reports, printTemplates, sampleRows, screens,
+                surfaceAccess, approvals, List.of());
     }
 
     /** Định nghĩa báo cáo/mẫu in đóng gói: khoá + nhãn + thân JSON. */
@@ -179,6 +210,8 @@ public record TemplatePackage(String templateKey, int version,
                 : List.copyOf(surfaceAccess);
         approvals = approvals == null ? List.of()
                 : List.copyOf(approvals);
+        dependsOn = dependsOn == null ? List.of()
+                : List.copyOf(dependsOn);
     }
 
     public RecordTemplateSummary summary() {
@@ -188,6 +221,8 @@ public record TemplatePackage(String templateKey, int version,
                 printTemplates.size(), sampleRows.size(),
                 screens.size(),
                 types.stream().map(RecordTypeDefinition::typeKey)
+                        .toList(),
+                dependsOn.stream().map(Dependency::templateKey)
                         .toList());
     }
 }

@@ -32,6 +32,7 @@ const STRINGS = {
     actions: 'hành động',
     screens: 'màn hình',
     sampleRows: 'dòng mẫu',
+    requires: 'cần gói',
     create: 'Tạo mới',
     already: 'Đã có',
     merge: 'Hợp nhất quyền',
@@ -57,6 +58,7 @@ const STRINGS = {
     actions: 'actions',
     screens: 'screens',
     sampleRows: 'sample rows',
+    requires: 'requires',
     create: 'Create',
     already: 'Present',
     merge: 'Merge access',
@@ -90,6 +92,9 @@ export function summaryLine(
     `${summary.actionCount} ${templateText(locale, 'actions')}`,
     `${summary.screenCount ?? 0} ${templateText(locale, 'screens')}`,
     `${summary.sampleRowCount} ${templateText(locale, 'sampleRows')}`,
+    ...(summary.dependsOn?.length
+      ? [`${templateText(locale, 'requires')} ${summary.dependsOn.join(', ')}`]
+      : []),
   ].join(' · ');
 }
 

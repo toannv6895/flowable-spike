@@ -1,6 +1,7 @@
 package com.example.spike.recordstore.application;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -63,8 +64,24 @@ public class RecordTemplateService {
             TemplateInstallExecutor.InstallOptions options) {
         requireDesigner(actor);
         validateOptions(options);
-        return executor.preview(actor, requirePackage(templateKey),
-                options);
+        TemplatePackage pkg = requirePackage(templateKey);
+        TemplateInstallPreview preview =
+                executor.preview(actor, pkg, options);
+        List<TemplateInstallPreview.Item> depItems =
+                dependencyItems(actor, pkg, options);
+        if (depItems.isEmpty()) {
+            return preview;
+        }
+        List<TemplateInstallPreview.Item> items =
+                new ArrayList<>(depItems);
+        items.addAll(preview.items());
+        boolean depsOk = depItems.stream().allMatch(item ->
+                item.action() == TemplateInstallPreview.ItemAction
+                        .ALREADY_INSTALLED);
+        return new TemplateInstallPreview(preview.templateKey(),
+                preview.version(), preview.cloneSuffix(),
+                preview.installable() && depsOk, items,
+                preview.sampleRowCount(), preview.warnings());
     }
 
     public TemplateInstallResult install(
@@ -78,6 +95,23 @@ public class RecordTemplateService {
             throw new RecordStoreException(
                     TemplateErrorCodes.UNAVAILABLE,
                     "Cài template cần kho PostgreSQL");
+        }
+        List<TemplateInstallPreview.Item> depItems =
+                dependencyItems(actor, pkg, options);
+        boolean depsOk = depItems.stream().allMatch(item ->
+                item.action() == TemplateInstallPreview.ItemAction
+                        .ALREADY_INSTALLED);
+        if (!depsOk) {
+            return new TemplateInstallResult(pkg.templateKey(),
+                    pkg.version(), options.suffix(),
+                    TemplateInstallResult.Status.BLOCKED,
+                    depItems.stream().map(item ->
+                            new TemplateInstallResult.Step(
+                                    item.kind().name(), item.key(),
+                                    TemplateInstallResult.StepOutcome
+                                            .CONFLICT,
+                                    item.detail())).toList(),
+                    actor.userId(), Instant.now());
         }
         String claimToken = UUID.randomUUID().toString();
         Instant now = Instant.now();
@@ -141,6 +175,63 @@ public class RecordTemplateService {
         } catch (RuntimeException e) {
             return TemplateInstallResult.Status.PARTIAL;
         }
+    }
+
+    /**
+     * Cổng phụ thuộc gói: mỗi {@code dependsOn} phải đã cài trong
+     * cùng tenant (cùng hậu tố nhân bản) ở trạng thái hoàn tất với
+     * version >= tối thiểu. Nhân bản gói có phụ thuộc bị chặn vì
+     * tham chiếu loại của gói phụ thuộc chưa đổi tên theo hậu tố.
+     * Thiếu kho lịch sử cài = chưa chứng minh được phụ thuộc, chặn
+     * fail-closed thay vì cài nửa vời.
+     */
+    private List<TemplateInstallPreview.Item> dependencyItems(
+            ActorContext actor, TemplatePackage pkg,
+            TemplateInstallExecutor.InstallOptions options) {
+        if (pkg.dependsOn().isEmpty()) {
+            return List.of();
+        }
+        if (!options.suffix().isEmpty()) {
+            return List.of(new TemplateInstallPreview.Item(
+                    TemplateInstallPreview.ItemKind.DEPENDENCY,
+                    pkg.templateKey(),
+                    TemplateInstallPreview.ItemAction.CONFLICT,
+                    "Gói có phụ thuộc chưa hỗ trợ nhân bản "
+                            + "cloneSuffix"));
+        }
+        TemplateInstallRepository repository =
+                installs.getIfAvailable();
+        List<TemplateInstallRepository.InstallRecord> records =
+                repository == null ? List.of()
+                        : repository.list(actor.tenantId());
+        List<TemplateInstallPreview.Item> out = new ArrayList<>();
+        for (TemplatePackage.Dependency dep : pkg.dependsOn()) {
+            boolean satisfied = records.stream().anyMatch(record ->
+                    record.templateKey().equals(dep.templateKey())
+                            && record.version() >= dep.minVersion()
+                            && options.suffix().equals(
+                                    record.cloneSuffix())
+                            && (TemplateInstallResult.Status.INSTALLED
+                                    .name().equals(record.status())
+                                    || TemplateInstallResult.Status
+                                            .ALREADY_INSTALLED.name()
+                                            .equals(record.status())));
+            out.add(new TemplateInstallPreview.Item(
+                    TemplateInstallPreview.ItemKind.DEPENDENCY,
+                    dep.templateKey(),
+                    satisfied
+                            ? TemplateInstallPreview.ItemAction
+                                    .ALREADY_INSTALLED
+                            : TemplateInstallPreview.ItemAction
+                                    .CONFLICT,
+                    satisfied
+                            ? "Gói phụ thuộc đã cài"
+                            : "Cài gói " + dep.templateKey()
+                                    + " (version >= "
+                                    + dep.minVersion()
+                                    + ") trước khi cài gói này"));
+        }
+        return out;
     }
 
     private TemplatePackage requirePackage(String templateKey) {

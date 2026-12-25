@@ -1,0 +1,1575 @@
+[
+  {
+    "typeKey": "fin_account",
+    "labels": {
+      "vi": "Tài khoản kế toán",
+      "en": "Chart of accounts account"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "accountant",
+      "chief-accountant",
+      "manager",
+      "admin"
+    ],
+    "transitions": [
+      {
+        "name": "deactivate",
+        "fromStatuses": [
+          "ACTIVE"
+        ],
+        "toStatus": "INACTIVE",
+        "labels": {
+          "vi": "Ngừng dùng",
+          "en": "Deactivate"
+        },
+        "callerGroups": [
+          "chief-accountant",
+          "manager"
+        ]
+      },
+      {
+        "name": "activate",
+        "fromStatuses": [
+          "INACTIVE"
+        ],
+        "toStatus": "ACTIVE",
+        "labels": {
+          "vi": "Dùng lại",
+          "en": "Reactivate"
+        },
+        "callerGroups": [
+          "chief-accountant",
+          "manager"
+        ]
+      }
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Số hiệu tài khoản",
+          "en": "Account code"
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "searchable": true,
+        "order": 1
+      },
+      {
+        "name": "name",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Tên tài khoản",
+          "en": "Account name"
+        },
+        "required": true,
+        "searchable": true,
+        "order": 2
+      },
+      {
+        "name": "accountType",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Loại tài khoản",
+          "en": "Account type"
+        },
+        "required": true,
+        "indexed": true,
+        "defaultExpression": "'ASSET'",
+        "order": 3
+      },
+      {
+        "name": "normalSide",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Bên dư",
+          "en": "Normal side"
+        },
+        "required": true,
+        "defaultExpression": "'DEBIT'",
+        "order": 4
+      },
+      {
+        "name": "parentCode",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Tài khoản cha",
+          "en": "Parent account code"
+        },
+        "indexed": true,
+        "order": 5
+      },
+      {
+        "name": "reportLine",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Dòng báo cáo tài chính",
+          "en": "Financial statement line"
+        },
+        "indexed": true,
+        "order": 6
+      },
+      {
+        "name": "isPostable",
+        "typeRef": "boolean",
+        "labels": {
+          "vi": "Cho phép ghi sổ",
+          "en": "Postable"
+        },
+        "defaultExpression": "true",
+        "order": 7
+      },
+      {
+        "name": "branch",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "defaultExpression": "'HQ'",
+        "indexed": true,
+        "order": 8
+      },
+      {
+        "name": "debitTotal",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Luỹ kế Nợ",
+          "en": "Cumulative debit"
+        },
+        "movement": {
+          "scale": 2,
+          "reversalGuard": "enforce"
+        },
+        "aggregatable": true,
+        "order": 9
+      },
+      {
+        "name": "creditTotal",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Luỹ kế Có",
+          "en": "Cumulative credit"
+        },
+        "movement": {
+          "scale": 2,
+          "reversalGuard": "enforce"
+        },
+        "aggregatable": true,
+        "order": 10
+      },
+      {
+        "name": "balance",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Số dư (Nợ-Có)",
+          "en": "Balance (debit-credit)"
+        },
+        "computedExpression": "debitTotal - creditTotal",
+        "aggregatable": true,
+        "order": 11
+      }
+    ]
+  },
+  {
+    "typeKey": "fin_period",
+    "labels": {
+      "vi": "Kỳ kế toán",
+      "en": "Accounting period"
+    },
+    "initialStatus": "OPEN",
+    "allowedGroups": [
+      "accountant",
+      "chief-accountant",
+      "manager",
+      "admin"
+    ],
+    "transitions": [
+      {
+        "name": "lock",
+        "fromStatuses": [
+          "OPEN"
+        ],
+        "toStatus": "LOCKED",
+        "labels": {
+          "vi": "Khoá sổ kỳ",
+          "en": "Lock period"
+        },
+        "callerGroups": [
+          "chief-accountant"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "unlock",
+        "fromStatuses": [
+          "LOCKED"
+        ],
+        "toStatus": "OPEN",
+        "labels": {
+          "vi": "Mở khoá kỳ",
+          "en": "Unlock period"
+        },
+        "callerGroups": [
+          "chief-accountant"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "close",
+        "fromStatuses": [
+          "LOCKED"
+        ],
+        "toStatus": "CLOSED",
+        "labels": {
+          "vi": "Đóng kỳ",
+          "en": "Close period"
+        },
+        "callerGroups": [
+          "chief-accountant"
+        ],
+        "actionOnly": true
+      }
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã kỳ",
+          "en": "Period code"
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "searchable": true,
+        "order": 1
+      },
+      {
+        "name": "name",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Tên kỳ",
+          "en": "Period name"
+        },
+        "required": true,
+        "order": 2
+      },
+      {
+        "name": "startDate",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Ngày bắt đầu",
+          "en": "Start date"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "endDate",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Ngày kết thúc",
+          "en": "End date"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "branch",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "defaultExpression": "'HQ'",
+        "indexed": true,
+        "order": 5
+      },
+      {
+        "name": "lockReason",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Lý do khoá/mở khoá",
+          "en": "Lock/unlock reason"
+        },
+        "projectable": false,
+        "order": 6
+      }
+    ],
+    "lockedStatuses": [
+      "LOCKED",
+      "CLOSED"
+    ]
+  },
+  {
+    "typeKey": "fin_journal_line",
+    "labels": {
+      "vi": "Dòng bút toán",
+      "en": "Journal line"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "accountant",
+      "chief-accountant",
+      "manager",
+      "admin"
+    ],
+    "transitions": [],
+    "fields": [
+      {
+        "name": "accountCode",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Số hiệu tài khoản",
+          "en": "Account code"
+        },
+        "required": true,
+        "indexed": true,
+        "searchable": true,
+        "order": 1
+      },
+      {
+        "name": "accountName",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Tên tài khoản",
+          "en": "Account name"
+        },
+        "order": 2
+      },
+      {
+        "name": "accountType",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Loại tài khoản",
+          "en": "Account type"
+        },
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "reportLine",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Dòng báo cáo",
+          "en": "Statement line"
+        },
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "partnerCode",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã đối tác",
+          "en": "Partner code"
+        },
+        "indexed": true,
+        "order": 5
+      },
+      {
+        "name": "branch",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "defaultExpression": "'HQ'",
+        "indexed": true,
+        "order": 6
+      },
+      {
+        "name": "description",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Diễn giải",
+          "en": "Description"
+        },
+        "projectable": false,
+        "order": 7
+      },
+      {
+        "name": "debit",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Nợ",
+          "en": "Debit"
+        },
+        "minValue": "0",
+        "defaultExpression": "0",
+        "aggregatable": true,
+        "order": 8
+      },
+      {
+        "name": "credit",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Có",
+          "en": "Credit"
+        },
+        "minValue": "0",
+        "defaultExpression": "0",
+        "aggregatable": true,
+        "order": 9
+      }
+    ],
+    "constraints": [
+      {
+        "name": "oneSide",
+        "kind": "expression",
+        "expression": "(debit > 0 && credit == 0) || (credit > 0 && debit == 0)",
+        "messages": {
+          "vi": "Dòng bút toán chỉ ghi một bên Nợ hoặc Có, số tiền lớn hơn 0",
+          "en": "A journal line posts to exactly one side with a positive amount"
+        }
+      }
+    ]
+  },
+  {
+    "typeKey": "fin_journal_entry",
+    "labels": {
+      "vi": "Bút toán",
+      "en": "Journal entry"
+    },
+    "initialStatus": "DRAFT",
+    "allowedGroups": [
+      "accountant",
+      "chief-accountant",
+      "manager",
+      "admin"
+    ],
+    "transitions": [
+      {
+        "name": "post",
+        "fromStatuses": [
+          "DRAFT"
+        ],
+        "toStatus": "POSTED",
+        "labels": {
+          "vi": "Ghi sổ",
+          "en": "Post"
+        },
+        "callerGroups": [
+          "accountant",
+          "chief-accountant",
+          "manager"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "reverse",
+        "fromStatuses": [
+          "POSTED"
+        ],
+        "toStatus": "REVERSED",
+        "labels": {
+          "vi": "Đảo bút toán",
+          "en": "Reverse"
+        },
+        "callerGroups": [
+          "chief-accountant",
+          "manager"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "cancel",
+        "fromStatuses": [
+          "DRAFT"
+        ],
+        "toStatus": "CANCELLED",
+        "labels": {
+          "vi": "Huỷ nháp",
+          "en": "Cancel draft"
+        },
+        "callerGroups": [
+          "accountant",
+          "chief-accountant",
+          "manager"
+        ],
+        "actionOnly": true
+      }
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Số chứng từ",
+          "en": "Entry no."
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "searchable": true,
+        "order": 1
+      },
+      {
+        "name": "entryDate",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Ngày ghi sổ",
+          "en": "Posting date"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "period",
+        "typeRef": null,
+        "labels": {
+          "vi": "Kỳ kế toán",
+          "en": "Period"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "fin_period",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "sourceType",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Loại chứng từ nguồn",
+          "en": "Source document type"
+        },
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "sourceCode",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Số chứng từ nguồn",
+          "en": "Source document no."
+        },
+        "indexed": true,
+        "searchable": true,
+        "order": 5
+      },
+      {
+        "name": "sourceId",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã bản ghi nguồn",
+          "en": "Source record id"
+        },
+        "projectable": false,
+        "order": 6
+      },
+      {
+        "name": "branch",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "defaultExpression": "'HQ'",
+        "indexed": true,
+        "order": 7
+      },
+      {
+        "name": "description",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Diễn giải",
+          "en": "Description"
+        },
+        "projectable": false,
+        "order": 8
+      },
+      {
+        "name": "lines",
+        "typeRef": null,
+        "labels": {
+          "vi": "Dòng bút toán",
+          "en": "Lines"
+        },
+        "kind": "CHILD_COLLECTION",
+        "projectable": false,
+        "child": {
+          "childTypeKey": "fin_journal_line",
+          "orderBy": "debit"
+        },
+        "order": 9
+      },
+      {
+        "name": "totalDebit",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tổng Nợ",
+          "en": "Total debit"
+        },
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "fin_journal_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "debit",
+          "scale": 2
+        },
+        "aggregatable": true,
+        "order": 10
+      },
+      {
+        "name": "totalCredit",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tổng Có",
+          "en": "Total credit"
+        },
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "fin_journal_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "credit",
+          "scale": 2
+        },
+        "aggregatable": true,
+        "order": 11
+      },
+      {
+        "name": "reversalOf",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Bút toán gốc bị đảo",
+          "en": "Reversal of"
+        },
+        "indexed": true,
+        "order": 12
+      }
+    ],
+    "lockedStatuses": [
+      "POSTED",
+      "REVERSED"
+    ]
+  },
+  {
+    "typeKey": "fin_account_period_balance",
+    "labels": {
+      "vi": "Số dư tài khoản theo kỳ",
+      "en": "Account period balance"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "accountant",
+      "chief-accountant",
+      "manager",
+      "admin"
+    ],
+    "transitions": [],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Khoá tài khoản@kỳ",
+          "en": "Account@period key"
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "searchable": true,
+        "order": 1
+      },
+      {
+        "name": "accountCode",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Số hiệu tài khoản",
+          "en": "Account code"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "accountName",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Tên tài khoản",
+          "en": "Account name"
+        },
+        "order": 3
+      },
+      {
+        "name": "accountType",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Loại tài khoản",
+          "en": "Account type"
+        },
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "reportLine",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Dòng báo cáo",
+          "en": "Statement line"
+        },
+        "indexed": true,
+        "order": 5
+      },
+      {
+        "name": "periodCode",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã kỳ",
+          "en": "Period code"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 6
+      },
+      {
+        "name": "branch",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "defaultExpression": "'HQ'",
+        "indexed": true,
+        "order": 7
+      },
+      {
+        "name": "debitTotal",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Phát sinh Nợ",
+          "en": "Debit movement"
+        },
+        "movement": {
+          "scale": 2,
+          "reversalGuard": "enforce"
+        },
+        "aggregatable": true,
+        "order": 8
+      },
+      {
+        "name": "creditTotal",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Phát sinh Có",
+          "en": "Credit movement"
+        },
+        "movement": {
+          "scale": 2,
+          "reversalGuard": "enforce"
+        },
+        "aggregatable": true,
+        "order": 9
+      },
+      {
+        "name": "balance",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Số dư (Nợ-Có)",
+          "en": "Balance (debit-credit)"
+        },
+        "computedExpression": "debitTotal - creditTotal",
+        "aggregatable": true,
+        "order": 10
+      }
+    ]
+  },
+  {
+    "typeKey": "fin_ar_allocation",
+    "labels": {
+      "vi": "Phân bổ thu tiền",
+      "en": "Receivable allocation"
+    },
+    "initialStatus": "APPLIED",
+    "allowedGroups": [
+      "accountant",
+      "chief-accountant",
+      "manager",
+      "admin"
+    ],
+    "transitions": [
+      {
+        "name": "reverse",
+        "fromStatuses": [
+          "APPLIED"
+        ],
+        "toStatus": "REVERSED",
+        "labels": {
+          "vi": "Huỷ phân bổ",
+          "en": "Reverse allocation"
+        },
+        "callerGroups": [
+          "accountant",
+          "chief-accountant",
+          "manager"
+        ],
+        "actionOnly": true
+      }
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã phân bổ",
+          "en": "Allocation code"
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "searchable": true,
+        "order": 1
+      },
+      {
+        "name": "receiptVoucher",
+        "typeRef": null,
+        "labels": {
+          "vi": "Phiếu thu",
+          "en": "Receipt voucher"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_receipt_voucher",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "salesInvoice",
+        "typeRef": null,
+        "labels": {
+          "vi": "Hoá đơn bán",
+          "en": "Sales invoice"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_sales_invoice",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "partnerCode",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã khách hàng",
+          "en": "Customer code"
+        },
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "branch",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "defaultExpression": "'HQ'",
+        "indexed": true,
+        "order": 5
+      },
+      {
+        "name": "allocationDate",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Ngày phân bổ",
+          "en": "Allocation date"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 6
+      },
+      {
+        "name": "amount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Số tiền phân bổ",
+          "en": "Allocated amount"
+        },
+        "required": true,
+        "minValue": "0",
+        "aggregatable": true,
+        "order": 7
+      },
+      {
+        "name": "note",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Ghi chú",
+          "en": "Note"
+        },
+        "projectable": false,
+        "order": 8
+      }
+    ],
+    "lockedStatuses": [
+      "APPLIED",
+      "REVERSED"
+    ]
+  },
+  {
+    "typeKey": "fin_ap_allocation",
+    "labels": {
+      "vi": "Phân bổ chi tiền",
+      "en": "Payable allocation"
+    },
+    "initialStatus": "APPLIED",
+    "allowedGroups": [
+      "accountant",
+      "chief-accountant",
+      "manager",
+      "admin"
+    ],
+    "transitions": [
+      {
+        "name": "reverse",
+        "fromStatuses": [
+          "APPLIED"
+        ],
+        "toStatus": "REVERSED",
+        "labels": {
+          "vi": "Huỷ phân bổ",
+          "en": "Reverse allocation"
+        },
+        "callerGroups": [
+          "accountant",
+          "chief-accountant",
+          "manager"
+        ],
+        "actionOnly": true
+      }
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã phân bổ",
+          "en": "Allocation code"
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "searchable": true,
+        "order": 1
+      },
+      {
+        "name": "paymentVoucher",
+        "typeRef": null,
+        "labels": {
+          "vi": "Phiếu chi",
+          "en": "Payment voucher"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_payment_voucher",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "purchaseInvoice",
+        "typeRef": null,
+        "labels": {
+          "vi": "Hoá đơn mua",
+          "en": "Purchase invoice"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_purchase_invoice",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "partnerCode",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã nhà cung cấp",
+          "en": "Supplier code"
+        },
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "branch",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "defaultExpression": "'HQ'",
+        "indexed": true,
+        "order": 5
+      },
+      {
+        "name": "allocationDate",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Ngày phân bổ",
+          "en": "Allocation date"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 6
+      },
+      {
+        "name": "amount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Số tiền phân bổ",
+          "en": "Allocated amount"
+        },
+        "required": true,
+        "minValue": "0",
+        "aggregatable": true,
+        "order": 7
+      },
+      {
+        "name": "note",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Ghi chú",
+          "en": "Note"
+        },
+        "projectable": false,
+        "order": 8
+      }
+    ],
+    "lockedStatuses": [
+      "APPLIED",
+      "REVERSED"
+    ]
+  },
+  {
+    "typeKey": "fin_bank_statement_line",
+    "labels": {
+      "vi": "Dòng sao kê",
+      "en": "Bank statement line"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "accountant",
+      "chief-accountant",
+      "manager",
+      "admin"
+    ],
+    "transitions": [],
+    "fields": [
+      {
+        "name": "txnDate",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Ngày giao dịch",
+          "en": "Transaction date"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "referenceNo",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Số tham chiếu ngân hàng",
+          "en": "Bank reference"
+        },
+        "indexed": true,
+        "searchable": true,
+        "order": 2
+      },
+      {
+        "name": "description",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Nội dung",
+          "en": "Description"
+        },
+        "projectable": false,
+        "order": 3
+      },
+      {
+        "name": "amount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Số tiền (+ vào / - ra)",
+          "en": "Amount (+ in / - out)"
+        },
+        "required": true,
+        "aggregatable": true,
+        "order": 4
+      },
+      {
+        "name": "matchedVoucherCode",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Chứng từ đã khớp",
+          "en": "Matched voucher code"
+        },
+        "indexed": true,
+        "order": 5
+      },
+      {
+        "name": "matchStatus",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Trạng thái khớp",
+          "en": "Match status"
+        },
+        "indexed": true,
+        "defaultExpression": "'UNMATCHED'",
+        "order": 6
+      },
+      {
+        "name": "matchedAmount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Số tiền đã khớp",
+          "en": "Matched amount"
+        },
+        "defaultExpression": "0",
+        "aggregatable": true,
+        "order": 7
+      },
+      {
+        "name": "inAmount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tiền vào",
+          "en": "Money in"
+        },
+        "computedExpression": "amount > 0 ? amount : 0",
+        "aggregatable": true,
+        "order": 8
+      },
+      {
+        "name": "outAmount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tiền ra",
+          "en": "Money out"
+        },
+        "computedExpression": "amount < 0 ? -amount : 0",
+        "aggregatable": true,
+        "order": 9
+      }
+    ]
+  },
+  {
+    "typeKey": "fin_bank_statement",
+    "labels": {
+      "vi": "Sao kê ngân hàng",
+      "en": "Bank statement"
+    },
+    "initialStatus": "OPEN",
+    "allowedGroups": [
+      "accountant",
+      "chief-accountant",
+      "manager",
+      "admin"
+    ],
+    "transitions": [
+      {
+        "name": "reconcile",
+        "fromStatuses": [
+          "OPEN"
+        ],
+        "toStatus": "RECONCILED",
+        "labels": {
+          "vi": "Chốt đối chiếu",
+          "en": "Complete reconciliation"
+        },
+        "callerGroups": [
+          "accountant",
+          "chief-accountant",
+          "manager"
+        ],
+        "actionOnly": true,
+        "guardExpression": "matchedTotal == sumIn + sumOut"
+      },
+      {
+        "name": "reopen",
+        "fromStatuses": [
+          "RECONCILED"
+        ],
+        "toStatus": "OPEN",
+        "labels": {
+          "vi": "Mở lại đối chiếu",
+          "en": "Reopen"
+        },
+        "callerGroups": [
+          "chief-accountant"
+        ],
+        "actionOnly": true
+      }
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã sao kê",
+          "en": "Statement code"
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "searchable": true,
+        "order": 1
+      },
+      {
+        "name": "cashAccount",
+        "typeRef": null,
+        "labels": {
+          "vi": "Tài khoản ngân hàng",
+          "en": "Bank account"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_cash_account",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "fromDate",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Từ ngày",
+          "en": "From date"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "toDate",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Đến ngày",
+          "en": "To date"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "openingBalance",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Số dư đầu kỳ sao kê",
+          "en": "Statement opening balance"
+        },
+        "defaultExpression": "0",
+        "aggregatable": false,
+        "order": 5
+      },
+      {
+        "name": "closingBalance",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Số dư cuối kỳ sao kê",
+          "en": "Statement closing balance"
+        },
+        "defaultExpression": "0",
+        "aggregatable": false,
+        "order": 6
+      },
+      {
+        "name": "branch",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "defaultExpression": "'HQ'",
+        "indexed": true,
+        "order": 7
+      },
+      {
+        "name": "lines",
+        "typeRef": null,
+        "labels": {
+          "vi": "Dòng sao kê",
+          "en": "Statement lines"
+        },
+        "kind": "CHILD_COLLECTION",
+        "projectable": false,
+        "child": {
+          "childTypeKey": "fin_bank_statement_line",
+          "orderBy": "amount"
+        },
+        "order": 8
+      },
+      {
+        "name": "totalNet",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tổng phát sinh ròng",
+          "en": "Net movement"
+        },
+        "aggregatable": false,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "fin_bank_statement_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "amount",
+          "scale": 2
+        },
+        "order": 9
+      },
+      {
+        "name": "matchedTotal",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tổng đã khớp",
+          "en": "Matched total"
+        },
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "fin_bank_statement_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "matchedAmount",
+          "scale": 2
+        },
+        "aggregatable": true,
+        "order": 10
+      },
+      {
+        "name": "sumIn",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tổng tiền vào",
+          "en": "Total in"
+        },
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "fin_bank_statement_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "inAmount",
+          "scale": 2
+        },
+        "aggregatable": true,
+        "order": 11
+      },
+      {
+        "name": "sumOut",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tổng tiền ra",
+          "en": "Total out"
+        },
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "fin_bank_statement_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "outAmount",
+          "scale": 2
+        },
+        "aggregatable": true,
+        "order": 12
+      }
+    ],
+    "lockedStatuses": [
+      "RECONCILED"
+    ]
+  },
+  {
+    "typeKey": "fin_offset",
+    "labels": {
+      "vi": "Bù trừ công nợ",
+      "en": "Receivable/payable offset"
+    },
+    "initialStatus": "DRAFT",
+    "allowedGroups": [
+      "accountant",
+      "chief-accountant",
+      "manager",
+      "admin"
+    ],
+    "transitions": [
+      {
+        "name": "apply",
+        "fromStatuses": [
+          "DRAFT"
+        ],
+        "toStatus": "APPLIED",
+        "labels": {
+          "vi": "Áp dụng bù trừ",
+          "en": "Apply offset"
+        },
+        "callerGroups": [
+          "accountant",
+          "chief-accountant",
+          "manager"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "reverse",
+        "fromStatuses": [
+          "APPLIED"
+        ],
+        "toStatus": "REVERSED",
+        "labels": {
+          "vi": "Huỷ bù trừ",
+          "en": "Reverse offset"
+        },
+        "callerGroups": [
+          "chief-accountant",
+          "manager"
+        ],
+        "actionOnly": true
+      }
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã bù trừ",
+          "en": "Offset code"
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "searchable": true,
+        "order": 1
+      },
+      {
+        "name": "partner",
+        "typeRef": null,
+        "labels": {
+          "vi": "Đối tác",
+          "en": "Partner"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_partner",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "partnerCode",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã đối tác",
+          "en": "Partner code"
+        },
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "salesInvoice",
+        "typeRef": null,
+        "labels": {
+          "vi": "Hoá đơn bán",
+          "en": "Sales invoice"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_sales_invoice",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "purchaseInvoice",
+        "typeRef": null,
+        "labels": {
+          "vi": "Hoá đơn mua",
+          "en": "Purchase invoice"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_purchase_invoice",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 5
+      },
+      {
+        "name": "offsetDate",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Ngày bù trừ",
+          "en": "Offset date"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 6
+      },
+      {
+        "name": "branch",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "defaultExpression": "'HQ'",
+        "indexed": true,
+        "order": 7
+      },
+      {
+        "name": "amount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Số tiền bù trừ",
+          "en": "Offset amount"
+        },
+        "required": true,
+        "minValue": "0",
+        "aggregatable": true,
+        "order": 8
+      },
+      {
+        "name": "note",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Căn cứ bù trừ",
+          "en": "Offset basis"
+        },
+        "projectable": false,
+        "order": 9
+      }
+    ],
+    "lockedStatuses": [
+      "APPLIED",
+      "REVERSED"
+    ]
+  }
+]

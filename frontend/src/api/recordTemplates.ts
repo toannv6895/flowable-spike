@@ -25,6 +25,7 @@ export interface RecordTemplateSummary {
   sampleRowCount: number;
   screenCount: number;
   typeKeys: string[];
+  dependsOn?: string[];
 }
 
 export type TemplateItemAction =

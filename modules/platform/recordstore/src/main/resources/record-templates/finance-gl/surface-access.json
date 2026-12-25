@@ -1,0 +1,55 @@
+[
+  {
+    "group": "accountant",
+    "labels": {
+      "vi": "Kế toán tổng hợp — kế toán",
+      "en": "GL — accountant"
+    },
+    "permissions": [
+      "work:task:view",
+      "work:case:view",
+      "work:document:view",
+      "data:record:view",
+      "data:record:create",
+      "data:record:update",
+      "data:record:export",
+      "dashboard:dashboard:view",
+      "identity:org:view"
+    ]
+  },
+  {
+    "group": "chief-accountant",
+    "labels": {
+      "vi": "Kế toán tổng hợp — kế toán trưởng",
+      "en": "GL — chief accountant"
+    },
+    "permissions": [
+      "work:task:view",
+      "work:task:update",
+      "work:case:view",
+      "work:document:view",
+      "data:record:view",
+      "data:record:create",
+      "data:record:update",
+      "data:record:export",
+      "dashboard:dashboard:view",
+      "identity:org:view"
+    ]
+  },
+  {
+    "group": "manager",
+    "labels": {
+      "vi": "Kế toán tổng hợp — quản lý",
+      "en": "GL — manager"
+    },
+    "permissions": [
+      "work:task:view",
+      "work:case:view",
+      "data:record:view",
+      "data:record:export",
+      "dashboard:dashboard:view",
+      "identity:org:view",
+      "identity:user:view"
+    ]
+  }
+]

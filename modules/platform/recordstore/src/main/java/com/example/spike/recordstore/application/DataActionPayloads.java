@@ -200,11 +200,9 @@ public final class DataActionPayloads {
                 : append.targetKind();
         switch (kind) {
             case "self" -> {
-                if (inForEach) {
-                    throw invalid("Bước appendMovement " + append.stepId()
-                            + " trong forEach dùng targetKind item/"
-                            + "itemReference/key, không dùng self");
-                }
+                // self trong forEach hợp lệ: cộng dồn movement lên
+                // đích chính theo từng phần tử (vd phân bổ một phiếu
+                // cho nhiều hoá đơn), guard balanceAfter chạy từng lần.
                 if (command.targetId() == null) {
                     throw invalid("Bước appendMovement " + append.stepId()
                             + " targetKind self cần đích chính của lệnh");

@@ -1,0 +1,36 @@
+{
+  "templateKey": "finance-gl",
+  "version": 1,
+  "labels": {
+    "vi": "Kế toán tổng hợp",
+    "en": "General ledger"
+  },
+  "descriptions": {
+    "vi": "Sổ cái ghi kép Nợ = Có từ chứng từ ERP (bán/mua/thu/chi/giá vốn), phân bổ thu/chi cho nhiều hoá đơn, bù trừ công nợ, kỳ kế toán và khoá sổ, sao kê và đối chiếu ngân hàng, cân đối phát sinh và báo cáo B01/B02. Cài sau gói ERP. Không phát hành hoá đơn điện tử, không kê khai thuế thay doanh nghiệp.",
+    "en": "Double-entry general ledger from ERP documents, multi-invoice allocation, receivable/payable offset, accounting periods and locking, bank statements and reconciliation, trial balance and B01/B02 statements. Install after the ERP package. No e-invoice issuance or tax filing."
+  },
+  "domainLabels": {
+    "vi": "Tài chính kế toán",
+    "en": "Finance"
+  },
+  "dependsOn": [
+    {
+      "templateKey": "erp",
+      "minVersion": 1
+    }
+  ],
+  "workspace": {
+    "key": "finance",
+    "labels": {
+      "vi": "Tài chính",
+      "en": "Finance"
+    }
+  },
+  "app": {
+    "key": "financeGlApp",
+    "labels": {
+      "vi": "Kế toán tổng hợp",
+      "en": "General ledger"
+    }
+  }
+}

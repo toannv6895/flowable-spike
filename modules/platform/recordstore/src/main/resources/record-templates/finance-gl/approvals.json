@@ -1,0 +1,73 @@
+[
+  {
+    "bindingKey": "fin_journal_post_approval",
+    "labels": {
+      "vi": "Duyệt ghi sổ bút toán",
+      "en": "Journal posting approval"
+    },
+    "typeKey": "fin_journal_entry",
+    "pendingStatuses": [
+      "DRAFT"
+    ],
+    "approverGroups": [
+      "chief-accountant",
+      "manager"
+    ],
+    "approveActionKey": "fin_post_journal_entry",
+    "cancelTransition": "cancel",
+    "approvedStatuses": [
+      "POSTED"
+    ],
+    "rejectedStatuses": [
+      "CANCELLED"
+    ],
+    "cancelledStatuses": [
+      "CANCELLED"
+    ],
+    "dueHours": 48,
+    "atRiskHours": 8,
+    "titleField": "code",
+    "detailFields": [
+      "code",
+      "entryDate",
+      "sourceCode",
+      "totalDebit",
+      "totalCredit"
+    ]
+  },
+  {
+    "bindingKey": "fin_offset_approval",
+    "labels": {
+      "vi": "Duyệt bù trừ công nợ",
+      "en": "Offset approval"
+    },
+    "typeKey": "fin_offset",
+    "pendingStatuses": [
+      "DRAFT"
+    ],
+    "approverGroups": [
+      "chief-accountant",
+      "manager"
+    ],
+    "approveActionKey": "fin_apply_offset",
+    "cancelTransition": null,
+    "approvedStatuses": [
+      "APPLIED"
+    ],
+    "rejectedStatuses": [
+      "REVERSED"
+    ],
+    "cancelledStatuses": [
+      "REVERSED"
+    ],
+    "dueHours": 72,
+    "atRiskHours": 8,
+    "titleField": "code",
+    "detailFields": [
+      "code",
+      "partner",
+      "amount",
+      "status"
+    ]
+  }
+]

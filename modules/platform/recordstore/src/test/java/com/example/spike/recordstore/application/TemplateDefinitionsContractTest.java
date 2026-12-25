@@ -41,7 +41,11 @@ class TemplateDefinitionsContractTest {
             // Element hiện có thêm cho gói giàu (CRM Pro): container
             // tabs + nhập liệu lookup/select/currency/dateRange/file.
             "tabs", "panel", "select", "lookup", "currency",
-            "dateRange", "file", "switch");
+            "dateRange", "file", "switch",
+            // Element nguồn hệ thống/custom trên placeholder Page
+            // (gói finance-gl): Việc/Hồ sơ + Data Object/Service.
+            "taskList", "caseList", "dataObjectSelect",
+            "serviceModelSelect");
     private static final Set<String> PAGE_ONLY = Set.of(
             "datatable", "kpi", "scopeDetail", "record");
     private static final Set<String> EVENT_KINDS = Set.of(
@@ -73,6 +77,48 @@ class TemplateDefinitionsContractTest {
     @Test
     void crmProDefinitionsMatchPackage() throws Exception {
         checkPackage("crm-pro", 15, 29);
+    }
+
+    @Test
+    void financeGlDependsOnErpAndPlaceholderSources()
+            throws Exception {
+        Map<String, String> files = new HashMap<>();
+        for (String name : new String[] {"template.json", "types.json",
+                "actions.json", "grants.json", "reports.json",
+                "print-templates.json", "sample.json",
+                "definitions.json", "surface-access.json",
+                "approvals.json"}) {
+            files.put(name, readText("finance-gl", name));
+        }
+        TemplatePackage loaded =
+                new TemplatePackageLoader().load(files);
+        assertEquals(10, loaded.types().size());
+        assertEquals(21, loaded.actions().size());
+        assertEquals(1, loaded.dependsOn().size());
+        assertEquals("erp",
+                loaded.dependsOn().get(0).templateKey());
+        assertEquals(java.util.List.of("erp"),
+                loaded.summary().dependsOn());
+        // Placeholder Page: field gắn nguồn hệ thống/custom ngay
+        // trên element, không trang/element nguồn dữ liệu riêng.
+        String definitions = files.get("definitions.json");
+        for (String marker : new String[] {"finOverviewPage",
+                "\"taskList\"", "\"caseList\"",
+                "\"dictionary\"", "\"dataObject\"",
+                "\"serviceRegistry\"", "fin_trial_balance",
+                "erp_receivable_aging"}) {
+            assertTrue(definitions.contains(marker), marker);
+        }
+        // Bút toán cân Nợ = Có + khoá kỳ + phân bổ nhiều hoá đơn
+        // nằm trong hành động khai báo của gói.
+        String actions = files.get("actions.json");
+        for (String marker : new String[] {
+                "fin_post_journal_entry", "totalDebit == $record.totalCredit",
+                "period.status == 'OPEN'", "fin_allocate_receipt",
+                "fin_allocate_payment", "fin_apply_offset",
+                "fin_reconcile_statement"}) {
+            assertTrue(actions.contains(marker), marker);
+        }
     }
 
     @Test

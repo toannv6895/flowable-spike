@@ -1,0 +1,272 @@
+[
+  {
+    "key": "fin_trial_balance",
+    "labels": {
+      "vi": "Cân đối phát sinh theo tài khoản",
+      "en": "Trial balance by account"
+    },
+    "definition": {
+      "sourceTypeKey": "fin_account_period_balance",
+      "groupByField": "accountCode",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "debitTotal"
+        },
+        {
+          "function": "SUM",
+          "field": "creditTotal"
+        },
+        {
+          "function": "SUM",
+          "field": "balance"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": null
+    }
+  },
+  {
+    "key": "fin_trial_balance_by_period",
+    "labels": {
+      "vi": "Cân đối phát sinh theo kỳ",
+      "en": "Trial balance by period"
+    },
+    "definition": {
+      "sourceTypeKey": "fin_account_period_balance",
+      "groupByField": "periodCode",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "debitTotal"
+        },
+        {
+          "function": "SUM",
+          "field": "creditTotal"
+        },
+        {
+          "function": "SUM",
+          "field": "balance"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": null
+    }
+  },
+  {
+    "key": "fin_balance_sheet",
+    "labels": {
+      "vi": "Báo cáo tình hình tài chính (B01)",
+      "en": "Statement of financial position (B01)"
+    },
+    "definition": {
+      "sourceTypeKey": "fin_account_period_balance",
+      "groupByField": "reportLine",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "balance"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": {
+        "field": "reportLine",
+        "op": "startswith",
+        "value": "B01"
+      }
+    }
+  },
+  {
+    "key": "fin_income_statement",
+    "labels": {
+      "vi": "Báo cáo kết quả kinh doanh (B02)",
+      "en": "Income statement (B02)"
+    },
+    "definition": {
+      "sourceTypeKey": "fin_account_period_balance",
+      "groupByField": "reportLine",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "debitTotal"
+        },
+        {
+          "function": "SUM",
+          "field": "creditTotal"
+        },
+        {
+          "function": "SUM",
+          "field": "balance"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": {
+        "field": "reportLine",
+        "op": "startswith",
+        "value": "B02"
+      }
+    }
+  },
+  {
+    "key": "fin_general_ledger",
+    "labels": {
+      "vi": "Sổ cái theo tài khoản",
+      "en": "General ledger by account"
+    },
+    "definition": {
+      "sourceTypeKey": "fin_journal_line",
+      "groupByField": "accountCode",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "debit"
+        },
+        {
+          "function": "SUM",
+          "field": "credit"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": null
+    }
+  },
+  {
+    "key": "fin_journal_by_source",
+    "labels": {
+      "vi": "Bút toán theo chứng từ nguồn",
+      "en": "Journal entries by source"
+    },
+    "definition": {
+      "sourceTypeKey": "fin_journal_entry",
+      "groupByField": "sourceType",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "totalDebit"
+        },
+        {
+          "function": "SUM",
+          "field": "totalCredit"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": null
+    }
+  },
+  {
+    "key": "fin_ar_allocation_by_partner",
+    "labels": {
+      "vi": "Phân bổ thu theo khách hàng",
+      "en": "Receivable allocation by customer"
+    },
+    "definition": {
+      "sourceTypeKey": "fin_ar_allocation",
+      "groupByField": "partnerCode",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "amount"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": {
+        "field": "status",
+        "op": "eq",
+        "value": "APPLIED"
+      }
+    }
+  },
+  {
+    "key": "fin_ap_allocation_by_partner",
+    "labels": {
+      "vi": "Phân bổ chi theo nhà cung cấp",
+      "en": "Payable allocation by supplier"
+    },
+    "definition": {
+      "sourceTypeKey": "fin_ap_allocation",
+      "groupByField": "partnerCode",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "amount"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": {
+        "field": "status",
+        "op": "eq",
+        "value": "APPLIED"
+      }
+    }
+  },
+  {
+    "key": "fin_bank_match_status",
+    "labels": {
+      "vi": "Đối chiếu ngân hàng theo trạng thái khớp",
+      "en": "Bank matching status"
+    },
+    "definition": {
+      "sourceTypeKey": "fin_bank_statement_line",
+      "groupByField": "matchStatus",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "amount"
+        },
+        {
+          "function": "SUM",
+          "field": "matchedAmount"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": null
+    }
+  },
+  {
+    "key": "fin_account_balance_by_type",
+    "labels": {
+      "vi": "Số dư tài khoản theo loại",
+      "en": "Account balance by type"
+    },
+    "definition": {
+      "sourceTypeKey": "fin_account",
+      "groupByField": "accountType",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "debitTotal"
+        },
+        {
+          "function": "SUM",
+          "field": "creditTotal"
+        },
+        {
+          "function": "SUM",
+          "field": "balance"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": null
+    }
+  }
+]
