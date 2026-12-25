@@ -129,7 +129,7 @@ class RecordTemplateServiceTest {
                 f.service.preview(admin, "sales", options(true));
         assertFalse(preview.installable());
         assertTrue(preview.warnings().stream()
-                .anyMatch(w -> w.contains("không hạ cấp")));
+                .anyMatch(w -> w.equals("DOWNGRADE_BLOCKED")));
     }
 
     @Test
@@ -203,6 +203,79 @@ class RecordTemplateServiceTest {
     }
 
     @Test
+    void rbacErrorFailsClosedEvenForLegacyAdmin() {
+        Fixture f = new Fixture(List.of(pkg("sales", 1)));
+        f.rbacFails = true;
+        // Admin legacy không cứu được khi RBAC decide lỗi: deny
+        // tường minh có thể đang tồn tại mà không đọc được.
+        assertThrows(RecordStoreException.class,
+                () -> f.service.list(admin));
+        assertThrows(RecordStoreException.class,
+                () -> f.service.preview(admin, "sales",
+                        options(true)));
+    }
+
+    @Test
+    void auditFailureBlocksPreviewAndInstallBeforeEffect() {
+        Fixture f = new Fixture(List.of(pkg("sales", 1)));
+        f.auditFails = true;
+        assertThrows(RecordStoreException.class,
+                () -> f.service.preview(admin, "sales",
+                        options(true)));
+        f.auditFails = false;
+        TemplateInstallPreview preview =
+                f.service.preview(admin, "sales", options(true));
+        f.auditFails = true;
+        assertThrows(RecordStoreException.class,
+                () -> f.service.install(admin, "sales",
+                        options(true), preview.previewToken()));
+        assertEquals(0, f.executor.installs);
+    }
+
+    @Test
+    void inProgressClaimIsAudited() {
+        Fixture f = new Fixture(List.of(pkg("sales", 1)));
+        TemplateInstallPreview preview =
+                f.service.preview(admin, "sales", options(true));
+        f.repo.seed("sales", 1, "", "IN_PROGRESS");
+        TemplateInstallResult result = f.service.install(admin,
+                "sales", options(true), preview.previewToken());
+        assertEquals(TemplateInstallResult.Status.IN_PROGRESS,
+                result.status());
+        assertTrue(f.auditOutcomes.contains("FAILURE"));
+    }
+
+    @Test
+    void rollForwardIsHiddenAndBlocked() {
+        Fixture f = new Fixture(List.of(pkg("sales", 2)));
+        f.repo.seed("sales", 1, "", "INSTALLED");
+        f.ledgerItems.add(new TemplateItemLedgerRepository.ItemRecord(
+                "tenant-a", "sales", "", "MODEL", "m1", 1, "h1",
+                "{}", "h2", "{}", 2, Instant.now()));
+        assertFalse(f.service.list(admin).get(0)
+                .rollbackAvailable());
+        TemplateInstallResult result =
+                f.service.rollback(admin, "sales", options(true));
+        assertEquals(TemplateInstallResult.Status.BLOCKED,
+                result.status());
+    }
+
+    @Test
+    void rollbackPreviewReportsTargetVersion() {
+        Fixture f = new Fixture(List.of(pkg("sales", 2)));
+        f.repo.seed("sales", 2, "", "INSTALLED");
+        f.ledgerItems.add(new TemplateItemLedgerRepository.ItemRecord(
+                "tenant-a", "sales", "", "MODEL", "m1", 2, "h2",
+                "{}", "h1", "{}", 1, Instant.now()));
+        TemplateInstallPreview preview = f.service.rollbackPreview(
+                admin, "sales", options(true));
+        assertTrue(preview.installable());
+        assertEquals(1, preview.version());
+        assertTrue(f.auditActions.contains(
+                "template.rollback.preview"));
+    }
+
+    @Test
     void cloneInstallDoesNotPretendBaseInstalled() {
         Fixture f = new Fixture(List.of(pkg("sales", 1)));
         f.repo.seed("sales", 1, "_v2", "INSTALLED");
@@ -223,6 +296,8 @@ class RecordTemplateServiceTest {
         final List<String> auditOutcomes = new ArrayList<>();
         final Set<String> rbacAllow = new java.util.HashSet<>();
         final Set<String> rbacDeny = new java.util.HashSet<>();
+        boolean rbacFails;
+        boolean auditFails;
         final RecordTemplateService service;
 
         Fixture(List<TemplatePackage> packages) {
@@ -275,6 +350,10 @@ class RecordTemplateServiceTest {
                                 && args != null && args.length == 1
                                 && args[0] instanceof
                                         AuditTrail.AuditEvent event) {
+                            if (auditFails) {
+                                throw new IllegalStateException(
+                                        "audit down");
+                            }
                             auditActions.add(event.action());
                             auditOutcomes.add(event.outcome());
                             return 1L;
@@ -294,6 +373,9 @@ class RecordTemplateServiceTest {
                                                   String permission,
                                                   List<RbacModels.Scope>
                                                           scope) {
+                    if (rbacFails) {
+                        throw new IllegalStateException("rbac down");
+                    }
                     if (rbacDeny.contains(permission)) {
                         return new RbacModels.Decision(false,
                                 permission, "deny", null, permission,
@@ -359,6 +441,20 @@ class RecordTemplateServiceTest {
                     pkg.version(), options.suffix(),
                     TemplateInstallResult.Status.INSTALLED, List.of(),
                     actor.userId(), Instant.now());
+        }
+
+        @Override
+        public TemplateInstallPreview previewRollback(
+                ActorContext actor, TemplatePackage pkg,
+                InstallOptions options) {
+            return new TemplateInstallPreview(pkg.templateKey(),
+                    pkg.version(), options.suffix(), true,
+                    List.of(new TemplateInstallPreview.Item(
+                            TemplateInstallPreview.ItemKind.MODEL,
+                            "m1",
+                            TemplateInstallPreview.ItemAction.UPGRADE,
+                            "Quay về bản gói v1")),
+                    0, List.of());
         }
 
         @Override

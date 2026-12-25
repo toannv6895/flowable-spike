@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocale } from '../../i18n';
 import {
   recordTemplatesApi,
@@ -10,9 +10,15 @@ import { ApiError, type Identity } from '../../api/types';
 import { Btn, CheckboxField, TextField } from '../../ui';
 import {
   canInstall,
+  groupPreviewItems,
+  installedByLabel,
   itemActionLabel,
+  itemDetailText,
+  itemDisplayName,
   itemKindLabel,
   localized,
+  previewActionCounts,
+  warningText,
   previewMatches,
   resultNotice,
   sameExpectation,
@@ -68,6 +74,14 @@ export function TemplateInstallPanel({
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirmRollback, setConfirmRollback] = useState(false);
+  const [rollbackPreview, setRollbackPreview] =
+    useState<TemplateInstallPreview | null>(null);
+  const [rollbackPreviewBusy, setRollbackPreviewBusy] =
+    useState(false);
+  const [noticeKind, setNoticeKind] =
+    useState<'success' | 'warning' | 'error'>('success');
+  const [historyError, setHistoryError] = useState(false);
+  const rollbackConfirmRef = useRef<HTMLDivElement>(null);
   const [history, setHistory] = useState<TemplateInstallResult[]>([]);
   const [historyKey, setHistoryKey] = useState(0);
 
@@ -82,6 +96,7 @@ export function TemplateInstallPanel({
     setNotice(null);
     setError(null);
     setConfirmRollback(false);
+    setRollbackPreview(null);
   }, [summary.templateKey]);
 
   useEffect(() => {
@@ -93,13 +108,18 @@ export function TemplateInstallPanel({
     recordTemplatesApi.installs(identity)
       .then((list) => {
         if (!cancelled) {
+          setHistoryError(false);
           setHistory(list.filter(
             (entry) => entry.templateKey === summary.templateKey,
-          ).slice(0, 5));
+          ).sort((a, b) => (b.installedAt ?? '')
+            .localeCompare(a.installedAt ?? '')).slice(0, 5));
         }
       })
       .catch(() => {
-        if (!cancelled) setHistory([]);
+        if (!cancelled) {
+          setHistory([]);
+          setHistoryError(true);
+        }
       });
     return () => {
       cancelled = true;
@@ -135,7 +155,9 @@ export function TemplateInstallPanel({
     if (mode !== 'preview') setNotice(null);
     try {
       const body = {
-        cloneSuffix: suffix.trim() || undefined,
+        // Hoàn tác luôn bản chính; suffix chỉ cho cài bản sao.
+        cloneSuffix: mode === 'rollback'
+          ? undefined : suffix.trim() || undefined,
         includeSample,
         includeDependencies,
         previewToken: mode === 'install'
@@ -164,6 +186,12 @@ export function TemplateInstallPanel({
         const preserved = result.steps.some(
           (step) => step.outcome === 'PRESERVED',
         );
+        setNoticeKind(
+          result.status === 'INSTALLED'
+            || result.status === 'ALREADY_INSTALLED'
+            || result.status === 'ROLLED_BACK'
+            ? 'success'
+            : result.status === 'BLOCKED' ? 'error' : 'warning');
         setNotice(
           resultNotice(result, locale)
             + (preserved
@@ -173,13 +201,18 @@ export function TemplateInstallPanel({
         setPreview(null);
         setPreviewFor(null);
         setConfirmRollback(false);
+        setRollbackPreview(null);
         setHistoryKey((key) => key + 1);
         onInstalled?.(result);
       }
     } catch (e) {
+      const serverMessage = e instanceof ApiError ? e.message : '';
       setError(
-        e instanceof ApiError && e.message
-          ? e.message
+        serverMessage
+          && !(locale === 'en'
+            && /[àáâãèéêìíòóôõùúýăđơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/i
+              .test(serverMessage))
+          ? serverMessage
           : templateText(locale,
             mode === 'install' ? 'installFailed' : 'actionFailed'),
       );
@@ -192,6 +225,35 @@ export function TemplateInstallPanel({
       setBusy(null);
     }
   };
+
+  const openRollbackConfirm = async () => {
+    setConfirmRollback(true);
+    setRollbackPreview(null);
+    setRollbackPreviewBusy(true);
+    try {
+      const result = await recordTemplatesApi.rollbackPreview(
+        identity, summary.templateKey,
+        { cloneSuffix: undefined, includeSample: false,
+          includeDependencies: false });
+      setRollbackPreview(result);
+    } catch {
+      setRollbackPreview(null);
+    } finally {
+      setRollbackPreviewBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!confirmRollback) return;
+    rollbackConfirmRef.current
+      ?.querySelector<HTMLButtonElement>('[data-rollback-cancel]')
+      ?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setConfirmRollback(false);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [confirmRollback]);
 
   const openApp = async () => {
     if (!summary.appKey || !onOpenApp) return;
@@ -232,6 +294,7 @@ export function TemplateInstallPanel({
   return (
     <article className="mkt-detail"
       aria-label={localized(summary.labels, locale)}>
+      <div className="mkt-detail__sticky">
       <h3 className="mkt-detail__title">
         {localized(summary.labels, locale)}
       </h3>
@@ -264,6 +327,7 @@ export function TemplateInstallPanel({
             {templateText(locale, 'cloneInstalled')}
           </span>
         )}
+      </div>
       </div>
       {localized(summary.descriptions, locale) && (
         <p className="mkt-detail__desc">
@@ -333,19 +397,25 @@ export function TemplateInstallPanel({
       )}
 
       {!canPreview && (
-        <p className="mkt-alert" role="status">
+        <p className="mkt-alert mkt-alert--info" role="status">
           {templateText(locale, 'readOnly')}
         </p>
       )}
       {canPreview && !installAllowed && (
-        <p className="mkt-alert" role="status">
+        <p className="mkt-alert mkt-alert--info" role="status">
           {templateText(locale, 'previewOnly')}
         </p>
       )}
 
+      {installedLatest && suffix.trim() === '' && (
+        <p className="mkt-reason" role="status">
+          {templateText(locale, 'installedLatest')}
+        </p>
+      )}
       {canPreview && (
         <div className="mkt-options">
-          {summary.sampleRowCount > 0 && (
+          {summary.sampleRowCount > 0
+            && !(installedLatest && suffix.trim() === '') && (
             <CheckboxField
               label={templateText(locale, 'includeSample',
                 summary.sampleRowCount)}
@@ -390,6 +460,7 @@ export function TemplateInstallPanel({
       <div className="mkt-actions" aria-busy={busy !== null}>
         {canPreview && (
           <Btn variant="secondary" dataPrimary={false}
+            data-mkt-preview="true"
             loading={busy === 'preview'}
             disabled={busy !== null || !suffixOk}
             onClick={() => void run('preview')}>
@@ -438,7 +509,7 @@ export function TemplateInstallPanel({
         <div className="mkt-alert" role="status">
           <ul>
             {preview.warnings.map((warning) => (
-              <li key={warning}>{warning}</li>
+              <li key={warning}>{warningText(warning, locale)}</li>
             ))}
           </ul>
         </div>
@@ -447,29 +518,57 @@ export function TemplateInstallPanel({
         <section className="mkt-detail__section"
           aria-label={templateText(locale, 'previewResult')}>
           <h4>{templateText(locale, 'previewResult')}</h4>
-          <ul className="mkt-preview-items" aria-live="polite">
-            {sortedItems.map((item) => (
-              <li key={`${item.kind}-${item.key}`}>
-                <span>
-                  {itemKindLabel(item.kind, locale)
-                    ? `${itemKindLabel(item.kind, locale)} · `
-                    : ''}
-                  {item.kind === 'DEPENDENCY'
-                    ? labelOf(item.key) : item.key}
-                  {item.detail ? ` — ${item.detail}` : ''}
-                </span>
-                <span className={`mkt-badge ${
-                  item.action === 'CONFLICT'
-                    ? 'mkt-badge--danger'
-                    : item.action === 'UPGRADE'
-                      ? 'mkt-badge--warning'
-                      : item.action === 'CREATE'
-                        ? 'mkt-badge--info' : ''}`}>
-                  {itemActionLabel(item.action, locale)}
-                </span>
-              </li>
+          <p className="mkt-preview-summary" aria-live="polite">
+            {templateText(locale, 'previewSummary',
+              sortedItems.length)}
+            {previewActionCounts(sortedItems).map((entry) => (
+              <span key={entry.action}>
+                {' · '}{entry.count}{' '}
+                {itemActionLabel(entry.action, locale)
+                  .toLowerCase()}
+              </span>
             ))}
-          </ul>
+          </p>
+          <div className="mkt-preview-groups">
+            {groupPreviewItems(sortedItems).map((group) => (
+              <div key={group.kind} className="mkt-preview-group">
+                <h5>
+                  {itemKindLabel(group.kind, locale)
+                    || group.kind}
+                  {' · '}{group.items.length}
+                </h5>
+                <ul className="mkt-preview-items">
+                  {group.items.map((item) => {
+                    const detail = itemDetailText(item, locale);
+                    const name = itemDisplayName(item, locale,
+                      labelOf);
+                    const showName = name
+                      !== itemKindLabel(item.kind, locale);
+                    return (
+                      <li key={`${item.kind}-${item.key}`}>
+                        <span>
+                          {showName ? name : ''}
+                          {showName && detail ? ' — ' : ''}
+                          {detail}
+                        </span>
+                        {item.action !== 'CREATE' && (
+                          <span className={`mkt-badge ${
+                            item.action === 'CONFLICT'
+                              ? 'mkt-badge--danger'
+                              : item.action === 'UPGRADE'
+                                ? 'mkt-badge--warning'
+                                : item.action === 'MERGE'
+                                  ? 'mkt-badge--info' : ''}`}>
+                            {itemActionLabel(item.action, locale)}
+                          </span>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
+          </div>
         </section>
       )}
       {preview && !previewCurrent && (
@@ -479,7 +578,8 @@ export function TemplateInstallPanel({
       )}
 
       {notice && (
-        <p className="mkt-alert mkt-alert--success" role="status">
+        <p className={`mkt-alert mkt-alert--${noticeKind}`}
+          role="status">
           {notice}
         </p>
       )}
@@ -493,25 +593,76 @@ export function TemplateInstallPanel({
       {installAllowed && summary.rollbackAvailable
         && summary.rollbackVersion != null && (
           <div className="mkt-danger">
-            {!confirmRollback ? (
+            {suffix.trim() !== '' ? (
+              <p className="mkt-reason" role="status">
+                {templateText(locale, 'rollbackSuffixNote')}
+              </p>
+            ) : !confirmRollback ? (
               <Btn variant="danger" dataPrimary={false}
                 disabled={busy !== null}
-                onClick={() => setConfirmRollback(true)}>
+                onClick={() => void openRollbackConfirm()}>
                 {templateText(locale, 'rollbackTo',
                   summary.rollbackVersion)}
               </Btn>
             ) : (
               <div className="mkt-alert mkt-alert--error"
-                role="alertdialog"
+                role="alertdialog" ref={rollbackConfirmRef}
                 aria-label={templateText(locale, 'rollback')}>
                 <p style={{ margin: 0 }}>
                   {templateText(locale, 'rollbackConfirm',
                     summary.rollbackVersion)}
                 </p>
+                {rollbackPreviewBusy && (
+                  <p className="mkt-reason" role="status">
+                    {templateText(locale,
+                      'rollbackPreviewLoading')}
+                  </p>
+                )}
+                {rollbackPreview && (
+                  <>
+                    <h5 className="mkt-rollback-preview-title">
+                      {templateText(locale, 'rollbackPreview')}
+                      {' · '}
+                      {templateText(locale, 'previewSummary',
+                        rollbackPreview.items.length)}
+                    </h5>
+                    <ul className="mkt-preview-items mkt-rollback-items">
+                      {rollbackPreview.items.map((item) => {
+                        const detail = itemDetailText(item, locale);
+                        return (
+                          <li key={`${item.kind}-${item.key}`}>
+                            <span>
+                              {itemKindLabel(item.kind, locale)
+                                ? `${itemKindLabel(item.kind,
+                                  locale)} · ` : ''}
+                              {itemDisplayName(item, locale,
+                                labelOf)}
+                              {detail ? ` — ${detail}` : ''}
+                            </span>
+                            {item.action === 'CONFLICT' && (
+                              <span className="mkt-badge mkt-badge--danger">
+                                {itemActionLabel(item.action,
+                                  locale)}
+                              </span>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                    {!rollbackPreview.installable && (
+                      <p className="mkt-reason" role="alert">
+                        {templateText(locale, 'rollbackBlocked')}
+                      </p>
+                    )}
+                  </>
+                )}
                 <div className="mkt-actions">
                   <Btn variant="danger" dataPrimary={false}
                     loading={busy === 'rollback'}
-                    disabled={busy !== null}
+                    disabled={busy !== null
+                      || rollbackPreviewBusy
+                      || (rollbackPreview !== null
+                        && !rollbackPreview.installable)}
                     onClick={() => void run('rollback')}>
                     {busy === 'rollback'
                       ? templateText(locale, 'rollingBack')
@@ -519,6 +670,7 @@ export function TemplateInstallPanel({
                         summary.rollbackVersion)}
                   </Btn>
                   <Btn variant="secondary" dataPrimary={false}
+                    data-rollback-cancel="true"
                     disabled={busy !== null}
                     onClick={() => setConfirmRollback(false)}>
                     {templateText(locale, 'rollbackCancel')}
@@ -532,7 +684,14 @@ export function TemplateInstallPanel({
       {canPreview && (
         <section className="mkt-detail__section">
           <h4>{templateText(locale, 'history')}</h4>
-          {history.length === 0 ? (
+          <p className="mkt-reason">
+            {templateText(locale, 'historyNote')}
+          </p>
+          {historyError ? (
+            <p className="mkt-reason" role="alert">
+              {templateText(locale, 'historyError')}
+            </p>
+          ) : history.length === 0 ? (
             <p className="mkt-reason">
               {templateText(locale, 'historyEmpty')}
             </p>
@@ -544,7 +703,9 @@ export function TemplateInstallPanel({
                     {resultNotice(entry, locale)}
                     {' · v'}{entry.version}
                     {entry.cloneSuffix
-                      ? ` · ${entry.cloneSuffix}` : ''}
+                      ? ` · ${templateText(locale,
+                        'cloneInstalled')} ${entry.cloneSuffix}`
+                      : ''}
                   </span>
                   <span className="mkt-card__meta">
                     {entry.installedAt
@@ -553,8 +714,9 @@ export function TemplateInstallPanel({
                         timeStyle: 'short',
                       }).format(new Date(entry.installedAt))
                       : ''}
-                    {entry.installedBy
-                      ? ` · ${entry.installedBy}` : ''}
+                    {installedByLabel(entry.installedBy, locale)
+                      ? ` · ${installedByLabel(entry.installedBy,
+                        locale)}` : ''}
                   </span>
                 </li>
               ))}

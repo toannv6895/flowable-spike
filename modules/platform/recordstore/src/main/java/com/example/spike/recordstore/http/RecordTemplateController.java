@@ -129,6 +129,24 @@ public class RecordTemplateController {
                         : request.options());
     }
 
+    @PostMapping(TemplateApiPaths.ROLLBACK_PREVIEW)
+    public TemplateInstallPreview rollbackPreview(
+            @PathVariable String key,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups,
+            @RequestBody(required = false) InstallRequest request) {
+        ActorContext actor = actors.actor(user, tenant, groups);
+        return service.rollbackPreview(actor, key,
+                request == null
+                        ? new TemplateInstallExecutor.InstallOptions(
+                                null, true)
+                        : request.options());
+    }
+
     @GetMapping(TemplateApiPaths.INSTALLS)
     public List<TemplateInstallResult> installs(
             @RequestHeader(value = ApiHeaders.USER, required = false)

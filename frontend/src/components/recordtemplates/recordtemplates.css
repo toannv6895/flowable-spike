@@ -19,8 +19,8 @@
   flex-wrap: wrap;
 }
 .mkt__title { margin: 0; font-size: var(--ds-font-lg); line-height: 1.25; }
-.mkt__hint { margin: 2px 0 0; color: var(--ds-text-muted); font-size: var(--ds-font-sm); }
-.mkt__total { color: var(--ds-text-muted); font-size: var(--ds-font-sm); white-space: nowrap; }
+.mkt__hint { margin: 2px 0 0; color: var(--ds-text); opacity: 0.78; font-size: var(--ds-font-sm); }
+.mkt__total { margin-left: auto; color: var(--ds-text); font-size: var(--ds-font-sm); font-weight: 600; white-space: nowrap; }
 
 .mkt__toolbar {
   display: flex;
@@ -35,7 +35,7 @@
 .mkt__search { flex: 1 1 320px; max-width: 460px; min-width: 240px; }
 .mkt__kinds { display: flex; gap: var(--ds-space-2); flex-wrap: wrap; padding-bottom: 2px; }
 .mkt__select { flex: 0 1 190px; min-width: 150px; }
-.mkt__clear { margin-left: auto; }
+.mkt__clear { margin-left: 0; }
 
 .mkt__body {
   flex: 1;
@@ -80,11 +80,12 @@
 }
 .mkt-card__head {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
+  align-items: center;
+  justify-content: flex-start;
   gap: var(--ds-space-2);
 }
 .mkt-card__title {
+  flex: 1;
   justify-content: flex-start;
   padding: 0;
   min-height: 0;
@@ -93,10 +94,16 @@
   line-height: 1.3;
   white-space: normal;
 }
-.mkt-card__meta { color: var(--ds-text-muted); font-size: var(--ds-font-sm); }
+.mkt-card__meta { color: var(--ds-text); opacity: 0.78; font-size: var(--ds-font-sm); }
+.mkt-card__icon {
+  flex: none; width: 34px; height: 34px; border-radius: 9px;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-weight: 700; font-size: var(--ds-font-md); color: #1f2937;
+}
 .mkt-card__desc {
   margin: 0;
-  color: var(--ds-text-muted);
+  color: var(--ds-text);
+  opacity: 0.82;
   font-size: var(--ds-font-sm);
   line-height: 1.45;
   display: -webkit-box;
@@ -114,7 +121,7 @@
   gap: var(--ds-space-2);
   flex-wrap: wrap;
 }
-.mkt-card__counts { color: var(--ds-text-muted); font-size: var(--ds-font-sm); }
+.mkt-card__counts { color: var(--ds-text); opacity: 0.82; font-size: var(--ds-font-sm); }
 .mkt-card__actions { display: flex; gap: var(--ds-space-2); margin-left: auto; }
 
 .mkt-badge {
@@ -166,6 +173,18 @@
   box-sizing: border-box;
 }
 .mkt__empty h3 { margin: 0; color: var(--ds-text); font-size: var(--ds-font-md); }
+.mkt__empty-icon { color: var(--ds-text); opacity: 0.55; }
+.mkt__catalog--fill { flex: 1; min-height: 0; }
+.mkt__body--single { grid-template-columns: minmax(0, 1fr); }
+.mkt__body { position: relative; }
+.mkt__scroll-cue {
+  position: absolute; left: calc((100% - 472px) / 2);
+  transform: translateX(-50%); bottom: 12px; z-index: 2;
+  padding: 3px 10px; border-radius: var(--ds-radius-pill);
+  background: var(--ds-text); color: var(--ds-surface);
+  font-size: var(--ds-font-xs); font-weight: 600;
+  pointer-events: none; opacity: 0.88;
+}
 .mkt__empty p { margin: 0; font-size: var(--ds-font-sm); }
 
 .mkt-skeleton {
@@ -196,6 +215,13 @@
   border-radius: var(--ds-radius-lg);
   box-sizing: border-box;
 }
+.mkt-detail__sticky {
+  position: sticky; top: calc(-1 * var(--ds-space-4));
+  margin: calc(-1 * var(--ds-space-4)) calc(-1 * var(--ds-space-4)) 0;
+  padding: var(--ds-space-4) var(--ds-space-4) var(--ds-space-3);
+  background: var(--ds-surface); z-index: 3;
+  border-bottom: 1px solid var(--ds-border-subtle);
+}
 .mkt-detail__title { margin: 0; font-size: var(--ds-font-lg); line-height: 1.3; }
 .mkt-detail__meta {
   display: flex; gap: var(--ds-space-2); flex-wrap: wrap;
@@ -208,7 +234,8 @@
   font-size: var(--ds-font-sm);
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: var(--ds-text-muted);
+  color: var(--ds-text);
+  opacity: 0.78;
 }
 .mkt-contents {
   display: grid;
@@ -222,7 +249,7 @@
   border: 1px solid var(--ds-border-subtle);
   border-radius: var(--ds-radius);
   font-size: var(--ds-font-sm);
-  color: var(--ds-text-muted);
+  color: var(--ds-text);
 }
 .mkt-contents strong {
   display: block; color: var(--ds-text);
@@ -245,7 +272,7 @@
   display: flex; gap: var(--ds-space-2); flex-wrap: wrap;
   align-items: center; margin-top: var(--ds-space-4);
 }
-.mkt-reason { color: var(--ds-text-muted); font-size: var(--ds-font-sm); margin: var(--ds-space-2) 0 0; }
+.mkt-reason { color: var(--ds-text); opacity: 0.82; font-size: var(--ds-font-sm); margin: var(--ds-space-2) 0 0; }
 .mkt-alert {
   margin-top: var(--ds-space-3);
   padding: var(--ds-space-3);
@@ -260,16 +287,46 @@
   border-color: var(--ds-danger-border);
   background: var(--ds-danger-bg);
 }
+.mkt-alert--info {
+  border-color: var(--ds-border-mid);
+  background: var(--ds-surface-2);
+}
+.mkt-alert--warning {
+  border-color: var(--ds-warning-border);
+  background: var(--ds-warning-bg);
+}
 .mkt-alert--success {
   border-color: var(--ds-success-border);
   background: var(--ds-success-bg);
 }
 .mkt-alert ul { margin: var(--ds-space-2) 0 0; padding-left: 18px; }
-.mkt-preview-items {
-  max-height: 280px; overflow-y: auto; scrollbar-gutter: stable;
+.mkt-preview-summary {
+  margin: 0 0 var(--ds-space-2); font-size: var(--ds-font-sm);
+  color: var(--ds-text); opacity: 0.85;
+}
+.mkt-preview-groups {
   border: 1px solid var(--ds-border-subtle);
   border-radius: var(--ds-radius);
-  padding: var(--ds-space-2) var(--ds-space-3);
+  padding: var(--ds-space-2) var(--ds-space-3)
+    var(--ds-space-3);
+  display: flex; flex-direction: column; gap: var(--ds-space-3);
+}
+.mkt-preview-group h5 {
+  margin: 0 0 var(--ds-space-1); font-size: var(--ds-font-xs);
+  text-transform: uppercase; letter-spacing: 0.04em;
+  color: var(--ds-text); opacity: 0.75;
+}
+.mkt-preview-items { padding-bottom: 2px; }
+.mkt-rollback-items {
+  max-height: 220px; overflow-y: auto; scrollbar-gutter: stable;
+  border: 1px solid var(--ds-border-subtle);
+  border-radius: var(--ds-radius);
+  padding: var(--ds-space-2) var(--ds-space-3)
+    var(--ds-space-3);
+}
+.mkt-rollback-preview-title {
+  margin: var(--ds-space-3) 0 var(--ds-space-1);
+  font-size: var(--ds-font-sm);
 }
 .mkt-preview-items li {
   display: flex; gap: var(--ds-space-2); align-items: baseline;

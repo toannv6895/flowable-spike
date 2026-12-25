@@ -14,18 +14,19 @@ export type TemplateLocale = 'vi' | 'en';
 
 const STRINGS = {
   vi: {
-    gallery: 'Mẫu có sẵn',
-    galleryHint: 'Xem trước nội dung, quyền và phụ thuộc trước khi cài vào không gian làm việc.',
+    gallery: 'Mẫu sẵn',
+    galleryHint: 'Xem trước nội dung và quyền trước khi cài.',
     empty: 'Chưa có mẫu nào',
     emptyHint: 'Danh mục mẫu đang trống.',
     noResult: 'Không tìm thấy mẫu phù hợp',
     noResultHint: 'Thử từ khoá khác hoặc xoá bộ lọc.',
+    noResultQuery: 'Không có mẫu nào khớp “{0}”.',
     loadError: 'Không tải được danh sách mẫu',
     retry: 'Thử lại',
     loading: 'Đang tải danh sách mẫu…',
     noPermission: 'Bạn không có quyền xem mẫu có sẵn',
     noPermissionHint: 'Liên hệ quản trị không gian làm việc nếu cần quyền này.',
-    readOnly: 'Chỉ xem — bạn không có quyền cài mẫu.',
+    readOnly: 'Chỉ xem danh mục. Xem trước, lịch sử cài và cài đặt cần quyền cao hơn.',
     previewOnly: 'Bạn xem trước được; cài đặt cần quản trị không gian làm việc.',
     preview: 'Xem trước',
     previewing: 'Đang xem trước…',
@@ -100,11 +101,33 @@ const STRINGS = {
     total: '{0} mẫu',
     detail: 'Chi tiết',
     contents: 'Nội dung gói',
-    grants: 'quyền',
+    grants: 'quyền dữ liệu',
     reports: 'báo cáo',
     printTemplates: 'mẫu in',
     history: 'Lịch sử cài',
     historyEmpty: 'Chưa có lần cài nào cho mẫu này.',
+    historyNote: 'Trạng thái lần cài gần nhất của bản chính và từng bản sao.',
+    historyError: 'Chưa tải được lịch sử cài.',
+    installedByAdmin: 'Quản trị viên',
+    previewToInstall: 'Xem trước để cài',
+    previewToUpgrade: 'Xem trước nâng cấp',
+    installedLatest: 'Đã cài bản mới nhất.',
+    scrollMore: 'Cuộn để xem thêm',
+    previewSummary: '{0} hạng mục',
+    willRevert: 'sẽ quay về bản trước',
+    rollbackPreview: 'Hạng mục sẽ hoàn tác',
+    rollbackPreviewLoading: 'Đang xem trước hoàn tác…',
+    rollbackBlocked: 'Có hạng mục đã tuỳ biến — hoàn tác bị chặn, chưa đổi gì.',
+    rollbackSuffixNote: 'Hoàn tác áp dụng cho bản chính. Xoá mã bản sao để hoàn tác.',
+    warningGeneric: 'Có cảnh báo khi cài; xem chi tiết bên dưới.',
+    warnReportPrint: 'Báo cáo/mẫu in trong gói chờ bề mặt báo cáo sẵn sàng; phần còn lại cài bình thường.',
+    warnModel: 'Mô hình đóng gói chờ bề mặt thiết kế sẵn sàng; phần còn lại cài bình thường.',
+    warnAppShell: 'Vỏ ứng dụng/menu chờ bề mặt ứng dụng sẵn sàng; phần còn lại cài bình thường.',
+    warnScreen: 'Biểu mẫu/Trang mẫu trong gói chờ bề mặt thiết kế sẵn sàng; phần còn lại cài bình thường.',
+    warnDependencyMissing: 'Thiếu gói phụ thuộc hoặc vòng phụ thuộc; không cài được.',
+    warnDependencyBelowMin: 'Gói phụ thuộc trong danh mục thấp hơn phiên bản tối thiểu yêu cầu.',
+    warnDowngrade: 'Bản trong danh mục thấp hơn bản đang cài; không hạ cấp.',
+    warnRollbackLedger: 'Hoàn tác cần kho dữ liệu của sổ hạng mục.',
     previewFirst: 'Xem trước trước khi cài.',
     previewStale: 'Tuỳ chọn đã đổi — xem trước lại trước khi cài.',
     previewResult: 'Kết quả xem trước',
@@ -130,17 +153,18 @@ const STRINGS = {
   },
   en: {
     gallery: 'Templates',
-    galleryHint: 'Preview contents, access and dependencies before installing into the workspace.',
+    galleryHint: 'Preview contents and access before installing.',
     empty: 'No templates yet',
     emptyHint: 'The template catalog is empty.',
     noResult: 'No matching templates',
     noResultHint: 'Try another keyword or clear the filters.',
+    noResultQuery: 'No template matches “{0}”.',
     loadError: 'Could not load templates',
     retry: 'Retry',
     loading: 'Loading templates…',
     noPermission: 'You do not have access to templates',
     noPermissionHint: 'Ask a workspace administrator if you need this access.',
-    readOnly: 'Read only — you cannot install templates.',
+    readOnly: 'Catalog only. Preview, install history and installing need higher access.',
     previewOnly: 'You can preview; installing needs a workspace administrator.',
     preview: 'Preview',
     previewing: 'Previewing…',
@@ -190,7 +214,7 @@ const STRINGS = {
     application: 'Application',
     record: 'Data',
     models: 'models',
-    personas: 'personas',
+    personas: 'user roles',
     menus: 'menus',
     dependsOn: 'Depends on',
     upgradeAvailable: 'Update available v{0}',
@@ -200,7 +224,7 @@ const STRINGS = {
     dependency: 'Dependency',
     model: 'Model',
     app: 'Application',
-    persona: 'Persona',
+    persona: 'User role',
     version: 'Version',
     versionShort: 'v{0}',
     status: 'Status',
@@ -215,11 +239,33 @@ const STRINGS = {
     total: '{0} templates',
     detail: 'Details',
     contents: 'Package contents',
-    grants: 'grants',
+    grants: 'access grants',
     reports: 'reports',
     printTemplates: 'print templates',
     history: 'Install history',
     historyEmpty: 'No installs yet for this template.',
+    historyNote: 'Latest install state of the main copy and each clone.',
+    historyError: 'Install history could not be loaded.',
+    installedByAdmin: 'Administrator',
+    previewToInstall: 'Preview to install',
+    previewToUpgrade: 'Preview upgrade',
+    installedLatest: 'Latest version installed.',
+    scrollMore: 'Scroll for more',
+    previewSummary: '{0} items',
+    willRevert: 'will return to the previous version',
+    rollbackPreview: 'Items that will roll back',
+    rollbackPreviewLoading: 'Previewing rollback…',
+    rollbackBlocked: 'Some items were customised — rollback is blocked, nothing changed.',
+    rollbackSuffixNote: 'Rollback applies to the main copy. Clear the clone code to roll back.',
+    warningGeneric: 'There is an install warning; see details below.',
+    warnReportPrint: 'Reports/print templates in the package wait for the report surface; the rest installs normally.',
+    warnModel: 'Packaged models wait for the design surface; the rest installs normally.',
+    warnAppShell: 'The application shell/menu waits for the app surface; the rest installs normally.',
+    warnScreen: 'Forms/page templates in the package wait for the design surface; the rest installs normally.',
+    warnDependencyMissing: 'A dependency is missing or circular; cannot install.',
+    warnDependencyBelowMin: 'The catalog dependency is below the required minimum version.',
+    warnDowngrade: 'The catalog version is older than the installed one; no downgrade.',
+    warnRollbackLedger: 'Rollback needs the item ledger store.',
     previewFirst: 'Preview before installing.',
     previewStale: 'Options changed — preview again before installing.',
     previewResult: 'Preview result',
@@ -441,9 +487,10 @@ export function sortTemplates(
         const rank = (t: RecordTemplateSummary) =>
           upgradeAvailable(t) ? 0
             : t.installedVersion != null ? 1 : 2;
+        // Thứ tự đề xuất ổn định mọi locale: hạng trạng thái rồi
+        // khoá gói, không theo tên đã dịch.
         return rank(a) - rank(b)
-          || localized(a.labels, locale)
-            .localeCompare(localized(b.labels, locale), locale);
+          || a.templateKey.localeCompare(b.templateKey);
       });
   }
 }
@@ -518,4 +565,231 @@ export function sameExpectation(
     && a.cloneSuffix.trim() === b.cloneSuffix.trim()
     && a.includeSample === b.includeSample
     && a.includeDependencies === b.includeDependencies;
+}
+
+/**
+ * CTA chính duy nhất của card, suy từ trạng thái + quyền — dùng
+ * chung mọi locale để VI/EN không mâu thuẫn: đã cài bản mới nhất
+ * chỉ mở ứng dụng (không bao giờ Install), chưa cài/có bản mới thì
+ * vào xem trước trước khi cài (nhãn nói đúng hành vi), không quyền
+ * cài thì không CTA.
+ */
+export type CardCta = 'openApp' | 'previewInstall' | 'previewUpgrade'
+  | null;
+
+export function cardCta(
+  summary: RecordTemplateSummary,
+  canInstall: boolean,
+): CardCta {
+  if (summary.installedVersion != null
+    && !upgradeAvailable(summary)) {
+    return summary.appKey ? 'openApp' : null;
+  }
+  if (!canInstall) return null;
+  return upgradeAvailable(summary)
+    ? 'previewUpgrade' : 'previewInstall';
+}
+
+/** Footer card cố định hai chỉ số mọi trạng thái/locale để so sánh. */
+export function cardFooter(
+  summary: RecordTemplateSummary,
+  locale: TemplateLocale,
+): string {
+  return `${summary.screenCount ?? 0} ${
+    templateText(locale, 'screens')} · ${summary.typeCount} ${
+    templateText(locale, 'types')}`;
+}
+
+/** Mã định nghĩa thành dạng đọc được khi gói không khai nhãn. */
+export function humanizeKey(key: string): string {
+  const tail = key.includes('/') ? key.split('/').pop() ?? key : key;
+  const words = tail.replace(/[_-]+/g, ' ').trim();
+  return words
+    ? words.charAt(0).toUpperCase() + words.slice(1) : key;
+}
+
+type PreviewItem = TemplateInstallPreview['items'][number];
+
+/**
+ * Tên hiển thị hạng mục xem trước: nhãn VI/EN của gói trước, gói
+ * phụ thuộc lấy tên gói, còn lại dạng đọc được của mã — không hiện
+ * mã thô dạng fin_…/approve_….
+ */
+export function itemDisplayName(
+  item: PreviewItem,
+  locale: TemplateLocale,
+  packageLabel: (templateKey: string) => string,
+): string {
+  const label = localized(item.labels, locale);
+  if (label) return label;
+  if (item.kind === 'DEPENDENCY' || item.kind === 'SAMPLE') {
+    return packageLabel(item.key);
+  }
+  if (item.kind === 'POLICY') {
+    return templateText(locale, 'policy');
+  }
+  return humanizeKey(item.key);
+}
+
+const DETAIL_EN: Record<string, string> = {
+  'Đã có đúng nội dung gói': 'Already matches the package',
+  'Tạo mới và phát hành': '',
+  'Tạo hàng đợi duyệt': 'Creates the approval queue',
+  'Vai trò người dùng của gói': 'Package user role',
+  'Quyền dữ liệu của gói đã có đủ': 'Data-access grants already complete',
+  'Chính sách phân quyền chưa sẵn sàng': 'Access policy is not ready',
+  'Chờ bề mặt Design sẵn sàng': 'Waiting for the design surface',
+  'Chờ bề mặt báo cáo sẵn sàng': 'Waiting for the report surface',
+  'Chờ bề mặt mẫu in sẵn sàng': 'Waiting for the print surface',
+  'Hàng đợi duyệt chờ bề mặt Work sẵn sàng':
+    'Approval queue waits for the work surface',
+  'Chờ bề mặt Workspace App sẵn sàng': 'Waiting for the app surface',
+  'Tạo mới + deploy qua module sở hữu': 'Creates and deploys',
+  'Tạo menu/menu con + placeholder + access':
+    'Creates menus and access',
+  'Vỏ ứng dụng đã đúng nội dung gói':
+    'Application shell already matches',
+  'Đã cài từ gói, chưa tuỳ biến, nâng cấp':
+    'Installed from package, not customised; will upgrade',
+  'Đã cài từ gói, chưa tuỳ biến, nâng cấp lên nội dung mới':
+    'Installed from package, not customised; will upgrade',
+  'Menu của gói chưa tuỳ biến, nâng cấp; node tự thêm được giữ nguyên':
+    'Package menus not customised; will upgrade, added nodes kept',
+  'Draft đúng nội dung gói, cài sẽ publish':
+    'Draft matches the package; installing publishes it',
+  'Gói có phụ thuộc chưa hỗ trợ cài bản sao':
+    'Packages with dependencies cannot be cloned yet',
+  'Thiếu gói phụ thuộc hoặc vòng phụ thuộc':
+    'Missing or circular dependency',
+  'Đã tuỳ biến sau nâng cấp, giữ nguyên, không rollback':
+    'Customised after upgrade; kept unchanged, no rollback',
+  'Loại hạng mục không rollback định nghĩa':
+    'This item type does not roll back',
+  'Chưa hoàn tác vì hạng mục khác bị chặn':
+    'Not rolled back because another item is blocked',
+};
+
+const DETAIL_EN_PATTERNS: [RegExp, string][] = [
+  [/^Đã cài v(\d+)$/, 'Installed v$1'],
+  [/^Sẽ cài trước v(\d+) \(tối thiểu v(\d+)\)$/,
+    'Will install first v$1 (minimum v$2)'],
+  [/^Sẽ nâng cấp trước lên v(\d+) \(tối thiểu v(\d+)\)$/,
+    'Will upgrade first to v$1 (minimum v$2)'],
+  [/^Chưa cài gói phụ thuộc \(cần tối thiểu v(\d+)\)$/,
+    'Dependency not installed (needs v$1+)'],
+  [/^Hợp nhất (\d+) quyền dữ liệu.*$/,
+    'Merges $1 data-access grants'],
+  [/^(\d+) dòng mẫu$/, '$1 sample rows'],
+  [/^Quay về bản gói v(\d+)$/, 'Returns to package v$1'],
+  [/^Đã rollback về revision trước \(gói v(\d+)\)$/,
+    'Rolled back to the previous revision (package v$1)'],
+];
+
+/**
+ * Detail từ server (tiếng Việt) dịch sang EN theo mẫu đã biết;
+ * mẫu lạ ở EN thì ẩn thay vì hiện câu tiếng Việt cứng/mã thô.
+ * Detail nhắc tên nhóm dùng nhãn EN của hạng mục khi có.
+ */
+export function itemDetailText(
+  item: PreviewItem,
+  locale: TemplateLocale,
+): string {
+  const detail = (item.detail ?? '').trim();
+  if (!detail) return '';
+  if (locale === 'vi') {
+    // Tên nhóm đã là tên hạng mục; detail chỉ còn số quyền.
+    const groupVi = detail.match(
+      /^Nhóm .+ nhận (\d+) quyền bề mặt$/);
+    if (groupVi && localized(item.labels, 'vi')) {
+      return `Nhận ${groupVi[1]} quyền bề mặt`;
+    }
+    return detail;
+  }
+  const group = detail.match(/^Nhóm (.+) nhận (\d+) quyền bề mặt$/);
+  if (group) {
+    if (localized(item.labels, 'en')) {
+      return `Receives ${group[2]} surface permissions`;
+    }
+    return `Group ${group[1]} receives ${group[2]} surface permissions`;
+  }
+  if (DETAIL_EN[detail] !== undefined) return DETAIL_EN[detail];
+  for (const [pattern, replacement] of DETAIL_EN_PATTERNS) {
+    if (pattern.test(detail)) {
+      return detail.replace(pattern, replacement);
+    }
+  }
+  if (/trùng mã|tuỳ biến|không ghi đè/.test(detail)) {
+    return 'Code clash or customised; kept unchanged';
+  }
+  if (/chưa sẵn sàng|chờ bề mặt/.test(detail)) {
+    return 'Waiting for the owning surface';
+  }
+  return '';
+}
+
+const WARNING_KEYS: Record<string, TemplateStringKey> = {
+  REPORT_PRINT_PENDING: 'warnReportPrint',
+  MODEL_PENDING: 'warnModel',
+  APP_SHELL_PENDING: 'warnAppShell',
+  SCREEN_PENDING: 'warnScreen',
+  DEPENDENCY_MISSING_OR_CYCLE: 'warnDependencyMissing',
+  DEPENDENCY_BELOW_MIN: 'warnDependencyBelowMin',
+  DOWNGRADE_BLOCKED: 'warnDowngrade',
+  ROLLBACK_NEEDS_LEDGER: 'warnRollbackLedger',
+};
+
+/** Cảnh báo server là mã ổn định; UI dịch, mã lạ không hiện thô. */
+export function warningText(
+  warning: string,
+  locale: TemplateLocale,
+): string {
+  const key = WARNING_KEYS[warning];
+  if (key) return templateText(locale, key);
+  if (/^[A-Z][A-Z0-9_]+$/.test(warning)) {
+    return templateText(locale, 'warningGeneric');
+  }
+  return locale === 'vi'
+    ? warning : templateText(locale, 'warningGeneric');
+}
+
+/** Nhóm hạng mục xem trước theo loại, giữ thứ tự xuất hiện. */
+export function groupPreviewItems(
+  items: PreviewItem[],
+): { kind: string; items: PreviewItem[] }[] {
+  const groups: { kind: string; items: PreviewItem[] }[] = [];
+  for (const item of items) {
+    const group = groups.find((g) => g.kind === item.kind);
+    if (group) group.items.push(item);
+    else groups.push({ kind: item.kind, items: [item] });
+  }
+  return groups;
+}
+
+/** Đếm hạng mục theo hành động cho dòng tóm tắt xem trước. */
+export function previewActionCounts(
+  items: PreviewItem[],
+): { action: PreviewItem['action']; count: number }[] {
+  const order: PreviewItem['action'][] = [
+    'CONFLICT', 'CREATE', 'UPGRADE', 'MERGE',
+    'ALREADY_INSTALLED', 'DEFERRED',
+  ];
+  return order
+    .map((action) => ({
+      action,
+      count: items.filter((i) => i.action === action).length,
+    }))
+    .filter((entry) => entry.count > 0);
+}
+
+/** Người cài hiển thị thân thiện; mã hệ thống không hiện thô. */
+export function installedByLabel(
+  installedBy: string | undefined,
+  locale: TemplateLocale,
+): string {
+  const value = (installedBy ?? '').trim();
+  if (!value) return '';
+  if (/^admin(-\d+)?$/i.test(value) || value === 'system') {
+    return templateText(locale, 'installedByAdmin');
+  }
+  return value;
 }

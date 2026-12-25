@@ -12,6 +12,8 @@ import {
 } from '../../api/rbacPermissions';
 import { Btn, Chip, SelectField, TextField } from '../../ui';
 import {
+  cardCta,
+  cardFooter,
   filterTemplates,
   localized,
   missingDependencies,
@@ -59,7 +61,10 @@ export function TemplateGalleryPanel({
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  const [openError, setOpenError] = useState<string | null>(null);
+  const [canScrollMore, setCanScrollMore] = useState(false);
   const detailRef = useRef<HTMLDivElement>(null);
+  const catalogRef = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async (keepSelection: boolean) => {
     try {
@@ -123,8 +128,36 @@ export function TemplateGalleryPanel({
       detailRef.current?.scrollIntoView({
         behavior: 'smooth', block: 'nearest',
       });
+      detailRef.current
+        ?.querySelector<HTMLButtonElement>('[data-mkt-preview]')
+        ?.focus({ preventScroll: true });
     });
   };
+
+  const openFromCard = async (template: RecordTemplateSummary) => {
+    if (!template.appKey) return;
+    setSelected(template.templateKey);
+    setOpenError(null);
+    try {
+      const opened = await openApp(template.appKey);
+      if (!opened) {
+        setOpenError(templateText(locale, 'openAppFailed'));
+      }
+    } catch {
+      setOpenError(templateText(locale, 'openAppFailed'));
+    }
+  };
+
+  const updateScrollCue = useCallback(() => {
+    const el = catalogRef.current;
+    if (!el) return;
+    setCanScrollMore(
+      el.scrollHeight - el.scrollTop - el.clientHeight > 24);
+  }, []);
+
+  useEffect(() => {
+    updateScrollCue();
+  }, [visible.length, loaded, updateScrollCue]);
 
   if (permissionState.status === 'loading') {
     return (
@@ -162,8 +195,17 @@ export function TemplateGalleryPanel({
             {templateText(locale, 'gallery')}
           </h2>
         </div>
-        <div className="mkt__catalog">
+        <div className="mkt__catalog mkt__catalog--fill">
           <div className="mkt__empty" role={isError ? 'alert' : 'status'}>
+            {!isError && (
+              <svg className="mkt__empty-icon" viewBox="0 0 24 24"
+                width="36" height="36" fill="none"
+                stroke="currentColor" strokeWidth="1.6"
+                aria-hidden="true">
+                <rect x="5" y="11" width="14" height="9" rx="2" />
+                <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+              </svg>
+            )}
             <h3>
               {templateText(locale,
                 isError ? 'loadError' : 'noPermission')}
@@ -198,12 +240,12 @@ export function TemplateGalleryPanel({
             {templateText(locale, 'galleryHint')}
           </p>
         </div>
-        <span className="mkt__total" aria-live="polite">
-          {templateText(locale, 'total', visible.length)}
-          {visible.length !== templates.length
-            ? ` / ${templates.length}` : ''}
-        </span>
       </div>
+      {openError && (
+        <p className="mkt-alert mkt-alert--error" role="alert">
+          {openError}
+        </p>
+      )}
 
       <div className="mkt__toolbar">
         <div className="mkt__search">
@@ -261,7 +303,12 @@ export function TemplateGalleryPanel({
             ]}
           />
         </div>
-        {hasFilters && (
+        <span className="mkt__total" aria-live="polite">
+          {templateText(locale, 'total', visible.length)}
+          {visible.length !== templates.length
+            ? ` / ${templates.length}` : ''}
+        </span>
+        {hasFilters && visible.length > 0 && (
           <Btn variant="ghost" dataPrimary={false}
             className="mkt__clear" onClick={clearFilters}>
             {templateText(locale, 'clearFilters')}
@@ -269,8 +316,10 @@ export function TemplateGalleryPanel({
         )}
       </div>
 
-      <div className="mkt__body">
-        <div className="mkt__catalog">
+      <div className={`mkt__body${
+        !current ? ' mkt__body--single' : ''}`}>
+        <div className="mkt__catalog" ref={catalogRef}
+          onScroll={updateScrollCue}>
           {error ? (
             <div className="mkt__empty" role="alert">
               <h3>{error}</h3>
@@ -294,8 +343,18 @@ export function TemplateGalleryPanel({
             </div>
           ) : visible.length === 0 ? (
             <div className="mkt__empty" role="status">
+              <svg className="mkt__empty-icon" viewBox="0 0 24 24"
+                width="36" height="36" fill="none"
+                stroke="currentColor" strokeWidth="1.6"
+                aria-hidden="true">
+                <circle cx="11" cy="11" r="7" />
+                <path d="m20 20-3.8-3.8" />
+              </svg>
               <h3>{templateText(locale, 'noResult')}</h3>
-              <p>{templateText(locale, 'noResultHint')}</p>
+              <p>{query.trim()
+                ? templateText(locale, 'noResultQuery',
+                  query.trim())
+                : templateText(locale, 'noResultHint')}</p>
               <Btn variant="secondary" dataPrimary={false}
                 onClick={clearFilters}>
                 {templateText(locale, 'clearFilters')}
@@ -315,6 +374,18 @@ export function TemplateGalleryPanel({
                       isSelected ? ' is-selected' : ''}`}
                     aria-current={isSelected || undefined}>
                     <div className="mkt-card__head">
+                      <span className="mkt-card__icon"
+                        aria-hidden="true"
+                        style={{
+                          background: `hsl(${
+                            [...template.templateKey].reduce(
+                              (sum, ch) => sum
+                                + ch.charCodeAt(0), 0) % 360
+                          } 45% 88%)`,
+                        }}>
+                        {localized(template.labels, locale)
+                          .trim().charAt(0).toUpperCase()}
+                      </span>
                       <Btn variant="ghost" dataPrimary={false}
                         className="mkt-card__title"
                         aria-label={`${templateText(locale,
@@ -378,52 +449,44 @@ export function TemplateGalleryPanel({
                     </div>
                     <div className="mkt-card__foot">
                       <span className="mkt-card__counts">
-                        {[
-                          (template.screenCount ?? 0) > 0
-                            ? `${template.screenCount} ${
-                              templateText(locale, 'screens')}`
-                            : `${template.typeCount} ${
-                              templateText(locale, 'types')}`,
-                          `${template.typeCount} ${
-                            templateText(locale, 'types')}`,
-                        ].join(' · ')}
+                        {cardFooter(template, locale)}
                       </span>
                       <span className="mkt-card__actions">
-                        <Btn variant="secondary" size="sm"
-                          dataPrimary={false}
-                          onClick={() => selectAndFocusDetail(
-                            template.templateKey)}>
-                          {templateText(locale, 'detail')}
-                        </Btn>
-                        {template.appKey
-                          && template.installedVersion != null
-                          && !upgrading ? (
-                            <Btn variant="primary" size="sm"
-                              dataPrimary={false}
-                              onClick={() => {
-                                setSelected(template.templateKey);
-                                void openApp(
-                                  template.appKey as string);
-                              }}>
-                              {templateText(locale, 'openApp')}
-                            </Btn>
-                          ) : canInstall && (upgrading
-                            || template.installedVersion == null) ? (
-                            <Btn variant="primary" size="sm"
-                              dataPrimary={false}
-                              aria-label={`${upgrading
-                                ? templateText(locale, 'upgradeTo',
-                                  template.version)
-                                : templateText(locale, 'install')
-                              }: ${localized(
-                                template.labels, locale)}`}
-                              onClick={() => selectAndFocusDetail(
-                                template.templateKey)}>
-                              {upgrading
-                                ? templateText(locale, 'upgrade')
-                                : templateText(locale, 'install')}
-                            </Btn>
-                          ) : null}
+                        {(() => {
+                          const cta = cardCta(template, canInstall);
+                          if (cta === 'openApp') {
+                            return (
+                              <Btn variant="primary" size="sm"
+                                dataPrimary={false}
+                                onClick={() => {
+                                  void openFromCard(template);
+                                }}>
+                                {templateText(locale, 'openApp')}
+                              </Btn>
+                            );
+                          }
+                          if (cta === 'previewInstall'
+                            || cta === 'previewUpgrade') {
+                            return (
+                              <Btn variant="primary" size="sm"
+                                dataPrimary={false}
+                                aria-label={`${templateText(locale,
+                                  cta === 'previewUpgrade'
+                                    ? 'previewToUpgrade'
+                                    : 'previewToInstall')}: ${
+                                  localized(template.labels,
+                                    locale)}`}
+                                onClick={() => selectAndFocusDetail(
+                                  template.templateKey)}>
+                                {templateText(locale,
+                                  cta === 'previewUpgrade'
+                                    ? 'previewToUpgrade'
+                                    : 'previewToInstall')}
+                              </Btn>
+                            );
+                          }
+                          return null;
+                        })()}
                       </span>
                     </div>
                   </li>
@@ -433,6 +496,12 @@ export function TemplateGalleryPanel({
           )}
         </div>
 
+        {canScrollMore && current && (
+          <span className="mkt__scroll-cue" aria-hidden="true">
+            {templateText(locale, 'scrollMore')} ↓
+          </span>
+        )}
+        {current && (
         <div ref={detailRef} style={{ minHeight: 0, display: 'flex' }}>
           {current ? (
             <TemplateInstallPanel
@@ -447,18 +516,9 @@ export function TemplateGalleryPanel({
               }}
               onOpenApp={openApp}
             />
-          ) : (
-            <article className="mkt-detail">
-              <div className="mkt__empty" role="status">
-                <h3>{templateText(locale,
-                  templates.length === 0 ? 'empty' : 'noResult')}</h3>
-                <p>{templateText(locale,
-                  templates.length === 0
-                    ? 'emptyHint' : 'noResultHint')}</p>
-              </div>
-            </article>
-          )}
+          ) : null}
         </div>
+        )}
       </div>
     </section>
   );
