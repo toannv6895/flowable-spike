@@ -29,6 +29,7 @@ export const ELEMENT_LABEL: Record<ElementType, string> = {
   CONTAINER: "Khung chứa",
   TABLE: "Bảng",
   MATRIX: "Ma trận",
+  CROSSTAB: "Bảng chéo",
   CHART: "Biểu đồ",
   SPARKLINE: "Xu hướng",
   GAUGE: "Mức đo",

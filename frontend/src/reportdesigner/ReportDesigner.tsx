@@ -107,6 +107,7 @@ const ELEMENT_ICON: Record<ElementType, React.ReactNode> = {
   FIELD: <DatabaseOutlined aria-hidden />,
   TABLE: <TableOutlined aria-hidden />,
   MATRIX: <AppstoreOutlined aria-hidden />,
+  CROSSTAB: <TableOutlined aria-hidden />,
   CHECKBOX: <CheckSquareOutlined aria-hidden />,
   CHART: <LineChartOutlined aria-hidden />,
   SPARKLINE: <AreaChartOutlined aria-hidden />,
@@ -731,7 +732,7 @@ export default function ReportDesigner({
       case "CONTAINER":
         return (
           <span className="rd-mock-container">
-            {element.container?.children.length
+            {element.container?.children?.length
               ? `${element.container.children.length} phần tử`
               : "Khung chứa"}
           </span>
@@ -2278,7 +2279,7 @@ export default function ReportDesigner({
             ))}
             {primary.type === "CONTAINER" && (
               <p className="rd-muted">
-                {primary.container?.children.length ?? 0} phần tử con
+                {primary.container?.children?.length ?? 0} phần tử con
               </p>
             )}
             {(primary.type === "LINE" || primary.type === "SHAPE"

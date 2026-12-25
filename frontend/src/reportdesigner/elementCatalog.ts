@@ -32,6 +32,7 @@ export const ELEMENT_CATALOG: CatalogEntry[] = [
   { type: "FIELD", group: "data", keywords: "field truong du lieu cot gia tri" },
   { type: "TABLE", group: "data", keywords: "table bang danh sach dong cot" },
   { type: "MATRIX", group: "data", keywords: "matrix crosstab ma tran bang cheo pivot" },
+  { type: "CROSSTAB", group: "data", keywords: "crosstab bang cheo pivot tong hop" },
   { type: "CHECKBOX", group: "data", keywords: "checkbox o chon tick danh dau" },
   { type: "CHART", group: "chart", keywords: "chart bieu do cot duong tron" },
   { type: "SPARKLINE", group: "chart", keywords: "sparkline xu huong mini duong nho" },

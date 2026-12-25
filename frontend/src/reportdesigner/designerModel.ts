@@ -141,6 +141,20 @@ export function defaultElement(
         },
       };
     }
+    case "CROSSTAB": {
+      const rowField = textField;
+      const columnField = def.dataset.fields.find(
+        (f) => f.key !== rowField
+          && ["STRING", "DATE", "DATETIME", "BOOLEAN"].includes(f.type))?.key
+        ?? "";
+      return {
+        ...base, width: w(150), height: mm(42),
+        crosstab: {
+          rowField, columnField, measureField: numberField,
+          aggregation: "SUM",
+        },
+      };
+    }
     case "CHART":
       return {
         ...base, width: w(130), height: mm(72),
@@ -1417,6 +1431,23 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
             issues.push({ code: "MATRIX_AGG", severity: "error", ...at,
               property: "matrix",
               message: "Ma trận: cách tổng hợp không hợp lệ" });
+          }
+          break;
+        }
+        case "CROSSTAB": {
+          const c = element.crosstab;
+          checkRef(c?.rowField, "trường hàng");
+          checkRef(c?.columnField, "trường cột");
+          checkRef(c?.measureField, "trường đo");
+          if (c?.rowField && c.rowField === c.columnField) {
+            issues.push({ code: "CROSSTAB_FIELDS", severity: "error", ...at,
+              property: "crosstab",
+              message: "Bảng chéo: trường hàng và cột phải khác nhau" });
+          }
+          if (!c || !MATRIX_AGGREGATIONS.includes(c.aggregation)) {
+            issues.push({ code: "CROSSTAB_AGG", severity: "error", ...at,
+              property: "crosstab",
+              message: "Bảng chéo: cách tổng hợp không hợp lệ" });
           }
           break;
         }

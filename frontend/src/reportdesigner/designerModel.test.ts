@@ -201,9 +201,9 @@ describe("designerModel", () => {
     expect(normalizeSearch("Thành tiền")).toBe("thanh tien");
   });
 
-  it("catalog 23 element: defaultElement du props, validate bat loi per-type", () => {
+  it("catalog 24 element: defaultElement du props, validate bat loi per-type", () => {
     const def = invoice();
-    expect(ELEMENT_TYPES).toHaveLength(23);
+    expect(ELEMENT_TYPES).toHaveLength(24);
     for (const type of ELEMENT_TYPES) {
       const el = defaultElement(type, def);
       expect(el.type).toBe(type);
