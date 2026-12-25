@@ -1793,11 +1793,23 @@ public final class JasperDesignCompiler {
         }
     }
 
+    private static final java.util.Set<String> DATE_FORMATS =
+            java.util.Set.of("dd/MM/yyyy", "dd/MM/yyyy HH:mm",
+                    "dd/MM/yyyy HH:mm:ss", "yyyy-MM-dd", "HH:mm");
+
     private JRDesignTextField textField(String expressionText, int x, int y, int width,
                                         int height, String style, String format,
                                         String align, Map<String, Object> source) {
         JRDesignTextField field = new JRDesignTextField();
-        field.setExpression(expression(expressionText));
+        // Date pattern + java.time value: Jasper ignores the
+        // pattern (prints ISO) and XLSX stays text. Convert to
+        // java.util.Date so PDF prints the pattern and XLSX
+        // writes a real date cell with that numFmt.
+        String effectiveExpression = format != null
+                && DATE_FORMATS.contains(format)
+                ? DOMAIN + "ReportMath.toUtilDate(" + expressionText + ")"
+                : expressionText;
+        field.setExpression(expression(effectiveExpression));
         field.setX(x);
         field.setY(y);
         field.setWidth(width);

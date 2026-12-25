@@ -1,0 +1,9 @@
+[
+    {
+        "expires": "2027-03-25",
+        "issue": "SAILWIND-D-03",
+        "reason": "Mô tả dưới field (antd Form extra) màu chữ mờ dưới AA trên nền trắng; sửa token/adapter thuộc lát fieldwrapper",
+        "rule": "color-contrast",
+        "storyId": "element-states--field-ugly"
+    }
+]

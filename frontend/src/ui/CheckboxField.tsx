@@ -4,8 +4,11 @@ export interface CheckboxFieldProps
   extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'size'> {
   /** Nhãn bấm được cùng hàng với ô chọn (vùng chạm cả hàng). */
   label: string;
+  instructions?: string;
+  /** @deprecated Alias cũ của instructions. */
   hint?: string;
   error?: string;
+  accessibilityText?: string;
   /** Trạng thái nửa chọn; đặt qua thuộc tính DOM indeterminate. */
   indeterminate?: boolean;
   ref?: Ref<HTMLInputElement>;
@@ -18,8 +21,10 @@ export interface CheckboxFieldProps
  */
 export function CheckboxField({
   label,
+  instructions,
   hint,
   error,
+  accessibilityText,
   indeterminate = false,
   disabled,
   className,
@@ -27,11 +32,14 @@ export function CheckboxField({
   ...rest
 }: CheckboxFieldProps) {
   const uid = useId().replace(/:/g, '');
-  const hintId = hint ? `${uid}-hint` : undefined;
+  const instructionText = instructions ?? hint;
+  const hintId = instructionText ? `${uid}-instructions` : undefined;
   const errorId = error ? `${uid}-error` : undefined;
+  const accessibilityId = accessibilityText
+    ? `${uid}-accessibility` : undefined;
   const describedBy =
-    [rest['aria-describedby'], hintId, errorId].filter(Boolean).join(' ') ||
-    undefined;
+    [rest['aria-describedby'], hintId, accessibilityId, errorId]
+      .filter(Boolean).join(' ') || undefined;
 
   const setRef = (node: HTMLInputElement | null) => {
     if (node) node.indeterminate = indeterminate;
@@ -62,13 +70,18 @@ export function CheckboxField({
         />
         <span className="ds-checkbox__label">{label}</span>
       </label>
-      {hint && (
+      {instructionText && (
         <span className="ds-checkbox-field__hint" id={hintId}>
-          {hint}
+          {instructionText}
+        </span>
+      )}
+      {accessibilityId && (
+        <span className="sr-only" id={accessibilityId}>
+          {accessibilityText}
         </span>
       )}
       {error && (
-        <span className="ds-checkbox-field__error" id={errorId}>
+        <span className="ds-checkbox-field__error" id={errorId} role="alert">
           {error}
         </span>
       )}

@@ -82,6 +82,8 @@ public final class FormFields {
     public static final String DISABLED = "disabled";
     public static final String TOOLTIP = "tooltip";
     public static final String LABEL_POSITION = "labelPosition";
+    public static final String ACCESSIBILITY_TEXT = "accessibilityText";
+    public static final String HEADING_LEVEL = "headingLevel";
     public static final String TAB_INDEX = "tabIndex";
     public static final String IGNORED = "ignored";
     public static final String PLACEHOLDER = "placeholder";

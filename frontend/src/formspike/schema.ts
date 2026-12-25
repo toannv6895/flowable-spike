@@ -340,7 +340,13 @@ export interface ChartPoint {
   value: number;
 }
 
-export type LabelPosition = 'top' | 'left';
+/**
+ * Vị trí nhãn ngữ nghĩa của FieldWrapper contract
+ * (formspike/fieldWrapper.ts): 'hidden' ẩn nhãn nhìn thấy nhưng
+ * vẫn giữ accessible name cho screen reader. Giá trị lạ bị
+ * validator server chặn lúc deploy, renderer fallback 'top'.
+ */
+export type LabelPosition = 'top' | 'left' | 'hidden';
 
 /** DOC-06 attachment (file) + documentGallery config. Defaults keep
  *  legacy single-file forms unchanged (see formspike/attachment.ts). */
@@ -857,6 +863,24 @@ export interface GridDataConfig {
   searchFields?: string[];
   fill?: Record<string, string>;
   showSearch?: boolean;
+  /** Sửa ô/batch ngay trên bảng máy chủ: thay đổi staged tại client,
+   *  Lưu batch ghi diff {updates, deletes} vào batchVariable (mặc
+   *  định `<variable>Batch`) qua fill biến anh em để action/nộp biểu
+   *  mẫu xử lý; lưu thẳng xuống nguồn dữ liệu cần contract backend. */
+  editing?: {
+    enabled?: boolean;
+    /** Cột được sửa; trống = mọi cột không khai editable=false. */
+    columns?: string[];
+    batchVariable?: string;
+  };
+  /** Cuộn vô hạn thay pager (nạp thêm trang khi cuộn gần đáy). */
+  infiniteScroll?: boolean;
+  /** Trường cha cho tree grid (vd parentId); bật nút Cây ở runtime. */
+  treeParentField?: string;
+  /** Phân tích máy chủ (group/aggregate/checklist/filterTree/pivot/
+   *  header-values/export/tree qua grid backend). Mặc định bật khi
+   *  query máy chủ; đặt false để tính client trên dữ liệu đã cấp. */
+  serverAnalysis?: boolean;
 }
 
 export type PropertyFieldType =
@@ -901,7 +925,12 @@ export interface MasterDetailConfig {
   height?: number;
   searchFields?: string[];
   rowKeyField?: string;
-  pageSize?: number;}
+  pageSize?: number;
+  /** Lưu master+detail một giao dịch qua /grid/master-detail:
+   *  definition chi tiết + trường cha trỏ về master. Thiếu = chỉ xem. */
+  detailDefinitionKey?: string;
+  detailParentField?: string;
+}
 
 /** Một thẻ của cardList: avatar chữ tắt / ảnh, badge, trạng thái,
  *  tiến độ 0-100. id là giá trị ghi vào variable khi chọn. */
@@ -1223,11 +1252,18 @@ export interface FormComponent {
   /** Bật (enabled) khi điều kiện đúng; sai thì disabled. */
   enabledWhen?: Condition;
   disabled?: boolean;
-  /** Tooltip cạnh label (antd labelRemark). */
+  /** Trợ giúp (help) cạnh label; tên lưu trữ cũ của contract. */
   tooltip?: LocalizedText;
-  /** Mô tả dưới field (antd description, text thuần). */
+  /** Hướng dẫn (instructions) dưới field, text thuần; tên lưu trữ
+   *  cũ của contract FieldWrapper. */
   description?: LocalizedText;
+  /** Văn bản cho screen reader khi nhãn nhìn thấy chưa đủ nghĩa
+   *  (additive 2026-12-25; vắng mặt = hành vi cũ). */
+  accessibilityText?: LocalizedText;
   labelPosition?: LabelPosition;
+  /** heading: cấp ngữ nghĩa h1-h6 độc lập cỡ chữ (additive;
+   *  vắng mặt = cấp 4 như runtime cũ). */
+  headingLevel?: number;
   tabIndex?: number;
   /** Vẫn render + giữ giá trị trong form nhưng loại khỏi payload submit. */
   ignored?: boolean;
@@ -1598,6 +1634,8 @@ export interface PageColumn {
   valueLabels?: Record<string, LocalizedText>;
   /** custom: template an toàn {{ $item.field }} (không HTML/eval). */
   template?: string;
+  /** gridData editing: false = cột chỉ đọc khi bật sửa batch. */
+  editable?: boolean;
 }
 
 /** Rule conditional formatting cho datatable (cột hoặc cả dòng). */

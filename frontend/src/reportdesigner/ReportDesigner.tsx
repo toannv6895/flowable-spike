@@ -19,7 +19,7 @@ import {
   LineChartOutlined, LockOutlined, MinusOutlined, MoreOutlined, NumberOutlined,
   PictureOutlined, PlusOutlined, QrcodeOutlined,
   QuestionCircleOutlined, RedoOutlined,
-  ReloadOutlined, SaveOutlined, ScissorOutlined, SearchOutlined,
+  SaveOutlined, ScissorOutlined, SearchOutlined,
   SnippetsOutlined, TableOutlined, UndoOutlined, UploadOutlined, VerticalAlignBottomOutlined,
   VerticalAlignMiddleOutlined, VerticalAlignTopOutlined, WarningOutlined,
   ZoomInOutlined, ZoomOutOutlined,
@@ -45,6 +45,7 @@ import dayjs from "dayjs";
 import { ExpressionBuilder } from "./ExpressionBuilder";
 import { TableWizard } from "./TableWizard";
 import PagelessViewer from "./PagelessViewer";
+import type { PagelessFeedFn } from "./pagelessWindow";
 import {
   ELEMENT_GROUPS, filterCatalog,
 } from "./elementCatalog";
@@ -100,6 +101,9 @@ export type ReportDesignerProps = {
   previewError?: string | null;
   dataSources?: { key: string; label: string }[];
   onDataSourceChange?: (sourceKey: string) => void;
+  /** Server row feed cho Pageless (du lieu that theo trang
+   * cursor); khong co thi viewer chi du lieu mau co nhan. */
+  pagelessFeed?: PagelessFeedFn;
 };
 
 type Mode = "design" | "pageless" | "preview";
@@ -160,7 +164,7 @@ export default function ReportDesigner({
   permissionDenied = false,
   previewUrl = null, previewLoading = false, previewError = null,
   previewMode = null,
-  dataSources = [], onDataSourceChange,
+  dataSources = [], onDataSourceChange, pagelessFeed,
 }: ReportDesignerProps) {
   const locked = readOnly || permissionDenied;
   const [mode, setMode] = useState<Mode>("design");
@@ -818,6 +822,7 @@ export default function ReportDesigner({
   ) => (
     <Tooltip title={label}>
       <Button type="text" size="small" aria-label={label} title={label}
+        aria-pressed={opts.active === undefined ? undefined : opts.active}
         danger={opts.danger}
         className={`rd-icon-btn${opts.active ? " active" : ""}`}
         icon={icon} disabled={opts.disabled} onClick={onClick} />
@@ -1910,14 +1915,32 @@ export default function ReportDesigner({
     </section>
   );
 
+  type PropGate = {
+    id: string; changed?: boolean; expression?: boolean;
+    fieldType?: string; formatKind?: string;
+  };
   const propRow = (label: string, control: React.ReactNode,
-    extra?: React.ReactNode) => {
+    extra?: React.ReactNode, gate?: PropGate) => {
     if (!leafText && propQuery && !normalizeSearch(label)
       .includes(normalizeSearch(propQuery))) return null;
     return (
-      <div key={label} className="rd-row">
-        <span>{label}</span>
-        <span className="rd-inline">{control}{extra}</span>
+      <div key={label} className="rd-row"
+        data-ui-gate-prop={gate?.id}
+        data-ui-gate-prop-changed={gate?.changed ? "" : undefined}
+        data-ui-gate-prop-expression={gate?.expression ? "" : undefined}
+        data-ui-gate-prop-field-type={gate?.fieldType}
+        data-ui-gate-prop-format-kind={gate?.formatKind}>
+        <span data-ui-gate-prop-label={gate ? "" : undefined}>
+          {gate?.changed && (
+            <i className="rd-prop-marker" aria-hidden
+              data-ui-gate-prop-marker="" />
+          )}
+          {label}
+        </span>
+        <span className="rd-inline"
+          data-ui-gate-prop-control={gate ? "" : undefined}>
+          {control}{extra}
+        </span>
       </div>
     );
   };
@@ -1927,6 +1950,7 @@ export default function ReportDesigner({
     allowAggregate = false) => (
     <Tooltip title={title}>
       <Button size="small" className="rd-fx-btn" aria-label={title}
+        title={title} data-ui-gate-prop-fx=""
         disabled={locked} icon={<FunctionOutlined aria-hidden />}
         onClick={() => setExprTarget({
           title, initial, allowAggregate, apply,
@@ -1935,12 +1959,12 @@ export default function ReportDesigner({
   );
 
   const resetButton = (label: string, onReset: () => void,
-    disabled = false) => (
-    <Tooltip title={label}>
-      <Button type="text" size="small" aria-label={label} title={label}
-        icon={<ReloadOutlined aria-hidden />}
-        disabled={locked || disabled} onClick={onReset} />
-    </Tooltip>
+    short = "Đặt lại") => (
+    <Button type="text" size="small" className="rd-prop-reset"
+      aria-label={label} title={label} data-ui-gate-prop-reset=""
+      disabled={locked} onClick={onReset}>
+      {short}
+    </Button>
   );
 
   const expressionRow = (label: string,
@@ -1956,13 +1980,14 @@ export default function ReportDesigner({
       {fxButton(`Sửa biểu thức ${label.toLowerCase()}`, expr, apply,
         allowAggregate)}
       {expr && resetButton(`Bỏ gắn ${label.toLowerCase()}`,
-        () => apply(undefined))}
+        () => apply(undefined), "Bỏ gắn")}
     </>
-  ));
+  ), { id: `data.expr-${label}`, expression: !!expr });
 
   const groupSortEditor = (
-    <div className="rd-prop-section">
-      <div className="rd-group-title">Nhóm & sắp xếp</div>
+    <div className="rd-prop-section" data-ui-gate-prop-section="data">
+      <div className="rd-group-title"
+        data-ui-gate-prop-section-heading="">Nhóm & sắp xếp</div>
       {[0, 1].map((level) => propRow(`Nhóm cấp ${level + 1}`, (
         <Select size="small" allowClear showSearch className="rd-grow"
           aria-label={`Nhóm cấp ${level + 1}`} placeholder="Không nhóm"
@@ -1981,11 +2006,19 @@ export default function ReportDesigner({
             emit(setGroups(value, fields.filter(Boolean),
               sort?.field, sort?.direction ?? "ASC"));
           }} />
-      )))}
+      ), (value.groups ?? [])[level]
+        ? resetButton(`Bỏ nhóm cấp ${level + 1}`, () => {
+            const fields = (value.groups ?? [])
+              .map((g) => g.field).filter((_, i) => i !== level);
+            emit(setGroups(value, fields, undefined, "ASC"));
+          }, "Bỏ nhóm")
+        : undefined,
+      { id: `data.group-${level + 1}`,
+        changed: !!(value.groups ?? [])[level] }))}
       {propRow("Sắp xếp theo", (
         <>
           <Select size="small" allowClear showSearch className="rd-grow rd-sort-field"
-            aria-label="Sắp xếp theo" placeholder="Thứ tự gốc"
+            aria-label="Sắp xếp theo" placeholder="Gốc"
             disabled={locked}
             value={(value.dataset.sort ?? []).find(
               (s) => !(value.groups ?? [])
@@ -2014,7 +2047,14 @@ export default function ReportDesigner({
               { value: "DESC", label: "Giảm" },
             ]} />
         </>
-      ))}
+      ), (value.dataset.sort ?? []).some(
+          (s) => !(value.groups ?? []).some((g) => g.field === s.field))
+        ? resetButton("Bỏ sắp xếp", () => emit(setGroups(value,
+            (value.groups ?? []).map((g) => g.field), undefined, "ASC")),
+            "Bỏ xếp")
+        : undefined,
+      { id: "data.sort", changed: (value.dataset.sort ?? []).some(
+          (s) => !(value.groups ?? []).some((g) => g.field === s.field)) })}
       {(value.groups ?? []).map((group) => (
         <div key={group.key} className="rd-checks">
           <Checkbox disabled={locked} checked={group.repeatHeader ?? true}
@@ -2049,20 +2089,29 @@ export default function ReportDesigner({
     }
   };
   const colorRow = (label: string, valueHex: string,
-    onChange: (hex: string) => void) => propRow(label, (
+    onChange: (hex: string) => void, defaultHex?: string) => propRow(label, (
     <span className="rd-color-field">
       <input type="color" className="rd-color" disabled={locked}
         aria-label={label} value={valueHex}
         onChange={(e) => onChange(e.target.value)} />
       <code>{valueHex.toUpperCase()}</code>
     </span>
-  ));
+  ), defaultHex && valueHex.toLowerCase() !== defaultHex.toLowerCase()
+    ? resetButton(`Đặt lại ${label.toLowerCase()}`,
+        () => onChange(defaultHex))
+    : undefined,
+  { id: `appearance.${label}`,
+    changed: !!defaultHex
+      && valueHex.toLowerCase() !== defaultHex.toLowerCase() });
 
   const elementProps = primary && primaryRef && (
     <>
       {(leafText || propTab === "content") && (
-          <div className="rd-prop-section">
-            <div className="rd-group-title">
+          <div className="rd-prop-section"
+            data-ui-gate-prop-section={
+              primary.type === "FIELD" ? "data" : "content"}>
+            <div className="rd-group-title"
+              data-ui-gate-prop-section-heading="">
               {primary.type === "FIELD" ? "Nguồn dữ liệu" : "Nội dung"}
             </div>
             {(primary.type === "TEXT" || primary.type === "SIGNATURE")
@@ -2077,7 +2126,16 @@ export default function ReportDesigner({
                 </label>
               )}
             {primary.type === "FIELD" && (
-              <div className="rd-binding-card">
+              <div className="rd-binding-card"
+                data-ui-gate-prop="data.binding"
+                data-ui-gate-prop-expression={
+                  primary.expression
+                    && primary.expression.kind !== "FIELD" ? "" : undefined}
+                data-ui-gate-prop-field-type={boundField
+                  ? { STRING: "text", NUMBER: "number", MONEY: "currency",
+                      DATE: "date", DATETIME: "datetime",
+                      BOOLEAN: "boolean", IMAGE_REF: "text" }[boundField.type]
+                  : undefined}>
                 <div className="rd-binding-main">
                   <Select size="small" className="rd-grow" showSearch
                     disabled={locked} aria-label="Trường gắn dữ liệu"
@@ -2094,7 +2152,8 @@ export default function ReportDesigner({
                   {fxButton("Sửa biểu thức dữ liệu", primary.expression,
                     (expr) => patchPrimary({ expression: expr }))}
                   {primary.expression && resetButton("Bỏ gắn dữ liệu",
-                    () => patchPrimary({ expression: undefined }))}
+                    () => patchPrimary({ expression: undefined }),
+                    "Bỏ gắn")}
                 </div>
                 {primary.expression
                   && primary.expression.kind !== "FIELD" && (
@@ -2107,17 +2166,18 @@ export default function ReportDesigner({
                 <div className={`rd-binding-meta${
                   primary.expression ? "" : " warn"}`}>
                   <span>
-                    {boundField
-                      ? `${FIELD_TYPE_LABEL[boundField.type]
-                          ?? boundField.type}${boundField.sensitive
-                          ? " · Được che" : ""}`
-                      : primary.expression ? "Biểu thức"
-                        : "Chưa gắn trường"}
-                  </span>
-                  <span>
-                    {value.dataset.sourceKey ? "Nguồn thật"
+                    {!primary.expression ? "Chưa gắn trường"
+                      : boundField?.sensitive ? "Được che"
+                      : primary.expression.kind !== "FIELD" ? "Biểu thức"
+                      : value.dataset.sourceKey ? "Nguồn thật"
                       : sampleRows ? "Dữ liệu mẫu" : "Chưa có nguồn"}
                   </span>
+                  {(!boundField || boundField.sensitive) && (
+                    <span>
+                      {value.dataset.sourceKey ? "Nguồn thật"
+                        : sampleRows ? "Dữ liệu mẫu" : "Chưa có nguồn"}
+                    </span>
+                  )}
                 </div>
               </div>
             )}
@@ -2129,7 +2189,17 @@ export default function ReportDesigner({
                   (c, j) => j === i ? { ...c, ...patch } : c) });
               return (
               <>
-                <div className="rd-prop-subhead">Kiểu bảng</div>
+                <div className="rd-prop-subhead rd-group-title-row">
+                  <span>Kiểu bảng</span>
+                  {primary.table.style
+                    && Object.keys(primary.table.style).length > 0 && (
+                    <span data-ui-gate-prop-section-reset="">
+                      {resetButton("Đặt lại kiểu bảng",
+                        () => patchTable({ style: undefined }),
+                        "Đặt lại tất cả")}
+                    </span>
+                  )}
+                </div>
                 <div className="rd-border-presets" role="radiogroup"
                   aria-label="Kiểu viền bảng">
                   {([
@@ -2150,21 +2220,34 @@ export default function ReportDesigner({
                   ))}
                 </div>
                 {colorRow("Màu tiêu đề", tStyle.headerBackgroundColor,
-                  (hex) => patchTableStyle({ headerBackgroundColor: hex }))}
+                  (hex) => patchTableStyle({ headerBackgroundColor: hex }), "#eef4f7")}
                 {colorRow("Chữ tiêu đề", tStyle.headerColor,
-                  (hex) => patchTableStyle({ headerColor: hex }))}
-                <label className="rd-switch-line">
-                  <span>Dòng chẵn / lẻ</span>
-                  <Switch size="small" disabled={locked}
-                    aria-label="Tô màu dòng chẵn lẻ"
-                    checked={tStyle.zebra}
-                    onChange={(zebra) => patchTableStyle({ zebra })} />
+                  (hex) => patchTableStyle({ headerColor: hex }), "#1f2937")}
+                <label className="rd-switch-line"
+                  data-ui-gate-prop="appearance.zebra"
+                  data-ui-gate-prop-changed={tStyle.zebra ? "" : undefined}>
+                  <span data-ui-gate-prop-label="">
+                    {tStyle.zebra && (
+                      <i className="rd-prop-marker" aria-hidden
+                        data-ui-gate-prop-marker="" />
+                    )}
+                    Chẵn / lẻ
+                  </span>
+                  <span className="rd-inline"
+                    data-ui-gate-prop-control="">
+                    <Switch size="small" disabled={locked}
+                      aria-label="Tô màu dòng chẵn lẻ" title="Dòng chẵn / lẻ"
+                      checked={tStyle.zebra}
+                      onChange={(zebra) => patchTableStyle({ zebra })} />
+                    {tStyle.zebra && resetButton("Tắt dòng chẵn lẻ",
+                      () => patchTableStyle({ zebra: false }))}
+                  </span>
                 </label>
                 {tStyle.zebra && (<>
                   {colorRow("Dòng lẻ", tStyle.oddRowColor,
-                    (hex) => patchTableStyle({ oddRowColor: hex }))}
+                    (hex) => patchTableStyle({ oddRowColor: hex }), "#ffffff")}
                   {colorRow("Dòng chẵn", tStyle.evenRowColor,
-                    (hex) => patchTableStyle({ evenRowColor: hex }))}
+                    (hex) => patchTableStyle({ evenRowColor: hex }), "#f6f9fb")}
                 </>)}
                 <details className="rd-advanced">
                   <summary>Viền chi tiết</summary>
@@ -2189,7 +2272,7 @@ export default function ReportDesigner({
                         borderWidthPt: v ?? 0.5 })} />
                   ))}
                   {colorRow("Màu viền", tStyle.borderColor,
-                    (hex) => patchTableStyle({ borderColor: hex }))}
+                    (hex) => patchTableStyle({ borderColor: hex }), "#cbd5e1")}
                 </details>
 
                 <div className="rd-prop-subhead">Cấu trúc</div>
@@ -2208,15 +2291,18 @@ export default function ReportDesigner({
                       repeatHeader: headerMode === "REPEAT",
                     })} />
                 ))}
-                <label className="rd-switch-line">
-                  <span>Cột số thứ tự</span>
+                <label className="rd-switch-line"
+                  data-ui-gate-prop="content.row-number">
+                  <span data-ui-gate-prop-label="">Cột số thứ tự</span>
+                  <span data-ui-gate-prop-control="">
                   <Switch size="small" disabled={locked}
-                    aria-label="Hiện cột số thứ tự"
+                    aria-label="Hiện cột số thứ tự" title="Cột số thứ tự"
                     checked={primary.table.rowNumber?.enabled ?? false}
                     onChange={(enabled) => patchTable({ rowNumber: {
                       scope: "REPORT", label: "STT", widthMm: 12,
                       ...primary.table!.rowNumber, enabled,
                     } })} />
+                  </span>
                 </label>
                 {primary.table.rowNumber?.enabled && (<>
                   {propRow("Đếm theo", (
@@ -2250,7 +2336,7 @@ export default function ReportDesigner({
                       footerSpacingMm: v ?? 0 })} />
                 ))}
                 {colorRow("Màu chân bảng", tStyle.footerBackgroundColor,
-                  (hex) => patchTableStyle({ footerBackgroundColor: hex }))}
+                  (hex) => patchTableStyle({ footerBackgroundColor: hex }), "#e6f4f7")}
 
                 <div className="rd-prop-subhead">
                   Cột ({primary.table.columns.length})
@@ -2384,7 +2470,7 @@ export default function ReportDesigner({
                 ))}
                 <label className="rd-switch-row">
                   <span>Hiện chữ dưới mã</span>
-                  <Switch size="small" disabled={locked} aria-label="Hiện chữ dưới mã"
+                  <Switch size="small" disabled={locked} aria-label="Hiện chữ dưới mã" title="Hiện chữ dưới mã"
                     checked={primary.barcode?.showText ?? true}
                     onChange={(showText) => patchPrimary({
                       barcode: {
@@ -2631,15 +2717,20 @@ export default function ReportDesigner({
           </div>
       )}
       {(leafText || propTab === "format") && (
-          <div className="rd-prop-section">
-            <div className="rd-group-title rd-group-title-row">
+          <div className="rd-prop-section"
+            data-ui-gate-prop-section="value-format">
+            <div className="rd-group-title rd-group-title-row"
+              data-ui-gate-prop-section-heading="">
               <span>{leafText ? "Hiển thị" : "Định dạng"}</span>
-              {(primary.styleKey || primary.format)
-                && resetButton("Đặt lại định dạng", () => {
-                  emit(resetElementStyle(value, primaryRef.bandKey,
-                    primaryRef.elementKey));
-                  patchPrimary({ format: undefined });
-                })}
+              {(primary.styleKey || primary.format) && (
+                <span data-ui-gate-prop-section-reset="">
+                  {resetButton("Đặt lại toàn bộ định dạng", () => {
+                    emit(resetElementStyle(value, primaryRef.bandKey,
+                      primaryRef.elementKey));
+                    patchPrimary({ format: undefined });
+                  }, "Đặt lại tất cả")}
+                </span>
+              )}
             </div>
             {primary.type !== "TABLE" && formatOptions.length > 1
               && propRow("Định dạng", (
@@ -2649,30 +2740,45 @@ export default function ReportDesigner({
                 onChange={(format) => patchPrimary({
                   format: format || undefined,
                 })} />
-            ))}
+            ), primary.format
+              ? resetButton("Đặt lại định dạng",
+                  () => patchPrimary({ format: undefined }))
+              : undefined,
+            { id: "value-format.format", changed: !!primary.format,
+              fieldType: boundField
+                ? { STRING: "text", NUMBER: "number", MONEY: "currency",
+                    DATE: "date", DATETIME: "datetime",
+                    BOOLEAN: "boolean", IMAGE_REF: "text" }[boundField.type]
+                : primary.type === "DATE_TIME" ? "datetime" : undefined,
+              formatKind: !primary.format ? undefined
+                : primary.format.includes("₫") ? "currency"
+                : primary.format.includes("%") ? "percent"
+                : primary.format.includes("#") ? "number"
+                : primary.format.includes("HH") ? "datetime"
+                : primary.format.includes("yyyy") ? "date" : "custom" })}
             {primary.type === "FIELD" && boundField
               && formatOptions.length > 1 && (
-              <div className="rd-format-preview" aria-live="polite">
+              <div className="rd-format-preview" aria-live="polite"
+                data-ui-gate-prop-format-preview="">
                 <span>Ví dụ</span>
                 <strong>{formatPreview}</strong>
               </div>
             )}
-            {propRow("Chữ", (
-              <>
-                {iconBtn("Đậm", <BoldOutlined aria-hidden />,
-                  () => patchStyle({ bold: !primaryStyle?.bold }),
-                  { disabled: locked, active: primaryStyle?.bold })}
-                {iconBtn("Nghiêng", <ItalicOutlined aria-hidden />,
-                  () => patchStyle({ italic: !primaryStyle?.italic }),
-                  { disabled: locked, active: primaryStyle?.italic })}
-                <InputNumber size="small" min={7} max={36} disabled={locked}
-                  aria-label="Cỡ chữ (pt)" addonAfter="pt"
-                  value={primaryStyle?.fontSizePt ?? 11}
-                  onChange={(v) => patchStyle({ fontSizePt: v ?? 11 })} />
-              </>
-            ))}
+            {propRow("Cỡ chữ", (
+              <InputNumber size="small" min={7} max={36} disabled={locked}
+                className="rd-grow"
+                aria-label="Cỡ chữ (pt)" addonAfter="pt"
+                value={primaryStyle?.fontSizePt ?? 11}
+                onChange={(v) => patchStyle({ fontSizePt: v ?? 11 })} />
+            ), (primaryStyle?.fontSizePt ?? 11) !== 11
+              ? resetButton("Đặt lại cỡ chữ",
+                  () => patchStyle({ fontSizePt: 11 }))
+              : undefined,
+            { id: "text.font-size",
+              changed: (primaryStyle?.fontSizePt ?? 11) !== 11 })}
             {propRow("Căn chữ", (
               <Segmented size="small" block disabled={locked}
+                aria-label="Căn chữ"
                 value={primaryStyle?.align ?? "LEFT"}
                 onChange={(align) => patchStyle({
                   align: align as "LEFT" | "CENTER" | "RIGHT",
@@ -2682,26 +2788,47 @@ export default function ReportDesigner({
                   { value: "CENTER", icon: <AlignCenterOutlined aria-hidden /> },
                   { value: "RIGHT", icon: <AlignRightOutlined aria-hidden /> },
                 ]} />
-            ))}
+            ), (primaryStyle?.align ?? "LEFT") !== "LEFT"
+              ? resetButton("Đặt lại căn chữ",
+                  () => patchStyle({ align: "LEFT" }))
+              : undefined,
+            { id: "text.align",
+              changed: (primaryStyle?.align ?? "LEFT") !== "LEFT" })}
             {colorRow("Màu chữ", primaryStyle?.color ?? "#1f2937",
-              (hex) => patchStyle({ color: hex }))}
+              (hex) => patchStyle({ color: hex }), "#1f2937")}
             {colorRow("Màu nền",
               primaryStyle?.backgroundColor ?? "#ffffff",
-              (hex) => patchStyle({ backgroundColor: hex }))}
+              (hex) => patchStyle({ backgroundColor: hex }), "#ffffff")}
             {primary.type !== "TABLE" && (
-              <label className="rd-switch-line">
-                <span>Viền quanh</span>
-                <Switch size="small" disabled={locked}
-                  aria-label="Viền quanh"
-                  checked={primaryStyle?.border ?? false}
-                  onChange={(border) => patchStyle({ border })} />
+              <label className="rd-switch-line"
+                data-ui-gate-prop="border-fill.border"
+                data-ui-gate-prop-changed={
+                  primaryStyle?.border ? "" : undefined}>
+                <span data-ui-gate-prop-label="">
+                  {primaryStyle?.border && (
+                    <i className="rd-prop-marker" aria-hidden
+                      data-ui-gate-prop-marker="" />
+                  )}
+                  Viền quanh
+                </span>
+                <span className="rd-inline"
+                  data-ui-gate-prop-control="">
+                  <Switch size="small" disabled={locked}
+                    aria-label="Viền quanh" title="Viền quanh"
+                    checked={primaryStyle?.border ?? false}
+                    onChange={(border) => patchStyle({ border })} />
+                  {primaryStyle?.border && resetButton("Tắt viền quanh",
+                    () => patchStyle({ border: false }))}
+                </span>
               </label>
             )}
           </div>
       )}
       {(leafText || propTab === "layout") && (
-          <div className="rd-prop-section">
-            <div className="rd-group-title">
+          <div className="rd-prop-section"
+            data-ui-gate-prop-section="layout">
+            <div className="rd-group-title"
+              data-ui-gate-prop-section-heading="">
               {leafText ? "Vị trí & kích thước" : "Bố cục"}
             </div>
             <div className="rd-grid2">
@@ -2726,22 +2853,33 @@ export default function ReportDesigner({
                 ))}
             </div>
             {propRow("Căn trong dải", (
-              <>
+              <span className="rd-align-band" role="group"
+                aria-label="Căn trong dải">
                 {iconBtn("Căn trên", <VerticalAlignTopOutlined aria-hidden />,
-                  () => alignSelection("top"), { disabled: locked })}
+                  () => alignSelection("top"),
+                  { disabled: locked,
+                    active: primary.y.value <= 0.1 })}
                 {iconBtn("Căn giữa dọc",
                   <VerticalAlignMiddleOutlined aria-hidden />,
-                  () => alignSelection("middle"), { disabled: locked })}
+                  () => alignSelection("middle"),
+                  { disabled: locked, active: !!primaryBand
+                    && Math.abs(primary.y.value
+                      - (primaryBand.height.value
+                        - primary.height.value) / 2) <= 0.1 })}
                 {iconBtn("Căn dưới",
                   <VerticalAlignBottomOutlined aria-hidden />,
-                  () => alignSelection("bottom"), { disabled: locked })}
-              </>
-            ))}
+                  () => alignSelection("bottom"),
+                  { disabled: locked, active: !!primaryBand
+                    && Math.abs(primary.y.value + primary.height.value
+                      - primaryBand.height.value) <= 0.1 })}
+              </span>
+            ), undefined, { id: "layout.align-band" })}
           </div>
       )}
       {leafText ? (
-        <details className="rd-prop-section rd-advanced rd-leaf-advanced">
-          <summary>Nâng cao</summary>
+        <details className="rd-prop-section rd-advanced rd-leaf-advanced"
+          data-ui-gate-prop-section="advanced">
+          <summary data-ui-gate-prop-section-heading="">Nâng cao</summary>
           {expressionRow("Chỉ in khi", primary.printWhen,
             (expr) => patchPrimary({ printWhen: expr }))}
           {propRow("Thứ tự lớp", (
@@ -2759,13 +2897,18 @@ export default function ReportDesigner({
         </details>
       ) : propTab === "layout" && (
         <>
-          <div className="rd-prop-section">
-            <div className="rd-group-title">Hiển thị khi in</div>
+          {primary.type === "TABLE" && groupSortEditor}
+          <div className="rd-prop-section"
+            data-ui-gate-prop-section="visibility">
+            <div className="rd-group-title"
+              data-ui-gate-prop-section-heading="">Hiển thị khi in</div>
             {expressionRow("Chỉ in khi", primary.printWhen,
               (expr) => patchPrimary({ printWhen: expr }))}
           </div>
-          <div className="rd-prop-section">
-            <div className="rd-group-title">Thứ tự lớp</div>
+          <div className="rd-prop-section"
+            data-ui-gate-prop-section="advanced">
+            <div className="rd-group-title"
+              data-ui-gate-prop-section-heading="">Thứ tự lớp</div>
             <div className="rd-inline">
               <Button size="small" disabled={locked}
                 onClick={() => zOrder(true)}>
@@ -2777,12 +2920,13 @@ export default function ReportDesigner({
               </Button>
             </div>
           </div>
-          {primary.type === "TABLE" && groupSortEditor}
         </>
       )}
       {!leafText && propTab === "data" && (
-        <div className="rd-prop-section">
-          <div className="rd-group-title rd-group-title-row">
+        <div className="rd-prop-section"
+          data-ui-gate-prop-section="data">
+          <div className="rd-group-title rd-group-title-row"
+            data-ui-gate-prop-section-heading="">
             <span>Gắn dữ liệu</span>
             {sampleRows && !value.dataset.sourceKey && (
               <span className="rd-sample-tag">Mẫu</span>
@@ -2897,8 +3041,9 @@ export default function ReportDesigner({
 
   const bandProps = selectedBand && (
     <>
-      <div className="rd-prop-section">
-        <div className="rd-group-title">Dải</div>
+      <div className="rd-prop-section" data-ui-gate-prop-section="layout">
+        <div className="rd-group-title"
+          data-ui-gate-prop-section-heading="">Dải</div>
         {propRow("Chiều cao", (
           <InputNumber size="small" min={4} step={1} disabled={locked}
             className="rd-grow" value={selectedBand.height.value}
@@ -2930,8 +3075,10 @@ export default function ReportDesigner({
         </div>
       </div>
       {true && (
-        <div className="rd-prop-section">
-          <div className="rd-group-title">In ấn</div>
+        <div className="rd-prop-section"
+          data-ui-gate-prop-section="visibility">
+          <div className="rd-group-title"
+            data-ui-gate-prop-section-heading="">In ấn</div>
           {propRow("Ngắt dải", (
             <Select size="small" className="rd-grow" disabled={locked}
               value={selectedBand.splitType ?? "STRETCH"}
@@ -3000,12 +3147,63 @@ export default function ReportDesigner({
     </>
   );
 
+  const marginPreset = (() => {
+    const m = value.page.margins;
+    const vals = [m.top.value, m.right.value, m.bottom.value,
+      m.left.value];
+    if (vals.every((v) => v === 8)) return "NARROW";
+    if (vals.every((v) => v === 12)) return "NORMAL";
+    if (vals.every((v) => v === 20)) return "WIDE";
+    return "CUSTOM";
+  })();
+  const setMarginPreset = (preset: string) => {
+    const v = preset === "NARROW" ? 8 : preset === "WIDE" ? 20 : 12;
+    emit({
+      ...value,
+      page: { ...value.page, margins: {
+        top: mm(v), right: mm(v), bottom: mm(v), left: mm(v) } },
+    });
+  };
+
   const pageProps = !primary && !selectedBand && (
     <>
-      <div className="rd-prop-section">
-        <div className="rd-group-title">Trang</div>
+      <div className="rd-prop-section" data-ui-gate-prop-section="content">
+        <div className="rd-group-title"
+          data-ui-gate-prop-section-heading="">Báo cáo</div>
+        {propRow("Ngôn ngữ", (
+          <Select size="small" className="rd-grow" disabled={locked}
+            aria-label="Ngôn ngữ báo cáo"
+            value={value.locale}
+            options={[
+              { value: "vi-VN", label: "Tiếng Việt" },
+              { value: "en-US", label: "English" },
+            ]}
+            onChange={(locale) => emit({ ...value, locale })} />
+        ), value.locale !== "vi-VN"
+          ? resetButton("Đặt lại ngôn ngữ",
+              () => emit({ ...value, locale: "vi-VN" }))
+          : undefined,
+        { id: "content.locale", changed: value.locale !== "vi-VN" })}
+        {propRow("Mô tả", (
+          <Input size="small" className="rd-grow" disabled={locked}
+            aria-label="Mô tả báo cáo"
+            placeholder="Không có" value={value.description ?? ""}
+            onChange={(e) => emit({
+              ...value, description: e.target.value || undefined,
+            }, false)} />
+        ), value.description
+          ? resetButton("Xoá mô tả",
+              () => emit({ ...value, description: undefined }), "Xoá")
+          : undefined,
+        { id: "content.description", changed: !!value.description })}
+      </div>
+      {groupSortEditor}
+      <div className="rd-prop-section" data-ui-gate-prop-section="layout">
+        <div className="rd-group-title"
+          data-ui-gate-prop-section-heading="">Trang</div>
         {propRow("Khổ giấy", (
           <Select size="small" className="rd-grow" disabled={locked}
+            aria-label="Khổ giấy"
             value={value.page.size}
             options={["A4", "A5", "LETTER"].map((s) => ({
               value: s, label: s === "LETTER" ? "Letter" : s,
@@ -3013,9 +3211,14 @@ export default function ReportDesigner({
             onChange={(size) => emit({
               ...value, page: { ...value.page, size },
             })} />
-        ))}
+        ), value.page.size !== "A4"
+          ? resetButton("Đặt lại khổ giấy A4", () => emit({
+              ...value, page: { ...value.page, size: "A4" } }))
+          : undefined,
+        { id: "layout.page-size", changed: value.page.size !== "A4" })}
         {propRow("Hướng", (
           <Segmented size="small" block disabled={locked}
+            aria-label="Hướng trang"
             value={value.page.orientation}
             onChange={(orientation) => emit({
               ...value,
@@ -3028,16 +3231,36 @@ export default function ReportDesigner({
               { value: "PORTRAIT", label: "Dọc" },
               { value: "LANDSCAPE", label: "Ngang" },
             ]} />
-        ))}
-        <div className="rd-prop-subhead">Lề (mm)</div>
-        <div className="rd-grid2">
-          {(["top", "right", "bottom", "left"] as const).map((side) => (
+        ), value.page.orientation !== "PORTRAIT"
+          ? resetButton("Đặt lại hướng dọc", () => emit({
+              ...value,
+              page: { ...value.page, orientation: "PORTRAIT" } }))
+          : undefined,
+        { id: "layout.orientation",
+          changed: value.page.orientation !== "PORTRAIT" })}
+        <div className="rd-prop-subhead">Lề · mm</div>
+        <Segmented size="small" block disabled={locked}
+          aria-label="Mẫu lề trang" value={marginPreset}
+          onChange={(preset) => setMarginPreset(String(preset))}
+          options={[
+            { value: "NARROW", label: "Hẹp" },
+            { value: "NORMAL", label: "Thường" },
+            { value: "WIDE", label: "Rộng" },
+            { value: "CUSTOM", label: "Tuỳ chỉnh", disabled: true },
+          ]} />
+        <div className="rd-grid2 rd-margin-grid"
+          data-ui-gate-prop="layout.margins"
+          data-ui-gate-prop-changed={
+            marginPreset !== "NORMAL" ? "" : undefined}>
+          {(["top", "bottom", "left", "right"] as const).map((side) => (
             <label key={side} className="rd-row rd-row-col">
               <span>
-                Lề {{ top: "trên", right: "phải", bottom: "dưới",
-                  left: "trái" }[side]}
+                {{ top: "Trên", bottom: "Dưới", left: "Trái",
+                  right: "Phải" }[side]}
               </span>
               <InputNumber size="small" min={0} max={50} disabled={locked}
+                aria-label={`Lề ${{ top: "trên", bottom: "dưới",
+                  left: "trái", right: "phải" }[side]} (mm)`}
                 value={value.page.margins[side].value}
                 onChange={(v) => emit({
                   ...value,
@@ -3048,9 +3271,18 @@ export default function ReportDesigner({
                 })} />
             </label>
           ))}
+          {marginPreset !== "NORMAL" && (
+            <span className="rd-margin-reset">
+              <i className="rd-prop-marker" aria-hidden
+                data-ui-gate-prop-marker="" />
+              {resetButton("Đặt lại lề thường",
+                () => setMarginPreset("NORMAL"))}
+            </span>
+          )}
         </div>
         {propRow("Hình mờ", (
           <Input size="small" className="rd-grow" disabled={locked}
+            aria-label="Hình mờ"
             placeholder="Không có" value={value.page.watermark ?? ""}
             onChange={(e) => emit({
               ...value,
@@ -3059,12 +3291,23 @@ export default function ReportDesigner({
                 watermark: e.target.value || undefined,
               },
             }, false)} />
-        ))}
+        ), value.page.watermark
+          ? resetButton("Xoá hình mờ", () => emit({
+              ...value,
+              page: { ...value.page, watermark: undefined } }), "Xoá")
+          : undefined,
+        { id: "layout.watermark", changed: !!value.page.watermark })}
+        <p className="rd-muted rd-prop-note">
+          {value.dataset.fields.length} trường · vùng in{" "}
+          {Math.round(printable)} mm
+        </p>
       </div>
-      <div className="rd-prop-section">
-        <div className="rd-group-title">Dữ liệu</div>
+      <details className="rd-prop-section rd-advanced"
+        data-ui-gate-prop-section="advanced">
+        <summary data-ui-gate-prop-section-heading="">Nâng cao</summary>
         {propRow("Tối đa dòng", (
           <InputNumber size="small" min={1} max={100000} disabled={locked}
+            aria-label="Tối đa dòng"
             className="rd-grow" value={value.dataset.maxRows}
             formatter={(v) => `${v ?? ""}`.replace(
               /\B(?=(\d{3})+(?!\d))/g, ".")}
@@ -3073,34 +3316,14 @@ export default function ReportDesigner({
               ...value,
               dataset: { ...value.dataset, maxRows: v ?? 10000 },
             })} />
-        ))}
-        <p className="rd-muted rd-prop-note">
-          {value.dataset.fields.length} trường · vùng in{" "}
-          {Math.round(printable)} mm
-        </p>
-      </div>
-      {groupSortEditor}
-      {true && (
-        <div className="rd-prop-section">
-          <div className="rd-group-title">Báo cáo</div>
-          {propRow("Ngôn ngữ", (
-            <Select size="small" className="rd-grow" disabled={locked}
-              value={value.locale}
-              options={[
-                { value: "vi-VN", label: "Tiếng Việt" },
-                { value: "en-US", label: "English" },
-              ]}
-              onChange={(locale) => emit({ ...value, locale })} />
-          ))}
-          {propRow("Mô tả", (
-            <Input size="small" className="rd-grow" disabled={locked}
-              placeholder="Không có" value={value.description ?? ""}
-              onChange={(e) => emit({
-                ...value, description: e.target.value || undefined,
-              }, false)} />
-          ))}
-        </div>
-      )}
+        ), value.dataset.maxRows !== 10000
+          ? resetButton("Đặt lại tối đa dòng", () => emit({
+              ...value,
+              dataset: { ...value.dataset, maxRows: 10000 } }))
+          : undefined,
+        { id: "advanced.max-rows",
+          changed: value.dataset.maxRows !== 10000 })}
+      </details>
       <div className="rd-prop-section">
         <div className="rd-group-title">Dải trong trang</div>
         <div className="rd-tree">
@@ -3118,8 +3341,9 @@ export default function ReportDesigner({
   );
 
   const multiProps = selection.length > 1 && (
-    <div className="rd-prop-section">
-      <div className="rd-group-title">
+    <div className="rd-prop-section" data-ui-gate-prop-section="action">
+      <div className="rd-group-title"
+        data-ui-gate-prop-section-heading="">
         {selection.length} phần tử đang chọn
       </div>
       <div className="rd-inline rd-prop-actions">
@@ -3249,8 +3473,6 @@ export default function ReportDesigner({
               {value.page.size} · {value.page.orientation === "LANDSCAPE"
                 ? "Ngang" : "Dọc"}
             </dd></div>
-            <div><dt>Tối đa dòng</dt>
-              <dd>{value.dataset.maxRows.toLocaleString("vi-VN")}</dd></div>
             <div><dt>Vấn đề</dt><dd>
               {issues.length === 0 ? "Không có"
                 : `${errorCount} lỗi · ${issues.length - errorCount} cảnh báo`}
@@ -3262,8 +3484,9 @@ export default function ReportDesigner({
   );
 
   const pagelessPanel = (
-    <aside className="rd-panel rd-properties" aria-label="Cuộn dài">
-      <div className="rd-panel-head">
+    <aside className="rd-panel rd-properties" aria-label="Cuộn dài"
+      data-ui-gate-properties="" data-ui-gate-prop-fill="">
+      <div className="rd-panel-head" data-ui-gate-prop-identity="">
         Cuộn dài
         <Tooltip title="Cùng định nghĩa dải, hiển thị cuộn liên tục thay vì phân trang. Bản in/xuất vẫn theo trang.">
           <QuestionCircleOutlined aria-label="Giới thiệu cuộn dài"
@@ -3271,25 +3494,35 @@ export default function ReportDesigner({
         </Tooltip>
       </div>
       <div className="rd-prop-body">
-        <div className="rd-prop-section">
-          <label className="rd-switch-line">
-            <span>Bật bản cuộn dài</span>
+        <div className="rd-prop-section"
+          data-ui-gate-prop-section="content">
+          <label className="rd-switch-line"
+            data-ui-gate-prop="visibility.pageless">
+            <span data-ui-gate-prop-label="">Bật cuộn dài</span>
+            <span data-ui-gate-prop-control="">
             <Switch size="small" disabled={locked}
-              aria-label="Bật bản cuộn dài"
+              aria-label="Bật bản cuộn dài" title="Bật bản cuộn dài"
               checked={value.views?.pageless?.enabled ?? false}
               onChange={(checked) =>
                 emit(setPagelessEnabled(value, checked))} />
+            </span>
           </label>
         </div>
-        <div className="rd-prop-section">
-          <div className="rd-group-title">Mục hiển thị</div>
+        <div className="rd-prop-section"
+          data-ui-gate-prop-section="visibility">
+          <div className="rd-group-title"
+            data-ui-gate-prop-section-heading="">Mục hiển thị</div>
           {(value.views?.pageless?.sections ?? []).map((section) => (
-            <label key={section.key} className="rd-switch-line">
-              <span>{section.title
+            <label key={section.key} className="rd-switch-line"
+              data-ui-gate-prop={`visibility.section-${section.key}`}>
+              <span data-ui-gate-prop-label="">{section.title
               ?? BAND_LABEL[value.bands.find(
                 (b) => b.key === section.bandKeys[0])?.type
                 ?? "DETAIL"]}</span>
+              <span data-ui-gate-prop-control="">
               <Switch size="small" disabled={locked}
+                aria-label={`Hiện mục ${section.title ?? ""}`.trim()}
+                title={`Hiện mục ${section.title ?? ""}`.trim()}
                 checked={!section.hidden}
                 onChange={(checked) => {
                   const view = value.views?.pageless;
@@ -3304,6 +3537,7 @@ export default function ReportDesigner({
                     } },
                   });
                 }} />
+              </span>
             </label>
           ))}
         </div>
@@ -3333,14 +3567,15 @@ export default function ReportDesigner({
 
   const rightPanel = mode === "preview" ? previewPanel
     : mode === "pageless" ? pagelessPanel : (
-    <aside className="rd-panel rd-properties" aria-label="Thuộc tính">
+    <aside className="rd-panel rd-properties" aria-label="Thuộc tính"
+      data-ui-gate-properties="" data-ui-gate-prop-fill="">
       <div className="rd-panel-head rd-prop-head">
         {primary && selection.length === 1 && (
           <span className="rd-prop-object-icon" aria-hidden>
             {ELEMENT_ICON[primary.type]}
           </span>
         )}
-        <span className="rd-prop-object">
+        <span className="rd-prop-object" data-ui-gate-prop-identity="">
           <strong title={primary ? elementDisplayName(value, primary)
             : selectedBand ? BAND_LABEL[selectedBand.type]
               : "Trang báo cáo"}>
@@ -3349,10 +3584,8 @@ export default function ReportDesigner({
                 : selectedBand ? BAND_LABEL[selectedBand.type]
                   : "Trang báo cáo"}
           </strong>
-          {primary && selection.length === 1 && primaryBand && (
-            <small>
-              {BAND_LABEL[primaryBand.type]} › {ELEMENT_LABEL[primary.type]}
-            </small>
+          {primary && selection.length === 1 && (
+            <small>{ELEMENT_LABEL[primary.type]}</small>
           )}
         </span>
         {selection.length > 0 && (
@@ -3369,7 +3602,7 @@ export default function ReportDesigner({
             },
           }}>
             <Button type="text" size="small" className="rd-icon-btn"
-              aria-label="Thao tác phần tử"
+              aria-label="Thao tác phần tử" title="Thao tác phần tử"
               icon={<MoreOutlined aria-hidden />} />
           </Dropdown>
         )}
@@ -3384,11 +3617,19 @@ export default function ReportDesigner({
               { value: "layout", label: "Bố cục" },
               { value: "format", label: "Định dạng" },
             ]} />
-          <Input size="small" allowClear
+          <span data-ui-gate-prop-search="">
+          <Input size="small"
             prefix={<SearchOutlined aria-hidden />}
+            suffix={propQuery ? (
+              <Button type="text" size="small" className="rd-search-clear"
+                aria-label="Xoá tìm kiếm" title="Xoá tìm kiếm"
+                icon={<CloseCircleOutlined aria-hidden />}
+                onClick={() => setPropQuery("")} />
+            ) : undefined}
             placeholder="Tìm thuộc tính" aria-label="Tìm thuộc tính"
             value={propQuery}
             onChange={(e) => setPropQuery(e.target.value)} />
+          </span>
         </div>
       )}
       <div className={`rd-prop-body${leafText ? " leaf" : ""}${
@@ -3490,7 +3731,8 @@ export default function ReportDesigner({
         {mode === "pageless" ? (
           <section className="rd-canvas rd-canvas-pageless"
             aria-label="Bản cuộn dài">
-            <PagelessViewer value={value} />
+            <PagelessViewer value={value} parameters={paramValues}
+              feed={pagelessFeed} />
           </section>
         ) : mode === "preview" ? (
           <section className="rd-canvas rd-canvas-preview"
@@ -3558,7 +3800,7 @@ export default function ReportDesigner({
               setExportOpen(false);
               onExport?.(value, exportFormat, paramValues);
             }}>
-            Xuất {EXPORT_LABEL[exportFormat]}
+            Xuất
           </Button>,
         ]}>
         <div className="rd-export-dialog">
@@ -3573,11 +3815,6 @@ export default function ReportDesigner({
                 { value: "DOCX", label: EXPORT_LABEL.DOCX },
               ]} />
           </label>
-          <p className="rd-muted">
-            {(value.parameters ?? []).length > 0
-              ? `Xuất với ${(value.parameters ?? []).length} tham số hiện tại.`
-              : "Báo cáo không có tham số."}
-          </p>
           {missingParams.length > 0 && (
             <p className="rd-export-warn" role="alert">
               <WarningOutlined aria-hidden /> Chưa nhập tham số bắt buộc:{" "}

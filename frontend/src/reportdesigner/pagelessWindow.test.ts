@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { sampleValue } from "./designerModel";
 import {
-  computePagelessWindow, filterSampleRows, PAGELESS_ROW_HEIGHT,
+  computePagelessWindow, filterSampleRows, formatPagelessCell,
+  formatPagelessTotal, PAGELESS_ROW_HEIGHT,
   PAGELESS_ROW_OPTIONS, pagelessFooterValue,
 } from "./pagelessWindow";
 import type { DatasetField } from "./reportTypes";
@@ -98,6 +99,9 @@ describe("pageless filter + footer trên tập đã lọc", () => {
       { ...sum, function: "AVERAGE" }, [0, 1], valueOf))
       .toBe("1.055.000");
     expect(pagelessFooterValue(FIELDS, undefined, all, valueOf)).toBe("");
+    expect(pagelessFooterValue(
+      [{ ...FIELDS[2], sensitive: true }], sum, [0, 1],
+      (f, row) => sampleValue(f, row))).toBe("•••");
     expect(pagelessFooterValue(FIELDS, sum, [], valueOf)).toBe("—");
   });
 });
@@ -122,8 +126,43 @@ describe("pageless CSS wrap/sticky", () => {
   it("header sticky, vùng cuộn focus được, rowindex cho window", () => {
     expect(css).toContain("position: sticky; top: 0; z-index: 3");
     expect(viewer).toContain('aria-label="Nội dung báo cáo cuộn dài"');
-    expect(viewer).toContain("aria-rowcount={rows.length}");
+    expect(viewer).toContain("aria-rowcount={totalRows}");
     expect(viewer).toContain("aria-rowindex={win.start + i + 1}");
     expect(viewer).toContain("data-spacer");
+  });
+});
+
+describe("pageless server feed format", () => {
+  it("o that: so thap phan chuoi, ngay ISO, che, null", () => {
+    const money = { key: "amount", label: "Số tiền",
+      type: "MONEY" as const };
+    expect(formatPagelessCell(money, "15000")).toBe("15.000");
+    expect(formatPagelessCell(money, "1234.5")).toBe("1.234,5");
+    expect(formatPagelessCell(money, "777000", true)).toBe("•••");
+    expect(formatPagelessCell(money, null)).toBe("—");
+    expect(formatPagelessCell(
+      { key: "d", label: "Ngày", type: "DATE" }, "2026-12-05"))
+      .toBe("05/12/2026");
+    expect(formatPagelessCell(
+      { key: "t", label: "Lúc", type: "DATETIME" },
+      "2026-12-05T09:30:00")).toBe("05/12/2026 09:30");
+    expect(formatPagelessCell(
+      { key: "b", label: "Chọn", type: "BOOLEAN" }, true))
+      .toBe("Có");
+  });
+
+  it("tong footer server: chuoi thap phan, dem, null khi bi cat", () => {
+    expect(formatPagelessTotal("15000")).toBe("15.000");
+    expect(formatPagelessTotal(5)).toBe("5");
+    expect(formatPagelessTotal(null)).toBe("—");
+  });
+
+  it("viewer noi feed that + fallback mau co nhan", () => {
+    const viewer = readFileSync(
+      "src/reportdesigner/PagelessViewer.tsx", "utf8");
+    expect(viewer).toContain("Dữ liệu thật");
+    expect(viewer).toContain("Dữ liệu mẫu");
+    expect(viewer).toContain("includeTotals: true");
+    expect(viewer).toContain("nextCursor");
   });
 });

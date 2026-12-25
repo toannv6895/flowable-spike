@@ -1,3 +1,11 @@
+# Branch review merge 2026-12-25: apiSurfaceFormPublicMembers 287->289 exact do 2 hang schema FieldWrapper ACCESSIBILITY_TEXT/HEADING_LEVEL (sailwind-learnings), khong canh/module moi, khong buffer.
+# Grid full integrator 2026-12-25 (ADR-0012): grid backend trong
+# form; da gop FormGridController vao FormQueryTableController de
+# go form->web +1/kernel +1. Con lai exact: form->audit 4->6
+# (audit verb nhay cam + batch trong giao dich), form->dataobject
+# 7->10 (GridBatchEditService writer duy nhat moi, qua api),
+# cross 1177->1182, kernel 135->136 (CurrentUserContext batch).
+# Khong module/canh/cap hai chieu moi, khong buffer.
 # P1 element dong cong 2026-12-24: 16 hang ComponentTypes P1
 # (savedView/activityTimeline/approvalChecklist/importWizard/
 # auditDiff/notificationCenter/cardList/smartInput/barcode/
@@ -578,7 +586,7 @@
 # kernelImports +1 (ApiHeaders), apiSurfaceDesign +1 (model type
 # Bao cao), apiSurfaceReport tripwire tu dau. Exact, no buffer.
 metric.modules=42
-metric.crossModuleImports=1177
+metric.crossModuleImports=1182
 metric.moduleEdges=208
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
@@ -587,7 +595,7 @@ metric.tierViolationPairs=0
 metric.tierViolationEdges=0
 metric.domainFrameworkImports=11
 metric.apiOwnInfrastructureImports=0
-metric.kernelImports=135
+metric.kernelImports=136
 metric.kernelClasses=7
 metric.kernelPublicMembers=43
 metric.apiSurfaceContentClasses=12
@@ -596,7 +604,7 @@ metric.frameworkApiContent=4
 metric.apiSurfaceFormClasses=16
 # P0 elements giai đoạn 1 A+B+C: 259; giai đoạn 2 lát D kanban/calendar +2, lát E richText/queryBuilder/wizard +4 = 265 exact, ratchet xác nhận.
 # Toolbar/navigation 2026-12-25: main sach 285 (P1 supplement +4 chua cap baseline), +2 hang commandBar/sidePanel = 287 exact, khong canh/module moi.
-metric.apiSurfaceFormPublicMembers=287
+metric.apiSurfaceFormPublicMembers=289
 metric.frameworkApiForm=11
 metric.apiSurfacePageClasses=7
 metric.apiSurfacePagePublicMembers=10
@@ -769,9 +777,9 @@ edge.eventregistry->form=1
 edge.eventregistry->secrets=10
 edge.eventregistry->web=6
 edge.form->assignment=2
-edge.form->audit=4
+edge.form->audit=6
 edge.form->content=10
-edge.form->dataobject=7
+edge.form->dataobject=10
 edge.form->datadictionary=2
 edge.form->engineshared=2
 edge.form->identity=1

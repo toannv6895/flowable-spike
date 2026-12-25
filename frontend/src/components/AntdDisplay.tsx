@@ -57,6 +57,10 @@ import {
   normalizeDefinitions, previewSource, thumbnailSource,
 } from './documents/logic';
 import { aggregateRows, chartPoints, effectiveBlocks } from '../formspike/pageBuilder';
+import {
+  headingLevelOf, resolveFieldWrapper, statusToneOf,
+} from '../formspike/fieldWrapper';
+import { Heading, StatusText } from '../ui';
 import { modelTypesApi } from './modeltypes/api';
 
 export type Row = Record<string, unknown>;
@@ -467,11 +471,26 @@ function MasterDetailField(props: {
   const label = resolveLabel(detail.label, locale);
   switch (detail.type) {
     case 'heading':
-      return <Typography.Title level={5} style={{ margin: 0 }}>
-        {label}</Typography.Title>;
-    case 'badge':
-      return <Tag>{detail.text !== undefined
-        ? resolveLabel(detail.text, locale) : formatCell(value)}</Tag>;
+      return (
+        <Heading
+          level={detail.headingLevel === undefined
+            ? 5 : headingLevelOf(detail)}
+          size={detail.headingLevel === undefined ? 'md' : undefined}
+          accessibilityText={resolveFieldWrapper(detail, locale)
+            .accessibilityText}
+        >
+          {label}
+        </Heading>
+      );
+    case 'badge': {
+      const tone = statusToneOf(detail.level);
+      return (
+        <StatusText tone={tone} toneLabel={tr(`field.tone_${tone}` as never)}>
+          {detail.text !== undefined
+            ? resolveLabel(detail.text, locale) : formatCell(value)}
+        </StatusText>
+      );
+    }
     case 'alert':
       return <Alert type="info" showIcon
         message={detail.text !== undefined
@@ -1248,15 +1267,23 @@ export function AntdPageView(props: {
   );
 }
 
-/** Mô tả (description) dưới component display; tooltip/labelPosition do
- *  renderer cha xử lý như các type cũ. */
+/** Instructions (description) dưới component display theo contract
+ *  FieldWrapper; accessibilityText kèm theo cho screen reader.
+ *  Display không qua Field/Form.Item nên không double label. */
 export function DisplayDescription(props: {
   component: FormComponent; locale: Locale;
 }) {
-  if (props.component.description === undefined) return null;
+  const resolved = resolveFieldWrapper(props.component, props.locale);
+  if (!resolved.instructions && !resolved.accessibilityText) return null;
   return (
     <Typography.Paragraph type="secondary" style={{ margin: '4px 0 0' }}>
-      {resolveLabel(props.component.description, props.locale)}
+      {resolved.instructions}
+      {resolved.accessibilityText ? (
+        <span className="sr-only">
+          {resolved.instructions ? ' ' : ''}
+          {resolved.accessibilityText}
+        </span>
+      ) : null}
     </Typography.Paragraph>
   );
 }
@@ -1721,7 +1748,7 @@ function PageBlockView(props: {
   let body: React.ReactNode;
   switch (block.type) {
     case 'heading':
-      body = <Typography.Title level={3} style={{ margin: 0 }}>{title}</Typography.Title>;
+      body = <Heading level={3} size="lg">{title}</Heading>;
       break;
     case 'text':
       body = <Typography.Paragraph style={{ margin: 0 }}>

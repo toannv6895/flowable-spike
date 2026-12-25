@@ -865,7 +865,7 @@ public class FormDefinitionValidator {
             }
         }
         for (String field : List.of(FormFields.TOOLTIP, FormFields.DESCRIPTION,
-                FormFields.PLACEHOLDER)) {
+                FormFields.PLACEHOLDER, FormFields.ACCESSIBILITY_TEXT)) {
             JsonNode value = component.get(field);
             if (value != null && !value.isNull() && !isLocalizedTextShape(value)) {
                 problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT_PROPS,
@@ -882,7 +882,15 @@ public class FormDefinitionValidator {
                 && (!labelPosition.isString()
                         || !ComponentTypes.LABEL_POSITIONS.contains(labelPosition.asString()))) {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT_PROPS,
-                    "Component labelPosition must be one of top, left"));
+                    "Component labelPosition must be one of top, left, hidden"));
+        }
+        JsonNode headingLevel = component.get(FormFields.HEADING_LEVEL);
+        if (headingLevel != null && !headingLevel.isNull()
+                && (!headingLevel.isIntegralNumber()
+                        || headingLevel.asLong() < 1
+                        || headingLevel.asLong() > 6)) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT_PROPS,
+                    "Component headingLevel must be an integer between 1 and 6"));
         }
         JsonNode tabIndex = component.get(FormFields.TAB_INDEX);
         if (tabIndex != null && !tabIndex.isNull()
@@ -1316,7 +1324,13 @@ public class FormDefinitionValidator {
             if (isBlank(operator) || !QueryTypes.OPERATORS.contains(operator)) {
                 problems.add(ValidationProblem.of(ProblemIds.INVALID_QUERY,
                         "filters[" + i + "] operator must be one of "
-                                + "eq, ne, gt, gte, lt, lte, contains, empty, notEmpty"));
+                                + "eq, ne, gt, gte, lt, lte, contains, notContains, startsWith, endsWith, in, notIn, between, empty, notEmpty"));
+            } else if (QueryTypes.ARRAY_VALUE_OPERATORS.contains(operator)) {
+                JsonNode value = filter.get(FormFields.VALUE);
+                if (value == null || !value.isArray() || value.isEmpty()) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_QUERY,
+                            "filters[" + i + "] requires an array value"));
+                }
             } else if (!QueryTypes.VALUELESS_OPERATORS.contains(operator)) {
                 JsonNode value = filter.get(FormFields.VALUE);
                 if (value == null || value.isObject() || value.isArray()) {
