@@ -1,8 +1,8 @@
 # Index module — điểm vào duy nhất để tra cứu
 
-42 module Maven (`modules/{kernel,core,platform,surface}/<module>`, một module
+43 module Maven (`modules/{kernel,core,platform,surface}/<module>`, một module
 một artifact `spike-<module>`, package phẳng `com.example.spike.<module>`)
-cộng `app/` assembly ngoài 42. Root `pom.xml` liệt kê trực tiếp cả 42 entry,
+cộng `app/` assembly ngoài 43. Root `pom.xml` liệt kê trực tiếp cả 43 entry,
 không pom trung gian ở `modules/` hay folder tầng. Import root pom vào IDE là
 đủ. File này là index: tìm module theo trách nhiệm ở bảng dưới, xem phụ thuộc
 ở [sơ đồ sinh tự động](#sơ-đồ-phụ-thuộc-sinh-từ-maven-graph) cuối file.
@@ -17,10 +17,10 @@ khai trong pom quyết định:
 | core | kernel, core |
 | platform | kernel, core, platform |
 | surface | kernel, core, platform; surface→surface chỉ allowlist 8 cạnh trong thiết kế bước 8 §3 |
-| app | cả 42 module; không module nào phụ thuộc app |
+| app | cả 43 module; không module nào phụ thuộc app |
 
 Giới hạn ghi thẳng: platform→platform không bị tầng hạn chế — Maven ép DAG và
-cạnh đã khai ở biên kernel/core/surface; ranh giới trong 27 platform vẫn dựa
+cạnh đã khai ở biên kernel/core/surface; ranh giới trong 28 platform vẫn dựa
 ratchet/api-door, đừng tưởng Maven đã ép xong. `web`/`secrets` là sink
 platform; nhóm của `security` không biến nó thành tầng con.
 
@@ -93,7 +93,7 @@ tools/arch/check-index --check
 | `page` | platform | Trình bày & biểu mẫu | Page definition/validation và datatable datasource resolution cho trang mẫu | Form schema (`form`); gắn page vào Workspace App (`workspaceapp`) | `com.example.spike.page` | [`modules/platform/page/`](platform/page/) |
 | `report` | platform | Trình bày & biểu mẫu | Report definition schema/validator, dataset contract và JasperReports renderer cho designer Báo cáo | Tổng quan tương tác (`dashboard`); dữ liệu bản ghi (`recordstore`) | `com.example.spike.report` | [`modules/platform/report/`](platform/report/) |
 
-## Platform — Vận hành nghiệp vụ (5)
+## Platform — Vận hành nghiệp vụ (6)
 
 | Module | Tầng | Nhóm | Trách nhiệm | Không chịu / dễ nhầm với | Package | Đường dẫn |
 |---|---|---|---|---|---|---|
@@ -102,6 +102,7 @@ tools/arch/check-index --check
 | `comments` † | platform | Vận hành nghiệp vụ | Bình luận theo thread trên hồ sơ/process/task: mention, reaction, attachment, edit history | Gửi thông báo mention (`notification` delivery); lưu file (`content`) | `com.example.spike.comments` | [`modules/platform/comments/`](platform/comments/) |
 | `decisionservice` † | platform | Vận hành nghiệp vụ | Decision service definition/evaluation và task bọc DMN cho quy trình/hồ sơ | DMN engine/rules ở core (`dmn`); service call ngoài (`serviceregistry`) | `com.example.spike.decisionservice` | [`modules/platform/decisionservice/`](platform/decisionservice/) |
 | `sla` | platform | Vận hành nghiệp vụ | SLA definition, business calendar, clock đa cấp/operational timeout, escalation, urgency, summary | Phân công việc (`assignment`); delivery email (`notification`, sla chỉ gọi) | `com.example.spike.sla` | [`modules/platform/sla/`](platform/sla/) |
+| `allocation` | platform | Vận hành nghiệp vụ | Phân bổ/giữ chỗ/cấn trừ generic: pool sức chứa, reservation hold-consume-release-expire, matching hai/nhiều chiều, ledger truy vết. | Số dư/biến động bản ghi (recordstore); định nghĩa loại bản ghi (recordmodel); bề mặt Form/Page (form/page). | `com.example.spike.allocation` | [`modules/platform/allocation/`](platform/allocation/) |
 
 † Module tranh cãi thứ cấp — xếp nhóm theo trách nhiệm chính, lý do:
 `comments` vào Vận hành (gắn hồ sơ/task, mention/reaction là runtime cộng tác,
@@ -126,8 +127,8 @@ dù template sinh tài liệu trình bày); `notification` vào Tích hợp & k�
 | `work` | surface | Vận hành & bề mặt người dùng | Work inbox: task/case/process runtime view, tạo việc, task document/history | Form authoring/submission engine (`form`); design registry (`design`) | `com.example.spike.work` | [`modules/surface/work/`](surface/work/) |
 | `workspaceapp` | surface | Vận hành & bề mặt người dùng | Workspace App: cấu hình, gắn page, access policy và user preference của app đã mount | Page definition (`page`); app registry trong Design (`design`) | `com.example.spike.workspaceapp` | [`modules/surface/workspaceapp/`](surface/workspaceapp/) |
 
-`app/` (ngoài 42): assembly duy nhất — `SpikeApplication`, `FlowableConfig`,
-resources/Flyway/seed một classpath, phụ thuộc cả 42 module, là jar chạy được
+`app/` (ngoài 43): assembly duy nhất — `SpikeApplication`, `FlowableConfig`,
+resources/Flyway/seed một classpath, phụ thuộc cả 43 module, là jar chạy được
 duy nhất. Không đặt logic nghiệp vụ vào `app`.
 
 ## Cặp dễ nhầm
@@ -182,7 +183,7 @@ bãi chứa, charter chốt, folder nhóm không pom.
 <!-- generated:deps -->
 <!-- Sinh từ dependency nội bộ khai trong pom từng module (Maven graph) bằng `tools/arch/check-index --write`. Không sửa tay đoạn này; `--check` so khớp từng dòng. Mũi tên A --> B nghĩa là A phụ thuộc B. -->
 
-Tổng: 42 module, 245 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 42 module).
+Tổng: 43 module, 251 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 43 module).
 
 ```mermaid
 flowchart LR
@@ -197,6 +198,7 @@ flowchart LR
   end
   subgraph platform
     action
+    allocation
     assignment
     audit
     comments
@@ -247,6 +249,10 @@ flowchart LR
   action --> form
   action --> kernel
   action --> web
+  allocation --> audit
+  allocation --> kernel
+  allocation --> recordstore
+  allocation --> security
   assignment --> audit
   assignment --> engineshared
   assignment --> identity
@@ -481,6 +487,8 @@ flowchart LR
   workspaceapp --> governance
   workspaceapp --> kernel
   workspaceapp --> page
+  workspaceapp --> recordstore
+  workspaceapp --> security
 ```
 
 | Module | Phụ thuộc nội bộ trực tiếp |
@@ -491,6 +499,7 @@ flowchart LR
 | `dmn` | `engineshared` |
 | `engineshared` | `kernel` |
 | `action` | `cmmn`, `engineshared`, `form`, `kernel`, `web` |
+| `allocation` | `audit`, `kernel`, `recordstore`, `security` |
 | `assignment` | `audit`, `engineshared`, `identity`, `kernel`, `org`, `web` |
 | `audit` | `engineshared`, `kernel` |
 | `comments` | `audit`, `identity`, `kernel`, `notification`, `web` |
@@ -526,6 +535,6 @@ flowchart LR
 | `testmodel` | `bpmn`, `cmmn`, `design`, `dmn`, `form`, `kernel` |
 | `usermodel` | `design`, `kernel` |
 | `work` | `assignment`, `audit`, `bpmn`, `cmmn`, `content`, `engineshared`, `form`, `identity`, `kernel`, `notification`, `org`, `page`, `recordstore`, `search`, `security`, `sla`, `web` |
-| `workspaceapp` | `design`, `engineshared`, `governance`, `kernel`, `page` |
-| `app` (assembly, ngoài 42) | `kernel`, `bpmn`, `cmmn`, `dmn`, `engineshared`, `action`, `assignment`, `audit`, `comments`, `content`, `dashboard`, `datadictionary`, `dataobject`, `decisionservice`, `eventregistry`, `expression`, `form`, `history`, `identity`, `masterdata`, `notification`, `org`, `page`, `query`, `recordmodel`, `recordstore`, `report`, `search`, `secrets`, `security`, `serviceregistry`, `sla`, `web`, `businessapimodel`, `design`, `governance`, `hub`, `inspect`, `testmodel`, `usermodel`, `work`, `workspaceapp` |
+| `workspaceapp` | `design`, `engineshared`, `governance`, `kernel`, `page`, `recordstore`, `security` |
+| `app` (assembly, ngoài 43) | `kernel`, `bpmn`, `cmmn`, `dmn`, `engineshared`, `action`, `allocation`, `assignment`, `audit`, `comments`, `content`, `dashboard`, `datadictionary`, `dataobject`, `decisionservice`, `eventregistry`, `expression`, `form`, `history`, `identity`, `masterdata`, `notification`, `org`, `page`, `query`, `recordmodel`, `recordstore`, `report`, `search`, `secrets`, `security`, `serviceregistry`, `sla`, `web`, `businessapimodel`, `design`, `governance`, `hub`, `inspect`, `testmodel`, `usermodel`, `work`, `workspaceapp` |
 <!-- /generated:deps -->

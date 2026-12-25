@@ -92,3 +92,4 @@ net.sf.jasperreports.charts	net.sf.jasperreports:jasperreports-charts	report cha
 net.sf.jasperreports.pdf	net.sf.jasperreports:jasperreports-pdf	report PDF exporter (JRPdfExporter)
 net.sf.jasperreports	net.sf.jasperreports:jasperreports	report engine + XLSX/DOCX ooxml exporters
 org.jfree	org.jfree:jfreechart	report chart customisers (LGPL-2.1-or-later, version aligned with jasperreports-charts)
+com.lowagie	com.github.librepdf:openpdf	report test PdfReader (OpenPDF fork of iText, jar-verified in report pom)

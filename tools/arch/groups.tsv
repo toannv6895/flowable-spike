@@ -6,6 +6,7 @@
 # Slugs: identity-security-audit | data-content-query |
 #        integration-channel | presentation-form | business-operations
 action	business-operations
+allocation	business-operations
 assignment	business-operations
 audit	identity-security-audit
 comments	business-operations

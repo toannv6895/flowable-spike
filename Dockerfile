@@ -12,6 +12,7 @@ COPY modules/core/cmmn/pom.xml modules/core/cmmn/pom.xml
 COPY modules/core/dmn/pom.xml modules/core/dmn/pom.xml
 COPY modules/core/engineshared/pom.xml modules/core/engineshared/pom.xml
 COPY modules/platform/action/pom.xml modules/platform/action/pom.xml
+COPY modules/platform/allocation/pom.xml modules/platform/allocation/pom.xml
 COPY modules/platform/assignment/pom.xml modules/platform/assignment/pom.xml
 COPY modules/platform/audit/pom.xml modules/platform/audit/pom.xml
 COPY modules/platform/comments/pom.xml modules/platform/comments/pom.xml
