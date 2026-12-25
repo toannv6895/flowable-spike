@@ -16,6 +16,7 @@ import {
   type AllocationReservation,
 } from '../../api/allocation';
 import type { FormComponent, Locale } from '../../formspike/schema';
+import { DS_TOKENS } from '../../designSystem';
 
 /**
  * Element allocationPanel (ADR-0013): bind poolKey + demand từ cấu
@@ -152,7 +153,8 @@ export default function AllocationPanel({
       <Spin spinning={loading}>
         {pool ? (
           <Space direction="vertical" size={4} style={{ width: '100%' }}>
-            <Progress percent={usedPercent} size="small" />
+            <Progress percent={usedPercent} size="small"
+              strokeColor={DS_TOKENS.color.primary} />
             <Space size="large" wrap>
               <span>{tr('allocation.available')}: <b>{fmt(pool.available)}</b>
                 {pool.unit ? ` ${pool.unit}` : ''}</span>
