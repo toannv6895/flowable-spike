@@ -151,11 +151,20 @@ export interface NavNode {
   children: NavNode[];
 }
 
+/** Cách trình bày cây điều hướng trong vỏ ứng dụng. */
+export type ShellNavigationMode = 'menu' | 'treeButtons';
+
 /** Contract vỏ ứng dụng kéo-thả: layout.shell version 1. */
 export interface ShellLayout {
   version: 1;
   header: ShellItem[];
   navigation: NavNode[];
+  /**
+   * menu = cây trái mở đích ngay; treeButtons = cây cha-con trái
+   * chọn nhánh, lưới nút phải mở Page/Form/Report/dashboard/action.
+   * Vắng mặt ở dữ liệu cũ = menu.
+   */
+  navigationMode?: ShellNavigationMode;
 }
 
 /** Model đích designer gắn vào menu: page/form/report/dashboardComponent. */

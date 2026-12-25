@@ -26,7 +26,7 @@ class WorkspaceAppShellTest {
             new WorkspaceAppConfigCodec();
 
     private static final String SHELL = """
-            {"version":1,
+            {"version":1,"navigationMode":"treeButtons",
              "header":[
                {"id":"h-logo","type":"logo","label":{"vi":"Logo"}},
                {"id":"h-title","type":"title","label":{"vi":"ERP","en":"ERP"}},
@@ -73,6 +73,8 @@ class WorkspaceAppShellTest {
     void shellParsesRoundTripsAndViewsContract() throws Exception {
         WorkspaceAppShell shell = shell();
         assertThat(shell.version()).isEqualTo(1);
+        assertThat(shell.navigationMode()).isEqualTo("treeButtons");
+        assertThat(shell.treeButtons()).isTrue();
         assertThat(shell.header()).hasSize(5);
         assertThat(shell.header().get(3).action().kind())
                 .isEqualTo("createCase");
@@ -92,6 +94,7 @@ class WorkspaceAppShellTest {
         var view = (java.util.Map<String, Object>)
                 codec.layoutView(layout).get("shell");
         assertThat(view).containsEntry("version", 1);
+        assertThat(view).containsEntry("navigationMode", "treeButtons");
         assertThat((List<?>) view.get("header")).hasSize(5);
         assertThat((List<?>) view.get("navigation")).hasSize(4);
         // Layout cũ không shell: view shell null, encode không có shell.
@@ -129,6 +132,7 @@ class WorkspaceAppShellTest {
         // nhóm Mua hàng rỗng nên ẩn cả nhãn nhóm.
         WorkspaceAppShell filtered =
                 WorkspaceAppAccessPolicy.filterShell(shell, Set.of("viewers"));
+        assertThat(filtered.navigationMode()).isEqualTo("treeButtons");
         assertThat(filtered.header())
                 .extracting(WorkspaceAppShell.ShellItem::id)
                 .containsExactly("h-logo", "h-title", "h-search", "h-user");
@@ -164,6 +168,8 @@ class WorkspaceAppShellTest {
         // version/enum/icon/trường lạ
         assertInvalid(shellWith("\"version\":2"));
         assertInvalid("{\"version\":1,\"bogus\":[]}");
+        assertInvalid("{\"version\":1,\"navigationMode\":\"grid\"}");
+        assertInvalid("{\"version\":1,\"navigationMode\":7}");
         assertInvalid("{\"header\":[{\"id\":\"a\",\"type\":\"banner\"}]}");
         assertInvalid("{\"navigation\":[{\"id\":\"a\",\"type\":\"item\","
                 + "\"label\":{\"vi\":\"X\"},\"icon\":\"rocket\","

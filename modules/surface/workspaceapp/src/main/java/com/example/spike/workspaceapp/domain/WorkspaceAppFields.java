@@ -60,6 +60,7 @@ public final class WorkspaceAppFields {
     public static final String APP_URL = "appUrl";
     public static final String PAGE_URL = "pageUrl";
     public static final String SHELL = "shell";
+    public static final String NAVIGATION_MODE = "navigationMode";
     public static final String VERSION_FIELD = "version";
     public static final String ACTION = "action";
     public static final String KIND = "kind";

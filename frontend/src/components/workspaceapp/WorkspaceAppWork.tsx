@@ -147,10 +147,20 @@ export interface ShellNavNode {
   children?: ShellNavNode[];
 }
 
+export type ShellNavigationMode = 'menu' | 'treeButtons';
+
 export interface WorkspaceShellLayout {
   version: 1;
   header: ShellItem[];
   navigation: ShellNavNode[];
+  navigationMode: ShellNavigationMode;
+}
+
+export interface ShellButtonItem {
+  node: ShellNavNode;
+  nodeKey: string;
+  /** Menu/submenu cha theo thứ tự từ gốc tới lá. */
+  groupPath: ShellNavNode[];
 }
 
 export type ShellDestinationKind =
@@ -338,7 +348,50 @@ export function parseWorkspaceShell(
   // Shell rỗng cả hai vùng coi như chưa cấu hình: giữ menu/header cũ
   // thay vì làm mất điều hướng của app chưa thiết kế shell.
   if (!header.length && !navigation.length) return null;
-  return { version: 1, header, navigation };
+  return {
+    version: 1, header, navigation,
+    navigationMode: raw.navigationMode === 'treeButtons'
+      ? 'treeButtons' : 'menu',
+  };
+}
+
+/**
+ * Nút chức năng của mode treeButtons: mọi item/đích lá hiện được sau
+ * lọc quyền + prune hidden ở server/client, kèm đường nhóm cha để
+ * lưới phải nhóm theo phân hệ. Divider/nhóm không thành nút.
+ */
+export function collectShellButtonItems(
+  nodes: ShellNavNode[], pathPrefix = 'nav',
+  groupPath: ShellNavNode[] = [],
+): ShellButtonItem[] {
+  return nodes.flatMap((node, index) => {
+    const nodeKey = `${pathPrefix}/${index}${node.id ? `:${node.id}` : ''}`;
+    if (node.type === 'divider' || node.hidden) return [];
+    const children = node.children ?? [];
+    if ((node.type === 'menu' || node.type === 'submenu')
+      && children.length) {
+      return collectShellButtonItems(
+        children, nodeKey, [...groupPath, node]);
+    }
+    if (node.type === 'item' || shellNodeHasTarget(node)) {
+      return [{ node, nodeKey, groupPath }];
+    }
+    return children.length
+      ? collectShellButtonItems(children, nodeKey, groupPath) : [];
+  });
+}
+
+export function findShellNavNodeByKey(
+  nodes: ShellNavNode[], wantedKey: string, pathPrefix = 'nav',
+): ShellNavNode | null {
+  for (const [index, node] of nodes.entries()) {
+    const nodeKey = `${pathPrefix}/${index}${node.id ? `:${node.id}` : ''}`;
+    if (nodeKey === wantedKey) return node;
+    const found = node.children
+      ? findShellNavNodeByKey(node.children, wantedKey, nodeKey) : null;
+    if (found) return found;
+  }
+  return null;
 }
 
 export function shellLabel(
@@ -922,6 +975,9 @@ export function WorkspaceAppWork(props: {
     (ShellDestination & { sourceKey: string }) | null>(null);
   const [openSubmenus, setOpenSubmenus] = useState<Record<string, boolean>>({});
   const [shellQuery, setShellQuery] = useState('');
+  const [selectedTreeKey, setSelectedTreeKey] = useState<string | null>(null);
+  const [treeHomeOpen, setTreeHomeOpen] = useState(true);
+  const treeInitializedFor = useRef('');
   const shellRouteKey = route ? `${route.appUrl}/${route.pageUrl}` : '';
   const shellPrevRouteKey = useRef(shellRouteKey);
   const shellPrevAppUrl = useRef(route?.appUrl ?? '');
@@ -935,6 +991,9 @@ export function WorkspaceAppWork(props: {
       shellPrevAppUrl.current = appUrl;
       setOpenSubmenus({});
       setShellQuery('');
+      setSelectedTreeKey(null);
+      setTreeHomeOpen(true);
+      treeInitializedFor.current = '';
     }
   }, [shellRouteKey, route?.appUrl]);
 
@@ -1092,10 +1151,12 @@ export function WorkspaceAppWork(props: {
   const hasShell = shell !== null;
   const shellHeaderItems = shell ? visibleShellHeaderItems(shell.header) : [];
   const shellNav = shell ? pruneShellNavigation(shell.navigation) : [];
+  const treeButtonsMode = shell?.navigationMode === 'treeButtons';
   const shellPlacement: 'left' | 'top' | 'none' | null = !hasShell
     ? null
     : shellNav.length === 0 ? 'none'
-      : layout.preset === 'top' ? 'top' : 'left';
+      : treeButtonsMode ? 'left'
+        : layout.preset === 'top' ? 'top' : 'left';
   const effectivePreset = hasShell
     ? (shellPlacement === 'top' ? 'top'
       : shellPlacement === 'left' ? 'left' : 'none')
@@ -1105,6 +1166,16 @@ export function WorkspaceAppWork(props: {
   const filteredShellNav = filterShellNavigation(
     shellNav, shellQuery, locale);
   const shellSearching = shellQuery.trim().length > 0;
+  useEffect(() => {
+    if (!treeButtonsMode || !route || !currentApp) return;
+    const initKey = `${route.appUrl}:treeButtons`;
+    if (treeInitializedFor.current === initKey) return;
+    treeInitializedFor.current = initKey;
+    const landing = landingPageUrl(currentApp);
+    // Deep-link thẳng chi tiết thì mở chi tiết; vào landing thì hiện
+    // lưới nút chức năng như màn hình chính của ứng dụng mẫu.
+    setTreeHomeOpen(!landing || route.pageUrl === landing);
+  }, [treeButtonsMode, route, currentApp]);
 
   const currentTitle = resolved?.app.appName ?? currentApp?.appName;
   const header = layout.header;
@@ -1338,13 +1409,28 @@ export function WorkspaceAppWork(props: {
         </span>
       ) : (
         <div key={nodeKey}>
-          {!isCollapsed && (
+          {!isCollapsed && (treeButtonsMode ? (
+            <Btn variant="ghost" type="button"
+              aria-current={selectedTreeKey === nodeKey ? 'true' : undefined}
+              aria-label={label} title={label}
+              className={`workspace-app-item wa-tree-parent${
+                selectedTreeKey === nodeKey ? ' active' : ''}`}
+              onClick={() => {
+                setSelectedTreeKey(nodeKey);
+                setShellDestination(null);
+                setTreeHomeOpen(true);
+              }}>
+              {node.icon ? shellIcon(node.icon, label) : null}
+              <span className="workspace-app-item-label">{label}</span>
+              {shellBadge(node.badge)}
+            </Btn>
+          ) : (
             <div className="workspace-app-group">
               {node.icon ? shellIcon(node.icon, label) : null}
               <span>{label}</span>
               {shellBadge(node.badge)}
             </div>
-          )}
+          ))}
           {children}
         </div>
       );
@@ -1358,7 +1444,9 @@ export function WorkspaceAppWork(props: {
         <Btn variant="ghost" type="button"
           aria-expanded={open} aria-label={label} title={label}
           className={`workspace-app-item${depth > 0 ? ' sub' : ''}${
-            containsRoute || isActive ? ' active' : ''}`}
+            containsRoute || isActive
+            || (treeButtonsMode && selectedTreeKey === nodeKey)
+              ? ' active' : ''}`}
           style={mode === 'left' && !isCollapsed && depth > 0
             ? { paddingLeft: 34 + depth * 14 } : undefined}
           onClick={() => {
@@ -1370,6 +1458,11 @@ export function WorkspaceAppWork(props: {
               return;
             }
             toggleShellSubmenu(nodeKey, mode);
+            if (treeButtonsMode && mode === 'left') {
+              setSelectedTreeKey(nodeKey);
+              setShellDestination(null);
+              setTreeHomeOpen(true);
+            }
           }}>
           {shellIcon(node.icon, label)}
           <span className="workspace-app-item-label">{label}</span>
@@ -1408,7 +1501,10 @@ export function WorkspaceAppWork(props: {
           isActive ? ' active' : ''}`}
         style={mode === 'left' && !isCollapsed && depth > 0
           ? { paddingLeft: 34 + depth * 14 } : undefined}
-        onClick={() => handleShellTarget(node, nodeKey, label)}>
+        onClick={() => {
+          if (treeButtonsMode) setTreeHomeOpen(false);
+          handleShellTarget(node, nodeKey, label);
+        }}>
         {shellIcon(node.icon, label)}
         <span className="workspace-app-item-label">{label}</span>
         {!(mode === 'left' && isCollapsed) && shellBadge(node.badge)}
@@ -1810,6 +1906,98 @@ export function WorkspaceAppWork(props: {
   );
 
 
+  const selectedTreeNode = treeButtonsMode && selectedTreeKey
+    ? findShellNavNodeByKey(filteredShellNav, selectedTreeKey) : null;
+  const allShellButtons = treeButtonsMode
+    ? collectShellButtonItems(filteredShellNav) : [];
+  const shellButtons = selectedTreeKey && selectedTreeNode
+    ? allShellButtons.filter((item) => item.nodeKey === selectedTreeKey
+      || item.nodeKey.startsWith(`${selectedTreeKey}/`))
+    : allShellButtons;
+  const shellButtonGroups = shellButtons.reduce<
+    { key: string; label: string; items: ShellButtonItem[] }[]
+  >((groups, item) => {
+    const groupLabels = item.groupPath.map((node) => shellLabel(
+      node.label, locale, shellText('Chức năng', 'Functions')));
+    const key = groupLabels.join(' / ') || '__root';
+    const label = groupLabels.join(' / ')
+      || shellText('Chức năng', 'Functions');
+    const existing = groups.find((group) => group.key === key);
+    if (existing) existing.items.push(item);
+    else groups.push({ key, label, items: [item] });
+    return groups;
+  }, []);
+  const treeButtonGrid = treeButtonsMode && route !== null
+    && treeHomeOpen && !shellDestination && (
+    <section className="card workspace-app-page-card wa-tree-buttons"
+      data-region="workspace-app.tree-buttons"
+      aria-label={shellText('Chức năng', 'Functions')}>
+      <div className="wa-tree-buttons-head">
+        <div>
+          <h2>{selectedTreeNode
+            ? shellLabel(selectedTreeNode.label, locale,
+              shellText('Chức năng', 'Functions'))
+            : currentTitle || shellText('Chức năng', 'Functions')}</h2>
+          <p>{shellButtons.length}{' '}
+            {shellText('chức năng', 'functions')}</p>
+        </div>
+        {selectedTreeKey && (
+          <Btn variant="ghost" type="button"
+            onClick={() => setSelectedTreeKey(null)}>
+            {shellText('Tất cả', 'All')}
+          </Btn>
+        )}
+      </div>
+      {shellButtonGroups.length === 0 ? (
+        <p className="muted wa-tree-buttons-empty">
+          {shellText('Chưa có chức năng nào được cấp quyền.',
+            'No functions are available for your access.')}
+        </p>
+      ) : shellButtonGroups.map((group) => (
+        <div key={group.key} className="wa-tree-button-group">
+          <h3>{group.label}</h3>
+          <div className="wa-tree-button-grid">
+            {group.items.map((item) => {
+              const label = shellLabel(item.node.label, locale,
+                item.node.targetKey
+                || shellText('Chức năng', 'Function'));
+              const kind = item.node.targetKind || 'page';
+              const kindLabel = kind === 'report'
+                ? shellText('Báo cáo', 'Report')
+                : kind === 'form' ? shellText('Biểu mẫu', 'Form')
+                  : kind === 'dashboard'
+                    ? shellText('Tổng quan', 'Dashboard')
+                    : kind === 'caseList'
+                      ? shellText('Hồ sơ', 'Cases')
+                      : kind === 'taskList'
+                        ? shellText('Việc', 'Tasks')
+                        : kind === 'action'
+                          ? shellText('Hành động', 'Action')
+                          : shellText('Trang', 'Page');
+              return (
+                <button key={item.nodeKey} type="button"
+                  className="wa-tree-button"
+                  aria-label={`${label} (${kindLabel})`}
+                  title={label}
+                  onClick={() => {
+                    setTreeHomeOpen(false);
+                    handleShellTarget(item.node, item.nodeKey, label);
+                  }}>
+                  <span className="wa-tree-button-icon">
+                    {shellIcon(item.node.icon, label)}
+                  </span>
+                  <span className="wa-tree-button-label">{label}</span>
+                  <span className="wa-tree-button-kind">{kindLabel}</span>
+                  {shellBadge(item.node.badge)}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+    </section>
+  );
+
   return (
     <div data-region="workspace-app.work"
       className={`workspace-app-layout${
@@ -1823,6 +2011,7 @@ export function WorkspaceAppWork(props: {
       data-wa-fullscreen={props.fullScreen && route ? '1' : undefined}
       data-wa-layout={effectivePreset}
       data-wa-shell={hasShell ? '1' : undefined}
+      data-wa-navigation-mode={shell?.navigationMode}
       style={{
         '--wa-accent': theme.accent,
         '--wa-menu-bg': theme.menuBg,
@@ -1959,7 +2148,8 @@ export function WorkspaceAppWork(props: {
       <div className="workspace-app-main">
         {route === null && props.children}
         {route !== null && shellDestinationPanel}
-        {route !== null && !shellDestination && (
+        {treeButtonGrid}
+        {route !== null && !shellDestination && !treeButtonGrid && (
           <section className="card workspace-app-page-card">
             <div className="row workspace-app-page-head"
               style={{ justifyContent: 'space-between' }}>
@@ -1972,6 +2162,15 @@ export function WorkspaceAppWork(props: {
                   </h2>
                 )}
               <span className="row">
+                {treeButtonsMode && (
+                  <Btn variant="ghost" size="sm" type="button"
+                    onClick={() => {
+                      setShellDestination(null);
+                      setTreeHomeOpen(true);
+                    }}>
+                    {shellText('Chức năng', 'Functions')}
+                  </Btn>
+                )}
                 {resolved && (
                   <>
                     <IconBtn

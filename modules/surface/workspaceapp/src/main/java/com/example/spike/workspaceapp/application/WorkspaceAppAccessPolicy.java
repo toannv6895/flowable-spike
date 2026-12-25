@@ -307,7 +307,8 @@ public final class WorkspaceAppAccessPolicy {
         }
         return new WorkspaceAppShell(shell.version(),
                 trimDividers(header, WorkspaceAppShell.ShellItem::type),
-                filterNav(shell.navigation(), userId, groups));
+                filterNav(shell.navigation(), userId, groups),
+                shell.navigationMode());
     }
 
     /** Đích đã resolve của một placeholder cho user; null = giữ gốc. */

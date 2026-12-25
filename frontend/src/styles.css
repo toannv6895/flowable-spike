@@ -6982,3 +6982,26 @@ html[data-a11y-focus="strong"] :focus-visible {
 .schedule-empty{color:var(--ds-text-muted,#6b7280);padding:8px 0}
 .schedule-form .ds-btn{align-self:flex-start}
 .schedule-preview{margin:0;padding-left:18px}
+
+/* Application treeButtons: cây cha-con trái, lưới nút chức năng phải. */
+.wa-tree-parent{font-weight:650;margin-top:8px}
+.wa-tree-buttons{min-height:calc(100dvh - 176px);box-sizing:border-box;padding:22px}
+.wa-tree-buttons-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:18px}
+.wa-tree-buttons-head h2{margin:0;font-size:22px;line-height:1.25}
+.wa-tree-buttons-head p{margin:4px 0 0;color:var(--wa-muted)}
+.wa-tree-button-group{margin-top:20px}
+.wa-tree-button-group:first-of-type{margin-top:0}
+.wa-tree-button-group h3{margin:0 0 10px;font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--wa-muted)}
+.wa-tree-button-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:12px}
+.wa-tree-button{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-height:116px;padding:16px;border:1px solid var(--border,var(--ds-border-subtle));border-radius:12px;background:var(--ds-surface);color:var(--wa-text);font:inherit;text-align:left;cursor:pointer;box-sizing:border-box}
+.wa-tree-button:hover{border-color:var(--wa-accent);background:var(--wa-active-bg)}
+.wa-tree-button:focus-visible{outline:2px solid var(--wa-accent);outline-offset:2px}
+.wa-tree-button-icon{display:inline-flex;align-items:center;justify-content:center;width:42px;height:42px;border-radius:10px;background:var(--wa-active-bg);color:var(--wa-accent);font-size:22px}
+.wa-tree-button-icon .workspace-app-item-icon{width:auto;height:auto;font-size:22px}
+.wa-tree-button-label{font-weight:650;line-height:1.35;overflow-wrap:anywhere}
+.wa-tree-button-kind{font-size:12px;color:var(--wa-muted)}
+.wa-tree-button>*:last-child:not(.wa-tree-button-kind){position:absolute;top:12px;right:12px}
+.wa-tree-buttons-empty{display:flex;align-items:center;justify-content:center;min-height:220px;text-align:center}
+.wa-preview-button-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:10px}
+.wa-preview-button{display:flex;flex-direction:column;align-items:flex-start;gap:7px;min-height:92px;padding:12px;border:1px solid var(--border,var(--ds-border-subtle));border-radius:10px;background:var(--ds-surface);font-size:13px;font-weight:600;box-sizing:border-box}
+.wa-preview-button .wa-nav-icon{font-size:20px}

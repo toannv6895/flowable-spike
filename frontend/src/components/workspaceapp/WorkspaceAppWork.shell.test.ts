@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  filterShellNavigation, firstShellNavTarget, parseWorkspaceShell,
+  collectShellButtonItems, filterShellNavigation, firstShellNavTarget,
+  findShellNavNodeByKey, parseWorkspaceShell,
   pruneShellNavigation, resolveShellDestination,
   shellNavNodeContainsRoute, visibleShellHeaderItems,
 } from './WorkspaceAppWork';
@@ -71,6 +72,42 @@ describe('parseWorkspaceShell', () => {
     expect(nav).toHaveLength(1);
     expect(nav[0].children?.map((node) => node.type))
       .toEqual(['item', 'divider', 'item']);
+  });
+
+  it('treeButtons parse mode và collect nút lá theo nhóm cha', () => {
+    const shell = parseWorkspaceShell({
+      shell: {
+        version: 1, navigationMode: 'treeButtons', header: [],
+        navigation: [
+          { id: 'sales', type: 'menu', label: 'Bán hàng', children: [
+            { id: 'orders', type: 'item', label: 'Đơn hàng',
+              targetKind: 'page', targetKey: 'donHang', badge: '2' },
+            { id: 'reports', type: 'submenu', label: 'Báo cáo',
+              children: [
+                { id: 'monthly', type: 'item', label: 'Doanh thu',
+                  targetKind: 'report', targetKey: 'salesReport' },
+                { id: 'secret', type: 'item', label: 'Ẩn',
+                  hidden: true, targetKind: 'page', path: 'tong-quan' },
+              ] },
+          ] },
+          { id: 'tasks', type: 'item', label: 'Việc của tôi',
+            targetKind: 'taskList', targetKey: 'mine' },
+        ],
+      },
+    });
+    expect(shell?.navigationMode).toBe('treeButtons');
+    const buttons = collectShellButtonItems(
+      pruneShellNavigation(shell?.navigation ?? []));
+    expect(buttons.map((item) => item.node.id))
+      .toEqual(['orders', 'monthly', 'tasks']);
+    expect(buttons[1].groupPath.map((node) => node.id))
+      .toEqual(['sales', 'reports']);
+    expect(findShellNavNodeByKey(
+      shell?.navigation ?? [], buttons[1].nodeKey)?.id).toBe('monthly');
+    expect(parseWorkspaceShell({
+      shell: { version: 1, navigationMode: 'grid', header: [],
+        navigation: [{ type: 'item', label: 'X' }] },
+    })?.navigationMode).toBe('menu');
   });
 
   it('toolbar con ẩn hết thì bỏ; nhóm rỗng không đích thì bỏ', () => {

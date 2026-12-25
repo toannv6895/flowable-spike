@@ -16,7 +16,8 @@ import java.util.Set;
  * thấy app.
  */
 public record WorkspaceAppShell(int version, List<ShellItem> header,
-                                List<NavNode> navigation) {
+                                List<NavNode> navigation,
+                                String navigationMode) {
 
     public static final int VERSION = 1;
     public static final int MAX_HEADER_ITEMS = 12;
@@ -43,10 +44,34 @@ public record WorkspaceAppShell(int version, List<ShellItem> header,
     public static final Set<String> BADGES = Set.of(
             "none", "myTasks", "caseCount");
     public static final String BADGE_NONE = "none";
+    /** Menu cây thông thường; đích mở ngay ở vùng nội dung. */
+    public static final String NAVIGATION_MENU = "menu";
+    /** Cây cha-con bên trái + lưới nút chức năng bên phải. */
+    public static final String NAVIGATION_TREE_BUTTONS = "treeButtons";
+    public static final Set<String> NAVIGATION_MODES = Set.of(
+            NAVIGATION_MENU, NAVIGATION_TREE_BUTTONS);
 
     public WorkspaceAppShell {
         header = header == null ? List.of() : List.copyOf(header);
         navigation = navigation == null ? List.of() : List.copyOf(navigation);
+        navigationMode = NAVIGATION_TREE_BUTTONS.equals(navigationMode)
+                ? NAVIGATION_TREE_BUTTONS : NAVIGATION_MENU;
+    }
+
+    /** Constructor trước navigationMode (dữ liệu/test cũ). */
+    public WorkspaceAppShell(int version, List<ShellItem> header,
+                             List<NavNode> navigation) {
+        this(version, header, navigation, NAVIGATION_MENU);
+    }
+
+    public boolean treeButtons() {
+        return NAVIGATION_TREE_BUTTONS.equals(navigationMode);
+    }
+
+    public WorkspaceAppShell withNavigation(
+            List<NavNode> newNavigation) {
+        return new WorkspaceAppShell(version, header, newNavigation,
+                navigationMode);
     }
 
     /** Nhãn hai ngôn ngữ; en thiếu thì lấy vi (như page mount cũ). */

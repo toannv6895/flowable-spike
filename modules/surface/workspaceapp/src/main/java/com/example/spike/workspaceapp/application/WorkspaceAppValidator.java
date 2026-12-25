@@ -401,7 +401,8 @@ public final class WorkspaceAppValidator {
 
     static final Set<String> SHELL_FIELDS = Set.of(
             WorkspaceAppFields.VERSION_FIELD, WorkspaceAppFields.HEADER,
-            WorkspaceAppFields.NAVIGATION);
+            WorkspaceAppFields.NAVIGATION,
+            WorkspaceAppFields.NAVIGATION_MODE);
     static final Set<String> SHELL_ITEM_FIELDS = Set.of(
             WorkspaceAppFields.ID, WorkspaceAppFields.TYPE,
             WorkspaceAppFields.LABEL, WorkspaceAppFields.ICON,
@@ -528,9 +529,19 @@ public final class WorkspaceAppValidator {
                         1, ids, paths, count));
             }
         }
+        String navigationMode = textField(node,
+                WorkspaceAppFields.NAVIGATION_MODE, "layout.shell");
+        if (navigationMode == null) {
+            navigationMode = WorkspaceAppShell.NAVIGATION_MENU;
+        }
+        if (!WorkspaceAppShell.NAVIGATION_MODES
+                .contains(navigationMode)) {
+            throw invalid("layout.shell.navigationMode must be one of "
+                    + WorkspaceAppShell.NAVIGATION_MODES);
+        }
         return new WorkspaceAppShell(
                 WorkspaceAppShell.VERSION,
-                header, navigation);
+                header, navigation, navigationMode);
     }
 
     private static WorkspaceAppShell.ShellItem parseShellItem(JsonNode item, String at,
