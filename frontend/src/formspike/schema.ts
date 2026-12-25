@@ -340,7 +340,13 @@ export interface ChartPoint {
   value: number;
 }
 
-export type LabelPosition = 'top' | 'left';
+/**
+ * Vị trí nhãn ngữ nghĩa của FieldWrapper contract
+ * (formspike/fieldWrapper.ts): 'hidden' ẩn nhãn nhìn thấy nhưng
+ * vẫn giữ accessible name cho screen reader. Giá trị lạ bị
+ * validator server chặn lúc deploy, renderer fallback 'top'.
+ */
+export type LabelPosition = 'top' | 'left' | 'hidden';
 
 /** DOC-06 attachment (file) + documentGallery config. Defaults keep
  *  legacy single-file forms unchanged (see formspike/attachment.ts). */
@@ -1223,11 +1229,18 @@ export interface FormComponent {
   /** Bật (enabled) khi điều kiện đúng; sai thì disabled. */
   enabledWhen?: Condition;
   disabled?: boolean;
-  /** Tooltip cạnh label (antd labelRemark). */
+  /** Trợ giúp (help) cạnh label; tên lưu trữ cũ của contract. */
   tooltip?: LocalizedText;
-  /** Mô tả dưới field (antd description, text thuần). */
+  /** Hướng dẫn (instructions) dưới field, text thuần; tên lưu trữ
+   *  cũ của contract FieldWrapper. */
   description?: LocalizedText;
+  /** Văn bản cho screen reader khi nhãn nhìn thấy chưa đủ nghĩa
+   *  (additive 2026-12-25; vắng mặt = hành vi cũ). */
+  accessibilityText?: LocalizedText;
   labelPosition?: LabelPosition;
+  /** heading: cấp ngữ nghĩa h1-h6 độc lập cỡ chữ (additive;
+   *  vắng mặt = cấp 4 như runtime cũ). */
+  headingLevel?: number;
   tabIndex?: number;
   /** Vẫn render + giữ giá trị trong form nhưng loại khỏi payload submit. */
   ignored?: boolean;

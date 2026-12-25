@@ -3716,6 +3716,17 @@ select{min-height:var(--ds-control-h);border-radius:var(--ds-radius);
   font:inherit;font-size:13px;padding:5px 10px}
 textarea{border-radius:var(--ds-radius);border:1px solid var(--border);background:var(--ds-surface);
   color:var(--text);font:inherit;font-size:13px;padding:6px 10px;line-height:1.45}
+/* FieldWrapper states: rule ds-5 ở trên specificity cao hơn
+   primitive src/ui nên nuốt mất viền lỗi/nền disabled/readonly của
+   .ds-*-field; khôi phục đúng trạng thái, giữ nguyên viền mặc định. */
+input.ds-text-field[aria-invalid="true"]:not(.ant-input):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="color"]),
+select.ds-select-field[aria-invalid="true"],
+textarea.ds-textarea-field[aria-invalid="true"]{border-color:var(--ds-danger)}
+input.ds-text-field:disabled:not(.ant-input):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="color"]),
+select.ds-select-field:disabled,
+textarea.ds-textarea-field:disabled{background:var(--ds-surface-2);color:var(--ds-text-muted);cursor:not-allowed}
+input.ds-text-field:read-only:not(.ant-input):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="color"]),
+textarea.ds-textarea-field:read-only{background:var(--ds-surface-2)}
 input[type="checkbox"],input[type="radio"]{width:16px;height:16px;min-height:0;
   padding:0;accent-color:var(--ds-primary);flex:0 0 auto}
 .locale-select{height:var(--ds-control-h);min-height:var(--ds-control-h);width:auto;

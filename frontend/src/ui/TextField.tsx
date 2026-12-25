@@ -1,5 +1,5 @@
 import type { InputHTMLAttributes, Ref } from 'react';
-import { Field } from './Field';
+import { Field, type FieldLabelPosition } from './Field';
 import type { BtnSize } from './types';
 
 /** Tập type native của chrome. file không qua TextField (design.md
@@ -12,8 +12,15 @@ export type TextFieldType =
 export interface TextFieldProps
   extends Omit<InputHTMLAttributes<HTMLInputElement>, 'size' | 'type'> {
   label?: string;
+  instructions?: string;
+  /** @deprecated Alias cũ của instructions. */
   hint?: string;
   error?: string;
+  labelPosition?: FieldLabelPosition;
+  accessibilityText?: string;
+  help?: string;
+  helpLabel?: string;
+  requiredText?: string;
   size?: BtnSize;
   type?: TextFieldType;
   /** className áp cho khung Field (layout); controlClassName cho input. */
@@ -29,11 +36,19 @@ export interface TextFieldProps
  */
 export function TextField({
   label,
+  instructions,
   hint,
   error,
+  labelPosition,
+  accessibilityText,
+  help,
+  helpLabel,
+  requiredText,
   size = 'md',
   type = 'text',
   required,
+  disabled,
+  readOnly,
   className,
   controlClassName,
   ref,
@@ -45,9 +60,17 @@ export function TextField({
   return (
     <Field
       label={label}
+      instructions={instructions}
       hint={hint}
       error={error}
+      labelPosition={labelPosition}
+      accessibilityText={accessibilityText}
+      help={help}
+      helpLabel={helpLabel}
+      requiredText={requiredText}
       required={required}
+      disabled={disabled}
+      readOnly={readOnly}
       className={className}
     >
       <input
@@ -55,6 +78,8 @@ export function TextField({
         ref={ref}
         type={type}
         required={required}
+        disabled={disabled}
+        readOnly={readOnly}
         className={classes}
       />
     </Field>

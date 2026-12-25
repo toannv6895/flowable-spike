@@ -1,5 +1,5 @@
 import type { ReactNode, Ref, SelectHTMLAttributes } from 'react';
-import { Field } from './Field';
+import { Field, type FieldLabelPosition } from './Field';
 import type { BtnSize } from './types';
 
 export interface SelectOption {
@@ -11,8 +11,15 @@ export interface SelectOption {
 export interface SelectFieldProps
   extends Omit<SelectHTMLAttributes<HTMLSelectElement>, 'size'> {
   label?: string;
+  instructions?: string;
+  /** @deprecated Alias cũ của instructions. */
   hint?: string;
   error?: string;
+  labelPosition?: FieldLabelPosition;
+  accessibilityText?: string;
+  help?: string;
+  helpLabel?: string;
+  requiredText?: string;
   size?: BtnSize;
   /** Option dạng dữ liệu; hoặc children <option>/<optgroup> (cả hai
    *  cùng lúc thì options đứng trước children). */
@@ -38,13 +45,20 @@ export interface SelectFieldProps
  */
 export function SelectField({
   label,
+  instructions,
   hint,
   error,
+  labelPosition,
+  accessibilityText,
+  help,
+  helpLabel,
+  requiredText,
   size = 'md',
   options,
   placeholder,
   placeholderDisabled = false,
   required,
+  disabled,
   className,
   controlClassName,
   children,
@@ -61,15 +75,23 @@ export function SelectField({
   return (
     <Field
       label={label}
+      instructions={instructions}
       hint={hint}
       error={error}
+      labelPosition={labelPosition}
+      accessibilityText={accessibilityText}
+      help={help}
+      helpLabel={helpLabel}
+      requiredText={requiredText}
       required={required}
+      disabled={disabled}
       className={className}
     >
       <select
         {...rest}
         ref={ref}
         required={required}
+        disabled={disabled}
         className={classes}
       >
         {placeholder != null && (
