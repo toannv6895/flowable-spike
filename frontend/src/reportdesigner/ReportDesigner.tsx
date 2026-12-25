@@ -66,7 +66,6 @@ import {
 } from "./columnLayout";
 import { t, useLocale } from "../i18n";
 import { OVERFLOW_POLICIES } from "./reportTypes";
-import { t, useLocale } from "../i18n";
 import { ScrollCue } from "../components/ui";
 import {
   LEFT_PANEL_DEFAULT_WIDTH, LEFT_PANEL_MIN_WIDTH,
@@ -846,7 +845,7 @@ export default function ReportDesigner({
                 ) : showStt && (
                   <span style={{ width: `${percents.rowNumberPct}%` }} />
                 )}
-                {leaves.slice(footerSpan).map((leaf) => (
+                {leaves.slice(footerSpan).map((leaf, leafIdx) => (
                   <span key={leaf.key} data-col-key={leaf.key}
                     className={leaf.numeric ? "rd-cell-num"
                       : leaf.wrap ? "rd-cell-wrap" : "rd-cell-ellipsis"}
@@ -858,7 +857,7 @@ export default function ReportDesigner({
                     }}>
                     {leaf.column.footerExpression
                       ? footerSample(value, leaf.column)
-                      : i === 0
+                      : leafIdx === 0 && footerSpan === 0
                         ? element.table?.footerLabel?.text
                           ?? t('reportDesigner.grandTotalLabel') : ""}
                   </span>
@@ -3771,7 +3770,7 @@ export default function ReportDesigner({
                   },
                 })} />
             ))}
-            {primary.type === "CONTAINER" && (
+            {primary.type === "CONTAINER" && (<>
               <p className="rd-muted">
                 {t('reportDesigner.childElementCount', [primary.container?.children?.length ?? 0])}
               </p>
@@ -3850,7 +3849,7 @@ export default function ReportDesigner({
                   </Button>
                 </div>
               </div>
-            )}
+            </>)}
             {primary.type === "PAGE_NUMBER" && propRow(t('reportDesigner.pageNumber'), (
               <Segmented size="small" block disabled={locked}
                 aria-label={t('reportDesigner.pageNumberStyle')}

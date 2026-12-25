@@ -316,7 +316,10 @@ export function ReportModelEditor({ identity, model, saveTabId,
       }))}
       onDataSourceChange={(key) => void onDataSourceChange(key)}
       pagelessFeed={pagelessFeed}
-      subreportOptions={subreportOptions}
+      subreportOptions={subreportOptions.map((o) => ({
+        key: o.key,
+        label: o.labels?.[locale] ?? o.labels?.vi ?? o.labels?.en ?? o.key,
+      }))}
     />
   );
 }

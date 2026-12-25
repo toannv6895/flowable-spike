@@ -25,6 +25,7 @@ import { modelMessages } from "./messages/modelMessages";
 import {
   liveArray, liveRecord, modelT, type ModelMessageKey,
 } from "./messages/modelT";
+import {
   flattenSampleRows, inferSample, resolveSampleRows,
 } from "./sampleInference";
 

@@ -252,7 +252,7 @@ function normalizePageColumn(raw: unknown): PageColumn | null {
     ...(typeof raw.computed === 'string' && raw.computed
       ? { computed: raw.computed }
       : isRecord(raw.computed) && asString(raw.computed.source)
-        ? { computed: raw.computed as PageColumn['computed'] }
+        ? { computed: raw.computed as unknown as PageColumn['computed'] }
         : {}),
   };
 }

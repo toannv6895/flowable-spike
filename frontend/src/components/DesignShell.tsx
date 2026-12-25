@@ -148,9 +148,7 @@ const RecordHomePanel = lazy(() =>
 // visual editors (diagram-js canvas / decision table).
 // Logs & OpenAPI import stay reachable as utility views inside Design.
 
-export type UtilityView = 'models' | 'records' | 'org' | 'identity' | 'ledger' | 'logs' | 'import';
-export type UtilityView = 'models' | 'records' | 'graphs' | 'org' | 'identity' | 'logs' | 'import';
-export type UtilityView = 'models' | 'records' | 'org' | 'identity' | 'logs' | 'import' | 'schedule';
+export type UtilityView = 'models' | 'records' | 'graphs' | 'org' | 'identity' | 'ledger' | 'logs' | 'import' | 'schedule';
 
 // Đọc label mỗi lần gọi để đổi VI/EN không bị đóng băng lúc load module.
 /** Key tự sinh từ tên (docs: key automatically filled from name):
@@ -895,8 +893,8 @@ export function DesignShell({ identity, utility, onUtilityChange,
               graphs: tr('dataGraph.title'),
               org: tr('common.organization'), identity: tr('common.identity'),
               ledger: tr('ledger.title'),
-              logs: tr('common.logs'), import: tr('design.importOpenAPI') }[utility]}
-              logs: tr('common.logs'), import: tr('design.importOpenAPI'), schedule: tr('schedule.title') }[utility]}
+              logs: tr('common.logs'), import: tr('design.importOpenAPI'),
+              schedule: tr('schedule.title') }[utility]}
           </Btn>
           <span className="design-quick-btn">
             <DsIconBtn label={tr('design.quickSearchCtrlK')}

@@ -24,6 +24,7 @@ export type ColumnLeaf = {
   align: ColumnAlign;
   headerAlign: ColumnAlign | "JUSTIFY";
   verticalAlign: "TOP" | "MIDDLE" | "BOTTOM";
+  wrapMode: TableWrapMode;
   numeric: boolean;
   /** Body cells may wrap (text); numeric/date cells never split. */
   wrap: boolean;
@@ -260,7 +261,6 @@ export function wrapModeOf(column: TableColumn): TableWrapMode {
     ?? (column.allowWrap === false ? "CLIP" : "WRAP");
 }
 
-const CELL_PAD_MM = 4;
 
 export function isNumericField(field?: DatasetField): boolean {
   return field?.type === "NUMBER" || field?.type === "MONEY";
@@ -628,6 +628,7 @@ export function solveTableLayout(
       minMm: s.min, align: effectiveAlign(s.column, s.field),
       headerAlign: s.column.headerAlign ?? "CENTER",
       verticalAlign: s.column.verticalAlign ?? "MIDDLE",
+      wrapMode,
       numeric,
       wrap: wrapMode === "WRAP" && !numeric
         && s.field?.type !== "DATE" && s.field?.type !== "DATETIME",

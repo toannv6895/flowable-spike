@@ -249,7 +249,8 @@ export function inferSample(
               ? "lẫn phần tử" : "đối tượng")
             : value.length ? "giá trị đơn" : "rỗng";
           problems.push(
-            modelT("reportDesigner.sampleChildArray", [path]),
+            modelT("reportDesigner.sampleChildArray",
+              [segments.join(".") + " (" + kind + ")"]),
           );
         }
       } else if (value === null) {
@@ -284,7 +285,7 @@ export function inferSample(
     }
     used.add(fieldId);
     if (acc.conflict) {
-      problems.push(modelT("reportDesigner.sampleTypeConflict", [path]));
+      problems.push(modelT("reportDesigner.sampleTypeConflict", [acc.segments.join(".")]));
     }
     const last = acc.segments[acc.segments.length - 1];
     const label = last

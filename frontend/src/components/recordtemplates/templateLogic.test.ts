@@ -51,7 +51,7 @@ describe('templateLogic', () => {
     expect(summaryLine(summary, 'vi')).toContain('2 loại');
     expect(summaryLine(summary, 'vi')).toContain('4 màn hình');
     expect(summaryLine(summary, 'en')).toContain('2 types');
-    expect(summaryLine({ ...summary, dependsOn: ['erp'] }, 'vi'))
+    expect(summaryLine({ ...summary, dependsOn: [{ templateKey: 'erp', minVersion: 1 }] }, 'vi'))
       .toContain('cần gói erp');
   });
 

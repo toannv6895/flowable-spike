@@ -140,6 +140,7 @@ export function summaryLine(
       : []),
     ...((summary.menuCount ?? 0) > 0
       ? [`${summary.menuCount} ${templateText(locale, 'menus')}`]
+      : []),
     ...(summary.dependsOn?.length
       ? [`${templateText(locale, 'requires')} ${summary.dependsOn.map((d) => d.templateKey).join(', ')}`]
       : []),

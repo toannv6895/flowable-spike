@@ -881,7 +881,7 @@ export default function PagelessViewer({ value, parameters = {},
                     {footerLabel?.text}
                   </td>
                 ) : showStt && <td aria-hidden />}
-                {leaves.slice(footerSpan).map((leaf) => (
+                {leaves.slice(footerSpan).map((leaf, leafIdx) => (
                   <td key={leaf.key} data-col-key={leaf.key}
                     className={cellClass(leaf)}
                     style={{
@@ -901,7 +901,7 @@ export default function PagelessViewer({ value, parameters = {},
                         : pagelessFooterValue(fields,
                           leaf.column.footerExpression, sampleRows,
                           (f, row) => sampleValue(f, row))
-                      : i === 0
+                      : leafIdx === 0 && footerSpan === 0
                         ? table?.footerLabel?.text ?? t('reportPanels.pagelessGrandTotal') : ""}
                   </td>
                 ))}
