@@ -53,12 +53,16 @@ import {
 import {
   BARCODE_SYMBOLOGIES, CHART_TYPES, CROSSTAB_AGGREGATIONS,
   MATRIX_AGGREGATIONS,
-  mm, pageSizeMm, printableHeightMm, printableWidthMm, tableStyleOf,
+  mm, pageSizeMm, printableHeightMm, printableWidthMm, tableCellCss,
+  tableStyleOf,
   type ElementType, type Expression, type ReportBand,
   type ReportDefinition, type ReportElement, type ReportParameter,
   type TableBorderPreset, type TableProps, type TableStyleProps,
 } from "./reportTypes";
-import { solveTableLayout } from "./columnLayout";
+import {
+  effectiveAlign, layoutPercents, setColumnWidth, solveTableLayout,
+} from "./columnLayout";
+import { t, useLocale } from "../i18n";
 import { OVERFLOW_POLICIES } from "./reportTypes";
 import "./reportDesigner.css";
 
@@ -206,6 +210,11 @@ export default function ReportDesigner({
   const [redoStack, setRedoStack] = useState<ReportDefinition[]>([]);
   const [showErrors, setShowErrors] = useState(false);
   const [wizardOpen, setWizardOpen] = useState(false);
+  const [tableLevel, setTableLevel] = useState<
+    "table" | "column" | "headerFooter">("table");
+  const [tableColumnKey, setTableColumnKey] = useState<string | null>(
+    null);
+  useLocale();
   const [totalOpen, setTotalOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [jumpOpen, setJumpOpen] = useState(false);
@@ -637,13 +646,15 @@ export default function ReportDesigner({
           printableWidthMm(value));
         const leaves = layout.leaves;
         const tStyle = tableStyleOf(element.table);
-        const showStt = element.table?.rowNumber?.enabled ?? false;
-        const sttMm = showStt ? (element.table?.rowNumber?.widthMm ?? 12) : 0;
-        const total = (layout.totalMm || 1) + sttMm;
+        const showStt = layout.rowNumberMm > 0;
+        const percents = layoutPercents(layout);
         const hasFooter = leaves.some((leaf) => leaf.column.footerExpression);
         const groupRows = layout.spans.length
           ? Math.max(...layout.spans.map((span) => span.depth)) + 1 : 0;
-        const pct = (widthMm: number) => `${(widthMm / total) * 100}%`;
+        const pct = (widthMm: number) =>
+          `${(widthMm / (layout.rowNumberMm
+            + leaves.reduce((sum, leaf) => sum + leaf.widthMm, 0)
+            || 1)) * 100}%`;
         const headStyle = {
           background: tStyle.headerBackgroundColor,
           color: tStyle.headerColor,
@@ -656,18 +667,17 @@ export default function ReportDesigner({
                 `${tStyle.borderWidthPt}px ${tStyle.borderStyle.toLowerCase()} ${tStyle.borderColor}`,
             }}>
             {Array.from({ length: groupRows }, (_, depth) => {
-              let rowEndMm = sttMm;
+              let rowEndMm = 0;
               return (
               <span key={depth} className="rd-table-row rd-table-head">
-                {showStt && depth === 0 && (
-                  <span style={{ width: pct(sttMm), ...headStyle }} />
-                )}
                 {layout.spans.filter((span) => span.depth === depth)
                   .map((span) => {
-                    const offsetMm = Math.max(0, sttMm + span.xMm - rowEndMm);
-                    rowEndMm = sttMm + span.xMm + span.widthMm;
+                    const offsetMm = Math.max(0, span.xMm - rowEndMm);
+                    rowEndMm = span.xMm + span.widthMm;
                     return (
                     <span key={span.key} title={span.label}
+                      data-col-group={span.key}
+                      className="rd-cell-wrap"
                       style={{ width: pct(span.widthMm),
                         marginLeft: offsetMm > 0
                           ? pct(offsetMm) : undefined,
@@ -681,19 +691,22 @@ export default function ReportDesigner({
             })}
             <span className="rd-table-row rd-table-head">
               {showStt && (
-                <span style={{ width: pct(sttMm), textAlign: "center",
-                  ...headStyle }}>
+                <span style={{ width: `${percents.rowNumberPct}%`,
+                  textAlign: "center", ...headStyle }}>
                   {element.table?.rowNumber?.label ?? "STT"}
                 </span>
               )}
               {leaves.map((leaf) => (
                 <span key={leaf.key} title={leaf.column.label}
+                  data-col-key={leaf.key}
+                  className={leaf.headerWrap ? "rd-cell-wrap"
+                    : "rd-cell-ellipsis"}
                   style={{
                     width: pct(leaf.widthMm),
-                    textAlign: (leaf.column.align ?? "LEFT").toLowerCase() as
-                      "left" | "center" | "right",
-                    whiteSpace: leaf.headerWrap ? "normal" : undefined,
+                    textAlign: leaf.headerAlign.toLowerCase() as
+                      "left" | "center" | "right" | "justify",
                     ...headStyle,
+                    ...tableCellCss(leaf.column, "headerCell"),
                   }}>
                   {leaf.column.label}
                 </span>
@@ -701,12 +714,17 @@ export default function ReportDesigner({
             </span>
             {(hasFooter ? [0, 1] : [0, 1, 2]).map((row) => (
               <span key={row} className="rd-table-row rd-table-sample"
-                style={tStyle.zebra ? {
+                style={{
+                  minHeight: element.table?.rows?.detail?.minHeightMm
+                    ? `${element.table.rows.detail.minHeightMm}mm`
+                    : undefined,
+                  ...(tStyle.zebra ? {
                   background: row % 2 === 0
                     ? tStyle.oddRowColor : tStyle.evenRowColor,
-                } : undefined}>
+                } : {}) }}>
                 {showStt && (
-                  <span style={{ width: pct(sttMm), textAlign: "center" }}>
+                  <span style={{ width: `${percents.rowNumberPct}%`,
+                    textAlign: "center" }}>
                     {row + 1}
                   </span>
                 )}
@@ -714,15 +732,21 @@ export default function ReportDesigner({
                   const c = leaf.column;
                   const field = value.dataset.fields.find(
                     (f) => f.key === c.expression.ref);
+                  const text = field ? sampleValue(field, row)
+                    : previewExpression(value, c.expression).text;
                   return (
-                    <span key={leaf.key}
+                    <span key={leaf.key} data-col-key={leaf.key}
+                      title={text}
+                      className={leaf.numeric ? "rd-cell-num"
+                        : leaf.wrap ? "rd-cell-wrap"
+                        : "rd-cell-ellipsis"}
                       style={{
                         width: pct(leaf.widthMm),
-                        textAlign: (c.align ?? "LEFT").toLowerCase() as
-                          "left" | "center" | "right",
+                        textAlign: leaf.align.toLowerCase() as
+                          "left" | "center" | "right" | "justify",
+                        ...tableCellCss(leaf.column, "cell"),
                       }}>
-                      {field ? sampleValue(field, row)
-                        : previewExpression(value, c.expression).text}
+                      {text}
                     </span>
                   );
                 })}
@@ -735,17 +759,24 @@ export default function ReportDesigner({
                   background: tStyle.footerBackgroundColor,
                   fontWeight: tStyle.footerBold ? 700 : 400,
                 }}>
-                {showStt && <span style={{ width: pct(sttMm) }} />}
+                {showStt && (
+                  <span style={{ width: `${percents.rowNumberPct}%` }} />
+                )}
                 {leaves.map((leaf, i) => (
-                  <span key={leaf.key}
+                  <span key={leaf.key} data-col-key={leaf.key}
+                    className={leaf.numeric ? "rd-cell-num"
+                      : leaf.wrap ? "rd-cell-wrap" : "rd-cell-ellipsis"}
                     style={{
                       width: pct(leaf.widthMm),
-                      textAlign: (leaf.column.align ?? "LEFT")
-                        .toLowerCase() as "left" | "center" | "right",
+                      textAlign: leaf.align.toLowerCase() as
+                        "left" | "center" | "right" | "justify",
+                      ...tableCellCss(leaf.column, "footerCell"),
                     }}>
                     {leaf.column.footerExpression
                       ? footerSample(value, leaf.column)
-                      : i === 0 ? "Tổng cộng" : ""}
+                      : i === 0
+                        ? element.table?.footerLabel?.text
+                          ?? "Tổng cộng" : ""}
                   </span>
                 ))}
               </span>
@@ -1920,16 +1951,16 @@ export default function ReportDesigner({
                         const table = band.elements.find(
                           (e) => e.type === "TABLE" && e.table);
                         if (!table?.table) return null;
-                        const cols = table.table.columns;
-                        const totalW = cols.reduce(
-                          (sum, c) => sum + c.width.value, 0) || 1;
+                        const ghostLayout = solveTableLayout(table,
+                          value.dataset.fields, printable);
+                        const ghostPct = layoutPercents(ghostLayout);
                         return (
                           <span className="rd-detail-ghost rd-table"
                             aria-hidden style={{
-                              left: table.x.value * pxPerMm,
+                              left: table.x.value * pxPerMm + 1,
                               top: (table.y.value + table.height.value)
                                 * pxPerMm,
-                              width: table.width.value * pxPerMm,
+                              width: table.width.value * pxPerMm - 2,
                             }}>
                             {Array.from({ length: Math.min(5,
                               Math.max(0, Math.floor((
@@ -1943,15 +1974,29 @@ export default function ReportDesigner({
                               (_, i) => i + 3).map((row) => (
                               <span key={row}
                                 className="rd-table-row rd-table-sample">
-                                {cols.map((c) => {
+                                {ghostLayout.rowNumberMm > 0 && (
+                                  <span style={{
+                                    width: `${ghostPct.rowNumberPct}%`,
+                                    textAlign: "center",
+                                  }}>{row + 1}</span>
+                                )}
+                                {ghostLayout.leaves.map((leaf) => {
                                   const field = value.dataset.fields
-                                    .find((f) => f.key === c.expression.ref);
+                                    .find((f) => f.key
+                                      === leaf.column.expression.ref);
                                   return (
-                                    <span key={c.key} style={{
-                                      width: `${(c.width.value / totalW) * 100}%`,
-                                      textAlign: (c.align ?? "LEFT")
-                                        .toLowerCase() as "left",
-                                    }}>
+                                    <span key={leaf.key}
+                                      data-col-key={leaf.key}
+                                      className={leaf.numeric
+                                        ? "rd-cell-num"
+                                        : leaf.wrap ? "rd-cell-wrap"
+                                        : "rd-cell-ellipsis"}
+                                      style={{
+                                        width: `${ghostPct.leafPct
+                                          .get(leaf.key) ?? 0}%`,
+                                        textAlign: leaf.align
+                                          .toLowerCase() as "left",
+                                      }}>
                                       {field ? sampleValue(field, row) : ""}
                                     </span>
                                   );
@@ -2270,24 +2315,59 @@ export default function ReportDesigner({
                 patch: Partial<TableProps["columns"][number]>) =>
                 patchTable({ columns: primary.table!.columns.map(
                   (c, j) => j === i ? { ...c, ...patch } : c) });
+              const columns = primary.table.columns;
+              const selectedIndex = Math.max(0, columns.findIndex(
+                (c) => c.key === tableColumnKey));
+              const selected = columns[selectedIndex];
+              const selectedField = selected && value.dataset.fields
+                .find((f) => f.key === selected.expression.ref);
+              const usableMm = primary.width.value
+                - (primary.table.rowNumber?.enabled
+                  ? (primary.table.rowNumber.widthMm ?? 12) : 0);
+              const switchRow = (label: string, checked: boolean,
+                onChange: (next: boolean) => void) => (
+                <label className="rd-switch-line">
+                  <span>{label}</span>
+                  <span className="rd-inline">
+                    <Switch size="small" disabled={locked}
+                      aria-label={label} title={label} checked={checked}
+                      onChange={onChange} />
+                  </span>
+                </label>
+              );
               return (
               <>
+                <Segmented size="small" block className="rd-table-level"
+                  aria-label={t("reportTable.level")}
+                  value={tableLevel}
+                  onChange={(level) => setTableLevel(
+                    level as "table" | "column" | "headerFooter")}
+                  options={[
+                    { value: "table", label: t("reportTable.levelTable") },
+                    { value: "column",
+                      label: t("reportTable.levelColumn") },
+                    { value: "headerFooter",
+                      label: t("reportTable.levelHeaderFooter") },
+                  ]} />
+                {tableLevel === "table" && (<>
                 <div className="rd-prop-subhead rd-group-title-row">
-                  <span>Kiểu bảng</span>
+                  <span>{t("reportTable.style")}</span>
                   {primary.table.style
                     && Object.keys(primary.table.style).length > 0 && (
                     <span data-ui-gate-prop-section-reset="">
-                      {resetButton("Đặt lại kiểu bảng",
+                      {resetButton(t("reportTable.resetStyle"),
                         () => patchTable({ style: undefined }),
-                        "Đặt lại tất cả")}
+                        t("reportTable.resetAll"))}
                     </span>
                   )}
                 </div>
                 <div className="rd-border-presets" role="radiogroup"
-                  aria-label="Kiểu viền bảng">
+                  aria-label={t("reportTable.borderPreset")}>
                   {([
-                    ["GRID", "Lưới"], ["HORIZONTAL", "Ngang"],
-                    ["OUTER", "Ngoài"], ["NONE", "Không viền"],
+                    ["GRID", t("reportTable.borderGrid")],
+                    ["HORIZONTAL", t("reportTable.borderHorizontal")],
+                    ["OUTER", t("reportTable.borderOuter")],
+                    ["NONE", t("reportTable.borderNone")],
                   ] as [TableBorderPreset, string][]).map(([preset, label]) => (
                     <button key={preset} type="button" role="radio"
                       aria-checked={tStyle.borderPreset === preset}
@@ -2302,93 +2382,133 @@ export default function ReportDesigner({
                     </button>
                   ))}
                 </div>
-                {colorRow("Màu tiêu đề", tStyle.headerBackgroundColor,
-                  (hex) => patchTableStyle({ headerBackgroundColor: hex }), "#eef4f7")}
-                {colorRow("Chữ tiêu đề", tStyle.headerColor,
-                  (hex) => patchTableStyle({ headerColor: hex }), "#1f2937")}
-                <label className="rd-switch-line"
-                  data-ui-gate-prop="appearance.zebra"
-                  data-ui-gate-prop-changed={tStyle.zebra ? "" : undefined}>
-                  <span data-ui-gate-prop-label="">
-                    {tStyle.zebra && (
-                      <i className="rd-prop-marker" aria-hidden
-                        data-ui-gate-prop-marker="" />
-                    )}
-                    Chẵn / lẻ
-                  </span>
-                  <span className="rd-inline"
-                    data-ui-gate-prop-control="">
-                    <Switch size="small" disabled={locked}
-                      aria-label="Tô màu dòng chẵn lẻ" title="Dòng chẵn / lẻ"
-                      checked={tStyle.zebra}
-                      onChange={(zebra) => patchTableStyle({ zebra })} />
-                    {tStyle.zebra && resetButton("Tắt dòng chẵn lẻ",
-                      () => patchTableStyle({ zebra: false }))}
-                  </span>
-                </label>
-                {tStyle.zebra && (<>
-                  {colorRow("Dòng lẻ", tStyle.oddRowColor,
-                    (hex) => patchTableStyle({ oddRowColor: hex }), "#ffffff")}
-                  {colorRow("Dòng chẵn", tStyle.evenRowColor,
-                    (hex) => patchTableStyle({ evenRowColor: hex }), "#f6f9fb")}
-                </>)}
                 <details className="rd-advanced">
-                  <summary>Viền chi tiết</summary>
-                  {propRow("Kiểu nét", (
+                  <summary>{t("reportTable.borderDetail")}</summary>
+                  {propRow(t("reportTable.borderStyle"), (
                     <Select size="small" className="rd-grow" disabled={locked}
-                      aria-label="Kiểu nét viền" value={tStyle.borderStyle}
+                      aria-label={t("reportTable.borderStyle")}
+                      value={tStyle.borderStyle}
                       options={[
-                        { value: "SOLID", label: "Liền" },
-                        { value: "DASHED", label: "Đứt" },
-                        { value: "DOTTED", label: "Chấm" },
-                        { value: "DOUBLE", label: "Đôi" },
+                        { value: "SOLID",
+                          label: t("reportTable.borderSolid") },
+                        { value: "DASHED",
+                          label: t("reportTable.borderDashed") },
+                        { value: "DOTTED",
+                          label: t("reportTable.borderDotted") },
+                        { value: "DOUBLE",
+                          label: t("reportTable.borderDouble") },
                       ]}
                       onChange={(borderStyle) =>
                         patchTableStyle({ borderStyle })} />
                   ))}
-                  {propRow("Độ dày", (
+                  {propRow(t("reportTable.borderWidth"), (
                     <InputNumber size="small" className="rd-grow"
                       min={0.25} max={3} step={0.25} disabled={locked}
-                      aria-label="Độ dày viền (pt)"
+                      aria-label={t("reportTable.borderWidth")}
                       value={tStyle.borderWidthPt} addonAfter="pt"
                       onChange={(v) => patchTableStyle({
                         borderWidthPt: v ?? 0.5 })} />
                   ))}
-                  {colorRow("Màu viền", tStyle.borderColor,
-                    (hex) => patchTableStyle({ borderColor: hex }), "#cbd5e1")}
+                  {colorRow(t("reportTable.borderColor"),
+                    tStyle.borderColor,
+                    (hex) => patchTableStyle({ borderColor: hex }),
+                    "#cbd5e1")}
                 </details>
-
-                <div className="rd-prop-subhead">Cấu trúc</div>
-                {propRow("Tiêu đề cột", (
+                {switchRow(t("reportTable.zebra"), tStyle.zebra,
+                  (zebra) => patchTableStyle({ zebra }))}
+                {tStyle.zebra && (<>
+                  {colorRow(t("reportTable.oddRow"), tStyle.oddRowColor,
+                    (hex) => patchTableStyle({ oddRowColor: hex }),
+                    "#ffffff")}
+                  {colorRow(t("reportTable.evenRow"), tStyle.evenRowColor,
+                    (hex) => patchTableStyle({ evenRowColor: hex }),
+                    "#f6f9fb")}
+                </>)}
+                <div className="rd-prop-subhead">
+                  {t("reportTable.structure")}
+                </div>
+                {propRow(t("reportTable.overflow"), (
                   <Select size="small" className="rd-grow" disabled={locked}
-                    aria-label="Tiêu đề cột"
-                    value={primary.table.headerMode
-                      ?? (primary.table.repeatHeader ? "REPEAT" : "FIRST")}
-                    options={[
-                      { value: "REPEAT", label: "Lặp mỗi trang" },
-                      { value: "FIRST", label: "Chỉ trang đầu" },
-                      { value: "NONE", label: "Không hiện" },
-                    ]}
-                    onChange={(headerMode) => patchTable({
-                      headerMode,
-                      repeatHeader: headerMode === "REPEAT",
-                    })} />
+                    aria-label={t("reportTable.overflow")}
+                    value={primary.table.overflowPolicy ?? "DESIGN_ERROR"}
+                    options={OVERFLOW_POLICIES.map((policy) => ({
+                      value: policy.value,
+                      label: t(({
+                        DESIGN_ERROR: "reportTable.overflowDesignError",
+                        SHRINK_PROPORTIONAL: "reportTable.overflowShrink",
+                        HEADER_WRAP: "reportTable.overflowHeaderWrap",
+                        LANDSCAPE: "reportTable.overflowLandscape",
+                        SPLIT_HORIZONTAL: "reportTable.overflowSplit",
+                      } as const)[policy.value]),
+                    }))}
+                    onChange={(overflowPolicy) =>
+                      patchTable({ overflowPolicy })} />
                 ))}
-                <label className="rd-switch-line"
-                  data-ui-gate-prop="content.row-number">
-                  <span data-ui-gate-prop-label="">Cột số thứ tự</span>
-                  <span data-ui-gate-prop-control="">
-                  <Switch size="small" disabled={locked}
-                    aria-label="Hiện cột số thứ tự" title="Cột số thứ tự"
-                    checked={primary.table.rowNumber?.enabled ?? false}
-                    onChange={(enabled) => patchTable({ rowNumber: {
-                      scope: "REPORT", label: "STT", widthMm: 12,
-                      ...primary.table!.rowNumber, enabled,
+                <div className="rd-prop-subhead">
+                  {t("reportTable.row")}
+                </div>
+                {propRow(t("reportTable.rowMinHeight"), (
+                  <InputNumber size="small" className="rd-grow"
+                    min={3} max={40} step={1} disabled={locked}
+                    aria-label={t("reportTable.rowMinHeight")}
+                    value={primary.table.rows?.detail?.minHeightMm}
+                    placeholder={t("reportTable.auto")} addonAfter="mm"
+                    onChange={(v) => patchTable({ rows: {
+                      ...primary.table!.rows,
+                      detail: { ...primary.table!.rows?.detail,
+                        minHeightMm: v ?? undefined },
                     } })} />
-                  </span>
-                </label>
+                ))}
+                {propRow(t("reportTable.rowSplit"), (
+                  <Select size="small" className="rd-grow"
+                    disabled={locked}
+                    aria-label={t("reportTable.rowSplit")}
+                    value={primary.table.rows?.detail?.splitPolicy
+                      ?? "PREVENT"}
+                    options={[
+                      { value: "PREVENT",
+                        label: t("reportTable.rowSplitPrevent") },
+                      { value: "ALLOW",
+                        label: t("reportTable.rowSplitAllow") },
+                    ]}
+                    onChange={(splitPolicy) => patchTable({ rows: {
+                      ...primary.table!.rows,
+                      detail: { ...primary.table!.rows?.detail,
+                        splitPolicy },
+                    } })} />
+                ))}
+                {propRow(t("reportTable.orphanRows"), (
+                  <InputNumber size="small" className="rd-grow"
+                    min={0} max={10} step={1} disabled={locked}
+                    aria-label={t("reportTable.orphanRows")}
+                    value={primary.table.rows?.detail
+                      ?.minRowsAtPageStart ?? 1}
+                    onChange={(v) => patchTable({ rows: {
+                      ...primary.table!.rows,
+                      detail: { ...primary.table!.rows?.detail,
+                        minRowsAtPageStart: v ?? 1 },
+                    } })} />
+                ))}
+                {propRow(t("reportTable.widowRows"), (
+                  <InputNumber size="small" className="rd-grow"
+                    min={0} max={10} step={1} disabled={locked}
+                    aria-label={t("reportTable.widowRows")}
+                    value={primary.table.rows?.detail
+                      ?.minRowsAtPageEnd ?? 1}
+                    onChange={(v) => patchTable({ rows: {
+                      ...primary.table!.rows,
+                      detail: { ...primary.table!.rows?.detail,
+                        minRowsAtPageEnd: v ?? 1 },
+                    } })} />
+                ))}
+                {switchRow(t("reportTable.rowNumber"),
+                  primary.table.rowNumber?.enabled ?? false,
+                  (enabled) => patchTable({ rowNumber: {
+                    scope: "REPORT", label: "STT", widthMm: 12,
+                    ...primary.table!.rowNumber, enabled,
+                  } }))}
                 {primary.table.rowNumber?.enabled && (<>
-                  {propRow("Đếm theo", (
+                  {propRow(t("reportTable.rowNumberScope"), (
                     <Segmented size="small" block disabled={locked}
                       value={primary.table.rowNumber.scope ?? "REPORT"}
                       onChange={(scope) => patchTable({ rowNumber: {
@@ -2396,117 +2516,304 @@ export default function ReportDesigner({
                         scope: scope as "REPORT" | "GROUP",
                       } })}
                       options={[
-                        { value: "REPORT", label: "Toàn bảng" },
-                        { value: "GROUP", label: "Mỗi nhóm" },
+                        { value: "REPORT",
+                          label: t("reportTable.scopeReport") },
+                        { value: "GROUP",
+                          label: t("reportTable.scopeGroup") },
                       ]} />
                   ))}
-                  {propRow("Nhãn STT", (
+                  {propRow(t("reportTable.rowNumberLabel"), (
                     <Input size="small" className="rd-grow" disabled={locked}
-                      aria-label="Nhãn cột số thứ tự" maxLength={50}
+                      aria-label={t("reportTable.rowNumberLabel")}
+                      maxLength={50}
                       value={primary.table.rowNumber.label ?? "STT"}
                       onChange={(e) => patchTable({ rowNumber: {
                         ...primary.table!.rowNumber!, enabled: true,
                         label: e.target.value,
                       } })} />
                   ))}
+                  {propRow(t("reportTable.rowNumberWidth"), (
+                    <InputNumber size="small" className="rd-grow"
+                      min={4} max={50} step={1} disabled={locked}
+                      aria-label={t("reportTable.rowNumberWidth")}
+                      value={primary.table.rowNumber.widthMm ?? 12}
+                      addonAfter="mm"
+                      onChange={(v) => patchTable({ rowNumber: {
+                        ...primary.table!.rowNumber!, enabled: true,
+                        widthMm: v ?? 12,
+                      } })} />
+                  ))}
                 </>)}
-                {propRow("Đệm chân", (
+                </>)}
+                {tableLevel === "column" && selected && (<>
+                <div className="rd-prop-subhead">
+                  {t("reportTable.columns")} ({columns.length})
+                </div>
+                <div className="rd-column-picker" role="listbox"
+                  aria-label={t("reportTable.columns")}>
+                  {columns.map((col, i) => (
+                    <button key={col.key} type="button" role="option"
+                      aria-selected={i === selectedIndex}
+                      disabled={locked}
+                      className={`rd-column-chip${i === selectedIndex ? " active" : ""}${col.visible === false ? " hidden-col" : ""}`}
+                      title={col.label}
+                      onClick={() => setTableColumnKey(col.key)}>
+                      <span className="rd-column-index">{i + 1}</span>
+                      <span className="rd-column-chip-label">
+                        {col.label}
+                      </span>
+                      <span className="rd-column-chip-width">
+                        {Math.round(col.preferredWidth?.value
+                          ?? col.width.value)} mm
+                      </span>
+                    </button>
+                  ))}
+                </div>
+                <div className="rd-column-head">
+                  <Input size="small" value={selected.label}
+                    disabled={locked}
+                    aria-label={t("reportTable.columnLabel")}
+                    title={fieldLabel(value, selected.expression.ref)}
+                    onChange={(e) => patchColumn(selectedIndex,
+                      { label: e.target.value })} />
+                  {fxButton(t("reportTable.columnExpression"),
+                    selected.expression,
+                    (expr) => expr && patchColumn(selectedIndex,
+                      { expression: expr }))}
+                </div>
+                <div className="rd-column-meta">
+                  <span title={fieldLabel(value,
+                    selected.expression.ref)}>
+                    {fieldLabel(value, selected.expression.ref)
+                      || t("reportTable.expression")}
+                  </span>
+                  <Segmented size="small" disabled={locked}
+                    aria-label={t("reportTable.align")}
+                    value={effectiveAlign(selected, selectedField)}
+                    onChange={(align) => patchColumn(selectedIndex, {
+                      align: align as "LEFT" | "CENTER" | "RIGHT",
+                    })}
+                    options={[
+                      { value: "LEFT",
+                        icon: <AlignLeftOutlined aria-hidden /> },
+                      { value: "CENTER",
+                        icon: <AlignCenterOutlined aria-hidden /> },
+                      { value: "RIGHT",
+                        icon: <AlignRightOutlined aria-hidden /> },
+                    ]} />
+                </div>
+                {propRow(t("reportTable.width"), (
+                  <InputNumber size="small" className="rd-grow"
+                    min={5} max={Math.max(5, usableMm)} step={1}
+                    disabled={locked || selected.fixed}
+                    value={selected.preferredWidth?.value
+                      ?? selected.width.value}
+                    aria-label={t("reportTable.width")}
+                    addonAfter="mm"
+                    onChange={(v) => v && patchTable({
+                      columns: setColumnWidth(columns, selectedIndex,
+                        v, usableMm, value.dataset.fields),
+                    })} />
+                ))}
+                {propRow(t("reportTable.minWidth"), (
+                  <InputNumber size="small" className="rd-grow"
+                    min={1} max={Math.max(1, usableMm)} step={1}
+                    disabled={locked} value={selected.minWidth?.value}
+                    placeholder={t("reportTable.auto")}
+                    aria-label={t("reportTable.minWidth")}
+                    addonAfter="mm"
+                    onChange={(v) => patchColumn(selectedIndex, {
+                      minWidth: v ? mm(v) : undefined })} />
+                ))}
+                {propRow(t("reportTable.flex"), (
+                  <InputNumber size="small" className="rd-grow"
+                    min={0} max={100} step={1} disabled={locked}
+                    value={selected.flexWeight ?? 0}
+                    aria-label={t("reportTable.flex")}
+                    onChange={(v) => patchColumn(selectedIndex, {
+                      flexWeight: v ?? undefined })} />
+                ))}
+                {propRow(t("reportTable.maxWidth"), (
+                  <InputNumber size="small" className="rd-grow"
+                    min={1} max={Math.max(1, usableMm)} step={1}
+                    disabled={locked} value={selected.maxWidth?.value}
+                    placeholder={t("reportTable.auto")}
+                    aria-label={t("reportTable.maxWidth")}
+                    addonAfter="mm"
+                    onChange={(v) => patchColumn(selectedIndex, {
+                      maxWidth: v ? mm(v) : undefined })} />
+                ))}
+                {propRow(t("reportTable.wrapMode"), (
+                  <Select size="small" className="rd-grow"
+                    disabled={locked}
+                    aria-label={t("reportTable.wrapMode")}
+                    value={selected.wrapMode
+                      ?? (selected.allowWrap === false
+                        ? "CLIP" : "WRAP")}
+                    options={[
+                      { value: "WRAP",
+                        label: t("reportTable.wrapWrap") },
+                      { value: "CLIP",
+                        label: t("reportTable.wrapClip") },
+                      { value: "ELLIPSIS",
+                        label: t("reportTable.wrapEllipsis") },
+                      { value: "SCALE_FONT",
+                        label: t("reportTable.wrapScale") },
+                    ]}
+                    onChange={(wrapMode) => patchColumn(
+                      selectedIndex, { wrapMode,
+                        allowWrap: wrapMode !== "CLIP" })} />
+                ))}
+                {propRow(t("reportTable.headerAlign"), (
+                  <Segmented size="small" block disabled={locked}
+                    aria-label={t("reportTable.headerAlign")}
+                    value={selected.headerAlign ?? "CENTER"}
+                    onChange={(headerAlign) => patchColumn(
+                      selectedIndex, { headerAlign: headerAlign as
+                        "LEFT" | "CENTER" | "RIGHT" })}
+                    options={[
+                      { value: "LEFT",
+                        icon: <AlignLeftOutlined aria-hidden /> },
+                      { value: "CENTER",
+                        icon: <AlignCenterOutlined aria-hidden /> },
+                      { value: "RIGHT",
+                        icon: <AlignRightOutlined aria-hidden /> },
+                    ]} />
+                ))}
+                {propRow(t("reportTable.verticalAlign"), (
+                  <Segmented size="small" block disabled={locked}
+                    aria-label={t("reportTable.verticalAlign")}
+                    value={selected.verticalAlign ?? "MIDDLE"}
+                    onChange={(verticalAlign) => patchColumn(
+                      selectedIndex, { verticalAlign: verticalAlign as
+                        "TOP" | "MIDDLE" | "BOTTOM" })}
+                    options={[
+                      { value: "TOP",
+                        icon: <VerticalAlignTopOutlined aria-hidden /> },
+                      { value: "MIDDLE",
+                        icon: <VerticalAlignMiddleOutlined
+                          aria-hidden /> },
+                      { value: "BOTTOM",
+                        icon: <VerticalAlignBottomOutlined
+                          aria-hidden /> },
+                    ]} />
+                ))}
+                {propRow(t("reportTable.cellPadding"), (
+                  <InputNumber size="small" className="rd-grow"
+                    min={0} max={12} step={1} disabled={locked}
+                    aria-label={t("reportTable.cellPadding")}
+                    value={selected.cell?.paddingPt}
+                    placeholder={t("reportTable.auto")} addonAfter="pt"
+                    onChange={(v) => patchColumn(selectedIndex, {
+                      cell: { ...selected.cell,
+                        paddingPt: v ?? undefined } })} />
+                ))}
+                {propRow(t("reportTable.cellFontSize"), (
+                  <InputNumber size="small" className="rd-grow"
+                    min={6} max={24} step={1} disabled={locked}
+                    aria-label={t("reportTable.cellFontSize")}
+                    value={selected.cell?.fontSizePt}
+                    placeholder={t("reportTable.auto")} addonAfter="pt"
+                    onChange={(v) => patchColumn(selectedIndex, {
+                      cell: { ...selected.cell,
+                        fontSizePt: v ?? undefined } })} />
+                ))}
+                {propRow(t("reportTable.format"), (
+                  <Select size="small" className="rd-grow"
+                    disabled={locked}
+                    aria-label={t("reportTable.format")}
+                    value={selected.format ?? ""}
+                    options={FORMAT_PRESETS}
+                    onChange={(format) => patchColumn(selectedIndex, {
+                      format: format || undefined })} />
+                ))}
+                {switchRow(t("reportTable.wrap"),
+                  selected.allowWrap !== false,
+                  (allowWrap) => patchColumn(selectedIndex,
+                    { allowWrap }))}
+                {switchRow(t("reportTable.visible"),
+                  selected.visible !== false,
+                  (visible) => patchColumn(selectedIndex, { visible }))}
+                {switchRow(t("reportTable.fixed"),
+                  selected.fixed ?? false,
+                  (fixed) => patchColumn(selectedIndex, { fixed }))}
+                {switchRow(t("reportTable.allowShrink"),
+                  selected.allowShrink !== false,
+                  (allowShrink) => patchColumn(selectedIndex,
+                    { allowShrink }))}
+                </>)}
+                {tableLevel === "headerFooter" && (<>
+                <div className="rd-prop-subhead">
+                  {t("reportTable.header")}
+                </div>
+                {propRow(t("reportTable.headerMode"), (
+                  <Select size="small" className="rd-grow" disabled={locked}
+                    aria-label={t("reportTable.headerMode")}
+                    value={primary.table.headerMode
+                      ?? (primary.table.repeatHeader ? "REPEAT" : "FIRST")}
+                    options={[
+                      { value: "REPEAT",
+                        label: t("reportTable.headerRepeat") },
+                      { value: "FIRST",
+                        label: t("reportTable.headerFirst") },
+                      { value: "NONE",
+                        label: t("reportTable.headerNone") },
+                    ]}
+                    onChange={(headerMode) => patchTable({
+                      headerMode,
+                      repeatHeader: headerMode === "REPEAT",
+                    })} />
+                ))}
+                {colorRow(t("reportTable.headerBackground"),
+                  tStyle.headerBackgroundColor,
+                  (hex) => patchTableStyle(
+                    { headerBackgroundColor: hex }), "#eef4f7")}
+                {colorRow(t("reportTable.headerColor"),
+                  tStyle.headerColor,
+                  (hex) => patchTableStyle({ headerColor: hex }),
+                  "#1f2937")}
+                {switchRow(t("reportTable.headerBold"),
+                  tStyle.headerBold,
+                  (headerBold) => patchTableStyle({ headerBold }))}
+                <div className="rd-prop-subhead">
+                  {t("reportTable.footer")}
+                </div>
+                {colorRow(t("reportTable.footerBackground"),
+                  tStyle.footerBackgroundColor,
+                  (hex) => patchTableStyle(
+                    { footerBackgroundColor: hex }), "#e6f4f7")}
+                {switchRow(t("reportTable.footerBold"),
+                  tStyle.footerBold,
+                  (footerBold) => patchTableStyle({ footerBold }))}
+                {propRow(t("reportTable.footerSpacing"), (
                   <InputNumber size="small" className="rd-grow"
                     min={0} max={20} step={1} disabled={locked}
-                    aria-label="Khoảng cách tới chân bảng (mm)"
+                    aria-label={t("reportTable.footerSpacing")}
                     value={tStyle.footerSpacingMm} addonAfter="mm"
                     onChange={(v) => patchTableStyle({
                       footerSpacingMm: v ?? 0 })} />
                 ))}
-                {colorRow("Màu chân bảng", tStyle.footerBackgroundColor,
-                  (hex) => patchTableStyle({ footerBackgroundColor: hex }), "#e6f4f7")}
-
                 <div className="rd-prop-subhead">
-                  Cột ({primary.table.columns.length})
+                  {t("reportTable.groups")}
+                  {" ("}{(primary.table.columnGroups ?? []).length}{")"}
                 </div>
-                <div className="rd-columns">
-                  {primary.table.columns.map((col, i) => (
-                    <div key={col.key} className="rd-column-block">
-                      <div className="rd-column-head">
-                        <span className="rd-column-index">{i + 1}</span>
-                        <Input size="small" value={col.label} disabled={locked}
-                          aria-label={`Tên cột ${i + 1}`}
-                          title={fieldLabel(value, col.expression.ref)}
-                          onChange={(e) =>
-                            patchColumn(i, { label: e.target.value })} />
-                        {fxButton(`Biểu thức cột ${col.label}`,
-                          col.expression,
-                          (expr) => expr && patchColumn(i, { expression: expr }))}
-                      </div>
-                      <div className="rd-column-meta">
-                        <span title={fieldLabel(value, col.expression.ref)}>
-                          {fieldLabel(value, col.expression.ref) || "Biểu thức"}
-                        </span>
-                        <InputNumber size="small" min={5} disabled={locked}
-                          value={col.width.value}
-                          aria-label={`Rộng cột ${i + 1} (mm)`} addonAfter="mm"
-                          onChange={(v) =>
-                            patchColumn(i, { width: mm(v ?? 5) })} />
-                        <Segmented size="small" disabled={locked}
-                          aria-label={`Căn cột ${i + 1}`}
-                          value={col.align ?? "LEFT"}
-                          onChange={(align) => patchColumn(i, {
-                            align: align as "LEFT" | "CENTER" | "RIGHT",
-                          })}
-                          options={[
-                            { value: "LEFT",
-                              icon: <AlignLeftOutlined aria-hidden /> },
-                            { value: "CENTER",
-                              icon: <AlignCenterOutlined aria-hidden /> },
-                            { value: "RIGHT",
-                              icon: <AlignRightOutlined aria-hidden /> },
-                          ]} />
-                      </div>
-                      <details className="rd-advanced rd-column-advanced">
-                        <summary>Nâng cao</summary>
-                        <div className="rd-column-sizing">
-                          <Checkbox disabled={locked}
-                            checked={col.visible !== false}
-                            onChange={(e) => patchColumn(i, {
-                              visible: e.target.checked })}>Hiện</Checkbox>
-                          <Checkbox disabled={locked}
-                            checked={col.fixed ?? false}
-                            onChange={(e) => patchColumn(i, {
-                              fixed: e.target.checked })}>Cố định</Checkbox>
-                          <InputNumber size="small" min={1} disabled={locked}
-                            value={col.minWidth?.value} placeholder="Min mm"
-                            aria-label={`Rộng tối thiểu cột ${i + 1} (mm)`}
-                            onChange={(v) => patchColumn(i, {
-                              minWidth: v ? mm(v) : undefined })} />
-                          <InputNumber size="small" min={0} max={100}
-                            disabled={locked} value={col.flexWeight}
-                            placeholder="Giãn"
-                            aria-label={`Trọng số giãn cột ${i + 1}`}
-                            onChange={(v) => patchColumn(i, {
-                              flexWeight: v ?? undefined })} />
-                        </div>
-                      </details>
-                    </div>
-                  ))}
-                </div>
-                {propRow("Khi tràn cột", (
-                  <Select size="small" className="rd-grow" disabled={locked}
-                    aria-label="Cách xử lý tràn cột"
-                    value={primary.table.overflowPolicy ?? "DESIGN_ERROR"}
-                    options={OVERFLOW_POLICIES}
-                    onChange={(overflowPolicy) =>
-                      patchTable({ overflowPolicy })} />
+                {(primary.table.columnGroups ?? []).map((group) => (
+                  <div key={group.key} className="rd-group-chip"
+                    title={group.label}>
+                    {group.label}
+                  </div>
                 ))}
+                </>)}
                 <div className="rd-inline rd-prop-actions">
                   <Button size="small" disabled={locked}
                     icon={<TableOutlined aria-hidden />}
                     onClick={() => setWizardOpen(true)}>
-                    Cột & nhóm
+                    {t("reportTable.columnsAndGroups")}
                   </Button>
                   <Button size="small" disabled={locked}
                     icon={<CalculatorOutlined aria-hidden />}
                     onClick={() => setTotalOpen(true)}>
-                    Thêm tổng
+                    {t("reportTable.addTotal")}
                   </Button>
                 </div>
               </>
@@ -3899,112 +4206,73 @@ export default function ReportDesigner({
     p.required && (paramValues[p.key] === ""
       || paramValues[p.key] == null));
 
-  const previewPanel = (
-    <aside className="rd-panel rd-properties" aria-label="Tham số xem trước">
-      <div className="rd-panel-head">
-        Xem trước
-        {previewMode === "sample" && (
-          <span className="rd-sample-tag">Dữ liệu mẫu</span>
-        )}
-      </div>
-      <div className="rd-prop-body">
-        {(value.parameters ?? []).length > 0 && (
-          <div className="rd-prop-section">
-            <div className="rd-group-title">Tham số</div>
-            {(value.parameters ?? []).map((param) => (
-              <label key={param.key} className="rd-row rd-row-col">
-                <span>{param.label}{param.required ? " *" : ""}</span>
-                {param.options?.length ? (
-                  <Select size="small" className="rd-full" allowClear
-                    aria-label={param.label}
-                    value={(paramValues[param.key] as string) || undefined}
-                    options={param.options.map((o) => ({
-                      value: String(o.value), label: o.label,
-                    }))}
-                    onChange={(v) => setParamValues(
-                      (s) => ({ ...s, [param.key]: v ?? "" }))} />
-                ) : param.type === "DATE" || param.type === "DATETIME" ? (
-                  <DatePicker size="small" className="rd-full"
-                    placeholder={param.type === "DATE"
-                      ? "Chọn ngày" : "Chọn ngày giờ"}
-                    aria-label={param.label}
-                    format={param.type === "DATE"
-                      ? "DD/MM/YYYY" : "DD/MM/YYYY HH:mm"}
-                    showTime={param.type === "DATETIME"}
-                    value={paramValues[param.key]
-                      ? dayjs(String(paramValues[param.key])) : null}
-                    onChange={(date) => setParamValues((s) => ({
-                      ...s,
-                      [param.key]: date
-                        ? date.format(param.type === "DATE"
-                          ? "YYYY-MM-DD" : "YYYY-MM-DDTHH:mm") : "",
-                    }))} />
-                ) : param.type === "BOOLEAN" ? (
-                  <Switch size="small" aria-label={param.label}
-                    checked={Boolean(paramValues[param.key])}
-                    onChange={(v) => setParamValues(
-                      (s) => ({ ...s, [param.key]: v }))} />
-                ) : (
-                  <Input size="small" aria-label={param.label}
-                    type={param.type === "NUMBER" || param.type === "MONEY"
-                      ? "number" : "text"}
-                    value={String(paramValues[param.key] ?? "")}
-                    onChange={(e) => setParamValues(
-                      (s) => ({ ...s, [param.key]: e.target.value }))} />
-                )}
-              </label>
-            ))}
-            {missingParams.length > 0 && (
-              <p className="rd-param-missing" role="alert">
-                Chưa nhập: {missingParams.map((p) => p.label).join(", ")}
-              </p>
-            )}
-            <Button type="primary" block loading={previewLoading}
-              disabled={missingParams.length > 0}
-              icon={<EyeOutlined aria-hidden />}
-              onClick={() => onPreview?.(value, paramValues)}>
-              Áp dụng
-            </Button>
-          </div>
-        )}
+  // Preview is canvas + the one toolbar: print and the
+  // design/preview toggle already live there, so no right panel,
+  // no duplicate print/back buttons and no standing summary.
+  // Parameters (when the report declares any) get one compact bar
+  // above the canvas instead of a permanent side panel.
+  const previewParamBar = (value.parameters ?? []).length > 0 && (
+    <div className="rd-preview-params" aria-label="Tham số xem trước">
+      {(value.parameters ?? []).length > 0 && (
         <div className="rd-prop-section">
-          {onPrint && (
-            <Button block disabled={missingParams.length > 0}
-              icon={<PrinterOutlined aria-hidden />}
-              onClick={() => onPrint(value, paramValues)}>
-              In báo cáo
-            </Button>
+          <div className="rd-group-title">Tham số</div>
+          {(value.parameters ?? []).map((param) => (
+            <label key={param.key} className="rd-row rd-row-col">
+              <span>{param.label}{param.required ? " *" : ""}</span>
+              {param.options?.length ? (
+                <Select size="small" className="rd-full" allowClear
+                  aria-label={param.label}
+                  value={(paramValues[param.key] as string) || undefined}
+                  options={param.options.map((o) => ({
+                    value: String(o.value), label: o.label,
+                  }))}
+                  onChange={(v) => setParamValues(
+                    (s) => ({ ...s, [param.key]: v ?? "" }))} />
+              ) : param.type === "DATE" || param.type === "DATETIME" ? (
+                <DatePicker size="small" className="rd-full"
+                  placeholder={param.type === "DATE"
+                    ? "Chọn ngày" : "Chọn ngày giờ"}
+                  aria-label={param.label}
+                  format={param.type === "DATE"
+                    ? "DD/MM/YYYY" : "DD/MM/YYYY HH:mm"}
+                  showTime={param.type === "DATETIME"}
+                  value={paramValues[param.key]
+                    ? dayjs(String(paramValues[param.key])) : null}
+                  onChange={(date) => setParamValues((s) => ({
+                    ...s,
+                    [param.key]: date
+                      ? date.format(param.type === "DATE"
+                        ? "YYYY-MM-DD" : "YYYY-MM-DDTHH:mm") : "",
+                  }))} />
+              ) : param.type === "BOOLEAN" ? (
+                <Switch size="small" aria-label={param.label}
+                  checked={Boolean(paramValues[param.key])}
+                  onChange={(v) => setParamValues(
+                    (s) => ({ ...s, [param.key]: v }))} />
+              ) : (
+                <Input size="small" aria-label={param.label}
+                  type={param.type === "NUMBER" || param.type === "MONEY"
+                    ? "number" : "text"}
+                  value={String(paramValues[param.key] ?? "")}
+                  onChange={(e) => setParamValues(
+                    (s) => ({ ...s, [param.key]: e.target.value }))} />
+              )}
+            </label>
+          ))}
+          {missingParams.length > 0 && (
+            <p className="rd-param-missing" role="alert">
+              Chưa nhập: {missingParams.map((p) => p.label).join(", ")}
+            </p>
           )}
-          <Button block icon={<EyeOutlined aria-hidden />}
-            onClick={() => switchMode("design")}>
-            Quay lại thiết kế
+          <Button type="primary" block loading={previewLoading}
+            disabled={missingParams.length > 0}
+            icon={<EyeOutlined aria-hidden />}
+            onClick={() => onPreview?.(value, paramValues)}>
+            Áp dụng
           </Button>
         </div>
-        <div className="rd-prop-section rd-preview-summary">
-          <div className="rd-group-title">Tóm tắt</div>
-          <dl className="rd-summary-list">
-            <div><dt>Nguồn dữ liệu</dt><dd>
-              {previewMode === "sample" ? "Dữ liệu mẫu"
-                : value.dataset.sourceKey
-                ? (dataSources.find(
-                    (d) => d.key === value.dataset.sourceKey)?.label
-                  ?? "Loại bản ghi")
-                : "Chưa chọn — xem trước mẫu"}
-            </dd></div>
-            <div><dt>Trường</dt>
-              <dd>{value.dataset.fields.length}</dd></div>
-            <div><dt>Khổ giấy</dt><dd>
-              {value.page.size} · {value.page.orientation === "LANDSCAPE"
-                ? "Ngang" : "Dọc"}
-            </dd></div>
-            <div><dt>Vấn đề</dt><dd>
-              {issues.length === 0 ? "Không có"
-                : `${errorCount} lỗi · ${issues.length - errorCount} cảnh báo`}
-            </dd></div>
-          </dl>
-        </div>
-      </div>
-    </aside>
+      )}
+    </div>
   );
 
   const pagelessPanel = (
@@ -4089,7 +4357,7 @@ export default function ReportDesigner({
     </aside>
   );
 
-  const rightPanel = mode === "preview" ? previewPanel
+  const rightPanel = mode === "preview" ? null
     : mode === "pageless" ? pagelessPanel : (
     <aside className="rd-panel rd-properties" aria-label="Thuộc tính"
       data-ui-gate-properties="" data-ui-gate-prop-fill="">
@@ -4250,7 +4518,7 @@ export default function ReportDesigner({
   return (
     <div className="rd-root" data-region="report.designer">
       {toolbar}
-      <div className={`rd-workspace${mode !== "design" ? " preview" : ""}`}>
+      <div className={`rd-workspace${mode === "preview" ? " preview-only" : mode === "pageless" ? " preview" : ""}`}>
         {leftPanel}
         {mode === "pageless" ? (
           <section className="rd-canvas rd-canvas-pageless"
@@ -4261,6 +4529,7 @@ export default function ReportDesigner({
         ) : mode === "preview" ? (
           <section className="rd-canvas rd-canvas-preview"
             aria-label="Xem trước báo cáo">
+            {previewParamBar}
             <Suspense fallback={(
               <div className="rd-preview">
                 <div className="rd-preview-skeleton" />

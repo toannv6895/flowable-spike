@@ -11,11 +11,20 @@ import type {
  * Overflow inside the declared policy is an error, never a silent cut.
  */
 
+export type ColumnAlign = "LEFT" | "CENTER" | "RIGHT" | "JUSTIFY";
+
 export type ColumnLeaf = {
   key: string;
   column: TableColumn;
   xMm: number;
   widthMm: number;
+  minMm: number;
+  align: ColumnAlign;
+  headerAlign: ColumnAlign | "JUSTIFY";
+  verticalAlign: "TOP" | "MIDDLE" | "BOTTOM";
+  numeric: boolean;
+  /** Body cells may wrap (text); numeric/date cells never split. */
+  wrap: boolean;
   headerWrap: boolean;
   headerLines: number;
   page: number;
@@ -41,6 +50,9 @@ export type ColumnLayout = {
   leaves: ColumnLeaf[];
   spans: ColumnSpan[];
   pages: string[][];
+  /** Row-number (STT) column reserved inside the usable width, so
+   *  header/body/footer/group share one x/width source. */
+  rowNumberMm: number;
   totalMm: number;
   usableMm: number;
   leftoverMm: number;
@@ -72,19 +84,65 @@ export function dynamicFormat(
 }
 
 const EPS = 1e-9;
-/** Bold 10pt average glyph advance; mirror of server CHAR_MM. The
- *  old 1.9mm estimate under-counted wrapped headers ("Số lượng" at
- *  18mm is two lines, not one). */
-const CHAR_MM = 2.05;
-const SPACE_MM = 1.4;
-const DIGIT_MM = 1.9;
 /** Default total horizontal cell padding, mm (4pt + 4pt). */
 export const DEFAULT_CELL_PADDING_MM = 8 * 25.4 / 72;
 
-const plainText = (text: string) =>
-  (text ?? "").normalize("NFD").replace(/\p{M}+/gu, "");
+/**
+ * Real text measurement for the print font (DejaVu Sans, the family
+ * the Jasper compiler embeds). In the browser this is canvas
+ * measureText at 100px scaled to pt/mm; under node/tests a calibrated
+ * DejaVu advance table is used. Either way the solver measures words,
+ * never a flat mm-per-character estimate: that estimate is what let
+ * "Số lượng" at 18mm be called one line while print wrapped it.
+ */
+const measureCache = new Map<string, number>();
+let canvasCtx: CanvasRenderingContext2D | null | undefined;
 
-/** Word-boundary header wrap estimate, mirror of the server. */
+function glyphEm(ch: string): number {
+  const cp = ch.codePointAt(0) ?? 0;
+  if (cp >= 0x300 && cp <= 0x36f) return 0; // combining marks
+  if (ch === " ") return 0.31;
+  if ("iljtf.,:;|'()[]".includes(ch)) return 0.32;
+  if ("mwMW".includes(ch)) return 0.94;
+  if (ch >= "0" && ch <= "9") return 0.602;
+  if (cp >= 0x2e80) return 1.0; // CJK / wide
+  if (ch >= "A" && ch <= "Z") return 0.72;
+  return 0.60;
+}
+
+export function measureTextMm(text: string, bold = true,
+  sizePt = 10): number {
+  const key = `${bold ? "b" : "r"}${sizePt}:${text}`;
+  const cached = measureCache.get(key);
+  if (cached !== undefined) return cached;
+  let mmValue: number | null = null;
+  if (typeof document !== "undefined") {
+    if (canvasCtx === undefined) {
+      try {
+        canvasCtx = document.createElement("canvas").getContext("2d");
+      } catch { canvasCtx = null; }
+    }
+    if (canvasCtx) {
+      canvasCtx.font = `${bold ? 700 : 400} 100px `
+        + `"DejaVu Sans", sans-serif`;
+      const px = canvasCtx.measureText(text).width;
+      if (px > 0) mmValue = px / 100 * sizePt * 25.4 / 72;
+    }
+  }
+  if (mmValue === null) {
+    const em = [...text].reduce((sum, ch) => sum + glyphEm(ch), 0);
+    mmValue = em * (bold ? 1.03 : 1) * sizePt * 25.4 / 72;
+  }
+  measureCache.set(key, mmValue);
+  return mmValue;
+}
+
+const plainText = (text: string) =>
+  (text ?? "").normalize("NFC");
+
+/** Word-boundary header wrap, measured: greedy words per line, a
+ *  token wider than the cell breaks by measured characters,
+ *  explicit newlines force a line. Mirror of the server. */
 export function headerLines(label: string, widthMm: number,
   cellPaddingMm = DEFAULT_CELL_PADDING_MM): number {
   if (!(label ?? "").trim()) return 1;
@@ -96,16 +154,27 @@ export function headerLines(label: string, widthMm: number,
     let paragraphLines = 1;
     let lineMm = 0;
     for (const word of plain.split(/\s+/)) {
-      const wordMm = [...word].length * CHAR_MM;
+      const wordMm = measureTextMm(word, true);
       if (wordMm > available + EPS) {
         if (lineMm > 0) { paragraphLines += 1; lineMm = 0; }
-        const wordLines = Math.ceil(wordMm / available - EPS);
-        paragraphLines += wordLines - 1;
-        lineMm = wordMm - (wordLines - 1) * available;
+        let rest = [...word];
+        while (rest.length > 0) {
+          let take = 0;
+          let takeMm = 0;
+          while (take < rest.length) {
+            const chMm = measureTextMm(rest[take], true);
+            if (take > 0 && takeMm + chMm > available + EPS) break;
+            takeMm += chMm;
+            take += 1;
+          }
+          rest = rest.slice(Math.max(1, take));
+          if (rest.length > 0) paragraphLines += 1;
+          else lineMm = takeMm;
+        }
         continue;
       }
       const needed = lineMm === 0 ? wordMm
-        : lineMm + SPACE_MM + wordMm;
+        : lineMm + measureTextMm(" ", true) + wordMm;
       if (needed > available + EPS) {
         paragraphLines += 1;
         lineMm = wordMm;
@@ -118,32 +187,138 @@ export function headerLines(label: string, widthMm: number,
   return Math.max(1, lines);
 }
 
-/** Content-derived minimum width, mirror of server contentMinMm:
- *  header longest word / representative formatted value, capped at
- *  the preferred width so authored narrow columns keep their width
- *  but cannot be shrunk further toward 5mm. */
-export function contentMinMm(label: string, preferredMm: number,
-  format?: string, cellPaddingMm = DEFAULT_CELL_PADDING_MM): number {
-  const longestWord = Math.max(0, ...plainText(label ?? "")
-    .split(/\s+/).map((word) => [...word].length));
-  let needed = longestWord * CHAR_MM + cellPaddingMm;
-  const glyphs = format === "#,##0" || format === "#,##0.00" ? 9
-    : format === "#,##0.##" ? 8
-    : format === "0.00%" ? 7
-    : format === "dd/MM/yyyy" || format === "yyyy-MM-dd" ? 10
-    : format === "dd/MM/yyyy HH:mm" ? 16
-    : format === "dd/MM/yyyy HH:mm:ss" ? 19
-    : format === "HH:mm" ? 5 : 0;
-  if (glyphs > 0) {
-    needed = Math.max(needed, glyphs * DIGIT_MM + cellPaddingMm);
+/** Representative formatted value whose measured width floors a
+ *  column, so a money/quantity/date cell never has to wrap mid-value
+ *  or clip a digit at its minimum width. */
+const FORMAT_SAMPLE: Record<string, string> = {
+  "#,##0": "123.456.789",
+  "#,##0.00": "123.456,78",
+  "#,##0.##": "12.345,67",
+  "0.00%": "100,00%",
+  "0.0%": "100,0%",
+  "dd/MM/yyyy": "25/12/2026",
+  "yyyy-MM-dd": "2026-12-25",
+  "dd/MM/yyyy HH:mm": "25/12/2026 23:59",
+  "dd/MM/yyyy HH:mm:ss": "25/12/2026 23:59:59",
+  "HH:mm": "23:59",
+};
+
+export function formatSample(format?: string): string | undefined {
+  if (!format) return undefined;
+  if (FORMAT_SAMPLE[format]) return FORMAT_SAMPLE[format];
+  if (format.includes("₫")) return "123.456.789 ₫";
+  if (format.includes("%")) return "100,00%";
+  if (format.includes("#")) return "123.456.789";
+  return undefined;
+}
+
+/**
+ * Min-content floor of a column (CSS table min-content semantics):
+ * the header's longest word and a representative formatted value,
+ * both measured, plus the cell padding print will use. This floor
+ * is a real minimum: a column authored narrower is raised to it and
+ * shrink/flex redistributes, unless the column is fixed or the
+ * author declared an explicit minWidth (their decision wins).
+ */
+export function columnContentMinMm(
+  column: TableColumn, field?: DatasetField,
+  cellPaddingMm = DEFAULT_CELL_PADDING_MM,
+): number {
+  const words = plainText(column.label ?? "").split(/\s+/)
+    .filter(Boolean);
+  const longestWordMm = words.reduce(
+    (max, word) => Math.max(max, measureTextMm(word, true)), 0);
+  let needed = longestWordMm + cellPaddingMm;
+  const sample = formatSample(column.format ?? field?.format)
+    ?? (field?.type === "MONEY" ? FORMAT_SAMPLE["#,##0"]
+      : field?.type === "NUMBER" ? FORMAT_SAMPLE["#,##0.##"]
+      : field?.type === "DATE" ? FORMAT_SAMPLE["dd/MM/yyyy"]
+      : field?.type === "DATETIME"
+        ? FORMAT_SAMPLE["dd/MM/yyyy HH:mm"]
+      : field?.type === "BOOLEAN" ? "Không" : undefined);
+  if (sample) {
+    needed = Math.max(needed,
+      measureTextMm(sample, false) + cellPaddingMm);
   }
-  const floor = Math.max(5, needed);
-  return preferredMm > 0 ? Math.min(preferredMm, floor) : floor;
+  const floor = Math.max(5, Math.min(45, needed));
+  return Math.round(floor * 10) / 10;
+}
+
+/** Server-mirror name: floor from label + format only. The
+ *  preferred width no longer caps the floor (that cap is what let
+ *  narrow columns stay broken); fixed/explicit-min opt out. */
+export function contentMinMm(label: string, _preferredMm: number,
+  format?: string, cellPaddingMm = DEFAULT_CELL_PADDING_MM): number {
+  return columnContentMinMm(
+    { label, format } as TableColumn, undefined, cellPaddingMm);
 }
 
 export function wrapModeOf(column: TableColumn): string {
   return column.wrapMode
     ?? (column.allowWrap === false ? "CLIP" : "WRAP");
+}
+
+export function isNumericField(field?: DatasetField): boolean {
+  return field?.type === "NUMBER" || field?.type === "MONEY";
+}
+
+/** Authored align wins; otherwise derive from the field type so
+ *  quantity/price/amount columns are right-aligned everywhere
+ *  (canvas, Pageless, footer) without per-surface defaults. */
+export function effectiveAlign(
+  column: TableColumn, field?: DatasetField,
+): ColumnAlign {
+  if (column.align) return column.align;
+  if (isNumericField(field)) return "RIGHT";
+  if (field?.type === "BOOLEAN" || field?.type === "DATE"
+      || field?.type === "DATETIME") return "CENTER";
+  return "LEFT";
+}
+
+/** Format one cell value with the column format (the same presets
+ *  the properties panel offers). Unknown patterns fall back to a
+ *  plain vi-VN rendering; dates accept ISO strings. */
+export function formatCellValue(
+  format: string | undefined, field: DatasetField | undefined,
+  value: unknown,
+): string {
+  if (value == null || value === "") return "—";
+  const pattern = format ?? field?.format;
+  if (field?.type === "BOOLEAN") {
+    return value === true || value === "true" ? "Có" : "Không";
+  }
+  if (field?.type === "DATE" || field?.type === "DATETIME"
+      || (pattern && DATE_FORMATS.has(pattern))) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/
+      .exec(String(value));
+    if (!m) return String(value);
+    const date = `${m[3]}/${m[2]}/${m[1]}`;
+    if (pattern === "yyyy-MM-dd") return `${m[1]}-${m[2]}-${m[3]}`;
+    if (pattern === "HH:mm") return `${m[4] ?? "00"}:${m[5] ?? "00"}`;
+    const withTime = pattern?.includes("HH:mm")
+      || (!pattern && field?.type === "DATETIME");
+    return withTime ? `${date} ${m[4] ?? "00"}:${m[5] ?? "00"}` : date;
+  }
+  const n = Number(value);
+  if (Number.isFinite(n)
+      && (isNumericField(field) || (pattern && NUMBER_FORMATS.has(pattern))
+        || pattern?.includes("#") || pattern?.includes("%"))) {
+    if (pattern?.includes("%")) {
+      const digits = pattern.includes(".0") ? 1 : 0;
+      return `${new Intl.NumberFormat("vi-VN", {
+        minimumFractionDigits: digits, maximumFractionDigits: digits,
+      }).format(n * 100)}%`;
+    }
+    const digits = pattern?.includes(".00") ? 2
+      : pattern?.includes(".##") ? 2 : 0;
+    const text = new Intl.NumberFormat("vi-VN", {
+      minimumFractionDigits: pattern?.includes(".00") ? 2 : 0,
+      maximumFractionDigits: digits,
+    }).format(n);
+    return pattern?.includes("₫") ? `${text} ₫` : text;
+  }
+  return String(value);
+}
 }
 
 /** Expand the dynamic template; sensitive/explicit fields excluded
@@ -174,12 +349,31 @@ export function expandColumns(
         excluded++;
         continue;
       }
-      out.push({
+      const expanded: TableColumn = {
         ...column, dynamic: undefined, footerExpression: undefined,
         groupFooterExpression: undefined, key: field.key,
         label: field.label, format: dynamicFormat(column.format, field),
         expression: { kind: "FIELD", ref: field.key },
-      });
+      };
+      // The template's align/width describe the template, not every
+      // expanded field: derive align from the type, floor the width
+      // at the content minimum and let text columns absorb surplus
+      // instead of every dynamic column sharing one authored width.
+      expanded.align = effectiveAlign(
+        { ...expanded, align: undefined }, field);
+      if (!expanded.minWidth) {
+        const floor = columnContentMinMm(expanded, field);
+        expanded.minWidth = { value: floor, unit: "mm" };
+        if (expanded.width.value < floor) {
+          expanded.width = { value: floor, unit: "mm" };
+          expanded.preferredWidth = undefined;
+        }
+      }
+      if (expanded.flexWeight === undefined
+          && field.type === "STRING") {
+        expanded.flexWeight = 1;
+      }
+      out.push(expanded);
     }
     if (excluded > 0) {
       diagnostics.push({ code: "DYNAMIC_EXCLUDED", error: false,
@@ -192,6 +386,7 @@ export function expandColumns(
 
 type Spec = {
   column: TableColumn;
+  field?: DatasetField;
   min: number;
   base: number;
 };
@@ -202,7 +397,7 @@ export function solveTableLayout(
 ): ColumnLayout {
   const table = element.table;
   const rowNumberMm = table?.rowNumber?.enabled
-    ? (table.rowNumber.widthMm ?? 12) : 0;
+    ? Math.min(50, Math.max(4, table.rowNumber.widthMm ?? 12)) : 0;
   // STT lives inside the authored width; leaves solve in what is
   // left. Legacy definitions without an overflow policy keep the
   // old silent rescale as an explicit shrink (server mirror).
@@ -211,8 +406,8 @@ export function solveTableLayout(
   const cellPaddingMm = 2
     * Math.max(0, Math.min(12, table?.style?.cellPaddingPt ?? 4))
     * 25.4 / 72;
-  const usable0 = Math.max(0, (usableOverrideMm > 0
-    ? usableOverrideMm : element.width.value) - rowNumberMm);
+  const usable0 = Math.max(0, usableOverrideMm > 0
+    ? usableOverrideMm : element.width.value);
   const expanded = expandColumns(table?.columns ?? [], fields);
   const diagnostics: ColumnDiagnostic[] = [...expanded.diagnostics];
   const visible = expanded.columns.filter((c) => c.visible !== false);
@@ -221,29 +416,44 @@ export function solveTableLayout(
     diagnostics.push({ code: "HIDDEN_COLUMNS", error: false,
       message: `${hidden} cột đang ẩn, không chiếm chiều rộng` });
   }
-  if (visible.length === 0 || !(usable0 > 0)) {
+  if (visible.length === 0 || !(usable0 > rowNumberMm)) {
     diagnostics.push({ code: "NO_VISIBLE_COLUMNS", error: true,
       message: "Bảng không còn cột nào hiển thị" });
-    return { ok: false, leaves: [], spans: [], pages: [], totalMm: 0,
+    return { ok: false, leaves: [], spans: [], pages: [],
+      rowNumberMm, totalMm: 0,
       usableMm: usable0, leftoverMm: 0, landscapeSuggested: false,
       diagnostics };
   }
+  const fieldOf = (column: TableColumn) => fields.find(
+    (f) => f.key === (column.expression.ref ?? column.key));
   const specs: Spec[] = visible.map((column) => {
+    const field = fieldOf(column);
     let preferred = column.preferredWidth?.value ?? column.width.value;
-    const min = column.minWidth?.value
-      ?? contentMinMm(column.label, preferred, column.format,
-          cellPaddingMm);
-    if (min > preferred + EPS) {
+    const explicitMin = column.minWidth?.value;
+    if (explicitMin !== undefined && explicitMin > preferred + EPS) {
       diagnostics.push({ code: "MIN_GT_PREFERRED", error: true,
         message: "Chiều rộng tối thiểu lớn hơn chiều rộng ưu tiên" });
-      preferred = min;
+      preferred = explicitMin;
     }
     const max = column.maxWidth?.value ?? 0;
-    if (max > 0 && preferred > max + EPS) {
-      preferred = max;
+    const columnPaddingMm = column.cell?.paddingPt !== undefined
+      ? 2 * Math.max(0, Math.min(12, column.cell.paddingPt)) * 25.4 / 72
+      : cellPaddingMm;
+    const contentMin = columnContentMinMm(column, field,
+      columnPaddingMm);
+    if (max > 0 && (explicitMin ?? contentMin) > max + EPS
+        && !column.fixed) {
+      diagnostics.push({ code: "MIN_GT_MAX", error: true,
+        message: "Chiều rộng tối thiểu lớn hơn chiều rộng tối đa" });
     }
-    return { column, min: column.fixed ? preferred : min,
-      base: preferred };
+    // Min-content floor: raised unless fixed or an explicit
+    // minWidth declares the author's own floor; maxWidth caps.
+    let base = column.fixed || explicitMin !== undefined
+      ? preferred : Math.max(preferred, contentMin);
+    if (max > 0 && base > max + EPS) base = max;
+    const min = column.fixed ? base
+      : Math.min(base, explicitMin ?? contentMin);
+    return { column, field, min, base };
   });
   const width = specs.map((s) => s.base);
   const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
@@ -283,7 +493,7 @@ export function solveTableLayout(
     return sum(width) <= usable + 0.01;
   };
 
-  let usable = usable0;
+  let usable = usable0 - rowNumberMm;
   let landscapeSuggested = false;
   const pageOf = specs.map(() => 0);
   let ok = !diagnostics.some((d) => d.error);
@@ -375,18 +585,30 @@ export function solveTableLayout(
   }
 
   const leaves: ColumnLeaf[] = [];
-  let x = 0;
+  let x = rowNumberMm;
   let currentPage = 0;
   specs.forEach((s, i) => {
     if (pageOf[i] !== currentPage) {
       currentPage = pageOf[i];
-      x = 0;
+      x = rowNumberMm;
     }
-    const lines = headerLines(s.column.label, width[i], cellPaddingMm);
+    const lines = headerLines(s.column.label, width[i],
+      s.column.cell?.paddingPt !== undefined
+        ? 2 * Math.max(0, Math.min(12, s.column.cell.paddingPt))
+          * 25.4 / 72
+        : cellPaddingMm);
+    const numeric = isNumericField(s.field);
+    const wrapMode = wrapModeOf(s.column);
     leaves.push({
       key: s.column.key, column: s.column, xMm: x, widthMm: width[i],
-      headerLines: wrapModeOf(s.column) === "WRAP" ? lines : 1,
-      headerWrap: wrapModeOf(s.column) === "WRAP"
+      minMm: s.min, align: effectiveAlign(s.column, s.field),
+      headerAlign: s.column.headerAlign ?? "CENTER",
+      verticalAlign: s.column.verticalAlign ?? "MIDDLE",
+      numeric,
+      wrap: wrapMode === "WRAP" && !numeric
+        && s.field?.type !== "DATE" && s.field?.type !== "DATETIME",
+      headerLines: wrapMode === "WRAP" ? lines : 1,
+      headerWrap: wrapMode === "WRAP"
         && (lines > 1 || (width[i] < s.base - EPS
           && policy === "HEADER_WRAP")),
       page: pageOf[i],
@@ -463,13 +685,89 @@ export function solveTableLayout(
   };
   for (const group of table?.columnGroups ?? []) walk(group, 0);
 
-  const totalMm = policy === "SPLIT_HORIZONTAL"
+  const totalMm = rowNumberMm + (policy === "SPLIT_HORIZONTAL"
     ? Math.max(0, ...pages.map((page) => page.reduce(
         (total, key) => total + (byKey.get(key)?.widthMm ?? 0), 0)))
-    : sum(width);
+    : sum(width));
   return {
-    ok, leaves, spans, pages, totalMm, usableMm: usable,
-    leftoverMm: Math.max(0, usable - totalMm), landscapeSuggested,
+    ok, leaves, spans, pages, rowNumberMm, totalMm,
+    usableMm: usable + rowNumberMm,
+    leftoverMm: Math.max(0, usable - sum(width)), landscapeSuggested,
     diagnostics,
   };
+}
+
+/** Percentage geometry shared by canvas and Pageless: denominator
+ *  is the solved row (STT + every leaf), so header, body, footer
+ *  and group spans land on identical x/width in both surfaces. */
+export function layoutPercents(layout: ColumnLayout): {
+  rowNumberPct: number;
+  leafPct: Map<string, number>;
+  spanPct: (span: ColumnSpan) => { leftPct: number; widthPct: number };
+} {
+  const denominator = layout.rowNumberMm
+    + layout.leaves.reduce((sum, leaf) => sum + leaf.widthMm, 0) || 1;
+  const pct = (mmValue: number) => (mmValue / denominator) * 100;
+  return {
+    rowNumberPct: pct(layout.rowNumberMm),
+    leafPct: new Map(layout.leaves.map(
+      (leaf) => [leaf.key, pct(leaf.widthMm)])),
+    spanPct: (span) => ({
+      leftPct: pct(span.xMm), widthPct: pct(span.widthMm),
+    }),
+  };
+}
+
+/** Resize one authored column (properties stepper): width and
+ *  preferredWidth move together (editing only `width` was a no-op
+ *  when preferredWidth was set), clamped to the column minimum and
+ *  to what the other columns' minimums leave; overflow is absorbed
+ *  by the widest flexible neighbour instead of pushing the table
+ *  past its usable width. */
+export function setColumnWidth(
+  columns: TableColumn[], index: number, widthMm: number,
+  usableMm: number, fields: DatasetField[] = [],
+): TableColumn[] {
+  const target = columns[index];
+  if (!target || target.fixed) return columns;
+  const fieldOf = (c: TableColumn) => fields.find(
+    (f) => f.key === (c.expression.ref ?? c.key));
+  const minOf = (c: TableColumn) => c.visible === false ? 0
+    : c.minWidth?.value
+      ?? Math.min(c.preferredWidth?.value ?? c.width.value,
+        columnContentMinMm(c, fieldOf(c)));
+  const othersMin = columns.reduce(
+    (sum, c, i) => i === index ? sum : sum + minOf(c), 0);
+  const clamped = Math.round(Math.min(
+    Math.max(widthMm, minOf(target), 5),
+    Math.max(minOf(target), usableMm - othersMin)) * 10) / 10;
+  const next = columns.map((c, i) => i === index ? {
+    ...c,
+    width: { value: clamped, unit: "mm" as const },
+    preferredWidth: { value: clamped, unit: "mm" as const },
+  } : c);
+  const total = next.reduce((sum, c) => c.visible === false
+    ? sum : sum + (c.preferredWidth?.value ?? c.width.value), 0);
+  let excess = total - usableMm;
+  if (excess > EPS) {
+    const compensators = next
+      .map((c, i) => ({ c, i }))
+      .filter(({ c, i }) => i !== index && !c.fixed
+        && c.visible !== false && c.allowShrink !== false)
+      .sort((a, b) => ((b.c.flexWeight ?? 0) - (a.c.flexWeight ?? 0))
+        || ((b.c.preferredWidth?.value ?? b.c.width.value)
+          - (a.c.preferredWidth?.value ?? a.c.width.value)));
+    for (const { c, i } of compensators) {
+      if (excess <= EPS) break;
+      const current = c.preferredWidth?.value ?? c.width.value;
+      const cut = Math.min(excess, Math.max(0, current - minOf(c)));
+      if (cut <= EPS) continue;
+      const reduced = Math.round((current - cut) * 10) / 10;
+      next[i] = { ...c,
+        width: { value: reduced, unit: "mm" },
+        preferredWidth: { value: reduced, unit: "mm" } };
+      excess -= cut;
+    }
+  }
+  return next;
 }

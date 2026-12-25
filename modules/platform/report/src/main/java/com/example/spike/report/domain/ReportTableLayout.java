@@ -116,7 +116,8 @@ public final class ReportTableLayout {
             dynamicFields.add(new ReportColumnLayout.DynamicField(
                     str(field.get("key")), str(field.get("label")),
                     sensitive,
-                    dynamicFormat(dynamicTemplateFormat, field)));
+                    dynamicFormat(dynamicTemplateFormat, field),
+                    str(field.get("type"))));
         }
         // Every FIELD ref inside an explicit column expression counts
         // as bound: a computed column over amount must not let the
@@ -249,13 +250,15 @@ public final class ReportTableLayout {
                 ? lengthMm(map(column.get("preferredWidth"))) : width;
         // No authored minWidth: derive the floor from header/format
         // content. A dynamic template defers to each expanded leaf.
-        double min = column.get("minWidth") != null
+        double columnPaddingMm = cellPaddingMm(column, cellPaddingMm);
+        boolean explicitMin = column.get("minWidth") != null;
+        double min = explicitMin
                 ? lengthMm(map(column.get("minWidth")))
                 : dynamicTemplate ? 0
                         : ReportColumnLayout.contentMinMm(
                                 str(column.get("label")), preferred,
                                 str(column.get("format")),
-                                cellPaddingMm);
+                                columnPaddingMm);
         double max = column.get("maxWidth") != null
                 ? lengthMm(map(column.get("maxWidth"))) : 0;
         Map<String, Object> expression = map(column.get("expression"));
@@ -270,7 +273,7 @@ public final class ReportTableLayout {
                 "WRAP".equals(wrap),
                 !Boolean.FALSE.equals(column.get("allowShrink")),
                 !Boolean.FALSE.equals(column.get("visible")), sensitive,
-                max);
+                max, explicitMin);
     }
 
     /** Total horizontal cell padding (mm) from table style; the
@@ -367,6 +370,36 @@ public final class ReportTableLayout {
                 collectFieldRefs(map(arg), out);
             }
         }
+    }
+
+
+    /** Row definition for a table role (detail/header/groupHeader/
+     *  groupFooter/footer); empty map when undeclared. One contract
+     *  object: minHeightMm, splitPolicy, keepTogether,
+     *  minRowsAtPageStart (orphan), minRowsAtPageEnd (widow). */
+    public static Map<String, Object> rowDef(Map<String, Object> table,
+                                             String role) {
+        return map(map(table.get("rows")).get(role));
+    }
+
+    /** Cell definition for a column role (cell/headerCell/
+     *  footerCell); empty map when undeclared. */
+    public static Map<String, Object> cellDef(
+            Map<String, Object> column, String role) {
+        return column == null ? Map.of() : map(column.get(role));
+    }
+
+    /** Horizontal padding (mm, both sides) a column's cells print
+     *  with: per-column cell def wins over the table style. The
+     *  solver floor and the compiler both read this, so a wider
+     *  authored padding widens the floor instead of clipping. */
+    public static double cellPaddingMm(Map<String, Object> column,
+                                       double tablePaddingMm) {
+        Object raw = cellDef(column, "cell").get("paddingPt");
+        if (raw instanceof Number n && Double.isFinite(n.doubleValue())) {
+            return 2 * Math.max(0, Math.min(12, n.doubleValue())) * PT_MM;
+        }
+        return tablePaddingMm;
     }
 
     private static final Set<String> NUMBER_FORMATS =

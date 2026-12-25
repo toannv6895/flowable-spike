@@ -195,7 +195,59 @@ export type TableColumn = {
   /** Dynamic template: expression FIELD ref "*", expands over dataset
    *  fields server-side, excluding sensitive/explicit fields. */
   dynamic?: boolean;
+  /** Cell defs per role; header/footer fall back to `cell`. */
+  cell?: TableCellProps;
+  headerCell?: TableCellProps;
+  footerCell?: TableCellProps;
 };
+
+/** Per-column cell contract over the table style. */
+export type TableCellProps = {
+  paddingPt?: number;
+  paddingVerticalPt?: number;
+  backgroundColor?: string;
+  color?: string;
+  fontSizePt?: number;
+  bold?: boolean;
+  borderPreset?: TableBorderPreset;
+  borderColor?: string;
+  borderWidthPt?: number;
+};
+
+/** Row contract per table role. */
+export type TableRowProps = {
+  minHeightMm?: number;
+  splitPolicy?: "PREVENT" | "ALLOW";
+  keepTogether?: boolean;
+  minRowsAtPageStart?: number;
+  minRowsAtPageEnd?: number;
+};
+
+export type TableRowsProps = {
+  detail?: TableRowProps;
+  header?: TableRowProps;
+  groupHeader?: TableRowProps;
+  groupFooter?: TableRowProps;
+  footer?: TableRowProps;
+};
+
+/** CSS for one cell def (print pt units carry over to screen). */
+export function tableCellCss(
+  column: TableColumn | undefined,
+  role: "cell" | "headerCell" | "footerCell",
+): Record<string, string | number> {
+  const def = column?.[role] ?? (role !== "cell" ? column?.cell : undefined);
+  if (!def) return {};
+  const css: Record<string, string | number> = {};
+  if (def.paddingPt !== undefined || def.paddingVerticalPt !== undefined) {
+    css.padding = `${def.paddingVerticalPt ?? 2}pt ${def.paddingPt ?? 4}pt`;
+  }
+  if (def.backgroundColor) css.background = def.backgroundColor;
+  if (def.color) css.color = def.color;
+  if (def.fontSizePt) css.fontSize = `${def.fontSizePt}pt`;
+  if (def.bold !== undefined) css.fontWeight = def.bold ? 700 : 400;
+  return css;
+}
 
 /** Nested column group header; children are leaf keys or groups. */
 export type ColumnGroup = {
@@ -289,6 +341,7 @@ export type TableProps = {
   columnGroups?: ColumnGroup[];
   style?: TableStyleProps;
   rowNumber?: RowNumberProps;
+  rows?: TableRowsProps;
 };
 
 export type ReportElement = {
