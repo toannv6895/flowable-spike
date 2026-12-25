@@ -1070,3 +1070,76 @@
 .rd-pl-table.border-none th, .rd-pl-table.border-none td { border: 0; }
 
 .rd-pl-table th.center, .rd-pl-table td.center { text-align: center; }
+
+
+/* Field/text properties: one scroll column, binding + format together
+   (Power BI/BoldReports accordion pattern; UI Gate 2026-12-25). */
+.rd-prop-head { gap: 8px; min-height: 52px; height: auto; }
+.rd-prop-object-icon {
+  flex: none; display: inline-flex; align-items: center;
+  justify-content: center; width: 30px; height: 30px;
+  border-radius: var(--ds-radius); background: var(--ds-primary-tint);
+  color: var(--ds-primary); font-size: 15px;
+}
+.rd-prop-object {
+  flex: 1 1 auto; min-width: 0; display: flex;
+  flex-direction: column; gap: 1px;
+}
+.rd-prop-object strong {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 13px; line-height: 1.3;
+}
+.rd-prop-object small {
+  color: var(--ds-text-muted); font-size: 11px; line-height: 1.3;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.rd-prop-body.leaf { gap: 16px; padding-top: 12px; }
+.rd-prop-body.leaf > .rd-prop-section + .rd-prop-section {
+  border-top: 1px solid var(--ds-border-subtle); padding-top: 14px;
+}
+.rd-binding-card {
+  display: flex; flex-direction: column; gap: 7px;
+  padding: 9px; border: 1px solid var(--ds-border-subtle);
+  border-radius: var(--ds-radius); background: var(--ds-surface-2);
+}
+.rd-binding-main { display: flex; align-items: center; gap: 6px; }
+.rd-binding-main .ant-select { flex: 1 1 auto; min-width: 0; }
+.rd-binding-expr {
+  display: flex; align-items: center; gap: 6px; min-height: 28px;
+  padding: 4px 8px; border-radius: var(--ds-radius);
+  background: var(--ds-surface); color: var(--ds-primary);
+  font-size: 12px; font-weight: 600;
+}
+.rd-binding-expr span {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.rd-binding-meta {
+  display: flex; justify-content: space-between; gap: 10px;
+  color: var(--ds-text-muted); font-size: 11px;
+}
+.rd-binding-meta.warn { color: var(--ds-warning, #b45309); font-weight: 600; }
+.rd-format-preview {
+  display: grid; grid-template-columns: 88px minmax(0, 1fr);
+  align-items: center; gap: 10px; min-height: 30px;
+  padding: 4px 8px; border-radius: var(--ds-radius);
+  background: var(--ds-surface-2); font-size: 12px;
+}
+.rd-format-preview span { color: var(--ds-text-muted); }
+.rd-format-preview strong {
+  text-align: right; font-variant-numeric: tabular-nums;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.rd-leaf-advanced { gap: 10px; }
+.rd-leaf-advanced > summary {
+  font-size: 11px; font-weight: 700; letter-spacing: .05em;
+  text-transform: uppercase; color: var(--ds-text-muted);
+}
+.rd-properties .rd-row textarea.ant-input { height: auto; resize: vertical; }
+.rd-properties .ant-select-selector:focus-visible,
+.rd-properties .ant-input:focus-visible,
+.rd-properties button:focus-visible,
+.rd-properties summary:focus-visible {
+  outline: 2px solid var(--ds-primary); outline-offset: 1px;
+}
+.rd-prop-head .rd-prop-object-icon { flex: 0 0 30px; max-width: 30px; }
+.rd-prop-body.leaf .rd-color-field code { display: none; }

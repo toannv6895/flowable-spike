@@ -16,7 +16,7 @@ import {
   CloseCircleOutlined, CopyOutlined, DownOutlined, RightOutlined, DatabaseOutlined, DeleteOutlined,
   DownloadOutlined, EditOutlined, EyeOutlined, FontSizeOutlined,
   FunctionOutlined, HolderOutlined, ItalicOutlined, LayoutOutlined,
-  LineChartOutlined, LockOutlined, MinusOutlined, NumberOutlined,
+  LineChartOutlined, LockOutlined, MinusOutlined, MoreOutlined, NumberOutlined,
   PictureOutlined, PlusOutlined, QrcodeOutlined,
   QuestionCircleOutlined, RedoOutlined,
   ReloadOutlined, SaveOutlined, ScissorOutlined, SearchOutlined,
@@ -825,6 +825,28 @@ export default function ReportDesigner({
   );
 
   const primaryStyle = primary ? elementStyle(value, primary) : undefined;
+  const leafText = !!primary && ["TEXT", "RICH_TEXT", "FIELD",
+    "HYPERLINK", "DATE_TIME", "SIGNATURE", "PAGE_NUMBER"]
+    .includes(primary.type);
+  const boundField = primary?.expression?.kind === "FIELD"
+    ? value.dataset.fields.find((f) => f.key === primary.expression?.ref)
+    : undefined;
+  const formatOptions = FORMAT_PRESETS.filter((option) => {
+    if (!option.value) return true;
+    const type = boundField?.type
+      ?? (primary?.type === "DATE_TIME" ? "DATETIME" : undefined);
+    if (type === "NUMBER" || type === "MONEY") {
+      return option.value.includes("#") || option.value.includes("%");
+    }
+    if (type === "DATE") return option.value === "dd/MM/yyyy";
+    if (type === "DATETIME") return option.value.startsWith("dd/MM/yyyy");
+    return false;
+  });
+  const formatPreview = !boundField ? "—"
+    : primary?.format?.includes("₫") ? `${sampleValue(boundField)} ₫`
+    : primary?.format === "#,##0.00" ? `${sampleValue(boundField)},00`
+    : primary?.format === "0.0%" ? "12,5%"
+    : sampleValue(boundField);
   const patchStyle = (patch: Parameters<typeof patchElementStyle>[3]) => {
     if (!primaryRef) return;
     emit(patchElementStyle(value, primaryRef.bandKey,
@@ -1890,7 +1912,7 @@ export default function ReportDesigner({
 
   const propRow = (label: string, control: React.ReactNode,
     extra?: React.ReactNode) => {
-    if (propQuery && !normalizeSearch(label)
+    if (!leafText && propQuery && !normalizeSearch(label)
       .includes(normalizeSearch(propQuery))) return null;
     return (
       <div key={label} className="rd-row">
@@ -2038,18 +2060,67 @@ export default function ReportDesigner({
 
   const elementProps = primary && primaryRef && (
     <>
-      {propTab === "content" && (
+      {(leafText || propTab === "content") && (
           <div className="rd-prop-section">
-            <div className="rd-group-title">Nội dung</div>
+            <div className="rd-group-title">
+              {primary.type === "FIELD" ? "Nguồn dữ liệu" : "Nội dung"}
+            </div>
             {(primary.type === "TEXT" || primary.type === "SIGNATURE")
-              && propRow("Nội dung", (
-                <Input size="small" className="rd-grow" disabled={locked}
-                  value={primary.text ?? ""} placeholder="Nhập nội dung"
-                  onChange={(e) => patchPrimary({ text: e.target.value })} />
-              ))}
-            {primary.type === "FIELD" && expressionRow("Dữ liệu",
-              primary.expression,
-              (expr) => patchPrimary({ expression: expr }))}
+              && (
+                <label className="rd-row rd-row-col">
+                  <span>Nội dung</span>
+                  <Input.TextArea size="small" className="rd-full"
+                    disabled={locked} rows={2} value={primary.text ?? ""}
+                    placeholder="Nhập nội dung" aria-label="Nội dung"
+                    onChange={(e) =>
+                      patchPrimary({ text: e.target.value })} />
+                </label>
+              )}
+            {primary.type === "FIELD" && (
+              <div className="rd-binding-card">
+                <div className="rd-binding-main">
+                  <Select size="small" className="rd-grow" showSearch
+                    disabled={locked} aria-label="Trường gắn dữ liệu"
+                    placeholder="Chọn trường"
+                    value={boundField?.key}
+                    options={value.dataset.fields.map((fld) => ({
+                      value: fld.key,
+                      label: `${fld.label} · ${
+                        FIELD_TYPE_LABEL[fld.type] ?? fld.type}`,
+                    }))}
+                    onChange={(key) => patchPrimary({
+                      expression: { kind: "FIELD", ref: key },
+                    })} />
+                  {fxButton("Sửa biểu thức dữ liệu", primary.expression,
+                    (expr) => patchPrimary({ expression: expr }))}
+                  {primary.expression && resetButton("Bỏ gắn dữ liệu",
+                    () => patchPrimary({ expression: undefined }))}
+                </div>
+                {primary.expression
+                  && primary.expression.kind !== "FIELD" && (
+                  <div className="rd-binding-expr"
+                    title={expressionLabel(value, primary.expression)}>
+                    <FunctionOutlined aria-hidden />
+                    <span>{expressionLabel(value, primary.expression)}</span>
+                  </div>
+                )}
+                <div className={`rd-binding-meta${
+                  primary.expression ? "" : " warn"}`}>
+                  <span>
+                    {boundField
+                      ? `${FIELD_TYPE_LABEL[boundField.type]
+                          ?? boundField.type}${boundField.sensitive
+                          ? " · Được che" : ""}`
+                      : primary.expression ? "Biểu thức"
+                        : "Chưa gắn trường"}
+                  </span>
+                  <span>
+                    {value.dataset.sourceKey ? "Nguồn thật"
+                      : sampleRows ? "Dữ liệu mẫu" : "Chưa có nguồn"}
+                  </span>
+                </div>
+              </div>
+            )}
             {primary.type === "TABLE" && primary.table && (() => {
               const tStyle = tableStyleOf(primary.table);
               const patchColumn = (i: number,
@@ -2273,12 +2344,16 @@ export default function ReportDesigner({
               );
             })()}
             {(primary.type === "RICH_TEXT" || primary.type === "HYPERLINK")
-              && propRow("Nội dung", (
-                <Input.TextArea size="small" className="rd-grow"
-                  disabled={locked} rows={3}
-                  value={primary.text ?? ""} placeholder="Nhập nội dung"
-                  onChange={(e) => patchPrimary({ text: e.target.value })} />
-              ))}
+              && (
+                <label className="rd-row rd-row-col">
+                  <span>Nội dung</span>
+                  <Input.TextArea size="small" className="rd-full"
+                    disabled={locked} rows={3} value={primary.text ?? ""}
+                    placeholder="Nhập nội dung" aria-label="Nội dung"
+                    onChange={(e) =>
+                      patchPrimary({ text: e.target.value })} />
+                </label>
+              )}
             {primary.type === "HYPERLINK" && propRow("Địa chỉ", (
               <Input size="small" className="rd-grow" disabled={locked}
                 value={primary.hyperlink?.url ?? ""}
@@ -2555,23 +2630,33 @@ export default function ReportDesigner({
               && <p className="rd-muted">{ELEMENT_LABEL[primary.type]}</p>}
           </div>
       )}
-      {propTab === "format" && (
+      {(leafText || propTab === "format") && (
           <div className="rd-prop-section">
             <div className="rd-group-title rd-group-title-row">
-              <span>Định dạng</span>
-              {resetButton("Đặt lại định dạng", () => {
-                emit(resetElementStyle(value, primaryRef.bandKey,
-                  primaryRef.elementKey));
-                patchPrimary({ format: undefined });
-              }, !primary.styleKey && !primary.format)}
+              <span>{leafText ? "Hiển thị" : "Định dạng"}</span>
+              {(primary.styleKey || primary.format)
+                && resetButton("Đặt lại định dạng", () => {
+                  emit(resetElementStyle(value, primaryRef.bandKey,
+                    primaryRef.elementKey));
+                  patchPrimary({ format: undefined });
+                })}
             </div>
-            {primary.type !== "TABLE" && propRow("Hiển thị", (
+            {primary.type !== "TABLE" && formatOptions.length > 1
+              && propRow("Định dạng", (
               <Select size="small" className="rd-grow" disabled={locked}
-                value={primary.format ?? ""} options={FORMAT_PRESETS}
+                aria-label="Định dạng giá trị"
+                value={primary.format ?? ""} options={formatOptions}
                 onChange={(format) => patchPrimary({
                   format: format || undefined,
                 })} />
             ))}
+            {primary.type === "FIELD" && boundField
+              && formatOptions.length > 1 && (
+              <div className="rd-format-preview" aria-live="polite">
+                <span>Ví dụ</span>
+                <strong>{formatPreview}</strong>
+              </div>
+            )}
             {propRow("Chữ", (
               <>
                 {iconBtn("Đậm", <BoldOutlined aria-hidden />,
@@ -2598,36 +2683,27 @@ export default function ReportDesigner({
                   { value: "RIGHT", icon: <AlignRightOutlined aria-hidden /> },
                 ]} />
             ))}
-            {propRow("Màu chữ", (
-              <input type="color" className="rd-color" disabled={locked}
-                aria-label="Màu chữ"
-                value={primaryStyle?.color ?? "#1f2937"}
-                onChange={(e) => patchStyle({ color: e.target.value })} />
-            ), resetButton("Bỏ màu chữ",
-              () => patchStyle({ color: undefined }),
-              !primaryStyle?.color))}
-            {propRow("Màu nền", (
-              <input type="color" className="rd-color" disabled={locked}
-                aria-label="Màu nền"
-                value={primaryStyle?.backgroundColor ?? "#ffffff"}
-                onChange={(e) => patchStyle({
-                  backgroundColor: e.target.value,
-                })} />
-            ), resetButton("Bỏ màu nền",
-              () => patchStyle({ backgroundColor: undefined }),
-              !primaryStyle?.backgroundColor))}
+            {colorRow("Màu chữ", primaryStyle?.color ?? "#1f2937",
+              (hex) => patchStyle({ color: hex }))}
+            {colorRow("Màu nền",
+              primaryStyle?.backgroundColor ?? "#ffffff",
+              (hex) => patchStyle({ backgroundColor: hex }))}
             {primary.type !== "TABLE" && (
-            <Checkbox disabled={locked}
-              checked={primaryStyle?.border ?? false}
-              onChange={(e) => patchStyle({ border: e.target.checked })}>
-              Viền quanh
-            </Checkbox>
+              <label className="rd-switch-line">
+                <span>Viền quanh</span>
+                <Switch size="small" disabled={locked}
+                  aria-label="Viền quanh"
+                  checked={primaryStyle?.border ?? false}
+                  onChange={(border) => patchStyle({ border })} />
+              </label>
             )}
           </div>
       )}
-      {propTab === "layout" && (
+      {(leafText || propTab === "layout") && (
           <div className="rd-prop-section">
-            <div className="rd-group-title">Bố cục</div>
+            <div className="rd-group-title">
+              {leafText ? "Vị trí & kích thước" : "Bố cục"}
+            </div>
             <div className="rd-grid2">
               {([
                 ["X (mm)", primary.x.value,
@@ -2641,26 +2717,47 @@ export default function ReportDesigner({
               ] as [string, number, (v: number) => void][])
                 .map(([label, val, set]) => (
                   <label key={label} className="rd-row rd-row-col">
-                    <span>{label}</span>
+                    <span>{label.replace(" (mm)", "")}</span>
                     <InputNumber size="small" min={0} step={1}
-                      disabled={locked} value={val}
+                      disabled={locked} value={val} addonAfter="mm"
+                      aria-label={label}
                       onChange={(v) => set(v ?? 0)} />
                   </label>
                 ))}
             </div>
-            <div className="rd-inline">
-              {iconBtn("Căn trên", <VerticalAlignTopOutlined aria-hidden />,
-                () => alignSelection("top"), { disabled: locked })}
-              {iconBtn("Căn giữa dọc",
-                <VerticalAlignMiddleOutlined aria-hidden />,
-                () => alignSelection("middle"), { disabled: locked })}
-              {iconBtn("Căn dưới",
-                <VerticalAlignBottomOutlined aria-hidden />,
-                () => alignSelection("bottom"), { disabled: locked })}
-            </div>
+            {propRow("Căn trong dải", (
+              <>
+                {iconBtn("Căn trên", <VerticalAlignTopOutlined aria-hidden />,
+                  () => alignSelection("top"), { disabled: locked })}
+                {iconBtn("Căn giữa dọc",
+                  <VerticalAlignMiddleOutlined aria-hidden />,
+                  () => alignSelection("middle"), { disabled: locked })}
+                {iconBtn("Căn dưới",
+                  <VerticalAlignBottomOutlined aria-hidden />,
+                  () => alignSelection("bottom"), { disabled: locked })}
+              </>
+            ))}
           </div>
       )}
-      {propTab === "layout" && (
+      {leafText ? (
+        <details className="rd-prop-section rd-advanced rd-leaf-advanced">
+          <summary>Nâng cao</summary>
+          {expressionRow("Chỉ in khi", primary.printWhen,
+            (expr) => patchPrimary({ printWhen: expr }))}
+          {propRow("Thứ tự lớp", (
+            <>
+              <Button size="small" disabled={locked}
+                onClick={() => zOrder(true)}>
+                Lên trên
+              </Button>
+              <Button size="small" disabled={locked}
+                onClick={() => zOrder(false)}>
+                Xuống dưới
+              </Button>
+            </>
+          ))}
+        </details>
+      ) : propTab === "layout" && (
         <>
           <div className="rd-prop-section">
             <div className="rd-group-title">Hiển thị khi in</div>
@@ -2683,7 +2780,7 @@ export default function ReportDesigner({
           {primary.type === "TABLE" && groupSortEditor}
         </>
       )}
-      {propTab === "data" && (
+      {!leafText && propTab === "data" && (
         <div className="rd-prop-section">
           <div className="rd-group-title rd-group-title-row">
             <span>Gắn dữ liệu</span>
@@ -3238,38 +3335,64 @@ export default function ReportDesigner({
     : mode === "pageless" ? pagelessPanel : (
     <aside className="rd-panel rd-properties" aria-label="Thuộc tính">
       <div className="rd-panel-head rd-prop-head">
-        <span title={primary ? elementDisplayName(value, primary)
-          : selectedBand ? BAND_LABEL[selectedBand.type] : "Trang báo cáo"}>
-          {selection.length > 1 ? `${selection.length} phần tử`
-            : primary ? elementDisplayName(value, primary)
-              : selectedBand ? BAND_LABEL[selectedBand.type]
-                : "Trang báo cáo"}
-        </span>
-        {primary && (
-          <span className="rd-field-type">
-            {ELEMENT_LABEL[primary.type]}
+        {primary && selection.length === 1 && (
+          <span className="rd-prop-object-icon" aria-hidden>
+            {ELEMENT_ICON[primary.type]}
           </span>
         )}
-        {selection.length > 0 && iconBtn("Xoá phần tử đang chọn",
-          <DeleteOutlined aria-hidden />, deleteSelection,
-          { disabled: locked, danger: true })}
+        <span className="rd-prop-object">
+          <strong title={primary ? elementDisplayName(value, primary)
+            : selectedBand ? BAND_LABEL[selectedBand.type]
+              : "Trang báo cáo"}>
+            {selection.length > 1 ? `${selection.length} phần tử`
+              : primary ? elementDisplayName(value, primary)
+                : selectedBand ? BAND_LABEL[selectedBand.type]
+                  : "Trang báo cáo"}
+          </strong>
+          {primary && selection.length === 1 && primaryBand && (
+            <small>
+              {BAND_LABEL[primaryBand.type]} › {ELEMENT_LABEL[primary.type]}
+            </small>
+          )}
+        </span>
+        {selection.length > 0 && (
+          <Dropdown trigger={["click"]} menu={{
+            items: [
+              { key: "duplicate", icon: <CopyOutlined aria-hidden />,
+                label: "Nhân bản", disabled: locked },
+              { key: "delete", icon: <DeleteOutlined aria-hidden />,
+                label: "Xoá", danger: true, disabled: locked },
+            ],
+            onClick: ({ key }) => {
+              if (key === "duplicate") duplicateSelection();
+              if (key === "delete") deleteSelection();
+            },
+          }}>
+            <Button type="text" size="small" className="rd-icon-btn"
+              aria-label="Thao tác phần tử"
+              icon={<MoreOutlined aria-hidden />} />
+          </Dropdown>
+        )}
       </div>
-      <div className="rd-prop-level">
-        <Segmented block size="small" value={propTab}
-          onChange={(v) => setPropTab(v as PropTab)}
-          options={[
-            { value: "content", label: "Nội dung" },
-            { value: "data", label: "Dữ liệu" },
-            { value: "layout", label: "Bố cục" },
-            { value: "format", label: "Định dạng" },
-          ]} />
-        <Input size="small" allowClear
-          prefix={<SearchOutlined aria-hidden />}
-          placeholder="Tìm thuộc tính" aria-label="Tìm thuộc tính"
-          value={propQuery}
-          onChange={(e) => setPropQuery(e.target.value)} />
-      </div>
-      <div className={`rd-prop-body${propQuery ? " searching" : ""}`}>
+      {!leafText && (
+        <div className="rd-prop-level">
+          <Segmented block size="small" value={propTab}
+            onChange={(v) => setPropTab(v as PropTab)}
+            options={[
+              { value: "content", label: "Nội dung" },
+              { value: "data", label: "Dữ liệu" },
+              { value: "layout", label: "Bố cục" },
+              { value: "format", label: "Định dạng" },
+            ]} />
+          <Input size="small" allowClear
+            prefix={<SearchOutlined aria-hidden />}
+            placeholder="Tìm thuộc tính" aria-label="Tìm thuộc tính"
+            value={propQuery}
+            onChange={(e) => setPropQuery(e.target.value)} />
+        </div>
+      )}
+      <div className={`rd-prop-body${leafText ? " leaf" : ""}${
+        !leafText && propQuery ? " searching" : ""}`}>
         {multiProps}
         {elementProps}
         {!primary && bandProps}
