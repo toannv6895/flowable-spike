@@ -1,6 +1,7 @@
 import { modelT } from "./messages/modelT";
 import type {
   ColumnGroup, DatasetField, OverflowPolicy, ReportElement, TableColumn,
+  TableWrapMode,
 } from "./reportTypes";
 
 /**
@@ -254,10 +255,12 @@ export function contentMinMm(label: string, _preferredMm: number,
     { label, format } as TableColumn, undefined, cellPaddingMm);
 }
 
-export function wrapModeOf(column: TableColumn): string {
+export function wrapModeOf(column: TableColumn): TableWrapMode {
   return column.wrapMode
     ?? (column.allowWrap === false ? "CLIP" : "WRAP");
 }
+
+const CELL_PAD_MM = 4;
 
 export function isNumericField(field?: DatasetField): boolean {
   return field?.type === "NUMBER" || field?.type === "MONEY";
@@ -270,9 +273,15 @@ export function effectiveAlign(
   column: TableColumn, field?: DatasetField,
 ): ColumnAlign {
   if (column.align) return column.align;
-  if (isNumericField(field)) return "RIGHT";
+  const format = column.format ?? field?.format;
+  if (isNumericField(field)
+      || (format && (format.includes("#") || format.includes("%")))) {
+    return "RIGHT";
+  }
   if (field?.type === "BOOLEAN" || field?.type === "DATE"
-      || field?.type === "DATETIME") return "CENTER";
+      || field?.type === "DATETIME"
+      || (format && (format.includes("yyyy")
+        || format.includes("HH:mm")))) return "CENTER";
   return "LEFT";
 }
 
@@ -355,19 +364,19 @@ export function expandColumns(
         label: field.label, format: dynamicFormat(column.format, field),
         expression: { kind: "FIELD", ref: field.key },
       };
-      // The template's align/width describe the template, not every
-      // expanded field: derive align from the type, floor the width
-      // at the content minimum and let text columns absorb surplus
-      // instead of every dynamic column sharing one authored width.
+      // The template's align describes the template, not every
+      // expanded field: derive align from the type and let text
+      // columns absorb surplus. Width is NOT raised to a type
+      // floor: the server keeps the template preferred width and
+      // only floors the shrink minimum at contentMinMm (capped at
+      // preferred), so canvas/Pageless/PDF solve identically.
       expanded.align = effectiveAlign(
         { ...expanded, align: undefined }, field);
       if (!expanded.minWidth) {
-        const floor = columnContentMinMm(expanded, field);
-        expanded.minWidth = { value: floor, unit: "mm" };
-        if (expanded.width.value < floor) {
-          expanded.width = { value: floor, unit: "mm" };
-          expanded.preferredWidth = undefined;
-        }
+        const preferred = expanded.preferredWidth?.value
+          ?? expanded.width.value;
+        expanded.minWidth = { value: contentMinMm(
+          expanded.label, preferred, expanded.format), unit: "mm" };
       }
       if (expanded.flexWeight === undefined
           && field.type === "STRING") {
@@ -511,7 +520,7 @@ export function solveTableLayout(
     return sum(width) <= usable + 0.01;
   };
 
-  let usable = usable0 - rowNumberMm;
+  let usable = usable0;
   let landscapeSuggested = false;
   const pageOf = specs.map(() => 0);
   let ok = !diagnostics.some((d) => d.error);
@@ -745,12 +754,11 @@ export function setColumnWidth(
 ): TableColumn[] {
   const target = columns[index];
   if (!target || target.fixed) return columns;
-  const fieldOf = (c: TableColumn) => fields.find(
-    (f) => f.key === (c.expression.ref ?? c.key));
+  void fields;
   const minOf = (c: TableColumn) => c.visible === false ? 0
     : c.minWidth?.value
-      ?? Math.min(c.preferredWidth?.value ?? c.width.value,
-        columnContentMinMm(c, fieldOf(c)));
+      ?? contentMinMm(c.label,
+        c.preferredWidth?.value ?? c.width.value, c.format);
   const othersMin = columns.reduce(
     (sum, c, i) => i === index ? sum : sum + minOf(c), 0);
   const clamped = Math.round(Math.min(

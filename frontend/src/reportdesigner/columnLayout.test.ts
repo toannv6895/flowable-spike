@@ -166,7 +166,7 @@ describe("column layout solver (mirror of server)", () => {
       .toBeCloseTo(100, 6);
   });
 
-  it("narrow quantity/money columns are raised to content minimum", () => {
+  it("authored narrow columns keep width; floor guards shrink", () => {
     const qty = { key: "qty", label: "Số lượng", type: "NUMBER" as const };
     const money = { key: "amount", label: "Thành tiền",
       type: "MONEY" as const };
@@ -181,8 +181,14 @@ describe("column layout solver (mirror of server)", () => {
     ], 186, { overflowPolicy: "SHRINK_PROPORTIONAL" }),
     [qty, money], 273);
     const byKey = new Map(layout.leaves.map((l) => [l.key, l]));
-    expect(byKey.get("qty")!.widthMm).toBeGreaterThanOrEqual(15);
-    expect(byKey.get("amount")!.widthMm).toBeGreaterThanOrEqual(23);
+    // One contract with the server: the solver never widens an
+    // authored column on screen only; header wrap + taller band
+    // handle narrow headers, content-min only floors shrink.
+    expect(byKey.get("qty")!.widthMm).toBe(10);
+    expect(byKey.get("amount")!.widthMm).toBe(12);
+    expect(byKey.get("qty")!.headerWrap).toBe(true);
+    expect(byKey.get("qty")!.headerAlign).toBe("CENTER");
+    expect(byKey.get("qty")!.minMm).toBeLessThanOrEqual(10);
     expect(byKey.get("qty")!.align).toBe("RIGHT");
     expect(byKey.get("amount")!.numeric).toBe(true);
     expect(byKey.get("amount")!.wrap).toBe(false);
@@ -209,7 +215,10 @@ describe("column layout solver (mirror of server)", () => {
       .toEqual(["name", "qty", "price", "note"]);
     expect(columns[1].align).toBe("RIGHT");
     expect(columns[2].align).toBe("RIGHT");
-    expect(columns[2].width.value).toBeGreaterThanOrEqual(23);
+    // Template preferred width is kept (server mirror); only the
+    // shrink floor is derived per field.
+    expect(columns[2].width.value).toBe(20);
+    expect(columns[2].minWidth?.value).toBeLessThanOrEqual(20);
     expect(columns[3].flexWeight).toBe(1);
     expect(effectiveAlign(col("x", 20),
       { key: "x", label: "X", type: "DATE" })).toBe("CENTER");
@@ -245,5 +254,57 @@ describe("column layout solver (mirror of server)", () => {
       { key: "d", label: "D", type: "DATE" }, "2026-12-25"))
       .toBe("25/12/2026");
     expect(formatCellValue(undefined, money, null)).toBe("—");
+  });
+
+  it("maxWidth caps flex and surplus redistributes", () => {
+    const layout = solveTableLayout(table([
+      { ...col("name", 60), flexWeight: 1, maxWidth: mm(80) },
+      { ...col("note", 60), flexWeight: 1 },
+    ], 186), [], 273);
+    const byKey = new Map(layout.leaves.map((l) => [l.key, l]));
+    expect(byKey.get("name")!.widthMm).toBeCloseTo(80, 6);
+    expect(byKey.get("note")!.widthMm).toBeCloseTo(106, 6);
+    expect(layout.totalMm).toBeCloseTo(186, 6);
+  });
+
+  it("wrapMode/headerAlign/valign reach the leaf contract", () => {
+    const layout = solveTableLayout(table([
+      { ...col("qty", 18), label: "Số lượng", wrapMode: "CLIP",
+        headerAlign: "RIGHT", verticalAlign: "TOP" },
+      { ...col("name", 100), label: "Tên hàng" },
+    ], 186), [
+      { key: "qty", label: "Số lượng", type: "NUMBER" },
+    ], 273);
+    const qty = layout.leaves[0];
+    expect(qty.wrapMode).toBe("CLIP");
+    expect(qty.headerLines).toBe(1);
+    expect(qty.headerWrap).toBe(false);
+    expect(qty.headerAlign).toBe("RIGHT");
+    expect(qty.verticalAlign).toBe("TOP");
+    expect(layout.leaves[1].headerAlign).toBe("CENTER");
+    expect(layout.leaves[1].verticalAlign).toBe("MIDDLE");
+  });
+
+  it("fixture geometry 58/22/28/30/24/24 solves exact, qty 1 line", () => {
+    const cols = [
+      { ...col("name", 58), label: "Tên hàng", flexWeight: 1 },
+      { ...col("qty", 22), label: "Số lượng", align: "RIGHT" as const,
+        format: "#,##0.##" },
+      { ...col("price", 28), label: "Đơn giá", align: "RIGHT" as const,
+        format: "#,##0" },
+      { ...col("amount", 30), label: "Thành tiền",
+        align: "RIGHT" as const, format: "#,##0" },
+      { ...col("vat", 24), label: "Tiền VAT", align: "RIGHT" as const,
+        format: "#,##0" },
+      { ...col("total", 24), label: "Tổng dòng",
+        align: "RIGHT" as const, format: "#,##0" },
+    ];
+    const layout = solveTableLayout(table(cols, 186), [], 273);
+    expect(layout.ok).toBe(true);
+    expect(layout.leaves.map((l) => l.widthMm))
+      .toEqual([58, 22, 28, 30, 24, 24]);
+    expect(layout.leaves[1].headerLines).toBe(1);
+    expect(layout.leaves[1].xMm).toBe(58);
+    expect(layout.totalMm).toBeCloseTo(186, 6);
   });
 });

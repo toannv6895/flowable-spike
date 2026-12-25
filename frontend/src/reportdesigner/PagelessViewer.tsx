@@ -685,7 +685,12 @@ export default function PagelessViewer({ value, parameters = {},
     const showStt = layout.rowNumberMm > 0;
     const percents = layoutPercents(layout);
     const hasFooter = leaves.some(
-      (leaf) => leaf.column.footerExpression);
+      (leaf) => leaf.column.footerExpression)
+      && table?.footerMode !== "NONE";
+    const footerLabel = table?.footerLabel;
+    const footerSpan = footerLabel?.text
+      ? Math.max(1, Math.min(leaves.length,
+          footerLabel.colSpan ?? 1)) : 0;
     const headerMode = table?.headerMode
       ?? (table?.repeatHeader === false ? "FIRST" : "REPEAT");
     const groupDepths = layout.spans.length
@@ -769,7 +774,10 @@ export default function PagelessViewer({ value, parameters = {},
                   leaf.column.expression.ref ?? leaf.key);
                 return (
                 <th key={leaf.key} data-col-key={leaf.key}
-                  className={cellClass(leaf)}
+                  className={[leaf.headerAlign === "CENTER" ? "center"
+                    : leaf.headerAlign === "RIGHT" ? "num" : undefined,
+                    leaf.headerWrap ? "rd-cell-wrap"
+                      : "rd-cell-ellipsis"].filter(Boolean).join(" ")}
                   aria-sort={real && sort && sort.field === field?.key
                     ? sort.direction === "ASC"
                       ? "ascending" : "descending"
@@ -860,8 +868,20 @@ export default function PagelessViewer({ value, parameters = {},
           {hasFooter && (totalRows > 0 || real) && (
             <tfoot>
               <tr>
-                {showStt && <td aria-hidden />}
-                {leaves.map((leaf, i) => (
+                {footerSpan > 0 ? (
+                  <td data-col-key="__footer_label"
+                    colSpan={footerSpan + (showStt ? 1 : 0)}
+                    className={footerLabel?.align === "CENTER"
+                      ? "center" : footerLabel?.align === "RIGHT"
+                        ? "num" : undefined}
+                    style={{
+                      background: style.footerBackgroundColor,
+                      fontWeight: style.footerBold ? 700 : 400,
+                    }}>
+                    {footerLabel?.text}
+                  </td>
+                ) : showStt && <td aria-hidden />}
+                {leaves.slice(footerSpan).map((leaf) => (
                   <td key={leaf.key} data-col-key={leaf.key}
                     className={cellClass(leaf)}
                     style={{

@@ -62,6 +62,7 @@ import {
 } from "./reportTypes";
 import {
   effectiveAlign, layoutPercents, setColumnWidth, solveTableLayout,
+  wrapModeOf,
 } from "./columnLayout";
 import { t, useLocale } from "../i18n";
 import { OVERFLOW_POLICIES } from "./reportTypes";
@@ -712,7 +713,12 @@ export default function ReportDesigner({
         const tStyle = tableStyleOf(element.table);
         const showStt = layout.rowNumberMm > 0;
         const percents = layoutPercents(layout);
-        const hasFooter = leaves.some((leaf) => leaf.column.footerExpression);
+        const hasFooter = leaves.some((leaf) => leaf.column.footerExpression)
+          && element.table?.footerMode !== "NONE";
+        const footerLabel = element.table?.footerLabel;
+        const footerSpan = footerLabel?.text
+          ? Math.max(1, Math.min(leaves.length,
+              footerLabel.colSpan ?? 1)) : 0;
         const groupRows = layout.spans.length
           ? Math.max(...layout.spans.map((span) => span.depth)) + 1 : 0;
         const pct = (widthMm: number) =>
@@ -769,6 +775,8 @@ export default function ReportDesigner({
                     width: pct(leaf.widthMm),
                     textAlign: leaf.headerAlign.toLowerCase() as
                       "left" | "center" | "right" | "justify",
+                    verticalAlign: leaf.verticalAlign.toLowerCase() as
+                      "top" | "middle" | "bottom",
                     ...headStyle,
                     ...tableCellCss(leaf.column, "headerCell"),
                   }}>
@@ -823,10 +831,22 @@ export default function ReportDesigner({
                   background: tStyle.footerBackgroundColor,
                   fontWeight: tStyle.footerBold ? 700 : 400,
                 }}>
-                {showStt && (
+                {footerSpan > 0 ? (
+                  <span data-col-key="__footer_label"
+                    className="rd-cell-ellipsis"
+                    style={{
+                      width: pct(layout.rowNumberMm + leaves
+                        .slice(0, footerSpan)
+                        .reduce((sum, leaf) => sum + leaf.widthMm, 0)),
+                      textAlign: (footerLabel?.align ?? "LEFT")
+                        .toLowerCase() as "left" | "center" | "right",
+                    }}>
+                    {footerLabel?.text}
+                  </span>
+                ) : showStt && (
                   <span style={{ width: `${percents.rowNumberPct}%` }} />
                 )}
-                {leaves.map((leaf, i) => (
+                {leaves.slice(footerSpan).map((leaf) => (
                   <span key={leaf.key} data-col-key={leaf.key}
                     className={leaf.numeric ? "rd-cell-num"
                       : leaf.wrap ? "rd-cell-wrap" : "rd-cell-ellipsis"}
@@ -2592,6 +2612,22 @@ export default function ReportDesigner({
                     (hex) => patchTableStyle({ evenRowColor: hex }),
                     "#f6f9fb")}
                 </>)}
+                {propRow(t("reportTable.cellPadding"), (
+                  <InputNumber size="small" className="rd-grow"
+                    min={0} max={12} step={0.5} disabled={locked}
+                    aria-label={t("reportTable.cellPadding")}
+                    value={tStyle.cellPaddingPt} addonAfter="pt"
+                    onChange={(v) => patchTableStyle({
+                      cellPaddingPt: v ?? 4 })} />
+                ))}
+                {propRow(t("reportTable.cellPaddingVertical"), (
+                  <InputNumber size="small" className="rd-grow"
+                    min={0} max={8} step={0.5} disabled={locked}
+                    aria-label={t("reportTable.cellPaddingVertical")}
+                    value={tStyle.cellPaddingVerticalPt} addonAfter="pt"
+                    onChange={(v) => patchTableStyle({
+                      cellPaddingVerticalPt: v ?? 2 })} />
+                ))}
                 <div className="rd-prop-subhead">
                   {t("reportTable.structure")}
                 </div>
@@ -2794,6 +2830,16 @@ export default function ReportDesigner({
                     onChange={(v) => patchColumn(selectedIndex, {
                       minWidth: v ? mm(v) : undefined })} />
                 ))}
+                {propRow(t("reportTable.maxWidth"), (
+                  <InputNumber size="small" className="rd-grow"
+                    min={1} max={Math.max(1, usableMm)} step={1}
+                    disabled={locked} value={selected.maxWidth?.value}
+                    placeholder={t("reportTable.auto")}
+                    aria-label={t("reportTable.maxWidth")}
+                    addonAfter="mm"
+                    onChange={(v) => patchColumn(selectedIndex, {
+                      maxWidth: v ? mm(v) : undefined })} />
+                ))}
                 {propRow(t("reportTable.flex"), (
                   <InputNumber size="small" className="rd-grow"
                     min={0} max={100} step={1} disabled={locked}
@@ -2896,10 +2942,62 @@ export default function ReportDesigner({
                     onChange={(format) => patchColumn(selectedIndex, {
                       format: format || undefined })} />
                 ))}
-                {switchRow(t("reportTable.wrap"),
-                  selected.allowWrap !== false,
-                  (allowWrap) => patchColumn(selectedIndex,
-                    { allowWrap }))}
+                {propRow(t("reportTable.wrapMode"), (
+                  <Select size="small" className="rd-grow"
+                    disabled={locked}
+                    aria-label={t("reportTable.wrapMode")}
+                    value={wrapModeOf(selected)}
+                    options={[
+                      { value: "WRAP",
+                        label: t("reportTable.wrapWrap") },
+                      { value: "CLIP",
+                        label: t("reportTable.wrapClip") },
+                      { value: "ELLIPSIS",
+                        label: t("reportTable.wrapEllipsis") },
+                      { value: "SCALE_FONT",
+                        label: t("reportTable.wrapScale") },
+                    ]}
+                    onChange={(wrapMode: "WRAP" | "CLIP" | "ELLIPSIS"
+                      | "SCALE_FONT") =>
+                      patchColumn(selectedIndex, {
+                      wrapMode,
+                      allowWrap: wrapMode === "WRAP",
+                    })} />
+                ))}
+                {propRow(t("reportTable.headerAlign"), (
+                  <Segmented size="small" block disabled={locked}
+                    aria-label={t("reportTable.headerAlign")}
+                    value={selected.headerAlign ?? "CENTER"}
+                    onChange={(headerAlign) =>
+                      patchColumn(selectedIndex, {
+                        headerAlign: headerAlign as
+                          "LEFT" | "CENTER" | "RIGHT",
+                      })}
+                    options={[
+                      { value: "LEFT",
+                        icon: <AlignLeftOutlined aria-hidden /> },
+                      { value: "CENTER",
+                        icon: <AlignCenterOutlined aria-hidden /> },
+                      { value: "RIGHT",
+                        icon: <AlignRightOutlined aria-hidden /> },
+                    ]} />
+                ))}
+                {propRow(t("reportTable.verticalAlign"), (
+                  <Select size="small" className="rd-grow"
+                    disabled={locked}
+                    aria-label={t("reportTable.verticalAlign")}
+                    value={selected.verticalAlign ?? "MIDDLE"}
+                    options={[
+                      { value: "TOP",
+                        label: t("reportTable.valignTop") },
+                      { value: "MIDDLE",
+                        label: t("reportTable.valignMiddle") },
+                      { value: "BOTTOM",
+                        label: t("reportTable.valignBottom") },
+                    ]}
+                    onChange={(verticalAlign) =>
+                      patchColumn(selectedIndex, { verticalAlign })} />
+                ))}
                 {switchRow(t("reportTable.visible"),
                   selected.visible !== false,
                   (visible) => patchColumn(selectedIndex, { visible }))}
@@ -2961,6 +3059,88 @@ export default function ReportDesigner({
                     value={tStyle.footerSpacingMm} addonAfter="mm"
                     onChange={(v) => patchTableStyle({
                       footerSpacingMm: v ?? 0 })} />
+                ))}
+                {propRow(t("reportTable.footerMode"), (
+                  <Select size="small" className="rd-grow"
+                    disabled={locked}
+                    aria-label={t("reportTable.footerMode")}
+                    value={primary.table.footerMode ?? "SUMMARY"}
+                    options={[
+                      { value: "SUMMARY",
+                        label: t("reportTable.footerSummary") },
+                      { value: "PAGE",
+                        label: t("reportTable.footerPage") },
+                      { value: "NONE",
+                        label: t("reportTable.footerNone") },
+                    ]}
+                    onChange={(footerMode) =>
+                      patchTable({ footerMode })} />
+                ))}
+                {propRow(t("reportTable.footerLabel"), (
+                  <Input size="small" className="rd-grow"
+                    disabled={locked} maxLength={100}
+                    aria-label={t("reportTable.footerLabel")}
+                    value={primary.table.footerLabel?.text ?? ""}
+                    onChange={(e) => patchTable({
+                      footerLabel: e.target.value ? {
+                        ...primary.table!.footerLabel,
+                        text: e.target.value,
+                        colSpan: primary.table!.footerLabel?.colSpan
+                          ?? 1,
+                      } : undefined })} />
+                ))}
+                {primary.table.footerLabel?.text && (
+                propRow(t("reportTable.footerLabelSpan"), (
+                  <InputNumber size="small" className="rd-grow"
+                    min={1} max={Math.max(1, columns.length)} step={1}
+                    disabled={locked}
+                    aria-label={t("reportTable.footerLabelSpan")}
+                    value={primary.table.footerLabel.colSpan ?? 1}
+                    onChange={(v) => patchTable({
+                      footerLabel: {
+                        ...primary.table!.footerLabel!,
+                        colSpan: v ?? 1,
+                      } })} />
+                )))}
+                {propRow(t("reportTable.groupFooterLabel"), (
+                  <Input size="small" className="rd-grow"
+                    disabled={locked} maxLength={100}
+                    aria-label={t("reportTable.groupFooterLabel")}
+                    value={primary.table.groupFooterLabel?.text ?? ""}
+                    onChange={(e) => patchTable({
+                      groupFooterLabel: e.target.value ? {
+                        ...primary.table!.groupFooterLabel,
+                        text: e.target.value,
+                        colSpan: primary.table!.groupFooterLabel
+                          ?.colSpan ?? 1,
+                      } : undefined })} />
+                ))}
+                {primary.table.groupFooterLabel?.text && (
+                propRow(t("reportTable.footerLabelSpan"), (
+                  <InputNumber size="small" className="rd-grow"
+                    min={1} max={Math.max(1, columns.length)} step={1}
+                    disabled={locked}
+                    aria-label={t("reportTable.groupFooterLabel")}
+                    value={primary.table.groupFooterLabel.colSpan ?? 1}
+                    onChange={(v) => patchTable({
+                      groupFooterLabel: {
+                        ...primary.table!.groupFooterLabel!,
+                        colSpan: v ?? 1,
+                      } })} />
+                )))}
+                {propRow(t("reportTable.emptyDetail"), (
+                  <Select size="small" className="rd-grow"
+                    disabled={locked}
+                    aria-label={t("reportTable.emptyDetail")}
+                    value={primary.table.emptyDetailRow ?? "HIDE"}
+                    options={[
+                      { value: "HIDE",
+                        label: t("reportTable.emptyHide") },
+                      { value: "SHOW",
+                        label: t("reportTable.emptyShow") },
+                    ]}
+                    onChange={(emptyDetailRow) =>
+                      patchTable({ emptyDetailRow })} />
                 ))}
                 <div className="rd-prop-subhead">
                   {t("reportTable.groups")}
