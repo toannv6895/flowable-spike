@@ -16,6 +16,7 @@ import com.example.spike.workspaceapp.domain.WorkspaceAppException;
 import com.example.spike.workspaceapp.domain.WorkspaceAppFields;
 import com.example.spike.workspaceapp.domain.WorkspaceAppLayout;
 import com.example.spike.workspaceapp.domain.WorkspaceAppPageMount;
+import com.example.spike.workspaceapp.domain.WorkspaceAppShell;
 import com.example.spike.workspaceapp.infrastructure.persistence.WorkspaceAppConfigEntity;
 import com.example.spike.workspaceapp.infrastructure.persistence.WorkspaceAppConfigRepository;
 import com.example.spike.page.api.PageDefinitions;
@@ -106,11 +107,30 @@ public class WorkspaceAppConfigService {
         List<String> groupsAccess = codec.strings(
                 body.get(WorkspaceAppFields.GROUPS_ACCESS),
                 WorkspaceAppFields.GROUPS_ACCESS);
-        List<WorkspaceAppPageMount> pages = parsePages(tenant, body.get(WorkspaceAppFields.PAGES));
         WorkspaceAppLayout layout = WorkspaceAppValidator.parseLayout(
                 body.get(WorkspaceAppFields.LAYOUT),
-                pages.stream().map(WorkspaceAppPageMount::urlSegment)
-                        .collect(java.util.stream.Collectors.toSet()));
+                rawPageUrlSegments(body.get(WorkspaceAppFields.PAGES)));
+        List<WorkspaceAppPageMount> pages;
+        if (layout.shell() != null) {
+            // Dual-write: shell là nguồn sự thật, pages[] là
+            // projection item page để runtime/client cũ tương thích;
+            // pages gửi kèm bị bỏ qua, đích page vẫn phải tồn tại.
+            pages = codec.projectPages(layout.shell());
+            for (WorkspaceAppPageMount mount : pages) {
+                requirePageExists(tenant, mount.pageKey());
+            }
+        } else {
+            pages = parsePages(tenant, body.get(WorkspaceAppFields.PAGES));
+            // Landing kiểm lại trên pages đã parse thật (segment mặc
+            // định theo slug đã được rawPageUrlSegments tính trước).
+            if (layout.landingPageUrl() != null && pages.stream()
+                    .noneMatch(m -> m.urlSegment()
+                            .equals(layout.landingPageUrl()))) {
+                throw invalid("layout.landingPageUrl '"
+                        + layout.landingPageUrl()
+                        + "' must be the urlSegment of a mounted page");
+            }
+        }
 
         Instant now = Instant.now();
         WorkspaceAppConfigEntity config = existing;
@@ -264,8 +284,110 @@ public class WorkspaceAppConfigService {
                 config.getUsersAccessJson(),
                 config.getGroupsAccessJson(),
                 codec.encodePages(codec.sorted(pages)),
-                config.getLayoutJson(), now);
+                layoutJsonWithMountedPage(config.getLayoutJson(),
+                        pageKey, urlSegment, labelVi, labelEn), now);
         configs.saveAndFlush(config);
+    }
+
+    /**
+     * Segment page thô từ body (kể cả slug mặc định) chỉ để kiểm
+     * landing khi chưa parse pages; parsePages vẫn là cổng thật.
+     */
+    private java.util.Set<String> rawPageUrlSegments(JsonNode node) {
+        java.util.Set<String> segments = new HashSet<>();
+        if (node == null || !node.isArray()) {
+            return segments;
+        }
+        for (JsonNode item : node) {
+            if (item == null || !item.isObject()) {
+                continue;
+            }
+            String urlSegment = codec.text(item,
+                    WorkspaceAppFields.URL_SEGMENT);
+            if (urlSegment == null) {
+                String pageKey = codec.text(item,
+                        WorkspaceAppFields.PAGE_KEY);
+                urlSegment = pageKey == null ? null : slug(pageKey);
+            }
+            if (urlSegment != null) {
+                segments.add(urlSegment);
+            }
+        }
+        return segments;
+    }
+
+    /**
+     * Gắn page của template vào app đã có shell kéo-thả: thêm item
+     * điều hướng tương ứng để lần lưu designer sau không làm mất
+     * trang (projection từ shell ghi đè pages[]). Không shell thì
+     * giữ nguyên layout cũ.
+     */
+    private String layoutJsonWithMountedPage(String layoutJson,
+                                             String pageKey,
+                                             String urlSegment,
+                                             String labelVi,
+                                             String labelEn) {
+        WorkspaceAppLayout layout = codec.decodeLayout(layoutJson);
+        if (layout.shell() == null
+                || shellNavCount(layout.shell())
+                        >= WorkspaceAppShell.MAX_NAV_NODES
+                || shellHasPath(layout.shell(), urlSegment)) {
+            // Shell đầy/trùng path với node không phải page: giữ
+            // nguyên shell thay vì ghi bản hỏng bị ẩn ở runtime;
+            // page mount cũ vẫn mở được bằng deep-link.
+            return layoutJson;
+        }
+        java.util.Set<String> ids = new HashSet<>();
+        collectShellIds(layout.shell(), ids);
+        String id = "nav-" + urlSegment;
+        int suffix = 2;
+        while (!ids.add(id)) {
+            id = "nav-" + urlSegment + "-" + suffix++;
+        }
+        List<WorkspaceAppShell.NavNode> navigation = new ArrayList<>(
+                layout.shell().navigation());
+        navigation.add(new WorkspaceAppShell.NavNode(id, "item",
+                new WorkspaceAppShell.Label(labelVi, labelEn),
+                WorkspaceAppPageMount.DEFAULT_ICON, urlSegment, "page",
+                pageKey, WorkspaceAppShell.BADGE_NONE, List.of(), List.of(),
+                false, List.of()));
+        WorkspaceAppShell shell = new WorkspaceAppShell(
+                layout.shell().version(), layout.shell().header(),
+                navigation);
+        return codec.encodeLayout(layout.withShell(shell));
+    }
+
+    private int shellNavCount(WorkspaceAppShell shell) {
+        return shell.navigation().stream()
+                .mapToInt(this::shellNavCount).sum();
+    }
+
+    private int shellNavCount(WorkspaceAppShell.NavNode node) {
+        return 1 + node.children().stream()
+                .mapToInt(this::shellNavCount).sum();
+    }
+
+    private boolean shellHasPath(WorkspaceAppShell shell, String path) {
+        return shell.navigation().stream()
+                .anyMatch(node -> shellHasPath(node, path));
+    }
+
+    private boolean shellHasPath(WorkspaceAppShell.NavNode node,
+                                 String path) {
+        return path.equals(node.path()) || node.children().stream()
+                .anyMatch(child -> shellHasPath(child, path));
+    }
+
+    private void collectShellIds(WorkspaceAppShell shell,
+                                 java.util.Set<String> ids) {
+        shell.header().forEach(item -> ids.add(item.id()));
+        shell.navigation().forEach(node -> collectShellIds(node, ids));
+    }
+
+    private void collectShellIds(WorkspaceAppShell.NavNode node,
+                                 java.util.Set<String> ids) {
+        ids.add(node.id());
+        node.children().forEach(child -> collectShellIds(child, ids));
     }
 
     // --- validation / parsing ---

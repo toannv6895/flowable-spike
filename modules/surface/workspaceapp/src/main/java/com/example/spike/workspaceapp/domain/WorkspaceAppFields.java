@@ -47,6 +47,19 @@ public final class WorkspaceAppFields {
     public static final String HOMEPAGE = "homepage";
     public static final String APP_URL = "appUrl";
     public static final String PAGE_URL = "pageUrl";
+    public static final String SHELL = "shell";
+    public static final String VERSION_FIELD = "version";
+    public static final String ID = "id";
+    public static final String TYPE = "type";
+    public static final String ACTION = "action";
+    public static final String KIND = "kind";
+    public static final String PATH = "path";
+    public static final String TARGET_KIND = "targetKind";
+    public static final String TARGET_KEY = "targetKey";
+    public static final String BADGE = "badge";
+    public static final String ACCESS_GROUPS = "accessGroups";
+    public static final String VARIANT = "variant";
+    public static final String CHILDREN = "children";
     public static final String VI = "vi";
     public static final String EN = "en";
 

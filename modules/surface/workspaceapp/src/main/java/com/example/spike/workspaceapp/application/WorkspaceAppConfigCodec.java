@@ -12,6 +12,7 @@ import com.example.spike.workspaceapp.domain.WorkspaceAppException;
 import com.example.spike.workspaceapp.domain.WorkspaceAppFields;
 import com.example.spike.workspaceapp.domain.WorkspaceAppLayout;
 import com.example.spike.workspaceapp.domain.WorkspaceAppPageMount;
+import com.example.spike.workspaceapp.domain.WorkspaceAppShell;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
@@ -185,6 +186,9 @@ public class WorkspaceAppConfigCodec {
             node.put(WorkspaceAppFields.LANDING_PAGE_URL,
                     layout.landingPageUrl());
         }
+        if (layout.shell() != null) {
+            node.set(WorkspaceAppFields.SHELL, encodeShell(layout.shell()));
+        }
         return node.toString();
     }
 
@@ -260,7 +264,8 @@ public class WorkspaceAppConfigCodec {
                         storedBool(navigation,
                                 WorkspaceAppFields.SHOW_FAVORITES,
                                 true, "layout.navigation")),
-                text(node, WorkspaceAppFields.LANDING_PAGE_URL));
+                text(node, WorkspaceAppFields.LANDING_PAGE_URL),
+                decodeShell(node.get(WorkspaceAppFields.SHELL)));
     }
 
     public Map<String, Object> layoutView(WorkspaceAppLayout layout) {
@@ -287,6 +292,7 @@ public class WorkspaceAppConfigCodec {
                 layout.navigation().showFavorites());
         view.put(WorkspaceAppFields.NAVIGATION, navigation);
         view.put(WorkspaceAppFields.LANDING_PAGE_URL, layout.landingPageUrl());
+        view.put(WorkspaceAppFields.SHELL, shellView(layout.shell()));
         return view;
     }
 
@@ -411,5 +417,200 @@ public class WorkspaceAppConfigCodec {
         JsonNode value = node.get(field);
         return value == null || value.isNull() || !value.isString()
                 || value.asString().isBlank() ? null : value.asString().trim();
+    }
+
+    // --- layout.shell: encode/decode/view + projection pages ---
+
+    /** Node shell vào JSON đã lưu; mọi trường contract đều ghi rõ. */
+    public ObjectNode encodeShell(WorkspaceAppShell shell) {
+        ObjectNode node = objectMapper.createObjectNode();
+        node.put(WorkspaceAppFields.VERSION_FIELD, shell.version());
+        ArrayNode header = node.putArray(WorkspaceAppFields.HEADER);
+        for (WorkspaceAppShell.ShellItem item : shell.header()) {
+            ObjectNode entry = header.addObject();
+            entry.put(WorkspaceAppFields.ID, item.id());
+            entry.put(WorkspaceAppFields.TYPE, item.type());
+            putLabel(entry, item.label());
+            putNullable(entry, WorkspaceAppFields.ICON, item.icon());
+            if (item.action() == null) {
+                entry.putNull(WorkspaceAppFields.ACTION);
+            } else {
+                ObjectNode action = entry.putObject(WorkspaceAppFields.ACTION);
+                action.put(WorkspaceAppFields.KIND, item.action().kind());
+                putNullable(action, WorkspaceAppFields.PATH,
+                        item.action().path());
+                putNullable(action, WorkspaceAppFields.TARGET_KEY,
+                        item.action().targetKey());
+            }
+            entry.put(WorkspaceAppFields.BADGE, item.badge());
+            putStrings(entry, WorkspaceAppFields.ACCESS_GROUPS,
+                    item.accessGroups());
+            putStrings(entry, WorkspaceAppFields.ACCESS_PERMISSIONS,
+                    item.accessPermissions());
+            putNullable(entry, WorkspaceAppFields.VARIANT, item.variant());
+        }
+        ArrayNode navigation = node.putArray(WorkspaceAppFields.NAVIGATION);
+        for (WorkspaceAppShell.NavNode nav : shell.navigation()) {
+            navigation.add(encodeNavNode(nav));
+        }
+        return node;
+    }
+
+    private ObjectNode encodeNavNode(WorkspaceAppShell.NavNode nav) {
+        ObjectNode entry = objectMapper.createObjectNode();
+        entry.put(WorkspaceAppFields.ID, nav.id());
+        entry.put(WorkspaceAppFields.TYPE, nav.type());
+        putLabel(entry, nav.label());
+        putNullable(entry, WorkspaceAppFields.ICON, nav.icon());
+        putNullable(entry, WorkspaceAppFields.PATH, nav.path());
+        putNullable(entry, WorkspaceAppFields.TARGET_KIND, nav.targetKind());
+        putNullable(entry, WorkspaceAppFields.TARGET_KEY, nav.targetKey());
+        entry.put(WorkspaceAppFields.BADGE, nav.badge());
+        putStrings(entry, WorkspaceAppFields.ACCESS_GROUPS,
+                nav.accessGroups());
+        putStrings(entry, WorkspaceAppFields.ACCESS_PERMISSIONS,
+                nav.accessPermissions());
+        entry.put(WorkspaceAppFields.HIDDEN, nav.hidden());
+        ArrayNode children = entry.putArray(WorkspaceAppFields.CHILDREN);
+        for (WorkspaceAppShell.NavNode child : nav.children()) {
+            children.add(encodeNavNode(child));
+        }
+        return entry;
+    }
+
+    /**
+     * Shell đã lưu: kiểm bằng đúng validator đường ghi; sai contract
+     * là CONFIG_CORRUPT (fail-closed), không suy thành shell rỗng mở.
+     */
+    public WorkspaceAppShell decodeShell(JsonNode node) {
+        if (node == null || node.isNull() || node.isMissingNode()) {
+            return null;
+        }
+        try {
+            return WorkspaceAppValidator.parseShell(node);
+        } catch (WorkspaceAppException invalid) {
+            throw corrupt("layout.shell is invalid: " + invalid.getMessage());
+        }
+    }
+
+    /** View shell đúng contract; {@code null} khi chưa cấu hình. */
+    public Map<String, Object> shellView(WorkspaceAppShell shell) {
+        if (shell == null) {
+            return null;
+        }
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put(WorkspaceAppFields.VERSION_FIELD, shell.version());
+        List<Map<String, Object>> header = new ArrayList<>();
+        for (WorkspaceAppShell.ShellItem item : shell.header()) {
+            Map<String, Object> entry = new LinkedHashMap<>();
+            entry.put(WorkspaceAppFields.ID, item.id());
+            entry.put(WorkspaceAppFields.TYPE, item.type());
+            entry.put(WorkspaceAppFields.LABEL, labelView(item.label()));
+            entry.put(WorkspaceAppFields.ICON, item.icon());
+            if (item.action() == null) {
+                entry.put(WorkspaceAppFields.ACTION, null);
+            } else {
+                Map<String, Object> action = new LinkedHashMap<>();
+                action.put(WorkspaceAppFields.KIND, item.action().kind());
+                action.put(WorkspaceAppFields.PATH, item.action().path());
+                action.put(WorkspaceAppFields.TARGET_KEY,
+                        item.action().targetKey());
+                entry.put(WorkspaceAppFields.ACTION, action);
+            }
+            entry.put(WorkspaceAppFields.BADGE, item.badge());
+            entry.put(WorkspaceAppFields.ACCESS_GROUPS, item.accessGroups());
+            entry.put(WorkspaceAppFields.ACCESS_PERMISSIONS,
+                    item.accessPermissions());
+            entry.put(WorkspaceAppFields.VARIANT, item.variant());
+            header.add(entry);
+        }
+        view.put(WorkspaceAppFields.HEADER, header);
+        view.put(WorkspaceAppFields.NAVIGATION, shell.navigation().stream()
+                .map(this::navNodeView).toList());
+        return view;
+    }
+
+    private Map<String, Object> navNodeView(WorkspaceAppShell.NavNode nav) {
+        Map<String, Object> entry = new LinkedHashMap<>();
+        entry.put(WorkspaceAppFields.ID, nav.id());
+        entry.put(WorkspaceAppFields.TYPE, nav.type());
+        entry.put(WorkspaceAppFields.LABEL, labelView(nav.label()));
+        entry.put(WorkspaceAppFields.ICON, nav.icon());
+        entry.put(WorkspaceAppFields.PATH, nav.path());
+        entry.put(WorkspaceAppFields.TARGET_KIND, nav.targetKind());
+        entry.put(WorkspaceAppFields.TARGET_KEY, nav.targetKey());
+        entry.put(WorkspaceAppFields.BADGE, nav.badge());
+        entry.put(WorkspaceAppFields.ACCESS_GROUPS, nav.accessGroups());
+        entry.put(WorkspaceAppFields.ACCESS_PERMISSIONS,
+                nav.accessPermissions());
+        entry.put(WorkspaceAppFields.HIDDEN, nav.hidden());
+        entry.put(WorkspaceAppFields.CHILDREN, nav.children().stream()
+                .map(this::navNodeView).toList());
+        return entry;
+    }
+
+    private Map<String, Object> labelView(WorkspaceAppShell.Label label) {
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put(WorkspaceAppFields.VI, label.vi());
+        view.put(WorkspaceAppFields.EN, label.en());
+        return view;
+    }
+
+    private void putLabel(ObjectNode entry, WorkspaceAppShell.Label label) {
+        ObjectNode node = entry.putObject(WorkspaceAppFields.LABEL);
+        putNullable(node, WorkspaceAppFields.VI, label.vi());
+        putNullable(node, WorkspaceAppFields.EN, label.en());
+    }
+
+    private void putNullable(ObjectNode node, String field, String value) {
+        if (value == null) {
+            node.putNull(field);
+        } else {
+            node.put(field, value);
+        }
+    }
+
+    private void putStrings(ObjectNode node, String field,
+                            List<String> values) {
+        ArrayNode array = node.putArray(field);
+        values.forEach(array::add);
+    }
+
+    /**
+     * Projection dual-write: item {@code targetKind=page} theo thứ tự
+     * duyệt cây thành page mount cũ (order bước 10, nhóm menu là nhãn
+     * menu/submenu tổ tiên gần nhất, quyền group của node thành
+     * accessPermissions cũ). Node loại khác không vào pages[].
+     */
+    public List<WorkspaceAppPageMount> projectPages(WorkspaceAppShell shell) {
+        List<WorkspaceAppPageMount> pages = new ArrayList<>();
+        if (shell != null) {
+            for (WorkspaceAppShell.NavNode nav : shell.navigation()) {
+                projectPages(nav, null, pages);
+            }
+        }
+        return pages;
+    }
+
+    private void projectPages(WorkspaceAppShell.NavNode nav,
+                              WorkspaceAppShell.Label group,
+                              List<WorkspaceAppPageMount> pages) {
+        WorkspaceAppShell.Label childGroup = nav.isGroup()
+                ? nav.label() : group;
+        if (nav.isItem() && "page".equals(nav.targetKind())) {
+            pages.add(new WorkspaceAppPageMount(
+                    nav.targetKey(), nav.path(),
+                    nav.label().vi(), nav.label().en(),
+                    (pages.size() + 1) * WorkspaceAppDefaults.ORDER_STEP,
+                    nav.accessGroups(),
+                    nav.icon() == null
+                            ? WorkspaceAppPageMount.DEFAULT_ICON : nav.icon(),
+                    group == null ? null : group.vi(),
+                    group == null ? null : group.en(),
+                    nav.hidden()));
+        }
+        for (WorkspaceAppShell.NavNode child : nav.children()) {
+            projectPages(child, childGroup, pages);
+        }
     }
 }

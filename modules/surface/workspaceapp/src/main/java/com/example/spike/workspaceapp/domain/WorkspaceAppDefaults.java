@@ -15,7 +15,23 @@ public final class WorkspaceAppDefaults {
     /** Icon registry dùng chung app + page mount (FE render theo tên này). */
     public static final java.util.Set<String> ICONS = java.util.Set.of(
             "appstore", "dashboard", "layout", "home",
-            "folder", "team", "bank", "file");
+            "folder", "team", "bank", "file",
+            // Icon vỏ ứng dụng kéo-thả (header/điều hướng); FE map tên
+            // sang icon thật, tên lạ phía FE rơi về mặc định.
+            "search", "user", "plus", "star", "bell", "inbox", "menu",
+            "settings", "logout", "calendar", "chart", "shopping-cart",
+            "box", "check", "clock", "filter", "question", "global",
+            "lock", "edit", "delete", "eye", "download", "upload",
+            "refresh", "more", "grid", "list", "book", "tag", "link",
+            "mail", "phone", "location", "heart", "flag", "tool",
+            "shop", "wallet", "credit-card", "car", "read", "safety",
+            "alert", "info", "database", "printer", "share", "copy",
+            "bar-chart", "pie-chart", "line-chart", "file-text",
+            "folder-open", "unordered-list", "ordered-list", "table",
+            "form", "profile", "idcard", "contacts", "solution",
+            "container", "branches", "deployment-unit", "audit",
+            "money-collect", "account-book", "calculator", "stock",
+            "truck", "inbox-in", "send", "message", "notification");
     /** Segment của shell, app/page không được chiếm (deep-link không mở được). */
     public static final java.util.Set<String> RESERVED_SEGMENTS =
             java.util.Set.of("tasks", "work", "design", "hub", "inspect",

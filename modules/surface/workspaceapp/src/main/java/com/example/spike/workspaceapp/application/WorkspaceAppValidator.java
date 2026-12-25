@@ -7,6 +7,7 @@ import com.example.spike.workspaceapp.domain.WorkspaceAppDefaults;
 import com.example.spike.workspaceapp.domain.WorkspaceAppException;
 import com.example.spike.workspaceapp.domain.WorkspaceAppFields;
 import com.example.spike.workspaceapp.domain.WorkspaceAppLayout;
+import com.example.spike.workspaceapp.domain.WorkspaceAppShell;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -25,7 +26,8 @@ public final class WorkspaceAppValidator {
             WorkspaceAppFields.SHOW_TITLE, WorkspaceAppFields.SHOW_SEARCH,
             WorkspaceAppFields.APP_KIND, WorkspaceAppFields.HEADER,
             WorkspaceAppFields.NAVIGATION,
-            WorkspaceAppFields.LANDING_PAGE_URL);
+            WorkspaceAppFields.LANDING_PAGE_URL,
+            WorkspaceAppFields.SHELL);
     static final Set<String> HEADER_FIELDS = Set.of(
             WorkspaceAppFields.HEADER_ENABLED,
             WorkspaceAppFields.SHOW_APP_NAME,
@@ -95,11 +97,18 @@ public final class WorkspaceAppValidator {
                 node.get(WorkspaceAppFields.HEADER), showTitle);
         WorkspaceAppLayout.Navigation navigation = parseNavigation(
                 node.get(WorkspaceAppFields.NAVIGATION));
+        WorkspaceAppShell shell = parseShell(
+                node.get(WorkspaceAppFields.SHELL));
         String landing = textField(node,
                 WorkspaceAppFields.LANDING_PAGE_URL, "layout");
+        // Có shell thì pages[] là projection của shell: landing phải
+        // trỏ tới item page trong shell, không tính pages gửi kèm.
+        java.util.Set<String> effectiveSegments = shell == null
+                ? pageUrlSegments
+                : shellPagePaths(shell);
         if (landing != null
-                && (pageUrlSegments == null
-                        || !pageUrlSegments.contains(landing))) {
+                && (effectiveSegments == null
+                        || !effectiveSegments.contains(landing))) {
             throw invalid("layout.landingPageUrl '" + landing
                     + "' must be the urlSegment of a mounted page");
         }
@@ -109,7 +118,7 @@ public final class WorkspaceAppValidator {
                 showTitle,
                 boolField(node, WorkspaceAppFields.SHOW_SEARCH,
                         false, "layout"),
-                appKind, header, navigation, landing);
+                appKind, header, navigation, landing, shell);
     }
 
     private static WorkspaceAppLayout.Header parseHeader(JsonNode node,
@@ -282,5 +291,413 @@ public final class WorkspaceAppValidator {
 
     static WorkspaceAppException invalid(String message) {
         return new WorkspaceAppException(ErrorCodes.INVALID, 400, message);
+    }
+
+    // --- layout.shell (Application designer kéo-thả, contract v1) ---
+
+    static final Set<String> SHELL_FIELDS = Set.of(
+            WorkspaceAppFields.VERSION_FIELD, WorkspaceAppFields.HEADER,
+            WorkspaceAppFields.NAVIGATION);
+    static final Set<String> SHELL_ITEM_FIELDS = Set.of(
+            WorkspaceAppFields.ID, WorkspaceAppFields.TYPE,
+            WorkspaceAppFields.LABEL, WorkspaceAppFields.ICON,
+            WorkspaceAppFields.ACTION, WorkspaceAppFields.BADGE,
+            WorkspaceAppFields.ACCESS_GROUPS,
+            WorkspaceAppFields.ACCESS_PERMISSIONS,
+            WorkspaceAppFields.VARIANT);
+    static final Set<String> SHELL_ACTION_FIELDS = Set.of(
+            WorkspaceAppFields.KIND, WorkspaceAppFields.PATH,
+            WorkspaceAppFields.TARGET_KEY);
+    static final Set<String> NAV_NODE_FIELDS = Set.of(
+            WorkspaceAppFields.ID, WorkspaceAppFields.TYPE,
+            WorkspaceAppFields.LABEL, WorkspaceAppFields.ICON,
+            WorkspaceAppFields.PATH, WorkspaceAppFields.TARGET_KIND,
+            WorkspaceAppFields.TARGET_KEY, WorkspaceAppFields.BADGE,
+            WorkspaceAppFields.ACCESS_GROUPS,
+            WorkspaceAppFields.ACCESS_PERMISSIONS,
+            WorkspaceAppFields.HIDDEN, WorkspaceAppFields.CHILDREN);
+
+    private static final java.util.regex.Pattern ID_PATTERN =
+            java.util.regex.Pattern.compile(
+                    "[A-Za-z0-9][A-Za-z0-9._-]{0,63}");
+    private static final java.util.regex.Pattern TARGET_KEY_PATTERN =
+            java.util.regex.Pattern.compile(
+                    "[A-Za-z0-9][A-Za-z0-9._-]{0,127}");
+    private static final java.util.regex.Pattern GROUP_PATTERN =
+            java.util.regex.Pattern.compile(
+                    "[A-Za-z0-9][A-Za-z0-9._-]{0,63}");
+    private static final java.util.regex.Pattern PERMISSION_PATTERN =
+            java.util.regex.Pattern.compile(
+                    "[A-Za-z][A-Za-z0-9._:-]{0,127}");
+    private static final java.util.regex.Pattern VARIANT_PATTERN =
+            java.util.regex.Pattern.compile(
+                    "[a-z][a-zA-Z0-9-]{0,31}");
+    private static final java.util.regex.Pattern INTERNAL_PATH_PATTERN =
+            java.util.regex.Pattern.compile(
+                    "/?[A-Za-z0-9._~-]+(/[A-Za-z0-9._~-]+)*");
+
+    /**
+     * Parse + kiểm {@code layout.shell} fail-closed: enum/icon ngoài
+     * registry, trường lạ, id/path trùng, path dành riêng, depth quá 3,
+     * quá 200 node điều hướng / 12 mục header, thiếu label vi ở mục
+     * cần nhãn, item thiếu targetKey, action path không phải đường
+     * nội bộ an toàn, chuỗi quyền quá dài/sai dạng đều từ chối toàn bộ
+     * lần lưu. {@code null} = chưa cấu hình shell (dữ liệu cũ).
+     */
+    public static WorkspaceAppShell
+            parseShell(JsonNode node) {
+        if (node == null || node.isNull()) {
+            return null;
+        }
+        if (!node.isObject()) {
+            throw invalid("layout.shell must be an object");
+        }
+        requireOnlyFields(node, SHELL_FIELDS, "layout.shell");
+        JsonNode version = node.get(WorkspaceAppFields.VERSION_FIELD);
+        if (version != null && !version.isNull()
+                && (!version.isIntegralNumber()
+                        || version.intValue()
+                                != com.example.spike.workspaceapp.domain
+                                        .WorkspaceAppShell.VERSION)) {
+            throw invalid("layout.shell.version must be "
+                    + WorkspaceAppShell.VERSION);
+        }
+        java.util.Set<String> ids = new java.util.HashSet<>();
+        java.util.Set<String> paths = new java.util.HashSet<>();
+        java.util.List<com.example.spike.workspaceapp.domain
+                .WorkspaceAppShell.ShellItem> header = new java.util.ArrayList<>();
+        JsonNode headerNode = node.get(WorkspaceAppFields.HEADER);
+        if (headerNode != null && !headerNode.isNull()) {
+            if (!headerNode.isArray()) {
+                throw invalid("layout.shell.header must be an array");
+            }
+            if (headerNode.size() > com.example.spike.workspaceapp.domain
+                    .WorkspaceAppShell.MAX_HEADER_ITEMS) {
+                throw invalid("layout.shell.header must have at most "
+                        + com.example.spike.workspaceapp.domain
+                                .WorkspaceAppShell.MAX_HEADER_ITEMS
+                        + " items");
+            }
+            int index = 0;
+            for (JsonNode item : headerNode) {
+                header.add(parseShellItem(item,
+                        "layout.shell.header[" + index++ + "]", ids));
+            }
+        }
+        java.util.List<com.example.spike.workspaceapp.domain
+                .WorkspaceAppShell.NavNode> navigation =
+                new java.util.ArrayList<>();
+        JsonNode navNode = node.get(WorkspaceAppFields.NAVIGATION);
+        int[] count = {0};
+        if (navNode != null && !navNode.isNull()) {
+            if (!navNode.isArray()) {
+                throw invalid("layout.shell.navigation must be an array");
+            }
+            int index = 0;
+            for (JsonNode item : navNode) {
+                navigation.add(parseNavNode(item,
+                        "layout.shell.navigation[" + index++ + "]",
+                        1, ids, paths, count));
+            }
+        }
+        return new WorkspaceAppShell(
+                WorkspaceAppShell.VERSION,
+                header, navigation);
+    }
+
+    private static WorkspaceAppShell.ShellItem parseShellItem(JsonNode item, String at,
+                                      java.util.Set<String> ids) {
+        if (item == null || !item.isObject()) {
+            throw invalid(at + " must be an object");
+        }
+        requireOnlyFields(item, SHELL_ITEM_FIELDS, at);
+        String id = requireId(item, at, ids);
+        String type = requireEnum(item, WorkspaceAppFields.TYPE, at,
+                WorkspaceAppShell.HEADER_TYPES);
+        var label = parseShellLabel(item.get(WorkspaceAppFields.LABEL),
+                at, "button".equals(type));
+        String icon = textField(item, WorkspaceAppFields.ICON, at);
+        if (icon != null) {
+            requireIcon(icon, at + ".icon");
+        }
+        var action = parseShellAction(item.get(WorkspaceAppFields.ACTION),
+                at);
+        if (action == null
+                && ("button".equals(type) || "iconButton".equals(type))) {
+            throw invalid(at + ".action is required for " + type);
+        }
+        String variant = textField(item, WorkspaceAppFields.VARIANT, at);
+        if (variant != null
+                && !VARIANT_PATTERN.matcher(variant).matches()) {
+            throw invalid(at + ".variant has an unsupported form");
+        }
+        return new WorkspaceAppShell.ShellItem(id, type, label, icon, action,
+                        parseBadge(item, at),
+                        parseAccess(item, WorkspaceAppFields.ACCESS_GROUPS,
+                                at, GROUP_PATTERN),
+                        parseAccess(item,
+                                WorkspaceAppFields.ACCESS_PERMISSIONS,
+                                at, PERMISSION_PATTERN),
+                        variant);
+    }
+
+    private static WorkspaceAppShell.Action parseShellAction(JsonNode node, String at) {
+        if (node == null || node.isNull()) {
+            return null;
+        }
+        if (!node.isObject()) {
+            throw invalid(at + ".action must be an object");
+        }
+        requireOnlyFields(node, SHELL_ACTION_FIELDS, at + ".action");
+        String kind = requireEnum(node, WorkspaceAppFields.KIND,
+                at + ".action",
+                WorkspaceAppShell.ACTION_KINDS);
+        String path = textField(node, WorkspaceAppFields.PATH,
+                at + ".action");
+        String targetKey = textField(node, WorkspaceAppFields.TARGET_KEY,
+                at + ".action");
+        if (path != null) {
+            requireInternalPath(path, at + ".action.path");
+        }
+        if (targetKey != null
+                && !TARGET_KEY_PATTERN.matcher(targetKey).matches()) {
+            throw invalid(at + ".action.targetKey has an unsupported form");
+        }
+        if ("navigate".equals(kind) && path == null) {
+            throw invalid(at + ".action.path is required for navigate");
+        }
+        if (("createCase".equals(kind) || "customEvent".equals(kind))
+                && targetKey == null) {
+            throw invalid(at + ".action.targetKey is required for " + kind);
+        }
+        return new WorkspaceAppShell.Action(kind, path, targetKey);
+    }
+
+    private static WorkspaceAppShell.NavNode parseNavNode(JsonNode item, String at, int depth,
+                                  java.util.Set<String> ids,
+                                  java.util.Set<String> paths, int[] count) {
+        if (depth > com.example.spike.workspaceapp.domain
+                .WorkspaceAppShell.MAX_DEPTH) {
+            throw invalid(at + " exceeds the maximum navigation depth "
+                    + WorkspaceAppShell.MAX_DEPTH);
+        }
+        if (++count[0] > com.example.spike.workspaceapp.domain
+                .WorkspaceAppShell.MAX_NAV_NODES) {
+            throw invalid("layout.shell.navigation must have at most "
+                    + WorkspaceAppShell.MAX_NAV_NODES + " nodes");
+        }
+        if (item == null || !item.isObject()) {
+            throw invalid(at + " must be an object");
+        }
+        requireOnlyFields(item, NAV_NODE_FIELDS, at);
+        String id = requireId(item, at, ids);
+        String type = requireEnum(item, WorkspaceAppFields.TYPE, at,
+                WorkspaceAppShell.NAV_TYPES);
+        boolean isItem = "item".equals(type);
+        boolean isGroup = "menu".equals(type) || "submenu".equals(type);
+        var label = parseShellLabel(item.get(WorkspaceAppFields.LABEL),
+                at, isItem || isGroup);
+        String icon = textField(item, WorkspaceAppFields.ICON, at);
+        if (icon != null) {
+            requireIcon(icon, at + ".icon");
+        }
+        String path = textField(item, WorkspaceAppFields.PATH, at);
+        String targetKind = textField(item, WorkspaceAppFields.TARGET_KIND,
+                at);
+        String targetKey = textField(item, WorkspaceAppFields.TARGET_KEY,
+                at);
+        if (isItem) {
+            if (path == null) {
+                throw invalid(at + ".path is required for item");
+            }
+            requireUrlSegment(path, at + ".path");
+            if (!paths.add(path)) {
+                throw invalid(at + ".path '" + path
+                        + "' is used twice in this app");
+            }
+            if (targetKind == null || !WorkspaceAppShell.TARGET_KINDS
+                    .contains(targetKind)) {
+                throw invalid(at + ".targetKind must be one of "
+                        + com.example.spike.workspaceapp.domain
+                                .WorkspaceAppShell.TARGET_KINDS);
+            }
+            if (targetKey == null) {
+                throw invalid(at + ".targetKey is required for item");
+            }
+            if (!TARGET_KEY_PATTERN.matcher(targetKey).matches()) {
+                throw invalid(at + ".targetKey has an unsupported form");
+            }
+        } else {
+            if (targetKind != null || targetKey != null) {
+                throw invalid(at + ".targetKind/targetKey are only for item");
+            }
+            if (path != null) {
+                // Nhóm/divider không mở trang: path nếu gửi vẫn phải
+                // hợp lệ và duy nhất, tránh hai nguồn sự thật về route.
+                requireUrlSegment(path, at + ".path");
+                if (!paths.add(path)) {
+                    throw invalid(at + ".path '" + path
+                            + "' is used twice in this app");
+                }
+            }
+        }
+        java.util.List<com.example.spike.workspaceapp.domain
+                .WorkspaceAppShell.NavNode> children =
+                new java.util.ArrayList<>();
+        JsonNode childrenNode = item.get(WorkspaceAppFields.CHILDREN);
+        if (childrenNode != null && !childrenNode.isNull()) {
+            if (!childrenNode.isArray()) {
+                throw invalid(at + ".children must be an array");
+            }
+            if (!childrenNode.isEmpty() && !isGroup) {
+                throw invalid(at + ".children are only for menu/submenu");
+            }
+            int index = 0;
+            for (JsonNode child : childrenNode) {
+                children.add(parseNavNode(child,
+                        at + ".children[" + index++ + "]", depth + 1,
+                        ids, paths, count));
+            }
+        }
+        return new WorkspaceAppShell.NavNode(id, type, label, icon, path, targetKind, targetKey,
+                        parseBadge(item, at),
+                        parseAccess(item, WorkspaceAppFields.ACCESS_GROUPS,
+                                at, GROUP_PATTERN),
+                        parseAccess(item,
+                                WorkspaceAppFields.ACCESS_PERMISSIONS,
+                                at, PERMISSION_PATTERN),
+                        boolField(item, WorkspaceAppFields.HIDDEN, false, at),
+                        children);
+    }
+
+    private static String requireId(JsonNode item, String at,
+                                    java.util.Set<String> ids) {
+        String id = textField(item, WorkspaceAppFields.ID, at);
+        if (id == null || !ID_PATTERN.matcher(id).matches()) {
+            throw invalid(at + ".id is required and must match "
+                    + ID_PATTERN.pattern());
+        }
+        if (!ids.add(id)) {
+            throw invalid(at + ".id '" + id + "' is used twice in the shell");
+        }
+        return id;
+    }
+
+    private static String requireEnum(JsonNode item, String field, String at,
+                                      Set<String> allowed) {
+        String value = textField(item, field, at);
+        if (value == null || !allowed.contains(value)) {
+            throw invalid(at + "." + field + " must be one of " + allowed);
+        }
+        return value;
+    }
+
+    private static String parseBadge(JsonNode item, String at) {
+        String badge = textField(item, WorkspaceAppFields.BADGE, at);
+        if (badge == null) {
+            return WorkspaceAppShell.BADGE_NONE;
+        }
+        if (!WorkspaceAppShell.BADGES
+                .contains(badge)) {
+            throw invalid(at + ".badge must be one of "
+                    + WorkspaceAppShell.BADGES);
+        }
+        return badge;
+    }
+
+    private static WorkspaceAppShell.Label parseShellLabel(JsonNode node, String at,
+                                   boolean viRequired) {
+        if (node == null || node.isNull()) {
+            if (viRequired) {
+                throw invalid(at + ".label.vi is required");
+            }
+            return new com.example.spike.workspaceapp.domain
+                    .WorkspaceAppShell.Label(null, null);
+        }
+        if (!node.isObject()) {
+            throw invalid(at + ".label must be an object");
+        }
+        requireOnlyFields(node, LOCALIZED_FIELDS, at + ".label");
+        String vi = textField(node, WorkspaceAppFields.VI, at + ".label");
+        String en = textField(node, WorkspaceAppFields.EN, at + ".label");
+        if (viRequired && vi == null) {
+            throw invalid(at + ".label.vi is required");
+        }
+        requireLength(vi, WorkspaceAppDefaults.MAX_LABEL_LENGTH,
+                at + ".label.vi");
+        requireLength(en, WorkspaceAppDefaults.MAX_LABEL_LENGTH,
+                at + ".label.en");
+        return new WorkspaceAppShell.Label(vi, en);
+    }
+
+    private static java.util.List<String> parseAccess(
+            JsonNode item, String field, String at,
+            java.util.regex.Pattern pattern) {
+        JsonNode node = item.get(field);
+        if (node == null || node.isNull()) {
+            return java.util.List.of();
+        }
+        if (!node.isArray()) {
+            throw invalid(at + "." + field + " must be an array of strings");
+        }
+        if (node.size() > com.example.spike.workspaceapp.domain
+                .WorkspaceAppShell.MAX_ACCESS_ENTRIES) {
+            throw invalid(at + "." + field + " must have at most "
+                    + WorkspaceAppShell.MAX_ACCESS_ENTRIES
+                    + " entries");
+        }
+        java.util.List<String> result = new java.util.ArrayList<>();
+        for (JsonNode entry : node) {
+            if (!entry.isString() || entry.asString().isBlank()) {
+                throw invalid(at + "." + field
+                        + " entries must be non-blank strings");
+            }
+            String value = entry.asString().trim();
+            if (!pattern.matcher(value).matches()) {
+                throw invalid(at + "." + field + " entry '" + value
+                        + "' has an unsupported form");
+            }
+            if (!result.contains(value)) {
+                result.add(value);
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Đường nội bộ an toàn cho action navigate: không scheme, không
+     * {@code //host}, không backslash/query/fragment, không đoạn
+     * {@code ..}/{@code .}. Segment shell (tasks/work/...) được phép
+     * vì đây là đích điều hướng nội bộ, không phải url của app/page.
+     */
+    static void requireInternalPath(String path, String field) {
+        if (path.length() > 200
+                || !INTERNAL_PATH_PATTERN.matcher(path).matches()) {
+            throw invalid(field + " must be a safe internal path");
+        }
+        for (String segment : path.split("/")) {
+            if (segment.equals("..") || segment.equals(".")) {
+                throw invalid(field + " must be a safe internal path");
+            }
+        }
+    }
+
+    /** Path của các item page trong shell (đích landing hợp lệ). */
+    static java.util.Set<String> shellPagePaths(WorkspaceAppShell shell) {
+        java.util.Set<String> paths = new java.util.HashSet<>();
+        for (WorkspaceAppShell.NavNode node : shell.navigation()) {
+            collectPagePaths(node, paths);
+        }
+        return paths;
+    }
+
+    private static void collectPagePaths(WorkspaceAppShell.NavNode node,
+                                         java.util.Set<String> paths) {
+        if (node.isItem() && "page".equals(node.targetKind())) {
+            paths.add(node.path());
+        }
+        for (WorkspaceAppShell.NavNode child : node.children()) {
+            collectPagePaths(child, paths);
+        }
     }
 }
