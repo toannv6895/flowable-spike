@@ -1,3 +1,4 @@
+# Data Source registry 2026-12-25 (ADR-0013): module platform 43 datasource (kernel+web only), edge datasource->web=1, modules 42->43, moduleEdges 210->211. Exact counts re-measured by ArchitectureRatchetTest in this branch.
 # Application permission sync 2026-12-25 (integrator): workspaceapp->recordstore/security managed grant sync + recordstore->audit, cross 1182->1198, moduleEdges 208->210, recordstore api 51/159->52/160 (ManagedDataGrantSync). Exact, no buffer; removal: move sync behind design port.
 # Branch review merge 2026-12-25: apiSurfaceFormPublicMembers 287->289 exact do 2 hang schema FieldWrapper ACCESSIBILITY_TEXT/HEADING_LEVEL (sailwind-learnings), khong canh/module moi, khong buffer.
 # Grid full integrator 2026-12-25 (ADR-0012): grid backend trong
@@ -586,9 +587,9 @@
 # platform thu 42, edge report->audit/recordmodel/recordstore/web,
 # kernelImports +1 (ApiHeaders), apiSurfaceDesign +1 (model type
 # Bao cao), apiSurfaceReport tripwire tu dau. Exact, no buffer.
-metric.modules=42
+metric.modules=43
 metric.crossModuleImports=1198
-metric.moduleEdges=210
+metric.moduleEdges=211
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
 metric.nonApiCrossPairs=9
@@ -732,6 +733,7 @@ edge.dashboard->form=2
 edge.dashboard->page=4
 edge.dashboard->security=1
 edge.dashboard->web=2
+edge.datasource->web=1
 edge.datadictionary->security=1
 edge.dataobject->audit=3
 edge.dataobject->datadictionary=7

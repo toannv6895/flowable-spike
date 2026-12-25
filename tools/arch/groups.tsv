@@ -13,6 +13,7 @@ content	data-content-query
 dashboard	presentation-form
 datadictionary	data-content-query
 dataobject	data-content-query
+datasource	data-content-query
 decisionservice	business-operations
 eventregistry	integration-channel
 expression	data-content-query
