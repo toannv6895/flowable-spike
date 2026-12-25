@@ -71,6 +71,7 @@ public class ReportDefinitionService {
         requireDesigner(groups);
         ReportPolicyStore store = requireStore();
         String key = requireKey(definition);
+        enforceAcl(store, tenant, user, groups, key, "design");
         validate(definition);
         int version = store.findDraft(tenant, key)
                 .map(ReportPolicyStore.StoredDefinition::version)
@@ -89,6 +90,8 @@ public class ReportDefinitionService {
             String reportKey) {
         requireDesigner(groups);
         ReportPolicyStore store = requireStore();
+        enforceAcl(store, tenant, user, groups, reportKey,
+                "publish");
         ReportPolicyStore.StoredDefinition draft = store
                 .findDraft(tenant, reportKey)
                 .orElseThrow(() -> new DefinitionRefused(
@@ -113,7 +116,29 @@ public class ReportDefinitionService {
             String tenant, String user, Set<String> groups,
             String reportKey) {
         requireDesigner(groups);
-        return requireStore().findVersions(tenant, reportKey);
+        ReportPolicyStore store = requireStore();
+        enforceAcl(store, tenant, user, groups, reportKey,
+                "design");
+        return store.findVersions(tenant, reportKey);
+    }
+
+    /**
+     * Per-report ACL also guards design/publish, not only render:
+     * without it any designer could overwrite and publish a
+     * report whose ACL denies them, replacing the definition
+     * every authorised reader then exports (QA security
+     * 2026-12-25). No ACL entries stays neutral, as in render.
+     */
+    private static void enforceAcl(ReportPolicyStore store,
+                                   String tenant, String user,
+                                   Set<String> groups,
+                                   String reportKey, String action) {
+        if (ReportAclPolicy.evaluate(
+                store.aclEntries(tenant, reportKey), user, groups,
+                action) == ReportAclPolicy.Decision.DENIED) {
+            throw new DefinitionRefused(
+                    "Không có quyền với báo cáo này", true);
+        }
     }
 
     /** ACL replacement is admin-only: it grants data exfiltration. */

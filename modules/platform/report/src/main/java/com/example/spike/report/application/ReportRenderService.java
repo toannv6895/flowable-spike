@@ -282,7 +282,21 @@ public class ReportRenderService {
         String reportKey = reportKey(definition);
         String contentHash = ReportContentHash.of(definition);
         int version = ReportContentHash.versionOf(definition);
+        // Sample rendering is still Jasper fill work: it shares
+        // the render bulkhead instead of bypassing it (QA
+        // security 2026-12-25: semaphore exhausted, sample still
+        // rendered, unbounded concurrency).
+        if (!bulkhead.tryAcquire()) {
+            audit(tenant, user, reportKey, "sample-export", format,
+                    0, 0, false, true, contentHash, List.of(), null,
+                    started, Kind.ERROR.name(), version, "draft",
+                    "sample", null);
+            throw new RenderRefused(
+                    "Hệ thống đang tạo nhiều báo cáo, hãy thử lại",
+                    429, Kind.ERROR);
+        }
         try {
+          try {
             List<ReportValidationError> errors =
                     validator.validate(definition);
             if (!errors.isEmpty()) {
@@ -304,8 +318,19 @@ public class ReportRenderService {
                 throw new RenderRefused(e.getMessage(),
                         Kind.INVALID);
             }
+            // Coerce/cap client rows through the same sample
+            // resolver as draft preview (string/decimal bounds);
+            // raw rows would bypass those caps entirely.
+            List<Map<String, Object>> coercedRows;
+            try {
+                coercedRows = resolver.sample(definition,
+                        sampleRows, 1_000).rows();
+            } catch (ReportDatasetResolver.Refused refused) {
+                throw new RenderRefused(refused.getMessage(),
+                        Kind.INVALID);
+            }
             byte[] bytes = renderer.renderSample(definition,
-                    sampleRows, bound.values(), format);
+                    coercedRows, bound.values(), format);
             if (bytes.length > renderer.limits().maxOutputBytes()) {
                 throw new RenderRefused(
                         "Báo cáo vượt giới hạn kích thước", 413,
@@ -366,6 +391,9 @@ public class ReportRenderService {
                     "sample", null);
             throw new RenderRefused("Không tạo được bản mẫu",
                     Kind.ERROR);
+          }
+        } finally {
+            bulkhead.release();
         }
     }
 
@@ -877,7 +905,13 @@ public class ReportRenderService {
                 + (extra == null ? "" : " " + extra)
                 + " durationMs=" + durationMs;
         try {
-            return auditTrail.record(AuditTrail.AuditEvent
+            // Report audit commits before bytes/rows are returned
+            // and never joins a caller transaction: a rollback
+            // after the client received the data must not erase
+            // the audit row, and holding the chain-head lock in a
+            // caller transaction would self-deadlock the following
+            // denied/error write (QA security 2026-12-25).
+            return auditTrail.recordNow(AuditTrail.AuditEvent
                     .user(tenant, "REPORT", "report." + action, user,
                             "report", token(reportKey), outcome,
                             detail)

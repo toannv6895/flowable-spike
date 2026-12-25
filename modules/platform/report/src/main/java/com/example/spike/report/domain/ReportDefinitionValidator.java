@@ -1390,8 +1390,16 @@ public final class ReportDefinitionValidator {
         checkUnknownKeys(ctx, hyperlink, Set.of("url"), path + ".hyperlink",
                 "REPORT_HYPERLINK_PROPS");
         String url = str(hyperlink.get("url"));
-        if (url == null || !HTTPS_URL.matcher(url).matches()
-                || url.contains("@") || !validPort(url)) {
+        // Length cap plus encoded-control/backslash refusal:
+        // %0a/%0d/%00 and \ in an annotation URL are header/
+        // viewer confusion tricks, never a fixed https link.
+        String lower = url == null ? "" : url.toLowerCase(
+                java.util.Locale.ROOT);
+        if (url == null || url.length() > 2_048
+                || !HTTPS_URL.matcher(url).matches()
+                || url.contains("@") || url.contains("\\")
+                || lower.contains("%0a") || lower.contains("%0d")
+                || lower.contains("%00") || !validPort(url)) {
             ctx.error("REPORT_HYPERLINK_URL", path + ".hyperlink.url",
                     "Liên kết chỉ nhận URL https:// cố định, không chứa thông tin đăng nhập");
         }

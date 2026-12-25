@@ -264,6 +264,22 @@ public interface AuditTrail {
         return record(event);
     }
 
+    /**
+     * Records the event immediately in its own transaction,
+     * whatever the outcome, and returns only after that write
+     * commits. For side effects that cannot roll back with a
+     * caller transaction — report bytes/rows handed to a client:
+     * joining the caller transaction would let the data leave
+     * and a later rollback erase the only audit row (and hold
+     * the hash-chain head lock, so a following denied/error
+     * REQUIRES_NEW write self-deadlocks on it). Not for the
+     * engine hot path, where joining avoids a second pool
+     * connection; see {@link #record(AuditEvent)}.
+     */
+    default Long recordNow(AuditEvent event) {
+        return record(event);
+    }
+
     /** Convenience: user/system event in one call. */
     Long record(String tenant, String category, String action,
                 String actor, String resourceType, String resourceId,

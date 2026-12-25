@@ -151,7 +151,7 @@ final class ReportTestSupport {
                 ReportTestSupport.class.getClassLoader(),
                 new Class<?>[] {AuditTrail.class},
                 (proxy, method, args) -> switch (method.getName()) {
-                    case "record" -> {
+                    case "record", "recordNow" -> {
                         if (args != null && args.length == 1
                                 && args[0] instanceof
                                         AuditTrail.AuditEvent event) {

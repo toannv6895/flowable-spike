@@ -42,6 +42,15 @@ public final class ReportBarcodeRenderer {
         if (value == null) {
             return null;
         }
+        // Check magnitude before toPlainString: 1E+200000000 would
+        // materialise the digits only to fail the length cap.
+        if (value instanceof BigDecimal decimal
+                && (decimal.precision() > MAX_VALUE_LENGTH
+                        || Math.abs((long) decimal.scale())
+                                > MAX_VALUE_LENGTH)) {
+            throw new IllegalArgumentException(
+                    "REPORT_BARCODE_VALUE: giá trị mã vạch quá dài");
+        }
         String text = value instanceof BigDecimal decimal
                 ? decimal.stripTrailingZeros().toPlainString()
                 : String.valueOf(value).trim();
