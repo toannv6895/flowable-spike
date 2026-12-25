@@ -57,10 +57,10 @@ class FormGridBackendTest {
         userContext.set(new CurrentUserContext.Principal("grid-user", TENANT, Set.of()));
         try {
             if (instances.listAll("gridOrder").isEmpty()) {
-                create("gridOrder", "{\"id\":\"O-1\",\"status\":\"ACTIVE\",\"region\":\"North\",\"amount\":150,\"note\":\"=2+2\",\"secret\":\"s1\"}");
-                create("gridOrder", "{\"id\":\"O-2\",\"status\":\"ACTIVE\",\"region\":\"North\",\"amount\":50,\"note\":\"plain\",\"secret\":\"s2\"}");
-                create("gridOrder", "{\"id\":\"O-3\",\"status\":\"CLOSED\",\"region\":\"South\",\"amount\":300,\"note\":\"+cmd\",\"secret\":\"s3\"}");
-                create("gridOrder", "{\"id\":\"O-4\",\"status\":\"ACTIVE\",\"region\":\"South\",\"amount\":250,\"note\":\"@mention\",\"secret\":\"s4\"}");
+                create("gridOrder", "{\"id\":\"O-1\",\"status\":\"ACTIVE\",\"region\":\"North\",\"amount\":150,\"note\":\"=2+2\",\"salary\":\"s1\"}");
+                create("gridOrder", "{\"id\":\"O-2\",\"status\":\"ACTIVE\",\"region\":\"North\",\"amount\":50,\"note\":\"plain\",\"salary\":\"s2\"}");
+                create("gridOrder", "{\"id\":\"O-3\",\"status\":\"CLOSED\",\"region\":\"South\",\"amount\":300,\"note\":\"+cmd\",\"salary\":\"s3\"}");
+                create("gridOrder", "{\"id\":\"O-4\",\"status\":\"ACTIVE\",\"region\":\"South\",\"amount\":250,\"note\":\"@mention\",\"salary\":\"s4\"}");
             }
             if (instances.listAll("gridNode").isEmpty()) {
                 create("gridNode", "{\"id\":\"N-1\",\"name\":\"Root A\"}");
@@ -156,8 +156,8 @@ class FormGridBackendTest {
                         .contentType(MediaType.APPLICATION_JSON).content("""
                         {"source":"dataObject","definitionKey":"gridOrder",
                          "rowFields":["region"],"colField":"status",
-                         "maskedFields":["secret"],
-                         "measure":{"function":"countDistinct","field":"secret","alias":"x"}}
+                         "maskedFields":["salary"],
+                         "measure":{"function":"countDistinct","field":"salary","alias":"x"}}
                         """))
                 .andExpect(status().isBadRequest());
 
@@ -244,7 +244,7 @@ class FormGridBackendTest {
         mockMvc.perform(as(post("/api/forms/grid/export"))
                         .contentType(MediaType.APPLICATION_JSON).content("""
                         {"source":"dataObject","definitionKey":"gridOrder","format":"csv",
-                         "columns":["id","secret"],"maskedFields":["secret"]}
+                         "columns":["id","salary"],"maskedFields":["salary"]}
                         """))
                 .andExpect(status().isBadRequest());
     }
