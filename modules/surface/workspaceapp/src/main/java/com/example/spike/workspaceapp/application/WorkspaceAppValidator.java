@@ -379,9 +379,19 @@ public final class WorkspaceAppValidator {
                         + " items");
             }
             int index = 0;
+            java.util.Set<String> singletonSeen = new java.util.HashSet<>();
             for (JsonNode item : headerNode) {
-                header.add(parseShellItem(item,
-                        "layout.shell.header[" + index++ + "]", ids));
+                var parsed = parseShellItem(item,
+                        "layout.shell.header[" + index++ + "]", ids);
+                // Singleton (logo/title/pageTitle/search/user) toi da 1:
+                // FE da chan, backend la nguon su that khi goi API truc tiep.
+                if (java.util.Set.of("logo", "title", "pageTitle",
+                        "search", "user").contains(parsed.type())
+                        && !singletonSeen.add(parsed.type())) {
+                    throw invalid("layout.shell.header type '"
+                            + parsed.type() + "' may appear at most once");
+                }
+                header.add(parsed);
             }
         }
         java.util.List<com.example.spike.workspaceapp.domain
@@ -415,7 +425,8 @@ public final class WorkspaceAppValidator {
         String type = requireEnum(item, WorkspaceAppFields.TYPE, at,
                 WorkspaceAppShell.HEADER_TYPES);
         var label = parseShellLabel(item.get(WorkspaceAppFields.LABEL),
-                at, "button".equals(type));
+                at, "button".equals(type)
+                        || "iconButton".equals(type));
         String icon = textField(item, WorkspaceAppFields.ICON, at);
         if (icon != null) {
             requireIcon(icon, at + ".icon");
@@ -426,13 +437,22 @@ public final class WorkspaceAppValidator {
                 && ("button".equals(type) || "iconButton".equals(type))) {
             throw invalid(at + ".action is required for " + type);
         }
+        if (("divider".equals(type) || "spacer".equals(type))
+                && action != null) {
+            throw invalid(at + ".action is not allowed for " + type);
+        }
+        String badge = parseBadge(item, at);
+        if (("divider".equals(type) || "spacer".equals(type))
+                && !WorkspaceAppShell.BADGE_NONE.equals(badge)) {
+            throw invalid(at + ".badge is not allowed for " + type);
+        }
         String variant = textField(item, WorkspaceAppFields.VARIANT, at);
         if (variant != null
                 && !VARIANT_PATTERN.matcher(variant).matches()) {
             throw invalid(at + ".variant has an unsupported form");
         }
         return new WorkspaceAppShell.ShellItem(id, type, label, icon, action,
-                        parseBadge(item, at),
+                        badge,
                         parseAccess(item, WorkspaceAppFields.ACCESS_GROUPS,
                                 at, GROUP_PATTERN),
                         parseAccess(item,
@@ -495,6 +515,15 @@ public final class WorkspaceAppValidator {
                 WorkspaceAppShell.NAV_TYPES);
         boolean isItem = "item".equals(type);
         boolean isGroup = "menu".equals(type) || "submenu".equals(type);
+        // Cap theo loai (khop FE validateShell): menu chi cap 1,
+        // submenu chi trong menu (cap 2); item/divider cap 1-3.
+        if ("menu".equals(type) && depth != 1) {
+            throw invalid(at + ".type 'menu' is only allowed at depth 1");
+        }
+        if ("submenu".equals(type) && depth != 2) {
+            throw invalid(at
+                    + ".type 'submenu' is only allowed at depth 2");
+        }
         var label = parseShellLabel(item.get(WorkspaceAppFields.LABEL),
                 at, isItem || isGroup);
         String icon = textField(item, WorkspaceAppFields.ICON, at);
@@ -559,8 +588,13 @@ public final class WorkspaceAppValidator {
                         ids, paths, count));
             }
         }
+        String badge = parseBadge(item, at);
+        if ("divider".equals(type)
+                && !WorkspaceAppShell.BADGE_NONE.equals(badge)) {
+            throw invalid(at + ".badge is not allowed for divider");
+        }
         return new WorkspaceAppShell.NavNode(id, type, label, icon, path, targetKind, targetKey,
-                        parseBadge(item, at),
+                        badge,
                         parseAccess(item, WorkspaceAppFields.ACCESS_GROUPS,
                                 at, GROUP_PATTERN),
                         parseAccess(item,

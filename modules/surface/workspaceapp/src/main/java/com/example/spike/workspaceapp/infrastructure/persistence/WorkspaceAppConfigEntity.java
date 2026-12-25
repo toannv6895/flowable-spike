@@ -46,7 +46,7 @@ public class WorkspaceAppConfigEntity {
     private String groupsAccessJson;
     @Column(name = "pages_json", length = 100000)
     private String pagesJson;
-    @Column(name = "layout_json", length = 2000)
+    @Column(name = "layout_json", length = 200000)
     private String layoutJson;
     @Column(nullable = false)
     private int version;

@@ -153,16 +153,26 @@ public class WorkspaceAppConfigService {
             // khoá) lộ unique constraint tại đây thành 409 rõ ràng.
             return view(app, configs.saveAndFlush(config));
         } catch (DataIntegrityViolationException race) {
+            // Chi che thanh xung dot khi dung la trung url/version:
+            // loi du lieu khac (vd cot qua ngan) phai lo ro la 500,
+            // khong gia danh 409 trung URL lam sai huong xu ly.
             boolean versioned = body.hasNonNull(
                     WorkspaceAppFields.EXPECTED_VERSION);
-            throw new WorkspaceAppException(
-                    versioned ? ErrorCodes.VERSION_CONFLICT
-                            : ErrorCodes.URL_CONFLICT,
-                    409, versioned
-                            ? "Workspace App config changed; reload "
-                                    + "before saving"
-                            : "urlSegment '" + urlSegment
-                                    + "' is already used in this tenant");
+            String cause = String.valueOf(race.getMostSpecificCause()
+                    .getMessage()).toLowerCase(java.util.Locale.ROOT);
+            if (cause.contains("url_segment")) {
+                throw new WorkspaceAppException(ErrorCodes.URL_CONFLICT,
+                        409, "urlSegment '" + urlSegment
+                                + "' is already used in this tenant");
+            }
+            if (versioned && cause.contains("version")) {
+                throw new WorkspaceAppException(
+                        ErrorCodes.VERSION_CONFLICT, 409,
+                        "Workspace App config changed; reload "
+                                + "before saving");
+            }
+            throw new WorkspaceAppException("WORKSPACE_APP_SAVE_FAILED",
+                    500, "Workspace App config could not be saved");
         }
     }
 

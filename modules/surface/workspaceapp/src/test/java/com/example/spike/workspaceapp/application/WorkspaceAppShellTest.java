@@ -240,6 +240,27 @@ class WorkspaceAppShellTest {
                 + "\"label\":{\"vi\":\"C\"},\"children\":["
                 + item("d", "deep") + "]}]}]}]}");
         // quá 200 node
+        // singleton header trung, iconButton thieu label,
+        // menu/submenu sai cap, badge tren divider/spacer
+        assertInvalid("{\"header\":[{\"id\":\"a\",\"type\":\"logo\"},"
+                + "{\"id\":\"b\",\"type\":\"logo\"}]}");
+        assertInvalid("{\"header\":[{\"id\":\"a\",\"type\":\"search\"},"
+                + "{\"id\":\"b\",\"type\":\"search\"}]}");
+        assertInvalid("{\"header\":[{\"id\":\"a\","
+                + "\"type\":\"iconButton\",\"icon\":\"bell\","
+                + "\"action\":{\"kind\":\"inbox\"}}]}");
+        assertInvalid("{\"header\":[{\"id\":\"a\",\"type\":\"spacer\","
+                + "\"badge\":\"myTasks\"}]}");
+        assertInvalid("{\"navigation\":[{\"id\":\"a\","
+                + "\"type\":\"submenu\",\"label\":{\"vi\":\"A\"},"
+                + "\"children\":[" + item("b", "x") + "]}]}");
+        assertInvalid("{\"navigation\":[{\"id\":\"a\",\"type\":\"menu\","
+                + "\"label\":{\"vi\":\"A\"},\"children\":["
+                + "{\"id\":\"b\",\"type\":\"menu\","
+                + "\"label\":{\"vi\":\"B\"},\"children\":["
+                + item("c", "x") + "]}]}]}");
+        assertInvalid("{\"navigation\":[{\"id\":\"a\","
+                + "\"type\":\"divider\",\"badge\":\"caseCount\"}]}");
         StringBuilder nav = new StringBuilder("{\"navigation\":[");
         for (int i = 0; i < 201; i++) {
             nav.append(i == 0 ? "" : ",").append(item("n" + i, "p-" + i));

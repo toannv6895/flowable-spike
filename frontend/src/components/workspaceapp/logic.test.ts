@@ -101,6 +101,7 @@ describe('workspace app theme', () => {
   it('resolves preset themes and falls back for legacy/unknown values', () => {
     expect(workspaceTheme('green').accent).toBe('#389e0d');
     expect(workspaceTheme('dark').menuBg).toBe('#141414');
+    expect(workspaceTheme('dark').text).toBe('#f5f5f5');
     expect(workspaceTheme('light').name).toBe('light');
     expect(workspaceTheme('whatever').name).toBe('default');
     expect(workspaceTheme(undefined).name).toBe('default');

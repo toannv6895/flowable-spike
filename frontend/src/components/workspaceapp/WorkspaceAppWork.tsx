@@ -1454,6 +1454,8 @@ export function WorkspaceAppWork(props: {
         '--wa-menu-bg': theme.menuBg,
         '--wa-header-bg': theme.headerBg,
         '--wa-active-bg': theme.activeBg,
+        '--wa-text': theme.text,
+        '--wa-muted': theme.muted,
         '--wa-sidebar-width': `${layout.sidebarWidth}px`,
         ...(hasShell ? {
           gridTemplateRows: [
