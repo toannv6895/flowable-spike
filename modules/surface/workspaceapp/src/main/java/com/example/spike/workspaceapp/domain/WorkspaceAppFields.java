@@ -61,8 +61,6 @@ public final class WorkspaceAppFields {
     public static final String PAGE_URL = "pageUrl";
     public static final String SHELL = "shell";
     public static final String VERSION_FIELD = "version";
-    public static final String ID = "id";
-    public static final String TYPE = "type";
     public static final String ACTION = "action";
     public static final String KIND = "kind";
     public static final String PATH = "path";
