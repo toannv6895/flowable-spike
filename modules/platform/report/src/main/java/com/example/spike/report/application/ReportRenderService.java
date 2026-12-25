@@ -100,6 +100,74 @@ public class ReportRenderService {
         }
     }
 
+    /**
+     * Sample preview/export (design-time only). Rows come from the
+     * designer's sample JSON, so this path is deliberately separate
+     * from {@link #render}: definition must declare sourceType
+     * SAMPLE, watermark is forced by the renderer, audit carries
+     * {@code sample=true}, and there is no action value that turns
+     * sample rows into a real print/export/schedule.
+     */
+    public RenderResult renderSample(String tenant, String user,
+                                     Map<String, Object> definition,
+                                     List<Map<String, Object>> sampleRows,
+                                     Map<String, Object> parameters,
+                                     JasperReportRenderer.Format format) {
+        long started = System.nanoTime();
+        String reportKey = String.valueOf(
+                definition.getOrDefault("key", "report"));
+        try {
+            var errors = new com.example.spike.report.domain
+                    .ReportDefinitionValidator().validate(definition);
+            if (!errors.isEmpty()) {
+                throw new RenderRefused(
+                        "Định nghĩa báo cáo không hợp lệ: " + errors);
+            }
+            if (sampleRows == null || sampleRows.size() > 1_000) {
+                throw new RenderRefused(
+                        "Dữ liệu mẫu vượt quá 1.000 dòng");
+            }
+            byte[] bytes = renderer.renderSample(definition, sampleRows,
+                    allowedParameters(definition, parameters), format);
+            if (bytes.length > MAX_OUTPUT_BYTES) {
+                throw new RenderRefused(
+                        "Báo cáo vượt giới hạn dung lượng xuất");
+            }
+            auditSample(tenant, user, reportKey, format,
+                    sampleRows.size(), started, "SUCCESS");
+            return new RenderResult(bytes, sampleRows.size(), format);
+        } catch (Exception e) {
+            auditSample(tenant, user, reportKey, format, 0, started,
+                    "FAILURE");
+            if (e instanceof RenderRefused refused) {
+                throw refused;
+            }
+            throw new RenderRefused(
+                    "Không tạo được bản mẫu: " + e.getMessage());
+        }
+    }
+
+    private void auditSample(String tenant, String user,
+                             String reportKey,
+                             JasperReportRenderer.Format format,
+                             int rowCount, long startedNanos,
+                             String outcome) {
+        long durationMs = (System.nanoTime() - startedNanos) / 1_000_000;
+        try {
+            auditTrail.record(AuditTrail.AuditEvent
+                    .user(tenant, "report", "report.sample-export", user,
+                            "report", reportKey, outcome,
+                            "sample=true format=" + format + " rows="
+                                    + rowCount + " durationMs="
+                                    + durationMs)
+                    .withContext(AuditTrail.Context
+                            .of("design", "report-designer")
+                            .withSensitive(true)));
+        } catch (RuntimeException ignored) {
+            // Audit failure never breaks the render (AuditTrail contract).
+        }
+    }
+
     @SuppressWarnings("unchecked")
     private record ResolvedRows(List<Map<String, Object>> rows,
                                 int realRowCount) {

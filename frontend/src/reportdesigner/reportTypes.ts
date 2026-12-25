@@ -18,7 +18,9 @@ export type BandType =
 
 export type ElementType =
   | "TEXT" | "FIELD" | "IMAGE" | "LINE" | "SHAPE" | "TABLE"
-  | "CHART" | "BARCODE" | "QR_CODE" | "SIGNATURE" | "PAGE_NUMBER";
+  | "CHART" | "BARCODE" | "QR_CODE" | "SIGNATURE" | "PAGE_NUMBER"
+  | "CROSSTAB" | "SUBREPORT" | "CONTAINER" | "PAGE_BREAK" | "TOC"
+  | "CHECKBOX" | "GAUGE" | "SPARKLINE" | "MAP";
 
 export type TableColumn = {
   key: string;
@@ -48,6 +50,15 @@ export type ReportElement = {
     categoryExpression: Expression;
     valueExpression: Expression;
   };
+  shapeKind?: "RECTANGLE" | "ELLIPSE" | "ROUNDED_RECTANGLE";
+  direction?: "HORIZONTAL" | "VERTICAL";
+  crosstab?: CrosstabSpec;
+  subreport?: SubreportSpec;
+  container?: { elements: ReportElement[] };
+  toc?: { entries: { label: string; level?: 1 | 2 | 3 }[] };
+  gauge?: { min: number; max: number; label?: string };
+  sparkline?: { valueField: string };
+  map?: { regionField: string; valueField?: string; aggregation: "SUM" | "COUNT" };
 };
 
 export type ReportBand = {
@@ -77,7 +88,7 @@ export type ReportDefinition = {
     margins: { top: Length; right: Length; bottom: Length; left: Length };
   };
   dataset: {
-    sourceType: "RECORD_TYPE" | "GRID_VIEW" | "SAVED_QUERY" | "DATA_OBJECT";
+    sourceType: "RECORD_TYPE" | "GRID_VIEW" | "SAVED_QUERY" | "DATA_OBJECT" | "SAMPLE";
     sourceKey: string;
     maxRows: number;
     fields: DatasetField[];
@@ -110,3 +121,35 @@ export function printableWidthMm(def: ReportDefinition): number {
   const pageWidth = def.page.orientation === "LANDSCAPE" ? h : w;
   return pageWidth - def.page.margins.left.value - def.page.margins.right.value;
 }
+
+/** Catalog slice (2026-12-25): additive element types + specs. */
+export type CatalogElementType =
+  | "CROSSTAB" | "SUBREPORT" | "CONTAINER" | "PAGE_BREAK" | "TOC"
+  | "CHECKBOX" | "GAUGE" | "SPARKLINE" | "MAP";
+
+export type CrosstabSpec = {
+  rowField: string;
+  columnField: string;
+  measureField: string;
+  aggregation: "SUM" | "COUNT" | "AVERAGE" | "MIN" | "MAX";
+  rowLabel?: string;
+  format?: string;
+  showTotals?: boolean;
+};
+
+export type SubreportSpec = {
+  reportKey: string;
+  parameters?: { key: string; expression: Expression }[];
+};
+
+export type CatalogElementSpecs = {
+  shapeKind?: "RECTANGLE" | "ELLIPSE" | "ROUNDED_RECTANGLE";
+  direction?: "HORIZONTAL" | "VERTICAL";
+  crosstab?: CrosstabSpec;
+  subreport?: SubreportSpec;
+  container?: { elements: ReportElement[] };
+  toc?: { entries: { label: string; level?: 1 | 2 | 3 }[] };
+  gauge?: { min: number; max: number; label?: string };
+  sparkline?: { valueField: string };
+  map?: { regionField: string; valueField?: string; aggregation: "SUM" | "COUNT" };
+};

@@ -1,6 +1,7 @@
 package com.example.spike.report.application;
 
 import com.example.spike.report.api.ReportValidationError;
+import com.example.spike.report.domain.ElementImages;
 import com.example.spike.report.domain.JasperDesignCompiler;
 import com.example.spike.report.domain.ReportDefinitionValidator;
 import net.sf.jasperreports.engine.DefaultJasperReportsContext;
@@ -57,6 +58,19 @@ public final class JasperReportRenderer {
             return errors;
         }
     }
+
+    /**
+     * Server-resolved subreport: definition + authorised rows supplied
+     * by the service layer after tenant/RBAC checks on that report.
+     * A definition never embeds another definition, so a template
+     * cannot smuggle an unreviewed report past the validator.
+     */
+    public record SubreportInput(Map<String, Object> definition,
+                                 List<Map<String, Object>> rows) {
+    }
+
+    public static final String SAMPLE_WATERMARK = "DỮ LIỆU MẪU";
+    private static final int MAX_SUBREPORT_DEPTH = 2;
 
     private final ReportDefinitionValidator validator = new ReportDefinitionValidator();
     private final JasperDesignCompiler compiler = new JasperDesignCompiler();
@@ -124,6 +138,46 @@ public final class JasperReportRenderer {
     public JasperPrint fill(Map<String, Object> definition,
                             List<Map<String, Object>> rows,
                             Map<String, Object> parameters) throws JRException {
+        return fill(definition, rows, parameters, Map.of(), false, 0,
+                new java.util.HashSet<>());
+    }
+
+    public JasperPrint fill(Map<String, Object> definition,
+                            List<Map<String, Object>> rows,
+                            Map<String, Object> parameters,
+                            Map<String, SubreportInput> subreports)
+            throws JRException {
+        return fill(definition, rows, parameters,
+                subreports == null ? Map.of() : subreports, false, 0,
+                new java.util.HashSet<>());
+    }
+
+    private JasperPrint fill(Map<String, Object> definition,
+                             List<Map<String, Object>> rows,
+                             Map<String, Object> parameters,
+                             Map<String, SubreportInput> subreports,
+                             boolean sample, int depth,
+                             java.util.Set<String> chain)
+            throws JRException {
+        String sourceType = definition.get("dataset") instanceof Map<?, ?> ds
+                ? String.valueOf(ds.get("sourceType")) : "";
+        if (sample != "SAMPLE".equals(sourceType)) {
+            // Hard separation: sample data never renders through the
+            // real path and real sources never render as sample.
+            throw new InvalidDefinition(List.of(
+                    new ReportValidationError("REPORT_SAMPLE_SOURCE",
+                            "$.dataset.sourceType",
+                            sample ? "Xem mẫu chỉ nhận nguồn dữ liệu mẫu"
+                                    : "Dữ liệu mẫu không xuất được như"
+                                            + " báo cáo thật")));
+        }
+        if (depth > MAX_SUBREPORT_DEPTH
+                || !chain.add(String.valueOf(definition.get("key")))) {
+            throw new InvalidDefinition(List.of(
+                    new ReportValidationError("REPORT_SUBREPORT_CYCLE",
+                            "$.bands",
+                            "Báo cáo con lồng quá sâu hoặc vòng lặp")));
+        }
         List<ReportValidationError> errors = validator.validate(definition);
         if (!errors.isEmpty()) {
             throw new InvalidDefinition(errors);
@@ -157,11 +211,102 @@ public final class JasperReportRenderer {
         }
         params.putIfAbsent(net.sf.jasperreports.engine.JRParameter.REPORT_LOCALE,
                 Locale.forLanguageTag("vi-VN"));
+        addCatalogParameters(params, definition, rows, subreports, sample,
+                depth, chain);
         @SuppressWarnings("unchecked")
         Collection<Map<String, ?>> data =
                 (Collection<Map<String, ?>>) (Collection<?>) rows;
         return JasperFillManager.fillReport(report, params,
                 new JRMapCollectionDataSource(data));
+    }
+
+
+    /**
+     * Fills renderer-owned hidden parameters: sparkline/map images
+     * aggregated from authorised rows and compiled subreports. A
+     * subreport element without a server-resolved input is refused,
+     * never rendered blank or fetched by key here.
+     */
+    private void addCatalogParameters(
+            Map<String, Object> params, Map<String, Object> definition,
+            List<Map<String, Object>> rows,
+            Map<String, SubreportInput> subreports, boolean sample,
+            int depth, java.util.Set<String> chain) throws JRException {
+        for (Map<String, Object> element
+                : JasperDesignCompiler.allElements(definition)) {
+            String type = String.valueOf(element.get("type"));
+            String key = String.valueOf(element.get("key"));
+            switch (type) {
+                case "SPARKLINE" -> {
+                    Map<String, Object> spec = specOf(element, "sparkline");
+                    String field = String.valueOf(spec.get("valueField"));
+                    List<java.math.BigDecimal> series = rows.stream()
+                            .map(row -> row.get(field)
+                                    instanceof java.math.BigDecimal bd
+                                    ? bd : row.get(field) instanceof Number n
+                                            ? new java.math.BigDecimal(
+                                                    n.toString()) : null)
+                            .toList();
+                    params.put("__spark_" + key,
+                            ElementImages.sparkline(series));
+                }
+                case "MAP" -> {
+                    Map<String, Object> spec = specOf(element, "map");
+                    params.put("__map_" + key, ElementImages.tileMap(
+                            ElementImages.aggregateByRegion(rows,
+                                    String.valueOf(spec.get("regionField")),
+                                    String.valueOf(spec.get("valueField")),
+                                    String.valueOf(spec.get("aggregation")))));
+                }
+                case "SUBREPORT" -> {
+                    Map<String, Object> spec = specOf(element, "subreport");
+                    String reportKey = String.valueOf(spec.get("reportKey"));
+                    SubreportInput input = subreports.get(reportKey);
+                    if (input == null) {
+                        throw new InvalidDefinition(List.of(
+                                new ReportValidationError(
+                                        "REPORT_SUBREPORT_UNRESOLVED",
+                                        "$.bands",
+                                        "Báo cáo con chưa được máy chủ"
+                                                + " phân giải: "
+                                                + reportKey)));
+                    }
+                    // Compile (validates) the nested definition and
+                    // refuse cycles before Jasper sees it.
+                    JasperPrint nestedCheck = fill(input.definition(),
+                            input.rows(), Map.of(), subreports, sample,
+                            depth + 1, new java.util.HashSet<>(chain));
+                    if (nestedCheck == null) {
+                        throw new IllegalStateException("subreport");
+                    }
+                    String cacheKey = Integer.toHexString(
+                            input.definition().toString().hashCode())
+                            + ":" + input.definition().toString().length();
+                    JasperReport compiled = COMPILE_CACHE.get(cacheKey);
+                    if (compiled == null) {
+                        compiled = JasperCompileManager.compileReport(
+                                compiler.compile(input.definition()));
+                        COMPILE_CACHE.put(cacheKey, compiled);
+                    }
+                    params.put("__sub_" + key, compiled);
+                    @SuppressWarnings("unchecked")
+                    Collection<Map<String, ?>> data =
+                            (Collection<Map<String, ?>>)
+                                    (Collection<?>) input.rows();
+                    params.put("__subdata_" + key,
+                            new JRMapCollectionDataSource(data));
+                }
+                default -> {
+                }
+            }
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> specOf(Map<String, Object> element,
+                                              String name) {
+        return element.get(name) instanceof Map<?, ?> map
+                ? (Map<String, Object>) map : Map.of();
     }
 
     /** Spreadsheet formula injection guard for XLSX cells. */
@@ -177,15 +322,56 @@ public final class JasperReportRenderer {
                          List<Map<String, Object>> rows,
                          Map<String, Object> parameters,
                          Format format) throws JRException {
+        return render(definition, rows, parameters, format, Map.of(),
+                false);
+    }
+
+    public byte[] render(Map<String, Object> definition,
+                         List<Map<String, Object>> rows,
+                         Map<String, Object> parameters,
+                         Format format,
+                         Map<String, SubreportInput> subreports)
+            throws JRException {
+        return render(definition, rows, parameters, format,
+                subreports == null ? Map.of() : subreports, false);
+    }
+
+    /**
+     * Sample export/preview: definition must declare sourceType
+     * SAMPLE, watermark is forced (template cannot remove it) and the
+     * caller audits {@code sample=true}. There is no flag that turns
+     * this into a real export.
+     */
+    public byte[] renderSample(Map<String, Object> definition,
+                               List<Map<String, Object>> rows,
+                               Map<String, Object> parameters,
+                               Format format) throws JRException {
+        Map<String, Object> marked = new HashMap<>(definition);
+        Map<String, Object> page = definition.get("page")
+                instanceof Map<?, ?> raw
+                ? new HashMap<>((Map<String, Object>) raw) : new HashMap<>();
+        page.put("watermark", SAMPLE_WATERMARK);
+        marked.put("page", page);
+        return render(marked, rows, parameters, format, Map.of(), true);
+    }
+
+    private byte[] render(Map<String, Object> definition,
+                          List<Map<String, Object>> rows,
+                          Map<String, Object> parameters,
+                          Format format,
+                          Map<String, SubreportInput> subreports,
+                          boolean sample) throws JRException {
         List<Map<String, Object>> safeRows = rows;
         if (format == Format.XLSX) {
+            // Formula injection guard applies to sample exports too.
             safeRows = rows.stream().map(row -> {
                 Map<String, Object> copy = new HashMap<>();
                 row.forEach((k, v) -> copy.put(k, sanitizeCell(v)));
                 return copy;
             }).toList();
         }
-        JasperPrint print = fill(definition, safeRows, parameters);
+        JasperPrint print = fill(definition, safeRows, parameters,
+                subreports, sample, 0, new java.util.HashSet<>());
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         switch (format) {
             case PDF -> {

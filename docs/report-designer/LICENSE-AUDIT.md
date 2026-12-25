@@ -17,3 +17,4 @@ Quyết định: giữ JasperReports qua adapter, schema canonical là nguồn
 sự thật nên thay engine (ReportWright/open-reports MIT) là đổi adapter,
 không đổi định nghĩa báo cáo của khách. Trước phát hành on-prem:
 đóng gói THIRD-PARTY-LICENSES + nguồn LGPL tương ứng version.
+| DynamicJasper | 7.0.0 (Maven) | LGPL-3.0 | chỉ spike đánh giá builder crosstab/subreport 2026-12-25 | không adopt: builder hẹp tự viết trên API Jasper trực tiếp rẻ hơn thêm schema/API song song + rủi ro tương thích version; không fork |

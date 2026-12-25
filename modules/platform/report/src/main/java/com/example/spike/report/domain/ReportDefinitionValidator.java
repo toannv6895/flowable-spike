@@ -30,7 +30,21 @@ public final class ReportDefinitionValidator {
 
     private static final Pattern KEY = Pattern.compile("^[A-Za-z][A-Za-z0-9_]{0,63}$");
     private static final Set<String> SOURCE_TYPES =
-            Set.of("RECORD_TYPE", "GRID_VIEW", "SAVED_QUERY", "DATA_OBJECT");
+            Set.of("RECORD_TYPE", "GRID_VIEW", "SAVED_QUERY", "DATA_OBJECT",
+                    // Design-time sample only: the real render path
+                    // refuses SAMPLE, sample render refuses the rest.
+                    "SAMPLE");
+    private static final Set<String> ELEMENT_TYPES = Set.of("TEXT", "FIELD",
+            "IMAGE", "LINE", "SHAPE", "TABLE", "CHART", "BARCODE",
+            "QR_CODE", "SIGNATURE", "PAGE_NUMBER", "CROSSTAB",
+            "SUBREPORT", "CONTAINER", "PAGE_BREAK", "TOC", "CHECKBOX",
+            "GAUGE", "SPARKLINE", "MAP");
+    private static final Set<String> AGGREGATIONS =
+            Set.of("SUM", "COUNT", "AVERAGE", "MIN", "MAX");
+    private static final java.util.regex.Pattern REPORT_KEY =
+            java.util.regex.Pattern.compile("^[a-z][a-z0-9_-]{1,63}$");
+    public static final int MAX_CONTAINER_DEPTH = 3;
+    public static final int MAX_SUBREPORTS = 10;
     private static final Set<String> BAND_TYPES = Set.of("TITLE", "PAGE_HEADER",
             "GROUP_HEADER", "DETAIL", "GROUP_FOOTER", "SUMMARY", "PAGE_FOOTER", "NO_DATA");
     private static final Set<String> GROUP_BANDS = Set.of("GROUP_HEADER", "GROUP_FOOTER");
@@ -59,6 +73,8 @@ public final class ReportDefinitionValidator {
         final Set<String> groups = new HashSet<>();
         final Set<String> styles = new HashSet<>();
         int expressionNodes;
+        int subreports;
+        String reportKey;
 
         void error(String code, String path, String message) {
             errors.add(new ReportValidationError(code, path, message));
@@ -76,6 +92,7 @@ public final class ReportDefinitionValidator {
             ctx.error("REPORT_SCHEMA_VERSION", "$.schemaVersion",
                     "Phiên bản schema báo cáo không được hỗ trợ");
         }
+        ctx.reportKey = str(definition.get("key"));
         Object locale = definition.get("locale");
         if (locale != null && !LOCALES.contains(String.valueOf(locale))) {
             ctx.error("REPORT_LOCALE", "$.locale", "Ngôn ngữ báo cáo không thuộc danh sách cho phép");
@@ -248,7 +265,7 @@ public final class ReportDefinitionValidator {
                         path + ".printWhen", false, false, 0);
             }
             for (Map<String, Object> element : list(band.get("elements"))) {
-                validateElement(ctx, element, path, printableMm);
+                validateElement(ctx, element, path, printableMm, 0);
             }
         }
         if (detailCount != 1) {
@@ -258,7 +275,7 @@ public final class ReportDefinitionValidator {
     }
 
     private void validateElement(Ctx ctx, Map<String, Object> element, String bandPath,
-                                 double printableMm) {
+                                 double printableMm, int depth) {
         String key = str(element.get("key"));
         String path = bandPath + ".elements." + key;
         double x = lengthMm(map(element.get("x")));
@@ -279,6 +296,13 @@ public final class ReportDefinitionValidator {
         if (format != null && !FORMATS.contains(format)) {
             ctx.error("REPORT_FORMAT", path, "Định dạng không thuộc danh sách cho phép");
         }
+        String type = str(element.get("type"));
+        if (!ELEMENT_TYPES.contains(type)) {
+            ctx.error("REPORT_ELEMENT_TYPE", path,
+                    "Loại phần tử không thuộc danh sách cho phép");
+            return;
+        }
+        validateElementSpec(ctx, element, type, path, printableMm, depth);
         if (element.get("expression") != null) {
             validateExpression(ctx, map(element.get("expression")),
                     path + ".expression", false, false, 0);
@@ -313,6 +337,171 @@ public final class ReportDefinitionValidator {
         }
     }
 
+    /** Per-type spec checks for the catalog elements (fail-closed). */
+    private void validateElementSpec(Ctx ctx, Map<String, Object> element,
+                                     String type, String path,
+                                     double printableMm, int depth) {
+        switch (type) {
+            case "SIGNATURE" -> {
+                if (str(element.get("text")) == null
+                        && element.get("expression") == null) {
+                    ctx.error("REPORT_ELEMENT_TEXT", path,
+                            "Phần tử chữ cần nội dung hoặc biểu thức");
+                }
+            }
+            case "FIELD", "BARCODE", "QR_CODE", "CHECKBOX" -> {
+                if (element.get("expression") == null) {
+                    ctx.error("REPORT_ELEMENT_EXPRESSION", path,
+                            "Phần tử cần biểu thức giá trị");
+                }
+            }
+            case "SHAPE" -> {
+                String kind = str(element.get("shapeKind"));
+                if (kind != null && !Set.of("RECTANGLE", "ELLIPSE",
+                        "ROUNDED_RECTANGLE").contains(kind)) {
+                    ctx.error("REPORT_SHAPE_KIND", path,
+                            "Hình khối không thuộc danh sách cho phép");
+                }
+            }
+            case "LINE" -> {
+                String direction = str(element.get("direction"));
+                if (direction != null && !Set.of("HORIZONTAL",
+                        "VERTICAL").contains(direction)) {
+                    ctx.error("REPORT_LINE_DIRECTION", path,
+                            "Hướng đường kẻ không hợp lệ");
+                }
+            }
+            case "CONTAINER" -> {
+                if (depth >= MAX_CONTAINER_DEPTH) {
+                    ctx.error("REPORT_CONTAINER_DEPTH", path,
+                            "Khung chứa lồng quá sâu");
+                    return;
+                }
+                List<Map<String, Object>> children =
+                        list(map(element.get("container")) == null ? null
+                                : map(element.get("container"))
+                                        .get("elements"));
+                if (children.isEmpty() || children.size() > 100) {
+                    ctx.error("REPORT_CONTAINER_ELEMENTS", path,
+                            "Khung chứa cần từ 1 đến 100 phần tử con");
+                }
+                for (Map<String, Object> child : children) {
+                    validateElement(ctx, child, path, printableMm,
+                            depth + 1);
+                }
+            }
+            case "CROSSTAB" -> {
+                Map<String, Object> spec = map(element.get("crosstab"));
+                if (spec == null
+                        || !ctx.fields.contains(str(spec.get("rowField")))
+                        || !ctx.fields.contains(str(spec.get("columnField")))
+                        || !ctx.fields.contains(str(spec.get("measureField")))) {
+                    ctx.error("REPORT_CROSSTAB_FIELDS", path,
+                            "Bảng chéo cần trường dòng, cột và giá trị hợp lệ");
+                } else if (!AGGREGATIONS.contains(
+                        str(spec.get("aggregation")))) {
+                    ctx.error("REPORT_CROSSTAB_AGGREGATION", path,
+                            "Phép tổng hợp bảng chéo không hợp lệ");
+                }
+                if (spec != null && spec.get("format") != null
+                        && !FORMATS.contains(str(spec.get("format")))) {
+                    ctx.error("REPORT_FORMAT", path,
+                            "Định dạng không thuộc danh sách cho phép");
+                }
+            }
+            case "SUBREPORT" -> {
+                ctx.subreports++;
+                if (ctx.subreports > MAX_SUBREPORTS) {
+                    ctx.error("REPORT_SUBREPORT_LIMIT", path,
+                            "Quá nhiều báo cáo con");
+                }
+                Map<String, Object> spec = map(element.get("subreport"));
+                String reportKey = spec == null ? null
+                        : str(spec.get("reportKey"));
+                if (reportKey == null
+                        || !REPORT_KEY.matcher(reportKey).matches()) {
+                    ctx.error("REPORT_SUBREPORT_KEY", path,
+                            "Báo cáo con phải tham chiếu khoá đã đăng ký");
+                } else if (reportKey.equals(ctx.reportKey)) {
+                    ctx.error("REPORT_SUBREPORT_SELF", path,
+                            "Báo cáo không được chứa chính nó");
+                }
+                if (spec != null) {
+                    for (Map<String, Object> mapping
+                            : list(spec.get("parameters"))) {
+                        if (!KEY.matcher(String.valueOf(
+                                mapping.get("key"))).matches()) {
+                            ctx.error("REPORT_SUBREPORT_PARAMETER", path,
+                                    "Tham số báo cáo con không hợp lệ");
+                        }
+                        validateExpression(ctx,
+                                map(mapping.get("expression")),
+                                path + ".subreport.parameters",
+                                false, false, 0);
+                    }
+                }
+            }
+            case "TOC" -> {
+                List<Map<String, Object>> entries =
+                        list(map(element.get("toc")) == null ? null
+                                : map(element.get("toc")).get("entries"));
+                if (entries.isEmpty() || entries.size() > 100) {
+                    ctx.error("REPORT_TOC_ENTRIES", path,
+                            "Mục lục cần từ 1 đến 100 mục");
+                }
+                for (Map<String, Object> entry : entries) {
+                    String label = str(entry.get("label"));
+                    Object level = entry.get("level");
+                    if (label == null || label.isBlank()
+                            || label.length() > 200
+                            || (level instanceof Number n
+                                    && (n.intValue() < 1
+                                            || n.intValue() > 3))) {
+                        ctx.error("REPORT_TOC_ENTRY", path,
+                                "Mục mục lục không hợp lệ");
+                    }
+                }
+            }
+            case "GAUGE" -> {
+                Map<String, Object> spec = map(element.get("gauge"));
+                if (element.get("expression") == null || spec == null
+                        || !(spec.get("min") instanceof Number min)
+                        || !(spec.get("max") instanceof Number max)
+                        || max.doubleValue() <= min.doubleValue()) {
+                    ctx.error("REPORT_GAUGE_RANGE", path,
+                            "Đồng hồ đo cần biểu thức và khoảng min < max");
+                }
+            }
+            case "SPARKLINE" -> {
+                Map<String, Object> spec = map(element.get("sparkline"));
+                if (spec == null
+                        || !ctx.fields.contains(str(spec.get("valueField")))) {
+                    ctx.error("REPORT_SPARKLINE_FIELD", path,
+                            "Đường xu hướng cần trường giá trị hợp lệ");
+                }
+            }
+            case "MAP" -> {
+                Map<String, Object> spec = map(element.get("map"));
+                if (spec == null
+                        || !ctx.fields.contains(str(spec.get("regionField")))
+                        || (!"COUNT".equals(str(spec.get("aggregation")))
+                                && !ctx.fields.contains(
+                                        str(spec.get("valueField"))))) {
+                    ctx.error("REPORT_MAP_FIELDS", path,
+                            "Bản đồ cần trường vùng và giá trị hợp lệ");
+                } else if (!Set.of("SUM", "COUNT").contains(
+                        str(spec.get("aggregation")))) {
+                    ctx.error("REPORT_MAP_AGGREGATION", path,
+                            "Phép tổng hợp bản đồ chỉ nhận tổng hoặc đếm");
+                }
+            }
+            default -> {
+                // TABLE/CHART/IMAGE/PAGE_NUMBER/PAGE_BREAK: checked
+                // by the shared expression/table/chart paths.
+            }
+        }
+    }
+
     /**
      * @param aggregateScope true inside a variable or table footer, the only
      *                       places aggregate functions may appear
@@ -338,6 +527,10 @@ public final class ReportDefinitionValidator {
                     ctx.error("REPORT_EXPRESSION_LITERAL", path,
                             "Giá trị cố định chỉ nhận chữ, số, đúng/sai hoặc trống");
                 }
+                if (value instanceof String text && text.length() > 500) {
+                    ctx.error("REPORT_EXPRESSION_LITERAL", path,
+                            "Giá trị cố định vượt quá 500 ký tự");
+                }
             }
             case "FIELD" -> requireRef(ctx, ctx.fields, expr, path, "Trường dữ liệu không tồn tại");
             case "PARAMETER" -> requireRef(ctx, ctx.parameters, expr, path,
@@ -349,6 +542,19 @@ public final class ReportDefinitionValidator {
                 if (!FUNCTIONS.contains(function)) {
                     ctx.error("REPORT_EXPRESSION_FUNCTION", path,
                             "Hàm không thuộc danh sách cho phép");
+                }
+                List<Map<String, Object>> fnArgs = list(expr.get("args"));
+                int arity = fnArgs.size();
+                boolean arityOk = switch (function == null ? "" : function) {
+                    case "SUM", "COUNT", "AVERAGE", "MIN", "MAX", "ABS",
+                            "FORMAT_DATE", "FORMAT_NUMBER" -> arity == 1;
+                    case "ROUND" -> arity == 1 || arity == 2;
+                    case "COALESCE" -> arity >= 2 && arity <= 10;
+                    default -> false;
+                };
+                if (FUNCTIONS.contains(function) && !arityOk) {
+                    ctx.error("REPORT_EXPRESSION_ARITY", path,
+                            "Số đối số của hàm không đúng");
                 }
                 boolean aggregate = AGGREGATES.contains(function);
                 if (aggregate && !aggregateScope) {
@@ -395,7 +601,9 @@ public final class ReportDefinitionValidator {
 
     private void requireRef(Ctx ctx, Set<String> known, Map<String, Object> expr,
                             String path, String message) {
-        if (!known.contains(str(expr.get("ref")))) {
+        String ref = str(expr.get("ref"));
+        if (ref == null || !KEY.matcher(ref).matches()
+                || !known.contains(ref)) {
             ctx.error("REPORT_EXPRESSION_REF", path, message);
         }
     }
