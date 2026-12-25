@@ -1,21 +1,39 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Modal, Tag } from 'antd';
+import { Modal, Progress, Tag, Timeline } from 'antd';
 import { formatDateTime, t as tr } from '../i18n';
 import type { Identity } from '../api/types';
 import { describeError, workApi } from '../formspike/api';
 import { isRecord } from '../formspike/normalize';
-import { Btn } from '../ui';
+import { Btn, TextAreaField } from '../ui';
 import { CanonicalIcon } from '../icons';
 import { toastError, toastSuccess } from './ui';
 
 type Row = Record<string, unknown>;
 
+const BLOCKER_KEYS: Record<string, string> = {
+  APPROVAL_SOD_VIOLATION: 'work.approvalBlockerSod',
+  APPROVAL_SNAPSHOT_STALE: 'work.approvalBlockerStale',
+  APPROVAL_FORBIDDEN: 'work.approvalBlockerForbidden',
+  APPROVAL_ALREADY_VOTED: 'work.approvalBlockerVoted',
+  APPROVAL_EXPIRED: 'work.approvalBlockerExpired',
+  APPROVAL_CLOSED: 'work.approvalBlockerClosed',
+};
+
+function voteLabel(decision: string): string {
+  switch (decision) {
+    case 'approve': return tr('work.approve');
+    case 'reject': return tr('work.reject');
+    case 'request-changes': return tr('work.requestChanges');
+    case 'cancel': return tr('common.cancel');
+    default: return decision;
+  }
+}
+
 /**
- * Panel duyệt bản ghi trong chi tiết việc Work: chỉ hiện khi việc
- * gắn với bản ghi chờ duyệt (khai báo generic phía server). Chi
- * tiết đơn lấy qua cổng phân quyền bản ghi — trường ẩn vắng mặt.
- * Duyệt/từ chối/huỷ chạy đúng hành động đã khai, không phải nút
- * Hoàn thành thường.
+ * Panel duyệt bản ghi trong chi tiết việc Work: nội dung đóng băng
+ * (snapshot + hash + version), tiến độ quorum, phiếu đã ghi, quyết
+ * định duyệt/từ chối/yêu cầu sửa/huỷ qua lõi duyệt phía server.
+ * Trường ẩn vắng mặt theo quyền đọc của người xem.
  */
 export function RecordApprovalPanel({ identity, taskId, onChanged }: {
   identity: Identity;
@@ -23,37 +41,62 @@ export function RecordApprovalPanel({ identity, taskId, onChanged }: {
   onChanged: () => void;
 }) {
   const [view, setView] = useState<Row | null>(null);
+  const [loadError, setLoadError] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<string | null>(null);
+  const [note, setNote] = useState('');
 
   const load = useCallback(async () => {
     try {
       setView(await workApi.taskApproval(identity, taskId));
+      setLoadError(false);
     } catch {
       setView(null);
+      setLoadError(true);
     }
   }, [identity, taskId]);
 
   useEffect(() => { void load(); }, [load]);
 
-  if (!view) return null;
+  if (!view) {
+    return loadError ? null : (
+      <div className="card" data-region="work.recordApproval"
+        style={{ padding: 12, margin: '8px 0' }} aria-busy="true">
+        <span className="muted">{tr('common.loading')}</span>
+      </div>
+    );
+  }
   const record = isRecord(view.record) ? view.record : null;
-  const fields = record && isRecord(record.fields)
-    ? record.fields : {};
+  const snapshotFields = isRecord(view.snapshotFields)
+    ? view.snapshotFields : null;
+  const fields = snapshotFields
+    ?? (record && isRecord(record.fields) ? record.fields : {});
   const slaState = String(view.slaState ?? '');
   const dueAt = view.dueAt ? new Date(String(view.dueAt)) : null;
   const open = view.state === 'OPEN';
+  const quorumRequired = Number(view.quorumRequired ?? 1);
+  const approvals = Number(view.approvals ?? 0);
+  const votes = Array.isArray(view.votes)
+    ? view.votes.filter(isRecord) : [];
+  const blocker = typeof view.decideBlocker === 'string'
+    ? BLOCKER_KEYS[view.decideBlocker] : undefined;
 
   const decide = async (decision: string) => {
     setBusy(true);
     try {
-      await workApi.taskApprovalDecision(identity, taskId, decision);
-      toastSuccess(decision === 'approve'
-        ? tr('work.approvalApproved')
-        : decision === 'reject'
-          ? tr('work.approvalRejected')
-          : tr('work.approvalCancelled'));
+      const result = await workApi.taskApprovalDecision(
+        identity, taskId, decision, note.trim() || undefined);
+      toastSuccess(result.completed === false
+        ? tr('work.approvalVoteRecorded')
+        : decision === 'approve'
+          ? tr('work.approvalApproved')
+          : decision === 'reject'
+            ? tr('work.approvalRejected')
+            : decision === 'request-changes'
+              ? tr('work.approvalChangesRequested')
+              : tr('work.approvalCancelled'));
       setConfirm(null);
+      setNote('');
       onChanged();
       await load();
     } catch (e) {
@@ -71,6 +114,16 @@ export function RecordApprovalPanel({ identity, taskId, onChanged }: {
         <strong>{String(view.label ?? tr('work.approval'))}</strong>
         {record && (
           <Tag>{String(record.status ?? '—')}</Tag>
+        )}
+        {typeof view.snapshotHash === 'string' && (
+          <Tag title={view.snapshotHash}>
+            {tr('work.approvalSnapshot')} v
+            {String(view.snapshotVersion ?? 1)} · #
+            {view.snapshotHash.slice(0, 8)}
+          </Tag>
+        )}
+        {view.snapshotStale === true && (
+          <Tag color="red">{tr('work.approvalStale')}</Tag>
         )}
         {open && slaState === 'breached' && (
           <Tag color="red">{tr('work.approvalOverdue')}</Tag>
@@ -101,6 +154,47 @@ export function RecordApprovalPanel({ identity, taskId, onChanged }: {
       ) : (
         <p className="muted">{tr('work.approvalNoAccess')}</p>
       )}
+      {quorumRequired > 1 && (
+        <div style={{ margin: '8px 0' }}>
+          <span className="muted">
+            {tr('work.approvalQuorum')}: {approvals}/
+            {quorumRequired}
+          </span>
+          <Progress percent={Math.round(
+            (approvals / quorumRequired) * 100)} size="small"
+            showInfo={false} />
+        </div>
+      )}
+      {votes.length > 0 && (
+        <Timeline style={{ marginTop: 8 }} items={votes.map(
+          (vote, index) => ({
+            key: index,
+            color: vote.decision === 'approve' ? 'green'
+              : vote.decision === 'reject' ? 'red' : 'orange',
+            content: (
+              <span>
+                <strong>{String(vote.voterUser ?? '')}</strong>
+                {vote.onBehalfOf
+                  ? <span className="muted">
+                      {' '}({tr('work.approvalOnBehalfOf')}{' '}
+                      {String(vote.onBehalfOf)})
+                    </span>
+                  : null}
+                {' · '}{voteLabel(String(vote.decision ?? ''))}
+                {vote.note
+                  ? <span className="muted">
+                      {' '}· {String(vote.note)}
+                    </span>
+                  : null}
+              </span>
+            ),
+          }))} />
+      )}
+      {open && blocker && (
+        <p className="muted" role="status">
+          {tr(blocker as Parameters<typeof tr>[0])}
+        </p>
+      )}
       {open && record && (
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
           {view.canApprove === true && (
@@ -118,6 +212,12 @@ export function RecordApprovalPanel({ identity, taskId, onChanged }: {
               {tr('work.reject')}
             </Btn>
           )}
+          {view.canRequestChanges === true && (
+            <Btn variant="secondary" loading={busy}
+              onClick={() => setConfirm('request-changes')}>
+              {tr('work.requestChanges')}
+            </Btn>
+          )}
           {view.canCancel === true && (
             <Btn variant="secondary" loading={busy}
               onClick={() => setConfirm('cancel')}>
@@ -127,14 +227,15 @@ export function RecordApprovalPanel({ identity, taskId, onChanged }: {
         </div>
       )}
       <Modal centered open={confirm != null}
-        title={confirm === 'approve' ? tr('work.approve')
-          : confirm === 'reject' ? tr('work.reject')
-            : tr('common.cancel')}
+        title={confirm ? voteLabel(confirm) : ''}
         onCancel={() => setConfirm(null)}
         onOk={() => confirm && void decide(confirm)}
         okButtonProps={{ loading: busy }}
         destroyOnHidden>
         <p>{tr('work.approvalConfirm')}</p>
+        <TextAreaField rows={3} value={note}
+          placeholder={tr('work.approvalNote')}
+          onChange={(event) => setNote(event.target.value)} />
       </Modal>
     </div>
   );
