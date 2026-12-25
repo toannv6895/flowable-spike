@@ -1,3 +1,7 @@
+# Merge-all integrator 2026-12-25 exact re-measure: persona (security api 10/59->11/66,
+# security->audit 8->10, security->web 3->4) + typed contract (design api 12/29->13/46,
+# design->engineshared 43->46) + template/datasource (recordstore->recordmodel 93->95);
+# cross 1321->1329, kernel 141->143. No new module/edge/pair, exact, no buffer.
 # Report definition HTTP wiring 2026-12-25 (Senior QA/Architect):
 # ReportDefinitionController noi draft/publish/versions/ACL da co
 # o service/store nhung chua co HTTP caller. Chi dung port da co
@@ -599,7 +603,7 @@
 # kernelImports +1 (ApiHeaders), apiSurfaceDesign +1 (model type
 # Bao cao), apiSurfaceReport tripwire tu dau. Exact, no buffer.
 metric.modules=43
-metric.crossModuleImports=1321
+metric.crossModuleImports=1329
 metric.moduleEdges=224
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
@@ -608,7 +612,7 @@ metric.tierViolationPairs=0
 metric.tierViolationEdges=0
 metric.domainFrameworkImports=11
 metric.apiOwnInfrastructureImports=0
-metric.kernelImports=141
+metric.kernelImports=143
 metric.kernelClasses=7
 metric.kernelPublicMembers=43
 metric.apiSurfaceContentClasses=12
@@ -634,8 +638,8 @@ metric.frameworkApiSecrets=0
 metric.apiSurfaceWebClasses=7
 metric.apiSurfaceWebPublicMembers=43
 metric.frameworkApiWeb=13
-metric.apiSurfaceSecurityClasses=10
-metric.apiSurfaceSecurityPublicMembers=59
+metric.apiSurfaceSecurityClasses=11
+metric.apiSurfaceSecurityPublicMembers=66
 metric.frameworkApiSecurity=4
 metric.apiSurfaceIdentityClasses=6
 metric.apiSurfaceIdentityPublicMembers=0
@@ -643,8 +647,8 @@ metric.frameworkApiIdentity=1
 metric.apiSurfaceOrgClasses=4
 metric.apiSurfaceOrgPublicMembers=32
 metric.frameworkApiOrg=2
-metric.apiSurfaceDesignClasses=12
-metric.apiSurfaceDesignPublicMembers=29
+metric.apiSurfaceDesignClasses=13
+metric.apiSurfaceDesignPublicMembers=46
 metric.frameworkApiDesign=6
 metric.apiSurfaceUsermodelClasses=0
 metric.apiSurfaceUsermodelPublicMembers=0
@@ -773,7 +777,7 @@ edge.design->datadictionary=2
 edge.design->dataobject=2
 edge.design->decisionservice=3
 edge.design->dmn=5
-edge.design->engineshared=43
+edge.design->engineshared=46
 edge.design->eventregistry=2
 edge.design->form=7
 edge.design->history=2
@@ -867,7 +871,7 @@ edge.recordmodel->expression=12
 edge.recordstore->expression=14
 edge.recordstore->audit=4
 edge.recordstore->org=3
-edge.recordstore->recordmodel=93
+edge.recordstore->recordmodel=95
 edge.recordstore->engineshared=3
 edge.recordstore->security=1
 edge.report->audit=3
@@ -882,11 +886,11 @@ edge.search->identity=1
 edge.search->security=4
 edge.search->web=2
 edge.security->assignment=3
-edge.security->audit=8
+edge.security->audit=10
 edge.security->identity=4
 edge.security->engineshared=2
 edge.security->org=5
-edge.security->web=3
+edge.security->web=4
 edge.serviceregistry->engineshared=1
 edge.serviceregistry->secrets=12
 edge.serviceregistry->security=1
