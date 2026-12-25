@@ -257,6 +257,19 @@ describe("designerModel", () => {
     const off = setPagelessEnabled(withView, false);
     expect(off.views?.pageless?.enabled).toBe(false);
     expect(off.bands).toBe(def.bands);
+    // Moi muc pageless co ten hien thi (khong "Muc" trong).
+    for (const section of withView.views!.pageless!.sections) {
+      expect(section.title?.trim()).toBeTruthy();
+    }
+  });
+
+  it("addElement gian dai chua phan tu cao (chart khong de chan trang)", () => {
+    const def = createEmptyReport("r", "R");
+    const chart = defaultElement("CHART", def);
+    const next = addElement(def, "summary", chart);
+    const summary = next.bands.find((b) => b.key === "summary")!;
+    expect(summary.height.value)
+      .toBeGreaterThanOrEqual(chart.y.value + chart.height.value);
   });
 
   it("parseSampleJson inference + tu choi JSON sai", () => {

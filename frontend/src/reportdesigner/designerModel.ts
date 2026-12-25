@@ -246,7 +246,14 @@ export function addElement(
   bandKey: string,
   element: ReportElement,
 ): ReportDefinition {
-  return mapBand(def, bandKey, (b) => ({ ...b, elements: [...b.elements, element] }));
+  return mapBand(def, bandKey, (b) => ({
+    ...b,
+    // Grow the band to contain the new element: a 72mm chart dropped
+    // in a 12mm summary band must not spill over the page footer.
+    height: mm(Math.max(b.height.value,
+      element.y.value + element.height.value)),
+    elements: [...b.elements, element],
+  }));
 }
 
 export function removeElement(
@@ -479,7 +486,9 @@ export function derivePagelessSections(
       || band.type === "GROUP_FOOTER") {
       sections.push({
         key: `band-${band.key}`,
-        title: band.type === "DETAIL" ? "Chi tiết" : undefined,
+        title: band.type === "DETAIL" ? "Chi tiết"
+          : band.type === "GROUP_HEADER" ? "Đầu nhóm"
+            : "Cuối nhóm",
         bandKeys: [band.key],
       });
     }
@@ -492,7 +501,9 @@ export function derivePagelessSections(
   }
   const footer = def.bands.filter((b) => b.type === "PAGE_FOOTER")
     .map((b) => b.key);
-  if (footer.length) sections.push({ key: "foot", bandKeys: footer });
+  if (footer.length) {
+    sections.push({ key: "foot", title: "Chân trang", bandKeys: footer });
+  }
   return sections;
 }
 

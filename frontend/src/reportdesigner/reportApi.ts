@@ -52,14 +52,24 @@ async function reportFetch(
   return response;
 }
 
-export async function renderReport(
+export type ReportRenderResult = {
+  blob: Blob;
+  /** X-Report-Mode from the server: "sample" when the preview fell
+   * back to synthetic rows; the UI must label it as sample data. */
+  mode: string | null;
+  sample: boolean;
+  rowCount: number | null;
+  truncated: boolean;
+};
+
+export async function renderReportWithMeta(
   identity: Identity,
   action: ReportRenderAction,
   definition: ReportDefinition,
   format: ReportExportFormat = "PDF",
   parameters: Record<string, unknown> = {},
   sampleRows?: Record<string, unknown>[],
-): Promise<Blob> {
+): Promise<ReportRenderResult> {
   const response = await reportFetch(identity, `/${action}`, {
     method: "POST",
     body: JSON.stringify({
@@ -70,7 +80,28 @@ export async function renderReport(
         ? { rows: sampleRows ?? [] } : {}),
     }),
   });
-  return response.blob();
+  const rows = response.headers.get("X-Report-Rows");
+  return {
+    blob: await response.blob(),
+    mode: response.headers.get("X-Report-Mode"),
+    sample: response.headers.get("X-Report-Sample") === "true"
+      || response.headers.get("X-Report-Mode") === "sample",
+    rowCount: rows == null ? null : Number(rows),
+    truncated: response.headers.get("X-Report-Truncated") === "true",
+  };
+}
+
+export async function renderReport(
+  identity: Identity,
+  action: ReportRenderAction,
+  definition: ReportDefinition,
+  format: ReportExportFormat = "PDF",
+  parameters: Record<string, unknown> = {},
+  sampleRows?: Record<string, unknown>[],
+): Promise<Blob> {
+  const result = await renderReportWithMeta(
+    identity, action, definition, format, parameters, sampleRows);
+  return result.blob;
 }
 
 export type ReportValidationIssue = {

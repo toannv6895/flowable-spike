@@ -91,7 +91,7 @@
 
 .rd-workspace {
   display: grid;
-  grid-template-columns: 264px minmax(0, 1fr) 320px;
+  grid-template-columns: 280px minmax(0, 1fr) 312px;
   min-height: 0;
   height: 100%;
 }
@@ -129,15 +129,17 @@
 .rd-panel-body > * { flex: none; }
 .rd-panel-body {
   flex: 1 1 auto; min-height: 0; overflow-y: auto;
-  display: flex; flex-direction: column; gap: 10px; padding: 12px;
+  display: flex; flex-direction: column; gap: 8px; padding: 10px;
 }
+.rd-palette-search { display: flex; gap: 6px; }
+.rd-palette-search .ant-input-affix-wrapper { flex: 1 1 auto; min-width: 0; }
 .rd-group-title { font-size: 12px; font-weight: 600; color: var(--ds-text-muted); }
 .rd-group-title-row { display: flex; align-items: center; justify-content: space-between; }
 
-.rd-palette-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.rd-palette-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
 .rd-tile {
-  display: flex; flex-direction: column; align-items: center;
-  justify-content: center; gap: 4px; height: 52px; padding: 4px;
+  display: flex; flex-direction: row; align-items: center;
+  justify-content: flex-start; gap: 7px; height: 34px; padding: 0 8px;
   border: 1px solid var(--ds-border-subtle);
   border-radius: var(--ds-radius);
   background: var(--ds-surface); color: var(--ds-text);
@@ -145,8 +147,16 @@
 }
 .rd-tile:hover:not(:disabled) { border-color: var(--ds-primary); color: var(--ds-primary); }
 .rd-tile:disabled { opacity: .5; cursor: default; }
-.rd-tile-icon { font-size: 19px; line-height: 1; }
-.rd-palette-group { display: flex; flex-direction: column; gap: 8px; }
+.rd-tile-icon {
+  display: inline-flex; flex: none; font-size: 16px; line-height: 1;
+  color: var(--ds-text-muted);
+}
+.rd-tile:hover:not(:disabled) .rd-tile-icon { color: var(--ds-primary); }
+.rd-tile-label {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rd-palette-group { display: flex; flex-direction: column; gap: 5px; }
 .rd-palette-group.rd-palette-bands { margin-top: auto; }
 
 .rd-source-name {
@@ -276,7 +286,11 @@
 }
 .rd-band.detail { flex: 1 1 auto; }
 .rd-band.footer { margin-top: auto; border-bottom: 0; border-top: 1px dashed var(--ds-border-mid); }
-.rd-band.selected { background: var(--ds-primary-tint); }
+.rd-band.selected {
+  background: color-mix(in srgb, var(--ds-primary) 4%, transparent);
+  box-shadow: inset 0 1px 0 var(--ds-primary-tint-solid),
+    inset 0 -1px 0 var(--ds-primary-tint-solid);
+}
 .rd-band.selected::before {
   content: ""; position: absolute; left: 0; top: 0; bottom: 0;
   width: 3px; background: var(--ds-primary); z-index: 3;
@@ -340,13 +354,16 @@
 .rd-element {
   position: absolute; box-sizing: border-box;
   display: flex; align-items: center;
-  padding: 1px 4px; overflow: visible;
+  padding: 1px 4px; overflow: hidden;
   border: 1px solid transparent; border-radius: 2px;
   background: transparent; font-size: 12px;
   cursor: move; user-select: none; touch-action: none;
 }
 .rd-element:hover { border-color: var(--ds-border-mid); }
-.rd-element.selected { border: 2px solid var(--ds-primary); padding: 0 3px; background: var(--ds-surface); z-index: 4; }
+.rd-element.selected {
+  border: 2px solid var(--ds-primary); padding: 0 3px;
+  background: var(--ds-surface); z-index: 4; overflow: visible;
+}
 .rd-element:focus-visible { outline: 2px solid var(--ds-primary); outline-offset: 1px; }
 .rd-element.locked { cursor: default; }
 .rd-element.type-text { font-weight: 600; }
@@ -376,12 +393,23 @@
     var(--ds-text) 9px 10px, transparent 10px 14px);
 }
 .rd-qr {
-  display: block; width: 100%; height: 100%; min-height: 24px;
-  background:
-    linear-gradient(45deg, var(--ds-text) 25%, transparent 25%) 0 0 / 12px 12px,
-    linear-gradient(-45deg, var(--ds-text) 25%, transparent 25%) 0 0 / 12px 12px;
-  opacity: .75;
+  position: relative; display: block; width: 100%; height: 100%;
+  min-height: 24px; background-color: var(--ds-surface);
+  background-image:
+    conic-gradient(var(--ds-text) 25%, transparent 0 50%,
+      var(--ds-text) 0 75%, transparent 0);
+  background-size: 7px 7px; opacity: .8;
 }
+.rd-qr::before, .rd-qr::after, .rd-qr > i {
+  content: ""; position: absolute; width: 27%; aspect-ratio: 1;
+  box-sizing: border-box; border: 3px solid var(--ds-text);
+  background:
+    linear-gradient(var(--ds-text), var(--ds-text)) center / 46% 46%
+      no-repeat, var(--ds-surface);
+}
+.rd-qr::before { left: 4%; top: 4%; }
+.rd-qr::after { right: 4%; top: 4%; }
+.rd-qr > i { left: 4%; bottom: 4%; }
 .rd-signature {
   display: flex; flex-direction: column; align-items: center;
   justify-content: flex-end; gap: 4px; width: 100%; height: 100%;
@@ -495,7 +523,13 @@
   display: flex; align-items: center; justify-content: space-between;
   gap: 12px; font-size: 12px; color: var(--ds-text);
 }
-.rd-checks { display: flex; flex-direction: column; gap: 8px; }
+.rd-checks {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+}
+.rd-checks .ant-checkbox-wrapper {
+  margin-inline-start: 0; min-height: 28px;
+  display: inline-flex; align-items: center;
+}
 .rd-color {
   width: 44px; height: 28px; padding: 2px; cursor: pointer;
   border: 1px solid var(--ds-border-subtle);
@@ -769,8 +803,9 @@
 /* Integrator UI fixes 2026-12-25: detail fill, empty state,
    preview summary anchored to panel bottom. */
 .rd-detail-ghost {
-  -webkit-mask-image: linear-gradient(to bottom, #000 72%, transparent);
-  mask-image: linear-gradient(to bottom, #000 72%, transparent);
+  opacity: .3;
+  -webkit-mask-image: linear-gradient(to bottom, #000 55%, transparent);
+  mask-image: linear-gradient(to bottom, #000 55%, transparent);
 }
 .rd-detail-empty {
   position: absolute; inset: 16px;
@@ -782,7 +817,8 @@
 }
 .rd-detail-empty .anticon { font-size: 26px; }
 .rd-prop-body { display: flex; flex-direction: column; }
-.rd-preview-summary { margin-top: auto; }
+.rd-preview-summary, .rd-prop-summary { margin-top: auto; }
+.rd-panel-head .rd-sample-tag { margin-left: auto; }
 .rd-summary-list {
   display: flex; flex-direction: column; gap: 6px; margin: 0;
   padding: 10px 12px; background: var(--ds-surface-2);

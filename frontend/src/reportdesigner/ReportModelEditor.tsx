@@ -12,7 +12,7 @@ import ReportDesigner, { type ReportExportFormat } from "./ReportDesigner";
 import { createEmptyReport } from "./designerModel";
 import {
   downloadBlob, fetchReportDataset, parseReportDefinition,
-  printBlob, renderReport,
+  printBlob, renderReport, renderReportWithMeta,
 } from "./reportApi";
 import { sampleValue } from "./designerModel";
 import type { DatasetField, ReportDefinition } from "./reportTypes";
@@ -43,6 +43,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
+  const [previewMode, setPreviewMode] = useState<string | null>(null);
   const [dataSources, setDataSources] =
     useState<{ key: string; label: string }[]>([]);
   const previewUrlRef = useRef<string | null>(null);
@@ -135,11 +136,14 @@ export function ReportModelEditor({ identity, model, saveTabId,
         ? [0, 1, 2].map((row) => Object.fromEntries(
           def.dataset.fields.map((f) => [f.key, sampleValue(f, row)])))
         : undefined;
-      const blob = await renderReport(
+      const result = await renderReportWithMeta(
         identity, useSample ? "preview/sample" : "preview",
         def, "PDF", parameters, sampleRows);
+      // Server may fall back to synthetic rows (no EXPORT grant):
+      // X-Report-Mode: sample must reach the UI label.
+      setPreviewMode(result.sample ? "sample" : result.mode);
       if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
-      const url = URL.createObjectURL(blob);
+      const url = URL.createObjectURL(result.blob);
       previewUrlRef.current = url;
       setPreviewUrl(url);
     } catch (e) {
@@ -158,13 +162,14 @@ export function ReportModelEditor({ identity, model, saveTabId,
     setPreviewLoading(true);
     setPreviewError(null);
     try {
-      const blob = await renderReport(
+      const result = await renderReportWithMeta(
         identity, "preview/sample",
         { ...def, page: { ...def.page,
           watermark: def.page.watermark ?? "MẪU" } },
         "PDF", {}, rows);
+      setPreviewMode("sample");
       if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
-      const url = URL.createObjectURL(blob);
+      const url = URL.createObjectURL(result.blob);
       previewUrlRef.current = url;
       setPreviewUrl(url);
     } catch (e) {
@@ -265,6 +270,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
         void exportReport(def, format, parameters)}
       onPrint={(def, parameters) => void printReport(def, parameters)}
       previewUrl={previewUrl}
+      previewMode={previewMode}
       previewLoading={previewLoading}
       previewError={previewError}
       dataSources={dataSources}

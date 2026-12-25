@@ -44,7 +44,7 @@ import { ExpressionBuilder } from "./ExpressionBuilder";
 import { TableWizard } from "./TableWizard";
 import PagelessViewer from "./PagelessViewer";
 import {
-  ELEMENT_CATALOG, ELEMENT_GROUPS, filterCatalog,
+  ELEMENT_GROUPS, filterCatalog,
 } from "./elementCatalog";
 import {
   BARCODE_SYMBOLOGIES, CHART_TYPES, MATRIX_AGGREGATIONS,
@@ -88,6 +88,9 @@ export type ReportDesignerProps = {
   readOnly?: boolean;
   permissionDenied?: boolean;
   previewUrl?: string | null;
+  /** Server X-Report-Mode: "sample" when preview fell back to
+   * synthetic rows (no EXPORT grant / sample rows); labelled in UI. */
+  previewMode?: string | null;
   previewLoading?: boolean;
   previewError?: string | null;
   dataSources?: { key: string; label: string }[];
@@ -151,6 +154,7 @@ export default function ReportDesigner({
   dirty = false, saving = false, readOnly = false,
   permissionDenied = false,
   previewUrl = null, previewLoading = false, previewError = null,
+  previewMode = null,
   dataSources = [], onDataSourceChange,
 }: ReportDesignerProps) {
   const locked = readOnly || permissionDenied;
@@ -578,7 +582,8 @@ export default function ReportDesigner({
           </span>
         );
       case "BARCODE": return <span className="rd-barcode" aria-hidden />;
-      case "QR_CODE": return <span className="rd-qr" aria-hidden />;
+      case "QR_CODE":
+        return <span className="rd-qr" aria-hidden><i /></span>;
       case "SIGNATURE":
         return (
           <span className="rd-signature">
@@ -926,9 +931,27 @@ export default function ReportDesigner({
 
   const addPanel = (
     <div className="rd-panel-body">
-      <Input size="small" allowClear prefix={<SearchOutlined aria-hidden />}
-        placeholder="Tìm phần tử" aria-label="Tìm phần tử"
-        value={addQuery} onChange={(e) => setAddQuery(e.target.value)} />
+      <div className="rd-palette-search">
+        <Input size="small" allowClear
+          prefix={<SearchOutlined aria-hidden />}
+          placeholder="Tìm phần tử" aria-label="Tìm phần tử"
+          value={addQuery} onChange={(e) => setAddQuery(e.target.value)} />
+        <Dropdown disabled={locked} menu={{
+          items: BAND_ADDABLE
+            .filter((type) => type === "GROUP_HEADER"
+              || type === "GROUP_FOOTER"
+              || !value.bands.some((b) => b.type === type))
+            .map((type) => ({
+              key: type, label: BAND_LABEL[type],
+              onClick: () => emit(addBand(value, type)),
+            })),
+        }}>
+          <Button size="small" disabled={locked}
+            icon={<PlusOutlined aria-hidden />}>
+            Dải
+          </Button>
+        </Dropdown>
+      </div>
       {ELEMENT_GROUPS.map((group) => {
         const entries = filterCatalog(
           addQuery, (t) => ELEMENT_LABEL[t])
@@ -967,7 +990,9 @@ export default function ReportDesigner({
                     <span className="rd-tile-icon">
                       {ELEMENT_ICON[entry.type]}
                     </span>
-                    <span>{ELEMENT_LABEL[entry.type]}</span>
+                    <span className="rd-tile-label">
+                      {ELEMENT_LABEL[entry.type]}
+                    </span>
                   </button>
                 ))}
               </div>
@@ -975,27 +1000,6 @@ export default function ReportDesigner({
           </div>
         );
       })}
-      <p className="rd-muted rd-palette-count">
-        {ELEMENT_CATALOG.length} phần tử
-      </p>
-      <div className="rd-palette-group rd-palette-bands">
-        <div className="rd-group-title">Dải</div>
-        <Dropdown disabled={locked} menu={{
-          items: BAND_ADDABLE
-            .filter((type) => type === "GROUP_HEADER"
-              || type === "GROUP_FOOTER"
-              || !value.bands.some((b) => b.type === type))
-            .map((type) => ({
-              key: type, label: BAND_LABEL[type],
-              onClick: () => emit(addBand(value, type)),
-            })),
-        }}>
-          <Button size="small" block disabled={locked}
-            icon={<PlusOutlined aria-hidden />}>
-            Thêm dải
-          </Button>
-        </Dropdown>
-      </div>
     </div>
   );
 
@@ -1513,8 +1517,12 @@ export default function ReportDesigner({
                   const isBandSelected = bandKey === band.key
                     && selection.length === 0;
                   const isCollapsed = collapsed.has(band.key);
+                  const contentMm = band.elements.reduce(
+                    (max, el) => Math.max(max,
+                      el.y.value + el.height.value), 0);
                   const bandH = isCollapsed ? 7 * pxPerMm
-                    : Math.max(34, band.height.value * pxPerMm);
+                    : Math.max(34, band.height.value * pxPerMm,
+                      contentMm * pxPerMm);
                   const bandIssues = issues.filter(
                     (i) => i.bandKey === band.key && !i.elementKey);
                   return (
@@ -1733,8 +1741,8 @@ export default function ReportDesigner({
                                 * pxPerMm,
                               width: table.width.value * pxPerMm,
                             }}>
-                            {Array.from({ length: Math.max(5,
-                              Math.min(28, Math.floor((
+                            {Array.from({ length: Math.min(5,
+                              Math.max(0, Math.floor((
                                 printableHeightMm(value)
                                 - value.bands
                                   .filter((b) => b.type !== "DETAIL")
@@ -2755,7 +2763,12 @@ export default function ReportDesigner({
 
   const previewPanel = (
     <aside className="rd-panel rd-properties" aria-label="Tham số xem trước">
-      <div className="rd-panel-head">Xem trước</div>
+      <div className="rd-panel-head">
+        Xem trước
+        {previewMode === "sample" && (
+          <span className="rd-sample-tag">Dữ liệu mẫu</span>
+        )}
+      </div>
       <div className="rd-prop-body">
         {(value.parameters ?? []).length > 0 && (
           <div className="rd-prop-section">
@@ -2774,6 +2787,8 @@ export default function ReportDesigner({
                       (s) => ({ ...s, [param.key]: v ?? "" }))} />
                 ) : param.type === "DATE" || param.type === "DATETIME" ? (
                   <DatePicker size="small" className="rd-full"
+                    placeholder={param.type === "DATE"
+                      ? "Chọn ngày" : "Chọn ngày giờ"}
                     aria-label={param.label}
                     format={param.type === "DATE"
                       ? "DD/MM/YYYY" : "DD/MM/YYYY HH:mm"}
@@ -2831,7 +2846,8 @@ export default function ReportDesigner({
           <div className="rd-group-title">Tóm tắt</div>
           <dl className="rd-summary-list">
             <div><dt>Nguồn dữ liệu</dt><dd>
-              {value.dataset.sourceKey
+              {previewMode === "sample" ? "Dữ liệu mẫu"
+                : value.dataset.sourceKey
                 ? (dataSources.find(
                     (d) => d.key === value.dataset.sourceKey)?.label
                   ?? "Loại bản ghi")
@@ -2891,13 +2907,33 @@ export default function ReportDesigner({
                     } },
                   });
                 }} />
-              <span>{section.title ?? "Mục"}</span>
+              <span>{section.title
+              ?? BAND_LABEL[value.bands.find(
+                (b) => b.key === section.bandKeys[0])?.type
+                ?? "DETAIL"]}</span>
             </label>
           ))}
         </div>
         <Button block onClick={() => switchMode("design")}>
           Quay lại thiết kế
         </Button>
+        <div className="rd-prop-section rd-prop-summary">
+          <div className="rd-group-title">Tóm tắt</div>
+          <dl className="rd-summary-list">
+            <div><dt>Mục hiển thị</dt><dd>
+              {(value.views?.pageless?.sections ?? [])
+                .filter((s) => !s.hidden).length}
+              /{(value.views?.pageless?.sections ?? []).length}
+            </dd></div>
+            <div><dt>Dải</dt><dd>{value.bands.length}</dd></div>
+            <div><dt>Trường</dt>
+              <dd>{value.dataset.fields.length}</dd></div>
+            <div><dt>Khổ giấy khi in</dt><dd>
+              {value.page.size} · {value.page.orientation === "LANDSCAPE"
+                ? "Ngang" : "Dọc"}
+            </dd></div>
+          </dl>
+        </div>
       </div>
     </aside>
   );
@@ -2942,6 +2978,27 @@ export default function ReportDesigner({
         {elementProps}
         {!primary && bandProps}
         {pageProps}
+        {(primary || selectedBand) && (
+          <div className="rd-prop-section rd-prop-summary">
+            <div className="rd-group-title">Tóm tắt báo cáo</div>
+            <dl className="rd-summary-list">
+              <div><dt>Khổ giấy</dt><dd>
+                {value.page.size} · {value.page.orientation === "LANDSCAPE"
+                  ? "Ngang" : "Dọc"} · vùng in {Math.round(printable)} mm
+              </dd></div>
+              <div><dt>Dải</dt><dd>{value.bands.length}</dd></div>
+              <div><dt>Phần tử</dt><dd>
+                {value.bands.reduce(
+                  (sum, b) => sum + b.elements.length, 0)}
+              </dd></div>
+              <div><dt>Vấn đề</dt><dd>
+                {issues.length === 0 ? "Không có"
+                  : `${errorCount} lỗi · `
+                    + `${issues.length - errorCount} cảnh báo`}
+              </dd></div>
+            </dl>
+          </div>
+        )}
       </div>
     </aside>
   );

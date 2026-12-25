@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createEmptyReport } from "./designerModel";
 import {
   fetchReportDataset, parseReportDefinition, renderReport,
-  validateReport,
+  renderReportWithMeta, validateReport,
 } from "./reportApi";
 
 // Integrator 2026-12-25: contract /api/report-templates/*, preview
@@ -74,6 +74,20 @@ describe("reportApi", () => {
     expect(fields[0].key).toBe("customer");
     expect(String(fetchMock.mock.calls[2][0]))
       .toBe("/api/report-templates/datasets/invoice");
+  });
+
+  it("X-Report-Mode sample duoc doc thanh nhan mau", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () =>
+      new Response(new Blob(["%PDF"]), { status: 200, headers: {
+        "X-Report-Mode": "sample", "X-Report-Sample": "true",
+        "X-Report-Rows": "3", "X-Report-Truncated": "false",
+      } })));
+    const result = await renderReportWithMeta(
+      identity, "preview", createEmptyReport("r", "R"));
+    expect(result.mode).toBe("sample");
+    expect(result.sample).toBe(true);
+    expect(result.rowCount).toBe(3);
+    expect(result.truncated).toBe(false);
   });
 
   it("parse definition hop le / hong", () => {
