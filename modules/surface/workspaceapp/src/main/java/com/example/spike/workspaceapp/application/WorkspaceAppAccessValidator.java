@@ -232,6 +232,13 @@ public final class WorkspaceAppAccessValidator {
                 throw WorkspaceAppValidator.invalid(itemAt
                         + ".type must be tenant, app, menu, page or org");
             }
+            if (context != null && context.pageKey() == null
+                    && ("menu".equals(type) || "page".equals(type))) {
+                // Scope menu/page ở cấp app không bao giờ khớp đường
+                // quyết định app: từ chối thay vì đồng bộ gán trơ.
+                throw WorkspaceAppValidator.invalid(itemAt
+                        + ".type menu/page is only valid on page access");
+            }
             scopes.add(new WorkspaceAppAccess.ScopeRef(type,
                     requireScopeKey(type, key, itemAt, context)));
         }

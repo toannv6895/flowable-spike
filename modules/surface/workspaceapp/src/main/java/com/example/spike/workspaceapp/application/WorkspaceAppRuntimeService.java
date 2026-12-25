@@ -406,6 +406,11 @@ public class WorkspaceAppRuntimeService {
     private Map<String, Object> pageView(WorkspaceAppConfigEntity config, WorkspaceAppPageMount mount,
                                          List<Map<String, String>> favorites) {
         Map<String, Object> view = codec.pageView(mount);
+        // Runtime không lộ chủ thể/scope/predicate hàng cho người
+        // xem; chỉ giữ mode để vỏ ứng dụng hiển thị trạng thái khoá.
+        view.put(WorkspaceAppFields.ACCESS,
+                Map.of(WorkspaceAppFields.MODE, mount.access().mode()));
+        view.remove(WorkspaceAppFields.ROW_ACCESS);
         view.put(WorkspaceAppFields.APP_URL, config.getUrlSegment());
         view.put(WorkspaceAppFields.PAGE_URL, mount.urlSegment());
         view.put(WorkspaceAppFields.FAVORITE, favorites.stream()
