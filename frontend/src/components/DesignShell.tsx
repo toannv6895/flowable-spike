@@ -110,6 +110,7 @@ const FormSpikePanel = lazy(() =>
 );
 
 // BPMN kéo theo diagram-js/bpmn-moddle nên lazy để không nặng bundle chính.
+import { EngineModelWithContract } from './contract/TypedContractPanel';
 const BpmnEditor = lazy(() =>
   import('./bpmn/BpmnEditor').then((m) => ({ default: m.BpmnEditor })),
 );
@@ -2023,28 +2024,37 @@ function ModelEditor({ identity, model, onDirtyChange, models, onOpenModel, acti
       );
     case 'bpmn':
       return (
-        <Suspense fallback={<EditorLoading centered />}>
-          <BpmnEditor key={`${model.type}/${model.key}/${model.refKey}`}
-            identity={identity} model={model} active={active}
-            onDirtyChange={onDirtyChange} />
-        </Suspense>
+        <EngineModelWithContract identity={identity}
+          modelType="bpmn" modelKey={model.refKey}>
+          <Suspense fallback={<EditorLoading centered />}>
+            <BpmnEditor key={`${model.type}/${model.key}/${model.refKey}`}
+              identity={identity} model={model} active={active}
+              onDirtyChange={onDirtyChange} />
+          </Suspense>
+        </EngineModelWithContract>
       );
     case 'dmn':
       return (
-        <Suspense fallback={<EditorLoading centered />}>
-          <DmnEditor identity={identity} model={model} onDirtyChange={onDirtyChange} />
-        </Suspense>
+        <EngineModelWithContract identity={identity}
+          modelType="dmn" modelKey={model.refKey}>
+          <Suspense fallback={<EditorLoading centered />}>
+            <DmnEditor identity={identity} model={model} onDirtyChange={onDirtyChange} />
+          </Suspense>
+        </EngineModelWithContract>
       );
     case 'cmmn':
       return (
-        <Suspense fallback={<EditorLoading centered />}>
-          <CmmnEditor identity={identity} model={model} onDirtyChange={onDirtyChange}
+        <EngineModelWithContract identity={identity}
+          modelType="cmmn" modelKey={model.refKey}>
+          <Suspense fallback={<EditorLoading centered />}>
+            <CmmnEditor identity={identity} model={model} onDirtyChange={onDirtyChange}
             onOpenForm={(formKey) => {
               const formModel = models?.find((m) => m.type === 'form'
                 && (m.refKey === formKey || m.key === formKey));
               if (formModel) onOpenModel?.(formModel);
             }} />
-        </Suspense>
+          </Suspense>
+        </EngineModelWithContract>
       );
     case 'report':
       return (
