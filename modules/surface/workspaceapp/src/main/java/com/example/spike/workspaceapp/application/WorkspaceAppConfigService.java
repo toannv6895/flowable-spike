@@ -14,6 +14,7 @@ import com.example.spike.workspaceapp.domain.ErrorCodes;
 import com.example.spike.workspaceapp.domain.WorkspaceAppDefaults;
 import com.example.spike.workspaceapp.domain.WorkspaceAppException;
 import com.example.spike.workspaceapp.domain.WorkspaceAppFields;
+import com.example.spike.workspaceapp.domain.WorkspaceAppAccess;
 import com.example.spike.workspaceapp.domain.WorkspaceAppLayout;
 import com.example.spike.workspaceapp.domain.WorkspaceAppPageMount;
 import com.example.spike.workspaceapp.domain.WorkspaceAppShell;
@@ -39,6 +40,14 @@ public class WorkspaceAppConfigService {
     private final DesignApps apps;
     private final PageDefinitions pageDefinitions;
     private final WorkspaceAppConfigCodec codec;
+    private WorkspaceAppPermissionSync permissionSync =
+            new WorkspaceAppPermissionSync();
+
+    @org.springframework.beans.factory.annotation.Autowired(
+            required = false)
+    void setPermissionSync(WorkspaceAppPermissionSync permissionSync) {
+        this.permissionSync = permissionSync;
+    }
 
     public WorkspaceAppConfigService(WorkspaceAppConfigRepository configs, DesignApps apps,
                                 PageDefinitions pageDefinitions,
@@ -61,6 +70,18 @@ public class WorkspaceAppConfigService {
 
     @Transactional
     public Map<String, Object> saveConfig(String tenantId, String appKey, JsonNode body) {
+        return saveConfig(tenantId, appKey, body, null, Set.of());
+    }
+
+    /**
+     * Lưu cấu hình kèm actor: đồng bộ Permissions (RBAC managed +
+     * rowAccess) chạy trong cùng transaction; rowAccess cần actor
+     * quản trị dữ liệu, thiếu quyền thì toàn bộ lần lưu thất bại.
+     */
+    @Transactional
+    public Map<String, Object> saveConfig(String tenantId, String appKey,
+                                          JsonNode body, String actorUser,
+                                          Set<String> actorGroups) {
         String tenant = tenant(tenantId);
         DesignApps.AppRef app = requireApp(tenant, appKey);
         if (body == null || !body.isObject()) {
@@ -107,6 +128,24 @@ public class WorkspaceAppConfigService {
         List<String> groupsAccess = codec.strings(
                 body.get(WorkspaceAppFields.GROUPS_ACCESS),
                 WorkspaceAppFields.GROUPS_ACCESS);
+        // appAccess là nguồn sự thật khi có mặt; vắng mặt thì suy từ
+        // legacy. Legacy ghi xuống luôn suy ra từ chủ thể user/group
+        // để rollback bản cũ giữ quyền đã khai.
+        WorkspaceAppAccess appAccess = WorkspaceAppAccessValidator
+                .parse(body.get(WorkspaceAppFields.APP_ACCESS),
+                        WorkspaceAppFields.APP_ACCESS,
+                        new WorkspaceAppAccessValidator.Context(
+                                tenant, appKey, null));
+        if (appAccess == null) {
+            appAccess = WorkspaceAppAccessValidator.fromLegacyApp(
+                    usersAccess, groupsAccess);
+        }
+        usersAccess = appAccess.legacyUsers();
+        groupsAccess = appAccess.legacyGroups();
+        // pages gửi kèm mang access/rowAccess từng page; khi có shell,
+        // access đó phủ lên projection để không mất quyền đã khai.
+        List<WorkspaceAppPageMount> submittedPages = parsePages(tenant,
+                appKey, body.get(WorkspaceAppFields.PAGES));
         WorkspaceAppLayout layout = WorkspaceAppValidator.parseLayout(
                 body.get(WorkspaceAppFields.LAYOUT),
                 rawPageUrlSegments(body.get(WorkspaceAppFields.PAGES)));
@@ -115,12 +154,26 @@ public class WorkspaceAppConfigService {
             // Dual-write: shell là nguồn sự thật, pages[] là
             // projection item page để runtime/client cũ tương thích;
             // pages gửi kèm bị bỏ qua, đích page vẫn phải tồn tại.
-            pages = codec.projectPages(layout.shell());
+            pages = codec.projectPages(layout.shell()).stream()
+                    .map(mount -> submittedPages.stream()
+                            .filter(sent -> sent.pageKey()
+                                    .equals(mount.pageKey()))
+                            .findFirst()
+                            .map(sent -> new WorkspaceAppPageMount(
+                                    mount.pageKey(), mount.urlSegment(),
+                                    mount.labelVi(), mount.labelEn(),
+                                    mount.order(),
+                                    sent.access().legacyGroups(),
+                                    mount.icon(), mount.menuGroupVi(),
+                                    mount.menuGroupEn(), mount.hidden(),
+                                    sent.access()))
+                            .orElse(mount))
+                    .toList();
             for (WorkspaceAppPageMount mount : pages) {
                 requirePageExists(tenant, mount.pageKey());
             }
         } else {
-            pages = parsePages(tenant, body.get(WorkspaceAppFields.PAGES));
+            pages = submittedPages;
             // Landing kiểm lại trên pages đã parse thật (segment mặc
             // định theo slug đã được rawPageUrlSegments tính trước).
             if (layout.landingPageUrl() != null && pages.stream()
@@ -132,6 +185,20 @@ public class WorkspaceAppConfigService {
             }
         }
 
+        WorkspaceAppAccess oldAccess = existing == null
+                ? WorkspaceAppAccess.INHERIT
+                : codec.decodeAccess(existing.getAccessJson(),
+                        codec.decodeStrings(
+                                existing.getUsersAccessJson()),
+                        codec.decodeStrings(
+                                existing.getGroupsAccessJson()),
+                        tenant, appKey);
+        List<WorkspaceAppPageMount> oldPages = existing == null
+                ? List.of() : codec.decodePages(existing.getPagesJson());
+        // Đồng bộ trước khi ghi cấu hình, cùng transaction: đồng bộ
+        // lỗi thì rollback toàn bộ, không lưu cấu hình chưa đồng bộ.
+        permissionSync.sync(tenant, appKey, actorUser, actorGroups,
+                oldAccess, oldPages, appAccess, pages);
         Instant now = Instant.now();
         WorkspaceAppConfigEntity config = existing;
         if (config != null) {
@@ -139,14 +206,14 @@ public class WorkspaceAppConfigService {
                     theme, order, codec.encodeStrings(usersAccess),
                     codec.encodeStrings(groupsAccess),
                     codec.encodePages(pages), codec.encodeLayout(layout),
-                    now);
+                    codec.encodeAccess(appAccess), now);
         } else {
             config = new WorkspaceAppConfigEntity(tenant,
                     app.workspaceKey(), appKey, enabled, urlSegment, icon,
                     theme, order, codec.encodeStrings(usersAccess),
                     codec.encodeStrings(groupsAccess),
                     codec.encodePages(pages), codec.encodeLayout(layout),
-                    1, now);
+                    codec.encodeAccess(appAccess), 1, now);
         }
         try {
             // Flush trong transaction để đua tạo mới (chưa có hàng để
@@ -185,6 +252,20 @@ public class WorkspaceAppConfigService {
     public void restoreSnapshot(String tenantId, String appKey, JsonNode snapshot) {
         String tenant = tenant(tenantId);
         if (snapshot == null || snapshot.isNull()) {
+            // Gỡ mounting cũng gỡ managed assignment/grant của app;
+            // rowAccess cũ cần actor quản trị dữ liệu nên đường
+            // rollback không actor sẽ lỗi rõ thay vì để grant mồ côi.
+            configs.findByTenantIdAndAppKeyForUpdate(tenant, appKey)
+                    .ifPresent(existing -> permissionSync.sync(
+                            tenant, appKey, null, Set.of(),
+                            codec.decodeAccess(existing.getAccessJson(),
+                                    codec.decodeStrings(existing
+                                            .getUsersAccessJson()),
+                                    codec.decodeStrings(existing
+                                            .getGroupsAccessJson()),
+                                    tenant, appKey),
+                            codec.decodePages(existing.getPagesJson()),
+                            WorkspaceAppAccess.INHERIT, List.of()));
             configs.deleteByTenantIdAndAppKey(tenant, appKey);
             return;
         }
@@ -392,7 +473,7 @@ public class WorkspaceAppConfigService {
 
     // --- validation / parsing ---
 
-    private List<WorkspaceAppPageMount> parsePages(String tenant, JsonNode node) {
+    private List<WorkspaceAppPageMount> parsePages(String tenant, String appKey, JsonNode node) {
         List<WorkspaceAppPageMount> pages = new ArrayList<>();
         if (node == null || node.isNull()) {
             return pages;
@@ -442,11 +523,27 @@ public class WorkspaceAppConfigService {
             boolean hidden = WorkspaceAppValidator.boolField(item,
                     WorkspaceAppFields.HIDDEN, false,
                     "pages[" + (index - 1) + "]");
+            String at = "pages[" + (index - 1) + "]";
+            WorkspaceAppAccess pageAccess = WorkspaceAppAccessValidator
+                    .parse(item.get(WorkspaceAppFields.ACCESS),
+                            at + ".access",
+                            new WorkspaceAppAccessValidator.Context(
+                                    tenant, appKey, pageKey));
+            if (pageAccess == null) {
+                pageAccess = WorkspaceAppAccessValidator.fromLegacyPage(
+                        codec.strings(accessNode,
+                                at + ".accessPermissions"));
+            }
+            pageAccess = WorkspaceAppAccessValidator
+                    .withExtraRowAccess(pageAccess,
+                            item.get(WorkspaceAppFields.ROW_ACCESS),
+                            at + ".access",
+                            new WorkspaceAppAccessValidator.Context(
+                                    tenant, appKey, pageKey));
             pages.add(new WorkspaceAppPageMount(pageKey, urlSegment,
                     orDefault(labelVi, pageKey), orDefault(labelEn, orDefault(labelVi, pageKey)),
-                    order, codec.strings(accessNode,
-                            "pages[" + (index - 1) + "].accessPermissions"),
-                    icon, groupVi, groupEn, hidden));
+                    order, pageAccess.legacyGroups(),
+                    icon, groupVi, groupEn, hidden, pageAccess));
         }
         return codec.sorted(pages);
     }
@@ -487,8 +584,14 @@ public class WorkspaceAppConfigService {
         view.put(WorkspaceAppFields.LAYOUT,
                 codec.layoutView(codec.decodeLayout(config.getLayoutJson())));
         view.put(WorkspaceAppFields.ORDER, config.getSortOrder());
-        view.put(WorkspaceAppFields.USERS_ACCESS, codec.decodeStrings(config.getUsersAccessJson()));
-        view.put(WorkspaceAppFields.GROUPS_ACCESS, codec.decodeStrings(config.getGroupsAccessJson()));
+        List<String> usersAccess = codec.decodeStrings(config.getUsersAccessJson());
+        List<String> groupsAccess = codec.decodeStrings(config.getGroupsAccessJson());
+        view.put(WorkspaceAppFields.USERS_ACCESS, usersAccess);
+        view.put(WorkspaceAppFields.GROUPS_ACCESS, groupsAccess);
+        view.put(WorkspaceAppFields.APP_ACCESS, codec.accessView(
+                codec.decodeAccess(config.getAccessJson(), usersAccess,
+                        groupsAccess, config.getTenantId(),
+                        config.getAppKey())));
         view.put(WorkspaceAppFields.PAGES, codec.decodePages(config.getPagesJson()).stream()
                 .map(codec::pageView).toList());
         view.put(WorkspaceAppFields.VERSION, config.getVersion());
@@ -511,6 +614,8 @@ public class WorkspaceAppConfigService {
         view.put(WorkspaceAppFields.ORDER, WorkspaceAppDefaults.DEFAULT_ORDER);
         view.put(WorkspaceAppFields.USERS_ACCESS, List.of());
         view.put(WorkspaceAppFields.GROUPS_ACCESS, List.of());
+        view.put(WorkspaceAppFields.APP_ACCESS,
+                codec.accessView(WorkspaceAppAccess.INHERIT));
         view.put(WorkspaceAppFields.PAGES, List.of());
         view.put(WorkspaceAppFields.VERSION, 0);
         view.put(WorkspaceAppFields.UPDATED_AT, null);

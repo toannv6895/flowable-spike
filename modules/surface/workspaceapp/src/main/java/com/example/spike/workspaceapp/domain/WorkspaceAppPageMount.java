@@ -15,12 +15,27 @@ import java.util.List;
 public record WorkspaceAppPageMount(String pageKey, String urlSegment, String labelVi,
                                String labelEn, int order, List<String> accessPermissions,
                                String icon, String menuGroupVi, String menuGroupEn,
-                               boolean hidden) {
+                               boolean hidden, WorkspaceAppAccess access) {
 
     public static final String DEFAULT_ICON = "layout";
 
     public WorkspaceAppPageMount {
-        accessPermissions = accessPermissions == null ? List.of() : List.copyOf(accessPermissions);
+        // access là nguồn sự thật khi có mặt; accessPermissions legacy
+        // suy ra từ chủ thể group để rollback bản cũ giữ nguyên quyền.
+        // access vắng (dữ liệu cũ / constructor cũ) suy ngược từ legacy.
+        if (access == null) {
+            List<WorkspaceAppAccess.Subject> subjects =
+                    (accessPermissions == null ? List.<String>of()
+                            : accessPermissions).stream()
+                            .map(id -> new WorkspaceAppAccess.Subject(
+                                    WorkspaceAppAccess.SUBJECT_GROUP, id))
+                            .toList();
+            access = subjects.isEmpty() ? WorkspaceAppAccess.INHERIT
+                    : new WorkspaceAppAccess(
+                            WorkspaceAppAccess.MODE_RESTRICTED, subjects,
+                            List.of(), List.of());
+        }
+        accessPermissions = access.legacyGroups();
         if (icon == null || icon.isBlank()) {
             icon = DEFAULT_ICON;
         }
@@ -44,7 +59,17 @@ public record WorkspaceAppPageMount(String pageKey, String urlSegment, String la
                                  String labelEn, int order,
                                  List<String> accessPermissions) {
         this(pageKey, urlSegment, labelVi, labelEn, order, accessPermissions,
-                DEFAULT_ICON, null, null, false);
+                DEFAULT_ICON, null, null, false, null);
+    }
+
+    /** Constructor trước access object: quyền suy từ legacy. */
+    public WorkspaceAppPageMount(String pageKey, String urlSegment, String labelVi,
+                                 String labelEn, int order,
+                                 List<String> accessPermissions,
+                                 String icon, String menuGroupVi,
+                                 String menuGroupEn, boolean hidden) {
+        this(pageKey, urlSegment, labelVi, labelEn, order, accessPermissions,
+                icon, menuGroupVi, menuGroupEn, hidden, null);
     }
 
     public boolean hasMenuGroup() {

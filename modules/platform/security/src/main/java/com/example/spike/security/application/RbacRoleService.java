@@ -1387,6 +1387,208 @@ public class RbacRoleService implements RbacAccess {
         });
     }
 
+    // ---- đồng bộ managed (cấu hình ngoài, ví dụ Workspace App) ----
+
+    private static final String MANAGED_DESCRIPTION_PREFIX = "managed:";
+
+    /**
+     * Materialize role managed + gán user/group theo cấu hình nguồn.
+     * Role mang dấu {@code managed:<source>} trong mô tả; role cùng
+     * khoá nhưng không mang dấu này là của admin — từ chối thay vì
+     * ghi đè. Chỉ gán có {@code reason} đúng nguồn mới bị gỡ khi
+     * không còn khai báo; gán admin tự tạo giữ nguyên. Gán managed
+     * không hạn dùng vì vòng đời gắn với cấu hình nguồn (gỡ khi cấu
+     * hình đổi), khác gán trực tiếp của admin bắt buộc hạn. Chủ thể
+     * chưa có trong danh mục vẫn được materialize: gán trơ cho tới
+     * khi chủ thể tồn tại, khớp ngữ nghĩa danh sách cấu hình nguồn
+     * khai trước; SoD tĩnh vẫn chặn.
+     */
+    @Override
+    @Transactional
+    public ManagedSyncResult syncManagedAccess(String tenantId,
+                                               String actor,
+                                               ManagedAccessSync sync) {
+        if (sync == null || sync.source() == null
+                || sync.source().isBlank()
+                || sync.source().length() > MAX_TEXT) {
+            throw RbacException.invalid("source managed không hợp lệ");
+        }
+        requireRoleKey(sync.roleKey());
+        List<Grant> grants = sync.grants() == null ? List.of()
+                : sync.grants();
+        if (grants.isEmpty() || grants.stream().anyMatch(grant ->
+                grant == null || grant.denyEffect()
+                        || !registry.isRegistered(grant.permission())
+                        || registry.isSensitiveGrant(
+                                grant.permission()))) {
+            // Managed sync không vòng qua duyệt hai người: chỉ allow
+            // không nhạy cảm, permission đã đăng ký cụ thể.
+            throw RbacException.invalid(
+                    "Grant managed phải là allow không nhạy cảm đã đăng ký");
+        }
+        return withTenantLock(tenantId, () -> syncManagedLocked(
+                tenantId, actor, sync, grants));
+    }
+
+    private ManagedSyncResult syncManagedLocked(String tenantId,
+                                                String actor,
+                                                ManagedAccessSync sync,
+                                                List<Grant> grants) {
+        String description = MANAGED_DESCRIPTION_PREFIX + sync.source();
+        RoleDefinition desired = normalize(new RoleDefinition(
+                sync.displayName(), description, grants));
+        var published = store.findByStatus(tenantId, sync.roleKey(),
+                RbacModels.STATUS_PUBLISHED);
+        var draft = store.findByStatus(tenantId, sync.roleKey(),
+                RbacModels.STATUS_DRAFT);
+        for (var row : List.of(published, draft)) {
+            if (row.isPresent() && !description.equals(
+                    row.get().definition().description())) {
+                throw RbacException.conflict("Vai trò " + sync.roleKey()
+                        + " đã tồn tại và không thuộc nguồn "
+                        + sync.source());
+            }
+        }
+        if (draft.isPresent()
+                && !desired.equals(draft.get().definition())) {
+            // Draft managed lệch không để lại: admin publish nhầm
+            // draft cũ sẽ đổi grant ngoài cấu hình nguồn.
+            saveDraft(tenantId, actor, sync.roleKey(), desired);
+            draft = store.findByStatus(tenantId, sync.roleKey(),
+                    RbacModels.STATUS_DRAFT);
+        }
+        if (published.isEmpty()
+                || !desired.equals(published.get().definition())) {
+            if (draft.isEmpty()) {
+                saveDraft(tenantId, actor, sync.roleKey(), desired);
+            }
+            RoleRow toPublish = store.findByStatus(tenantId,
+                    sync.roleKey(), RbacModels.STATUS_DRAFT)
+                    .orElseThrow();
+            publishDraftLocked(tenantId, actor, sync.roleKey(),
+                    toPublish);
+        }
+        List<Scope> scopes = sync.assignmentScopes() == null
+                || sync.assignmentScopes().isEmpty()
+                ? List.of(Scope.tenant())
+                : sync.assignmentScopes().stream()
+                        .map(RbacRoleService::normalizeScope)
+                        .distinct().toList();
+        Set<String> desiredTuples = new LinkedHashSet<>();
+        List<ManagedSubject> subjects = sync.subjects() == null
+                ? List.of() : sync.subjects();
+        for (ManagedSubject subject : subjects) {
+            if (subject == null
+                    || (!RbacModels.SUBJECT_USER.equals(subject.type())
+                            && !RbacModels.SUBJECT_GROUP.equals(
+                                    subject.type()))
+                    || subject.id() == null
+                    || subject.id().isBlank()
+                    || subject.id().trim().length() > MAX_TEXT) {
+                throw RbacException.invalid(
+                        "Chủ thể managed phải là user/group có id");
+            }
+            for (Scope scope : scopes) {
+                desiredTuples.add(tuple(subject.type(),
+                        subject.id().trim(), scope));
+            }
+        }
+        Instant now = Instant.now();
+        int removed = 0;
+        Set<String> existingTuples = new LinkedHashSet<>();
+        for (AssignmentView existing : store.listAssignments(tenantId,
+                sync.roleKey())) {
+            String tuple = tuple(existing.subjectType(),
+                    existing.subjectId(), existing.scope());
+            if (sync.source().equals(existing.reason())) {
+                if (!desiredTuples.contains(tuple)
+                        || !existing.activeAt(now)) {
+                    store.deleteAssignment(tenantId, sync.roleKey(),
+                            existing.id());
+                    removed++;
+                    continue;
+                }
+            }
+            existingTuples.add(tuple);
+        }
+        int added = 0;
+        for (ManagedSubject subject : subjects) {
+            for (Scope scope : scopes) {
+                String tuple = tuple(subject.type(),
+                        subject.id().trim(), scope);
+                if (existingTuples.contains(tuple)) {
+                    continue;
+                }
+                guardSodOnAssign(tenantId, sync.roleKey(),
+                        subject.type(), subject.id().trim());
+                store.insertAssignment(tenantId, sync.roleKey(),
+                        subject.type(), subject.id().trim(), scope,
+                        actor, now, null, sync.source());
+                existingTuples.add(tuple);
+                added++;
+            }
+        }
+        audit(tenantId, actor, "rbac-role.managed-sync",
+                sync.roleKey(), AuditDefaults.SUCCESS,
+                "source=" + sync.source() + " added=" + added
+                        + " removed=" + removed);
+        return new ManagedSyncResult(sync.roleKey(), added, removed);
+    }
+
+    private static String tuple(String type, String id, Scope scope) {
+        return type + "\0" + id + "\0" + scope.type() + "\0"
+                + scope.key();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean hasActiveRoleAssignment(String tenantId,
+                                           String userId,
+                                           Set<String> groups,
+                                           String roleKey,
+                                           List<Scope> scopePath) {
+        if (tenantId == null || tenantId.isBlank() || userId == null
+                || userId.isBlank() || roleKey == null) {
+            return false;
+        }
+        if (store.findByStatus(tenantId, roleKey,
+                RbacModels.STATUS_PUBLISHED).isEmpty()) {
+            return false;
+        }
+        List<String> groupList = groups == null ? List.of()
+                : groups.stream()
+                        .filter(g -> g != null && !g.isBlank())
+                        .map(String::trim).distinct().toList();
+        groupList = intersectCanonical(tenantId, userId, groupList);
+        Instant now = Instant.now();
+        for (AssignmentView assignment : store
+                .listAssignmentsForSubjects(tenantId, userId,
+                        groupList)) {
+            if (roleKey.equals(assignment.roleKey())
+                    && assignment.activeAt(now)
+                    && RbacDecisionEngine.specificity(
+                            assignment.scope(), scopePath) >= 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Override
+    public void recordAccessDeny(String tenantId, String userId,
+                                 String permission, String reason) {
+        String key = tenantId + "\0" + userId + "\0" + permission;
+        long now = System.currentTimeMillis();
+        Long last = ignoredClaimAuditAt.get(key);
+        if (last != null && now - last < 60_000) {
+            return;
+        }
+        ignoredClaimAuditAt.put(key, now);
+        audit(tenantId, userId, "rbac-role.access-deny", permission,
+                AuditDefaults.DENIED,
+                "permission=" + permission + " reason=" + reason);
+    }
+
     // ---- nội bộ ------------------------------------------------------
 
     /**

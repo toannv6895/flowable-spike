@@ -48,6 +48,9 @@ public class WorkspaceAppConfigEntity {
     private String pagesJson;
     @Column(name = "layout_json", length = 2000)
     private String layoutJson;
+    /** appAccess additive (V67); null ở bản ghi cũ = suy từ legacy. */
+    @Column(name = "access_json", length = 100000)
+    private String accessJson;
     @Column(nullable = false)
     private int version;
     @Column(name = "updated_at", nullable = false)
@@ -61,6 +64,17 @@ public class WorkspaceAppConfigEntity {
                                int sortOrder, String usersAccessJson, String groupsAccessJson,
                                String pagesJson, String layoutJson,
                                int version, Instant updatedAt) {
+        this(tenantId, workspaceKey, appKey, enabled, urlSegment, icon,
+                theme, sortOrder, usersAccessJson, groupsAccessJson,
+                pagesJson, layoutJson, null, version, updatedAt);
+    }
+
+    public WorkspaceAppConfigEntity(String tenantId, String workspaceKey, String appKey,
+                               boolean enabled, String urlSegment, String icon, String theme,
+                               int sortOrder, String usersAccessJson, String groupsAccessJson,
+                               String pagesJson, String layoutJson,
+                               String accessJson,
+                               int version, Instant updatedAt) {
         this.tenantId = tenantId;
         this.workspaceKey = workspaceKey;
         this.appKey = appKey;
@@ -73,6 +87,7 @@ public class WorkspaceAppConfigEntity {
         this.groupsAccessJson = groupsAccessJson;
         this.pagesJson = pagesJson;
         this.layoutJson = layoutJson;
+        this.accessJson = accessJson;
         this.version = version;
         this.updatedAt = updatedAt;
     }
@@ -82,6 +97,16 @@ public class WorkspaceAppConfigEntity {
                        String theme, int sortOrder, String usersAccessJson,
                        String groupsAccessJson, String pagesJson,
                        String layoutJson, Instant now) {
+        update(workspaceKey, enabled, urlSegment, icon, theme, sortOrder,
+                usersAccessJson, groupsAccessJson, pagesJson, layoutJson,
+                accessJson, now);
+    }
+
+    /** Cập nhật kèm appAccess additive. */
+    public void update(String workspaceKey, boolean enabled, String urlSegment, String icon,
+                       String theme, int sortOrder, String usersAccessJson,
+                       String groupsAccessJson, String pagesJson,
+                       String layoutJson, String accessJson, Instant now) {
         this.workspaceKey = workspaceKey;
         this.enabled = enabled;
         this.urlSegment = urlSegment;
@@ -92,6 +117,7 @@ public class WorkspaceAppConfigEntity {
         this.groupsAccessJson = groupsAccessJson;
         this.pagesJson = pagesJson;
         this.layoutJson = layoutJson;
+        this.accessJson = accessJson;
         this.version += 1;
         this.updatedAt = now;
     }
@@ -108,6 +134,7 @@ public class WorkspaceAppConfigEntity {
     public String getGroupsAccessJson() { return groupsAccessJson; }
     public String getPagesJson() { return pagesJson; }
     public String getLayoutJson() { return layoutJson; }
+    public String getAccessJson() { return accessJson; }
     public int getVersion() { return version; }
     public Instant getUpdatedAt() { return updatedAt; }
 }

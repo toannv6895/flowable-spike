@@ -12,6 +12,8 @@ import com.example.spike.workspaceapp.domain.ErrorCodes;
 import com.example.spike.workspaceapp.domain.WorkspaceAppDefaults;
 import com.example.spike.workspaceapp.domain.WorkspaceAppException;
 import com.example.spike.workspaceapp.domain.WorkspaceAppFields;
+import com.example.spike.security.api.RbacAccess;
+import com.example.spike.workspaceapp.domain.WorkspaceAppAccess;
 import com.example.spike.workspaceapp.domain.WorkspaceAppLayout;
 import com.example.spike.workspaceapp.domain.WorkspaceAppPageMount;
 import com.example.spike.workspaceapp.domain.WorkspaceAppShell;
@@ -52,6 +54,13 @@ public class WorkspaceAppRuntimeService {
     private final PageDefinitions pageDefinitions;
     private final WorkspaceAppConfigCodec codec;
     private final ObjectMapper objectMapper = new ObjectMapper();
+    private RbacAccess rbac;
+
+    @org.springframework.beans.factory.annotation.Autowired(
+            required = false)
+    void setRbac(RbacAccess rbac) {
+        this.rbac = rbac;
+    }
 
     public WorkspaceAppRuntimeService(WorkspaceAppConfigRepository configs,
                                  WorkspaceAppUserPrefRepository prefs,
@@ -78,7 +87,7 @@ public class WorkspaceAppRuntimeService {
                     continue;
                 }
                 List<WorkspaceAppPageMount> accessible =
-                        accessiblePages(config, groups);
+                        accessiblePages(tenant, config, user, groups);
                 if (accessible.isEmpty()
                         && !WorkspaceAppAccessPolicy.hasVisibleNavItem(
                                 WorkspaceAppAccessPolicy.filterShell(
@@ -138,7 +147,8 @@ public class WorkspaceAppRuntimeService {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put(WorkspaceAppFields.APP,
                 appView(tenant, resolved.config(),
-                        accessiblePages(resolved.config(), groups), groups));
+                        accessiblePages(tenant, resolved.config(), user,
+                                groups), groups));
         result.put(WorkspaceAppFields.PAGE,
                 pageView(resolved.config(), resolved.mount(), favorites(tenant, user)));
         result.put(WorkspaceAppFields.DEFINITION, definition);
@@ -175,7 +185,9 @@ public class WorkspaceAppRuntimeService {
             }
             for (WorkspaceAppPageMount mount : mounts) {
                 if (mount.pageKey().equals(pageKey)
-                        && WorkspaceAppAccessPolicy.canSeePage(mount, groups)
+                        && WorkspaceAppAccessPolicy.canSeePage(rbac,
+                                tenant, config.getAppKey(), true, mount,
+                                user, groups)
                         && WorkspaceAppAccessPolicy.pageKeyAllowed(
                                 shell, pageKey, groups)) {
                     return true;
@@ -246,6 +258,9 @@ public class WorkspaceAppRuntimeService {
                 .orElseThrow(() -> new WorkspaceAppException(ErrorCodes.NOT_FOUND, 404,
                         "WorkspaceApp '" + appUrl + "' not found"));
         if (!canSeeApp(config, user, groups)) {
+            recordDeny(tenant, user,
+                    WorkspaceAppPermissions.APP_VIEW,
+                    "app:" + config.getAppKey());
             throw new WorkspaceAppException(ErrorCodes.NOT_FOUND, 404,
                     "WorkspaceApp '" + appUrl + "' not found");
         }
@@ -266,11 +281,16 @@ public class WorkspaceAppRuntimeService {
                 .findFirst()
                 .orElseThrow(() -> new WorkspaceAppException(ErrorCodes.PAGE_NOT_FOUND, 404,
                         "Page '" + pageUrl + "' not found in WorkspaceApp '" + appUrl + "'"));
-        if (!WorkspaceAppAccessPolicy.canSeePage(mount, groups)
+        if (!WorkspaceAppAccessPolicy.canSeePage(rbac, tenant,
+                config.getAppKey(), true, mount, user, groups)
                 || !WorkspaceAppAccessPolicy.pagePathAllowed(
                         shell, pageUrl, groups)) {
             // Quyền node shell (kể cả tổ tiên) cũng đóng deep-link,
             // không chỉ ẩn khỏi menu.
+            recordDeny(tenant, user,
+                    WorkspaceAppPermissions.PAGE_VIEW,
+                    "page:" + config.getAppKey() + "/"
+                            + mount.pageKey());
             throw new WorkspaceAppException(ErrorCodes.PAGE_NOT_FOUND, 404,
                     "Page '" + pageUrl + "' not found in WorkspaceApp '" + appUrl + "'");
         }
@@ -279,10 +299,13 @@ public class WorkspaceAppRuntimeService {
 
     private boolean canSeeApp(WorkspaceAppConfigEntity config, String user, Set<String> groups) {
         try {
-            return WorkspaceAppAccessPolicy.canSeeApp(config,
+            WorkspaceAppAccess access = codec.decodeAccess(
+                    config.getAccessJson(),
                     codec.decodeStrings(config.getUsersAccessJson()),
                     codec.decodeStrings(config.getGroupsAccessJson()),
-                    user, groups);
+                    config.getTenantId(), config.getAppKey());
+            return WorkspaceAppAccessPolicy.canSeeApp(rbac,
+                    config.getTenantId(), config, access, user, groups);
         } catch (WorkspaceAppException corrupt) {
             // Access JSON hỏng không bao giờ thành "mọi người".
             LOG.warn("Denying corrupt Workspace App {}: {}",
@@ -293,15 +316,29 @@ public class WorkspaceAppRuntimeService {
 
     /** Page user truy cập được (gồm hidden) trong một app. */
     private List<WorkspaceAppPageMount> accessiblePages(
-            WorkspaceAppConfigEntity config, Set<String> groups) {
+            String tenant, WorkspaceAppConfigEntity config, String user,
+            Set<String> groups) {
         WorkspaceAppShell shell =
                 codec.decodeLayout(config.getLayoutJson()).shell();
         return codec.decodePages(config.getPagesJson()).stream()
                 .filter(mount -> WorkspaceAppAccessPolicy
-                        .canSeePage(mount, groups)
+                        .canSeePage(rbac, tenant, config.getAppKey(),
+                                true, mount, user, groups)
                         && WorkspaceAppAccessPolicy.pagePathAllowed(
                                 shell, mount.urlSegment(), groups))
                 .toList();
+    }
+
+    /** Audit deny ở đường deep-link tường minh, không khi lọc list. */
+    private void recordDeny(String tenant, String user,
+                            String permission, String reason) {
+        if (rbac != null) {
+            try {
+                rbac.recordAccessDeny(tenant, user, permission, reason);
+            } catch (RuntimeException e) {
+                LOG.warn("Recording Workspace App deny failed", e);
+            }
+        }
     }
 
     /**

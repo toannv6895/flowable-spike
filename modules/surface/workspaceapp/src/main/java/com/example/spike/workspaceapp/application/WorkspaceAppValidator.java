@@ -41,7 +41,8 @@ public final class WorkspaceAppValidator {
             WorkspaceAppFields.LABEL, WorkspaceAppFields.ORDER,
             WorkspaceAppFields.ACCESS_PERMISSIONS,
             WorkspaceAppFields.ICON, WorkspaceAppFields.MENU_GROUP,
-            WorkspaceAppFields.HIDDEN);
+            WorkspaceAppFields.HIDDEN, WorkspaceAppFields.ACCESS,
+            WorkspaceAppFields.ROW_ACCESS);
     static final Set<String> LOCALIZED_FIELDS = Set.of(
             WorkspaceAppFields.VI, WorkspaceAppFields.EN);
 
