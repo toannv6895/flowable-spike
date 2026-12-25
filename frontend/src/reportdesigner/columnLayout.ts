@@ -11,11 +11,18 @@ import type {
  * Overflow inside the declared policy is an error, never a silent cut.
  */
 
+export type ColumnAlign = "LEFT" | "CENTER" | "RIGHT";
+
 export type ColumnLeaf = {
   key: string;
   column: TableColumn;
   xMm: number;
   widthMm: number;
+  minMm: number;
+  align: ColumnAlign;
+  numeric: boolean;
+  /** Body cells may wrap (text); numeric/date cells never split. */
+  wrap: boolean;
   headerWrap: boolean;
   headerLines: number;
   page: number;
@@ -41,6 +48,9 @@ export type ColumnLayout = {
   leaves: ColumnLeaf[];
   spans: ColumnSpan[];
   pages: string[][];
+  /** Row-number (STT) column reserved inside the usable width, so
+   *  header/body/footer/group share one x/width source. */
+  rowNumberMm: number;
   totalMm: number;
   usableMm: number;
   leftoverMm: number;
@@ -72,13 +82,104 @@ export function dynamicFormat(
 }
 
 const EPS = 1e-9;
-const CHAR_MM = 1.9;
+/** Bold header glyph + cell padding, calibrated so a header the
+ *  solver calls one line also fits one line on canvas/Pageless
+ *  (the old 1.9mm/2mm model truncated "Số lượng" at 18mm). */
+const CHAR_MM = 2.0;
+const CELL_PAD_MM = 4;
 
 export function headerLines(label: string, widthMm: number): number {
   const plain = (label ?? "").normalize("NFD").replace(/\p{M}+/gu, "");
   if (!plain.trim()) return 1;
   const textMm = [...plain].length * CHAR_MM;
-  return Math.max(1, Math.ceil(textMm / Math.max(1, widthMm - 2) - EPS));
+  return Math.max(1,
+    Math.ceil(textMm / Math.max(1, widthMm - CELL_PAD_MM) - EPS));
+}
+
+export function isNumericField(field?: DatasetField): boolean {
+  return field?.type === "NUMBER" || field?.type === "MONEY";
+}
+
+/** Authored align wins; otherwise derive from the field type so
+ *  quantity/price/amount columns are right-aligned everywhere
+ *  (canvas, Pageless, footer) without per-surface defaults. */
+export function effectiveAlign(
+  column: TableColumn, field?: DatasetField,
+): ColumnAlign {
+  if (column.align) return column.align;
+  if (isNumericField(field)) return "RIGHT";
+  if (field?.type === "BOOLEAN" || field?.type === "DATE"
+      || field?.type === "DATETIME") return "CENTER";
+  return "LEFT";
+}
+
+const TYPE_MIN_MM: Record<string, number> = {
+  STRING: 14, NUMBER: 15, MONEY: 23, BOOLEAN: 13,
+  DATE: 23, DATETIME: 33, IMAGE_REF: 16,
+};
+
+/** Smallest width that keeps the header's longest word and a
+ *  typical formatted value intact. A column authored narrower is
+ *  raised to this floor by the solver (unless fixed, or the user
+ *  set an explicit minWidth, which stays their decision). */
+export function columnContentMinMm(
+  column: TableColumn, field?: DatasetField,
+): number {
+  const words = (column.label ?? "").split(/\s+/).filter(Boolean);
+  const longest = words.reduce(
+    (max, word) => Math.max(max, [...word].length), 0);
+  let floor = Math.max(longest * 1.85 + CELL_PAD_MM,
+    field ? (TYPE_MIN_MM[field.type] ?? 12) : 8);
+  const format = column.format ?? field?.format ?? "";
+  if (format.includes(".00")) floor = Math.max(floor, 26);
+  if (format.includes("₫")) floor = Math.max(floor, 26);
+  if (format.includes("%")) floor = Math.max(floor, 16);
+  return Math.min(40, Math.round(floor * 10) / 10);
+}
+
+/** Format one cell value with the column format (the same presets
+ *  the properties panel offers). Unknown patterns fall back to a
+ *  plain vi-VN rendering; dates accept ISO strings. */
+export function formatCellValue(
+  format: string | undefined, field: DatasetField | undefined,
+  value: unknown,
+): string {
+  if (value == null || value === "") return "—";
+  const pattern = format ?? field?.format;
+  if (field?.type === "BOOLEAN") {
+    return value === true || value === "true" ? "Có" : "Không";
+  }
+  if (field?.type === "DATE" || field?.type === "DATETIME"
+      || (pattern && DATE_FORMATS.has(pattern))) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/
+      .exec(String(value));
+    if (!m) return String(value);
+    const date = `${m[3]}/${m[2]}/${m[1]}`;
+    if (pattern === "yyyy-MM-dd") return `${m[1]}-${m[2]}-${m[3]}`;
+    if (pattern === "HH:mm") return `${m[4] ?? "00"}:${m[5] ?? "00"}`;
+    const withTime = pattern?.includes("HH:mm")
+      || (!pattern && field?.type === "DATETIME");
+    return withTime ? `${date} ${m[4] ?? "00"}:${m[5] ?? "00"}` : date;
+  }
+  const n = Number(value);
+  if (Number.isFinite(n)
+      && (isNumericField(field) || (pattern && NUMBER_FORMATS.has(pattern))
+        || pattern?.includes("#") || pattern?.includes("%"))) {
+    if (pattern?.includes("%")) {
+      const digits = pattern.includes(".0") ? 1 : 0;
+      return `${new Intl.NumberFormat("vi-VN", {
+        minimumFractionDigits: digits, maximumFractionDigits: digits,
+      }).format(n * 100)}%`;
+    }
+    const digits = pattern?.includes(".00") ? 2
+      : pattern?.includes(".##") ? 2 : 0;
+    const text = new Intl.NumberFormat("vi-VN", {
+      minimumFractionDigits: pattern?.includes(".00") ? 2 : 0,
+      maximumFractionDigits: digits,
+    }).format(n);
+    return pattern?.includes("₫") ? `${text} ₫` : text;
+  }
+  return String(value);
 }
 
 /** Expand the dynamic template; sensitive/explicit fields excluded
@@ -109,12 +210,31 @@ export function expandColumns(
         excluded++;
         continue;
       }
-      out.push({
+      const expanded: TableColumn = {
         ...column, dynamic: undefined, footerExpression: undefined,
         groupFooterExpression: undefined, key: field.key,
         label: field.label, format: dynamicFormat(column.format, field),
         expression: { kind: "FIELD", ref: field.key },
-      });
+      };
+      // The template's align/width describe the template, not every
+      // expanded field: derive align from the type, floor the width
+      // at the content minimum and let text columns absorb surplus
+      // instead of every dynamic column sharing one authored width.
+      expanded.align = effectiveAlign(
+        { ...expanded, align: undefined }, field);
+      if (!expanded.minWidth) {
+        const floor = columnContentMinMm(expanded, field);
+        expanded.minWidth = { value: floor, unit: "mm" };
+        if (expanded.width.value < floor) {
+          expanded.width = { value: floor, unit: "mm" };
+          expanded.preferredWidth = undefined;
+        }
+      }
+      if (expanded.flexWeight === undefined
+          && field.type === "STRING") {
+        expanded.flexWeight = 1;
+      }
+      out.push(expanded);
     }
     if (excluded > 0) {
       diagnostics.push({ code: "DYNAMIC_EXCLUDED", error: false,
@@ -127,6 +247,7 @@ export function expandColumns(
 
 type Spec = {
   column: TableColumn;
+  field?: DatasetField;
   min: number;
   base: number;
 };
@@ -147,22 +268,36 @@ export function solveTableLayout(
     diagnostics.push({ code: "HIDDEN_COLUMNS", error: false,
       message: `${hidden} cột đang ẩn, không chiếm chiều rộng` });
   }
-  if (visible.length === 0 || !(usable0 > 0)) {
+  const rowNumberMm = table?.rowNumber?.enabled
+    ? Math.min(50, Math.max(4, table.rowNumber.widthMm ?? 12)) : 0;
+  if (visible.length === 0 || !(usable0 > rowNumberMm)) {
     diagnostics.push({ code: "NO_VISIBLE_COLUMNS", error: true,
       message: "Bảng không còn cột nào hiển thị" });
-    return { ok: false, leaves: [], spans: [], pages: [], totalMm: 0,
+    return { ok: false, leaves: [], spans: [], pages: [],
+      rowNumberMm, totalMm: 0,
       usableMm: usable0, leftoverMm: 0, landscapeSuggested: false,
       diagnostics };
   }
+  const fieldOf = (column: TableColumn) => fields.find(
+    (f) => f.key === (column.expression.ref ?? column.key));
   const specs: Spec[] = visible.map((column) => {
+    const field = fieldOf(column);
     let preferred = column.preferredWidth?.value ?? column.width.value;
-    const min = column.minWidth?.value ?? Math.min(preferred, 5);
-    if (min > preferred + EPS) {
+    const explicitMin = column.minWidth?.value;
+    if (explicitMin !== undefined && explicitMin > preferred + EPS) {
       diagnostics.push({ code: "MIN_GT_PREFERRED", error: true,
         message: "Chiều rộng tối thiểu lớn hơn chiều rộng ưu tiên" });
-      preferred = min;
+      preferred = explicitMin;
     }
-    return { column, min: column.fixed ? preferred : min, base: preferred };
+    // Content floor: a quantity/money column authored too narrow
+    // for its header/value is raised, then shrink/flex redistributes
+    // inside the usable width instead of breaking the cell layout.
+    const contentMin = columnContentMinMm(column, field);
+    const base = column.fixed ? preferred
+      : Math.max(preferred, contentMin);
+    const min = column.fixed ? base
+      : explicitMin ?? Math.min(contentMin, base);
+    return { column, field, min, base };
   });
   const width = specs.map((s) => s.base);
   const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
@@ -183,7 +318,7 @@ export function solveTableLayout(
     return sum(width) <= usable + 0.01;
   };
 
-  let usable = usable0;
+  let usable = usable0 - rowNumberMm;
   let landscapeSuggested = false;
   const pageOf = specs.map(() => 0);
   let ok = !diagnostics.some((d) => d.error);
@@ -203,9 +338,9 @@ export function solveTableLayout(
       }
     } else if (policy === "LANDSCAPE") {
       const minTotal = sum(specs.map((s) => s.min));
-      if (landscapeUsableMm >= minTotal - EPS
-          && landscapeUsableMm > usable) {
-        usable = landscapeUsableMm;
+      if (landscapeUsableMm - rowNumberMm >= minTotal - EPS
+          && landscapeUsableMm - rowNumberMm > usable) {
+        usable = landscapeUsableMm - rowNumberMm;
         landscapeSuggested = true;
         if (sum(width) > usable + EPS && !shrink(usable)) {
           ok = false;
@@ -259,20 +394,22 @@ export function solveTableLayout(
   }
 
   const leaves: ColumnLeaf[] = [];
-  let x = 0;
+  let x = rowNumberMm;
   let currentPage = 0;
   specs.forEach((s, i) => {
     if (pageOf[i] !== currentPage) {
       currentPage = pageOf[i];
-      x = 0;
+      x = rowNumberMm;
     }
     const lines = headerLines(s.column.label, width[i]);
+    const numeric = isNumericField(s.field);
     leaves.push({
       key: s.column.key, column: s.column, xMm: x, widthMm: width[i],
+      minMm: s.min, align: effectiveAlign(s.column, s.field), numeric,
+      wrap: s.column.allowWrap !== false && !numeric
+        && s.field?.type !== "DATE" && s.field?.type !== "DATETIME",
       headerLines: s.column.allowWrap === false ? 1 : lines,
-      headerWrap: s.column.allowWrap !== false
-        && (lines > 1 || (width[i] < s.base - EPS
-          && policy === "HEADER_WRAP")),
+      headerWrap: s.column.allowWrap !== false && lines > 1,
       page: pageOf[i],
     });
     x += width[i];
@@ -347,13 +484,89 @@ export function solveTableLayout(
   };
   for (const group of table?.columnGroups ?? []) walk(group, 0);
 
-  const totalMm = policy === "SPLIT_HORIZONTAL"
+  const totalMm = rowNumberMm + (policy === "SPLIT_HORIZONTAL"
     ? Math.max(0, ...pages.map((page) => page.reduce(
         (total, key) => total + (byKey.get(key)?.widthMm ?? 0), 0)))
-    : sum(width);
+    : sum(width));
   return {
-    ok, leaves, spans, pages, totalMm, usableMm: usable,
-    leftoverMm: Math.max(0, usable - totalMm), landscapeSuggested,
+    ok, leaves, spans, pages, rowNumberMm, totalMm,
+    usableMm: usable + rowNumberMm,
+    leftoverMm: Math.max(0, usable - sum(width)), landscapeSuggested,
     diagnostics,
   };
+}
+
+/** Percentage geometry shared by canvas and Pageless: denominator
+ *  is the solved row (STT + every leaf), so header, body, footer
+ *  and group spans land on identical x/width in both surfaces. */
+export function layoutPercents(layout: ColumnLayout): {
+  rowNumberPct: number;
+  leafPct: Map<string, number>;
+  spanPct: (span: ColumnSpan) => { leftPct: number; widthPct: number };
+} {
+  const denominator = layout.rowNumberMm
+    + layout.leaves.reduce((sum, leaf) => sum + leaf.widthMm, 0) || 1;
+  const pct = (mmValue: number) => (mmValue / denominator) * 100;
+  return {
+    rowNumberPct: pct(layout.rowNumberMm),
+    leafPct: new Map(layout.leaves.map(
+      (leaf) => [leaf.key, pct(leaf.widthMm)])),
+    spanPct: (span) => ({
+      leftPct: pct(span.xMm), widthPct: pct(span.widthMm),
+    }),
+  };
+}
+
+/** Resize one authored column (properties stepper): width and
+ *  preferredWidth move together (editing only `width` was a no-op
+ *  when preferredWidth was set), clamped to the column minimum and
+ *  to what the other columns' minimums leave; overflow is absorbed
+ *  by the widest flexible neighbour instead of pushing the table
+ *  past its usable width. */
+export function setColumnWidth(
+  columns: TableColumn[], index: number, widthMm: number,
+  usableMm: number, fields: DatasetField[] = [],
+): TableColumn[] {
+  const target = columns[index];
+  if (!target || target.fixed) return columns;
+  const fieldOf = (c: TableColumn) => fields.find(
+    (f) => f.key === (c.expression.ref ?? c.key));
+  const minOf = (c: TableColumn) => c.visible === false ? 0
+    : c.minWidth?.value
+      ?? Math.min(c.preferredWidth?.value ?? c.width.value,
+        columnContentMinMm(c, fieldOf(c)));
+  const othersMin = columns.reduce(
+    (sum, c, i) => i === index ? sum : sum + minOf(c), 0);
+  const clamped = Math.round(Math.min(
+    Math.max(widthMm, minOf(target), 5),
+    Math.max(minOf(target), usableMm - othersMin)) * 10) / 10;
+  const next = columns.map((c, i) => i === index ? {
+    ...c,
+    width: { value: clamped, unit: "mm" as const },
+    preferredWidth: { value: clamped, unit: "mm" as const },
+  } : c);
+  const total = next.reduce((sum, c) => c.visible === false
+    ? sum : sum + (c.preferredWidth?.value ?? c.width.value), 0);
+  let excess = total - usableMm;
+  if (excess > EPS) {
+    const compensators = next
+      .map((c, i) => ({ c, i }))
+      .filter(({ c, i }) => i !== index && !c.fixed
+        && c.visible !== false && c.allowShrink !== false)
+      .sort((a, b) => ((b.c.flexWeight ?? 0) - (a.c.flexWeight ?? 0))
+        || ((b.c.preferredWidth?.value ?? b.c.width.value)
+          - (a.c.preferredWidth?.value ?? a.c.width.value)));
+    for (const { c, i } of compensators) {
+      if (excess <= EPS) break;
+      const current = c.preferredWidth?.value ?? c.width.value;
+      const cut = Math.min(excess, Math.max(0, current - minOf(c)));
+      if (cut <= EPS) continue;
+      const reduced = Math.round((current - cut) * 10) / 10;
+      next[i] = { ...c,
+        width: { value: reduced, unit: "mm" },
+        preferredWidth: { value: reduced, unit: "mm" } };
+      excess -= cut;
+    }
+  }
+  return next;
 }
