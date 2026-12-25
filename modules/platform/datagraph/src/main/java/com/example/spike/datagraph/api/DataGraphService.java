@@ -72,6 +72,11 @@ public interface DataGraphService {
     GraphSnapshot getSnapshot(String tenantId, String graphKey,
                               String snapshotId);
 
+    /** Snapshot theo consumerRef (ví dụ mã lệnh ở lớp ứng dụng). */
+    List<GraphSnapshot> listSnapshots(String tenantId,
+                                      String graphKey,
+                                      String consumerRef);
+
     ImpactResult impact(String tenantId, String graphKey,
                         String versionId, boolean canViewSensitive);
 }

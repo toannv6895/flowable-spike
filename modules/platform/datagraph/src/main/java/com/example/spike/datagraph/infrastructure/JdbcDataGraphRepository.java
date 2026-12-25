@@ -142,12 +142,16 @@ public class JdbcDataGraphRepository implements DataGraphRepository {
         for (GraphEdge edge : version.edges()) {
             jdbc.update("insert into data_graph_edge (version_id, "
                     + "tenant_id, graph_key, parent_node_key, "
-                    + "child_node_key, quantity, factor, sort_order) "
-                    + "values (?,?,?,?,?,?,?,?)",
+                    + "child_node_key, quantity, factor, sort_order, "
+                    + "edge_type, unit, unit_factor, loss_percent) "
+                    + "values (?,?,?,?,?,?,?,?,?,?,?,?)",
                     version.id(), tenantId, version.graphKey(),
                     edge.parentNodeKey(), edge.childNodeKey(),
                     edge.quantity(), edge.factor(),
-                    edge.sortOrderOrDefault());
+                    edge.sortOrderOrDefault(),
+                    edge.edgeTypeOrDefault(), edge.unit(),
+                    edge.unitFactorOrDefault(),
+                    edge.lossPercentOrDefault());
         }
     }
 
@@ -171,12 +175,18 @@ public class JdbcDataGraphRepository implements DataGraphRepository {
                 + "and graph_key = ? order by sort_order, "
                 + "child_node_key",
                 (rs, i) -> {
+                    String edgeType = rs.getString("edge_type");
                     GraphEdge edge = new GraphEdge(
                             rs.getString("parent_node_key"),
                             rs.getString("child_node_key"),
                             rs.getBigDecimal("quantity"),
                             rs.getBigDecimal("factor"),
-                            rs.getInt("sort_order"));
+                            rs.getInt("sort_order"),
+                            edgeType == null || edgeType.isBlank()
+                                    ? null : edgeType,
+                            rs.getString("unit"),
+                            rs.getBigDecimal("unit_factor"),
+                            rs.getBigDecimal("loss_percent"));
                     edgesByVersion.computeIfAbsent(
                             rs.getString("version_id"),
                             k -> new ArrayList<>()).add(edge);
@@ -246,6 +256,41 @@ public class JdbcDataGraphRepository implements DataGraphRepository {
                     return new StoredSnapshot(snapshot, payload);
                 }, tenantId, graphKey, snapshotId);
         return rows.stream().findFirst();
+    }
+
+    @Override
+    public List<StoredSnapshot> listSnapshots(String tenantId,
+                                              String graphKey,
+                                              String consumerRef) {
+        String sql = "select * from data_graph_snapshot "
+                + "where tenant_id = ? and graph_key = ?"
+                + (consumerRef == null ? ""
+                        : " and consumer_ref = ?")
+                + " order by created_at";
+        Object[] args = consumerRef == null
+                ? new Object[] { tenantId, graphKey }
+                : new Object[] { tenantId, graphKey, consumerRef };
+        return jdbc.query(sql, (rs, i) -> {
+            String payload = rs.getString("payload_json");
+            ExplosionResult explosion;
+            try {
+                explosion = objectMapper.readValue(payload,
+                        ExplosionResult.class);
+            } catch (Exception e) {
+                throw new IllegalStateException(
+                        "Snapshot payload hỏng", e);
+            }
+            GraphSnapshot snapshot = new GraphSnapshot(
+                    rs.getString("id"), rs.getString("graph_key"),
+                    rs.getString("root_node_key"),
+                    rs.getDate("as_of").toLocalDate(),
+                    rs.getBigDecimal("root_quantity"),
+                    rs.getString("consumer_ref"), explosion,
+                    rs.getString("content_hash"),
+                    rs.getString("created_by"),
+                    rs.getTimestamp("created_at").toInstant());
+            return new StoredSnapshot(snapshot, payload);
+        }, args);
     }
 
     private GraphVersion toVersion(java.sql.ResultSet rs,

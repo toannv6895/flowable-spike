@@ -29,7 +29,9 @@ public final class GraphTraversal {
     public record Step(String nodeKey, int level, List<String> path,
                        BigDecimal quantityPer,
                        BigDecimal cumulativeQuantity,
-                       Integer versionNo, boolean leaf) {
+                       Integer versionNo, boolean leaf,
+                       String edgeType, String unit,
+                       BigDecimal lossPercent) {
     }
 
     public record Result(List<Step> steps,
@@ -41,7 +43,21 @@ public final class GraphTraversal {
     private record Frame(String nodeKey, int level, List<String> path,
                          BigDecimal quantityPer,
                          BigDecimal cumulative, Integer versionNo,
-                         boolean expanded) {
+                         boolean expanded, String edgeType,
+                         String unit, BigDecimal lossPercent) {
+
+        Frame(String nodeKey, int level, List<String> path,
+              BigDecimal quantityPer, BigDecimal cumulative,
+              Integer versionNo, boolean expanded) {
+            this(nodeKey, level, path, quantityPer, cumulative,
+                    versionNo, expanded, null, null, null);
+        }
+    }
+
+    /** Khoá totals: tách theo đơn vị để không cộng lẫn UOM. */
+    static String totalsKey(String nodeKey, String unit) {
+        return unit == null || unit.isBlank()
+                ? nodeKey : nodeKey + "|" + unit.trim();
     }
 
     /**
@@ -73,9 +89,10 @@ public final class GraphTraversal {
             }
             steps.add(new Step(frame.nodeKey(), frame.level(),
                     frame.path(), frame.quantityPer(), frame.cumulative(),
-                    frame.versionNo(), leaf));
-            totals.merge(frame.nodeKey(), frame.cumulative(),
-                    BigDecimal::add);
+                    frame.versionNo(), leaf, frame.edgeType(),
+                    frame.unit(), frame.lossPercent()));
+            totals.merge(totalsKey(frame.nodeKey(), frame.unit()),
+                    frame.cumulative(), BigDecimal::add);
             if (frame.level() >= maxDepth) {
                 if (!children.isEmpty()) {
                     truncated = true;
@@ -98,7 +115,11 @@ public final class GraphTraversal {
                 stack.push(new Frame(child, frame.level() + 1,
                         List.copyOf(path), per,
                         frame.cumulative().multiply(per),
-                        versionOf.get(child), false));
+                        versionOf.get(child), false,
+                        edge.edgeTypeOrDefault().isEmpty()
+                                ? null : edge.edgeTypeOrDefault(),
+                        edge.unit(),
+                        edge.lossPercentOrDefault()));
             }
         }
         return new Result(List.copyOf(steps), Map.copyOf(totals),
@@ -133,7 +154,8 @@ public final class GraphTraversal {
                 steps.add(new Step(frame.nodeKey(), frame.level(),
                         List.copyOf(path), frame.quantityPer(),
                         frame.cumulative(), frame.versionNo(),
-                        parents.isEmpty()));
+                        parents.isEmpty(), frame.edgeType(),
+                        frame.unit(), frame.lossPercent()));
             }
             if (frame.level() >= maxDepth) {
                 if (!parents.isEmpty() && frame.level() > 0) {
@@ -156,7 +178,11 @@ public final class GraphTraversal {
                 stack.push(new Frame(parent, frame.level() + 1,
                         List.copyOf(path), per,
                         frame.cumulative().multiply(per),
-                        versionOf.get(parent), false));
+                        versionOf.get(parent), false,
+                        edge.edgeTypeOrDefault().isEmpty()
+                                ? null : edge.edgeTypeOrDefault(),
+                        edge.unit(),
+                        edge.lossPercentOrDefault()));
             }
         }
         return new Result(List.copyOf(steps), Map.of(), truncated,

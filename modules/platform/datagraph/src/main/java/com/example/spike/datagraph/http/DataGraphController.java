@@ -323,6 +323,21 @@ public class DataGraphController {
                 snapshotId);
     }
 
+    @GetMapping("/{graphKey}/snapshots")
+    public java.util.List<GraphSnapshot> listSnapshots(
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups,
+            @PathVariable String graphKey,
+            @RequestParam(required = false) String consumerRef) {
+        Caller caller = read(user, tenant, groups);
+        return service.listSnapshots(caller.tenantId(), graphKey,
+                consumerRef);
+    }
+
     @GetMapping("/{graphKey}/impact")
     public ImpactResult impact(
             @RequestHeader(value = ApiHeaders.USER, required = false)
