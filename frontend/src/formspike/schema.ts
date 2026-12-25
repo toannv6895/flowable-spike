@@ -857,6 +857,16 @@ export interface GridDataConfig {
   searchFields?: string[];
   fill?: Record<string, string>;
   showSearch?: boolean;
+  /** Sửa ô/batch ngay trên bảng máy chủ: thay đổi staged tại client,
+   *  Lưu batch ghi diff {updates, deletes} vào batchVariable (mặc
+   *  định `<variable>Batch`) qua fill biến anh em để action/nộp biểu
+   *  mẫu xử lý; lưu thẳng xuống nguồn dữ liệu cần contract backend. */
+  editing?: {
+    enabled?: boolean;
+    /** Cột được sửa; trống = mọi cột không khai editable=false. */
+    columns?: string[];
+    batchVariable?: string;
+  };
 }
 
 export type PropertyFieldType =
@@ -1598,6 +1608,8 @@ export interface PageColumn {
   valueLabels?: Record<string, LocalizedText>;
   /** custom: template an toàn {{ $item.field }} (không HTML/eval). */
   template?: string;
+  /** gridData editing: false = cột chỉ đọc khi bật sửa batch. */
+  editable?: boolean;
 }
 
 /** Rule conditional formatting cho datatable (cột hoặc cả dòng). */
