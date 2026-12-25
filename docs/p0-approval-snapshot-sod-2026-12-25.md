@@ -57,7 +57,7 @@ Theo `docs/architect-rules.md`: không module mới, không cạnh Maven mới.
 - `modules/surface/work` là adapter: đồng bộ việc Flowable, gọi lõi khi
   tạo việc/quyết định, thông báo, đóng việc khi kết quả cuối. Work đã
   phụ thuộc recordstore/audit/notification/org/identity — không cạnh mới.
-- Migration `V68__record_approval_snapshot.sql` (số tiếp theo sau V67
+- Migration `V72__record_approval_snapshot.sql` (đổi số từ V68 vì main đã dùng V68-V71
   trên base; nếu main nhảy số khi merge, integrator đổi số).
   Service cũng create-if-not-exists cho profile dev không Flyway
   (cùng pattern V64).
