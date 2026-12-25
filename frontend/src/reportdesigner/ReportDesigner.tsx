@@ -934,7 +934,7 @@ export default function ReportDesigner({
       <div className="rd-palette-search">
         <Input size="small" allowClear
           prefix={<SearchOutlined aria-hidden />}
-          placeholder="Tìm phần tử" aria-label="Tìm phần tử"
+          placeholder="Tìm…" aria-label="Tìm phần tử"
           value={addQuery} onChange={(e) => setAddQuery(e.target.value)} />
         <Dropdown disabled={locked} menu={{
           items: BAND_ADDABLE
@@ -1254,6 +1254,20 @@ export default function ReportDesigner({
             </div>
           );
         })}
+      </div>
+      <div className="rd-prop-section rd-prop-summary">
+        <div className="rd-group-title">Tóm tắt</div>
+        <dl className="rd-summary-list">
+          <div><dt>Dải</dt><dd>{value.bands.length}</dd></div>
+          <div><dt>Phần tử</dt><dd>
+            {value.bands.reduce((sum, b) => sum + b.elements.length, 0)}
+          </dd></div>
+          <div><dt>Vấn đề</dt><dd>
+            {issues.length === 0 ? "Không có"
+              : errorCount + " lỗi · "
+                + (issues.length - errorCount) + " cảnh báo"}
+          </dd></div>
+        </dl>
       </div>
     </div>
   );
