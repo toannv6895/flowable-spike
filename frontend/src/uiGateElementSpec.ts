@@ -34,6 +34,14 @@ const selectSlots: DsSlotSpec[] = [
 ];
 
 export const ELEMENT_SPEC: Record<string, DsKindSpec> = {
+  'navigation-bar': { kind: 'navigation-bar', slots: [
+    { part: 'value', anchor: 'value' }, { part: 'suffix', anchor: 'end' }] },
+  'record-summary': { kind: 'record-summary', slots: [
+    { part: 'prefix', anchor: 'start' }, { part: 'value', anchor: 'value' }] },
+  'media-viewer': { kind: 'media-viewer', slots: [
+    { part: 'prefix', anchor: 'start' }, { part: 'value', anchor: 'value' }] },
+  'operations-panel': { kind: 'operations-panel', slots: [
+    { part: 'handle', anchor: 'start' }, { part: 'value', anchor: 'value' }] },
   select: { kind: 'select', slots: selectSlots },
   'date-picker': {
     kind: 'date-picker',

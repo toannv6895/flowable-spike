@@ -119,6 +119,10 @@ export const PALETTE: PaletteItem[] = [
   { type: 'orgChart', label: { vi: 'Sơ đồ tổ chức', en: 'Org chart' } },
   { type: 'chatThread', label: { vi: 'Trao đổi', en: 'Chat thread' }, variableBase: 'messages' },
   { type: 'a11yToolbar', label: { vi: 'Thanh trợ năng', en: 'Accessibility toolbar' } },
+  { type: 'navigationBar', label: { vi: 'Điều hướng / lọc', en: 'Navigation / filters' }, variableBase: 'navigation' },
+  { type: 'recordSummary', label: { vi: 'Tóm tắt bản ghi', en: 'Record summary' } },
+  { type: 'mediaViewer', label: { vi: 'Xem phương tiện', en: 'Media viewer' }, variableBase: 'annotations' },
+  { type: 'operationsPanel', label: { vi: 'Vận hành / duyệt', en: 'Operations / approval' }, variableBase: 'selectedOperations' },
 ];
 
 /** Palette theo model type: Form 88, Page 90 (kanban/calendar/queryBuilder + P1 cả hai). Page trừ
@@ -140,9 +144,9 @@ export interface PaletteGroup { id: PaletteGroupId; label: { vi: string; en: str
 export const PALETTE_GROUPS: PaletteGroup[] = [
   { id: 'input', label: { vi: 'Nhập liệu', en: 'Input' }, types: ['text','textarea','number','date','password','richText','signature','slider','file','userPicker','person','groupOfPeople','masked','currency','dateRange','smartInput','barcode','mapPicker','unitDuration','codeEditor','chatThread'] },
   { id: 'choice', label: { vi: 'Lựa chọn', en: 'Choice' }, types: ['select','radio','checkbox','switch','checkboxGroup','multiSelect','dataObjectSelect','serviceModelSelect','lookup','tagbox','treeSelect'] },
-  { id: 'display', label: { vi: 'Hiển thị', en: 'Display' }, types: ['heading','label','divider','blankSpace','image','badge','progress','alert','textDisplay','textList','list','chart','validationPanel','iframe','cardList','miniChart','orgChart','a11yToolbar'] },
+  { id: 'display', label: { vi: 'Hiển thị', en: 'Display' }, types: ['heading','label','divider','blankSpace','image','badge','progress','alert','textDisplay','textList','list','chart','validationPanel','iframe','cardList','miniChart','orgChart','a11yToolbar','recordSummary'] },
   { id: 'container', label: { vi: 'Khung chứa', en: 'Container' }, types: ['panel','tabs','wizard','accordion','modal','subform','masterDetail','splitter'] },
-  { id: 'data', label: { vi: 'Dữ liệu', en: 'Data' }, types: ['queryBuilder','taskList','processList','caseList','queryTable','gridData','propertyGrid','dataObjectTable','serviceModelTable','documentGallery','pdfViewer','attachmentList','imageGallery','datatable','kpi','scopeDetail','record','kanban','calendar','savedView','activityTimeline','approvalChecklist','importWizard','auditDiff','notificationCenter'] },
+  { id: 'data', label: { vi: 'Dữ liệu', en: 'Data' }, types: ['queryBuilder','taskList','processList','caseList','queryTable','gridData','propertyGrid','dataObjectTable','serviceModelTable','documentGallery','pdfViewer','attachmentList','imageGallery','datatable','kpi','scopeDetail','record','kanban','calendar','savedView','activityTimeline','approvalChecklist','importWizard','auditDiff','notificationCenter','navigationBar','mediaViewer','operationsPanel'] },
   { id: 'action', label: { vi: 'Hành động', en: 'Action' }, types: ['button','link','actionButton','createInstanceButton','userEventListenerButton','expressionButton','serviceButton','work-action'] },
 ];
 /** Nhãn ngắn cho ô palette lưới icon+text; tên đầy đủ vẫn ở label/tooltip. */
@@ -213,6 +217,10 @@ const PALETTE_SHORT_LABELS: Partial<Record<ComponentType, { vi: string; en: stri
   orgChart: { vi: 'Sơ đồ tổ chức', en: 'Org chart' },
   chatThread: { vi: 'Trao đổi', en: 'Chat' },
   a11yToolbar: { vi: 'Trợ năng', en: 'Accessibility' },
+  navigationBar: { vi: 'Điều hướng', en: 'Navigation' },
+  recordSummary: { vi: 'Tóm tắt', en: 'Summary' },
+  mediaViewer: { vi: 'Phương tiện', en: 'Media' },
+  operationsPanel: { vi: 'Vận hành', en: 'Operations' },
   kanban: { vi: 'Giai đoạn', en: 'Kanban' },
   calendar: { vi: 'Lịch', en: 'Calendar' },
 };
@@ -248,7 +256,7 @@ const PALETTE_ICONS: Partial<Record<ComponentType,string>> = {
   savedView:'▤', activityTimeline:'≣', approvalChecklist:'☑', importWizard:'⇪', auditDiff:'⇄', notificationCenter:'◔',
   cardList:'▦', smartInput:'✎', barcode:'▥', mapPicker:'◎', unitDuration:'◷', codeEditor:'ƒx',
   miniChart:'◔', orgChart:'⑂', chatThread:'◍', a11yToolbar:'◎',
-  kanban:'▥', calendar:'▦',
+  kanban:'▥', calendar:'▦', navigationBar:'☰', recordSummary:'◧', mediaViewer:'▣', operationsPanel:'☑',
 };
 export function paletteIcon(type: ComponentType): string { return PALETTE_ICONS[type] ?? '▢'; }
 function foldText(v:string):string{return v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d');}
@@ -800,6 +808,27 @@ export function createComponent(
         };
         component.height = 560;
         break;
+      case 'recordSummary':
+        component.recordSummary = {
+          rating: 4.5, progress: 65, maxPeople: 5,
+          fields: [
+            { key: 'code', label: { vi: 'Mã', en: 'Code' }, value: 'HS-001' },
+            { key: 'status', label: { vi: 'Trạng thái', en: 'Status' }, value: 'Đang xử lý' },
+          ],
+          people: [
+            { id: 'owner', name: { vi: 'An Nguyễn', en: 'An Nguyen' },
+              role: { vi: 'Phụ trách', en: 'Owner' }, presence: 'online' },
+            { id: 'approver', name: { vi: 'Bình Trần', en: 'Binh Tran' },
+              role: { vi: 'Phê duyệt', en: 'Approver' }, presence: 'away' },
+          ],
+          related: [
+            { id: 'related-1', label: { vi: 'Hồ sơ liên quan', en: 'Related record' }, status: 'Đang mở' },
+          ],
+          activity: [
+            { id: 'created', label: { vi: 'Tạo hồ sơ', en: 'Created' }, at: '2026-12-25 08:00' },
+          ],
+        };
+        break;
       default:
         break;
     }
@@ -914,6 +943,43 @@ export function createComponent(
       component.chatThread = {
         participants: [], allowMention: true,
         maxMessages: 200, maxLength: 1000,
+      };
+      break;
+    case 'navigationBar':
+      component.navigationBar = {
+        mode: 'filters', maxVisible: 5, multiSelect: true, clearable: true,
+        items: [
+          { id: 'open', label: { vi: 'Đang mở', en: 'Open' }, badge: '12' },
+          { id: 'mine', label: { vi: 'Của tôi', en: 'Mine' } },
+          { id: 'overdue', label: { vi: 'Quá hạn', en: 'Overdue' }, badge: '2' },
+          { id: 'done', label: { vi: 'Hoàn thành', en: 'Done' } },
+        ],
+      };
+      break;
+    case 'mediaViewer':
+      component.mediaViewer = {
+        layout: 'gallery', allowAnnotate: true, maxAnnotations: 50,
+        items: [
+          { id: 'sheet-1', kind: 'spreadsheet',
+            title: { vi: 'Bảng tính', en: 'Spreadsheet' },
+            rows: [['Mã', 'Tên', 'Số lượng'], ['HH-A', 'Hàng A', '8'],
+              ['HH-B', 'Hàng B', '9']] },
+          { id: 'doc-1', kind: 'document',
+            title: { vi: 'Tài liệu', en: 'Document' } },
+        ],
+      };
+      break;
+    case 'operationsPanel':
+      component.operationsPanel = {
+        mode: 'jobs', selectable: true, maxVisible: 20,
+        items: [
+          { id: 'job-1', label: { vi: 'Nhập dữ liệu', en: 'Import' },
+            status: 'running', progress: 65 },
+          { id: 'job-2', label: { vi: 'Xuất báo cáo', en: 'Export report' },
+            status: 'done', progress: 100 },
+          { id: 'job-3', label: { vi: 'Đồng bộ', en: 'Sync' },
+            status: 'pending', progress: 0 },
+        ],
       };
       break;
     case 'richText':

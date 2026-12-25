@@ -267,6 +267,15 @@ public final class ComponentTypes {
      * never in the payload.
      */
     public static final String CALENDAR = "calendar";
+    // --- P1 bổ sung hợp nhất -----------------------------------------
+    /** Breadcrumb/menu/filter chips; binds selected item ids. */
+    public static final String NAVIGATION_BAR = "navigationBar";
+    /** Display-only record summary/persona/related/activity. */
+    public static final String RECORD_SUMMARY = "recordSummary";
+    /** Gallery/annotation/video/spreadsheet view; binds annotations. */
+    public static final String MEDIA_VIEWER = "mediaViewer";
+    /** Approval/bulk/jobs/versions/duplicates; binds selected ids. */
+    public static final String OPERATIONS_PANEL = "operationsPanel";
 
     public static final Set<String> VALUES = Set.of(TEXT, NUMBER, SELECT, TEXTAREA, HIDDEN, DATE,
             RADIO, CHECKBOX, SWITCH, FILE, USER_PICKER, SUBFORM, RICH_TEXT, QUERY_BUILDER, SIGNATURE,
@@ -287,7 +296,9 @@ public final class ComponentTypes {
             CARD_LIST, SMART_INPUT, BARCODE, MAP_PICKER, UNIT_DURATION,
             CODE_EDITOR,
             MINI_CHART, ORG_CHART, CHAT_THREAD, A11Y_TOOLBAR,
-            KANBAN, CALENDAR);
+            KANBAN, CALENDAR,
+            NAVIGATION_BAR, RECORD_SUMMARY, MEDIA_VIEWER,
+            OPERATIONS_PANEL);
     public static final Set<String> DISPLAY_VALUES = Set.of(HEADING, LABEL, DIVIDER,
             IMAGE, BADGE, PROGRESS, ALERT, ACTION_BUTTON, CHART, VALIDATION_PANEL,
             TASK_LIST, PROCESS_LIST, CASE_LIST, DOCUMENT_GALLERY, PDF_VIEWER,
@@ -296,7 +307,8 @@ public final class ComponentTypes {
             EXPRESSION_BUTTON, SERVICE_BUTTON, DATA_OBJECT_TABLE, SERVICE_MODEL_TABLE,
             ATTACHMENT_LIST, IMAGE_GALLERY, WORK_ACTION, RECORD,
             ACTIVITY_TIMELINE, AUDIT_DIFF, NOTIFICATION_CENTER,
-            MINI_CHART, ORG_CHART, A11Y_TOOLBAR, KANBAN, CALENDAR);
+            MINI_CHART, ORG_CHART, A11Y_TOOLBAR, KANBAN, CALENDAR,
+            RECORD_SUMMARY);
 
     /** List/viewer display components that may carry {@code columns[]}. */
     public static final Set<String> COLUMN_VALUES = Set.of(TASK_LIST, PROCESS_LIST,

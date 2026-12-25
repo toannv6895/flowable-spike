@@ -708,6 +708,8 @@ public class FormDefinitionValidator {
         // P1 cụm C: cấu hình viz/collab/a11y + documentGallery nâng cấp
         // (tự chặn config đặt sai type, nên gọi cho mọi component).
         FormP1VizValidator.validateDefinition(component, type, problems);
+        FormP1SupplementValidator.validateDefinition(
+                component, type, problems);
         // P1 cụm B: nhánh input đã kiểm qua FormElementValidator;
         // display/container cũng phải chặn config đặt sai type.
         if (display || container) {

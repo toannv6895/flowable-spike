@@ -2597,6 +2597,123 @@ function P1CPropertyEditor({ component, onPatch }: {
   </>);
 }
 
+/** Thuộc tính P1 bổ sung hợp nhất: chế độ + mục JSON có kiểm tra
+ *  hình dạng tối thiểu; backend validator là cổng cuối fail-closed. */
+function P1SupplementPropertyEditor({ component, onPatch }: {
+  component: FormComponent;
+  onPatch: (patch: Partial<FormComponent>) => void;
+}) {
+  if (!['navigationBar', 'recordSummary', 'mediaViewer',
+    'operationsPanel'].includes(component.type)) return null;
+  const field = component.type as 'navigationBar' | 'recordSummary'
+    | 'mediaViewer' | 'operationsPanel';
+  const config = (component[field] ?? {}) as Record<string, unknown>;
+  const modeOptions: Record<string, [string, string][]> = {
+    navigationBar: [['breadcrumb', 'Breadcrumb'], ['menu', 'Menu'],
+      ['filters', 'Filter chips']],
+    mediaViewer: [['gallery', 'Gallery'], ['single', 'Single'],
+      ['spreadsheet', 'Spreadsheet']],
+    operationsPanel: [['approval', 'Approval'], ['bulk', 'Bulk'],
+      ['jobs', 'Jobs'], ['versions', 'Versions'],
+      ['duplicates', 'Duplicates']],
+  };
+  const modeKey = field === 'mediaViewer' ? 'layout' : 'mode';
+  const itemsKey = field === 'recordSummary' ? 'fields' : 'items';
+  const patchConfig = (patch: Record<string, unknown>) => {
+    const next: Partial<FormComponent> =
+      { [field]: { ...config, ...patch } };
+    onPatch(next);
+  };
+  const textProp = (id: string, label: string, key: string) => (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <TextField id={id} value={String(config[key] ?? '')}
+        onChange={(event) => patchConfig({
+          [key]: event.target.value || undefined,
+        })} />
+    </div>
+  );
+  const checkProp = (label: string, key: string) => (
+    <CheckboxField className="builder-check builder-check-mb12"
+      label={label} checked={config[key] === true}
+      onChange={(event) => patchConfig({
+        [key]: event.target.checked,
+      })} />
+  );
+  const numProp = (id: string, label: string, key: string) => (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <TextField id={id} type="number" min={0}
+        value={typeof config[key] === 'number' ? config[key] : ''}
+        onChange={(event) => patchConfig({
+          [key]: event.target.value
+            ? Number(event.target.value) : undefined,
+        })} />
+    </div>
+  );
+  return (<>
+    <Hint text={tr('formBuilder.p1sHint')} />
+    {modeOptions[field] ? (
+      <div className="field">
+        <label htmlFor="prop-p1s-mode">{tr('formBuilder.p1sMode')}</label>
+        <SelectField id="prop-p1s-mode"
+          value={String(config[modeKey] ?? modeOptions[field][0][0])}
+          onChange={(event) => {
+            const patch: Partial<FormComponent> = {
+              [field]: { ...config, [modeKey]: event.target.value },
+            };
+            onPatch(patch);
+          }}>
+          {modeOptions[field].map(([value, label]) => (
+            <option key={value} value={value}>{label}</option>
+          ))}
+        </SelectField>
+      </div>
+    ) : null}
+    {field === 'recordSummary' ? (<>
+      {textProp('prop-p1s-source', tr('formBuilder.p1sSourceType'),
+        'sourceTypeKey')}
+      {textProp('prop-p1s-source-id', tr('formBuilder.p1sSourceIdVar'),
+        'sourceIdVariable')}
+      {textProp('prop-p1s-title-field', tr('formBuilder.p1sTitleField'),
+        'titleField')}
+      {textProp('prop-p1s-status-field', tr('formBuilder.p1sStatusField'),
+        'statusField')}
+    </>) : null}
+    {field === 'navigationBar' ? (<>
+      {checkProp(tr('formBuilder.p1sMultiSelect'), 'multiSelect')}
+      {checkProp(tr('formBuilder.p1sClearable'), 'clearable')}
+      {numProp('prop-p1s-max-visible', tr('formBuilder.p1sMaxVisible'),
+        'maxVisible')}
+    </>) : null}
+    {field === 'mediaViewer' ? (<>
+      {checkProp(tr('formBuilder.p1sAllowAnnotate'), 'allowAnnotate')}
+      {numProp('prop-p1s-max-notes', tr('formBuilder.p1sMaxAnnotations'),
+        'maxAnnotations')}
+    </>) : null}
+    {field === 'operationsPanel' ? (<>
+      {checkProp(tr('formBuilder.p1sSelectable'), 'selectable')}
+      {numProp('prop-p1s-max-visible', tr('formBuilder.p1sMaxVisible'),
+        'maxVisible')}
+    </>) : null}
+    <div className="field">
+      <label htmlFor="prop-p1s-items">{tr('formBuilder.p1sItems')}</label>
+      <TextAreaField id="prop-p1s-items" rows={6}
+        value={JSON.stringify(config[itemsKey] ?? [], null, 1)}
+        onChange={(event) => {
+          try {
+            const parsed = JSON.parse(event.target.value) as unknown;
+            if (Array.isArray(parsed)) {
+              const patch: Partial<FormComponent> =
+                { [field]: { ...config, [itemsKey]: parsed } };
+              onPatch(patch);
+            }
+          } catch { /* JSON chưa hoàn chỉnh: giữ cấu hình cũ */ }
+        }} />
+    </div>
+  </>);
+}
+
 function PropertyPanel({ identity, locale, component, components, variables, onPatch }: {
   identity: Identity;
   locale: Locale;
@@ -2822,6 +2939,7 @@ function PropertyPanel({ identity, locale, component, components, variables, onP
       <P0ElementPropertyEditor component={component} onPatch={onPatch} />
       <P1WorkflowPropertyEditor component={component} onPatch={onPatch} />
       <P1bPropertyEditor component={component} onPatch={onPatch} />
+      <P1SupplementPropertyEditor component={component} onPatch={onPatch} />
       <P1CPropertyEditor component={component} onPatch={onPatch} />
       <P0GridPropertyEditor component={component} onPatch={onPatch} />      {component.type === 'validationPanel' && (
         <Hint text={tr('formBuilder.showsTheFormSCurrentValidationErrors')} />
@@ -6386,6 +6504,59 @@ function CanvasMock({ component, locale, currentUser }: {
           </MockPart>
         </MockControl>
       );
+    case 'navigationBar': {
+      const items = (component.navigationBar?.items ?? []).slice(0, 4);
+      return (
+        <MockControl kind="navigation-bar"
+          className="builder-mock mock-options">
+          {(items.length ? items : [null]).map((item, index) => (
+            <span key={item?.id ?? index} className="mock-option">
+              <MockPart part="value" slot={1}>
+                {item ? canvasDisplayText(
+                  resolveLabel(item.label, locale), currentUser) : label}
+              </MockPart>
+            </span>
+          ))}
+        </MockControl>
+      );
+    }
+    case 'recordSummary':
+      return (
+        <MockControl kind="record-summary"
+          className="builder-mock mock-chart">
+          <MockPart part="prefix" slot={0} className="mock-input-prefix">
+            <CanonicalIcon action="eye" />
+          </MockPart>
+          <MockPart part="value" slot={1}>{label}</MockPart>
+        </MockControl>
+      );
+    case 'mediaViewer':
+      return (
+        <MockControl kind="media-viewer"
+          className="builder-mock mock-dashed">
+          <MockPart part="prefix" slot={0} className="mock-input-prefix">
+            <CanonicalIcon action="grid" />
+          </MockPart>
+          <MockPart part="value" slot={1}>{label}</MockPart>
+        </MockControl>
+      );
+    case 'operationsPanel': {
+      const items = (component.operationsPanel?.items ?? []).slice(0, 3);
+      return (
+        <MockControl kind="operations-panel"
+          className="builder-mock mock-options">
+          {(items.length ? items : [null]).map((item, index) => (
+            <span key={item?.id ?? index} className="mock-option">
+              <MockPart part="handle" slot={0} className="mock-checkbox" />
+              <MockPart part="value" slot={1}>
+                {item ? canvasDisplayText(
+                  resolveLabel(item.label, locale), currentUser) : label}
+              </MockPart>
+            </span>
+          ))}
+        </MockControl>
+      );
+    }
     case 'codeEditor':
       return <span data-mock className="builder-mock mock-textarea">{placeholder}</span>;
     case 'gridData': case 'propertyGrid':

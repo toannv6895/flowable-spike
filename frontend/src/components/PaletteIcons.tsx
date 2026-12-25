@@ -129,6 +129,10 @@ const TYPE_ICONS: Partial<Record<ComponentType, ReactComponentType>> = {
   // (CarryOut, phân biệt với date=Calendar).
   kanban: ProjectOutlined,
   calendar: CarryOutOutlined,
+  navigationBar: MenuOutlined,
+  recordSummary: ProfileOutlined,
+  mediaViewer: PictureOutlined,
+  operationsPanel: CheckSquareFilled,
   hidden: EyeInvisibleOutlined,
 };
 

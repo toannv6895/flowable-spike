@@ -1,0 +1,107 @@
+import { describe, expect, it } from 'vitest';
+import { FormComponent } from './schema';
+import {
+  configProblems, duplicateGroups, initialsOf, isSafeInternalHref,
+  isSafeMediaSrc, splitOverflow, validateP1SupplementValue, versionDiff,
+} from './p1Supplement';
+import { createComponent, PALETTE, paletteFor } from './builder';
+
+const nav: FormComponent = {
+  id: 'n1', type: 'navigationBar', label: 'Nav', variable: 'filters',
+  navigationBar: {
+    mode: 'filters', multiSelect: true, clearable: true,
+    items: [
+      { id: 'open', label: { vi: 'Đang mở', en: 'Open' } },
+      { id: 'done', label: { vi: 'Xong', en: 'Done' } },
+      { id: 'locked', label: { vi: 'Khoá', en: 'Locked' }, disabled: true },
+    ],
+  },
+};
+
+describe('P1 supplement elements', () => {
+  it('palette has 4 consolidated types, no duplicate explosion', () => {
+    const types = PALETTE.map((i) => i.type);
+    for (const type of ['navigationBar', 'recordSummary', 'mediaViewer',
+      'operationsPanel']) {
+      expect(types).toContain(type);
+      expect(paletteFor('form').some((i) => i.type === type)).toBe(true);
+      expect(paletteFor('page').some((i) => i.type === type)).toBe(true);
+    }
+    expect(PALETTE).toHaveLength(95);
+  });
+
+  it('createComponent seeds usable defaults', () => {
+    const summary = createComponent('recordSummary', []);
+    expect(summary.recordSummary?.people?.length).toBeGreaterThan(0);
+    expect(summary.variable).toBeUndefined();
+    const media = createComponent('mediaViewer', []);
+    expect(media.variable).toBeTruthy();
+    expect(media.mediaViewer?.items?.length).toBeGreaterThan(0);
+  });
+
+  it('navigation value fail-closed: unknown/disabled/duplicate', () => {
+    expect(validateP1SupplementValue(nav, ['open', 'done'])).toBe(true);
+    expect(validateP1SupplementValue(nav, ['locked'])).toBe(false);
+    expect(validateP1SupplementValue(nav, ['open', 'open'])).toBe(false);
+    expect(validateP1SupplementValue(nav, ['nope'])).toBe(false);
+    expect(validateP1SupplementValue(nav, 'open')).toBe(false);
+  });
+
+  it('safe href/media src allowlists', () => {
+    expect(isSafeInternalHref('#/work/cases')).toBe(true);
+    expect(isSafeInternalHref('https://evil.example')).toBe(false);
+    expect(isSafeInternalHref('javascript:alert(1)')).toBe(false);
+    expect(isSafeMediaSrc('/api/files/1')).toBe(true);
+    expect(isSafeMediaSrc('https://evil.example/x.png')).toBe(false);
+    expect(isSafeMediaSrc('data:text/html;base64,PHNjcmlwdD4=')).toBe(false);
+  });
+
+  it('media annotations bounded and scoped to known media', () => {
+    const media = createComponent('mediaViewer', []);
+    const id = media.mediaViewer!.items![0].id;
+    expect(validateP1SupplementValue(media, [
+      { id: 'a1', mediaId: id, x: 10, y: 20, text: 'Chỗ này' },
+    ])).toBe(true);
+    expect(validateP1SupplementValue(media, [
+      { id: 'a1', mediaId: 'nope', x: 10, y: 20, text: 'x' },
+    ])).toBe(false);
+    expect(validateP1SupplementValue(media, [
+      { id: 'a1', mediaId: id, x: 101, y: 20, text: 'x' },
+    ])).toBe(false);
+    expect(validateP1SupplementValue(media, [
+      { id: 'a1', mediaId: id, x: 1, y: 2, text: 'x', html: '<b>' },
+    ])).toBe(false);
+  });
+
+  it('operations selection + duplicate groups + version diff', () => {
+    const ops = createComponent('operationsPanel', []);
+    const first = ops.operationsPanel!.items![0].id;
+    expect(validateP1SupplementValue(ops, [first])).toBe(true);
+    expect(validateP1SupplementValue(ops, ['ghost'])).toBe(false);
+    const groups = duplicateGroups([
+      { id: 'a', label: 'A', fingerprint: 'Nguyễn Văn A' },
+      { id: 'b', label: 'B', fingerprint: 'nguyen van a' },
+      { id: 'c', label: 'C', fingerprint: 'khác' },
+    ]);
+    expect(groups).toHaveLength(1);
+    expect(groups[0].items.map((i) => i.id)).toEqual(['a', 'b']);
+    expect(versionDiff(
+      { id: 'v1', label: 'V1', version: '1', status: 'pending' },
+      { id: 'v2', label: 'V1', version: '2', status: 'approved' },
+      'vi',
+    ).map((r) => r.field)).toEqual(['Phiên bản', 'Trạng thái']);
+  });
+
+  it('overflow keeps breadcrumb last item; initials; config problems', () => {
+    const split = splitOverflow([1, 2, 3, 4, 5], 3, true);
+    expect(split.visible).toEqual([1, 2, 5]);
+    expect(split.overflow).toEqual([3, 4]);
+    expect(initialsOf('Nguyễn Văn Toàn')).toBe('NT');
+    expect(configProblems({
+      ...nav,
+      navigationBar: { items: [
+        { id: 'a', label: 'A', href: 'https://evil.example' },
+      ] },
+    })).toContain('navigationBar href');
+  });
+});

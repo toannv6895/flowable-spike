@@ -78,7 +78,11 @@ export type ComponentType =
   // trên bản ghi; display-only, chuyển thẻ/sự kiện ghi qua API bản
   // ghi (transition/update, rowVersion, phân quyền + lịch sử phía
   // server), không vào payload submit.
-  | 'kanban' | 'calendar';
+  | 'kanban' | 'calendar'
+  // P1 bổ sung hợp nhất: navigationBar/mediaViewer/operationsPanel
+  // bind variable; recordSummary display-only (nguồn thật tuỳ chọn).
+  | 'navigationBar' | 'recordSummary' | 'mediaViewer'
+  | 'operationsPanel';
 
 export const DISPLAY_COMPONENT_TYPES: readonly ComponentType[] = [
   'heading', 'label', 'divider', 'image', 'badge', 'progress', 'panel', 'tabs',
@@ -92,7 +96,7 @@ export const DISPLAY_COMPONENT_TYPES: readonly ComponentType[] = [
   'datatable', 'kpi', 'scopeDetail', 'work-action', 'record', 'splitter',
   'activityTimeline', 'auditDiff', 'notificationCenter',
   'miniChart', 'orgChart', 'a11yToolbar',
-  'kanban', 'calendar',
+  'kanban', 'calendar', 'recordSummary',
 ];
 
 export const PAGE_ONLY_COMPONENT_TYPES: readonly ComponentType[] = [
@@ -1113,6 +1117,56 @@ export interface CalendarConfig {
   slotMinutes?: 15 | 30 | 60;
 }
 
+
+/** P1 bổ sung hợp nhất (own-decision): xem p1Supplement.ts. */
+export interface NavigationItem {
+  id: string; label: LocalizedText; href?: string; badge?: string;
+  disabled?: boolean; danger?: boolean;
+}
+export interface NavigationBarConfig {
+  mode?: 'breadcrumb' | 'menu' | 'filters';
+  items?: NavigationItem[]; maxVisible?: number;
+  multiSelect?: boolean; clearable?: boolean;
+}
+export interface PersonaItem {
+  id: string; name: LocalizedText; role?: LocalizedText;
+  presence?: 'online' | 'away' | 'offline';
+}
+export interface SummaryField {
+  key: string; label: LocalizedText; value?: string;
+}
+export interface RecordSummaryConfig {
+  sourceTypeKey?: string; sourceIdVariable?: string;
+  titleField?: string; statusField?: string;
+  fields?: SummaryField[]; people?: PersonaItem[];
+  rating?: number; progress?: number;
+  related?: { id: string; label: LocalizedText; status?: string }[];
+  activity?: { id: string; label: LocalizedText; at?: string }[];
+  maxPeople?: number;
+}
+export interface MediaItem {
+  id: string; kind: 'image' | 'video' | 'spreadsheet' | 'document';
+  title: LocalizedText; src?: string; rows?: string[][];
+}
+export interface MediaAnnotation {
+  id: string; mediaId: string; x: number; y: number;
+  text: string;
+}
+export interface MediaViewerConfig {
+  layout?: 'gallery' | 'single' | 'spreadsheet';
+  items?: MediaItem[]; allowAnnotate?: boolean; maxAnnotations?: number;
+}
+export interface OperationItem {
+  id: string; label: LocalizedText;
+  status?: 'pending' | 'running' | 'done' | 'failed' | 'approved' | 'rejected';
+  detail?: LocalizedText; progress?: number; version?: string;
+  fingerprint?: string;
+}
+export interface OperationsPanelConfig {
+  mode?: 'approval' | 'bulk' | 'jobs' | 'versions' | 'duplicates';
+  items?: OperationItem[]; selectable?: boolean; maxVisible?: number;
+}
+
 export interface FormComponent {
   id: string;
   type: ComponentType;
@@ -1382,6 +1436,11 @@ export interface FormComponent {
   chatThread?: ChatThreadConfig;
   a11yToolbar?: A11yToolbarConfig;
   documentGallery?: DocumentGalleryConfig;
+  /** P1 bổ sung hợp nhất. */
+  navigationBar?: NavigationBarConfig;
+  recordSummary?: RecordSummaryConfig;
+  mediaViewer?: MediaViewerConfig;
+  operationsPanel?: OperationsPanelConfig;
   /** Layout lưới 12 cột: bề rộng component (1-12, mặc định 12 = cả hàng)
    *  và số cột trống phía trước (0-11). Adapter đóng các component liên
    *  tiếp thành hàng grid antd; definition cũ không có layout render

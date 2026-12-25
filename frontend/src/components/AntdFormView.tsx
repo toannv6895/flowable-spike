@@ -158,6 +158,12 @@ const P1B_ELEMENT_TYPE_SET = new Set([
   'cardList', 'smartInput', 'barcode', 'mapPicker', 'unitDuration',
   'codeEditor',
 ]);
+// P1 bổ sung hợp nhất: adapter riêng lazy-load.
+const P1SupplementField = lazy(
+  () => import('./elements/P1SupplementField'));
+const P1_SUPPLEMENT_TYPE_SET = new Set([
+  'navigationBar', 'recordSummary', 'mediaViewer', 'operationsPanel',
+]);
 
 // Renderer antd + ProComponents cho schema riêng (thay antd hoàn toàn).
 // Schema/backend/builder giữ nguyên; file này + AntdDisplay là lớp renderer.
@@ -1240,6 +1246,17 @@ function FieldControl(props: {
           />
         </Suspense>
       );
+    case 'navigationBar':
+    case 'mediaViewer':
+    case 'operationsPanel':
+      return (
+        <Suspense fallback={<Spin />}>
+          <P1SupplementField component={c} locale={ctx.locale}
+            disabled={props.disabled} value={props.value}
+            values={ctx.values} identity={ctx.identity}
+            onChange={props.onChange} />
+        </Suspense>
+      );
     case 'chatThread':
       return (
         <Suspense fallback={<Spin />}>
@@ -1309,6 +1326,10 @@ function renderComponent(
   }
   // P1 cụm A: permissionGroups ẩn hẳn mọi type; backend chặn nộp.
   if (P1_WORKFLOW_TYPE_SET.has(c.type)
+    && !hasElementPermission(c.permissionGroups, ctx.userGroups)) {
+    return null;
+  }
+  if (P1_SUPPLEMENT_TYPE_SET.has(c.type)
     && !hasElementPermission(c.permissionGroups, ctx.userGroups)) {
     return null;
   }
@@ -1742,6 +1763,14 @@ function renderComponent(
       return (
         <Suspense fallback={<Spin />}>
           <A11yToolbarField component={c} locale={ctx.locale} />
+        </Suspense>
+      );
+    case 'recordSummary':
+      return (
+        <Suspense fallback={<Spin />}>
+          <P1SupplementField component={c} locale={ctx.locale}
+            disabled={disabledHere} values={scope}
+            identity={ctx.identity} />
         </Suspense>
       );
     case 'pdfViewer':

@@ -259,7 +259,9 @@ export const ALL_COMPONENT_TYPES = [
   'cardList', 'smartInput', 'barcode', 'mapPicker', 'unitDuration',
   'codeEditor',
   'miniChart', 'orgChart', 'chatThread', 'a11yToolbar',
-  'kanban', 'calendar',] as const;
+  'kanban', 'calendar',
+  'navigationBar', 'recordSummary', 'mediaViewer', 'operationsPanel',
+] as const;
 
 export function staticOptions(
   ds: Datasource | undefined, locale: Locale,

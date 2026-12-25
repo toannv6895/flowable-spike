@@ -354,6 +354,7 @@ public class FormSubmissionValidator {
             // được nộp giá trị (fail-closed), required cũng không bắt.
             boolean elementPermitted = (!FormElementValidator.isElement(type)
                     && !FormP1WorkflowValidator.isInput(type)
+                    && !FormP1SupplementValidator.isInput(type)
                     && !FormP1VizValidator.isChatThread(type))
                     || FormElementValidator.permissionAllowed(component,
                             caller(state).groups(), caller(state).system());
@@ -1096,6 +1097,16 @@ public class FormSubmissionValidator {
             return FormP1WorkflowValidator.checkValue(
                     component, type, value, path, problems, actor,
                     caller(state).groups(), previousValue);
+        }
+        if (FormP1SupplementValidator.isInput(type)) {
+            String error = FormP1SupplementValidator.checkValue(
+                    component, type, value);
+            if (error != null) {
+                problems.add(ValidationProblem.ofVariable(
+                        ProblemIds.INVALID_TYPE, path, error));
+                return null;
+            }
+            return value;
         }
         if (FormP1VizValidator.isChatThread(type)) {
             return FormP1VizValidator.checkChatValue(
