@@ -93,7 +93,7 @@ public class WorkspaceAppRuntimeService {
                                 WorkspaceAppAccessPolicy.filterShell(
                                         codec.decodeLayout(
                                                 config.getLayoutJson())
-                                                .shell(), groups))) {
+                                                .shell(), user, groups))) {
                     // App không page truy cập được và shell cũng
                     // không còn item nào user thấy: ẩn hẳn.
                     continue;
@@ -106,7 +106,7 @@ public class WorkspaceAppRuntimeService {
                         .filter(mount -> !mount.hidden())
                         .toList();
                 Map<String, Object> appView =
-                        appView(tenant, config, accessible, groups);
+                        appView(tenant, config, accessible, user, groups);
                 appView.put(WorkspaceAppFields.PAGES, pages.stream()
                         .map(mount -> pageView(config, mount, favorites))
                         .toList());
@@ -148,7 +148,7 @@ public class WorkspaceAppRuntimeService {
         result.put(WorkspaceAppFields.APP,
                 appView(tenant, resolved.config(),
                         accessiblePages(tenant, resolved.config(), user,
-                                groups), groups));
+                                groups), user, groups));
         result.put(WorkspaceAppFields.PAGE,
                 pageView(resolved.config(), resolved.mount(), favorites(tenant, user)));
         result.put(WorkspaceAppFields.DEFINITION, definition);
@@ -371,7 +371,7 @@ public class WorkspaceAppRuntimeService {
     private Map<String, Object> appView(String tenant,
                                         WorkspaceAppConfigEntity config,
                                         List<WorkspaceAppPageMount> accessible,
-                                        Set<String> groups) {
+                                        String user, Set<String> groups) {
         WorkspaceAppLayout layout =
                 codec.decodeLayout(config.getLayoutJson());
         String configuredLanding = layout.landingPageUrl();
@@ -389,7 +389,7 @@ public class WorkspaceAppRuntimeService {
         // Shell runtime đã lọc theo quyền user: node cấm không lộ tên,
         // nhóm rỗng sau lọc bị ẩn (config designer vẫn trả bản đầy đủ).
         layout = layout.withShell(WorkspaceAppAccessPolicy.filterShell(
-                layout.shell(), groups));
+                layout.shell(), user, groups));
         Map<String, Object> view = new LinkedHashMap<>();
         view.put(WorkspaceAppFields.APP_KEY, config.getAppKey());
         view.put(WorkspaceAppFields.APP_NAME, apps

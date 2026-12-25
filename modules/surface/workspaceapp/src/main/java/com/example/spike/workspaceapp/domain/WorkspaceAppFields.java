@@ -66,6 +66,14 @@ public final class WorkspaceAppFields {
     public static final String PATH = "path";
     public static final String TARGET_KIND = "targetKind";
     public static final String TARGET_KEY = "targetKey";
+    public static final String TARGET_ID = "targetId";
+    public static final String TARGET_VERSION = "targetVersion";
+    public static final String BINDING = "binding";
+    public static final String RULES = "rules";
+    public static final String FALLBACK = "fallback";
+    public static final String SUBJECT_TYPE = "subjectType";
+    public static final String SUBJECT_ID = "subjectId";
+    public static final String RESOLVED_FROM = "resolvedFrom";
     public static final String BADGE = "badge";
     public static final String ACCESS_GROUPS = "accessGroups";
     public static final String VARIANT = "variant";

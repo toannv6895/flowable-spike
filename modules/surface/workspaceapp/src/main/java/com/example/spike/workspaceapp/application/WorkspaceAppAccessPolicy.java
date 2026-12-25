@@ -281,6 +281,20 @@ public final class WorkspaceAppAccessPolicy {
      */
     public static WorkspaceAppShell filterShell(WorkspaceAppShell shell,
                                                 Set<String> groups) {
+        return filterShell(shell, null, groups);
+    }
+
+    /**
+     * Như {@link #filterShell(WorkspaceAppShell, Set)} và đồng thời
+     * resolve placeholder binding cho user này ở server: luật dynamic
+     * khớp theo ưu tiên user &gt; group &gt; role (group/role tra
+     * trong tập groups/roles của phiên), không khớp thì fallback,
+     * không fallback thì đích gốc. Node trả về không còn binding để
+     * client không thấy luật của persona khác.
+     */
+    public static WorkspaceAppShell filterShell(WorkspaceAppShell shell,
+                                                String userId,
+                                                Set<String> groups) {
         if (shell == null) {
             return null;
         }
@@ -293,11 +307,37 @@ public final class WorkspaceAppAccessPolicy {
         }
         return new WorkspaceAppShell(shell.version(),
                 trimDividers(header, WorkspaceAppShell.ShellItem::type),
-                filterNav(shell.navigation(), groups));
+                filterNav(shell.navigation(), userId, groups));
+    }
+
+    /** Đích đã resolve của một placeholder cho user; null = giữ gốc. */
+    public static WorkspaceAppShell.TargetRef resolveBinding(
+            WorkspaceAppShell.NavNode node, String userId,
+            Set<String> groups) {
+        var binding = node.binding();
+        if (binding == null || !binding.dynamic()) {
+            return null;
+        }
+        for (String subjectType : List.of("user", "group", "role")) {
+            for (var rule : binding.rules()) {
+                if (!subjectType.equals(rule.subjectType())) {
+                    continue;
+                }
+                boolean matches = "user".equals(subjectType)
+                        ? rule.subjectId().equals(userId)
+                        : groups != null
+                                && groups.contains(rule.subjectId());
+                if (matches) {
+                    return rule.target();
+                }
+            }
+        }
+        return binding.fallback();
     }
 
     private static List<WorkspaceAppShell.NavNode> filterNav(
-            List<WorkspaceAppShell.NavNode> nodes, Set<String> groups) {
+            List<WorkspaceAppShell.NavNode> nodes, String userId,
+            Set<String> groups) {
         List<WorkspaceAppShell.NavNode> kept = new ArrayList<>();
         for (WorkspaceAppShell.NavNode node : nodes) {
             if (node.hidden() || !canSeeShellAccess(node.accessGroups(),
@@ -306,13 +346,19 @@ public final class WorkspaceAppAccessPolicy {
             }
             if (node.isGroup()) {
                 List<WorkspaceAppShell.NavNode> children =
-                        filterNav(node.children(), groups);
+                        filterNav(node.children(), userId, groups);
                 if (children.isEmpty()
                         || children.stream().allMatch(
                                 child -> "divider".equals(child.type()))) {
                     continue;
                 }
                 kept.add(node.withChildren(children));
+            } else if (node.isItem()) {
+                // Luôn qua withResolvedTarget khi có binding để luật
+                // persona không lộ xuống client, kể cả khi giữ đích gốc.
+                kept.add(node.binding() == null ? node
+                        : node.withResolvedTarget(
+                                resolveBinding(node, userId, groups)));
             } else {
                 kept.add(node);
             }

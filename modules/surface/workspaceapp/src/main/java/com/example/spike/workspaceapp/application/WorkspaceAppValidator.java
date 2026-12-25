@@ -313,7 +313,9 @@ public final class WorkspaceAppValidator {
             WorkspaceAppFields.ID, WorkspaceAppFields.TYPE,
             WorkspaceAppFields.LABEL, WorkspaceAppFields.ICON,
             WorkspaceAppFields.PATH, WorkspaceAppFields.TARGET_KIND,
-            WorkspaceAppFields.TARGET_KEY, WorkspaceAppFields.BADGE,
+            WorkspaceAppFields.TARGET_KEY, WorkspaceAppFields.TARGET_ID,
+            WorkspaceAppFields.TARGET_VERSION,
+            WorkspaceAppFields.BINDING, WorkspaceAppFields.BADGE,
             WorkspaceAppFields.ACCESS_GROUPS,
             WorkspaceAppFields.ACCESS_PERMISSIONS,
             WorkspaceAppFields.HIDDEN, WorkspaceAppFields.CHILDREN);
@@ -330,6 +332,18 @@ public final class WorkspaceAppValidator {
     private static final java.util.regex.Pattern PERMISSION_PATTERN =
             java.util.regex.Pattern.compile(
                     "[A-Za-z][A-Za-z0-9._:-]{0,127}");
+    static final Set<String> BINDING_FIELDS = Set.of(
+            WorkspaceAppFields.MODE, WorkspaceAppFields.RULES,
+            WorkspaceAppFields.FALLBACK);
+    static final Set<String> BINDING_RULE_FIELDS = Set.of(
+            WorkspaceAppFields.SUBJECT_TYPE,
+            WorkspaceAppFields.SUBJECT_ID, WorkspaceAppFields.TARGET_KIND,
+            WorkspaceAppFields.TARGET_ID, WorkspaceAppFields.TARGET_KEY,
+            WorkspaceAppFields.TARGET_VERSION);
+    static final Set<String> TARGET_REF_FIELDS = Set.of(
+            WorkspaceAppFields.TARGET_KIND, WorkspaceAppFields.TARGET_ID,
+            WorkspaceAppFields.TARGET_KEY,
+            WorkspaceAppFields.TARGET_VERSION);
     private static final java.util.regex.Pattern VARIANT_PATTERN =
             java.util.regex.Pattern.compile(
                     "[a-z][a-zA-Z0-9-]{0,31}");
@@ -507,6 +521,11 @@ public final class WorkspaceAppValidator {
                 at);
         String targetKey = textField(item, WorkspaceAppFields.TARGET_KEY,
                 at);
+        String targetId = textField(item, WorkspaceAppFields.TARGET_ID,
+                at);
+        Integer targetVersion = parseTargetVersion(item, at);
+        var binding = parseBinding(item.get(WorkspaceAppFields.BINDING),
+                at, targetKind);
         if (isItem) {
             if (path == null) {
                 throw invalid(at + ".path is required for item");
@@ -528,9 +547,16 @@ public final class WorkspaceAppValidator {
             if (!TARGET_KEY_PATTERN.matcher(targetKey).matches()) {
                 throw invalid(at + ".targetKey has an unsupported form");
             }
+            if (targetId != null
+                    && !TARGET_KEY_PATTERN.matcher(targetId).matches()) {
+                throw invalid(at + ".targetId has an unsupported form");
+            }
         } else {
-            if (targetKind != null || targetKey != null) {
-                throw invalid(at + ".targetKind/targetKey are only for item");
+            if (targetKind != null || targetKey != null
+                    || targetId != null || targetVersion != null
+                    || binding != null) {
+                throw invalid(at + ".targetKind/targetKey/targetId/"
+                        + "targetVersion/binding are only for item");
             }
             if (path != null) {
                 // Nhóm/divider không mở trang: path nếu gửi vẫn phải
@@ -568,7 +594,146 @@ public final class WorkspaceAppValidator {
                                 WorkspaceAppFields.ACCESS_PERMISSIONS,
                                 at, PERMISSION_PATTERN),
                         boolField(item, WorkspaceAppFields.HIDDEN, false, at),
-                        children);
+                        children, targetId, targetVersion, binding);
+    }
+
+    /** targetVersion: vắng/null = mới nhất; có mặt phải là số >= 1. */
+    private static Integer parseTargetVersion(JsonNode item, String at) {
+        JsonNode node = item.get(WorkspaceAppFields.TARGET_VERSION);
+        if (node == null || node.isNull()) {
+            return null;
+        }
+        if (!node.isIntegralNumber() || node.intValue() < 1
+                || node.intValue() > 100000) {
+            throw invalid(at + ".targetVersion must be an integer >= 1"
+                    + " or null for latest");
+        }
+        return node.intValue();
+    }
+
+    private static WorkspaceAppShell.TargetRef parseTargetRef(
+            JsonNode node, String at, String nodeTargetKind,
+            Set<String> fields) {
+        if (node == null || node.isNull()) {
+            return null;
+        }
+        if (!node.isObject()) {
+            throw invalid(at + " must be an object");
+        }
+        requireOnlyFields(node, fields, at);
+        String kind = textField(node, WorkspaceAppFields.TARGET_KIND, at);
+        if (kind != null && !WorkspaceAppShell.TARGET_KINDS.contains(kind)) {
+            throw invalid(at + ".targetKind must be one of "
+                    + WorkspaceAppShell.TARGET_KINDS);
+        }
+        // Xung đột loại: placeholder một loại không được trỏ đích loại
+        // khác qua rule/fallback (runtime sẽ mở sai bề mặt).
+        if (kind != null && nodeTargetKind != null
+                && !kind.equals(nodeTargetKind)) {
+            throw invalid(at + ".targetKind '" + kind
+                    + "' conflicts with placeholder targetKind '"
+                    + nodeTargetKind + "'");
+        }
+        String id = textField(node, WorkspaceAppFields.TARGET_ID, at);
+        String key = textField(node, WorkspaceAppFields.TARGET_KEY, at);
+        if (id != null && !TARGET_KEY_PATTERN.matcher(id).matches()) {
+            throw invalid(at + ".targetId has an unsupported form");
+        }
+        if (key != null && !TARGET_KEY_PATTERN.matcher(key).matches()) {
+            throw invalid(at + ".targetKey has an unsupported form");
+        }
+        if (id == null && key == null) {
+            throw invalid(at + " requires targetId or targetKey");
+        }
+        return new WorkspaceAppShell.TargetRef(
+                kind == null ? nodeTargetKind : kind, id, key,
+                parseTargetVersion(node, at));
+    }
+
+    /**
+     * Binding placeholder: static không luật; dynamic bắt buộc >= 1
+     * luật, tối đa {@code MAX_BINDING_RULES}, hai luật cùng
+     * (subjectType, subjectId) là xung đột và bị từ chối toàn bộ lần
+     * lưu thay vì chọn lặng một luật.
+     */
+    private static WorkspaceAppShell.PlaceholderBinding parseBinding(
+            JsonNode node, String at, String nodeTargetKind) {
+        if (node == null || node.isNull()) {
+            return null;
+        }
+        if (!node.isObject()) {
+            throw invalid(at + ".binding must be an object");
+        }
+        requireOnlyFields(node, BINDING_FIELDS, at + ".binding");
+        String mode = textField(node, WorkspaceAppFields.MODE,
+                at + ".binding");
+        if (mode == null) {
+            mode = "static";
+        }
+        if (!WorkspaceAppShell.BINDING_MODES.contains(mode)) {
+            throw invalid(at + ".binding.mode must be one of "
+                    + WorkspaceAppShell.BINDING_MODES);
+        }
+        JsonNode rulesNode = node.get(WorkspaceAppFields.RULES);
+        java.util.List<WorkspaceAppShell.BindingRule> rules =
+                new java.util.ArrayList<>();
+        if (rulesNode != null && !rulesNode.isNull()) {
+            if (!rulesNode.isArray()) {
+                throw invalid(at + ".binding.rules must be an array");
+            }
+            if (rulesNode.size() > WorkspaceAppShell.MAX_BINDING_RULES) {
+                throw invalid(at + ".binding.rules must have at most "
+                        + WorkspaceAppShell.MAX_BINDING_RULES + " rules");
+            }
+            java.util.Set<String> subjects = new java.util.HashSet<>();
+            int index = 0;
+            for (JsonNode rule : rulesNode) {
+                String rat = at + ".binding.rules[" + index++ + "]";
+                if (!rule.isObject()) {
+                    throw invalid(rat + " must be an object");
+                }
+                requireOnlyFields(rule, BINDING_RULE_FIELDS, rat);
+                String subjectType = textField(rule,
+                        WorkspaceAppFields.SUBJECT_TYPE, rat);
+                if (subjectType == null
+                        || !WorkspaceAppShell.BINDING_SUBJECT_TYPES
+                                .contains(subjectType)) {
+                    throw invalid(rat + ".subjectType must be one of "
+                            + WorkspaceAppShell.BINDING_SUBJECT_TYPES);
+                }
+                String subjectId = textField(rule,
+                        WorkspaceAppFields.SUBJECT_ID, rat);
+                if (subjectId == null
+                        || !TARGET_KEY_PATTERN.matcher(subjectId)
+                                .matches()) {
+                    throw invalid(rat
+                            + ".subjectId has an unsupported form");
+                }
+                if (!subjects.add(subjectType + ":" + subjectId)) {
+                    throw invalid(rat + " conflicts with an earlier"
+                            + " binding rule for " + subjectType + " '"
+                            + subjectId + "'");
+                }
+                var target = parseTargetRef(rule, rat, nodeTargetKind,
+                        BINDING_RULE_FIELDS);
+                rules.add(new WorkspaceAppShell.BindingRule(
+                        subjectType, subjectId, target));
+            }
+        }
+        if ("dynamic".equals(mode) && rules.isEmpty()) {
+            throw invalid(at + ".binding.rules is required for"
+                    + " dynamic binding");
+        }
+        if ("static".equals(mode) && !rules.isEmpty()) {
+            throw invalid(at + ".binding.rules are only for"
+                    + " dynamic binding");
+        }
+        var fallback = parseTargetRef(
+                node.get(WorkspaceAppFields.FALLBACK),
+                at + ".binding.fallback", nodeTargetKind,
+                TARGET_REF_FIELDS);
+        return new WorkspaceAppShell.PlaceholderBinding(
+                mode, rules, fallback);
     }
 
     private static String requireId(JsonNode item, String at,
