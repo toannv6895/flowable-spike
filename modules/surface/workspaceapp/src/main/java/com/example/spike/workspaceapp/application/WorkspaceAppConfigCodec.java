@@ -614,6 +614,19 @@ public class WorkspaceAppConfigCodec {
         putNullable(entry, WorkspaceAppFields.PATH, nav.path());
         putNullable(entry, WorkspaceAppFields.TARGET_KIND, nav.targetKind());
         putNullable(entry, WorkspaceAppFields.TARGET_KEY, nav.targetKey());
+        putNullable(entry, WorkspaceAppFields.TARGET_ID, nav.targetId());
+        if (nav.targetVersion() == null) {
+            entry.putNull(WorkspaceAppFields.TARGET_VERSION);
+        } else {
+            entry.put(WorkspaceAppFields.TARGET_VERSION,
+                    nav.targetVersion());
+        }
+        if (nav.binding() == null) {
+            entry.putNull(WorkspaceAppFields.BINDING);
+        } else {
+            entry.set(WorkspaceAppFields.BINDING,
+                    encodeBinding(nav.binding()));
+        }
         entry.put(WorkspaceAppFields.BADGE, nav.badge());
         putStrings(entry, WorkspaceAppFields.ACCESS_GROUPS,
                 nav.accessGroups());
@@ -688,6 +701,9 @@ public class WorkspaceAppConfigCodec {
         entry.put(WorkspaceAppFields.PATH, nav.path());
         entry.put(WorkspaceAppFields.TARGET_KIND, nav.targetKind());
         entry.put(WorkspaceAppFields.TARGET_KEY, nav.targetKey());
+        entry.put(WorkspaceAppFields.TARGET_ID, nav.targetId());
+        entry.put(WorkspaceAppFields.TARGET_VERSION, nav.targetVersion());
+        entry.put(WorkspaceAppFields.BINDING, bindingView(nav.binding()));
         entry.put(WorkspaceAppFields.BADGE, nav.badge());
         entry.put(WorkspaceAppFields.ACCESS_GROUPS, nav.accessGroups());
         entry.put(WorkspaceAppFields.ACCESS_PERMISSIONS,
@@ -696,6 +712,77 @@ public class WorkspaceAppConfigCodec {
         entry.put(WorkspaceAppFields.CHILDREN, nav.children().stream()
                 .map(this::navNodeView).toList());
         return entry;
+    }
+
+    private ObjectNode encodeBinding(
+            WorkspaceAppShell.PlaceholderBinding binding) {
+        ObjectNode node = objectMapper.createObjectNode();
+        node.put(WorkspaceAppFields.MODE, binding.mode());
+        ArrayNode rules = node.putArray(WorkspaceAppFields.RULES);
+        for (WorkspaceAppShell.BindingRule rule : binding.rules()) {
+            ObjectNode entry = rules.addObject();
+            entry.put(WorkspaceAppFields.SUBJECT_TYPE, rule.subjectType());
+            entry.put(WorkspaceAppFields.SUBJECT_ID, rule.subjectId());
+            putTargetRef(entry, rule.target());
+        }
+        if (binding.fallback() == null) {
+            node.putNull(WorkspaceAppFields.FALLBACK);
+        } else {
+            ObjectNode fallback = node.putObject(
+                    WorkspaceAppFields.FALLBACK);
+            putTargetRef(fallback, binding.fallback());
+        }
+        return node;
+    }
+
+    private void putTargetRef(ObjectNode entry,
+                              WorkspaceAppShell.TargetRef target) {
+        putNullable(entry, WorkspaceAppFields.TARGET_KIND,
+                target.targetKind());
+        putNullable(entry, WorkspaceAppFields.TARGET_ID,
+                target.targetId());
+        putNullable(entry, WorkspaceAppFields.TARGET_KEY,
+                target.targetKey());
+        if (target.targetVersion() == null) {
+            entry.putNull(WorkspaceAppFields.TARGET_VERSION);
+        } else {
+            entry.put(WorkspaceAppFields.TARGET_VERSION,
+                    target.targetVersion());
+        }
+    }
+
+    private Map<String, Object> bindingView(
+            WorkspaceAppShell.PlaceholderBinding binding) {
+        if (binding == null) {
+            return null;
+        }
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put(WorkspaceAppFields.MODE, binding.mode());
+        view.put(WorkspaceAppFields.RULES, binding.rules().stream()
+                .map(rule -> {
+                    Map<String, Object> entry = new LinkedHashMap<>();
+                    entry.put(WorkspaceAppFields.SUBJECT_TYPE,
+                            rule.subjectType());
+                    entry.put(WorkspaceAppFields.SUBJECT_ID,
+                            rule.subjectId());
+                    entry.putAll(targetRefView(rule.target()));
+                    return entry;
+                }).toList());
+        view.put(WorkspaceAppFields.FALLBACK,
+                binding.fallback() == null
+                        ? null : targetRefView(binding.fallback()));
+        return view;
+    }
+
+    private Map<String, Object> targetRefView(
+            WorkspaceAppShell.TargetRef target) {
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put(WorkspaceAppFields.TARGET_KIND, target.targetKind());
+        view.put(WorkspaceAppFields.TARGET_ID, target.targetId());
+        view.put(WorkspaceAppFields.TARGET_KEY, target.targetKey());
+        view.put(WorkspaceAppFields.TARGET_VERSION,
+                target.targetVersion());
+        return view;
     }
 
     private Map<String, Object> labelView(WorkspaceAppShell.Label label) {

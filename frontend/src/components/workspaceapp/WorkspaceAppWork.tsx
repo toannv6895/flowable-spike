@@ -13,8 +13,17 @@ import {
   UserOutlined, WalletOutlined,
 } from '@ant-design/icons';
 import { Identity } from '../../api/types';
-import { describeError, FormApiError } from '../../formspike/api';
-import { normalizeUnifiedPageDefinition } from '../../formspike/normalize';
+import {
+  describeError, FormApiError, workApi,
+} from '../../formspike/api';
+import {
+  normalizeFormDefinition, normalizeUnifiedPageDefinition,
+} from '../../formspike/normalize';
+import { designApi } from '../../api/design';
+import { modelTypesApi } from '../modeltypes/api';
+import {
+  parseReportDefinition, renderReport,
+} from '../../reportdesigner/reportApi';
 import {
   Locale, LocalizedText, resolveLabel, UnifiedPageSchema,
 } from '../../formspike/schema';
@@ -84,7 +93,15 @@ export type ShellHeaderItemType =
 export type ShellNavNodeType = 'menu' | 'submenu' | 'item' | 'divider';
 
 export type ShellTargetKind =
-  | 'page' | 'form' | 'report' | 'dashboard' | 'caseList' | 'action';
+  | 'page' | 'form' | 'report' | 'dashboard' | 'caseList' | 'taskList'
+  | 'action';
+
+export interface ShellTargetRef {
+  targetKind?: string;
+  targetId?: string;
+  targetKey?: string;
+  targetVersion?: number;
+}
 
 export type ShellActionName = 'inbox' | 'favorites' | 'navigate' | 'createCase';
 
@@ -120,6 +137,10 @@ export interface ShellNavNode {
   path?: string;
   targetKind?: string;
   targetKey?: string;
+  targetId?: string;
+  targetVersion?: number;
+  /** Chỉ fallback static còn ở runtime; luật persona server đã resolve. */
+  binding?: { mode?: string; fallback?: ShellTargetRef | null } | null;
   badge?: LocalizedText | number;
   hidden?: boolean;
   action?: ShellActionInput;
@@ -133,7 +154,8 @@ export interface WorkspaceShellLayout {
 }
 
 export type ShellDestinationKind =
-  | 'page' | 'inbox' | 'favorites' | 'createCase' | 'partial';
+  | 'page' | 'inbox' | 'favorites' | 'createCase' | 'placeholder'
+  | 'partial';
 
 export type ShellPartialReason =
   | 'target-not-connected' | 'unknown-action' | 'missing-target'
@@ -146,6 +168,9 @@ export interface ShellDestination {
   label: string;
   targetKind?: string;
   targetKey?: string;
+  targetId?: string;
+  targetVersion?: number;
+  fallback?: ShellTargetRef | null;
   path?: string;
   reason?: ShellPartialReason;
 }
@@ -200,6 +225,29 @@ function actionOrUndefined(value: unknown): ShellActionInput | undefined {
 
 interface ShellParseBudget { count: number }
 
+function parseShellTargetRef(value: unknown): ShellTargetRef | null {
+  if (!isRecord(value)) return null;
+  const ref: ShellTargetRef = {
+    targetKind: textOrUndefined(value.targetKind),
+    targetId: textOrUndefined(value.targetId),
+    targetKey: textOrUndefined(value.targetKey),
+    targetVersion: typeof value.targetVersion === 'number'
+      && Number.isInteger(value.targetVersion)
+      && value.targetVersion >= 1 ? value.targetVersion : undefined,
+  };
+  return ref.targetKey || ref.targetId ? ref : null;
+}
+
+function parseShellBinding(
+  value: unknown,
+): ShellNavNode['binding'] {
+  if (!isRecord(value)) return undefined;
+  return {
+    mode: textOrUndefined(value.mode),
+    fallback: parseShellTargetRef(value.fallback),
+  };
+}
+
 function parseShellItem(
   raw: unknown, depth: number, budget: ShellParseBudget,
 ): ShellItem | null {
@@ -249,6 +297,11 @@ function parseShellNavNode(
     path: textOrUndefined(raw.path),
     targetKind: textOrUndefined(raw.targetKind),
     targetKey: textOrUndefined(raw.targetKey),
+    targetId: textOrUndefined(raw.targetId),
+    targetVersion: typeof raw.targetVersion === 'number'
+      && Number.isInteger(raw.targetVersion) && raw.targetVersion >= 1
+      ? raw.targetVersion : undefined,
+    binding: parseShellBinding(raw.binding),
     badge: badgeOrUndefined(raw.badge),
     hidden: raw.hidden === true,
     action: actionOrUndefined(raw.action),
@@ -388,7 +441,9 @@ function normalizeShellTargetKind(kind: string | undefined): string {
   const key = kind.trim().replace(/[-_\s]+(.)/g,
     (_match, chr: string) => chr.toUpperCase());
   const lowered = key.charAt(0).toLowerCase() + key.slice(1);
-  return lowered === 'caselist' ? 'caseList' : lowered;
+  if (lowered === 'caselist') return 'caseList';
+  if (lowered === 'tasklist') return 'taskList';
+  return lowered;
 }
 
 const SHELL_RESERVED_SEGMENTS = new Set([
@@ -448,6 +503,9 @@ export interface ShellTargetInput {
   path?: string;
   targetKind?: string;
   targetKey?: string;
+  targetId?: string;
+  targetVersion?: number;
+  binding?: ShellNavNode['binding'];
   pages?: ShellPageRef[];
 }
 
@@ -465,14 +523,40 @@ export function resolveShellDestination(
     input.targetKind ?? ref?.targetKind);
   const targetKey = input.targetKey ?? ref?.targetKey;
   const path = input.path ?? ref?.path;
-  const base = { label: input.label, targetKind, targetKey, path };
+  const base = {
+    label: input.label, targetKind, targetKey, path,
+    targetId: input.targetId, targetVersion: input.targetVersion,
+    fallback: input.binding?.fallback ?? null,
+  };
   if (name === 'inbox') return { ...base, kind: 'inbox', hash: WORK_HASH };
   if (name === 'favorites') return { ...base, kind: 'favorites' };
   if (name === 'createCase') return { ...base, kind: 'createCase' };
-  if (targetKind === 'report' || targetKind === 'dashboard'
-    || targetKind === 'caseList'
-    || (targetKind === 'action' && name !== 'navigate')) {
-    return { ...base, kind: 'partial', reason: 'target-not-connected' };
+  // Placeholder runtime đích thật: form/report/dashboard/caseList/
+  // taskList/action mở panel dữ liệu thật trong shell (không partial).
+  // Form đã mount thành page trong app thì mở route page như cũ.
+  if (targetKind === 'form' && targetKey && input.pages?.some(
+    (page) => page.pageKey === targetKey
+      || page.urlSegment === targetKey)) {
+    const mounted = input.pages.find(
+      (page) => page.pageKey === targetKey
+        || page.urlSegment === targetKey);
+    return {
+      ...base, kind: 'page',
+      hash: pageHash(input.appUrl, mounted!.urlSegment),
+    };
+  }
+  if (targetKind === 'form' || targetKind === 'report'
+    || targetKind === 'dashboard' || targetKind === 'action') {
+    if (!targetKey && !input.targetId) {
+      return { ...base, kind: 'partial', reason: 'missing-target' };
+    }
+    return { ...base, kind: 'placeholder' };
+  }
+  if (targetKind === 'caseList' || targetKind === 'taskList') {
+    return {
+      ...base, kind: 'placeholder',
+      targetKey: targetKey ?? (targetKind === 'taskList' ? 'mine' : 'all'),
+    };
   }
   const pageRef = path ?? targetKey;
   if (name === 'navigate' || targetKind === 'page'
@@ -558,12 +642,272 @@ function shellIconKey(icon: string | undefined): string {
 }
 
 
+// ---- Placeholder runtime: đích thật trong shell ứng dụng ----
+// form/report/dashboard/caseList/taskList/action tải dữ liệu thật từ
+// API runtime tương ứng; đích chính lỗi và có fallback thì thử đích
+// dự phòng một lần và ghi rõ đang dùng dự phòng. Version ghim được
+// truyền cho dashboard component (pinnedVersion); form/report hiện
+// version ghim để đối chiếu (API definition hiện trả bản mới nhất).
+
+type PlaceholderState =
+  | { status: 'loading' }
+  | { status: 'error'; message: string }
+  | { status: 'form'; schema: UnifiedPageSchema }
+  | { status: 'report'; url: string }
+  | { status: 'rows'; columns: string[]; rows: string[][]; total: number }
+  | { status: 'action'; message: string };
+
+async function loadPlaceholder(
+  identity: Identity, kind: string, targetKey: string,
+  targetVersion?: number,
+): Promise<PlaceholderState> {
+  if (kind === 'form') {
+    const definition = await workApi.getFormDefinition(
+      identity, targetKey);
+    const form = normalizeFormDefinition(definition, targetKey);
+    const schema = form
+      ? normalizeUnifiedPageDefinition(form, targetKey) : null;
+    if (!schema) throw new Error('form definition empty');
+    return { status: 'form', schema };
+  }
+  if (kind === 'report') {
+    const model = await designApi.getModel(identity, targetKey, 'report');
+    const definition = parseReportDefinition(
+      model.content ?? null, targetKey, model.name ?? targetKey);
+    if (!definition) throw new Error('report definition empty');
+    const blob = await renderReport(
+      identity, 'preview', definition, 'PDF', {});
+    return { status: 'report', url: URL.createObjectURL(blob) };
+  }
+  if (kind === 'dashboard') {
+    const result = await modelTypesApi.componentQuery(
+      identity, targetKey, {
+        parameters: {},
+        ...(targetVersion ? { pinnedVersion: targetVersion } : {}),
+      });
+    const points = Array.isArray(result.points)
+      ? result.points as { label?: unknown; value?: unknown }[] : [];
+    const items = Array.isArray(result.items)
+      ? result.items as Record<string, unknown>[] : [];
+    if (points.length) {
+      return {
+        status: 'rows', columns: ['', ''],
+        rows: points.map((p) => [
+          String(p.label ?? ''), String(p.value ?? '')]),
+        total: points.length,
+      };
+    }
+    const columns = items.length
+      ? Object.keys(items[0]).slice(0, 5) : [];
+    return {
+      status: 'rows', columns,
+      rows: items.slice(0, 20).map((item) => columns.map(
+        (c) => String(item[c] ?? ''))),
+      total: typeof result.total === 'number'
+        ? result.total : items.length,
+    };
+  }
+  if (kind === 'caseList') {
+    const result = await workApi.listCaseInstances(identity, 0, 20);
+    const items = targetKey && targetKey !== 'all'
+      ? result.items.filter((i) => i.definitionKey === targetKey)
+      : result.items;
+    return {
+      status: 'rows',
+      columns: ['Hồ sơ', 'Trạng thái', 'Người tạo'],
+      rows: items.map((i) => [
+        i.name || i.definitionKey, i.status ?? '', i.startedBy ?? '']),
+      total: result.total,
+    };
+  }
+  if (kind === 'taskList') {
+    const filter = ['mine', 'open', 'completed', 'unassigned']
+      .includes(targetKey) ? targetKey : 'mine';
+    const body = await workApi.listTasksFiltered(
+      identity, filter, 0, 20);
+    const items = Array.isArray(body.items)
+      ? body.items as Record<string, unknown>[] : [];
+    return {
+      status: 'rows',
+      columns: ['Việc', 'Trạng thái', 'Người nhận'],
+      rows: items.map((i) => [
+        String(i.name ?? ''), String(i.state ?? i.status ?? ''),
+        String(i.assignee ?? '')]),
+      total: typeof body.total === 'number' ? body.total : items.length,
+    };
+  }
+  // action: không tự thực thi khi mở; panel có nút thực thi thật.
+  return { status: 'action', message: targetKey };
+}
+
+export function PlaceholderPanel(props: {
+  identity: Identity;
+  locale: Locale;
+  destination: ShellDestination;
+  onNavigate: (hash: string) => void;
+}) {
+  const { identity, locale, destination } = props;
+  const kind = destination.targetKind ?? '';
+  const [state, setState] = useState<PlaceholderState>(
+    { status: 'loading' });
+  const [usedFallback, setUsedFallback] = useState(false);
+  const [actionResult, setActionResult] = useState<string | null>(null);
+  const [running, setRunning] = useState(false);
+  const text = (vi: string, en: string) => (locale === 'en' ? en : vi);
+
+  useEffect(() => {
+    let cancelled = false;
+    let objectUrl: string | null = null;
+    setState({ status: 'loading' });
+    setUsedFallback(false);
+    setActionResult(null);
+    const primary = destination.targetKey ?? destination.targetId ?? '';
+    loadPlaceholder(identity, kind, primary, destination.targetVersion)
+      .catch(async (error: unknown) => {
+        const fb = destination.fallback;
+        const fbKey = fb?.targetKey ?? fb?.targetId;
+        if (!fbKey || fbKey === primary) throw error;
+        const loaded = await loadPlaceholder(
+          identity, fb?.targetKind ?? kind, fbKey,
+          fb?.targetVersion);
+        if (!cancelled) setUsedFallback(true);
+        return loaded;
+      })
+      .then((loaded) => {
+        if (cancelled) return;
+        if (loaded.status === 'report') objectUrl = loaded.url;
+        setState(loaded);
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setState({ status: 'error', message: describeError(error) });
+        }
+      });
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [identity, kind, destination.targetKey, destination.targetId,
+    destination.targetVersion]);
+
+  const runAction = async () => {
+    const key = destination.targetKey ?? '';
+    if (key === 'createCase' || key === 'inbox') {
+      props.onNavigate(WORK_HASH);
+      return;
+    }
+    setRunning(true);
+    try {
+      const result = await modelTypesApi.executeAction(
+        identity, key, { variables: {} });
+      setActionResult(
+        typeof result.message === 'string'
+          ? result.message
+          : text('Đã thực thi.', 'Executed.'));
+    } catch (error) {
+      setActionResult(describeError(error));
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  return (
+    <div data-region="workspace-app.placeholder"
+      data-placeholder-kind={kind}>
+      {usedFallback && (
+        <p className="muted" role="status">
+          {text('Đang dùng đích dự phòng.',
+            'Showing the fallback target.')}
+        </p>
+      )}
+      {destination.targetVersion != null && (
+        <p className="muted" style={{ fontSize: 13 }}>
+          {text('Phiên bản ghim', 'Pinned version')}
+          {': v'}{destination.targetVersion}
+        </p>
+      )}
+      {state.status === 'loading' && <EditorLoading centered />}
+      {state.status === 'error' && (
+        <div className="alert error" role="alert">{state.message}</div>
+      )}
+      {state.status === 'form' && (
+        <AntdFormView
+          identity={identity} schema={state.schema} locale={locale}
+          handlers={{ onApiError: (m) => toastError(m) }}
+          pageContext={{
+            temp: {},
+            currentUser: {
+              id: identity.user,
+              groups: identity.groups.split(',')
+                .map((g) => g.trim()).filter(Boolean),
+            },
+            route: { appUrl: '', pageUrl: destination.path ?? '' },
+          }} />
+      )}
+      {state.status === 'report' && (
+        <iframe title={destination.label} src={state.url}
+          style={{
+            width: '100%', height: '70vh', border: 0,
+            borderRadius: 8,
+          }} />
+      )}
+      {state.status === 'rows' && (
+        <>
+          <p className="muted" style={{ marginTop: 0 }}>
+            {state.total} {text('mục', 'items')}
+          </p>
+          {state.rows.length ? (
+            <table className="wa-placeholder-table"
+              style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <thead>
+                <tr>{state.columns.map((c, i) => (
+                  <th key={i} style={{
+                    textAlign: 'left', padding: '6px 8px',
+                    borderBottom: '1px solid var(--border)',
+                  }}>{c}</th>
+                ))}</tr>
+              </thead>
+              <tbody>
+                {state.rows.map((row, i) => (
+                  <tr key={i}>{row.map((cell, j) => (
+                    <td key={j} style={{
+                      padding: '6px 8px',
+                      borderBottom:
+                        '1px solid var(--ds-border-subtle, var(--border))',
+                    }}>{cell}</td>
+                  ))}</tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <p className="muted">{text('Chưa có dữ liệu.', 'No data yet.')}</p>
+          )}
+        </>
+      )}
+      {state.status === 'action' && (
+        <>
+          <Btn variant="primary" type="button" disabled={running}
+            onClick={() => void runAction()}>
+            {destination.label}
+          </Btn>
+          {actionResult && (
+            <p className="muted" role="status">{actionResult}</p>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 export function WorkspaceAppWork(props: {
   identity: Identity;
   locale: Locale;
   route: WorkspaceAppRef | null;
   onNavigate: (hash: string) => void;
   children: ReactNode;
+  /** User thường: Application chiếm toàn UI, tự mở app đầu tiên. */
+  fullScreen?: boolean;
 }) {
   const { identity, locale, route } = props;
   const [list, setList] = useState<WorkspaceAppList | null>(null);
@@ -619,6 +963,17 @@ export function WorkspaceAppWork(props: {
     const target = homepageHash(list);
     if (target) {
       props.onNavigate(target);
+      return;
+    }
+    // User thường không có Studio/Work header: mở thẳng Application
+    // đầu tiên được cấp quyền thay vì hộp thư Work.
+    if (props.fullScreen) {
+      const first = sortApps(list.apps)
+        .find((app) => landingPageUrl(app));
+      const landing = first ? landingPageUrl(first) : null;
+      if (first && landing) {
+        props.onNavigate(pageHash(first.urlSegment, landing));
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [list, route, identity.tenant, identity.user]);
@@ -872,7 +1227,8 @@ export function WorkspaceAppWork(props: {
   const handleShellTarget = (
     target: {
       label?: LocalizedText; action?: ShellActionInput; path?: string;
-      targetKind?: string; targetKey?: string;
+      targetKind?: string; targetKey?: string; targetId?: string;
+      targetVersion?: number; binding?: ShellNavNode['binding'];
     },
     sourceKey: string, fallbackLabel: string,
   ) => {
@@ -887,6 +1243,8 @@ export function WorkspaceAppWork(props: {
       label: shellLabel(target.label, locale, actionFallback),
       action: target.action, path: target.path,
       targetKind: target.targetKind, targetKey: target.targetKey,
+      targetId: target.targetId, targetVersion: target.targetVersion,
+      binding: target.binding,
       pages: shellPages,
     }), sourceKey);
   };
@@ -961,7 +1319,9 @@ export function WorkspaceAppWork(props: {
     const destination = resolveShellDestination({
       appUrl: route?.appUrl ?? '', label, action: node.action,
       path: node.path, targetKind: node.targetKind,
-      targetKey: node.targetKey, pages: shellPages,
+      targetKey: node.targetKey, targetId: node.targetId,
+      targetVersion: node.targetVersion, binding: node.binding,
+      pages: shellPages,
     });
     const isActive = shellDestination
       ? shellDestination.sourceKey === nodeKey
@@ -1295,6 +1655,8 @@ export function WorkspaceAppWork(props: {
       case 'report': return shellText('Báo cáo', 'Report');
       case 'dashboard': return shellText('Tổng quan', 'Dashboard');
       case 'caseList': return shellText('Danh sách hồ sơ', 'Case list');
+      case 'taskList': return shellText('Danh sách việc', 'Task list');
+      case 'form': return shellText('Biểu mẫu', 'Form');
       case 'action': return shellText('Hành động', 'Action');
       case 'favorites': return tr('workspaceApp.favorites');
       case 'createCase': return shellText('Tạo hồ sơ', 'Create case');
@@ -1352,6 +1714,15 @@ export function WorkspaceAppWork(props: {
         </span>
       </div>
       <div style={{ marginTop: 12 }}>
+        {shellDestination.kind === 'placeholder' && (
+          <PlaceholderPanel
+            identity={identity} locale={locale}
+            destination={shellDestination}
+            onNavigate={(hash) => {
+              setShellDestination(null);
+              props.onNavigate(hash);
+            }} />
+        )}
         {shellDestination.kind === 'favorites' && (
           favorites.length ? (
             <div style={{
@@ -1441,12 +1812,15 @@ export function WorkspaceAppWork(props: {
 
   return (
     <div data-region="workspace-app.work"
-      className={`workspace-app-layout preset-${effectivePreset}${
+      className={`workspace-app-layout${
+        props.fullScreen && route ? ' wa-fullscreen' : ''
+      } preset-${effectivePreset}${
         route === null || effectivePreset === 'none' ? ' no-menu' : ''}${
         isCollapsed && showLeft ? ' collapsed' : ''}${
         showAppHeader ? ' has-app-header' : ''}${
         hasShell ? ' has-shell' : ''}`}
       data-wa-theme={theme.name}
+      data-wa-fullscreen={props.fullScreen && route ? '1' : undefined}
       data-wa-layout={effectivePreset}
       data-wa-shell={hasShell ? '1' : undefined}
       style={{

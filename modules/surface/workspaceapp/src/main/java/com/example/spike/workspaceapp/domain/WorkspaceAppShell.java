@@ -30,7 +30,14 @@ public record WorkspaceAppShell(int version, List<ShellItem> header,
     public static final Set<String> NAV_TYPES = Set.of(
             "menu", "submenu", "item", "divider");
     public static final Set<String> TARGET_KINDS = Set.of(
-            "page", "form", "report", "dashboard", "caseList", "action");
+            "page", "form", "report", "dashboard", "caseList",
+            "taskList", "action");
+    /** Placeholder binding: đích cố định hoặc chọn theo persona. */
+    public static final Set<String> BINDING_MODES = Set.of(
+            "static", "dynamic");
+    public static final Set<String> BINDING_SUBJECT_TYPES = Set.of(
+            "user", "group", "role");
+    public static final int MAX_BINDING_RULES = 20;
     public static final Set<String> ACTION_KINDS = Set.of(
             "navigate", "createCase", "inbox", "favorites", "customEvent");
     public static final Set<String> BADGES = Set.of(
@@ -76,12 +83,50 @@ public record WorkspaceAppShell(int version, List<ShellItem> header,
         }
     }
 
+    /**
+     * Đích của một placeholder: {@code targetId} là ID ổn định của
+     * model/định nghĩa (khác {@code targetKey} là key tra cứu runtime),
+     * {@code targetVersion} null = bản mới nhất, số nguyên = ghim
+     * đúng phiên bản đó. {@code targetKind} phải trùng loại của
+     * placeholder chứa nó (xung đột loại bị validator từ chối).
+     */
+    public record TargetRef(String targetKind, String targetId,
+                            String targetKey, Integer targetVersion) {
+    }
+
+    /** Một luật persona: chủ thể khớp thì placeholder trỏ đích này. */
+    public record BindingRule(String subjectType, String subjectId,
+                              TargetRef target) {
+    }
+
+    /**
+     * Binding của placeholder. {@code static}: luôn đích khai trên
+     * node. {@code dynamic}: luật khớp đầu tiên theo thứ tự ưu tiên
+     * user &gt; group &gt; role thắng; không luật nào khớp thì dùng
+     * {@code fallback} (nếu có), không có fallback thì giữ đích gốc.
+     * Hai luật cùng chủ thể là xung đột, validator từ chối khi lưu.
+     */
+    public record PlaceholderBinding(String mode,
+                                     List<BindingRule> rules,
+                                     TargetRef fallback) {
+        public PlaceholderBinding {
+            mode = "dynamic".equals(mode) ? "dynamic" : "static";
+            rules = rules == null ? List.of() : List.copyOf(rules);
+        }
+
+        public boolean dynamic() {
+            return "dynamic".equals(mode);
+        }
+    }
+
     /** Một node cây điều hướng; chỉ menu/submenu mới có children. */
     public record NavNode(String id, String type, Label label, String icon,
                           String path, String targetKind, String targetKey,
                           String badge, List<String> accessGroups,
                           List<String> accessPermissions, boolean hidden,
-                          List<NavNode> children) {
+                          List<NavNode> children, String targetId,
+                          Integer targetVersion,
+                          PlaceholderBinding binding) {
         public NavNode {
             label = label == null ? new Label(null, null) : label;
             badge = badge == null ? BADGE_NONE : badge;
@@ -100,10 +145,46 @@ public record WorkspaceAppShell(int version, List<ShellItem> header,
             return "menu".equals(type) || "submenu".equals(type);
         }
 
+        /** Constructor trước placeholder binding (dữ liệu/test cũ). */
+        public NavNode(String id, String type, Label label, String icon,
+                       String path, String targetKind, String targetKey,
+                       String badge, List<String> accessGroups,
+                       List<String> accessPermissions, boolean hidden,
+                       List<NavNode> children) {
+            this(id, type, label, icon, path, targetKind, targetKey,
+                    badge, accessGroups, accessPermissions, hidden,
+                    children, null, null, null);
+        }
+
         public NavNode withChildren(List<NavNode> newChildren) {
             return new NavNode(id, type, label, icon, path, targetKind,
                     targetKey, badge, accessGroups, accessPermissions,
-                    hidden, newChildren);
+                    hidden, newChildren, targetId, targetVersion, binding);
+        }
+
+        /**
+         * Node sau khi resolver chọn đích cho một user cụ thể. Luật
+         * persona bị bỏ (không lộ cho client); fallback được giữ
+         * dạng static để runtime thử đích dự phòng khi đích chính
+         * không tải được.
+         */
+        public NavNode withResolvedTarget(TargetRef target) {
+            PlaceholderBinding kept = binding == null
+                    || binding.fallback() == null ? null
+                    : new PlaceholderBinding("static", List.of(),
+                            binding.fallback());
+            return new NavNode(id, type, label, icon, path,
+                    target == null || target.targetKind() == null
+                            ? targetKind : target.targetKind(),
+                    target == null || target.targetKey() == null
+                            ? targetKey : target.targetKey(),
+                    badge, accessGroups, accessPermissions, hidden,
+                    children,
+                    target == null || target.targetId() == null
+                            ? targetId : target.targetId(),
+                    target == null ? targetVersion
+                            : target.targetVersion(),
+                    kept);
         }
     }
 }

@@ -118,12 +118,26 @@ describe('resolveShellDestination', () => {
     })).toMatchObject({ kind: 'inbox', hash: '#/work' });
   });
 
-  it('report/dashboard/caseList/action chưa nối -> partial, không giả dữ liệu', () => {
-    for (const targetKind of ['report', 'dashboard', 'caseList', 'action']) {
+  it('placeholder form/report/dashboard/caseList/taskList/action -> runtime thật', () => {
+    for (const targetKind of [
+      'form', 'report', 'dashboard', 'caseList', 'taskList', 'action',
+    ]) {
       expect(resolveShellDestination({
         ...base, targetKind, targetKey: 'x',
-      })).toMatchObject({ kind: 'partial', reason: 'target-not-connected' });
+        targetId: 'id-x', targetVersion: 2,
+        binding: { mode: 'static', fallback: {
+          targetKind, targetKey: 'y', targetVersion: 1 } },
+      })).toMatchObject({
+        kind: 'placeholder', targetKind, targetKey: 'x',
+        targetId: 'id-x', targetVersion: 2,
+        fallback: { targetKey: 'y' },
+      });
     }
+    // caseList/taskList không targetKey dùng mặc định all/mine.
+    expect(resolveShellDestination({ ...base, targetKind: 'taskList' }))
+      .toMatchObject({ kind: 'placeholder', targetKey: 'mine' });
+    expect(resolveShellDestination({ ...base, targetKind: 'report' }))
+      .toMatchObject({ kind: 'partial', reason: 'missing-target' });
   });
 
   it('path ngoài / action lạ / đích mất -> partial, không mở tuỳ tiện', () => {

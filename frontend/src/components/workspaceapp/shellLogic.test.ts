@@ -339,3 +339,63 @@ describe('preset gieo mẫu', () => {
       .filter((i) => i.severity === 'error')).toEqual([]);
   });
 });
+
+describe('placeholder binding', () => {
+  const boundNode = (): NavNode => ({
+    ...createNavNode('item', 'report', targets[4]),
+    path: 'bao-cao',
+    targetId: 'monthly', targetVersion: 3,
+    binding: {
+      mode: 'dynamic',
+      rules: [
+        { subjectType: 'group', subjectId: 'managers',
+          targetKind: 'report', targetKey: 'mgrReport',
+          targetId: 'mgr', targetVersion: 2 },
+        { subjectType: 'user', subjectId: 'alice',
+          targetKind: 'report', targetKey: 'aliceReport',
+          targetId: 'alice', targetVersion: null },
+      ],
+      fallback: { targetKind: 'report', targetKey: 'fallbackReport',
+        targetId: 'fb', targetVersion: 1 },
+    },
+  });
+
+  it('normalize giữ ID/version/binding; taskList tạo được', () => {
+    const node = boundNode();
+    const normalized = normalizeShell({
+      version: 1, header: [], navigation: [node],
+    });
+    expect(normalized?.navigation[0].targetVersion).toBe(3);
+    expect(normalized?.navigation[0].binding?.rules).toHaveLength(2);
+    const tasks = createNavNode('item', 'taskList');
+    expect(tasks.targetKind).toBe('taskList');
+    expect(tasks.path).toBe('viec');
+  });
+
+  it('resolve user > group > fallback', async () => {
+    const { resolvePlaceholderTarget } = await import('./shellLogic');
+    const node = boundNode();
+    expect(resolvePlaceholderTarget(node,
+      { user: 'alice', groups: ['managers'] }).targetKey)
+      .toBe('aliceReport');
+    expect(resolvePlaceholderTarget(node,
+      { user: 'bob', groups: ['managers'] }).targetVersion).toBe(2);
+    expect(resolvePlaceholderTarget(node,
+      { user: 'bob', groups: [] }).targetKey).toBe('fallbackReport');
+  });
+
+  it('validate bắt xung đột luật cùng chủ thể và khác loại', () => {
+    const node = boundNode();
+    node.binding!.rules.push({
+      subjectType: 'group', subjectId: 'managers',
+      targetKind: 'dashboard', targetKey: 'kpi',
+    });
+    const shellWith: ShellLayout = {
+      version: 1, header: [], navigation: [node],
+    };
+    const codes = validateShell(shellWith, targets)
+      .filter((i) => i.severity === 'error').map((i) => i.code);
+    expect(codes).toContain('bindingConflict');
+    expect(codes).toContain('bindingKindConflict');
+  });
+});
