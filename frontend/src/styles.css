@@ -6722,3 +6722,6 @@ html[data-a11y-focus="strong"] :focus-visible {
 
 .workspace-app-layout.has-app-header .workspace-app-page-card{min-height:calc(100dvh - 176px);box-sizing:border-box}
 .workspace-app-layout .workspace-app-menu-head{background:transparent}
+
+.workspace-app-search{height:34px;box-sizing:border-box}
+.workspace-app-menu .workspace-app-search{flex:0 0 auto}
