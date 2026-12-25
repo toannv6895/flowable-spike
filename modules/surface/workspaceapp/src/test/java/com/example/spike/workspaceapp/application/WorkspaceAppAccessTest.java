@@ -184,6 +184,11 @@ class WorkspaceAppAccessTest {
         assertInvalid(() -> parse(
                 "{\"mode\":\"restricted\",\"scopes\":[{\"type\":\"app\","
                         + "\"key\":\"otherApp\"}]}"));
+        assertInvalid(() -> WorkspaceAppAccessValidator.parse(json(
+                "{\"mode\":\"restricted\",\"scopes\":[{\"type\":\"menu\","
+                        + "\"key\":\"salesApp/sales\"}]}"), "appAccess",
+                new WorkspaceAppAccessValidator.Context("tenant-a",
+                        "salesApp", null)));
         assertInvalid(() -> parse(
                 "{\"mode\":\"restricted\",\"scopes\":[{\"type\":\"page\","
                         + "\"key\":\"salesApp/otherPage\"}]}"));
