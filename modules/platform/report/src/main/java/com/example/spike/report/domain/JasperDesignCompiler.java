@@ -110,10 +110,8 @@ public final class JasperDesignCompiler {
      */
     private static final int TABLE_ROW_MAX_PT = 18;
 
-    /** Synthetic footer aggregate variables, keyed by function+argument. */
-    private final Map<String, String> footerVariables = new LinkedHashMap<>();
-
-    private record Ctx(JasperDesign design, Map<String, String> fieldTypes) {
+    private record Ctx(JasperDesign design, Map<String, String> fieldTypes,
+                       Map<String, String> footerVariables) {
     }
 
     public JasperDesign compile(Map<String, Object> definition) throws JRException {
@@ -134,7 +132,8 @@ public final class JasperDesignCompiler {
         for (Map<String, Object> field : list(dataset.get("fields"))) {
             fieldTypes.put(str(field.get("key")), str(field.get("type")));
         }
-        applyBands(new Ctx(design, fieldTypes), definition, groups);
+        applyBands(new Ctx(design, fieldTypes, new LinkedHashMap<>()),
+                definition, groups);
         return design;
     }
 
@@ -246,6 +245,8 @@ public final class JasperDesignCompiler {
             jr.setReprintHeaderOnEachPage(
                     !Boolean.FALSE.equals(group.get("repeatHeader")));
             jr.setStartNewPage(Boolean.TRUE.equals(group.get("startNewPage")));
+            // Khong de chan nhom mo coi o dau trang sau.
+            jr.setPreventOrphanFooter(true);
             design.addGroup(jr);
             byKey.put(str(group.get("key")), jr);
         }
@@ -291,14 +292,24 @@ public final class JasperDesignCompiler {
                 .anyMatch(b -> "PAGE_HEADER".equals(str(b.get("type"))));
         boolean hasSummary = bands.stream()
                 .anyMatch(b -> "SUMMARY".equals(str(b.get("type"))));
-        if (table != null && !hasPageHeader) {
+        boolean repeatHeader = table == null
+                || !Boolean.FALSE.equals(
+                        map(table.get("table")).get("repeatHeader"));
+        boolean hasTitle = bands.stream()
+                .anyMatch(b -> "TITLE".equals(str(b.get("type"))));
+        if (table != null && repeatHeader && !hasPageHeader) {
             design.setPageHeader(tableHeaderBand(table));
+        }
+        if (table != null && !repeatHeader && !hasTitle) {
+            design.setTitle(tableHeaderBand(table));
         }
         for (Map<String, Object> band : bands) {
             JRDesignBand jr = band(ctx, band);
             switch (str(band.get("type"))) {
-                case "TITLE" -> design.setTitle(jr);
-                case "PAGE_HEADER" -> design.setPageHeader(mergeHeader(jr, table));
+                case "TITLE" -> design.setTitle(repeatHeader ? jr
+                        : mergeTitleHeader(jr, table));
+                case "PAGE_HEADER" -> design.setPageHeader(
+                        repeatHeader ? mergeHeader(jr, table) : jr);
                 case "PAGE_FOOTER" -> design.setPageFooter(jr);
                 case "SUMMARY" -> design.setSummary(mergeSummary(ctx, jr, table));
                 case "NO_DATA" -> design.setNoData(jr);
@@ -313,6 +324,21 @@ public final class JasperDesignCompiler {
         }
         if (table != null && !hasSummary && hasFooter(table)) {
             design.setSummary(tableFooterBand(ctx, table));
+        }
+        // Khong de tieu de nhom mo coi o cuoi trang: nhom chi bat dau
+        // khi con du cho cho tieu de + it nhat mot dong chi tiet.
+        int detailHeight = bands.stream()
+                .filter(b -> "DETAIL".equals(str(b.get("type"))))
+                .mapToInt(b -> pt(lengthMm(map(b.get("height")))))
+                .findFirst().orElse(17);
+        for (Map<String, Object> band : bands) {
+            if ("GROUP_HEADER".equals(str(band.get("type")))
+                    && groups.get(str(band.get("groupKey"))) != null) {
+                groups.get(str(band.get("groupKey")))
+                        .setMinHeightToStartNewPage(
+                                pt(lengthMm(map(band.get("height"))))
+                                        + detailHeight);
+            }
         }
     }
 
@@ -362,12 +388,11 @@ public final class JasperDesignCompiler {
         String style = str(element.get("styleKey")) == null
                 ? "base" : str(element.get("styleKey"));
         switch (type == null ? "" : type) {
-            case "TEXT" -> {
-                JRDesignStaticText text = new JRDesignStaticText();
-                text.setText(str(element.get("text")) == null ? "" : str(element.get("text")));
-                place(text, x, y, width, height, style, element);
-                group.accept(text);
-            }
+            case "TEXT" -> group.accept(textField(
+                    literal(str(element.get("text")) == null ? ""
+                            : str(element.get("text"))),
+                    x, y, width, height, style, null,
+                    str(element.get("align")), element));
             case "SIGNATURE" -> {
                 if (height < 36) {
                     // Khung thap: mot dong nhan/ten, khong cat chu.
@@ -946,15 +971,12 @@ public final class JasperDesignCompiler {
         int x = pt(lengthMm(map(tableElement.get("x"))));
         for (Map<String, Object> column : list(map(tableElement.get("table")).get("columns"))) {
             int width = Math.max(1, pt(lengthMm(map(column.get("width")))));
-            JRDesignStaticText label = new JRDesignStaticText();
-            label.setText(str(column.get("label")));
-            label.setX(x);
-            label.setY(0);
-            label.setWidth(width);
-            label.setHeight(height);
-            label.setStyleNameReference("base");
+            JRDesignTextField label = textField(
+                    literal(str(column.get("label")) == null ? ""
+                            : str(column.get("label"))),
+                    x, 0, width, height, "base", null,
+                    str(column.get("align")), null);
             label.setBold(true);
-            label.setHorizontalTextAlign(align(str(column.get("align"))));
             band.addElement(label);
             x += width;
         }
@@ -992,7 +1014,7 @@ public final class JasperDesignCompiler {
         List<Map<String, Object>> args = list(aggregate.get("args"));
         String argument = args.isEmpty() ? "null" : expressions.compile(args.get(0));
         String cacheKey = function + "(" + argument + ")";
-        String existing = footerVariables.get(cacheKey);
+        String existing = ctx.footerVariables().get(cacheKey);
         if (existing != null) {
             return "$V{" + existing + "}";
         }
@@ -1026,8 +1048,26 @@ public final class JasperDesignCompiler {
             throw new IllegalStateException(
                     "Không tạo được biến tổng hợp chân bảng", e);
         }
-        footerVariables.put(cacheKey, name);
+        ctx.footerVariables().put(cacheKey, name);
         return "$V{" + name + "}";
+    }
+
+    /** repeatHeader=false: tieu de cot nam cuoi dai title, chi trang dau. */
+    private JRDesignBand mergeTitleHeader(JRDesignBand existing,
+                                          Map<String, Object> table) {
+        if (table == null) {
+            return existing;
+        }
+        JRDesignBand header = tableHeaderBand(table);
+        int offset = existing.getHeight();
+        for (Object element : header.getElements()) {
+            net.sf.jasperreports.engine.design.JRDesignElement el =
+                    (net.sf.jasperreports.engine.design.JRDesignElement) element;
+            el.setY(el.getY() + offset);
+            existing.addElement(el);
+        }
+        existing.setHeight(offset + header.getHeight());
+        return existing;
     }
 
     private JRDesignBand mergeHeader(JRDesignBand existing, Map<String, Object> table) {
@@ -1035,7 +1075,14 @@ public final class JasperDesignCompiler {
             return existing;
         }
         JRDesignBand header = tableHeaderBand(table);
-        header.setHeight(existing.getHeight() + header.getHeight());
+        int offset = existing.getHeight();
+        // Tieu de cot nam duoi noi dung page header, khong de len nhau.
+        for (Object element : header.getElements()) {
+            net.sf.jasperreports.engine.design.JRDesignElement el =
+                    (net.sf.jasperreports.engine.design.JRDesignElement) element;
+            el.setY(el.getY() + offset);
+        }
+        header.setHeight(offset + header.getHeight());
         for (Object element : existing.getElements()) {
             header.addElement((net.sf.jasperreports.engine.JRElement) element);
         }
@@ -1049,6 +1096,12 @@ public final class JasperDesignCompiler {
         }
         JRDesignBand footer = tableFooterBand(ctx, table);
         int offset = existing.getHeight();
+        // Tong chan bang nam duoi noi dung summary, khong de len nhau.
+        for (Object element : footer.getElements()) {
+            net.sf.jasperreports.engine.design.JRDesignElement el =
+                    (net.sf.jasperreports.engine.design.JRDesignElement) element;
+            el.setY(el.getY() + offset);
+        }
         footer.setHeight(offset + footer.getHeight());
         for (Object element : existing.getElements()) {
             footer.addElement((net.sf.jasperreports.engine.JRElement) element);
