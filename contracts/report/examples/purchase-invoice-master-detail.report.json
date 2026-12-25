@@ -378,7 +378,7 @@
                 "key": "itemName",
                 "label": "Tên hàng",
                 "width": {
-                  "value": 62,
+                  "value": 58,
                   "unit": "mm"
                 },
                 "expression": {
@@ -390,7 +390,7 @@
                 "key": "qty",
                 "label": "Số lượng",
                 "width": {
-                  "value": 18,
+                  "value": 22,
                   "unit": "mm"
                 },
                 "expression": {
@@ -468,7 +468,14 @@
                   "ref": "grandTotal"
                 }
               }
-            ]
+            ],
+            "footerLabel": {
+              "text": "TỔNG CỘNG",
+              "colSpan": 3,
+              "align": "RIGHT"
+            },
+            "footerMode": "SUMMARY",
+            "emptyDetailRow": "HIDE"
           }
         }
       ]
@@ -526,7 +533,8 @@
             "kind": "VARIABLE",
             "ref": "groupAmount"
           },
-          "format": "#,##0"
+          "format": "#,##0",
+          "align": "RIGHT"
         },
         {
           "key": "gfVat",
@@ -551,7 +559,8 @@
             "kind": "VARIABLE",
             "ref": "groupVat"
           },
-          "format": "#,##0"
+          "format": "#,##0",
+          "align": "RIGHT"
         },
         {
           "key": "gfTotal",
@@ -576,7 +585,8 @@
             "kind": "VARIABLE",
             "ref": "groupTotal"
           },
-          "format": "#,##0"
+          "format": "#,##0",
+          "align": "RIGHT"
         },
         {
           "key": "gfNote",
@@ -598,112 +608,6 @@
             "value": 6,
             "unit": "mm"
           }
-        }
-      ]
-    },
-    {
-      "key": "summary",
-      "type": "SUMMARY",
-      "height": {
-        "value": 8,
-        "unit": "mm"
-      },
-      "elements": [
-        {
-          "key": "sumLabel",
-          "type": "TEXT",
-          "text": "TỔNG CỘNG",
-          "x": {
-            "value": 0,
-            "unit": "mm"
-          },
-          "y": {
-            "value": 0,
-            "unit": "mm"
-          },
-          "width": {
-            "value": 108,
-            "unit": "mm"
-          },
-          "height": {
-            "value": 6,
-            "unit": "mm"
-          }
-        },
-        {
-          "key": "sumAmount",
-          "type": "FIELD",
-          "x": {
-            "value": 108,
-            "unit": "mm"
-          },
-          "y": {
-            "value": 0,
-            "unit": "mm"
-          },
-          "width": {
-            "value": 30,
-            "unit": "mm"
-          },
-          "height": {
-            "value": 6,
-            "unit": "mm"
-          },
-          "expression": {
-            "kind": "VARIABLE",
-            "ref": "grandAmount"
-          },
-          "format": "#,##0"
-        },
-        {
-          "key": "sumVat",
-          "type": "FIELD",
-          "x": {
-            "value": 138,
-            "unit": "mm"
-          },
-          "y": {
-            "value": 0,
-            "unit": "mm"
-          },
-          "width": {
-            "value": 24,
-            "unit": "mm"
-          },
-          "height": {
-            "value": 6,
-            "unit": "mm"
-          },
-          "expression": {
-            "kind": "VARIABLE",
-            "ref": "grandVat"
-          },
-          "format": "#,##0"
-        },
-        {
-          "key": "sumTotal",
-          "type": "FIELD",
-          "x": {
-            "value": 162,
-            "unit": "mm"
-          },
-          "y": {
-            "value": 0,
-            "unit": "mm"
-          },
-          "width": {
-            "value": 24,
-            "unit": "mm"
-          },
-          "height": {
-            "value": 6,
-            "unit": "mm"
-          },
-          "expression": {
-            "kind": "VARIABLE",
-            "ref": "grandTotal"
-          },
-          "format": "#,##0"
         }
       ]
     },

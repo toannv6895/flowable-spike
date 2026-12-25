@@ -45,15 +45,28 @@ public final class ReportColumnLayout {
     }
 
     /** One leaf column. Widths in mm; {@code preferredMm} falls back to
-     *  the authored {@code width} at the schema boundary. */
+     *  the authored {@code width} at the schema boundary.
+     *  {@code minMm <= 0} means "derive the floor from content"
+     *  (header longest word / value format), never the old flat 5mm
+     *  that let a quantity/money column crush below readability.
+     *  {@code maxMm <= 0} means no ceiling. */
     public record Column(String key, String label, double minMm,
                          double preferredMm, boolean fixed,
                          double flexWeight, boolean allowWrap,
                          boolean allowShrink, boolean visible,
-                         boolean sensitive) {
+                         boolean sensitive, double maxMm) {
+        public Column(String key, String label, double minMm,
+                      double preferredMm, boolean fixed,
+                      double flexWeight, boolean allowWrap,
+                      boolean allowShrink, boolean visible,
+                      boolean sensitive) {
+            this(key, label, minMm, preferredMm, fixed, flexWeight,
+                    allowWrap, allowShrink, visible, sensitive, 0);
+        }
+
         public static Column legacy(String key, String label, double widthMm) {
-            return new Column(key, label, Math.min(widthMm, 5), widthMm,
-                    false, 0, true, true, true, false);
+            return new Column(key, label, 0, widthMm,
+                    false, 0, true, true, true, false, 0);
         }
     }
 
@@ -90,15 +103,32 @@ public final class ReportColumnLayout {
         }
     }
 
-    /** Candidate field for a dynamic column template. */
-    public record DynamicField(String key, String label, boolean sensitive) {
+    /** Candidate field for a dynamic column template. {@code format}
+     *  drives the content-derived minimum width of the expanded leaf. */
+    public record DynamicField(String key, String label, boolean sensitive,
+                               String format) {
+        public DynamicField(String key, String label, boolean sensitive) {
+            this(key, label, sensitive, null);
+        }
     }
 
     public static final int MAX_GROUP_DEPTH = 3;
     private static final double EPS = 1e-9;
-    /** Average glyph advance at 10pt, mm; header-line estimate only. */
-    private static final double CHAR_MM = 1.9;
-    private static final double CELL_PADDING_MM = 2.0;
+    /** Bold 10pt DejaVu average glyph advance, mm. The old 1.9mm
+     *  estimate called "Số lượng" one line at 18mm while the real
+     *  renderer wrapped it to two and overflowed the header band
+     *  (preview 2026-12-25); 2.05mm matches the printed wrap. */
+    private static final double CHAR_MM = 2.05;
+    private static final double SPACE_MM = 1.4;
+    /** Digit advance at 10pt, mm (money/quantity floor estimate). */
+    private static final double DIGIT_MM = 1.9;
+    /** Default cell padding both sides: 4pt + 4pt in mm. The solver
+     *  must assume the padding the compiler actually prints. */
+    public static final double DEFAULT_CELL_PADDING_MM = 8 * 25.4 / 72.0;
+    private static final double CELL_PADDING_MM =
+            DEFAULT_CELL_PADDING_MM;
+    /** Absolute floor for a derived minimum, mm. */
+    private static final double MIN_FLOOR_MM = 5;
 
     private ReportColumnLayout() {
     }
@@ -113,6 +143,15 @@ public final class ReportColumnLayout {
                                              List<DynamicField> fields,
                                              Set<String> explicitFieldKeys,
                                              List<Diagnostic> diagnostics) {
+        return expandDynamic(template, fields, explicitFieldKeys,
+                diagnostics, CELL_PADDING_MM);
+    }
+
+    public static List<Column> expandDynamic(Column template,
+                                             List<DynamicField> fields,
+                                             Set<String> explicitFieldKeys,
+                                             List<Diagnostic> diagnostics,
+                                             double cellPaddingMm) {
         List<Column> out = new ArrayList<>();
         int excluded = 0;
         // Stable first-wins order: a duplicated field key in the
@@ -127,10 +166,18 @@ public final class ReportColumnLayout {
                 excluded++;
                 continue;
             }
-            out.add(new Column(field.key(), field.label(), template.minMm(),
+            // A template without an authored minWidth derives each
+            // leaf floor from that field's own label/format: a money
+            // leaf must not inherit a text leaf's 5mm floor.
+            double leafMin = template.minMm() > 0 ? template.minMm()
+                    : contentMinMm(field.label(),
+                            template.preferredMm(), field.format(),
+                            cellPaddingMm);
+            out.add(new Column(field.key(), field.label(), leafMin,
                     template.preferredMm(), template.fixed(),
                     template.flexWeight(), template.allowWrap(),
-                    template.allowShrink(), template.visible(), false));
+                    template.allowShrink(), template.visible(), false,
+                    template.maxMm()));
         }
         if (excluded > 0) {
             diagnostics.add(new Diagnostic("DYNAMIC_EXCLUDED", -1, false,
@@ -143,6 +190,19 @@ public final class ReportColumnLayout {
     public static Result solve(double usableMm, double landscapeUsableMm,
                                List<Column> columns, List<Group> groups,
                                OverflowPolicy policy, double quantumMm) {
+        return solve(usableMm, landscapeUsableMm, columns, groups, policy,
+                quantumMm, CELL_PADDING_MM);
+    }
+
+    /** @param cellPaddingMm total horizontal cell padding (both sides)
+     *  the compiler will print; header wrap is estimated against the
+     *  width left after padding, not the raw column width. */
+    public static Result solve(double usableMm, double landscapeUsableMm,
+                               List<Column> columns, List<Group> groups,
+                               OverflowPolicy policy, double quantumMm,
+                               double cellPaddingMm) {
+        double paddingMm = cellPaddingMm > 0 && Double.isFinite(cellPaddingMm)
+                ? cellPaddingMm : CELL_PADDING_MM;
         List<Diagnostic> diagnostics = new ArrayList<>();
         double quantum = quantumMm > 0 ? quantumMm : 0.01;
         OverflowPolicy effective = policy == null
@@ -187,7 +247,8 @@ public final class ReportColumnLayout {
             Column column = visible.get(i);
             double preferred = column.preferredMm();
             double minimum = column.minMm() > 0 ? column.minMm()
-                    : Math.min(preferred, 5);
+                    : contentMinMm(column.label(), preferred, null,
+                            paddingMm);
             if (!(preferred > 0) || !Double.isFinite(preferred)
                     || !Double.isFinite(minimum) || minimum < 0
                     || column.flexWeight() < 0
@@ -206,6 +267,24 @@ public final class ReportColumnLayout {
             if (column.fixed() && column.flexWeight() > 0) {
                 diagnostics.add(new Diagnostic("FIXED_IGNORES_FLEX", i, false,
                         "Cột cố định không nhận phần rộng thừa"));
+            }
+            if (column.maxMm() > 0 && Double.isFinite(column.maxMm())) {
+                if (minimum > column.maxMm() + EPS) {
+                    diagnostics.add(new Diagnostic("MIN_GT_MAX", i, true,
+                            "Chiều rộng tối thiểu lớn hơn chiều rộng "
+                                    + "tối đa của cột"));
+                    minimum = column.maxMm();
+                }
+                if (preferred > column.maxMm() + EPS) {
+                    diagnostics.add(new Diagnostic("MAX_CAPS_PREFERRED", i,
+                            false, "Chiều rộng ưu tiên vượt trần tối đa; "
+                                    + "lấy trần làm chuẩn"));
+                    preferred = column.maxMm();
+                }
+            } else if (column.maxMm() < 0
+                    || !Double.isFinite(column.maxMm())) {
+                diagnostics.add(new Diagnostic("COLUMN_WIDTH", i, true,
+                        "Chiều rộng tối đa của cột không hợp lệ"));
             }
             base[i] = preferred;
             min[i] = column.fixed() ? preferred : minimum;
@@ -274,7 +353,7 @@ public final class ReportColumnLayout {
                 x = 0;
             }
             Column column = visible.get(i);
-            int lines = headerLines(column.label(), width[i]);
+            int lines = headerLines(column.label(), width[i], paddingMm);
             boolean wrap = column.allowWrap()
                     && (lines > 1 || width[i] < base[i] - EPS
                             && effective == OverflowPolicy.HEADER_WRAP);
@@ -329,6 +408,7 @@ public final class ReportColumnLayout {
         if (capacity < deficit - EPS) {
             return false;
         }
+        double[] preferred = width.clone();
         for (int i = 0; i < width.length; i++) {
             if (!shrinkable(visible.get(i)) || capacity <= EPS) {
                 continue;
@@ -338,7 +418,32 @@ public final class ReportColumnLayout {
             double shrunk = Math.floor((width[i] - cut) / quantum) * quantum;
             width[i] = Math.max(min[i], shrunk);
         }
-        // Flooring can only help the total; min-clamping is the risk.
+        // Quantum flooring leaves a residue gap at the right edge
+        // (up to one quantum per column): hand it back, widest
+        // shrink room first, never above the preferred width, so
+        // the table still fills its authored width exactly.
+        double residue = usable - sum(width);
+        while (residue > EPS) {
+            int best = -1;
+            double bestRoom = EPS;
+            for (int i = 0; i < width.length; i++) {
+                double room = preferred[i] - width[i];
+                if (shrinkable(visible.get(i)) && room > bestRoom) {
+                    best = i;
+                    bestRoom = room;
+                }
+            }
+            if (best < 0) {
+                break;
+            }
+            double add = Math.min(bestRoom,
+                    Math.max(quantum, Math.floor(residue / quantum)
+                            * quantum));
+            add = Math.min(add, residue);
+            width[best] += add;
+            residue -= add;
+        }
+        // Min-clamping is the remaining overflow risk.
         return sum(width) <= usable + quantum;
     }
 
@@ -346,34 +451,66 @@ public final class ReportColumnLayout {
         return !column.fixed() && column.allowShrink();
     }
 
-    /** Flex columns absorb surplus; last flex takes rounding residue. */
+    /** Flex columns absorb surplus up to their maxWidth ceiling;
+     *  the last uncapped flex column takes the rounding residue so
+     *  the total equals the usable width (to the quantum) when
+     *  capacity allows. Surplus nobody may take stays as leftover,
+     *  never forced into a capped column. */
     private static void distributeSurplus(List<Column> visible,
                                           double[] width, double usable,
                                           double quantum) {
-        List<Integer> flex = new ArrayList<>();
-        double weightTotal = 0;
-        for (int i = 0; i < width.length; i++) {
-            Column column = visible.get(i);
-            if (!column.fixed() && column.flexWeight() > 0) {
-                flex.add(i);
-                weightTotal += column.flexWeight();
-            }
-        }
-        if (flex.isEmpty() || weightTotal <= EPS) {
-            return;
-        }
-        double surplus = usable - sum(width);
         double target = Math.floor(usable / quantum) * quantum;
-        for (int f = 0; f < flex.size(); f++) {
-            int i = flex.get(f);
-            if (f == flex.size() - 1) {
-                width[i] = target - (sum(width) - width[i]);
-            } else {
+        for (int round = 0; round <= width.length; round++) {
+            if (target - sum(width) <= EPS) {
+                return;
+            }
+            double surplus = usable - sum(width);
+            List<Integer> flex = new ArrayList<>();
+            double weightTotal = 0;
+            for (int i = 0; i < width.length; i++) {
+                Column column = visible.get(i);
+                if (!column.fixed() && column.flexWeight() > 0
+                        && roomToMax(column, width[i]) > EPS) {
+                    flex.add(i);
+                    weightTotal += column.flexWeight();
+                }
+            }
+            if (flex.isEmpty() || weightTotal <= EPS) {
+                return;
+            }
+            boolean cappedAny = false;
+            for (int f = 0; f < flex.size(); f++) {
+                int i = flex.get(f);
+                double room = roomToMax(visible.get(i), width[i]);
                 double share = surplus * visible.get(i).flexWeight()
                         / weightTotal;
-                width[i] += Math.floor(share / quantum) * quantum;
+                double add;
+                if (f == flex.size() - 1) {
+                    // Residue method: last flex lands the total on
+                    // the quantum target, unless its ceiling binds.
+                    add = Math.min(room, target - sum(width));
+                    if (room < target - sum(width) - EPS) {
+                        cappedAny = true;
+                    }
+                } else {
+                    add = Math.min(room,
+                            Math.floor(share / quantum) * quantum);
+                    if (room < share - EPS) {
+                        cappedAny = true;
+                    }
+                }
+                width[i] += Math.max(0, add);
+            }
+            if (!cappedAny) {
+                return;
             }
         }
+    }
+
+    private static double roomToMax(Column column, double width) {
+        return column.maxMm() > 0
+                ? Math.max(0, column.maxMm() - width)
+                : Double.POSITIVE_INFINITY;
     }
 
     /** Greedy horizontal pages; a lone over-wide column shrinks to fit
@@ -533,17 +670,103 @@ public final class ReportColumnLayout {
         return ok;
     }
 
-    /** Header line estimate; combining marks (Vietnamese tones) add
-     *  no advance width, so they are stripped before counting. */
+    /** Header line estimate with word-boundary wrapping (the way the
+     *  renderer breaks): greedy words per line, a word wider than the
+     *  cell breaks by character, explicit newlines force a line.
+     *  Combining marks (Vietnamese tones) add no advance width. */
     public static int headerLines(String label, double widthMm) {
+        return headerLines(label, widthMm, CELL_PADDING_MM);
+    }
+
+    public static int headerLines(String label, double widthMm,
+                                  double cellPaddingMm) {
         if (label == null || label.isBlank()) {
             return 1;
         }
-        String plain = Normalizer.normalize(label, Normalizer.Form.NFD)
+        double available = Math.max(1, widthMm - cellPaddingMm);
+        int lines = 0;
+        for (String paragraph : label.split("\\n", -1)) {
+            lines += paragraphLines(paragraph, available);
+        }
+        return Math.max(1, lines);
+    }
+
+    private static int paragraphLines(String paragraph, double available) {
+        String plain = plain(paragraph).trim();
+        if (plain.isEmpty()) {
+            return 1;
+        }
+        int lines = 1;
+        double lineMm = 0;
+        for (String word : plain.split("\\s+")) {
+            double wordMm = word.codePointCount(0, word.length())
+                    * CHAR_MM;
+            if (wordMm > available + EPS) {
+                // Long unbreakable word: character-break estimate.
+                if (lineMm > 0) {
+                    lines++;
+                    lineMm = 0;
+                }
+                int wordLines = (int) Math.ceil(
+                        wordMm / available - EPS);
+                lines += wordLines - 1;
+                lineMm = wordMm - (wordLines - 1) * available;
+                continue;
+            }
+            double needed = lineMm == 0 ? wordMm
+                    : lineMm + SPACE_MM + wordMm;
+            if (needed > available + EPS) {
+                lines++;
+                lineMm = wordMm;
+            } else {
+                lineMm = needed;
+            }
+        }
+        return lines;
+    }
+
+    /**
+     * Content-derived minimum width when the author declared none:
+     * the header's longest word must fit on one line, and a formatted
+     * value must fit a representative magnitude (money 9 glyphs,
+     * quantity with decimals 8, date 10) without font scaling. The
+     * result never exceeds the preferred width: an intentionally
+     * narrow authored column keeps its width (header wraps, band
+     * height follows) instead of becoming a design error, but the
+     * solver may no longer shrink it further toward 5mm.
+     */
+    public static double contentMinMm(String label, double preferredMm,
+                                      String format, double cellPaddingMm) {
+        double padding = cellPaddingMm > 0 ? cellPaddingMm
+                : CELL_PADDING_MM;
+        double longestWord = 0;
+        if (label != null) {
+            for (String word : plain(label).split("\\s+")) {
+                longestWord = Math.max(longestWord,
+                        word.codePointCount(0, word.length()));
+            }
+        }
+        double needed = longestWord * CHAR_MM + padding;
+        int glyphs = switch (format == null ? "" : format) {
+            case "#,##0", "#,##0.00" -> 9;
+            case "#,##0.##" -> 8;
+            case "0.00%" -> 7;
+            case "dd/MM/yyyy", "yyyy-MM-dd" -> 10;
+            case "dd/MM/yyyy HH:mm" -> 16;
+            case "dd/MM/yyyy HH:mm:ss" -> 19;
+            case "HH:mm" -> 5;
+            default -> 0;
+        };
+        if (glyphs > 0) {
+            needed = Math.max(needed, glyphs * DIGIT_MM + padding);
+        }
+        double floor = Math.max(MIN_FLOOR_MM, needed);
+        return preferredMm > 0 ? Math.min(preferredMm, floor) : floor;
+    }
+
+    private static String plain(String text) {
+        return Normalizer.normalize(text, Normalizer.Form.NFD)
                 .replaceAll("\\p{M}+", "");
-        double textMm = plain.codePointCount(0, plain.length()) * CHAR_MM;
-        double available = Math.max(1, widthMm - CELL_PADDING_MM);
-        return Math.max(1, (int) Math.ceil(textMm / available - EPS));
     }
 
     private static Result result(boolean ok, List<Leaf> leaves,

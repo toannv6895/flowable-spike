@@ -79,8 +79,8 @@ public final class ReportDefinitionValidator {
     private static final Set<String> BASE_ELEMENT_PROPS = Set.of(
             "key", "type", "x", "y", "width", "height", "styleKey", "printWhen");
     private static final Map<String, Set<String>> TYPE_PROPS = Map.ofEntries(
-            Map.entry("TEXT", Set.of("text")),
-            Map.entry("FIELD", Set.of("expression", "format")),
+            Map.entry("TEXT", Set.of("text", "align")),
+            Map.entry("FIELD", Set.of("expression", "format", "align")),
             Map.entry("IMAGE", Set.of("expression")),
             Map.entry("TABLE", Set.of("table")),
             Map.entry("CHART", Set.of("chart")),
@@ -662,6 +662,13 @@ public final class ReportDefinitionValidator {
                         "Thuộc tính không thuộc phần tử " + type + ": " + prop);
             }
         }
+        String elementAlign = str(element.get("align"));
+        if (element.containsKey("align") && (elementAlign == null
+                || !Set.of("LEFT", "CENTER", "RIGHT", "JUSTIFY")
+                        .contains(elementAlign))) {
+            ctx.error("REPORT_ELEMENT_PROPS", path + ".align",
+                    "Căn lề phần tử không thuộc danh sách cho phép");
+        }
         String format = str(element.get("format"));
         if (element.containsKey("format")
                 && (format == null || !in(FORMATS, format))) {
@@ -888,7 +895,8 @@ public final class ReportDefinitionValidator {
                             "headerColor", "headerBold", "zebra",
                             "oddRowColor", "evenRowColor",
                             "footerBackgroundColor", "footerBold",
-                            "footerSpacingMm"),
+                            "footerSpacingMm", "cellPaddingPt",
+                            "cellPaddingVerticalPt"),
                     path + ".table.style", "REPORT_TABLE_PROPS");
             String preset = str(style.get("borderPreset"));
             if (preset != null && !Set.of("GRID", "HORIZONTAL", "OUTER",
@@ -932,6 +940,25 @@ public final class ReportDefinitionValidator {
                 ctx.error("REPORT_TABLE_PROPS",
                         path + ".table.style.borderWidthPt",
                         "Độ dày viền phải từ 0,25 đến 3pt");
+            }
+            if (style.containsKey("cellPaddingPt")
+                    && (!(style.get("cellPaddingPt") instanceof Number pad)
+                            || !Double.isFinite(pad.doubleValue())
+                            || pad.doubleValue() < 0
+                            || pad.doubleValue() > 12)) {
+                ctx.error("REPORT_TABLE_PROPS",
+                        path + ".table.style.cellPaddingPt",
+                        "Đệm ngang ô phải từ 0 đến 12pt");
+            }
+            if (style.containsKey("cellPaddingVerticalPt")
+                    && (!(style.get("cellPaddingVerticalPt")
+                            instanceof Number pad)
+                            || !Double.isFinite(pad.doubleValue())
+                            || pad.doubleValue() < 0
+                            || pad.doubleValue() > 8)) {
+                ctx.error("REPORT_TABLE_PROPS",
+                        path + ".table.style.cellPaddingVerticalPt",
+                        "Đệm dọc ô phải từ 0 đến 8pt");
             }
             if (style.containsKey("footerSpacingMm")
                     && (!(style.get("footerSpacingMm") instanceof Number gap)
@@ -992,8 +1019,28 @@ public final class ReportDefinitionValidator {
         checkUnknownKeys(ctx, table,
                 Set.of("columns", "repeatHeader", "headerMode",
                         "overflowPolicy", "columnGroups", "style",
-                        "rowNumber"),
+                        "rowNumber", "footerMode", "footerLabel",
+                        "groupFooterLabel", "emptyDetailRow"),
                 path + ".table", "REPORT_TABLE_PROPS");
+        if (table.containsKey("footerMode")
+                && !Set.of("SUMMARY", "PAGE", "NONE")
+                        .contains(String.valueOf(table.get("footerMode")))) {
+            ctx.error("REPORT_TABLE_PROPS", path + ".table.footerMode",
+                    "Chân bảng chỉ nhận cuối báo cáo, lặp mỗi trang "
+                            + "hoặc không hiện");
+        }
+        if (table.containsKey("emptyDetailRow")
+                && !Set.of("HIDE", "SHOW")
+                        .contains(String.valueOf(
+                                table.get("emptyDetailRow")))) {
+            ctx.error("REPORT_TABLE_PROPS",
+                    path + ".table.emptyDetailRow",
+                    "Dòng chi tiết rỗng chỉ nhận ẩn hoặc hiện");
+        }
+        validateFooterLabel(ctx, table.get("footerLabel"),
+                path + ".table.footerLabel");
+        validateFooterLabel(ctx, table.get("groupFooterLabel"),
+                path + ".table.groupFooterLabel");
         if (table.containsKey("repeatHeader")
                 && !(table.get("repeatHeader") instanceof Boolean)) {
             ctx.error("REPORT_TABLE_PROPS", path + ".table.repeatHeader",
@@ -1029,8 +1076,10 @@ public final class ReportDefinitionValidator {
                     Set.of("key", "label", "width", "expression",
                             "footerExpression", "groupFooterExpression",
                             "format", "align", "visible", "fixed",
-                            "minWidth", "preferredWidth", "flexWeight",
-                            "allowWrap", "allowShrink", "dynamic"),
+                            "minWidth", "preferredWidth", "maxWidth",
+                            "flexWeight", "allowWrap", "allowShrink",
+                            "dynamic", "headerAlign", "verticalAlign",
+                            "wrapMode", "colSpan", "rowSpan"),
                     path + ".table.columns", "REPORT_TABLE_PROPS");
             String columnKey = str(column.get("key"));
             String label = str(column.get("label"));
@@ -1041,7 +1090,7 @@ public final class ReportDefinitionValidator {
                         "Cột bảng phải có khoá duy nhất và nhãn tối đa 200 ký tự");
             }
             for (String lengthProp : List.of("width", "minWidth",
-                    "preferredWidth")) {
+                    "preferredWidth", "maxWidth")) {
                 if (column.containsKey(lengthProp)) {
                     double value = lengthMm(map(column.get(lengthProp)));
                     if (value <= 0 || value > MAX_GEOMETRY_MM) {
@@ -1072,9 +1121,76 @@ public final class ReportDefinitionValidator {
                         "Trọng số giãn cột phải từ 0 đến 100");
             }
             String align = str(column.get("align"));
-            if (align != null && !Set.of("LEFT", "CENTER", "RIGHT").contains(align)) {
+            if (align != null && !Set.of("LEFT", "CENTER", "RIGHT",
+                    "JUSTIFY").contains(align)) {
                 ctx.error("REPORT_TABLE_PROPS", path + ".table.columns",
                         "Căn lề cột không thuộc danh sách cho phép");
+            }
+            String headerAlign = str(column.get("headerAlign"));
+            if (headerAlign != null && !Set.of("LEFT", "CENTER",
+                    "RIGHT", "JUSTIFY").contains(headerAlign)) {
+                ctx.error("REPORT_TABLE_PROPS", path + ".table.columns",
+                        "Căn lề tiêu đề cột không thuộc danh sách "
+                                + "cho phép");
+            }
+            String verticalAlign = str(column.get("verticalAlign"));
+            if (verticalAlign != null && !Set.of("TOP", "MIDDLE",
+                    "BOTTOM").contains(verticalAlign)) {
+                ctx.error("REPORT_TABLE_PROPS", path + ".table.columns",
+                        "Căn dọc ô không thuộc danh sách cho phép");
+            }
+            // Width contract: min <= max, fixed width inside max.
+            double minW = column.containsKey("minWidth")
+                    ? lengthMm(map(column.get("minWidth"))) : 0;
+            double maxW = column.containsKey("maxWidth")
+                    ? lengthMm(map(column.get("maxWidth"))) : 0;
+            if (minW > 0 && maxW > 0 && minW > maxW) {
+                ctx.error("REPORT_TABLE_PROPS", path + ".table.columns",
+                        "Chiều rộng tối thiểu lớn hơn tối đa");
+            }
+            if (Boolean.TRUE.equals(column.get("fixed")) && maxW > 0
+                    && lengthMm(map(column.get("width"))) > maxW) {
+                ctx.error("REPORT_TABLE_PROPS", path + ".table.columns",
+                        "Cột cố định rộng hơn trần tối đa");
+            }
+            // Wrap contract: explicit mode, no silent digit clipping.
+            String wrapMode = str(column.get("wrapMode"));
+            if (column.containsKey("wrapMode")
+                    && (wrapMode == null
+                            || !ReportTableLayout.WRAP_MODES
+                                    .contains(wrapMode))) {
+                ctx.error("REPORT_TABLE_PROPS", path + ".table.columns",
+                        "Cách xuống dòng không thuộc danh sách cho phép");
+            }
+            if (wrapMode != null && column.containsKey("allowWrap")
+                    && Boolean.FALSE.equals(column.get("allowWrap"))
+                    != "CLIP".equals(wrapMode)) {
+                ctx.error("REPORT_TABLE_PROPS", path + ".table.columns",
+                        "wrapMode và allowWrap mâu thuẫn nhau");
+            }
+            if (("CLIP".equals(wrapMode) || "ELLIPSIS".equals(wrapMode))
+                    && column.get("format") != null) {
+                ctx.error("REPORT_TABLE_WRAP_FORMAT",
+                        path + ".table.columns",
+                        "Cột có định dạng số/ngày không cắt cụt hay "
+                                + "rút gọn; dùng WRAP hoặc SCALE_FONT");
+            }
+            if ("ELLIPSIS".equals(wrapMode)
+                    && Boolean.TRUE.equals(column.get("dynamic"))) {
+                ctx.error("REPORT_TABLE_WRAP_FORMAT",
+                        path + ".table.columns",
+                        "Cột động gồm nhiều kiểu trường, không rút "
+                                + "gọn theo chữ được");
+            }
+            for (String spanProp : List.of("colSpan", "rowSpan")) {
+                Object rawSpan = column.get(spanProp);
+                if (rawSpan != null && (!(rawSpan instanceof Number n)
+                        || n.doubleValue() != 1)) {
+                    ctx.error("REPORT_TABLE_SPAN_UNSUPPORTED",
+                            path + ".table.columns",
+                            "Gộp ô chi tiết chưa hỗ trợ; dùng nhóm cột "
+                                    + "hoặc nhãn chân bảng gộp cột");
+                }
             }
             String columnFormat = str(column.get("format"));
             if (column.containsKey("format")
@@ -1134,12 +1250,89 @@ public final class ReportDefinitionValidator {
                         diagnostic.message());
             }
         }
+        validateFooterLabelSpan(ctx, table, parsed, path);
         if (parsed.policy()
                 == ReportColumnLayout.OverflowPolicy.SPLIT_HORIZONTAL
                 && parsed.result().pages().size() > 1) {
             ctx.error("REPORT_TABLE_SPLIT_UNSUPPORTED", path + ".table",
                     "Tách bảng theo chiều ngang chưa hỗ trợ in; "
                             + "không cắt cột, hãy thu hẹp hoặc xoay ngang");
+        }
+    }
+
+    /** Footer label cell spanning the first leaf columns (the
+     *  supported colSpan): shape check here, span-vs-totals check
+     *  after the layout is solved. */
+    private void validateFooterLabel(Ctx ctx, Object raw, String path) {
+        if (raw == null) {
+            return;
+        }
+        Map<String, Object> label = map(raw);
+        if (label == null) {
+            ctx.error("REPORT_TABLE_PROPS", path,
+                    "Nhãn chân bảng phải là đối tượng");
+            return;
+        }
+        checkUnknownKeys(ctx, label, Set.of("text", "colSpan", "align"),
+                path, "REPORT_TABLE_PROPS");
+        String text = str(label.get("text"));
+        if (text == null || text.isBlank() || text.length() > 200) {
+            ctx.error("REPORT_TABLE_PROPS", path + ".text",
+                    "Nhãn chân bảng phải có chữ tối đa 200 ký tự");
+        }
+        Object colSpan = label.get("colSpan");
+        if (colSpan != null && (!(colSpan instanceof Number n)
+                || n.doubleValue() != Math.floor(n.doubleValue())
+                || n.intValue() < 1 || n.intValue() > 50)) {
+            ctx.error("REPORT_TABLE_PROPS", path + ".colSpan",
+                    "Nhãn chân bảng gộp từ 1 đến 50 cột");
+        }
+        String align = str(label.get("align"));
+        if (align != null && !Set.of("LEFT", "CENTER", "RIGHT",
+                "JUSTIFY").contains(align)) {
+            ctx.error("REPORT_TABLE_PROPS", path + ".align",
+                    "Căn lề nhãn chân bảng không thuộc danh sách "
+                            + "cho phép");
+        }
+    }
+
+    private void validateFooterLabelSpan(Ctx ctx,
+            Map<String, Object> table,
+            ReportTableLayout.Parsed parsed, String path) {
+        var leaves = parsed.result().leaves();
+        Map<String, Map<String, Object>> byKey =
+                new java.util.LinkedHashMap<>();
+        for (Map<String, Object> column : parsed.columns()) {
+            byKey.put(str(column.get("key")), column);
+        }
+        for (String[] spec : List.of(
+                new String[]{"footerLabel", "footerExpression"},
+                new String[]{"groupFooterLabel",
+                        "groupFooterExpression"})) {
+            Map<String, Object> label = map(table.get(spec[0]));
+            if (label == null) {
+                continue;
+            }
+            int colSpan = label.get("colSpan") instanceof Number n
+                    ? n.intValue() : 1;
+            if (colSpan > leaves.size()) {
+                ctx.error("REPORT_TABLE_PROPS",
+                        path + ".table." + spec[0] + ".colSpan",
+                        "Nhãn chân bảng gộp nhiều cột hơn số cột "
+                                + "hiển thị");
+                continue;
+            }
+            for (int i = 0; i < colSpan; i++) {
+                Map<String, Object> covered =
+                        byKey.get(leaves.get(i).key());
+                if (covered != null && covered.get(spec[1]) != null) {
+                    ctx.error("REPORT_TABLE_PROPS",
+                            path + ".table." + spec[0],
+                            "Nhãn chân bảng che mất ô tổng của cột "
+                                    + "được gộp");
+                    break;
+                }
+            }
         }
     }
 

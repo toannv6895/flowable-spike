@@ -90,6 +90,26 @@ public final class ReportMath {
         return x.setScale(clamped, RoundingMode.HALF_UP);
     }
 
+    /**
+     * Display ellipsis for a text cell declared wrapMode=ELLIPSIS:
+     * one line, truncated with a visible marker instead of a silent
+     * cut. Null stays null (blank cell); newlines collapse to a
+     * space because the mode is single-line by contract.
+     */
+    public static String ellipsis(Object value, int maxChars) {
+        if (value == null) {
+            return null;
+        }
+        String text = String.valueOf(value).replaceAll("\\s+", " ")
+                .trim();
+        int limit = Math.max(2, maxChars);
+        if (text.codePointCount(0, text.length()) <= limit) {
+            return text;
+        }
+        int end = text.offsetByCodePoints(0, limit - 1);
+        return text.substring(0, end).stripTrailing() + "\u2026";
+    }
+
     public static Object coalesce(Object... values) {
         for (Object value : values) {
             if (value != null) {
