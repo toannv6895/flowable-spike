@@ -24,7 +24,7 @@ import {
 import {
   GridSort, GridViewState, Row, fillFromRow,
   gridQueryBody, gridViewStateKey, nextRowIndex, parseGridViewState,
-  propertyFieldGroups, rowKeyOf, rowsToTsv, selectionFromRows,
+  propertyFieldGroups, rowKeyOf, rowsToTsv,
   splitterLayout, visiblePropertyFields,
 } from '../../formspike/p0Grid';
 import {
@@ -42,6 +42,8 @@ import {
   type CellPos, type CellRange, type EditableColumn,
   type GridPresenceAdapter,
 } from '../../formspike/gridEditing';
+import { GridAnalysis } from './GridAnalysis';
+import type { AnalysisServerContract } from '../../formspike/gridAnalysis';
 
 /** Adapter antd lát B P0 desktop, lazy-load từ AntdFormView:
  *  gridData (truy vấn máy chủ), master-detail splitter,
@@ -144,6 +146,7 @@ function useGridRows(
   identity: Identity, component: FormComponent, locale: Locale,
   state: ServerGridState, perPage: number, reloadKey: number,
   componentRef?: ComponentRef,
+  analysisContract?: AnalysisServerContract,
 ) {
   const [rows, setRows] = useState<Row[]>([]);
   const [total, setTotal] = useState(0);
@@ -160,12 +163,16 @@ function useGridRows(
         const payload = await requestJson<unknown>(
           identity, QUERY_TABLE_URL, {
             method: 'POST',
-            body: JSON.stringify(gridQueryBody(component, {
-              page: state.page, perPage, keyword: state.keyword,
-              sortField: state.sortField,
-              sortDirection: state.sortDirection,
-              sort: state.sort, filters: state.filters,
-            }, componentRef)),
+            body: JSON.stringify({
+              ...gridQueryBody(component, {
+                page: state.page, perPage, keyword: state.keyword,
+                sortField: state.sortField,
+                sortDirection: state.sortDirection,
+                sort: state.sort, filters: state.filters,
+              }, componentRef),
+              ...(component.gridData?.serverAnalysis && analysisContract
+                ? analysisContract : {}),
+            }),
           });
         return rowsFromPayload(payload);
       }
@@ -216,6 +223,7 @@ function useGridRows(
   }, [identity, locale, queryKey, datasourceKey, refKey, state.page,
     state.keyword, state.sortField, state.sortDirection,
     JSON.stringify(state.sort ?? []), JSON.stringify(state.filters ?? {}),
+    JSON.stringify(analysisContract ?? {}),
     perPage, reloadKey]);
   return { rows, total, error, loading };
 }
@@ -326,9 +334,26 @@ export function GridDataField(props: {
   });
   const notConfigured = Boolean(c.query)
     && c.query?.source === 'dataObject' && !c.query.definitionKey?.trim();
-  const { rows, total, error, loading } = useGridRows(
+  const [analysisContract, setAnalysisContract] = useState<
+    AnalysisServerContract>({});
+  const { rows: pageRows, total, error, loading } = useGridRows(
     props.identity, c, props.locale, state, perPage,
-    props.reloadKey ?? 0, props.componentRef);
+    props.reloadKey ?? 0, props.componentRef,
+    c.gridData?.serverAnalysis ? analysisContract : undefined);
+  const infinite = Boolean(c.gridData?.infiniteScroll);
+  const [accRows, setAccRows] = useState<Row[]>([]);
+  useEffect(() => {
+    if (!infinite) { setAccRows([]); return; }
+    setAccRows((prev) => {
+      if (state.page <= 1) return pageRows;
+      const seen = new Set(prev.map(
+        (row, index) => rowKeyOf(row, c.gridData?.rowKeyField, index)));
+      return [...prev, ...pageRows.filter((row, index) => !seen.has(
+        rowKeyOf(row, c.gridData?.rowKeyField, index)))];
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [infinite, pageRows, state.page]);
+  const rows = infinite ? accRows : pageRows;
   const selectableMode = c.selectable ?? c.gridData?.selectable ?? 'single';
   const multiple = selectableMode === 'multiple';
   const selectable = selectableMode !== 'none';
@@ -712,9 +737,6 @@ export function GridDataField(props: {
                 }}
               />
             )}
-            <ColumnChooser component={c} locale={props.locale}
-              hidden={view.hiddenColumns}
-              onChange={(hiddenColumns) => updateView({ hiddenColumns })} />
             <CopyRowsButton component={c} locale={props.locale}
               rows={effectiveRows.filter((row) => selectedKeys.includes(
                 rowKeyOf(row, rowKeyField, effectiveRows.indexOf(row)))).length > 0
@@ -859,6 +881,7 @@ export function GridDataField(props: {
               } : undefined}
               data-testid="p0-grid-keyboard"
               style={{ outline: 'none' }}>
+            {editingEnabled ? (
             <Table<Row>
               rowKey={(row) => rowKeyOf(
                 row, rowKeyField, effectiveRows.indexOf(row))}
@@ -907,12 +930,110 @@ export function GridDataField(props: {
                   ? undefined : (count) => tr('form.total', [count]),
                 onChange: (page) => setState((prev) => ({ ...prev, page })),
               }}
-              onChange={(_pagination, _filters, sorter) => {
-                const sort = sortsFromSorter(sorter);
+            />
+            ) : (
+            <GridAnalysis
+              columns={(c.columns?.length ? c.columns : [
+                { name: 'id', label: { vi: 'Mã', en: 'Code' } },
+                { name: 'name', label: { vi: 'Tên', en: 'Name' } },
+              ]).filter((column) => !column.hidden).map((column) => ({
+                key: column.name,
+                label: resolveLabel(column.label, props.locale),
+                width: column.width, align: column.align,
+                sortable: column.sortable,
+                numeric: column.cellType === 'number'
+                  || column.cellType === 'currency' ? true : undefined,
+              }))}
+              rows={rows} total={total} loading={loading}
+              locale={props.locale}
+              layout={{
+                order: view.columnOrder, hidden: view.hiddenColumns,
+                widths: view.columnWidths, pinned: view.pinnedColumns,
+              }}
+              onLayoutChange={(layout) => updateView({
+                columnOrder: layout.order,
+                hiddenColumns: layout.hidden,
+                columnWidths: layout.widths,
+                pinnedColumns: layout.pinned,
+              })}
+              storageKey={props.componentRef ? gridViewStateKey(
+                props.identity.tenant, props.identity.user,
+                props.componentRef.definitionKey,
+                props.componentRef.componentId) : undefined}
+              formatCell={(row, column) => {
+                const value = column.key.split('.').reduce<unknown>(
+                  (current, part) => (current && typeof current === 'object'
+                    ? (current as Row)[part] : undefined), row);
+                const label = c.columns?.find(
+                  (item) => item.name === column.key)
+                  ?.valueLabels?.[String(value)];
+                return label ? resolveLabel(label, props.locale)
+                  : formatCell(value);
+              }}
+              rowId={(row, index) => rowKeyOf(row, rowKeyField, index)}
+              selectable={selectableMode}
+              selectedKeys={selectedKeys}
+              disabled={props.disabled}
+              onSelectionChange={(keys) => {
+                props.onChange?.(multiple ? keys : (keys[0] ?? undefined));
+                const last = rows.find((row, index) => keys.includes(
+                  rowKeyOf(row, rowKeyField, index)));
+                const fill = fillFromRow(c, last ?? null);
+                if (Object.keys(fill).length > 0) props.onFill?.(fill);
+              }}
+              onRowClick={(row) => pickRow(row)}
+              pagination={infinite ? undefined : {
+                page: state.page, pageSize: perPage,
+                onPage: (page) => setState((prev) => ({ ...prev, page })),
+              }}
+              infinite={infinite ? {
+                hasMore: rows.length < total,
+                onLoadMore: () => setState((prev) => (
+                  { ...prev, page: prev.page + 1 })),
+              } : undefined}
+              virtual={perPage > 30 || infinite}
+              onSortChange={(sort) => {
                 updateView({ sort });
                 setState((prev) => ({ ...prev, page: 1, sort }));
               }}
+              detailFields={(c.detailComponents ?? []).map((item) => ({
+                key: item.variable ?? item.id,
+                label: resolveLabel(item.label, props.locale),
+              }))}
+              onDetailSave={(row, edits) => {
+                const fill = { ...fillFromRow(c, row), ...edits };
+                if (Object.keys(fill).length > 0) props.onFill?.(fill);
+              }}
+              tree={c.gridData?.treeParentField ? {
+                idField: rowKeyField ?? 'id',
+                parentField: c.gridData.treeParentField,
+                onLoadChildren: async (row) => {
+                  if (!c.query) return [];
+                  const payload = await requestJson<unknown>(
+                    props.identity, QUERY_TABLE_URL, {
+                      method: 'POST',
+                      body: JSON.stringify({
+                        ...gridQueryBody(c, {
+                          page: 1, perPage: 200, sortDirection: 'asc',
+                        }, props.componentRef),
+                        filters: [...(c.query.filters ?? []), {
+                          field: c.gridData?.treeParentField,
+                          operator: 'eq',
+                          value: rowKeyOf(row, rowKeyField),
+                        }],
+                      }),
+                    });
+                  return rowsFromPayload(payload).rows;
+                },
+              } : undefined}
+              onAnalysisChange={(contract) => {
+                if (JSON.stringify(contract)
+                  !== JSON.stringify(analysisContract)) {
+                  setAnalysisContract(contract);
+                }
+              }}
             />
+            )}
             </div>
             {selectable && selectedKeys.length > 0 && (
               <Typography.Text type="secondary">
