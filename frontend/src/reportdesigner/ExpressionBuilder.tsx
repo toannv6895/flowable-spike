@@ -9,6 +9,7 @@ import {
   normalizeSearch, previewExpression,
 } from "./designerModel";
 import type { Expression, ReportDefinition } from "./reportTypes";
+import { useModalFocusTrap } from "./modalFocusTrap";
 
 /**
  * Expression builder over the allowlisted AST only (fields, parameters,
@@ -63,7 +64,7 @@ function OperandPicker({ def, value, onChange, label, allowAggregateField }: {
   return (
     <div className="rd-expr-operand">
       <span className="rd-expr-operand-label">{label}</span>
-      <Segmented size="small" value={kind}
+      <Segmented size="small" value={kind} aria-label="Kiểu giá trị"
         onChange={(next) => {
           const k = next as Expression["kind"];
           if (k === "LITERAL") onChange({ kind: "LITERAL", value: "" });
@@ -169,6 +170,7 @@ export function ExpressionBuilder({ open, def, initial, title,
     (allowAggregate || !f.aggregate)
     && (!query || normalizeSearch(`${f.label} ${f.description}`)
       .includes(normalizeSearch(query))));
+  useModalFocusTrap(open);
   const preview = useMemo(() => previewExpression(def, draft), [def, draft]);
   const valid = !preview.error;
 
@@ -219,7 +221,7 @@ export function ExpressionBuilder({ open, def, initial, title,
         </Button>,
       ]}>
       <div className="rd-expr">
-        <Segmented block value={mode}
+        <Segmented block value={mode} aria-label="Kiểu biểu thức"
           onChange={(v) => switchMode(v as Mode)}
           options={MODES.filter((m) =>
             m.value !== "variable" || (def.variables ?? []).length > 0)} />
