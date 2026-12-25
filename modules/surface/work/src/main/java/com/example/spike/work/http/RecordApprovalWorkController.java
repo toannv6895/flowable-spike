@@ -5,6 +5,7 @@ import java.util.Map;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -54,6 +55,11 @@ public class RecordApprovalWorkController {
         return view;
     }
 
+    /** Thân quyết định tuỳ chọn: lý do + khoá idempotency. */
+    public record DecisionRequest(String note,
+                                  String idempotencyKey) {
+    }
+
     @PostMapping(ApiPaths.TASK_APPROVAL_DECISION)
     public Map<String, Object> decide(@PathVariable String taskId,
             @PathVariable String decision,
@@ -62,11 +68,13 @@ public class RecordApprovalWorkController {
             @RequestHeader(value = ApiHeaders.TENANT, required = false)
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
-            String groups) {
+            String groups,
+            @RequestBody(required = false) DecisionRequest request) {
         var identity = requireAccess(user, tenant, groups);
         return approvals.decide(identity.effectiveTenant(),
                 identity.userId(), identity.groups(), taskId,
-                decision);
+                decision, request == null ? null : request.note(),
+                request == null ? null : request.idempotencyKey());
     }
 
     @PostMapping(ApiPaths.RECORD_APPROVAL_SYNC)
