@@ -1,0 +1,625 @@
+{
+  "color": {
+    "$type": "color",
+    "$description": "Palette màu đang render, xuất từ DS_TOKENS.color.",
+    "primary": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.0549,
+          0.4549,
+          0.5647
+        ],
+        "hex": "#0e7490"
+      }
+    },
+    "primaryHover": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.0824,
+          0.3686,
+          0.4588
+        ],
+        "hex": "#155e75"
+      }
+    },
+    "primaryActive": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.0863,
+          0.3059,
+          0.3882
+        ],
+        "hex": "#164e63"
+      }
+    },
+    "primaryTintSolid": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.902,
+          0.949,
+          0.9608
+        ],
+        "hex": "#e6f2f5"
+      }
+    },
+    "bg": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.949,
+          0.9569,
+          0.9608
+        ],
+        "hex": "#f2f4f5"
+      }
+    },
+    "surface": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          1,
+          1,
+          1
+        ],
+        "hex": "#ffffff"
+      }
+    },
+    "surface2": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.9686,
+          0.9765,
+          0.9804
+        ],
+        "hex": "#f7f9fa"
+      }
+    },
+    "text": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.1412,
+          0.1922,
+          0.2275
+        ],
+        "hex": "#24313a"
+      }
+    },
+    "textMuted": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.3216,
+          0.3804,
+          0.4235
+        ],
+        "hex": "#52616c"
+      }
+    },
+    "placeholder": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.3216,
+          0.3804,
+          0.4235
+        ],
+        "hex": "#52616c"
+      }
+    },
+    "frame": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.5176,
+          0.5882,
+          0.6314
+        ],
+        "hex": "#8496a1"
+      }
+    },
+    "borderSubtle": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.8667,
+          0.8902,
+          0.902
+        ],
+        "hex": "#dde3e6"
+      }
+    },
+    "borderMid": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.7961,
+          0.8353,
+          0.8824
+        ],
+        "hex": "#cbd5e1"
+      }
+    },
+    "borderStrong": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.3922,
+          0.4549,
+          0.5451
+        ],
+        "hex": "#64748b"
+      }
+    },
+    "success": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.0824,
+          0.451,
+          0.2784
+        ],
+        "hex": "#157347"
+      }
+    },
+    "successBg": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.9333,
+          0.9686,
+          0.9451
+        ],
+        "hex": "#eef7f1"
+      }
+    },
+    "successBorder": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.6392,
+          0.7961,
+          0.698
+        ],
+        "hex": "#a3cbb2"
+      }
+    },
+    "danger": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.7059,
+          0.1373,
+          0.0941
+        ],
+        "hex": "#b42318"
+      }
+    },
+    "dangerHover": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.5686,
+          0.1255,
+          0.0941
+        ],
+        "hex": "#912018"
+      }
+    },
+    "dangerBg": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          1,
+          0.9608,
+          0.9608
+        ],
+        "hex": "#fff5f5"
+      }
+    },
+    "dangerBorder": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.9412,
+          0.7059,
+          0.7059
+        ],
+        "hex": "#f0b4b4"
+      }
+    },
+    "warning": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.5725,
+          0.251,
+          0.0549
+        ],
+        "hex": "#92400e"
+      }
+    },
+    "warningBg": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          1,
+          0.9843,
+          0.9216
+        ],
+        "hex": "#fffbeb"
+      }
+    },
+    "warningBorder": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.9412,
+          0.8314,
+          0.5412
+        ],
+        "hex": "#f0d48a"
+      }
+    },
+    "successFill": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.102,
+          0.6196,
+          0.3294
+        ],
+        "hex": "#1a9e54"
+      }
+    },
+    "dangerFill": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.7765,
+          0.1843,
+          0.2314
+        ],
+        "hex": "#c62f3b"
+      }
+    },
+    "warningFill": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.851,
+          0.5765,
+          0.051
+        ],
+        "hex": "#d9930d"
+      }
+    },
+    "scrollThumb": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.3216,
+          0.3804,
+          0.4235
+        ],
+        "alpha": 0.55
+      }
+    },
+    "scrollThumbHover": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.3216,
+          0.3804,
+          0.4235
+        ],
+        "alpha": 0.8
+      }
+    },
+    "diagramNode": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.8588,
+          0.9059,
+          0.9255
+        ],
+        "hex": "#dbe7ec"
+      }
+    },
+    "diagramNodeStroke": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.4784,
+          0.5294,
+          0.5686
+        ],
+        "hex": "#7a8791"
+      }
+    },
+    "diagramEdge": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.7176,
+          0.7647,
+          0.8
+        ],
+        "hex": "#b7c3cc"
+      }
+    },
+    "primaryTint08": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.0549,
+          0.4549,
+          0.5647
+        ],
+        "alpha": 0.08
+      }
+    }
+  },
+  "chart": {
+    "1": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.0549,
+          0.4549,
+          0.5647
+        ],
+        "hex": "#0e7490"
+      }
+    },
+    "2": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.851,
+          0.4667,
+          0.0235
+        ],
+        "hex": "#d97706"
+      }
+    },
+    "3": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.3961,
+          0.6392,
+          0.051
+        ],
+        "hex": "#65a30d"
+      }
+    },
+    "4": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.4863,
+          0.2275,
+          0.9294
+        ],
+        "hex": "#7c3aed"
+      }
+    },
+    "5": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.8627,
+          0.149,
+          0.149
+        ],
+        "hex": "#dc2626"
+      }
+    },
+    "6": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.0314,
+          0.5686,
+          0.698
+        ],
+        "hex": "#0891b2"
+      }
+    },
+    "7": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.8588,
+          0.1529,
+          0.4667
+        ],
+        "hex": "#db2777"
+      }
+    },
+    "8": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.3216,
+          0.3804,
+          0.4235
+        ],
+        "hex": "#52616c"
+      }
+    },
+    "$type": "color",
+    "$description": "Palette biểu đồ 8 màu (DS_TOKENS.chart)."
+  },
+  "radius": {
+    "$type": "dimension",
+    "$description": "Bo góc (DS_TOKENS.radius).",
+    "sm": {
+      "$value": {
+        "value": 4,
+        "unit": "px"
+      }
+    },
+    "md": {
+      "$value": {
+        "value": 6,
+        "unit": "px"
+      }
+    },
+    "lg": {
+      "$value": {
+        "value": 8,
+        "unit": "px"
+      }
+    },
+    "pill": {
+      "$value": {
+        "value": 999,
+        "unit": "px"
+      }
+    }
+  },
+  "control": {
+    "$type": "dimension",
+    "$description": "Chiều cao control (DS_TOKENS.control).",
+    "sm": {
+      "$value": {
+        "value": 28,
+        "unit": "px"
+      }
+    },
+    "md": {
+      "$value": {
+        "value": 32,
+        "unit": "px"
+      }
+    },
+    "lg": {
+      "$value": {
+        "value": 36,
+        "unit": "px"
+      }
+    },
+    "mobile": {
+      "$value": {
+        "value": 40,
+        "unit": "px"
+      }
+    }
+  },
+  "font": {
+    "$type": "dimension",
+    "$description": "Cỡ chữ (DS_TOKENS.font).",
+    "xs": {
+      "$value": {
+        "value": 11,
+        "unit": "px"
+      }
+    },
+    "sm": {
+      "$value": {
+        "value": 12,
+        "unit": "px"
+      }
+    },
+    "base": {
+      "$value": {
+        "value": 13,
+        "unit": "px"
+      }
+    },
+    "md": {
+      "$value": {
+        "value": 14,
+        "unit": "px"
+      }
+    },
+    "lg": {
+      "$value": {
+        "value": 16,
+        "unit": "px"
+      }
+    }
+  },
+  "space": {
+    "1": {
+      "$value": {
+        "value": 4,
+        "unit": "px"
+      }
+    },
+    "2": {
+      "$value": {
+        "value": 8,
+        "unit": "px"
+      }
+    },
+    "3": {
+      "$value": {
+        "value": 12,
+        "unit": "px"
+      }
+    },
+    "4": {
+      "$value": {
+        "value": 16,
+        "unit": "px"
+      }
+    },
+    "6": {
+      "$value": {
+        "value": 24,
+        "unit": "px"
+      }
+    },
+    "$type": "dimension",
+    "$description": "Thang khoảng cách (DS_TOKENS.space)."
+  },
+  "semantic": {
+    "$type": "color",
+    "$description": "Semantic role trỏ về token thật đang render; sinh từ SEMANTIC_TOKEN_ROLES, không sửa tay.",
+    "standard": {
+      "$value": "{color.text}"
+    },
+    "accent": {
+      "$value": "{color.primary}"
+    },
+    "positive": {
+      "$value": "{color.success}"
+    },
+    "negative": {
+      "$value": "{color.danger}"
+    },
+    "warning": {
+      "$value": "{color.warning}"
+    },
+    "secondary": {
+      "$value": "{color.textMuted}"
+    },
+    "background": {
+      "$value": "{color.bg}"
+    },
+    "surface": {
+      "$value": "{color.surface}"
+    },
+    "surfaceSubtle": {
+      "$value": "{color.surface2}"
+    },
+    "onAccent": {
+      "$value": "{color.surface}"
+    },
+    "border": {
+      "$value": "{color.borderSubtle}"
+    },
+    "frame": {
+      "$value": "{color.frame}"
+    }
+  }
+}
