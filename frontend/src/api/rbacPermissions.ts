@@ -183,8 +183,8 @@ export function hasAnyPermission(
 // ---- Mapping tập trung: điều hướng -> permission Xem ----
 
 export type AppArea = 'design' | 'work' | 'hub' | 'inspect';
-export type DesignView = 'models' | 'records' | 'org' | 'identity'
-  | 'logs' | 'import';
+export type DesignView = 'models' | 'records' | 'graphs' | 'org'
+  | 'identity' | 'logs' | 'import';
 export type WorkSection = 'home' | 'work' | 'tasks' | 'reports'
   | 'dashboards' | 'documents';
 export type HubSectionKey = 'instances' | 'health' | 'jobs'
@@ -204,6 +204,7 @@ export const NAV_PERMISSIONS = {
     models: ['design:model:view', 'design:app:view',
       'design:workspace:view'],
     records: ['data:record:view'],
+    graphs: ['datagraph:graph:view', 'design:model:view'],
     org: ['identity:group:view', 'identity:user:view'],
     // Danh tính là bề mặt quản trị: xem user/nhóm hoặc quản trị
     // nhà cung cấp mới thấy; role-only đi Hub > Bảo mật.
@@ -308,7 +309,8 @@ export function canWriteSecurityTab(
 // ---- Selector thuần (test được không cần render) ----
 
 export const DESIGN_VIEWS: DesignView[] = [
-  'models', 'records', 'org', 'identity', 'logs', 'import'];
+  'models', 'records', 'graphs', 'org', 'identity', 'logs',
+  'import'];
 export const WORK_SECTIONS: WorkSection[] = [
   'home', 'work', 'tasks', 'reports', 'dashboards', 'documents'];
 export const HUB_SECTION_KEYS: HubSectionKey[] = [
