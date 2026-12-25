@@ -1,4 +1,5 @@
 import type { ResolvedGridColumn } from './grid';
+import { guardSpreadsheetFormula } from './p0Grid';
 import type { GridViewState } from './p0Grid';
 
 // Logic thuần enterprise cho grid master-detail (subform repeat,
@@ -441,7 +442,7 @@ function groupKeyOf(value: unknown): string {
   if (typeof value === 'object') {
     try { return JSON.stringify(value); } catch { return String(value); }
   }
-  return String(value);
+  return guardSpreadsheetFormula(String(value));
 }
 
 function numericValue(value: unknown): number {
@@ -762,7 +763,7 @@ function formatExportCell(value: unknown): string {
   if (typeof value === 'object') {
     try { return JSON.stringify(value); } catch { return String(value); }
   }
-  return String(value);
+  return guardSpreadsheetFormula(String(value));
 }
 
 /** Chuẩn bị xuất CSV đúng phần đang thấy: caller truyền rows đã lọc/
@@ -781,7 +782,7 @@ export function exportVisibleRows<T extends GridRow>(
       : { key: column.key, label: column.label ?? column.key }
   ));
   return {
-    headers: columns.map((column) => column.label),
+    headers: columns.map((column) => guardSpreadsheetFormula(column.label)),
     data: rows.map((row) => columns.map(
       (column) => formatExportCell(row[column.key]))),
   };

@@ -318,11 +318,23 @@ export function nextRowIndex(
 
 /** TSV clipboard payload (Tabulator/Glide pattern): header + rows,
  *  tab/newline inside cells flattened so paste into Excel stays aligned. */
+/** Trung hoà formula injection khi dán TSV/CSV vào Excel/Sheets:
+ *  ô chuỗi mở đầu =, +, -, @ (sau khoảng trắng/tab/CR đầu) được
+ *  tiền tố dấu nháy đơn, khớp bộ ghi CSV phía server
+ *  (JdbcProjectionService.csvCell). Số âm thật (-5) giữ nguyên vì
+ *  chỉ áp cho chuỗi không phải số. */
+export function guardSpreadsheetFormula(text: string): string {
+  const trimmed = text.replace(/^[\s\uFEFF]+/, '');
+  if (!/^[=+\-@]/.test(trimmed)) return text;
+  if (/^-\d+(\.\d+)?$/.test(trimmed)) return text;
+  return `'${text}`;
+}
+
 export function rowsToTsv(
   headers: string[], fields: string[], rows: Row[],
 ): string {
-  const cell = (value: unknown) => String(value ?? '')
-    .replace(/[\t\r\n]+/g, ' ');
+  const cell = (value: unknown) => guardSpreadsheetFormula(
+    String(value ?? '').replace(/[\t\r\n]+/g, ' '));
   const lines = [headers.map(cell).join('\t')];
   for (const row of rows) {
     lines.push(fields.map((field) => cell(
