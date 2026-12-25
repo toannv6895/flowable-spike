@@ -6854,3 +6854,13 @@ html[data-a11y-focus="strong"] :focus-visible {
 .wa-icon-picker button{width:34px;height:34px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--border,var(--ds-border-subtle));border-radius:8px;background:transparent;color:inherit;cursor:pointer}
 .wa-icon-picker button.active{border-color:var(--accent,var(--ds-primary));background:var(--wa-active-bg,rgba(14,116,144,.12));color:var(--accent,var(--ds-primary))}
 .wa-designer-hint{color:var(--muted);font-size:12px;line-height:1.5}
+
+/* Schedule/Calendar P0: panel-fill, hai cột, cuộn trong panel. */
+.schedule-panel{min-width:0;height:100%;overflow:auto;padding:12px}
+.schedule-panel-center{display:flex;align-items:center;justify-content:center;min-height:240px}
+.schedule-grid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:16px;align-items:start}
+.schedule-col{min-width:0;display:flex;flex-direction:column;gap:10px}
+.schedule-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.schedule-form{display:flex;flex-direction:column;gap:8px;border:1px solid var(--ds-border,#e5e7eb);border-radius:8px;padding:12px}
+.schedule-ops{display:inline-flex;gap:4px;flex-wrap:wrap}
+.schedule-preview{margin:0;padding-left:18px}

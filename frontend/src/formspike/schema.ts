@@ -1148,6 +1148,11 @@ export interface CalendarConfig {
   allowResize?: boolean;
   firstDay?: 0 | 1;
   slotMinutes?: 15 | 30 | 60;
+  /** Bind Lịch trình P0: khoá lịch giờ làm việc / schedule của
+   *  module schedule; occurrence xem trước qua
+   *  POST /api/schedules/preview (calendarKey + RRULE). */
+  calendarKey?: string;
+  scheduleKey?: string;
 }
 
 
