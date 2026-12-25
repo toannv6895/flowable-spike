@@ -857,6 +857,14 @@ export interface GridDataConfig {
   searchFields?: string[];
   fill?: Record<string, string>;
   showSearch?: boolean;
+  /** Cuộn vô hạn thay pager (nạp thêm trang khi cuộn gần đáy). */
+  infiniteScroll?: boolean;
+  /** Trường cha cho tree grid (vd parentId); bật nút Cây ở runtime. */
+  treeParentField?: string;
+  /** Gửi contract group/pivot/checklist/filterTree kèm query-table
+   *  để backend tính trên toàn tập; tắt = tính client trên dữ liệu
+   *  đã cấp. Chỉ bật khi backend đã hỗ trợ contract. */
+  serverAnalysis?: boolean;
 }
 
 export type PropertyFieldType =
