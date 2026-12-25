@@ -15,6 +15,7 @@ export async function renderReport(
   action: "preview" | "export",
   definition: ReportDefinition,
   format: ReportExportFormat = "PDF",
+  parameters: Record<string, unknown> = {},
 ): Promise<Blob> {
   let response: Response;
   try {
@@ -27,7 +28,7 @@ export async function renderReport(
       },
       body: JSON.stringify({
         definition,
-        parameters: {},
+        parameters,
         ...(action === "export" ? { format } : {}),
       }),
     });

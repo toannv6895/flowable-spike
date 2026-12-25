@@ -40,6 +40,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
   const [saving, setSaving] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
   const [dataSources, setDataSources] =
     useState<{ key: string; label: string }[]>([]);
   const previewUrlRef = useRef<string | null>(null);
@@ -117,16 +118,23 @@ export function ReportModelEditor({ identity, model, saveTabId,
     return () => window.removeEventListener("keydown", onKey);
   }, [dirty, saving, save]);
 
-  const preview = useCallback(async (def: ReportDefinition) => {
+  const preview = useCallback(async (
+    def: ReportDefinition, parameters: Record<string, unknown> = {},
+  ) => {
     setPreviewLoading(true);
+    setPreviewError(null);
     try {
-      const blob = await renderReport(identity, "preview", def);
+      const blob = await renderReport(
+        identity, "preview", def, "PDF", parameters);
       if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
       const url = URL.createObjectURL(blob);
       previewUrlRef.current = url;
       setPreviewUrl(url);
     } catch (e) {
-      toastError(e instanceof Error ? e.message : "Không tạo được bản xem trước");
+      const message = e instanceof Error
+        ? e.message : "Không tạo được bản xem trước";
+      setPreviewError(message);
+      toastError(message);
     } finally {
       setPreviewLoading(false);
     }
@@ -134,9 +142,11 @@ export function ReportModelEditor({ identity, model, saveTabId,
 
   const exportReport = useCallback(async (
     def: ReportDefinition, format: ReportExportFormat,
+    parameters: Record<string, unknown> = {},
   ) => {
     try {
-      const blob = await renderReport(identity, "export", def, format);
+      const blob = await renderReport(
+        identity, "export", def, format, parameters);
       downloadBlob(blob, `${def.key}.${format.toLowerCase()}`);
     } catch (e) {
       toastError(e instanceof Error ? e.message : "Không xuất được báo cáo");
@@ -177,10 +187,12 @@ export function ReportModelEditor({ identity, model, saveTabId,
       onSave={() => void save().catch(() => undefined)}
       dirty={dirty}
       saving={saving}
-      onPreview={(def) => void preview(def)}
-      onExport={(def, format) => void exportReport(def, format)}
+      onPreview={(def, parameters) => void preview(def, parameters)}
+      onExport={(def, format, parameters) =>
+        void exportReport(def, format, parameters)}
       previewUrl={previewUrl}
       previewLoading={previewLoading}
+      previewError={previewError}
       dataSources={dataSources}
       onDataSourceChange={(key) => void onDataSourceChange(key)}
     />
