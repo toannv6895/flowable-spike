@@ -3,6 +3,14 @@
 # gan movement cung giao dich), recordstore->audit 4->5 + work->recordstore
 # 9->11 (approval SoD), api allocation 14->21, recordstore 52/160->54/171.
 # Exact re-measure, no buffer.
+# Grid formula/definition P0 2026-12-25: engine trong expression
+# (GridValue/FormulaDef/ColumnDef/RowDef/CellDef/Engine), adapter
+# JSON trong form.api de page dung chung qua canh page->form san co.
+# Canh moi form->expression=10, page->expression=5, page->form 9->11,
+# cross 1329->1346, moduleEdges 224->226, form api 16/292->17/308
+# framework 11->15 (Jackson trong adapter), expression api 9/4->15/13.
+# Exact do ArchitectureRatchetTest, khong buffer. Go bang cach dua
+# adapter vao expression.api khi integrator chap nhan Jackson o do.
 # Merge-all integrator 2026-12-25 exact re-measure: persona (security api 10/59->11/66,
 # security->audit 8->10, security->web 3->4) + typed contract (design api 12/29->13/46,
 # design->engineshared 43->46) + template/datasource (recordstore->recordmodel 93->95);
@@ -624,6 +632,8 @@ metric.crossModuleImports=1204
 metric.modules=42
 metric.crossModuleImports=1206
 metric.moduleEdges=211
+metric.crossModuleImports=1346
+metric.moduleEdges=226
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
 metric.nonApiCrossPairs=9
@@ -640,12 +650,14 @@ metric.kernelPublicMembers=43
 metric.apiSurfaceContentClasses=12
 metric.apiSurfaceContentPublicMembers=4
 metric.frameworkApiContent=4
-metric.apiSurfaceFormClasses=16
+metric.apiSurfaceFormClasses=17
 # P0 elements giai đoạn 1 A+B+C: 259; giai đoạn 2 lát D kanban/calendar +2, lát E richText/queryBuilder/wizard +4 = 265 exact, ratchet xác nhận.
 # Toolbar/navigation 2026-12-25: main sach 285 (P1 supplement +4 chua cap baseline), +2 hang commandBar/sidePanel = 287 exact, khong canh/module moi.
 metric.apiSurfaceFormPublicMembers=293
 metric.apiSurfaceFormPublicMembers=290
 metric.frameworkApiForm=11
+metric.apiSurfaceFormPublicMembers=308
+metric.frameworkApiForm=15
 metric.apiSurfacePageClasses=7
 metric.apiSurfacePagePublicMembers=10
 metric.frameworkApiPage=3
@@ -729,8 +741,8 @@ metric.frameworkApiDmn=1
 metric.apiSurfaceEnginesharedClasses=47
 metric.apiSurfaceEnginesharedPublicMembers=363
 metric.frameworkApiEngineshared=26
-metric.apiSurfaceExpressionClasses=9
-metric.apiSurfaceExpressionPublicMembers=4
+metric.apiSurfaceExpressionClasses=15
+metric.apiSurfaceExpressionPublicMembers=13
 metric.frameworkApiExpression=0
 metric.apiSurfaceRecordmodelClasses=14
 metric.apiSurfaceRecordmodelPublicMembers=67
@@ -851,6 +863,7 @@ edge.form->content=10
 edge.form->dataobject=10
 edge.form->datadictionary=2
 edge.form->engineshared=2
+edge.form->expression=10
 edge.form->identity=1
 edge.form->masterdata=3
 edge.form->org=1
@@ -905,7 +918,8 @@ edge.notification->security=1
 edge.notification->web=1
 edge.page->audit=4
 edge.page->engineshared=1
-edge.page->form=9
+edge.page->expression=5
+edge.page->form=11
 edge.page->masterdata=3
 edge.page->query=2
 edge.page->sla=1

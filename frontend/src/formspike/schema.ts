@@ -1418,6 +1418,18 @@ export interface FormComponent {
   /** taskList/processList/caseList/queryTable/masterDetail/dataObjectTable/
    *  serviceModelTable: cột bảng. */
   columns?: PageColumn[];
+  /** Báo cáo RowDef x ColumnDef trên journal line (server tính). */
+  rowDefs?: GridRowDef[];
+  columnDefs?: GridReportColumnDef[];
+  cellDefs?: GridCellDef[];
+  /** Tham số đóng băng cho công thức: periodStart/periodEnd/businessDate. */
+  gridParams?: Record<string, string | number | boolean>;
+  /** Sổ chi tiết một tài khoản: running balance + TK đối ứng. */
+  ledger?: {
+    accountCode: string;
+    periodStart: string;
+    periodEnd: string;
+  };
   /** taskList: chỉ task của user hiện tại (?mine=true). */
   mineOnly?: boolean;
   /** List/queryTable/masterDetail: số dòng tối đa hiển thị
@@ -1694,8 +1706,56 @@ export type UnifiedPageSchema = FormSchema & {
 export type CellType = 'text' | 'badge' | 'link' | 'userId' | 'localDate'
   | 'number' | 'currency' | 'boolean' | 'custom';
 
+/** Công thức cột grid tính phía server (structured reference
+ *  [@field]/[field], row()/col()/cell(); không A1). Chuỗi ngắn suy
+ *  scope: SUM([field]) = aggregate, còn lại row. */
+export interface GridComputedDef {
+  source: string;
+  scope?: 'row' | 'column' | 'aggregate' | 'window' | 'control';
+  currency?: string;
+  scale?: number;
+  semanticsVersion?: number;
+}
+
+/** Dòng báo cáo RowDef (mã số ổn định, selector tài khoản/formula). */
+export interface GridRowDef {
+  code: string;
+  parentCode?: string;
+  kind?: 'heading' | 'source' | 'formula' | 'total' | 'control';
+  label?: LocalizedText;
+  selector?: {
+    source?: 'ledgerBalance' | 'journalLine';
+    accounts: string[];
+    dimensionFilter?: Record<string, string>;
+    sign?: number;
+    measure?: 'balance' | 'debit' | 'credit' | 'net';
+  };
+  formula?: string | GridComputedDef;
+}
+
+/** Cột báo cáo ColumnDef (dateScope/periodOffset/measure/sign). */
+export interface GridReportColumnDef {
+  code: string;
+  label?: LocalizedText;
+  kind?: 'data' | 'formula' | 'aggregate' | 'window' | 'attribute';
+  measure?: 'balance' | 'debit' | 'credit' | 'net';
+  dateScope?: 'beforePeriod' | 'inPeriod' | 'endPeriod';
+  periodOffset?: number;
+  sign?: number;
+  format?: string;
+}
+
+export interface GridCellDef {
+  rowCode: string;
+  columnCode: string;
+  formula?: string | GridComputedDef;
+  value?: string | number | boolean | null;
+}
+
 export interface PageColumn {
   name: string;
+  /** Cột computed server tính trước filter/sort/paginate. */
+  computed?: string | GridComputedDef;
   label: LocalizedText;
   sortable?: boolean;
   /** Cách render ô (cell definition). Mặc định text. */
@@ -1778,6 +1838,15 @@ export interface PageBlock {
   text?: LocalizedText;
   datasource?: PageDatasource;
   columns?: PageColumn[];
+  rowDefs?: GridRowDef[];
+  columnDefs?: GridReportColumnDef[];
+  cellDefs?: GridCellDef[];
+  params?: Record<string, string | number | boolean>;
+  ledger?: {
+    accountCode: string;
+    periodStart: string;
+    periodEnd: string;
+  };
   filterField?: string;
   exportCsv?: boolean;
   sorts?: PageSort[];

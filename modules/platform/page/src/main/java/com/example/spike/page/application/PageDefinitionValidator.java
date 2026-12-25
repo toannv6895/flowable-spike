@@ -5,7 +5,9 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+import com.example.spike.expression.api.GridFormulaEngine;
 import com.example.spike.form.api.FormValidationService;
+import com.example.spike.form.api.GridFormulaJson;
 import com.example.spike.form.api.DatasourceTypes;
 import com.example.spike.page.domain.PageComponentTypes;
 import com.example.spike.page.domain.PageFields;
@@ -32,6 +34,8 @@ public class PageDefinitionValidator {
     // same contract validator (and condition-tree checker) runs here,
     // behind the form validation contract (step 4).
     private final FormValidationService formValidator;
+    private final GridFormulaEngine gridFormula =
+            GridFormulaEngine.create();
 
     public PageDefinitionValidator(FormValidationService formValidator) {
         this.formValidator = formValidator;
@@ -86,6 +90,9 @@ public class PageDefinitionValidator {
         // validated wherever they appear, top level or on a datatable.
         validatePageOptions(content, problems);
         validateColumns(content.get(PageFields.COLUMNS), problems);
+        gridFormula.validateComputedColumns(GridFormulaJson.columns(content))
+                .forEach(message -> problems.add(ValidationProblem.of(
+                        ProblemIds.INVALID_COLUMNS, message)));
         JsonNode favorite = content.get(PageFields.FAVORITE);
         if (favorite != null && !favorite.isNull() && !favorite.isBoolean()) {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_PAGE_OPTION,
@@ -173,6 +180,10 @@ public class PageDefinitionValidator {
                 validateDatasource(datasource, problems);
             }
             validateColumns(component.get(PageFields.COLUMNS), problems);
+            // Grid formula DAG/cycle/banned-function gate at publish.
+            GridFormulaJson.validateComponent(gridFormula, component)
+                    .forEach(message -> problems.add(ValidationProblem.of(
+                            ProblemIds.INVALID_COLUMNS, message)));
             validatePageOptions(component, problems);
             validateDatatableOptions(component, problems);
             // Containers: children share the id space.

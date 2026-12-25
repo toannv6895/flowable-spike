@@ -5,7 +5,9 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+import com.example.spike.expression.api.GridFormulaEngine;
 import com.example.spike.form.api.ComponentStyling;
+import com.example.spike.form.api.GridFormulaJson;
 import com.example.spike.form.api.ComponentTypes;
 import com.example.spike.form.domain.ConditionTypes;
 import com.example.spike.form.api.DatasourceTypes;
@@ -27,6 +29,8 @@ import org.springframework.stereotype.Component;
 @Component
 public class FormDefinitionValidator {
 
+    private final GridFormulaEngine gridFormula =
+            GridFormulaEngine.create();
     private final FlwExpressionEvaluator flwEvaluator = new FlwExpressionEvaluator();
     private final SafeExpressionEvaluator safeExpressions = new SafeExpressionEvaluator();
     private final ComponentContractValidator contractValidator =
@@ -1254,6 +1258,10 @@ public class FormDefinitionValidator {
                                 + "http/https/mailto/tel URL or a relative path"));
             }
         }
+        // Grid formula DAG/cycle/banned-function gate at publish.
+        gridFormula.validateComputedColumns(GridFormulaJson.columns(columns))
+                .forEach(message -> problems.add(ValidationProblem.of(
+                        ProblemIds.INVALID_COLUMNS, message)));
     }
 
     /**

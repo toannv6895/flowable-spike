@@ -247,6 +247,13 @@ function normalizePageColumn(raw: unknown): PageColumn | null {
           })) as Record<string, LocalizedText> }
       : {}),
     ...(asString(raw.template) ? { template: asString(raw.template) } : {}),
+    // Cột computed phải sống qua normalize, nếu không mở builder rồi
+    // lưu lại sẽ mất công thức server tính.
+    ...(typeof raw.computed === 'string' && raw.computed
+      ? { computed: raw.computed }
+      : isRecord(raw.computed) && asString(raw.computed.source)
+        ? { computed: raw.computed as PageColumn['computed'] }
+        : {}),
   };
 }
 

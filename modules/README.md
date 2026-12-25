@@ -195,6 +195,7 @@ bãi chứa, charter chốt, folder nhóm không pom.
 Tổng: 44 module, 266 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 44 module).
 Tổng: 43 module, 250 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 43 module).
 Tổng: 43 module, 249 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 43 module).
+Tổng: 43 module, 264 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 43 module).
 
 ```mermaid
 flowchart LR
@@ -332,6 +333,7 @@ flowchart LR
   form --> dataobject
   form --> datasource
   form --> engineshared
+  form --> expression
   form --> identity
   form --> kernel
   form --> masterdata
@@ -374,6 +376,7 @@ flowchart LR
   page --> audit
   page --> datasource
   page --> engineshared
+  page --> expression
   page --> form
   page --> kernel
   page --> masterdata
@@ -552,7 +555,7 @@ flowchart LR
 | `decisionservice` | `dmn`, `engineshared`, `form`, `history`, `kernel`, `page`, `security`, `web` |
 | `eventregistry` | `audit`, `cmmn`, `form`, `kernel`, `secrets`, `web` |
 | `expression` | — |
-| `form` | `assignment`, `audit`, `content`, `datadictionary`, `dataobject`, `datasource`, `engineshared`, `identity`, `kernel`, `masterdata`, `org`, `recordstore`, `security`, `serviceregistry`, `web` |
+| `form` | `assignment`, `audit`, `content`, `datadictionary`, `dataobject`, `datasource`, `engineshared`, `expression`, `identity`, `kernel`, `masterdata`, `org`, `recordstore`, `security`, `serviceregistry`, `web` |
 | `history` | `audit`, `content`, `engineshared`, `form`, `identity`, `kernel`, `security`, `web` |
 | `identity` | `audit`, `datasource`, `kernel`, `org`, `secrets`, `web` |
 | `masterdata` | `datasource`, `kernel`, `security` |
@@ -561,7 +564,7 @@ flowchart LR
 | `masterdata` | `kernel`, `security` |
 | `notification` | `assignment`, `content`, `engineshared`, `identity`, `kernel`, `org`, `secrets`, `security`, `web` |
 | `org` | `datasource`, `kernel` |
-| `page` | `audit`, `datasource`, `engineshared`, `form`, `kernel`, `masterdata`, `query`, `sla`, `web` |
+| `page` | `audit`, `datasource`, `engineshared`, `expression`, `form`, `kernel`, `masterdata`, `query`, `sla`, `web` |
 | `query` | `engineshared`, `form`, `kernel`, `search`, `web` |
 | `recordmodel` | `datadictionary`, `expression`, `kernel` |
 | `recordstore` | `audit`, `datasource`, `engineshared`, `expression`, `kernel`, `org`, `recordmodel`, `security` |

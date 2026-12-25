@@ -150,3 +150,23 @@ describe('p0Grid: GridViewState + multi-sort/filter contract', () => {
       .toBe('grid-view:t:u:form1:g1');
   });
 });
+
+describe('p0Grid: computed columns', () => {
+  it('gridQueryBody gửi computedColumns + params cho server tính', () => {
+    const withComputed: FormComponent = {
+      ...grid,
+      columns: [
+        { name: 'qty', label: 'SL' },
+        { name: 'amount', label: 'Tiền', computed: '[@qty] * [@price]' },
+        { name: 'total', label: 'Tổng', computed: 'SUM([amount])' },
+      ],
+      gridParams: { businessDate: '2027-01-31' },
+    };
+    const body = gridQueryBody(withComputed, { page: 1, perPage: 20 });
+    expect(body.computedColumns).toEqual([
+      { name: 'amount', computed: '[@qty] * [@price]' },
+      { name: 'total', computed: 'SUM([amount])' },
+    ]);
+    expect(body.params).toEqual({ businessDate: '2027-01-31' });
+  });
+});

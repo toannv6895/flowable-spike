@@ -165,6 +165,18 @@ export function gridQueryBody(
       : {}),
     ...(sorts.length ? { sorts } : {}),
     ...(componentRef ? { componentRef } : {}),
+    // Cột computed khai trên element; server validate DAG và tính
+    // trước filter/sort/paginate, aggregate trên tập đã lọc.
+    ...((component.columns ?? []).some((column) => column.computed)
+      ? {
+          computedColumns: (component.columns ?? [])
+            .filter((column) => column.computed)
+            .map((column) => ({
+              name: column.name, computed: column.computed,
+            })),
+        }
+      : {}),
+    ...(component.gridParams ? { params: component.gridParams } : {}),
   };
 }
 
