@@ -20,17 +20,17 @@ describe("designerModel", () => {
     const def = createEmptyReport("invoice", "Hoá đơn");
     const element = defaultElement("TEXT", def);
     const added = addElement(def, "title", element);
-    expect(def.bands[0].elements).toHaveLength(0);
-    expect(added.bands[0].elements).toHaveLength(1);
+    expect(def.bands[0].elements).toHaveLength(1);
+    expect(added.bands[0].elements).toHaveLength(2);
 
     const moved = moveElement(added, "title", element.key, 9999, -5);
-    const after = moved.bands[0].elements[0];
+    const after = moved.bands[0].elements[1];
     // Printable width A4 with 12mm margins = 186mm; element width 80mm.
     expect(after.x.value).toBe(106);
     expect(after.y.value).toBe(0);
 
     const removed = removeElement(moved, "title", element.key);
-    expect(removed.bands[0].elements).toHaveLength(0);
+    expect(removed.bands[0].elements).toHaveLength(1);
   });
 
   it("builds a table from dataset fields within printable width", () => {

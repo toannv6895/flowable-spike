@@ -27,9 +27,15 @@ export function createEmptyReport(key: string, name: string): ReportDefinition {
     },
     dataset: { sourceType: "RECORD_TYPE", sourceKey: "", maxRows: 10000, fields: [] },
     bands: [
-      { key: "title", type: "TITLE", height: mm(14), elements: [] },
-      { key: "detail", type: "DETAIL", height: mm(8), elements: [] },
-      { key: "summary", type: "SUMMARY", height: mm(10), elements: [] },
+      { key: "title", type: "TITLE", height: mm(18), elements: [
+        { key: "titleText", type: "TEXT", text: name.toUpperCase(),
+          x: mm(0), y: mm(2), width: mm(150), height: mm(10) },
+      ] },
+      { key: "detail", type: "DETAIL", height: mm(12), elements: [] },
+      { key: "summary", type: "SUMMARY", height: mm(12), elements: [
+        { key: "summaryText", type: "TEXT", text: "Tổng cộng",
+          x: mm(110), y: mm(1), width: mm(40), height: mm(8) },
+      ] },
       {
         key: "pageFooter",
         type: "PAGE_FOOTER",

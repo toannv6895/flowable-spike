@@ -13,7 +13,7 @@ export type ModelType =
   | 'masterData' | 'sla' | 'bpmn' | 'cmmn' | 'dmn' | 'event' | 'channel'
   | 'document' | 'template' | 'action' | 'query' | 'security' | 'sequence'
   | 'dashboardComponent' | 'notification' | 'decisionService'
-  | 'user' | 'businessApi' | 'test';
+  | 'user' | 'businessApi' | 'test' | 'report';
 
 export const MODEL_TYPES: { type: ModelType; label: string }[] = [
   { type: 'form', get label() { return tr('common.form'); } },
@@ -40,6 +40,7 @@ export const MODEL_TYPES: { type: ModelType; label: string }[] = [
   { type: 'user', get label() { return tr('api.userModel'); } },
   { type: 'businessApi', get label() { return tr('api.businessApi'); } },
   { type: 'test', get label() { return tr('api.testModel'); } },
+  { type: 'report', get label() { return tr('api.report'); } },
 ];
 
 export interface DesignWorkspace {
@@ -132,6 +133,16 @@ export const designApi = {
     requestJson<DesignModel>(identity, `${BASE}/models`, {
       method: 'POST',
       body: JSON.stringify(model),
+    }),
+  saveModelContent: (identity: Identity, model: DesignModel,
+    content: string, expectedVersion: number) =>
+    requestJson<DesignModel>(identity, BASE + "/models", {
+      method: "POST",
+      body: JSON.stringify({
+        key: model.key, name: model.name, type: model.type,
+        workspaceKey: model.workspaceKey, appKey: model.appKey,
+        refKey: model.refKey, content, expectedVersion,
+      }),
     }),
   starModel: (identity: Identity, model: DesignModel, starred: boolean) =>
     requestJson<DesignModel>(identity,

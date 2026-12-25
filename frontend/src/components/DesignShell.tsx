@@ -57,7 +57,7 @@ import {
   FileTextOutlined, SnippetsOutlined, NumberOutlined,
   InfoCircleOutlined, BarChartOutlined, BellOutlined, SwapOutlined,
   UserOutlined, ExperimentOutlined,
-  DownloadOutlined, UploadOutlined, StopOutlined,
+  DownloadOutlined, UploadOutlined, StopOutlined, FilePdfOutlined,
 } from '@ant-design/icons';
 import {
   EditorLoading, Hint, InlineError, toastApiError, toastError,
@@ -102,6 +102,7 @@ const TYPE_ICON: Record<string, React.ReactNode> = {
   user: <UserOutlined />,
   businessApi: <ApiOutlined />,
   test: <ExperimentOutlined />,
+  report: <FilePdfOutlined />,
 };
 
 const FormSpikePanel = lazy(() =>
@@ -125,6 +126,10 @@ const IdentityAdminPanel = lazy(() =>
   import('./IdentityAdminPanel').then((m) => ({ default: m.IdentityAdminPanel })),
 );
 // Bản ghi GĐ6: builder/danh sách/báo cáo/in/Excel/mẫu sẵn một cửa.
+const ReportModelEditor = lazy(() =>
+  import('../reportdesigner/ReportModelEditor')
+    .then((m) => ({ default: m.ReportModelEditor })),
+);
 const RecordHomePanel = lazy(() =>
   import('./recordhome/RecordHomePanel')
     .then((m) => ({ default: m.RecordHomePanel })),
@@ -156,7 +161,7 @@ export function modelKeyFromName(name: string): string {
 /** Nhóm loại model khi tạo: 24 tile phẳng đẩy danh sách xuống. */
 const CREATE_TYPE_GROUPS: { labelKey: string; types: ModelType[] }[] = [
   { labelKey: 'design.groupModels', types: ['bpmn', 'cmmn', 'dmn', 'sla'] },
-  { labelKey: 'design.groupForms', types: ['form', 'page', 'dashboardComponent'] },
+  { labelKey: 'design.groupForms', types: ['form', 'page', 'dashboardComponent', 'report'] },
   { labelKey: 'design.groupData',
     types: ['dataDictionary', 'dataObject', 'masterData', 'document', 'template'] },
   { labelKey: 'design.groupIntegration',
@@ -2033,6 +2038,14 @@ function ModelEditor({ identity, model, onDirtyChange, models, onOpenModel, acti
                 && (m.refKey === formKey || m.key === formKey));
               if (formModel) onOpenModel?.(formModel);
             }} />
+        </Suspense>
+      );
+    case 'report':
+      return (
+        <Suspense fallback={<EditorLoading centered />}>
+          <ReportModelEditor identity={identity} model={model}
+            saveTabId={model.type + "/" + model.key}
+            onDirtyChange={onDirtyChange} />
         </Suspense>
       );
     default:

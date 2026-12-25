@@ -40,7 +40,7 @@ describe('designApi', () => {
       'masterData', 'sla', 'bpmn', 'cmmn', 'dmn', 'event', 'channel', 'document',
       'template', 'action', 'query', 'security', 'sequence',
       'dashboardComponent', 'notification', 'decisionService',
-      'user', 'businessApi', 'test',
+      'user', 'businessApi', 'test', 'report',
     ]);
   });
 });
