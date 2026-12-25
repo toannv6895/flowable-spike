@@ -107,7 +107,26 @@ class ReportRenderHardeningTest {
                                 JasperReportRenderer.Format.PDF,
                                 "preview"));
         assertEquals(429, refused.status());
-        assertEquals("FAILURE", events.get(0).outcome());
+        assertEquals("ERROR", events.get(0).outcome());
+    }
+
+    @Test
+    void xlsxExportNotBlockedByPageGovernorAt10kRows()
+            throws Exception {
+        // QA FAIL: hoa don 10.000 dong = 233 trang bi governor
+        // 200 trang chan o moi dinh dang ke ca XLSX. XLSX la xuat
+        // du lieu: chi tran dong/timeout/output, khong tran trang.
+        var bytes = new JasperReportRenderer().render(
+                ReportTestSupport.definition(),
+                ReportTestSupport.rows(10_000), Map.of(),
+                JasperReportRenderer.Format.XLSX);
+        assertTrue(bytes.length > 1000);
+        // PDF van bi tran trang chan nhu cu.
+        assertThrows(Exception.class, () ->
+                new JasperReportRenderer().render(
+                        ReportTestSupport.definition(),
+                        ReportTestSupport.rows(10_000), Map.of(),
+                        JasperReportRenderer.Format.PDF));
     }
 
     @Test

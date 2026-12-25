@@ -46,8 +46,11 @@ import net.sf.jasperreports.pdf.SimplePdfExporterConfiguration;
 /**
  * Render definition da validate bang rows da phan quyen. PDF la
  * canonical preview/print; XLSX la xuat du lieu; DOCX best-effort.
- * Gioi han cung: governor max-pages + timeout cua JasperReports,
- * virtualizer swap-file khi nhieu dong, output cap byte. Tham so
+ * Gioi han cung: governor max-pages + timeout cua JasperReports
+ * (max-pages chi ap PDF/DOCX; XLSX la xuat du lieu khong phan
+ * trang nen chi bi tran dong/timeout/output, khong bi tran trang
+ * chan oan o 10k dong), virtualizer swap-file khi nhieu dong,
+ * output cap byte. Tham so
  * chi nhan khoa da khai trong definition (allowlist o
  * ReportParameters, kiem lai tai day); tham so he thong do
  * renderer tu dat sau cung, client khong de duoc.
@@ -224,7 +227,70 @@ public final class JasperReportRenderer {
                             List<Map<String, Object>> rows,
                             Map<String, Object> parameters)
             throws JRException {
-        return fillInternal(definition, rows, parameters, false).print();
+        return fillInternal(definition, rows, parameters, false,
+                Format.PDF).print();
+    }
+
+    /**
+     * Spreadsheet formula injection guard for XLSX cells (OWASP
+     * CSV injection): a cell whose first meaningful character is
+     * =, +, -, @ (or a full-width variant), possibly after leading
+     * tab/CR/LF/space, is neutralised with a leading apostrophe.
+     * Plain numbers spelled as text stay untouched so sums keep
+     * working; typed numeric cells never reach here as strings.
+     * Applies to row values and parameter values alike.
+     */
+    static Object sanitizeCell(Object value) {
+        if (!(value instanceof String text) || text.isEmpty()) {
+            return value;
+        }
+        int i = 0;
+        while (i < text.length()
+                && " \t\r\n".indexOf(text.charAt(i)) >= 0) {
+            i++;
+        }
+        if (i >= text.length()) {
+            return value;
+        }
+        char first = text.charAt(i);
+        boolean trigger = "=+-@\uFF1D\uFF0B\uFF0D\uFF20"
+                .indexOf(first) >= 0;
+        if (!trigger || isPlainNumber(text.trim())) {
+            return value;
+        }
+        return "'" + text;
+    }
+
+    private static boolean isPlainNumber(String text) {
+        try {
+            new java.math.BigDecimal(text);
+            return true;
+        } catch (NumberFormatException e) {
+            return false;
+        }
+    }
+
+    private static List<Map<String, Object>> sanitizeRows(
+            List<Map<String, Object>> rows) {
+        if (rows == null) {
+            return rows;
+        }
+        return rows.stream().map(row -> {
+            Map<String, Object> copy = new HashMap<>();
+            row.forEach((k, v) -> copy.put(k, sanitizeCell(v)));
+            return copy;
+        }).toList();
+    }
+
+    private static Map<String, Object> sanitizeParameters(
+            Map<String, Object> parameters) {
+        if (parameters == null) {
+            return parameters;
+        }
+        Map<String, Object> copy = new HashMap<>();
+        parameters.forEach((k, v) -> copy.put(k,
+                sanitizeCell(v)));
+        return copy;
     }
 
     private record Filled(JasperPrint print,
@@ -234,14 +300,14 @@ public final class JasperReportRenderer {
     private Filled fillInternal(Map<String, Object> definition,
                                 List<Map<String, Object>> rows,
                                 Map<String, Object> parameters,
-                                boolean draftSample)
+                                boolean draftSample, Format format)
             throws JRException {
         List<ReportValidationError> errors =
                 validator.validate(definition, draftSample);
         if (!errors.isEmpty()) {
             throw new InvalidDefinition(errors);
         }
-        JasperReport report = compiledReport(definition);
+        JasperReport report = compiledReport(definition, format);
         Map<String, Object> bound = ReportParameters.bind(
                 definition, parameters);
         Map<String, Object> params = new HashMap<>(bound);
@@ -266,7 +332,8 @@ public final class JasperReportRenderer {
             JasperPrint print = JasperFillManager.fillReport(
                     report, params,
                     new JRMapCollectionDataSource(data));
-            if (print.getPages().size() > limits.maxPages()) {
+            if (format != Format.XLSX
+                    && print.getPages().size() > limits.maxPages()) {
                 throw new JRException("Báo cáo vượt giới hạn "
                         + limits.maxPages() + " trang");
             }
@@ -279,22 +346,30 @@ public final class JasperReportRenderer {
         }
     }
 
+    /** Tran trang hieu luc: XLSX khong phan trang (0 = tat). */
+    private int effectiveMaxPages(Format format) {
+        return format == Format.XLSX ? 0 : limits.maxPages();
+    }
+
     private JasperReport compiledReport(
-            Map<String, Object> definition) throws JRException {
-        String cacheKey = compileCacheKey(definition);
+            Map<String, Object> definition, Format format)
+            throws JRException {
+        String cacheKey = compileCacheKey(definition, format);
         JasperReport cached = COMPILE_CACHE.get(cacheKey);
         if (cached != null) {
             return cached;
         }
         JasperDesign design = compiler.compile(definition);
-        applyGovernors(design);
+        applyGovernors(design, format);
         JasperReport report =
                 JasperCompileManager.compileReport(design);
+        int maxPages = effectiveMaxPages(format);
         report.getPropertiesMap().setProperty(
-                MaxPagesGovernor.PROPERTY_MAX_PAGES_ENABLED, "true");
+                MaxPagesGovernor.PROPERTY_MAX_PAGES_ENABLED,
+                String.valueOf(maxPages > 0));
         report.getPropertiesMap().setProperty(
                 MaxPagesGovernor.PROPERTY_MAX_PAGES,
-                String.valueOf(limits.maxPages()));
+                String.valueOf(Math.max(maxPages, 1)));
         report.getPropertiesMap().setProperty(
                 TimeoutGovernor.PROPERTY_TIMEOUT_ENABLED, "true");
         report.getPropertiesMap().setProperty(
@@ -307,26 +382,30 @@ public final class JasperReportRenderer {
         return report;
     }
 
-    private String compileCacheKey(Map<String, Object> definition) {
+    private String compileCacheKey(Map<String, Object> definition,
+                                   Format format) {
         try {
             byte[] digest = java.security.MessageDigest
                     .getInstance("SHA-256")
                     .digest(String.valueOf(definition).getBytes(
                             java.nio.charset.StandardCharsets.UTF_8));
             return java.util.HexFormat.of().formatHex(digest)
-                    + ":" + limits.maxPages()
+                    + ":" + effectiveMaxPages(format)
                     + ":" + limits.timeoutMillis();
         } catch (java.security.NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }
     }
 
-    private void applyGovernors(JasperDesign design) {
+    private void applyGovernors(JasperDesign design,
+                                Format format) {
+        int maxPages = effectiveMaxPages(format);
         design.getPropertiesMap().setProperty(
-                MaxPagesGovernor.PROPERTY_MAX_PAGES_ENABLED, "true");
+                MaxPagesGovernor.PROPERTY_MAX_PAGES_ENABLED,
+                String.valueOf(maxPages > 0));
         design.getPropertiesMap().setProperty(
                 MaxPagesGovernor.PROPERTY_MAX_PAGES,
-                String.valueOf(limits.maxPages()));
+                String.valueOf(Math.max(maxPages, 1)));
         design.getPropertiesMap().setProperty(
                 TimeoutGovernor.PROPERTY_TIMEOUT_ENABLED, "true");
         design.getPropertiesMap().setProperty(
@@ -347,8 +426,11 @@ public final class JasperReportRenderer {
                          Map<String, Object> parameters,
                          Format format, boolean draftSample)
             throws JRException {
-        Filled filled = fillInternal(definition, rows, parameters,
-                draftSample);
+        boolean xlsx = format == Format.XLSX;
+        Filled filled = fillInternal(definition,
+                xlsx ? sanitizeRows(rows) : rows,
+                xlsx ? sanitizeParameters(parameters) : parameters,
+                draftSample, format);
         BoundedOutputStream out = new BoundedOutputStream(
                 limits.maxOutputBytes());
         try {

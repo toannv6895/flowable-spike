@@ -92,14 +92,14 @@ class AuditSiloMirrorTest {
         assertThat(outboxRepository.findByAuditId(eventRow.getId()))
                 .isPresent();
 
-        // Event without correlationId: sorted correlation pairs, DENY.
+        // Event without correlationId: sorted correlation pairs, DENIED.
         EventAuditEntity rejected = eventWriter.record(new EventAuditEntity(
                 tenant, "loanApproved", "loanChannel", ChannelTypes.INBOUND,
                 EventAuditEntity.STATUS_REJECTED, "{\"loanId\":\"L-10\"}",
                 "raw", null, "webhook", "bad signature token=abc123"));
         UnifiedAuditEntity rejectedRow = mirrored(tenant,
                 AuditMirror.SOURCE_EVENT, rejected.getId());
-        assertThat(rejectedRow.getOutcome()).isEqualTo(AuditDefaults.DENY);
+        assertThat(rejectedRow.getOutcome()).isEqualTo(AuditDefaults.DENIED);
         assertThat(rejectedRow.getDetail())
                 .contains("correlation=loanId:L-10;")
                 .doesNotContain("abc123");

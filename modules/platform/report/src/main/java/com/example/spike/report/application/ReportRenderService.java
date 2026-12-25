@@ -1,16 +1,12 @@
 package com.example.spike.report.application;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.ArrayList;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.concurrent.Semaphore;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -19,44 +15,103 @@ import com.example.spike.audit.api.AuditTrail;
 import com.example.spike.recordstore.api.ActorContext;
 import com.example.spike.recordstore.api.DataAccessGate;
 import com.example.spike.recordstore.api.Operation;
-import com.example.spike.recordstore.api.RecordStore;
 import com.example.spike.report.api.ReportValidationError;
+import com.example.spike.report.domain.ReportAclPolicy;
+import com.example.spike.report.domain.ReportContentHash;
 import com.example.spike.report.domain.ReportDefinitionValidator;
+import com.example.spike.report.domain.ReportParameterPolicy;
 
 /**
- * Duong render phia server: validate -> gan tham so allowlist ->
- * resolve dataset theo tenant/RBAC/ABAC (hoac rows mau cho preview
- * nhap) -> render Jasper co governor -> audit AuditTrail truc
- * tiep. Rows client chi duoc o preview/sample; print/export tu
- * choi sample mode. Bulkhead dong bo: qua so luong render dong
- * thoi tra 429 thay vi xep hang vo han.
+ * Duong render phia server, hop nhat canonical report-designer
+ * (prefix /api/report-templates, governor/bulkhead, sample nhap,
+ * catalog/validate) voi lat policy 2026-12-25:
+ *
+ * <ul>
+ *   <li>Du lieu that chi qua dataset resolver server voi grant
+ *       EXPORT tren nguon, ke ca preview: co EXPORT thi preview
+ *       that tran 500 dong (cat co bao truncated nhu contract
+ *       canonical), khong EXPORT thi preview dong mau tong hop
+ *       20 dong, khong truy van dataset, mode=sample, rowCount
+ *       that = 0. Print/export luon bat EXPORT.</li>
+ *   <li>Parameter allowlist/typed (ReportParameterPolicy): ten he
+ *       thong/danh tinh khong khai/gui duoc, filter binding thanh
+ *       comparison co kieu trong query server, loc/sap xep tren
+ *       truong bi che bi tu choi (oracle).</li>
+ *   <li>Per-report ACL tu server store (deny thang admin), ban
+ *       published nap theo reportKey + kiem content hash.</li>
+ *   <li>Audit hash-chain category REPORT, outcome
+ *       SUCCESS/DENIED/INVALID/ERROR, detail gan version/status/
+ *       mode/hash/parameter mask; render du lieu that ma ghi audit
+ *       that bai thi tu choi ERROR, khong tra byte chua kiem toan.
+ *       Bulkhead dong bo: qua so render dong thoi tra 429.</li>
+ * </ul>
  */
 @Service
 public class ReportRenderService {
 
-    /** Tu choi render; status HTTP cho controller. */
+    private static final Logger LOG =
+            LoggerFactory.getLogger(ReportRenderService.class);
+
+    /** Why a render was refused; also the audit outcome. */
+    public enum Kind {
+        DENIED, INVALID, ERROR
+    }
+
+    /** Tu choi render; status HTTP + kind cho audit/controller. */
     public static final class RenderRefused extends RuntimeException {
         private final int status;
+        private final Kind kind;
 
         public RenderRefused(String message) {
-            this(message, 400);
+            this(message, Kind.INVALID);
+        }
+
+        public RenderRefused(String message, Kind kind) {
+            super(message);
+            this.kind = kind;
+            this.status = switch (kind) {
+                case DENIED -> 403;
+                case INVALID -> 400;
+                case ERROR -> 500;
+            };
         }
 
         public RenderRefused(String message, int status) {
             super(message);
             this.status = status;
+            this.kind = switch (status) {
+                case 400, 413 -> Kind.INVALID;
+                case 403, 404 -> Kind.DENIED;
+                default -> Kind.ERROR;
+            };
+        }
+
+        public RenderRefused(String message, int status, Kind kind) {
+            super(message);
+            this.status = status;
+            this.kind = kind;
         }
 
         public int status() {
             return status;
         }
+
+        public Kind kind() {
+            return kind;
+        }
     }
 
+    /**
+     * @param mode real/sample (preview khong EXPORT hoac nhap mau);
+     *             rowCount dem dong that (mau tong hop = 0)
+     */
     public record RenderResult(byte[] bytes, int rowCount,
                                long totalCount, boolean truncated,
                                boolean sample,
                                List<String> maskedFields,
-                               JasperReportRenderer.Format format) {
+                               JasperReportRenderer.Format format,
+                               String mode, int version,
+                               String contentHash) {
     }
 
     static final int TENANT_MAX_ROWS = 10_000;
@@ -70,52 +125,78 @@ public class ReportRenderService {
     private final ReportDefinitionValidator validator =
             new ReportDefinitionValidator();
     private final Semaphore bulkhead;
+    private final ObjectProvider<ReportPolicyStore> stores;
+    private final ReportPolicyStore directStore;
 
     @Autowired
-    public ReportRenderService(RecordStore recordStore,
-                               AuditTrail auditTrail,
-                               ObjectProvider<DataAccessGate> gate) {
+    public ReportRenderService(
+            com.example.spike.recordstore.api.RecordStore recordStore,
+            AuditTrail auditTrail,
+            ObjectProvider<DataAccessGate> gate,
+            ObjectProvider<ReportPolicyStore> stores) {
         this(recordStore, auditTrail,
                 gate == null ? null : gate.getIfAvailable(),
-                new JasperReportRenderer(),
-                MAX_CONCURRENT_RENDERS);
+                new JasperReportRenderer(), MAX_CONCURRENT_RENDERS,
+                stores, null);
     }
 
-    public ReportRenderService(RecordStore recordStore,
-                               AuditTrail auditTrail,
-                               DataAccessGate gate) {
+    public ReportRenderService(
+            com.example.spike.recordstore.api.RecordStore recordStore,
+            AuditTrail auditTrail, DataAccessGate gate) {
         this(recordStore, auditTrail, gate,
-                new JasperReportRenderer(),
-                MAX_CONCURRENT_RENDERS);
+                new JasperReportRenderer(), MAX_CONCURRENT_RENDERS,
+                null, null);
     }
 
-    /** Tuong thich cu: khong gate thi export bi tu choi 503. */
-    public ReportRenderService(RecordStore recordStore,
-                               AuditTrail auditTrail) {
+    /** Khong gate: EXPORT fail-closed theo myOperations. */
+    public ReportRenderService(
+            com.example.spike.recordstore.api.RecordStore recordStore,
+            AuditTrail auditTrail) {
         this(recordStore, auditTrail, null,
-                new JasperReportRenderer(),
-                MAX_CONCURRENT_RENDERS);
+                new JasperReportRenderer(), MAX_CONCURRENT_RENDERS,
+                null, null);
     }
 
-    public ReportRenderService(RecordStore recordStore,
-                        AuditTrail auditTrail, DataAccessGate gate,
-                        JasperReportRenderer renderer,
-                        int maxConcurrent) {
+    /** Test constructor with a direct policy store (ACL/stored). */
+    public ReportRenderService(
+            com.example.spike.recordstore.api.RecordStore recordStore,
+            AuditTrail auditTrail, ReportPolicyStore store) {
+        this(recordStore, auditTrail, null,
+                new JasperReportRenderer(), MAX_CONCURRENT_RENDERS,
+                null, store);
+    }
+
+    public ReportRenderService(
+            com.example.spike.recordstore.api.RecordStore recordStore,
+            AuditTrail auditTrail, DataAccessGate gate,
+            JasperReportRenderer renderer, int maxConcurrent) {
+        this(recordStore, auditTrail, gate, renderer,
+                maxConcurrent, null, null);
+    }
+
+    private ReportRenderService(
+            com.example.spike.recordstore.api.RecordStore recordStore,
+            AuditTrail auditTrail, DataAccessGate gate,
+            JasperReportRenderer renderer, int maxConcurrent,
+            ObjectProvider<ReportPolicyStore> stores,
+            ReportPolicyStore directStore) {
         this.resolver = new ReportDatasetResolver(recordStore, gate);
         this.auditTrail = auditTrail;
         this.renderer = renderer;
         this.bulkhead = new Semaphore(maxConcurrent);
+        this.stores = stores;
+        this.directStore = directStore;
     }
 
-    /** Render du lieu that (preview/print/export). */
+    /** Render du lieu that (preview/print/export), definition inline. */
     public RenderResult render(String tenant, String user,
                                Set<String> groups,
                                Map<String, Object> definition,
                                Map<String, Object> parameters,
                                JasperReportRenderer.Format format,
                                String action) {
-        return render(tenant, user, groups, definition, parameters,
-                format, action, false, null);
+        return renderInternal(tenant, user, groups, definition,
+                parameters, format, action, false, null, false);
     }
 
     /**
@@ -129,16 +210,80 @@ public class ReportRenderService {
                                JasperReportRenderer.Format format,
                                String action, boolean sample,
                                List<Map<String, Object>> sampleRows) {
+        return renderInternal(tenant, user, groups, definition,
+                parameters, format, action, sample, sampleRows,
+                false);
+    }
+
+    /**
+     * Published definition render by key: definition nap tu server
+     * store theo tenant + kiem content hash truoc khi dung. Key
+     * khong ton tai va key tenant khac tu choi nhu nhau.
+     */
+    public RenderResult renderStored(String tenant, String user,
+                                     Set<String> groups,
+                                     String reportKey,
+                                     Map<String, Object> parameters,
+                                     JasperReportRenderer.Format format,
+                                     String action) {
+        long started = System.nanoTime();
+        ReportPolicyStore.StoredDefinition stored;
+        try {
+            ReportPolicyStore store = policyStore();
+            if (store == null) {
+                throw new RenderRefused(
+                        "Lưu trữ định nghĩa báo cáo chưa sẵn sàng",
+                        Kind.ERROR);
+            }
+            stored = store.findPublished(tenant, reportKey)
+                    .orElseThrow(() -> new RenderRefused(
+                            "Không tìm thấy báo cáo đã phát hành",
+                            Kind.DENIED));
+            if (!ReportContentHash.matches(stored.definition(),
+                    stored.contentHash())) {
+                throw new RenderRefused(
+                        "Định nghĩa báo cáo đã phát hành không "
+                                + "khớp dấu vân tay nội dung",
+                        Kind.ERROR);
+            }
+        } catch (RenderRefused refused) {
+            audit(tenant, user, reportKey, action, format, 0, 0,
+                    false, false, "", List.of(), null, started,
+                    refused.kind().name(), null, null, "stored",
+                    null);
+            throw refused;
+        }
+        return renderInternal(tenant, user, groups,
+                stored.definition(), parameters, format, action,
+                false, null, true);
+    }
+
+    private RenderResult renderInternal(
+            String tenant, String user, Set<String> groups,
+            Map<String, Object> definition,
+            Map<String, Object> parameters,
+            JasperReportRenderer.Format format, String action,
+            boolean sample, List<Map<String, Object>> sampleRows,
+            boolean stored) {
         long started = System.nanoTime();
         String reportKey = reportKey(definition);
-        String hash = definitionHash(definition);
+        String contentHash = ReportContentHash.of(definition);
+        int version = ReportContentHash.versionOf(definition);
+        // Inline definition claiming "published" is untrusted:
+        // only a store-loaded definition carries that status.
+        String status = stored
+                ? ReportContentHash.statusOf(definition) : "draft";
         if (!bulkhead.tryAcquire()) {
             audit(tenant, user, reportKey, action, format, 0, 0,
-                    false, sample, hash, List.of(), parameters,
-                    started, "FAILURE");
+                    false, sample, contentHash, List.of(), null,
+                    started, Kind.ERROR.name(), version, status,
+                    null, null);
             throw new RenderRefused(
-                    "Hệ thống đang tạo nhiều báo cáo, hãy thử lại", 429);
+                    "Hệ thống đang tạo nhiều báo cáo, hãy thử lại",
+                    429, Kind.ERROR);
         }
+        String maskedParams = null;
+        String mode = null;
         try {
             boolean sampleAction = "preview.sample".equals(action);
             if (sample && !sampleAction) {
@@ -162,10 +307,28 @@ public class ReportRenderService {
             if (!errors.isEmpty()) {
                 throw new RenderRefused(
                         "Định nghĩa báo cáo không hợp lệ: "
-                                + errors.get(0).message());
+                                + errors.get(0).message(),
+                        Kind.INVALID);
             }
-            Map<String, Object> bound = ReportParameters.bind(
-                    definition, parameters);
+            Object declaredHash = definition == null ? null
+                    : definition.get("contentHash");
+            if (declaredHash != null && !contentHash.equals(
+                    String.valueOf(declaredHash))) {
+                throw new RenderRefused(
+                        "Định nghĩa báo cáo không khớp dấu vân tay "
+                                + "nội dung", Kind.INVALID);
+            }
+            ReportParameterPolicy.Bound bound;
+            try {
+                bound = ReportParameterPolicy.bind(definition,
+                        parameters);
+            } catch (ReportParameterPolicy.InvalidParameter e) {
+                throw new RenderRefused(e.getMessage(),
+                        Kind.INVALID);
+            }
+            maskedParams = bound.maskedForAudit();
+            String acl = enforceAcl(tenant, user, groups,
+                    reportKey, action);
             ReportDatasetResolver.Resolved resolved;
             if (sample) {
                 resolved = resolver.sample(definition, sampleRows,
@@ -173,74 +336,137 @@ public class ReportRenderService {
             } else {
                 ActorContext actor = new ActorContext(tenant, user,
                         groups, ActorContext.Source.UI);
-                boolean preview = "preview".equals(action);
-                // Print cung la du lieu roi he thong (PDF in ra):
-                // bat EXPORT nhu export, READ khong du (cong
-                // bbe4328e cua report-designer giu nguyen khi hop nhat).
-                Operation operation = "export".equals(action)
-                        || "print".equals(action)
-                        ? Operation.EXPORT : Operation.READ;
-                resolved = resolver.resolve(actor, definition, bound,
-                        operation,
-                        preview ? PREVIEW_MAX_ROWS : TENANT_MAX_ROWS,
-                        preview);
+                if ("preview".equals(action)) {
+                    resolved = resolver.resolvePreview(actor,
+                            definition, bound.values(),
+                            PREVIEW_MAX_ROWS, bound.filters());
+                } else {
+                    // Print cung la du lieu roi he thong: bat
+                    // EXPORT nhu export, READ khong du.
+                    resolved = resolver.resolve(actor, definition,
+                            bound.values(), Operation.EXPORT,
+                            TENANT_MAX_ROWS, false, bound.filters(),
+                            false);
+                }
             }
+            mode = resolved.mode();
+            boolean sampleMode = "sample".equals(mode);
             byte[] bytes = renderer.render(definition,
-                    resolved.rows(), bound, format, sample);
+                    resolved.rows(), bound.values(), format, sample);
             if (bytes.length > renderer.limits().maxOutputBytes()) {
                 throw new RenderRefused(
-                        "Báo cáo vượt giới hạn kích thước", 413);
+                        "Báo cáo vượt giới hạn kích thước", 413,
+                        Kind.INVALID);
             }
-            int renderedRows = (int) Math.min(resolved.totalCount(),
-                    resolved.rows().size());
+            int renderedRows = sampleMode && !sample ? 0
+                    : (int) Math.min(resolved.totalCount(),
+                            resolved.rows().size());
             if (resolved.totalCount() == 0) {
                 renderedRows = 0;
             }
-            audit(tenant, user, reportKey, action, format,
-                    renderedRows, resolved.totalCount(),
-                    resolved.truncated(), sample, hash,
-                    resolved.maskedFields(), bound, started,
-                    "SUCCESS");
+            Long auditId = audit(tenant, user, reportKey, action,
+                    format, renderedRows, resolved.totalCount(),
+                    resolved.truncated(), sampleMode, contentHash,
+                    resolved.maskedFields(), maskedParams, started,
+                    "SUCCESS", version, status, mode,
+                    "acl=" + acl);
+            if ("real".equals(mode) && auditId == null) {
+                throw new RenderRefused(
+                        "Không ghi được nhật ký kiểm toán, "
+                                + "báo cáo chưa được xuất",
+                        Kind.ERROR);
+            }
             return new RenderResult(bytes, renderedRows,
                     resolved.totalCount(), resolved.truncated(),
-                    sample, resolved.maskedFields(), format);
+                    sampleMode, resolved.maskedFields(), format,
+                    mode, version, contentHash);
         } catch (RenderRefused refused) {
-            audit(tenant, user, reportKey, action, format, 0, 0,
-                    false, sample, hash, List.of(), parameters,
-                    started, "FAILURE");
+            LOG.warn("Report render refused action={} tenant={} "
+                    + "report={} kind={}: {}", action, tenant,
+                    reportKey, refused.kind(),
+                    refused.getMessage());
+            if (refused.kind() != Kind.ERROR
+                    || maskedParams != null) {
+                audit(tenant, user, reportKey, action, format, 0, 0,
+                        false, sample, contentHash, List.of(),
+                        maskedParams, started,
+                        refused.kind().name(), version, status,
+                        mode, null);
+            }
             throw refused;
         } catch (ReportDatasetResolver.Refused refused) {
+            Kind kind = refused.status() == 403
+                    || refused.status() == 404 ? Kind.DENIED
+                    : refused.status() >= 500 ? Kind.ERROR
+                    : Kind.INVALID;
             audit(tenant, user, reportKey, action, format, 0, 0,
-                    false, sample, hash, List.of(), parameters,
-                    started, "FAILURE");
+                    false, sample, contentHash, List.of(),
+                    maskedParams, started, kind.name(), version,
+                    status, mode, null);
             throw new RenderRefused(refused.getMessage(),
-                    refused.status());
+                    refused.status(), kind);
         } catch (ReportParameters.Refused refused) {
             audit(tenant, user, reportKey, action, format, 0, 0,
-                    false, sample, hash, List.of(), parameters,
-                    started, "FAILURE");
-            throw new RenderRefused(refused.getMessage());
+                    false, sample, contentHash, List.of(),
+                    maskedParams, started, Kind.INVALID.name(),
+                    version, status, mode, null);
+            throw new RenderRefused(refused.getMessage(),
+                    Kind.INVALID);
         } catch (JasperReportRenderer.InvalidDefinition invalid) {
             audit(tenant, user, reportKey, action, format, 0, 0,
-                    false, sample, hash, List.of(), parameters,
-                    started, "FAILURE");
-            throw new RenderRefused(invalid.getMessage());
+                    false, sample, contentHash, List.of(),
+                    maskedParams, started, Kind.INVALID.name(),
+                    version, status, mode, null);
+            throw new RenderRefused(invalid.getMessage(),
+                    Kind.INVALID);
         } catch (JasperReportRenderer.OutputTooLarge tooLarge) {
             audit(tenant, user, reportKey, action, format, 0, 0,
-                    false, sample, hash, List.of(), parameters,
-                    started, "FAILURE");
-            throw new RenderRefused(tooLarge.getMessage(), 413);
+                    false, sample, contentHash, List.of(),
+                    maskedParams, started, Kind.INVALID.name(),
+                    version, status, mode, null);
+            throw new RenderRefused(tooLarge.getMessage(), 413,
+                    Kind.INVALID);
         } catch (Exception e) {
+            LOG.warn("Report render failed action={} tenant={} "
+                    + "report={}: {}", action, tenant, reportKey,
+                    e.getMessage());
             audit(tenant, user, reportKey, action, format, 0, 0,
-                    false, sample, hash, List.of(), parameters,
-                    started, "FAILURE");
+                    false, sample, contentHash, List.of(),
+                    maskedParams, started, Kind.ERROR.name(),
+                    version, status, mode, null);
             String message = e.getMessage() != null
                     && e.getMessage().contains("vượt giới hạn")
                     ? e.getMessage() : "Không tạo được báo cáo";
-            throw new RenderRefused(message);
+            throw new RenderRefused(message, Kind.ERROR);
         } finally {
             bulkhead.release();
         }
+    }
+
+    private String enforceAcl(String tenant, String user,
+                              Set<String> groups, String reportKey,
+                              String action) {
+        ReportPolicyStore store = policyStore();
+        if (store == null) {
+            return "unavailable";
+        }
+        List<ReportAclPolicy.Entry> entries =
+                store.aclEntries(tenant, reportKey);
+        // ACL action vocabulary: preview is the view action.
+        String aclAction = "preview".equals(action)
+                || "preview.sample".equals(action) ? "view" : action;
+        ReportAclPolicy.Decision decision = ReportAclPolicy
+                .evaluate(entries, user, groups, aclAction);
+        if (decision == ReportAclPolicy.Decision.DENIED) {
+            throw new RenderRefused(
+                    "Không có quyền với báo cáo này", Kind.DENIED);
+        }
+        return decision.name().toLowerCase();
+    }
+
+    private ReportPolicyStore policyStore() {
+        return directStore != null ? directStore
+                : stores == null ? null : stores.getIfAvailable();
     }
 
     /** Catalog dataset cho designer (field actor thay duoc). */
@@ -255,15 +481,18 @@ public class ReportRenderService {
                     resolver.catalog(actor, sourceType, sourceKey);
             audit(tenant, user, sourceKey, "datasets", null,
                     catalog.fields().size(), catalog.fields().size(),
-                    false, false, "", List.of(), Map.of(), started,
-                    "SUCCESS");
+                    false, false, "", List.of(), null, started,
+                    "SUCCESS", null, null, null, null);
             return catalog;
         } catch (ReportDatasetResolver.Refused refused) {
+            Kind kind = refused.status() == 403
+                    || refused.status() == 404 ? Kind.DENIED
+                    : Kind.INVALID;
             audit(tenant, user, sourceKey, "datasets", null, 0, 0,
-                    false, false, "", List.of(), Map.of(), started,
-                    "FAILURE");
+                    false, false, "", List.of(), null, started,
+                    kind.name(), null, null, null, null);
             throw new RenderRefused(refused.getMessage(),
-                    refused.status());
+                    refused.status(), kind);
         }
     }
 
@@ -276,8 +505,11 @@ public class ReportRenderService {
                 validator.validate(definition);
         audit(tenant, user, reportKey(definition), "validate", null,
                 errors.size(), errors.size(), false, false,
-                definitionHash(definition), List.of(), Map.of(),
-                started, errors.isEmpty() ? "SUCCESS" : "FAILURE");
+                ReportContentHash.of(definition), List.of(), null,
+                started,
+                errors.isEmpty() ? "SUCCESS" : Kind.INVALID.name(),
+                ReportContentHash.versionOf(definition), "draft",
+                null, null);
         return errors;
     }
 
@@ -288,73 +520,59 @@ public class ReportRenderService {
         return text.length() > 128 ? text.substring(0, 128) : text;
     }
 
-    /** SHA-256 tren dang chuan hoa (khoa sap xep de quy). */
-    static String definitionHash(Map<String, Object> definition) {
-        try {
-            MessageDigest digest =
-                    MessageDigest.getInstance("SHA-256");
-            byte[] hash = digest.digest(canonical(definition)
-                    .getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(hash);
-        } catch (NoSuchAlgorithmException e) {
-            return "";
-        }
-    }
-
-    private static String canonical(Object value) {
-        if (value == null) {
-            return "null";
-        }
-        if (value instanceof Map<?, ?> map) {
-            Map<String, Object> sorted = new TreeMap<>();
-            map.forEach((k, v) -> sorted.put(String.valueOf(k), v));
-            StringBuilder out = new StringBuilder("{");
-            sorted.forEach((k, v) -> out.append(k).append("=")
-                    .append(canonical(v)).append(";"));
-            return out.append("}").toString();
-        }
-        if (value instanceof List<?> list) {
-            StringBuilder out = new StringBuilder("[");
-            list.forEach(item -> out.append(canonical(item))
-                    .append(";"));
-            return out.append("]").toString();
-        }
-        return String.valueOf(value);
-    }
-
-    private void audit(String tenant, String user, String reportKey,
+    /**
+     * Audit category REPORT (taxonomy rieng, khong normalize thanh
+     * CONFIG), outcome SUCCESS/DENIED/INVALID/ERROR. Tra id audit
+     * hoac null khi ghi that bai.
+     */
+    private Long audit(String tenant, String user, String reportKey,
                        String action,
                        JasperReportRenderer.Format format,
                        int rowCount, long totalCount,
                        boolean truncated, boolean sample,
                        String definitionHash,
                        List<String> maskedFields,
-                       Map<String, Object> parameters,
-                       long startedNanos, String outcome) {
+                       String maskedParams,
+                       long startedNanos, String outcome,
+                       Integer version, String status, String mode,
+                       String extra) {
         long durationMs =
                 (System.nanoTime() - startedNanos) / 1_000_000;
-        List<String> parameterKeys = parameters == null
-                ? List.of()
-                : new ArrayList<>(parameters.keySet());
-        parameterKeys.sort(String::compareTo);
         String detail = "format=" + format
                 + " rows=" + rowCount
                 + " total=" + totalCount
                 + " truncated=" + truncated
                 + " sample=" + sample
                 + " definitionHash=" + definitionHash
+                + " hash=" + token(definitionHash)
+                + " version=" + (version == null ? "-" : version)
+                + " status=" + token(status)
+                + " mode=" + token(mode)
                 + " maskedFields=" + maskedFields
-                + " parameters=" + parameterKeys + ":***"
+                + " parameters=" + (maskedParams == null
+                        || maskedParams.isBlank() ? "-"
+                        : maskedParams)
+                + (extra == null ? "" : " " + extra)
                 + " durationMs=" + durationMs;
         try {
-            auditTrail.record(AuditTrail.AuditEvent
-                    .user(tenant, "report", "report." + action, user,
-                            "report", reportKey, outcome, detail)
+            return auditTrail.record(AuditTrail.AuditEvent
+                    .user(tenant, "REPORT", "report." + action, user,
+                            "report", token(reportKey), outcome,
+                            detail)
                     .withContext(AuditTrail.Context
                             .of("report", "report-designer")
                             .withSensitive(true)));
-        } catch (RuntimeException ignored) {
-            // Audit failure never breaks the render.
+        } catch (RuntimeException e) {
+            LOG.warn("Report audit write failed action={} "
+                    + "tenant={} report={}: {}", action, tenant,
+                    reportKey, e.getMessage());
+            return null;
         }
+    }
+
+    /** Audit detail tokens: no spaces or separators from clients. */
+    private static String token(String value) {
+        return value == null || value.isBlank() ? "-"
+                : value.replaceAll("[^A-Za-z0-9._:\\-]", "_");
     }
 }

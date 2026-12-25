@@ -1,0 +1,249 @@
+package com.example.spike.report.domain;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * Parameter policy for one render: only parameters the definition
+ * declares may be supplied, values are scalar and coerced by the
+ * declared type, enum values must come from the declared options,
+ * required parameters must be present (or carry a declared
+ * default), and reserved system names can never be declared or
+ * supplied — a caller must not override JasperReports system
+ * parameters ({@code REPORT_LOCALE}, {@code REPORT_DATA_SOURCE},
+ * class loader, connection…) or smuggle identity
+ * ({@code tenantId}, {@code userId}, {@code groups}) into the
+ * dataset query through a parameter.
+ *
+ * <p>A parameter may declare a dataset filter binding
+ * ({@code filter: {field, op}}); the bound value then becomes a
+ * typed comparison in the server-side dataset query, AND-combined
+ * with the data layer's own tenant/RBAC/ABAC predicate. The field
+ * must be a declared dataset field and the operator allowlisted;
+ * the value is bound, never concatenated.
+ *
+ * <p>Audit representation never carries raw values: sensitive
+ * parameters are fully masked, others appear as a short hash
+ * fingerprint so equal values correlate without disclosure.
+ */
+public final class ReportParameterPolicy {
+
+    /** JasperReports built-ins plus identity names: never parameters. */
+    public static final Set<String> RESERVED = Set.of(
+            "REPORT_CONTEXT", "REPORT_PARAMETERS_MAP", "JASPER_REPORT",
+            "JASPER_REPORTS_CONTEXT", "REPORT_CONNECTION",
+            "REPORT_DATA_SOURCE", "REPORT_SCRIPTLET", "REPORT_LOCALE",
+            "REPORT_RESOURCE_BUNDLE", "REPORT_TIME_ZONE",
+            "REPORT_FORMAT_FACTORY", "REPORT_CLASS_LOADER",
+            "REPORT_URL_HANDLER_FACTORY", "REPORT_FILE_RESOLVER",
+            "REPORT_TEMPLATES", "REPORT_VIRTUALIZER",
+            "REPORT_MAX_COUNT", "REPOSITORY_CONTEXT", "SORT_FIELDS",
+            "FILTER", "IS_IGNORE_PAGINATION", "MAX_PAGE_HEIGHT",
+            "MAX_PAGE_WIDTH",
+            "tenantId", "tenant", "userId", "user", "groups",
+            "actor", "definition", "parameters", "format", "action");
+
+    public static final Set<String> TYPES = Set.of(
+            "STRING", "NUMBER", "BOOLEAN", "DATE", "DATETIME",
+            "ENUM", "RECORD_REF");
+
+    public static final Set<String> FILTER_OPS = Set.of(
+            "EQ", "NE", "LT", "LTE", "GT", "GTE",
+            "CONTAINS", "STARTS_WITH");
+
+    /** Parameter refused: invalid input, never a permission issue. */
+    public static final class InvalidParameter
+            extends RuntimeException {
+        public InvalidParameter(String message) {
+            super(message);
+        }
+    }
+
+    /** One typed dataset filter comparison derived from a parameter. */
+    public record FilterBinding(String field, String op, Object value) {
+    }
+
+    /**
+     * Bound parameters: coerced values for the renderer, filter
+     * bindings for the dataset query, masked text for audit.
+     */
+    public record Bound(Map<String, Object> values,
+                        List<FilterBinding> filters,
+                        String maskedForAudit) {
+    }
+
+    private ReportParameterPolicy() {
+    }
+
+    public static boolean isReserved(String key) {
+        return key != null && (RESERVED.contains(key)
+                || key.startsWith("REPORT_"));
+    }
+
+    /**
+     * Binds supplied values against the definition's declarations.
+     * Fail-closed: undeclared, reserved, non-scalar, mistyped,
+     * out-of-options or missing-required all refuse.
+     */
+    @SuppressWarnings("unchecked")
+    public static Bound bind(Map<String, Object> definition,
+                             Map<String, Object> supplied) {
+        Map<String, Map<String, Object>> declared =
+                new LinkedHashMap<>();
+        if (definition.get("parameters") instanceof List<?> list) {
+            for (Object item : list) {
+                if (item instanceof Map<?, ?> param) {
+                    String key = String.valueOf(param.get("key"));
+                    if (isReserved(key)) {
+                        throw new InvalidParameter(
+                                "Tham số báo cáo dùng tên hệ thống: "
+                                        + key);
+                    }
+                    declared.put(key, (Map<String, Object>) param);
+                }
+            }
+        }
+        Map<String, Object> given = supplied == null
+                ? Map.of() : supplied;
+        for (String key : given.keySet()) {
+            if (isReserved(key) || !declared.containsKey(key)) {
+                throw new InvalidParameter(
+                        "Tham số báo cáo không hợp lệ: " + key);
+            }
+        }
+        Map<String, Object> values = new LinkedHashMap<>();
+        List<FilterBinding> filters = new ArrayList<>();
+        List<String> masked = new ArrayList<>();
+        for (Map.Entry<String, Map<String, Object>> entry
+                : declared.entrySet()) {
+            String key = entry.getKey();
+            Map<String, Object> param = entry.getValue();
+            Object raw = given.containsKey(key) ? given.get(key)
+                    : param.get("defaultValue");
+            if (raw == null) {
+                if (Boolean.TRUE.equals(param.get("required"))) {
+                    throw new InvalidParameter(
+                            "Thiếu tham số bắt buộc: " + key);
+                }
+                continue;
+            }
+            Object coerced = coerce(key, param, raw);
+            values.put(key, coerced);
+            masked.add(key + "=" + (Boolean.TRUE.equals(
+                    param.get("sensitive")) ? "***"
+                    : "sha256:" + ReportContentHash
+                            .fingerprint(coerced)));
+            if (param.get("filter") instanceof Map<?, ?> filter) {
+                String field = String.valueOf(filter.get("field"));
+                String op = String.valueOf(filter.get("op"));
+                if (!FILTER_OPS.contains(op)) {
+                    throw new InvalidParameter(
+                            "Toán tử lọc tham số không hợp lệ: "
+                                    + key);
+                }
+                filters.add(new FilterBinding(field, op,
+                        queryValue(coerced)));
+            }
+        }
+        return new Bound(values, List.copyOf(filters),
+                String.join(",", masked));
+    }
+
+    /** Query comparison value: decimals/dates as exact strings. */
+    private static Object queryValue(Object coerced) {
+        if (coerced instanceof BigDecimal decimal) {
+            return decimal.toPlainString();
+        }
+        if (coerced instanceof LocalDate
+                || coerced instanceof LocalDateTime) {
+            return coerced.toString();
+        }
+        return coerced;
+    }
+
+    private static Object coerce(String key,
+                                 Map<String, Object> param,
+                                 Object raw) {
+        if (!(raw instanceof String || raw instanceof Number
+                || raw instanceof Boolean)) {
+            throw new InvalidParameter(
+                    "Tham số báo cáo không hợp lệ: " + key);
+        }
+        String type = String.valueOf(param.get("type"));
+        if (!TYPES.contains(type)) {
+            throw new InvalidParameter(
+                    "Kiểu tham số báo cáo không hợp lệ: " + key);
+        }
+        try {
+            Object coerced = switch (type) {
+                case "NUMBER" -> raw instanceof BigDecimal decimal
+                        ? decimal : new BigDecimal(
+                                String.valueOf(raw).trim());
+                case "BOOLEAN" -> coerceBoolean(key, raw);
+                case "DATE" -> raw instanceof LocalDate date ? date
+                        : LocalDate.parse(String.valueOf(raw).trim()
+                                .substring(0, 10));
+                case "DATETIME" -> raw instanceof LocalDateTime time
+                        ? time : LocalDateTime.parse(
+                                String.valueOf(raw).trim()
+                                        .replace(" ", "T"));
+                case "RECORD_REF" -> UUID.fromString(
+                        String.valueOf(raw).trim()).toString();
+                default -> String.valueOf(raw);
+            };
+            if ("ENUM".equals(type)) {
+                requireOption(key, param, coerced);
+            }
+            return coerced;
+        } catch (InvalidParameter e) {
+            throw e;
+        } catch (RuntimeException e) {
+            throw new InvalidParameter(
+                    "Giá trị tham số " + key
+                            + " không đúng định dạng " + type);
+        }
+    }
+
+    private static Boolean coerceBoolean(String key, Object raw) {
+        if (raw instanceof Boolean bool) {
+            return bool;
+        }
+        String text = String.valueOf(raw).trim();
+        if ("true".equalsIgnoreCase(text)) {
+            return Boolean.TRUE;
+        }
+        if ("false".equalsIgnoreCase(text)) {
+            return Boolean.FALSE;
+        }
+        throw new InvalidParameter(
+                "Giá trị tham số " + key
+                        + " không đúng định dạng BOOLEAN");
+    }
+
+    private static void requireOption(String key,
+                                      Map<String, Object> param,
+                                      Object coerced) {
+        if (!(param.get("options") instanceof List<?> options)
+                || options.isEmpty()) {
+            throw new InvalidParameter(
+                    "Tham số lựa chọn chưa khai giá trị: " + key);
+        }
+        for (Object item : options) {
+            if (item instanceof Map<?, ?> option
+                    && String.valueOf(option.get("value"))
+                            .equals(String.valueOf(coerced))) {
+                return;
+            }
+        }
+        throw new InvalidParameter(
+                "Giá trị tham số " + key
+                        + " không thuộc danh sách cho phép");
+    }
+}

@@ -38,7 +38,9 @@ import tools.jackson.databind.ObjectMapper;
  * preview/sample+validate=report:report:update (OR
  * design:model:update), print/export=report:report:export,
  * datasets=view. Rows client chi o preview/sample; print/export
- * tu choi sample mode. Gioi han: body 2MB, definition 256KB,
+ * tu choi sample mode. Body co the gui reportKey thay definition
+ * de render ban published nap tu server (kiem hash); preview
+ * khong EXPORT tra mau tong hop kem X-Report-Mode: sample. Gioi han: body 2MB, definition 256KB,
  * output 20MB (renderer), Cache-Control no-store moi phan hoi.
  */
 @RestController
@@ -188,7 +190,12 @@ public class ReportRenderController {
             JasperReportRenderer.Format format, String action,
             boolean attachment) {
         var identity = identity(user, tenant, groups);
-        Map<String, Object> definition = definition(body);
+        boolean storedKey = !body.path("definition").isObject()
+                && body.path("reportKey").isTextual();
+        Map<String, Object> definition = storedKey ? null
+                : definition(body);
+        String reportKey = storedKey
+                ? body.path("reportKey").asText() : null;
         Map<String, Object> parameters =
                 body.path("parameters").isObject()
                         ? objectMapper.convertValue(
@@ -197,6 +204,10 @@ public class ReportRenderController {
                                         Map<String, Object>>() { })
                         : Map.of();
         boolean sampleAction = "preview.sample".equals(action);
+        if (storedKey && sampleAction) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Xem trước nháp cần định nghĩa báo cáo");
+        }
         boolean sample = sampleAction
                 || body.path("sample").asBoolean(false)
                 || "sample".equalsIgnoreCase(
@@ -215,12 +226,18 @@ public class ReportRenderController {
         } else if (sampleAction) {
             sampleRows = List.of();
         }
-        ReportRenderService.RenderResult result = service.render(
-                identity.effectiveTenant(), identity.userId(),
-                identity.groups(), definition, parameters, format,
-                action, sample, sampleRows);
-        String fileName = sanitizeFileName(
-                String.valueOf(definition.getOrDefault("key",
+        ReportRenderService.RenderResult result = storedKey
+                ? service.renderStored(
+                        identity.effectiveTenant(),
+                        identity.userId(), identity.groups(),
+                        reportKey, parameters, format, action)
+                : service.render(
+                        identity.effectiveTenant(),
+                        identity.userId(), identity.groups(),
+                        definition, parameters, format, action,
+                        sample, sampleRows);
+        String fileName = sanitizeFileName(storedKey ? reportKey
+                : String.valueOf(definition.getOrDefault("key",
                         "bao-cao")))
                 + "." + format.name().toLowerCase();
         MediaType mediaType = switch (format) {
@@ -242,7 +259,11 @@ public class ReportRenderController {
                 .header("X-Report-Truncated",
                         String.valueOf(result.truncated()))
                 .header("X-Report-Sample",
-                        String.valueOf(result.sample()));
+                        String.valueOf(result.sample()))
+                .header("X-Report-Mode", result.mode())
+                .header("X-Report-Version",
+                        String.valueOf(result.version()))
+                .header("X-Report-Hash", result.contentHash());
         if (attachment) {
             response.header(HttpHeaders.CONTENT_DISPOSITION,
                     ContentDisposition.attachment()

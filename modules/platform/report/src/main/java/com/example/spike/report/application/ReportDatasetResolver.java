@@ -13,6 +13,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
+import com.example.spike.report.domain.ReportParameterPolicy;
+
 import com.example.spike.recordmodel.api.FieldDef;
 import com.example.spike.recordmodel.api.FieldKind;
 import com.example.spike.recordmodel.api.FieldSensitivity;
@@ -40,8 +42,10 @@ import com.example.spike.recordstore.api.RecordView;
  * sensitive trong definition, field ngoai catalog actor thay duoc
  * va field ABAC khong doc duoc deu thanh null truoc renderer (ke
  * ca admin o duong bao cao). Sort/filter tren field bi mask bi tu
- * choi (oracle qua thu tu/loc). Export can thao tac EXPORT cua
- * DataAccessGate; preview/print can READ. RecordStore.query van
+ * choi (oracle qua thu tu/loc). Du lieu that (preview/print/
+ * export) can thao tac EXPORT cua DataAccessGate; preview khong
+ * EXPORT thi render dong mau tong hop, khong truy van dataset.
+ * RecordStore.query van
  * ap predicate hang + masking tung hang cua READ o DB.
  */
 public final class ReportDatasetResolver {
@@ -72,10 +76,11 @@ public final class ReportDatasetResolver {
                           List<CatalogField> fields) {
     }
 
+    /** mode: real (du lieu that) hoac sample (mau tong hop/client). */
     public record Resolved(List<Map<String, Object>> rows,
                            long totalCount, boolean truncated,
                            List<String> maskedFields,
-                           List<String> fieldKeys) {
+                           List<String> fieldKeys, String mode) {
     }
 
     private record DatasetField(String key, String type,
@@ -111,7 +116,7 @@ public final class ReportDatasetResolver {
         RecordTypeDefinition definition = catalogDefinition(
                 actor, sourceType, sourceKey);
         CompiledAccess compiled = authorize(actor, definition,
-                Operation.READ);
+                sourceKey, Operation.READ);
         Set<String> tainted = FieldSensitivity.taintedFieldNames(
                 definition.safeFields());
         List<CatalogField> fields = new ArrayList<>();
@@ -149,13 +154,48 @@ public final class ReportDatasetResolver {
                             Map<String, Object> boundParameters,
                             Operation operation, int cap,
                             boolean allowTruncate) {
+        return resolve(actor, definition, boundParameters,
+                operation, cap, allowTruncate, List.of(), false);
+    }
+
+    /**
+     * Preview du lieu that: chi khi actor co EXPORT tren nguon;
+     * khong EXPORT thi dong mau tong hop (khong truy van dataset,
+     * rowCount that = 0). Nguon khong ton tai/khong thay duoc van
+     * 404 thong nhat nhu catalog, khong lo ton tai qua mau.
+     */
+    public Resolved resolvePreview(
+            ActorContext actor, Map<String, Object> definition,
+            Map<String, Object> boundParameters, int cap,
+            List<ReportParameterPolicy.FilterBinding> paramFilters) {
+        return resolve(actor, definition, boundParameters,
+                Operation.EXPORT, cap, true, paramFilters, true);
+    }
+
+    public Resolved resolve(ActorContext actor,
+                            Map<String, Object> definition,
+                            Map<String, Object> boundParameters,
+                            Operation operation, int cap,
+                            boolean allowTruncate,
+                            List<ReportParameterPolicy.FilterBinding>
+                                    paramFilters,
+                            boolean sampleWhenNoExport) {
         Map<String, Object> dataset = dataset(definition);
         String sourceType = String.valueOf(dataset.get("sourceType"));
         String sourceKey = String.valueOf(dataset.get("sourceKey"));
         List<DatasetField> fields = datasetFields(dataset);
         RecordTypeDefinition catalog = catalogDefinition(
                 actor, sourceType, sourceKey);
-        CompiledAccess compiled = authorize(actor, catalog, operation);
+        CompiledAccess compiled;
+        try {
+            compiled = authorize(actor, catalog, sourceKey,
+                    operation);
+        } catch (Refused refused) {
+            if (sampleWhenNoExport && refused.status() == 403) {
+                return syntheticSample(fields);
+            }
+            throw refused;
+        }
         Set<String> tainted = FieldSensitivity.taintedFieldNames(
                 catalog.safeFields());
         Map<String, FieldDef> catalogFields = new LinkedHashMap<>();
@@ -182,7 +222,8 @@ public final class ReportDatasetResolver {
         List<RecordQuery.SortKey> sort = sort(dataset, fields,
                 catalogFields, masked, compiled);
         RecordQuery.FilterNode filter = filter(dataset, catalogFields,
-                masked, compiled, boundParameters);
+                masked, compiled, boundParameters, paramFilters,
+                fields);
         int definitionMaxRows = dataset.get("maxRows") instanceof Number n
                 ? n.intValue() : cap;
         if (definitionMaxRows < 1) {
@@ -221,7 +262,8 @@ public final class ReportDatasetResolver {
         }
         return new Resolved(rows, page.totalCount(), truncated,
                 List.copyOf(masked),
-                fields.stream().map(DatasetField::key).toList());
+                fields.stream().map(DatasetField::key).toList(),
+                "real");
     }
 
     /**
@@ -253,14 +295,18 @@ public final class ReportDatasetResolver {
             rows.add(blankRow(fields));
         }
         return new Resolved(rows, input.size(), false, List.of(),
-                fields.stream().map(DatasetField::key).toList());
+                fields.stream().map(DatasetField::key).toList(),
+                "sample");
     }
 
     private RecordTypeDefinition catalogDefinition(
             ActorContext actor, String sourceType, String sourceKey) {
         if (!"RECORD_TYPE".equals(sourceType)) {
+            // Tu choi tuong minh DENIED: nguon khac chua co
+            // resolver server voi tenant/RBAC/ABAC + EXPORT.
             throw new Refused("Nguồn dữ liệu " + sourceType
-                    + " chưa được nối; hiện hỗ trợ Loại bản ghi");
+                    + " chưa được nối an toàn; hiện hỗ trợ"
+                    + " Loại bản ghi", 403);
         }
         if (sourceKey == null
                 || !SOURCE_KEY.matcher(sourceKey).matches()) {
@@ -275,11 +321,17 @@ public final class ReportDatasetResolver {
 
     private CompiledAccess authorize(ActorContext actor,
                                      RecordTypeDefinition catalog,
+                                     String sourceKey,
                                      Operation operation) {
         if (gate == null) {
-            if (operation == Operation.EXPORT) {
-                throw new Refused("Cổng phân quyền dữ liệu chưa sẵn"
-                        + " sàng cho xuất báo cáo", 503);
+            // Khong co DataAccessGate bean (profile khong postgres
+            // hoac test): EXPORT van fail-closed theo thao tac hieu
+            // luc cua RecordStore, khong mac dinh cho qua.
+            if (operation == Operation.EXPORT
+                    && !exportByOperations(actor, sourceKey)) {
+                throw new Refused(
+                        "Không có quyền xuất dữ liệu của nguồn báo cáo",
+                        403);
             }
             return null;
         }
@@ -290,6 +342,16 @@ public final class ReportDatasetResolver {
                     ? "Không có quyền xuất dữ liệu của nguồn báo cáo"
                     : "Không có quyền đọc nguồn dữ liệu báo cáo",
                     403);
+        }
+    }
+
+    private boolean exportByOperations(ActorContext actor,
+                                       String sourceKey) {
+        try {
+            return recordStore.myOperations(actor, sourceKey)
+                    .contains("EXPORT");
+        } catch (RuntimeException e) {
+            return false;
         }
     }
 
@@ -315,7 +377,9 @@ public final class ReportDatasetResolver {
             if (field.declaredSensitive()
                     || catalogField != null
                             && (catalogField.sensitive()
-                                    || tainted.contains(field.key()))
+                                    || tainted.contains(field.key())
+                                    || computedReadsAbsent(
+                                            catalogField, catalog))
                     || catalogField == null && !system
                     || compiled != null && !system
                             && !readable.contains(field.key())) {
@@ -368,10 +432,35 @@ public final class ReportDatasetResolver {
             Map<String, Object> dataset,
             Map<String, FieldDef> catalog, Set<String> masked,
             CompiledAccess compiled,
-            Map<String, Object> boundParameters) {
+            Map<String, Object> boundParameters,
+            List<ReportParameterPolicy.FilterBinding> paramFilters,
+            List<DatasetField> fields) {
+        List<RecordQuery.FilterNode> paramNodes = new ArrayList<>();
+        if (paramFilters != null) {
+            Set<String> declared = new LinkedHashSet<>();
+            fields.forEach(f -> declared.add(f.key()));
+            for (ReportParameterPolicy.FilterBinding binding
+                    : paramFilters) {
+                if (!declared.contains(binding.field())
+                        || masked.contains(binding.field())
+                        || !catalog.containsKey(binding.field())
+                                && !SYSTEM_FIELDS.containsKey(
+                                        binding.field())) {
+                    // Loc tren truong bi che la oracle do gia tri.
+                    throw new Refused(
+                            "Trường lọc không khả dụng cho báo cáo",
+                            403);
+                }
+                assertQueryable(compiled, binding.field());
+                paramNodes.add(new RecordQuery.FilterNode.Comparison(
+                        binding.field(),
+                        RecordQuery.FilterOp.valueOf(binding.op()),
+                        binding.value()));
+            }
+        }
         if (!(dataset.get("filters") instanceof List<?> list)
                 || list.isEmpty()) {
-            return null;
+            return combine(paramNodes);
         }
         if (list.size() > MAX_FILTERS) {
             throw new Refused("Báo cáo khai quá nhiều bộ lọc");
@@ -420,8 +509,89 @@ public final class ReportDatasetResolver {
             nodes.add(new RecordQuery.FilterNode.Comparison(
                     field, op, value));
         }
+        nodes.addAll(paramNodes);
+        return combine(nodes);
+    }
+
+    private static RecordQuery.FilterNode combine(
+            List<RecordQuery.FilterNode> nodes) {
+        if (nodes.isEmpty()) {
+            return null;
+        }
         return nodes.size() == 1 ? nodes.get(0)
                 : new RecordQuery.FilterNode.And(nodes);
+    }
+
+    /** Dong mau tong hop cho preview khong EXPORT: chi bo cuc. */
+    private Resolved syntheticSample(List<DatasetField> fields) {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        List<String> masked = new ArrayList<>();
+        for (DatasetField field : fields) {
+            if (field.declaredSensitive()) {
+                masked.add(field.key());
+            }
+        }
+        for (int i = 0; i < 20; i++) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            for (DatasetField field : fields) {
+                if (field.declaredSensitive()) {
+                    row.put(field.key(), null);
+                    continue;
+                }
+                row.put(field.key(), switch (field.type()) {
+                    case "NUMBER", "MONEY" -> BigDecimal
+                            .valueOf((i + 1) * 1000L);
+                    case "BOOLEAN" -> i % 2 == 0;
+                    case "DATE" -> LocalDate.of(2026, 1, 1)
+                            .plusDays(i);
+                    case "DATETIME" -> LocalDateTime.of(
+                            2026, 1, 1, 9, 0).plusDays(i);
+                    case "IMAGE_REF" -> null;
+                    default -> "Dữ liệu mẫu " + (i + 1);
+                });
+            }
+            rows.add(row);
+        }
+        return new Resolved(rows, 0, false, List.copyOf(masked),
+                fields.stream().map(DatasetField::key).toList(),
+                "sample");
+    }
+
+    /**
+     * Computed doc truong vang khoi schema server cua nguoi goi
+     * (co the la sensitive bi loc) hoac doc $-context ngoai schema
+     * thi che fail-closed; $now la truong hop lanh duy nhat.
+     */
+    private static boolean computedReadsAbsent(
+            FieldDef server, Map<String, FieldDef> byName) {
+        if (server == null || !server.computed()
+                || server.computedExpression() == null) {
+            return false;
+        }
+        String source = server.computedExpression().source()
+                .replaceAll("'[^']*'|\"[^\"]*\"", "''");
+        if (source.replace("$now", "").contains("$")) {
+            return true;
+        }
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("[A-Za-z_][A-Za-z0-9_]*").matcher(source);
+        while (matcher.find()) {
+            String token = matcher.group();
+            int after = matcher.end();
+            while (after < source.length()
+                    && Character.isWhitespace(
+                            source.charAt(after))) {
+                after++;
+            }
+            boolean functionCall = after < source.length()
+                    && source.charAt(after) == '(';
+            if (!functionCall && !byName.containsKey(token)
+                    && !Set.of("true", "false", "null")
+                            .contains(token)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void assertQueryable(CompiledAccess compiled,

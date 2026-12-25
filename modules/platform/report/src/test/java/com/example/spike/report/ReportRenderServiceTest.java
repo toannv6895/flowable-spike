@@ -1,50 +1,76 @@
 package com.example.spike.report;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.zip.ZipInputStream;
 
 import org.junit.jupiter.api.Test;
 
 import com.example.spike.audit.api.AuditTrail;
+import com.example.spike.expression.api.ExpressionSource;
+import com.example.spike.recordmodel.api.FieldDef;
+import com.example.spike.recordmodel.api.FieldKind;
+import com.example.spike.recordmodel.api.RecordTypeDefinition;
+import com.example.spike.recordstore.api.ActorContext;
 import com.example.spike.recordstore.api.RecordPage;
+import com.example.spike.recordstore.api.RecordQuery;
 import com.example.spike.recordstore.api.RecordView;
 import com.example.spike.report.application.JasperReportRenderer;
+import com.example.spike.report.application.ReportDefinitionService;
+import com.example.spike.report.application.ReportPolicyStore;
 import com.example.spike.report.application.ReportRenderService;
+import com.example.spike.report.domain.ReportAclPolicy;
+import com.example.spike.report.domain.ReportContentHash;
 
-/** Render path: server-resolved rows, sensitive masking, audit. */
+/**
+ * Render policy: preview sample/real split, EXPORT gate,
+ * sensitive/taint masking, parameter filter oracle, per-report
+ * ACL, audit outcomes/hash/masking, stored published versions.
+ */
 class ReportRenderServiceTest {
 
-    private final List<AuditTrail.AuditEvent> auditEvents = new ArrayList<>();
+    private final List<AuditTrail.AuditEvent> auditEvents =
+            new ArrayList<>();
+    private boolean auditFails;
 
     private AuditTrail auditTrail() {
         return new AuditTrail() {
             @Override public Long record(AuditEvent event) {
                 auditEvents.add(event);
-                return 1L;
+                return auditFails ? null : 1L;
             }
-            @Override public Long record(String tenant, String category,
-                    String action, String actor, String resourceType,
-                    String resourceId, String outcome, String detail) {
+            @Override public Long record(String tenant,
+                    String category, String action, String actor,
+                    String resourceType, String resourceId,
+                    String outcome, String detail) {
                 return 1L;
             }
             @Override public Long recordScoped(ScopedAudit audit) {
                 return 1L;
             }
-            @Override public Long recordScoped(ScopedAuditBuilder builder) {
+            @Override public Long recordScoped(
+                    ScopedAuditBuilder builder) {
                 return 1L;
             }
             @Override public Long recordAgent(String tenantId,
-                    String scopeType, String scopeId, String subScopeId,
-                    String subType, String content, String creatorId,
-                    Map<String, Object> payload, String correlationId) {
+                    String scopeType, String scopeId,
+                    String subScopeId, String subType,
+                    String content, String creatorId,
+                    Map<String, Object> payload,
+                    String correlationId) {
                 return 1L;
             }
             @Override public Set<Long> mirroredSourceIds(
@@ -54,129 +80,420 @@ class ReportRenderServiceTest {
         };
     }
 
-    private static Map<String, Object> definition(String sourceType) {
-        return Map.of(
-                "schemaVersion", 1,
-                "key", "hoa-don",
-                "name", "Hoá đơn",
-                "locale", "vi-VN",
-                "page", Map.of(
-                        "size", "A4", "orientation", "PORTRAIT",
-                        "margins", Map.of(
-                                "top", Map.of("value", 12, "unit", "mm"),
-                                "right", Map.of("value", 12, "unit", "mm"),
-                                "bottom", Map.of("value", 12, "unit", "mm"),
-                                "left", Map.of("value", 12, "unit", "mm"))),
-                "dataset", Map.of(
-                        "sourceType", sourceType,
-                        "sourceKey", "invoice",
-                        "maxRows", 100,
-                        "fields", List.of(
-                                Map.of("key", "customer",
-                                        "label", "Khách hàng",
-                                        "type", "STRING"),
-                                Map.of("key", "salary",
-                                        "label", "Lương",
-                                        "type", "MONEY",
-                                        "sensitive", true))),
-                "bands", List.of(
-                        Map.of("key", "title", "type", "TITLE",
-                                "height", Map.of("value", 14, "unit", "mm"),
-                                "elements", List.of(Map.of(
-                                        "key", "t", "type", "TEXT",
-                                        "text", "HOÁ ĐƠN",
-                                        "x", Map.of("value", 0, "unit", "mm"),
-                                        "y", Map.of("value", 0, "unit", "mm"),
-                                        "width", Map.of("value", 100, "unit", "mm"),
-                                        "height", Map.of("value", 8, "unit", "mm")))),
-                        Map.of("key", "detail", "type", "DETAIL",
-                                "height", Map.of("value", 8, "unit", "mm"),
-                                "elements", List.of(Map.of(
-                                        "key", "c", "type", "FIELD",
+    private static Map<String, Object> definition(
+            String sourceType) {
+        Map<String, Object> def = new LinkedHashMap<>();
+        def.put("schemaVersion", 1);
+        def.put("key", "hoa-don");
+        def.put("name", "Hoá đơn");
+        def.put("locale", "vi-VN");
+        def.put("page", Map.of(
+                "size", "A4", "orientation", "PORTRAIT",
+                "margins", Map.of(
+                        "top", Map.of("value", 12, "unit", "mm"),
+                        "right", Map.of("value", 12, "unit", "mm"),
+                        "bottom", Map.of("value", 12, "unit", "mm"),
+                        "left", Map.of("value", 12, "unit", "mm"))));
+        Map<String, Object> dataset = new LinkedHashMap<>();
+        dataset.put("sourceType", sourceType);
+        dataset.put("sourceKey", "invoice");
+        dataset.put("maxRows", 100);
+        dataset.put("fields", List.of(
+                Map.of("key", "customer", "label", "Khách hàng",
+                        "type", "STRING"),
+                Map.of("key", "salary", "label", "Lương",
+                        "type", "MONEY"),
+                Map.of("key", "bonus", "label", "Thưởng",
+                        "type", "MONEY")));
+        def.put("dataset", dataset);
+        def.put("bands", List.of(
+                Map.of("key", "title", "type", "TITLE",
+                        "height", Map.of("value", 14, "unit", "mm"),
+                        "elements", List.of(Map.of(
+                                "key", "t", "type", "TEXT",
+                                "text", "HOÁ ĐƠN",
+                                "x", Map.of("value", 0, "unit", "mm"),
+                                "y", Map.of("value", 0, "unit", "mm"),
+                                "width", Map.of("value", 100,
+                                        "unit", "mm"),
+                                "height", Map.of("value", 8,
+                                        "unit", "mm")))),
+                Map.of("key", "detail", "type", "DETAIL",
+                        "height", Map.of("value", 8, "unit", "mm"),
+                        "elements", List.of(
+                                Map.of("key", "c", "type", "FIELD",
                                         "expression", Map.of(
                                                 "kind", "FIELD",
                                                 "ref", "customer"),
-                                        "x", Map.of("value", 0, "unit", "mm"),
-                                        "y", Map.of("value", 0, "unit", "mm"),
-                                        "width", Map.of("value", 100, "unit", "mm"),
-                                        "height", Map.of("value", 6, "unit", "mm"))))));
+                                        "x", Map.of("value", 0,
+                                                "unit", "mm"),
+                                        "y", Map.of("value", 0,
+                                                "unit", "mm"),
+                                        "width", Map.of("value", 60,
+                                                "unit", "mm"),
+                                        "height", Map.of("value", 6,
+                                                "unit", "mm")),
+                                Map.of("key", "s", "type", "FIELD",
+                                        "expression", Map.of(
+                                                "kind", "FIELD",
+                                                "ref", "salary"),
+                                        "x", Map.of("value", 60,
+                                                "unit", "mm"),
+                                        "y", Map.of("value", 0,
+                                                "unit", "mm"),
+                                        "width", Map.of("value", 40,
+                                                "unit", "mm"),
+                                        "height", Map.of("value", 6,
+                                                "unit", "mm")),
+                                Map.of("key", "b", "type", "FIELD",
+                                        "expression", Map.of(
+                                                "kind", "FIELD",
+                                                "ref", "bonus"),
+                                        "x", Map.of("value", 100,
+                                                "unit", "mm"),
+                                        "y", Map.of("value", 0,
+                                                "unit", "mm"),
+                                        "width", Map.of("value", 40,
+                                                "unit", "mm"),
+                                        "height", Map.of("value", 6,
+                                                "unit", "mm"))))));
+        return def;
+    }
+
+    private static FieldDef field(String name, boolean sensitive,
+                                  String computed) {
+        return new FieldDef(name, "text", FieldKind.SCALAR,
+                false, false, false, false, false, null,
+                computed == null ? null
+                        : ExpressionSource.of(computed, 1),
+                null, null, null, null, null, null, Map.of(),
+                null, false, sensitive, null, null);
+    }
+
+    /** Server schema: salary sensitive, bonus tainted by salary. */
+    private static RecordTypeDefinition serverDefinition() {
+        return new RecordTypeDefinition("tenant-a", "invoice", 1,
+                RecordTypeDefinition.DefinitionStatus.PUBLISHED,
+                null,
+                List.of(field("customer", false, null),
+                        field("salary", true, null),
+                        field("bonus", false, "salary / 10")),
+                List.of(), null, null, Map.of());
+    }
+
+    private static RecordPage oneRow() {
+        return new RecordPage(List.of(new RecordView(
+                UUID.randomUUID(), "tenant-a", "invoice", 1,
+                null, null, "HD-1", null, "APPROVED",
+                Map.of("customer", "CongTyA", "salary", 999999,
+                        "bonus", 888888),
+                1, Instant.now(), "user-a", Instant.now(),
+                "user-a", null)), null, 1);
+    }
+
+    private static String unzipText(byte[] bytes)
+            throws Exception {
+        StringBuilder out = new StringBuilder();
+        try (ZipInputStream zip = new ZipInputStream(
+                new ByteArrayInputStream(bytes))) {
+            var entry = zip.getNextEntry();
+            while (entry != null) {
+                out.append(new String(zip.readAllBytes(),
+                        StandardCharsets.UTF_8));
+                entry = zip.getNextEntry();
+            }
+        }
+        return out.toString();
     }
 
     @Test
-    void previewResolvesRowsAndAudits() {
-        var store = new StubRecordStore(new RecordPage(List.of(
-                new RecordView(UUID.randomUUID(), "tenant-a", "invoice", 1,
-                        null, null, "HD-1", null, "APPROVED",
-                        Map.of("customer", "Công ty A", "salary", 999),
-                        1, Instant.now(), "user-a",
-                        Instant.now(), "user-a", null)), null, 1));
-        var service = new ReportRenderService(store, auditTrail(), ReportTestSupport.gate(Set.of("customer", "salary"), Set.of(), null));
+    void previewWithExportResolvesRealRowsAndAuditsHash()
+            throws Exception {
+        var store = new StubRecordStore(oneRow());
+        var service = new ReportRenderService(store, auditTrail());
         var result = service.render("tenant-a", "user-a",
                 Set.of("access-design"), definition("RECORD_TYPE"),
-                Map.of(), JasperReportRenderer.Format.PDF, "preview");
-        assertTrue(result.bytes().length > 100);
+                Map.of(), JasperReportRenderer.Format.XLSX,
+                "preview");
+        assertEquals("real", result.mode());
         assertEquals(1, result.rowCount());
-        assertEquals(1, auditEvents.size());
-        assertEquals("report.preview", auditEvents.get(0).action());
+        String text = unzipText(result.bytes());
+        assertTrue(text.contains("CongTyA"), text);
+        // Sensitive + tainted computed never reach the output,
+        // even though the definition declares them unflagged.
+        assertFalse(text.contains("999999"), text);
+        assertFalse(text.contains("888888"), text);
         assertEquals("SUCCESS", auditEvents.get(0).outcome());
+        assertTrue(auditEvents.get(0).detail()
+                .contains("hash=sha256:"), auditEvents.get(0)
+                        .detail());
+        assertTrue(auditEvents.get(0).detail()
+                .contains("mode=real"));
     }
 
     @Test
-    void unsupportedSourceRefusedAndAudited() {
+    void previewWithoutExportIsSampleAndNeverQueries()
+            throws Exception {
+        var store = new StubRecordStore(oneRow(),
+                List.of("READ"));
+        var service = new ReportRenderService(store, auditTrail());
+        var result = service.render("tenant-a", "user-a",
+                Set.of("access-design"), definition("RECORD_TYPE"),
+                Map.of(), JasperReportRenderer.Format.XLSX,
+                "preview");
+        assertEquals("sample", result.mode());
+        assertEquals(0, result.rowCount());
+        assertEquals(0, store.queryCalls);
+        String text = unzipText(result.bytes());
+        assertFalse(text.contains("CongTyA"), text);
+        assertTrue(auditEvents.get(0).detail()
+                .contains("mode=sample"));
+    }
+
+    @Test
+    void unsupportedSourceRefusedDeniedAndAudited() {
         var service = new ReportRenderService(
-                new StubRecordStore(new RecordPage(List.of(), null, 0)),
-                auditTrail(), ReportTestSupport.gate(
-                        Set.of("customer", "salary"), Set.of(), null));
-        assertThrows(ReportRenderService.RenderRefused.class, () ->
-                service.render("tenant-a", "user-a", Set.of(),
-                        definition("DATA_OBJECT"), Map.of(),
-                        JasperReportRenderer.Format.PDF, "preview"));
-        assertEquals("FAILURE", auditEvents.get(0).outcome());
+                new StubRecordStore(
+                        new RecordPage(List.of(), null, 0)),
+                auditTrail());
+        var refused = assertThrows(
+                ReportRenderService.RenderRefused.class, () ->
+                        service.render("tenant-a", "user-a",
+                                Set.of(),
+                                definition("DATA_OBJECT"),
+                                Map.of(),
+                                JasperReportRenderer.Format.PDF,
+                                "preview"));
+        assertEquals(ReportRenderService.Kind.DENIED,
+                refused.kind());
+        assertEquals("DENIED", auditEvents.get(0).outcome());
+        assertEquals("REPORT", auditEvents.get(0).category());
     }
 
     @Test
     void exportRequiresExportOperationNotJustRead() {
         var page = new RecordPage(List.of(), null, 0);
         var readOnly = new ReportRenderService(
-                new StubRecordStore(page, List.of("READ")), auditTrail(),
-                ReportTestSupport.gateAllowing(Set.of(
-                        com.example.spike.recordstore.api.Operation.READ)));
-        assertThrows(ReportRenderService.RenderRefused.class, () ->
-                readOnly.render("tenant-a", "user-a", Set.of(),
-                        definition("RECORD_TYPE"), Map.of(),
-                        JasperReportRenderer.Format.PDF, "export"));
-        // Print cung la du lieu roi he thong: READ khong du.
-        assertThrows(ReportRenderService.RenderRefused.class, () ->
-                readOnly.render("tenant-a", "user-a", Set.of(),
-                        definition("RECORD_TYPE"), Map.of(),
-                        JasperReportRenderer.Format.PDF, "print"));
+                new StubRecordStore(page, List.of("READ")),
+                auditTrail());
+        var refused = assertThrows(
+                ReportRenderService.RenderRefused.class, () ->
+                        readOnly.render("tenant-a", "user-a",
+                                Set.of(),
+                                definition("RECORD_TYPE"),
+                                Map.of(),
+                                JasperReportRenderer.Format.PDF,
+                                "export"));
+        assertEquals(ReportRenderService.Kind.DENIED,
+                refused.kind());
         var exporter = new ReportRenderService(
-                new StubRecordStore(page, List.of("READ", "EXPORT")),
-                auditTrail(),
-                ReportTestSupport.gateAllowing(Set.of(
-                        com.example.spike.recordstore.api.Operation.READ,
-                        com.example.spike.recordstore.api.Operation.EXPORT)));
-        var result = exporter.render("tenant-a", "user-a", Set.of(),
-                definition("RECORD_TYPE"), Map.of(),
+                new StubRecordStore(page,
+                        List.of("READ", "EXPORT")),
+                auditTrail());
+        var result = exporter.render("tenant-a", "user-a",
+                Set.of(), definition("RECORD_TYPE"), Map.of(),
                 JasperReportRenderer.Format.PDF, "export");
         assertTrue(result.bytes().length > 100);
-        // Blank layout row must not inflate the reported row count.
+        // Blank layout row must not inflate the row count.
         assertEquals(0, result.rowCount());
+    }
+
+    @Test
+    void undeclaredParameterRefusedInvalid() {
+        var service = new ReportRenderService(
+                new StubRecordStore(
+                        new RecordPage(List.of(), null, 0)),
+                auditTrail());
+        var refused = assertThrows(
+                ReportRenderService.RenderRefused.class, () ->
+                        service.render("tenant-a", "user-a",
+                                Set.of(),
+                                definition("RECORD_TYPE"),
+                                Map.of("REPORT_LOCALE", "en_US"),
+                                JasperReportRenderer.Format.PDF,
+                                "preview"));
+        assertEquals(ReportRenderService.Kind.INVALID,
+                refused.kind());
+        assertEquals("INVALID", auditEvents.get(0).outcome());
+    }
+
+    @Test
+    void parameterFilterReachesQueryAndSensitiveFilterDenied() {
+        Map<String, Object> def = definition("RECORD_TYPE");
+        def.put("parameters", List.of(
+                Map.of("key", "customerName", "label", "Khách",
+                        "type", "STRING", "required", false,
+                        "filter", Map.of("field", "customer",
+                                "op", "CONTAINS")),
+                Map.of("key", "minSalary", "label", "Lương",
+                        "type", "NUMBER", "required", false,
+                        "filter", Map.of("field", "salary",
+                                "op", "GTE"))));
+        var store = new StubRecordStore(oneRow());
+        var service = new ReportRenderService(store, auditTrail());
+        service.render("tenant-a", "user-a", Set.of(), def,
+                Map.of("customerName", "CongTy"),
+                JasperReportRenderer.Format.PDF, "export");
+        assertTrue(store.lastQuery.filter()
+                instanceof RecordQuery.FilterNode.Comparison cmp
+                && cmp.field().equals("customer")
+                && cmp.op() == RecordQuery.FilterOp.CONTAINS
+                && cmp.value().equals("CongTy"));
+        // Audit masks the parameter value.
+        assertFalse(auditEvents.get(0).detail()
+                .contains("CongTy"), auditEvents.get(0).detail());
+        // Filtering on the sensitive field is an oracle: denied
+        // before any query runs.
+        int before = store.queryCalls;
+        var refused = assertThrows(
+                ReportRenderService.RenderRefused.class, () ->
+                        service.render("tenant-a", "user-a",
+                                Set.of(), def,
+                                Map.of("minSalary", 1),
+                                JasperReportRenderer.Format.PDF,
+                                "export"));
+        assertEquals(ReportRenderService.Kind.DENIED,
+                refused.kind());
+        assertEquals(before, store.queryCalls);
+    }
+
+    @Test
+    void absentServerFieldIsMaskedAndSortOnItDenied() {
+        // Schema filtered for this caller: salary/bonus absent.
+        var store = new StubRecordStore(oneRow(),
+                List.of("READ", "EXPORT"),
+                new RecordTypeDefinition("tenant-a", "invoice", 1,
+                        RecordTypeDefinition.DefinitionStatus
+                                .PUBLISHED,
+                        null,
+                        List.of(field("customer", false, null)),
+                        List.of(), null, null, Map.of()));
+        var service = new ReportRenderService(store, auditTrail());
+        var result = service.render("tenant-a", "user-a",
+                Set.of(), definition("RECORD_TYPE"), Map.of(),
+                JasperReportRenderer.Format.XLSX, "export");
+        assertEquals(1, result.rowCount());
+        Map<String, Object> def = definition("RECORD_TYPE");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> dataset =
+                (Map<String, Object>) def.get("dataset");
+        dataset.put("sort", List.of(Map.of("field", "salary",
+                "direction", "DESC")));
+        assertThrows(ReportRenderService.RenderRefused.class,
+                () -> service.render("tenant-a", "user-a",
+                        Set.of(), def, Map.of(),
+                        JasperReportRenderer.Format.PDF,
+                        "export"));
+    }
+
+    @Test
+    void perReportAclDenyWinsOverInlinePermissions() {
+        var aclStore = new FakePolicyStore();
+        aclStore.acl = List.of(new ReportAclPolicy.Entry(
+                "group", "ke-toan", "export", "allow"));
+        var service = new ReportRenderService(
+                new StubRecordStore(oneRow()), auditTrail(),
+                aclStore);
+        Map<String, Object> def = definition("RECORD_TYPE");
+        // Client claims export for everyone: ignored.
+        def.put("permissions", Map.of("exportGroups",
+                List.of("everyone")));
+        var refused = assertThrows(
+                ReportRenderService.RenderRefused.class, () ->
+                        service.render("tenant-a", "user-a",
+                                Set.of("everyone"), def, Map.of(),
+                                JasperReportRenderer.Format.PDF,
+                                "export"));
+        assertEquals(ReportRenderService.Kind.DENIED,
+                refused.kind());
+        var ok = service.render("tenant-a", "user-b",
+                Set.of("ke-toan"), def, Map.of(),
+                JasperReportRenderer.Format.PDF, "export");
+        assertEquals(1, ok.rowCount());
+        // Preview maps to the ACL view action.
+        aclStore.acl = List.of(new ReportAclPolicy.Entry(
+                "group", "ke-toan", "view", "allow"));
+        var preview = service.render("tenant-a", "user-b",
+                Set.of("ke-toan"), def, Map.of(),
+                JasperReportRenderer.Format.PDF, "preview");
+        assertEquals("real", preview.mode());
+        assertThrows(ReportRenderService.RenderRefused.class,
+                () -> service.render("tenant-a", "user-b",
+                        Set.of("ke-toan"), def, Map.of(),
+                        JasperReportRenderer.Format.PDF,
+                        "export"));
+    }
+
+    @Test
+    void auditFailureRefusesRealExport() {
+        auditFails = true;
+        var service = new ReportRenderService(
+                new StubRecordStore(oneRow()), auditTrail());
+        var refused = assertThrows(
+                ReportRenderService.RenderRefused.class, () ->
+                        service.render("tenant-a", "user-a",
+                                Set.of(),
+                                definition("RECORD_TYPE"),
+                                Map.of(),
+                                JasperReportRenderer.Format.PDF,
+                                "export"));
+        assertEquals(ReportRenderService.Kind.ERROR,
+                refused.kind());
+    }
+
+    @Test
+    void storedPublishedLifecycleAndCrossTenant() {
+        var store = new FakePolicyStore();
+        var definitions = new ReportDefinitionService(store);
+        var draft = definitions.saveDraft("tenant-a", "user-a",
+                Set.of("designer"), definition("RECORD_TYPE"));
+        assertEquals(1, draft.version());
+        assertEquals("draft", draft.status());
+        assertTrue(ReportContentHash.matches(draft.definition(),
+                draft.contentHash()));
+        var published = definitions.publish("tenant-a", "user-a",
+                Set.of("designer"), "hoa-don");
+        assertEquals("published", published.status());
+
+        var service = new ReportRenderService(
+                new StubRecordStore(oneRow()), auditTrail(),
+                store);
+        var result = service.renderStored("tenant-a", "user-a",
+                Set.of(), "hoa-don", Map.of(),
+                JasperReportRenderer.Format.PDF, "export");
+        assertEquals(1, result.version());
+        assertEquals(published.contentHash(),
+                result.contentHash());
+        // Cross-tenant key refuses like a missing key.
+        var refused = assertThrows(
+                ReportRenderService.RenderRefused.class, () ->
+                        service.renderStored("tenant-b", "user-x",
+                                Set.of(), "hoa-don", Map.of(),
+                                JasperReportRenderer.Format.PDF,
+                                "export"));
+        assertEquals(ReportRenderService.Kind.DENIED,
+                refused.kind());
+        // Non-designer cannot publish; non-admin cannot set ACL.
+        assertThrows(
+                ReportDefinitionService.DefinitionRefused.class,
+                () -> definitions.publish("tenant-a", "user-c",
+                        Set.of("viewer"), "hoa-don"));
+        assertThrows(
+                ReportDefinitionService.DefinitionRefused.class,
+                () -> definitions.replaceAcl("tenant-a", "user-a",
+                        Set.of("designer"), "hoa-don", List.of()));
     }
 
     @Test
     void samplePreviewWithoutSourceRendersButRealPreviewRefused() {
         var service = new ReportRenderService(
                 new StubRecordStore(new RecordPage(List.of(), null, 0)),
-                auditTrail(),
-                ReportTestSupport.gate(Set.of("customer", "salary"),
-                        Set.of(), null));
-        var draft = new java.util.LinkedHashMap<>(
-                definition("RECORD_TYPE"));
-        var dataset = new java.util.LinkedHashMap<>(
-                (java.util.Map<String, Object>) draft.get("dataset"));
+                auditTrail());
+        Map<String, Object> draft = definition("RECORD_TYPE");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> dataset =
+                (Map<String, Object>) draft.get("dataset");
         dataset.put("sourceKey", "");
-        draft.put("dataset", dataset);
         var result = service.render("tenant-a", "user-a",
                 Set.of("access-design"), draft, Map.of(),
                 JasperReportRenderer.Format.PDF, "preview.sample",
@@ -184,115 +501,195 @@ class ReportRenderServiceTest {
                         "salary", 1000)));
         assertTrue(result.bytes().length > 100);
         assertTrue(result.sample());
+        assertEquals("sample", result.mode());
         assertThrows(ReportRenderService.RenderRefused.class, () ->
                 service.render("tenant-a", "user-a",
                         Set.of("access-design"), draft, Map.of(),
                         JasperReportRenderer.Format.PDF, "preview"));
     }
 
-    @Test
-    void undeclaredParameterRefused() {
-        var service = new ReportRenderService(
-                new StubRecordStore(new RecordPage(List.of(), null, 0)),
-                auditTrail());
-        assertThrows(ReportRenderService.RenderRefused.class, () ->
-                service.render("tenant-a", "user-a", Set.of(),
-                        definition("RECORD_TYPE"),
-                        Map.of("REPORT_LOCALE", "en_US"),
-                        JasperReportRenderer.Format.PDF, "preview"));
-        assertEquals("FAILURE", auditEvents.get(0).outcome());
+    /** In-memory policy store keyed by tenant. */
+    private static final class FakePolicyStore
+            implements ReportPolicyStore {
+        final Map<String, StoredDefinition> drafts =
+                new LinkedHashMap<>();
+        final Map<String, StoredDefinition> published =
+                new LinkedHashMap<>();
+        List<ReportAclPolicy.Entry> acl = List.of();
+
+        private static String key(String tenant, String report) {
+            return tenant + "/" + report;
+        }
+
+        @Override public Optional<StoredDefinition> findDraft(
+                String tenantId, String reportKey) {
+            return Optional.ofNullable(
+                    drafts.get(key(tenantId, reportKey)));
+        }
+
+        @Override public Optional<StoredDefinition> findPublished(
+                String tenantId, String reportKey) {
+            return Optional.ofNullable(
+                    published.get(key(tenantId, reportKey)));
+        }
+
+        @Override public List<StoredDefinition> findVersions(
+                String tenantId, String reportKey) {
+            List<StoredDefinition> out = new ArrayList<>();
+            findDraft(tenantId, reportKey).ifPresent(out::add);
+            findPublished(tenantId, reportKey).ifPresent(out::add);
+            return out;
+        }
+
+        @Override public int maxVersion(String tenantId,
+                                        String reportKey) {
+            return findVersions(tenantId, reportKey).stream()
+                    .mapToInt(StoredDefinition::version).max()
+                    .orElse(0);
+        }
+
+        @Override public StoredDefinition upsertDraft(
+                StoredDefinition draft, String actorId,
+                Instant now) {
+            drafts.put(key(draft.tenantId(), draft.reportKey()),
+                    draft);
+            return draft;
+        }
+
+        @Override public boolean markPublished(
+                StoredDefinition pub, String actorId, Instant now) {
+            String k = key(pub.tenantId(), pub.reportKey());
+            if (!drafts.containsKey(k)) {
+                return false;
+            }
+            drafts.remove(k);
+            published.put(k, pub);
+            return true;
+        }
+
+        @Override public List<ReportAclPolicy.Entry> aclEntries(
+                String tenantId, String reportKey) {
+            return acl;
+        }
+
+        @Override public void replaceAcl(String tenantId,
+                String reportKey,
+                List<ReportAclPolicy.Entry> entries,
+                String actorId, Instant now) {
+            acl = entries;
+        }
     }
 
-    /** Minimal RecordStore stub: query + myOperations exercised. */
-    private record StubRecordStore(RecordPage page,
-                                   List<String> operations)
-            implements com.example.spike.recordstore.api.RecordStore {
+    /** RecordStore stub: query + operations + definition. */
+    private static final class StubRecordStore implements
+            com.example.spike.recordstore.api.RecordStore {
+        private final RecordPage page;
+        private final List<String> operations;
+        private final RecordTypeDefinition definition;
+        int queryCalls;
+        RecordQuery lastQuery;
+
         StubRecordStore(RecordPage page) {
-            this(page, List.of("READ", "EXPORT"));
+            this(page, List.of("READ", "EXPORT"),
+                    serverDefinition());
         }
+
+        StubRecordStore(RecordPage page,
+                        List<String> operations) {
+            this(page, operations, serverDefinition());
+        }
+
+        StubRecordStore(RecordPage page,
+                        List<String> operations,
+                        RecordTypeDefinition definition) {
+            this.page = page;
+            this.operations = operations;
+            this.definition = definition;
+        }
+
         @Override public List<String> myOperations(
-                com.example.spike.recordstore.api.ActorContext a,
-                String typeKey) {
+                ActorContext a, String typeKey) {
             return operations;
         }
-        @Override public java.util.Optional<
-                com.example.spike.recordmodel.api.RecordTypeDefinition>
-                definition(com.example.spike.recordstore.api.ActorContext a,
-                           String typeKey) {
-            return java.util.Optional.of(ReportTestSupport.invoiceType());
+
+        @Override public Optional<RecordTypeDefinition> definition(
+                ActorContext a, String typeKey) {
+            return Optional.ofNullable(definition);
         }
-        @Override public RecordView create(
-                com.example.spike.recordstore.api.ActorContext a,
+
+        @Override public RecordPage query(ActorContext a,
+                String typeKey, RecordQuery q) {
+            queryCalls++;
+            lastQuery = q;
+            return page;
+        }
+
+        @Override public RecordView create(ActorContext a,
                 com.example.spike.recordstore.api.RecordCommands
                         .CreateRecordCommand c) {
             throw new UnsupportedOperationException();
         }
-        @Override public RecordView update(
-                com.example.spike.recordstore.api.ActorContext a,
+
+        @Override public RecordView update(ActorContext a,
                 com.example.spike.recordstore.api.RecordCommands
                         .UpdateRecordCommand c) {
             throw new UnsupportedOperationException();
         }
-        @Override public RecordView delete(
-                com.example.spike.recordstore.api.ActorContext a,
+
+        @Override public RecordView delete(ActorContext a,
                 com.example.spike.recordstore.api.RecordCommands
                         .DeleteRecordCommand c) {
             throw new UnsupportedOperationException();
         }
-        @Override public RecordView restore(
-                com.example.spike.recordstore.api.ActorContext a,
+
+        @Override public RecordView restore(ActorContext a,
                 com.example.spike.recordstore.api.RecordCommands
                         .RestoreRecordCommand c) {
             throw new UnsupportedOperationException();
         }
-        @Override public RecordView transition(
-                com.example.spike.recordstore.api.ActorContext a,
+
+        @Override public RecordView transition(ActorContext a,
                 com.example.spike.recordstore.api.RecordCommands
                         .TransitionRecordCommand c) {
             throw new UnsupportedOperationException();
         }
-        @Override public java.util.Optional<RecordView> get(
-                com.example.spike.recordstore.api.ActorContext a,
+
+        @Override public Optional<RecordView> get(ActorContext a,
                 String typeKey, UUID id) {
-            return java.util.Optional.empty();
+            return Optional.empty();
         }
-        @Override public java.util.Optional<RecordView> getForUpdate(
-                com.example.spike.recordstore.api.ActorContext a,
-                String typeKey, UUID id) {
-            return java.util.Optional.empty();
+
+        @Override public Optional<RecordView> getForUpdate(
+                ActorContext a, String typeKey, UUID id) {
+            return Optional.empty();
         }
-        @Override public RecordPage query(
-                com.example.spike.recordstore.api.ActorContext a,
-                String typeKey,
-                com.example.spike.recordstore.api.RecordQuery q) {
-            return page;
-        }
-        @Override public com.example.spike.recordstore.api.AggregateQuery
-                .AggregateResult aggregate(
-                com.example.spike.recordstore.api.ActorContext a,
-                String typeKey,
+
+        @Override public com.example.spike.recordstore.api
+                .AggregateQuery.AggregateResult aggregate(
+                ActorContext a, String typeKey,
                 com.example.spike.recordstore.api.AggregateQuery q) {
             throw new UnsupportedOperationException();
         }
-        @Override public RecordPage children(
-                com.example.spike.recordstore.api.ActorContext a,
+
+        @Override public RecordPage children(ActorContext a,
                 UUID parentId, String childField,
-                com.example.spike.recordstore.api.RecordQuery q) {
+                RecordQuery q) {
             throw new UnsupportedOperationException();
         }
-        @Override public List<UUID> relations(
-                com.example.spike.recordstore.api.ActorContext a,
-                UUID fromId, String relationKey) {
+
+        @Override public List<UUID> relations(ActorContext a,
+                UUID parentId, String relationKey) {
             throw new UnsupportedOperationException();
         }
-        @Override public void replaceRelations(
-                com.example.spike.recordstore.api.ActorContext a,
-                UUID fromId, String relationKey, List<UUID> toIds) {
+
+        @Override public void replaceRelations(ActorContext a,
+                UUID parentId, String relationKey,
+                List<UUID> toIds) {
             throw new UnsupportedOperationException();
         }
+
         @Override public List<com.example.spike.recordstore.api
-                .ChangeLogEntry> history(
-                com.example.spike.recordstore.api.ActorContext a,
+                .ChangeLogEntry> history(ActorContext a,
                 UUID recordId, int limit) {
             throw new UnsupportedOperationException();
         }

@@ -124,7 +124,8 @@ class ReportDatasetResolverTest {
                                 ReportTestSupport.definition(),
                                 Map.of(), Operation.EXPORT, 10_000,
                                 false));
-        assertEquals(503, refused.status());
+        // Khong gate: EXPORT fail-closed theo myOperations.
+        assertEquals(403, refused.status());
 
         var definition = ReportTestSupport.definition(Map.of(
                 "fields", List.of(
