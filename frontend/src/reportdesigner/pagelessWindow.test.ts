@@ -166,3 +166,33 @@ describe("pageless server feed format", () => {
     expect(viewer).toContain("nextCursor");
   });
 });
+
+describe("pageless perf QA 2026-12-25", () => {
+  it("so lon/thap phan dai giu nguyen, khong qua float", () => {
+    const money = { key: "amount", label: "Số tiền",
+      type: "MONEY" as const };
+    expect(formatPagelessCell(money, "9999999999999999.99"))
+      .toBe("9.999.999.999.999.999,99");
+    expect(formatPagelessCell(money, "-1234567.8900"))
+      .toBe("-1.234.567,89");
+    expect(formatPagelessCell(money, "0.000001"))
+      .toBe("0,000001");
+    expect(formatPagelessTotal("119500000000"))
+      .toBe("119.500.000.000");
+    expect(formatPagelessTotal("500500.50")).toBe("500.500,5");
+  });
+
+  it("footer sticky duoi, loi tai them giu cursor + nut Thu lai",
+      () => {
+    const css = readFileSync(
+      "src/reportdesigner/reportDesigner.css", "utf8");
+    expect(css).toContain(
+      ".rd-pl-table tfoot td {\n  position: sticky; bottom: 0;");
+    const viewer = readFileSync(
+      "src/reportdesigner/PagelessViewer.tsx", "utf8");
+    expect(viewer).toContain("Thử lại");
+    expect(viewer).not.toContain(
+      "nextCursor: null,\n        notice: \"Không tải thêm");
+    expect(viewer).toContain("hasFooter && (totalRows > 0 || real)");
+  });
+});

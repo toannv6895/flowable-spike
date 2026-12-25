@@ -157,13 +157,8 @@ export function formatPagelessCell(
   if (value == null || value === "") return "—";
   switch (field?.type) {
     case "MONEY":
-    case "NUMBER": {
-      const n = Number(value);
-      return Number.isFinite(n)
-        ? new Intl.NumberFormat("vi-VN",
-          { maximumFractionDigits: 2 }).format(n)
-        : String(value);
-    }
+    case "NUMBER":
+      return formatDecimalVi(value);
     case "DATE": {
       const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value));
       return m ? `${m[3]}/${m[2]}/${m[1]}` : String(value);
@@ -182,12 +177,29 @@ export function formatPagelessCell(
   }
 }
 
+/** Exact vi-VN decimal formatting from the server string: group
+ * the integer part with "." and keep the fraction digits as sent
+ * (trailing zeros trimmed). A float round-trip would silently
+ * round amounts beyond 2^53 and fractions beyond 2 digits. */
+export function formatDecimalVi(value: unknown): string {
+  const text = String(value).trim();
+  const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(text);
+  if (!match) {
+    const n = Number(value);
+    return Number.isFinite(n)
+      ? new Intl.NumberFormat("vi-VN",
+        { maximumFractionDigits: 2 }).format(n)
+      : text;
+  }
+  const [, sign, intPart, fracRaw] = match;
+  const grouped = intPart.replace(/^0+(?=\d)/, "")
+    .replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  const frac = (fracRaw ?? "").replace(/0+$/, "");
+  return sign + grouped + (frac ? `,${frac}` : "");
+}
+
 /** Footer total from the server (decimal string or count). */
 export function formatPagelessTotal(value: unknown): string {
   if (value == null) return "—";
-  const n = Number(value);
-  return Number.isFinite(n)
-    ? new Intl.NumberFormat("vi-VN",
-      { maximumFractionDigits: 2 }).format(n)
-    : String(value);
+  return formatDecimalVi(value);
 }
