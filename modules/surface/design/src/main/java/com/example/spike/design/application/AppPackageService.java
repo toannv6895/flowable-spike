@@ -53,6 +53,8 @@ import com.example.spike.engineshared.api.EngineDefinitionReader;
 import com.example.spike.engineshared.api.EngineDefinitionWriter;
 import com.example.spike.page.api.PageDefinitions;
 import com.example.spike.serviceregistry.api.ServiceDefinitionService;
+import com.example.spike.report.api.ReportAclEntry;
+import com.example.spike.report.api.ReportDefinitionPort;
 import com.example.spike.serviceregistry.api.ServiceDefinition;
 import com.example.spike.sla.api.SlaDefinitions;
 import tools.jackson.databind.JsonNode;
@@ -126,6 +128,7 @@ public class AppPackageService implements AppPackages {
             ModelTypes.QUERY, ModelTypes.ACTION,
             ModelTypes.DASHBOARD_COMPONENT, ModelTypes.FORM,
             ModelTypes.DOCUMENT, ModelTypes.TEMPLATE, ModelTypes.PAGE,
+            ModelTypes.REPORT,
             ModelTypes.DMN, ModelTypes.DECISION_SERVICE, ModelTypes.BPMN,
             ModelTypes.CMMN,
             // Đợt 3: businessApi/test last (they reference
@@ -250,6 +253,28 @@ public class AppPackageService implements AppPackages {
         }
         this.versionedModels = byType;
         this.audit = audit;
+    }
+
+    private org.springframework.beans.factory.ObjectProvider<
+            ReportDefinitionPort> reportDefinitions;
+
+    @org.springframework.beans.factory.annotation.Autowired(
+            required = false)
+    void setReportDefinitions(
+            org.springframework.beans.factory.ObjectProvider<
+                    ReportDefinitionPort>
+                    reportDefinitions) {
+        this.reportDefinitions = reportDefinitions;
+    }
+
+    private ReportDefinitionPort reportService() {
+        var service = reportDefinitions == null ? null
+                : reportDefinitions.getIfAvailable();
+        if (service == null) {
+            throw new DesignException(ErrorCodes.INVALID, 400,
+                    "Report designer chưa sẵn sàng");
+        }
+        return service;
     }
 
     /**
@@ -1248,6 +1273,20 @@ public class AppPackageService implements AppPackages {
     }
 
     /** Current definition of one model, as a JSON snapshot + its version. */
+    /**
+     * Definition của service/dictionary/object/master-data mang
+     * tenantId trong thân; snapshot gói không có (hoặc của tenant
+     * nguồn) nên phải đóng dấu tenant đích, tránh deploy vào
+     * tenant mặc định và snapshot đọc lại không thấy.
+     */
+    private JsonNode withTenant(JsonNode snapshot, String tenant) {
+        JsonNode copy = snapshot.deepCopy();
+        if (copy instanceof ObjectNode object) {
+            object.put("tenantId", tenant);
+        }
+        return copy;
+    }
+
     private Snapshot snapshotCurrent(String tenant, String type, String refKey) {
         return switch (type) {
             case ModelTypes.BPMN, ModelTypes.CMMN, ModelTypes.DMN -> {
@@ -1358,6 +1397,20 @@ public class AppPackageService implements AppPackages {
                         channelDefinitions.snapshot(tenant, refKey);
                 yield new Snapshot(definition.content(),
                         definition.version());
+            }
+            case ModelTypes.REPORT -> {
+                var published = reportService().versions(tenant,
+                        "app-package",
+                        java.util.Set.of("admin"), refKey).stream()
+                        .filter(v -> "published".equals(v.status()))
+                        .findFirst()
+                        .orElseThrow(() -> new DesignException(
+                                ErrorCodes.INVALID, 404,
+                                "Report chưa publish: " + refKey));
+                yield new Snapshot(
+                        objectMapper.valueToTree(
+                                published.definition()),
+                        published.version());
             }
             default -> throw new DesignException(ErrorCodes.INVALID, 400,
                     "Unknown model type '" + type + "'");
@@ -1470,16 +1523,20 @@ public class AppPackageService implements AppPackages {
                                     snapshot.deepCopy()), null);
             case ModelTypes.SERVICE -> new DeployOutcome(serviceDefinitions
                     .deploy(objectMapper.convertValue(
-                            snapshot, ServiceDefinition.class)).version(), null);
+                            withTenant(snapshot, tenant),
+                            ServiceDefinition.class)).version(), null);
             case ModelTypes.DATA_DICTIONARY -> new DeployOutcome(dataDictionaries
                     .deploy(objectMapper.convertValue(
-                            snapshot, DataDictionaryDefinition.class)).version(), null);
+                            withTenant(snapshot, tenant),
+                            DataDictionaryDefinition.class)).version(), null);
             case ModelTypes.DATA_OBJECT -> new DeployOutcome(dataObjects
                     .deploy(objectMapper.convertValue(
-                            snapshot, DataObjectDefinition.class)).version(), null);
+                            withTenant(snapshot, tenant),
+                            DataObjectDefinition.class)).version(), null);
             case ModelTypes.MASTER_DATA -> new DeployOutcome(masterData
                     .importCollection(objectMapper.convertValue(
-                                    snapshot, MasterDataCollection.class),
+                                    withTenant(snapshot, tenant),
+                                    MasterDataCollection.class),
                             MasterDataDefaults.IMPORT_REPLACE).version(), null);
             case ModelTypes.SLA -> new DeployOutcome(slaDefinitions
                     .deployDefinition(tenant, snapshot.deepCopy(), actor),
@@ -1494,6 +1551,28 @@ public class AppPackageService implements AppPackages {
                         channelDefinitions.deploy(tenant, snapshot);
                 yield new DeployOutcome(deployed.version(),
                         deployed.engineDeploymentId());
+            }
+            case ModelTypes.REPORT -> {
+                @SuppressWarnings("unchecked")
+                java.util.Map<String, Object> definition =
+                        objectMapper.convertValue(snapshot,
+                                java.util.Map.class);
+                var service = reportService();
+                service.saveDraftVersion(tenant, actor,
+                        java.util.Set.of("admin"), definition);
+                int publishedVersion = service.publishVersion(tenant,
+                        actor, java.util.Set.of("admin"), refKey);
+                Object acl = definition.get("acl");
+                if (acl instanceof java.util.List<?> entries) {
+                    service.replaceAclEntries(tenant, actor,
+                            java.util.Set.of("admin"), refKey,
+                            objectMapper.convertValue(entries,
+                                    objectMapper.getTypeFactory()
+                                            .constructCollectionType(
+                                                    java.util.List.class,
+                                                    ReportAclEntry.class)));
+                }
+                yield new DeployOutcome(publishedVersion, null);
             }
             default -> throw new DesignException(ErrorCodes.INVALID, 400,
                     "Unknown model type '" + type + "'");

@@ -36,7 +36,10 @@ public class ClasspathTemplatePackageRepository
             TemplatePackageLoader.SAMPLE,
             TemplatePackageLoader.DEFINITIONS,
             TemplatePackageLoader.SURFACE_ACCESS,
-            TemplatePackageLoader.APPROVALS);
+            TemplatePackageLoader.APPROVALS,
+            TemplatePackageLoader.APP,
+            TemplatePackageLoader.PERSONAS,
+            TemplatePackageLoader.MODELS);
 
     private final TemplatePackageLoader loader;
     private volatile List<TemplatePackage> cache;

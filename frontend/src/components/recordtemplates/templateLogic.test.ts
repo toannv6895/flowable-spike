@@ -5,9 +5,13 @@ import type {
 } from '../../api/recordTemplates';
 import {
   canInstall,
+  filterTemplates,
   itemActionLabel,
+  itemKindLabel,
   localized,
+  resultNotice,
   summaryLine,
+  upgradeAvailable,
   validCloneSuffix,
 } from './templateLogic';
 
@@ -65,6 +69,33 @@ describe('templateLogic', () => {
     expect(validCloneSuffix('v2')).toBe(false);
     expect(validCloneSuffix('_2bad')).toBe(false);
     expect(validCloneSuffix('_a b')).toBe(false);
+  });
+
+  it('catalog lọc theo loại gói và từ khoá', () => {
+    const app = {
+      ...summary, templateKey: 'sales-app', kind: 'application' as const,
+      labels: { vi: 'Bán hàng', en: 'Sales' },
+      installedVersion: 1, version: 2, modelCount: 13,
+      personaCount: 4, menuCount: 3,
+      dependsOn: [{ templateKey: 'erp', minVersion: 1 }],
+    };
+    expect(filterTemplates([summary, app], '', 'application', 'vi'))
+      .toEqual([app]);
+    expect(filterTemplates([summary, app], 'bán', 'all', 'vi'))
+      .toEqual([app]);
+    expect(upgradeAvailable(app)).toBe(true);
+    expect(upgradeAvailable(summary)).toBe(false);
+    expect(summaryLine(app, 'vi')).toContain('13 mô hình');
+  });
+
+  it('nhãn upgrade/rollback/dependency hai ngôn ngữ', () => {
+    expect(itemActionLabel('UPGRADE', 'vi')).toBe('Nâng cấp');
+    expect(itemKindLabel('DEPENDENCY', 'en')).toBe('Dependency');
+    expect(resultNotice({
+      templateKey: 'x', version: 1, cloneSuffix: '',
+      status: 'ROLLED_BACK', steps: [], installedBy: '',
+      installedAt: '',
+    }, 'vi')).toContain('hoàn tác');
   });
 
   it('nhãn diff không lộ mã thô', () => {

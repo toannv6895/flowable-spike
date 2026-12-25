@@ -10,6 +10,8 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
+import com.example.spike.report.api.ReportAclEntry;
+import com.example.spike.report.api.ReportDefinitionPort;
 import com.example.spike.report.domain.ReportAclPolicy;
 import com.example.spike.report.domain.ReportContentHash;
 import com.example.spike.report.domain.ReportDefinitionValidator;
@@ -29,7 +31,7 @@ import com.example.spike.report.domain.ReportDefinitionValidator;
  * wiring is ReportDefinitionController.
  */
 @Service
-public class ReportDefinitionService {
+public class ReportDefinitionService implements ReportDefinitionPort {
 
     static final Set<String> DESIGNER_GROUPS = Set.of(
             "admin", "designer", "access-modeling-write");
@@ -120,7 +122,7 @@ public class ReportDefinitionService {
         return published;
     }
 
-    public List<ReportPolicyStore.StoredDefinition> versions(
+    public List<ReportPolicyStore.StoredDefinition> findVersions(
             String tenant, String user, Set<String> groups,
             String reportKey) {
         requireDesigner(groups);
@@ -179,6 +181,43 @@ public class ReportDefinitionService {
         safe.forEach(ReportAclPolicy::requireValid);
         requireStore().replaceAcl(tenant, reportKey, safe, user,
                 Instant.now());
+    }
+
+    /** Thay ACL từ biên API (deploy báo cáo đóng gói). */
+    @Override
+    public void replaceAclEntries(String tenant, String user,
+                                  Set<String> groups,
+                                  String reportKey,
+                                  List<ReportAclEntry> entries) {
+        replaceAcl(tenant, user, groups, reportKey,
+                entries == null ? List.of() : entries.stream()
+                        .map(entry -> new ReportAclPolicy.Entry(
+                                entry.subjectType(), entry.subjectId(),
+                                entry.action(), entry.effect()))
+                        .toList());
+    }
+
+    @Override
+    public int saveDraftVersion(String tenant, String user,
+                                Set<String> groups,
+                                Map<String, Object> definition) {
+        return saveDraft(tenant, user, groups, definition).version();
+    }
+
+    @Override
+    public int publishVersion(String tenant, String user,
+                              Set<String> groups, String reportKey) {
+        return publish(tenant, user, groups, reportKey).version();
+    }
+
+    @Override
+    public List<Version> versions(String tenant, String user,
+                                  Set<String> groups,
+                                  String reportKey) {
+        return findVersions(tenant, user, groups, reportKey).stream()
+                .map(v -> new Version(v.version(), v.status(),
+                        v.definition()))
+                .toList();
     }
 
     private ReportPolicyStore requireStore() {

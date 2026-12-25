@@ -31,7 +31,7 @@ public record WorkspaceAppShell(int version, List<ShellItem> header,
             "menu", "submenu", "item", "divider");
     public static final Set<String> TARGET_KINDS = Set.of(
             "page", "form", "report", "dashboard", "caseList",
-            "taskList", "action");
+            "taskList", "action", "placeholder");
     /** Placeholder binding: đích cố định hoặc chọn theo persona. */
     public static final Set<String> BINDING_MODES = Set.of(
             "static", "dynamic");

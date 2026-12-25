@@ -37,6 +37,26 @@ const STRINGS = {
     merge: 'Hợp nhất quyền',
     deferred: 'Chờ bề mặt liên quan',
     conflictItem: 'Trùng mã',
+    upgrade: 'Nâng cấp',
+    rollback: 'Hoàn tác nâng cấp',
+    rolledBack: 'Đã hoàn tác về bản trước',
+    includeDependencies: 'Cài kèm gói phụ thuộc',
+    search: 'Tìm mẫu…',
+    all: 'Tất cả',
+    application: 'Ứng dụng',
+    record: 'Dữ liệu',
+    models: 'mô hình',
+    personas: 'vai trò người dùng',
+    menus: 'menu',
+    dependsOn: 'Phụ thuộc',
+    upgradeAvailable: 'Có bản nâng cấp',
+    openApp: 'Mở ứng dụng',
+    preserved: 'Giữ nguyên phần đã tuỳ biến',
+    dependency: 'Gói phụ thuộc',
+    model: 'Mô hình',
+    app: 'Ứng dụng',
+    persona: 'Vai trò người dùng',
+    version: 'Phiên bản',
   },
   en: {
     gallery: 'Templates',
@@ -62,6 +82,26 @@ const STRINGS = {
     merge: 'Merge access',
     deferred: 'Waiting for related surface',
     conflictItem: 'Code clash',
+    upgrade: 'Upgrade',
+    rollback: 'Roll back upgrade',
+    rolledBack: 'Rolled back to the previous version',
+    includeDependencies: 'Install dependencies too',
+    search: 'Search templates…',
+    all: 'All',
+    application: 'Application',
+    record: 'Data',
+    models: 'models',
+    personas: 'personas',
+    menus: 'menus',
+    dependsOn: 'Depends on',
+    upgradeAvailable: 'Upgrade available',
+    openApp: 'Open application',
+    preserved: 'Customised parts kept unchanged',
+    dependency: 'Dependency',
+    model: 'Model',
+    app: 'Application',
+    persona: 'Persona',
+    version: 'Version',
   },
 } as const;
 
@@ -90,6 +130,15 @@ export function summaryLine(
     `${summary.actionCount} ${templateText(locale, 'actions')}`,
     `${summary.screenCount ?? 0} ${templateText(locale, 'screens')}`,
     `${summary.sampleRowCount} ${templateText(locale, 'sampleRows')}`,
+    ...((summary.modelCount ?? 0) > 0
+      ? [`${summary.modelCount} ${templateText(locale, 'models')}`]
+      : []),
+    ...((summary.personaCount ?? 0) > 0
+      ? [`${summary.personaCount} ${templateText(locale, 'personas')}`]
+      : []),
+    ...((summary.menuCount ?? 0) > 0
+      ? [`${summary.menuCount} ${templateText(locale, 'menus')}`]
+      : []),
   ].join(' · ');
 }
 
@@ -108,7 +157,61 @@ export function itemActionLabel(
       return templateText(locale, 'deferred');
     case 'CONFLICT':
       return templateText(locale, 'conflictItem');
+    case 'UPGRADE':
+      return templateText(locale, 'upgrade');
   }
+}
+
+export function itemKindLabel(
+  kind: string,
+  locale: TemplateLocale,
+): string {
+  switch (kind) {
+    case 'DEPENDENCY':
+      return templateText(locale, 'dependency');
+    case 'MODEL':
+      return templateText(locale, 'model');
+    case 'APP':
+      return templateText(locale, 'app');
+    case 'PERSONA':
+      return templateText(locale, 'persona');
+    default:
+      return '';
+  }
+}
+
+export function upgradeAvailable(
+  summary: RecordTemplateSummary,
+): boolean {
+  return (
+    summary.installedVersion != null &&
+    summary.installedVersion < summary.version
+  );
+}
+
+/** Lọc catalog theo từ khoá + loại gói (application/record). */
+export function filterTemplates(
+  templates: RecordTemplateSummary[],
+  query: string,
+  kind: 'all' | 'application' | 'record',
+  locale: TemplateLocale,
+): RecordTemplateSummary[] {
+  const needle = query.trim().toLowerCase();
+  return templates.filter((template) => {
+    if (kind !== 'all' && (template.kind ?? 'record') !== kind) {
+      return false;
+    }
+    if (!needle) return true;
+    const haystack = [
+      localized(template.labels, locale),
+      localized(template.descriptions, locale),
+      localized(template.domainLabels, locale),
+      template.templateKey,
+    ]
+      .join(' ')
+      .toLowerCase();
+    return haystack.includes(needle);
+  });
 }
 
 /** Nút cài chỉ mở khi đã xem trước đúng tuỳ chọn hiện tại và không trùng mã. */
@@ -141,6 +244,8 @@ export function resultNotice(
       return templateText(locale, 'blocked');
     case 'IN_PROGRESS':
       return templateText(locale, 'inProgress');
+    case 'ROLLED_BACK':
+      return templateText(locale, 'rolledBack');
   }
 }
 

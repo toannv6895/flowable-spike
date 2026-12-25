@@ -1,0 +1,46 @@
+[
+  {
+    "key": "salesRep",
+    "labels": {
+      "vi": "Nhân viên bán hàng",
+      "en": "Sales rep"
+    },
+    "groups": [
+      "sales"
+    ],
+    "roles": []
+  },
+  {
+    "key": "accountant",
+    "labels": {
+      "vi": "Kế toán công nợ",
+      "en": "Receivables accountant"
+    },
+    "groups": [
+      "accountant"
+    ],
+    "roles": []
+  },
+  {
+    "key": "treasurer",
+    "labels": {
+      "vi": "Thủ quỹ",
+      "en": "Treasurer"
+    },
+    "groups": [
+      "treasurer"
+    ],
+    "roles": []
+  },
+  {
+    "key": "salesManager",
+    "labels": {
+      "vi": "Quản lý bán hàng",
+      "en": "Sales manager"
+    },
+    "groups": [
+      "manager"
+    ],
+    "roles": []
+  }
+]

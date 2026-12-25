@@ -511,6 +511,17 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
                 && path.contains("/render/")) {
             return dataRecord("data:record:view", named);
         }
+        // Đọc định nghĩa loại bản ghi là nhu cầu runtime của
+        // datatable/Grid trong Page ở Work: người dùng có
+        // data:record:view đọc được danh sách đã lọc ABAC theo
+        // allowedGroups ở controller; ghi/publish vẫn là
+        // authoring Design. Không bổ sung group access-design
+        // cho đường đọc dữ liệu này.
+        if (under(path, "/api/records/definitions") && !write) {
+            return new Route(RbacSurface.DESIGN,
+                    "design:model:view", designRead, null,
+                    List.of("data:record:view"));
+        }
         // Định nghĩa là authoring Design, không phải dữ liệu Work.
         if (under(path, "/api/records/definitions")
                 || under(path, "/api/record-actions/definitions")

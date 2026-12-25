@@ -37,4 +37,28 @@ public class WorkspaceAppConfigPortAdapter
         configService.ensurePageMount(tenantId, appKey, pageKey,
                 labels);
     }
+
+    @Override
+    public String templateAppState(String tenantId, String appKey,
+                                   String appShellJson,
+                                   String personasJson) {
+        return configService.templateAppState(tenantId, appKey,
+                appShellJson, personasJson);
+    }
+
+    @Override
+    public String templateAppHash(String tenantId, String appKey) {
+        return configService.templateAppHash(tenantId, appKey);
+    }
+
+    @Override
+    public String applyTemplateApp(String tenantId, String actor,
+                                   String workspaceKey, String appKey,
+                                   String appShellJson,
+                                   String personasJson,
+                                   boolean upgrade) {
+        return configService.applyTemplateApp(tenantId, actor,
+                workspaceKey, appKey, appShellJson, personasJson,
+                upgrade);
+    }
 }

@@ -1947,7 +1947,7 @@ public class RbacRoleService implements RbacAccess {
             subjectGroups.add(group);
             subjectGroups.addAll(denyGroups);
             List<EffectiveGrant> grants = effectiveGrants(
-                    tenantId, "\u0000no-user", subjectGroups,
+                    tenantId, "system:no-user", subjectGroups,
                     definitionOverrides, excludedAssignmentId)
                     .stream()
                     .filter(g -> RbacModels.SUBJECT_GROUP

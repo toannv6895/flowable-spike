@@ -1,0 +1,41 @@
+[
+  {
+    "sampleKey": "alloc-1",
+    "typeKey": "fin_ar_allocation",
+    "businessKey": "PB-001",
+    "data": {
+      "code": "PB-001",
+      "partnerCode": "KH-001",
+      "invoiceCode": "HD-1001",
+      "receiptCode": "PT-501",
+      "amount": "15000000",
+      "allocatedOn": "2026-12-20",
+      "branch": "HN"
+    }
+  },
+  {
+    "sampleKey": "alloc-2",
+    "typeKey": "fin_ar_allocation",
+    "businessKey": "PB-002",
+    "data": {
+      "code": "PB-002",
+      "partnerCode": "KH-002",
+      "invoiceCode": "HD-1002",
+      "receiptCode": "PT-502",
+      "amount": "8200000",
+      "allocatedOn": "2026-12-21",
+      "branch": "HCM"
+    }
+  },
+  {
+    "sampleKey": "credit-1",
+    "typeKey": "fin_credit_request",
+    "businessKey": "HM-001",
+    "data": {
+      "code": "HM-001",
+      "partnerCode": "KH-001",
+      "requestedLimit": "500000000",
+      "branch": "HN"
+    }
+  }
+]

@@ -454,7 +454,29 @@ export interface FormQuery {
  *  recordId đổi. recordId lấy từ biến form (recordIdVariable)
  *  hoặc giá trị tĩnh/template {{variable}} (recordId). */
 export type ValueSourceKind =
-  | 'static' | 'variable' | 'record' | 'recordField' | 'expression';
+  | 'static' | 'variable' | 'record' | 'recordField' | 'expression'
+  | 'system' | 'custom';
+
+/** Nguồn hệ thống khai ngay trên field Trang mẫu/Biểu mẫu. */
+export type SystemValueSource =
+  | 'currentUser' | 'currentCase' | 'currentTask' | 'orgUnit'
+  | 'process' | 'document';
+
+export const SYSTEM_VALUE_SOURCES: readonly SystemValueSource[] = [
+  'currentUser', 'currentCase', 'currentTask', 'orgUnit',
+  'process', 'document',
+];
+
+/** Nguồn custom khai ngay trên field (không trang nguồn dữ liệu riêng). */
+export type CustomValueSourceType =
+  | 'recordType' | 'dataObject' | 'dataDictionary' | 'masterData'
+  | 'service';
+
+export const CUSTOM_VALUE_SOURCE_TYPES:
+  readonly CustomValueSourceType[] = [
+  'recordType', 'dataObject', 'dataDictionary', 'masterData',
+  'service',
+];
 
 export interface ValueSource {
   kind: ValueSourceKind;
@@ -470,8 +492,14 @@ export interface ValueSource {
   recordIdVariable?: string;
   /** kind record/recordField: id tĩnh hoặc {{variable}}. */
   recordId?: string;
-  /** kind recordField: tên trường trong loại bản ghi. */
+  /** kind recordField/custom/system: tên trường nguồn. */
   field?: string;
+  /** kind system: nguồn hệ thống. */
+  source?: SystemValueSource;
+  /** kind custom: loại nguồn custom. */
+  sourceType?: CustomValueSourceType;
+  /** kind custom: key nguồn (loại bản ghi/đối tượng/dịch vụ...). */
+  sourceKey?: string;
   /** Móc sự kiện nối element làm mới giá trị: chọn dòng trên bảng,
    *  hành động bản ghi xong, chi tiết bản ghi lưu xong. */
   refreshOn?: RefreshTrigger[];
@@ -486,6 +514,7 @@ export const REFRESH_TRIGGERS: readonly RefreshTrigger[] = [
 
 export const VALUE_SOURCE_KINDS: readonly ValueSourceKind[] = [
   'static', 'variable', 'record', 'recordField', 'expression',
+  'system', 'custom',
 ];
 
 /** Mặt hiển thị của binding bản ghi trên element hiện có. */

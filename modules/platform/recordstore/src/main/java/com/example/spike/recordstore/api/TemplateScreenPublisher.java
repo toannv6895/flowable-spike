@@ -67,4 +67,24 @@ public interface TemplateScreenPublisher {
      * module sở hữu định nghĩa.
      */
     State publish(String tenantId, String actor, Screen screen);
+
+    /** Hash nội dung hiện tại trong tenant, null khi chưa có. */
+    default String currentHash(String tenantId, Screen screen) {
+        return null;
+    }
+
+    /** Hash canonical của schema đóng gói, khớp currentHash. */
+    default String hashOf(String schemaJson) {
+        return null;
+    }
+
+    /**
+     * Publish đè version mới khi installer đã chứng minh màn hình
+     * chưa bị tuỳ biến sau khi cài (nâng cấp/rollback). Mặc định
+     * không hỗ trợ: trả CONFLICT, giữ nguyên.
+     */
+    default State publishUpgrade(String tenantId, String actor,
+                                 Screen screen) {
+        return State.CONFLICT;
+    }
 }

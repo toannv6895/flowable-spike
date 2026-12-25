@@ -1,0 +1,37 @@
+[
+  {
+    "bindingKey": "credit_limit_approval",
+    "labels": {
+      "vi": "Duyệt hạn mức tín dụng",
+      "en": "Credit limit approval"
+    },
+    "typeKey": "fin_credit_request",
+    "pendingStatuses": [
+      "PENDING"
+    ],
+    "approverGroups": [
+      "manager"
+    ],
+    "scopeField": "branch",
+    "approveActionKey": "approve_credit_request",
+    "cancelTransition": "cancel",
+    "approvedStatuses": [
+      "APPROVED"
+    ],
+    "rejectedStatuses": [
+      "REJECTED"
+    ],
+    "cancelledStatuses": [
+      "CANCELLED"
+    ],
+    "dueHours": 48,
+    "atRiskHours": 8,
+    "titleField": "code",
+    "detailFields": [
+      "code",
+      "partnerCode",
+      "requestedLimit",
+      "branch"
+    ]
+  }
+]

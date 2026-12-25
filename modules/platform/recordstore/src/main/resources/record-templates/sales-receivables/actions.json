@@ -1,0 +1,48 @@
+[
+  {
+    "actionKey": "approve_credit_request",
+    "labels": {
+      "vi": "Duyệt hạn mức",
+      "en": "Approve credit limit"
+    },
+    "callerGroups": [
+      "manager"
+    ],
+    "targetTypeKey": "fin_credit_request",
+    "inputs": [],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    },
+    "steps": [
+      {
+        "kind": "transition",
+        "stepId": "approve",
+        "transitionName": "approve"
+      }
+    ]
+  },
+  {
+    "actionKey": "reject_credit_request",
+    "labels": {
+      "vi": "Từ chối hạn mức",
+      "en": "Reject credit limit"
+    },
+    "callerGroups": [
+      "manager"
+    ],
+    "targetTypeKey": "fin_credit_request",
+    "inputs": [],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    },
+    "steps": [
+      {
+        "kind": "transition",
+        "stepId": "reject",
+        "transitionName": "reject"
+      }
+    ]
+  }
+]

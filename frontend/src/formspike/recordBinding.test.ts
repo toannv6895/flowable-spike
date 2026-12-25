@@ -3,6 +3,7 @@ import { FormComponent } from './schema';
 import {
   effectiveComputed, effectiveDefaultValue, effectiveRecordListConfig,
   inferValueSource, isRecordBindingComplete, isValueSourceReadOnly,
+  resolveSystemValueSource,
   recordTypeDesignHash, refreshOnMatches, resolveRecordId,
   resolveRecordListFilter,
   selectedIdsFromValue, selectionValue, supportsRecordBinding,
@@ -191,5 +192,23 @@ describe('field giàu recordBinding', () => {
     expect(refreshOnMatches(source, 'rowSelect')).toBe(false);
     expect(refreshOnMatches(source, null)).toBe(false);
     expect(refreshOnMatches(undefined, 'actionDone')).toBe(false);
+  });
+});
+
+describe('resolveSystemValueSource', () => {
+  it('nguồn hệ thống trên field, thiếu ngữ cảnh thì trung tính', () => {
+    const context = {
+      currentUser: { id: 'u1', displayName: 'Người dùng' },
+      orgUnit: { name: 'Chi nhánh HN' },
+    };
+    expect(resolveSystemValueSource(
+      { kind: 'system', source: 'currentUser', field: 'displayName' },
+      context)).toBe('Người dùng');
+    expect(resolveSystemValueSource(
+      { kind: 'system', source: 'orgUnit', field: 'name' },
+      context)).toBe('Chi nhánh HN');
+    expect(resolveSystemValueSource(
+      { kind: 'system', source: 'currentCase', field: 'id' },
+      context)).toBeUndefined();
   });
 });

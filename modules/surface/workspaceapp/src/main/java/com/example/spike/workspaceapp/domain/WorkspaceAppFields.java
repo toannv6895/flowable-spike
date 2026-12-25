@@ -78,6 +78,13 @@ public final class WorkspaceAppFields {
     public static final String ACCESS_GROUPS = "accessGroups";
     public static final String VARIANT = "variant";
     public static final String CHILDREN = "children";
+    public static final String PLACEHOLDERS = "placeholders";
+    public static final String PERSONAS = "personas";
+    public static final String TEMPLATE_HASH = "templateHash";
+    public static final String FALLBACK_PAGE_KEY = "fallbackPageKey";
+    public static final String BINDINGS = "bindings";
+    public static final String GROUPS = "groups";
+    public static final String ROLES = "roles";
     public static final String VI = "vi";
     public static final String EN = "en";
 

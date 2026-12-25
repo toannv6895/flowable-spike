@@ -45,10 +45,13 @@ public class RecordTemplateController {
 
     /** Tuỳ chọn cài: hậu tố nhân bản mã + có dữ liệu mẫu hay không. */
     public record InstallRequest(String cloneSuffix,
-                                 Boolean includeSample) {
+                                 Boolean includeSample,
+                                 Boolean includeDependencies) {
         TemplateInstallExecutor.InstallOptions options() {
             return new TemplateInstallExecutor.InstallOptions(
-                    cloneSuffix, includeSample == null || includeSample);
+                    cloneSuffix, includeSample == null || includeSample,
+                    includeDependencies == null
+                            || includeDependencies);
         }
     }
 
@@ -93,6 +96,24 @@ public class RecordTemplateController {
             @RequestBody(required = false) InstallRequest request) {
         ActorContext actor = actors.actor(user, tenant, groups);
         return service.install(actor, key,
+                request == null
+                        ? new TemplateInstallExecutor.InstallOptions(
+                                null, true)
+                        : request.options());
+    }
+
+    @PostMapping(TemplateApiPaths.ROLLBACK)
+    public TemplateInstallResult rollback(
+            @PathVariable String key,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups,
+            @RequestBody(required = false) InstallRequest request) {
+        ActorContext actor = actors.actor(user, tenant, groups);
+        return service.rollback(actor, key,
                 request == null
                         ? new TemplateInstallExecutor.InstallOptions(
                                 null, true)

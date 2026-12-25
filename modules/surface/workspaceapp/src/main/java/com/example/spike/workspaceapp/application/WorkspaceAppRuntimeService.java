@@ -197,6 +197,83 @@ public class WorkspaceAppRuntimeService {
         return false;
     }
 
+    /**
+     * Resolve placeholder Trang mẫu chi tiết theo persona/group:
+     * binding khớp đầu tiên thắng, không khớp thì fallback, không
+     * fallback là null (ẩn/chặn, fail-closed).
+     */
+    static String resolvePlaceholderPage(WorkspaceAppLayout layout,
+                                         WorkspaceAppLayout.Placeholder
+                                                 placeholder,
+                                         Set<String> groups) {
+        Set<String> userGroups = groups == null ? Set.of() : groups;
+        for (WorkspaceAppLayout.Placeholder.Binding binding
+                : placeholder.bindings()) {
+            boolean groupMatch = binding.groups().stream()
+                    .anyMatch(userGroups::contains);
+            boolean personaMatch = binding.personas().stream()
+                    .anyMatch(personaKey -> layout.personas().stream()
+                            .filter(persona -> persona.key()
+                                    .equals(personaKey))
+                            .anyMatch(persona -> persona.groups()
+                                    .stream()
+                                    .anyMatch(userGroups::contains)));
+            if (groupMatch || personaMatch) {
+                return binding.pageKey();
+            }
+        }
+        return placeholder.fallbackPageKey();
+    }
+
+    /** Thay node placeholder trong shell runtime bằng Trang mẫu đích. */
+    private WorkspaceAppShell resolvePlaceholders(
+            WorkspaceAppShell shell, WorkspaceAppLayout layout,
+            Set<String> groups) {
+        if (shell == null || layout.placeholders().isEmpty()) {
+            return shell;
+        }
+        return new WorkspaceAppShell(shell.version(), shell.header(),
+                resolveNav(shell.navigation(), layout, groups));
+    }
+
+    private List<WorkspaceAppShell.NavNode> resolveNav(
+            List<WorkspaceAppShell.NavNode> nodes,
+            WorkspaceAppLayout layout, Set<String> groups) {
+        List<WorkspaceAppShell.NavNode> out = new ArrayList<>();
+        for (WorkspaceAppShell.NavNode node : nodes) {
+            if (node.isGroup()) {
+                List<WorkspaceAppShell.NavNode> children =
+                        resolveNav(node.children(), layout, groups);
+                if (!children.isEmpty()) {
+                    out.add(node.withChildren(children));
+                }
+                continue;
+            }
+            if ("placeholder".equals(node.targetKind())) {
+                WorkspaceAppLayout.Placeholder placeholder =
+                        layout.placeholders().stream()
+                                .filter(item -> item.key().equals(
+                                        node.targetKey()))
+                                .findFirst().orElse(null);
+                String resolved = placeholder == null ? null
+                        : resolvePlaceholderPage(layout, placeholder,
+                                groups);
+                if (resolved == null) {
+                    continue;
+                }
+                out.add(new WorkspaceAppShell.NavNode(node.id(),
+                        node.type(), node.label(), node.icon(),
+                        WorkspaceAppConfigService.slug(resolved),
+                        "page", resolved, node.badge(),
+                        node.accessGroups(), node.accessPermissions(),
+                        node.hidden(), List.of()));
+                continue;
+            }
+            out.add(node);
+        }
+        return out;
+    }
+
     // --- favorites + homepage ---
 
     @Transactional
@@ -266,18 +343,44 @@ public class WorkspaceAppRuntimeService {
         }
         List<WorkspaceAppPageMount> mounts;
         WorkspaceAppShell shell;
+        WorkspaceAppLayout layout;
         try {
             mounts = codec.decodePages(config.getPagesJson());
             // Layout hỏng cũng đóng app ở runtime, không về mặc định mở.
-            shell = codec.decodeLayout(config.getLayoutJson()).shell();
+            layout = codec.decodeLayout(config.getLayoutJson());
+            shell = layout.shell();
         } catch (WorkspaceAppException corrupt) {
             LOG.warn("Hiding corrupt Workspace App {} in tenant {}: {}",
                     config.getAppKey(), tenant, corrupt.getMessage());
             throw new WorkspaceAppException(ErrorCodes.NOT_FOUND, 404,
                     "WorkspaceApp '" + appUrl + "' not found");
         }
+        String effectivePageUrl = pageUrl;
+        for (WorkspaceAppLayout.Placeholder placeholder
+                : layout.placeholders()) {
+            if (WorkspaceAppConfigService.slug(placeholder.key())
+                    .equals(pageUrl)) {
+                String resolved = resolvePlaceholderPage(layout,
+                        placeholder, groups);
+                if (resolved == null) {
+                    throw new WorkspaceAppException(
+                            ErrorCodes.PAGE_NOT_FOUND, 404,
+                            "Page '" + pageUrl
+                                    + "' not found in WorkspaceApp '"
+                                    + appUrl + "'");
+                }
+                effectivePageUrl = mounts.stream()
+                        .filter(m -> m.pageKey().equals(resolved))
+                        .map(WorkspaceAppPageMount::urlSegment)
+                        .findFirst()
+                        .orElse(WorkspaceAppConfigService.slug(
+                                resolved));
+                break;
+            }
+        }
+        String mountUrl = effectivePageUrl;
         WorkspaceAppPageMount mount = mounts.stream()
-                .filter(m -> m.urlSegment().equals(pageUrl))
+                .filter(m -> m.urlSegment().equals(mountUrl))
                 .findFirst()
                 .orElseThrow(() -> new WorkspaceAppException(ErrorCodes.PAGE_NOT_FOUND, 404,
                         "Page '" + pageUrl + "' not found in WorkspaceApp '" + appUrl + "'"));
@@ -388,8 +491,10 @@ public class WorkspaceAppRuntimeService {
         }
         // Shell runtime đã lọc theo quyền user: node cấm không lộ tên,
         // nhóm rỗng sau lọc bị ẩn (config designer vẫn trả bản đầy đủ).
-        layout = layout.withShell(WorkspaceAppAccessPolicy.filterShell(
-                layout.shell(), user, groups));
+        layout = layout.withShell(resolvePlaceholders(
+                WorkspaceAppAccessPolicy.filterShell(layout.shell(),
+                        user, groups),
+                layout, groups));
         Map<String, Object> view = new LinkedHashMap<>();
         view.put(WorkspaceAppFields.APP_KEY, config.getAppKey());
         view.put(WorkspaceAppFields.APP_NAME, apps

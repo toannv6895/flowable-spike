@@ -1,0 +1,27 @@
+[
+  {
+    "key": "ar_allocated_by_branch",
+    "labels": {
+      "vi": "Đã phân bổ theo chi nhánh",
+      "en": "Allocated by branch"
+    },
+    "definition": {
+      "sourceTypeKey": "fin_ar_allocation",
+      "groupByField": "branch",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "amount"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": {
+        "field": "status",
+        "op": "eq",
+        "value": "CONFIRMED"
+      }
+    }
+  }
+]

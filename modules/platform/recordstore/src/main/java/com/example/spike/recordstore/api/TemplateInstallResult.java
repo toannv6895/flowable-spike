@@ -4,7 +4,7 @@ import java.time.Instant;
 import java.util.List;
 
 /**
- * Kết quả một lần cài template (GĐ6 §3.5). Idempotent theo
+ * Kết quả một lần cài/nâng cấp/rollback template. Idempotent theo
  * (tenant, templateKey, version, hậu tố nhân bản): cài lại khi mọi
  * thành phần đã đúng nội dung trả {@link Status#ALREADY_INSTALLED}
  * và không publish version mới. Lỗi giữa chừng trả
@@ -18,12 +18,13 @@ public record TemplateInstallResult(String templateKey, int version,
                                     Instant installedAt) {
 
     public enum Status {
-        INSTALLED, ALREADY_INSTALLED, PARTIAL, BLOCKED, IN_PROGRESS
+        INSTALLED, ALREADY_INSTALLED, PARTIAL, BLOCKED, IN_PROGRESS,
+        ROLLED_BACK
     }
 
     public enum StepOutcome {
-        CREATED, ALREADY_INSTALLED, MERGED, CONFLICT, DEFERRED,
-        SKIPPED, FAILED
+        CREATED, ALREADY_INSTALLED, MERGED, UPGRADED, PRESERVED,
+        CONFLICT, DEFERRED, SKIPPED, FAILED
     }
 
     public record Step(String kind, String key, StepOutcome outcome,

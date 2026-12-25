@@ -11,33 +11,39 @@ import { Btn, CheckboxField, TextField } from '../../ui';
 import {
   canInstall,
   itemActionLabel,
+  itemKindLabel,
   localized,
   resultNotice,
   templateText,
+  upgradeAvailable,
   validCloneSuffix,
   type TemplateLocale,
 } from './templateLogic';
 
 /**
- * Cài một gói template: xem trước diff bắt buộc trước khi cài
- * (nút cài khoá tới khi xem trước đúng tuỳ chọn hiện tại), trùng
- * mã hiện rõ và chỉ nhân bản khi người cài đặt hậu tố tường minh.
- * Ít chữ, một primary (Cài đặt), secondary text-only.
+ * Cài/nâng cấp một gói: xem trước diff bắt buộc trước khi cài
+ * (gồm gói phụ thuộc, mô hình, ứng dụng, persona), trùng mã hoặc
+ * phần đã tuỳ biến hiện rõ và không bị ghi đè; hoàn tác nâng cấp
+ * và mở ứng dụng sau khi cài.
  */
 export interface TemplateInstallPanelProps {
   identity: Identity;
   summary: RecordTemplateSummary;
   onInstalled?: (result: TemplateInstallResult) => void;
+  onOpenApp?: (appKey: string) => void;
 }
 
 export function TemplateInstallPanel({
   identity,
   summary,
   onInstalled,
+  onOpenApp,
 }: TemplateInstallPanelProps) {
   const locale = useLocale() as TemplateLocale;
   const [suffix, setSuffix] = useState('');
   const [includeSample, setIncludeSample] = useState(true);
+  const [includeDependencies, setIncludeDependencies] =
+    useState(true);
   const [preview, setPreview] = useState<TemplateInstallPreview | null>(
     null,
   );
@@ -46,7 +52,7 @@ export function TemplateInstallPanel({
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const run = async (mode: 'preview' | 'install') => {
+  const run = async (mode: 'preview' | 'install' | 'rollback') => {
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -54,6 +60,7 @@ export function TemplateInstallPanel({
       const body = {
         cloneSuffix: suffix.trim() || undefined,
         includeSample,
+        includeDependencies,
       };
       if (mode === 'preview') {
         const result = await recordTemplatesApi.preview(
@@ -64,12 +71,27 @@ export function TemplateInstallPanel({
         setPreview(result);
         setPreviewSuffix(suffix.trim());
       } else {
-        const result = await recordTemplatesApi.install(
-          identity,
-          summary.templateKey,
-          body,
+        const result =
+          mode === 'rollback'
+            ? await recordTemplatesApi.rollback(
+                identity,
+                summary.templateKey,
+                body,
+              )
+            : await recordTemplatesApi.install(
+                identity,
+                summary.templateKey,
+                body,
+              );
+        const preserved = result.steps.some(
+          (step) => step.outcome === 'PRESERVED',
         );
-        setNotice(resultNotice(result, locale));
+        setNotice(
+          resultNotice(result, locale) +
+            (preserved
+              ? ` · ${templateText(locale, 'preserved')}`
+              : ''),
+        );
         setPreview(null);
         onInstalled?.(result);
       }
@@ -85,10 +107,24 @@ export function TemplateInstallPanel({
   };
 
   const suffixOk = validCloneSuffix(suffix);
+  const upgrading = upgradeAvailable(summary);
   return (
     <section aria-label={localized(summary.labels, locale)}>
-      <h3>{localized(summary.labels, locale)}</h3>
+      <h3>
+        {localized(summary.labels, locale)} ·{' '}
+        {templateText(locale, 'version')} {summary.version}
+      </h3>
       <p>{localized(summary.descriptions, locale)}</p>
+      {(summary.dependsOn?.length ?? 0) > 0 && (
+        <p>
+          {templateText(locale, 'dependsOn')}:{' '}
+          {summary.dependsOn
+            ?.map(
+              (dep) => `${dep.templateKey} ≥ v${dep.minVersion}`,
+            )
+            .join(', ')}
+        </p>
+      )}
       <TextField
         label={templateText(locale, 'cloneSuffix')}
         value={suffix}
@@ -100,13 +136,32 @@ export function TemplateInstallPanel({
         checked={includeSample}
         onChange={(event) => setIncludeSample(event.target.checked)}
       />
+      {(summary.dependsOn?.length ?? 0) > 0 && (
+        <CheckboxField
+          label={templateText(locale, 'includeDependencies')}
+          checked={includeDependencies}
+          onChange={(event) =>
+            setIncludeDependencies(event.target.checked)
+          }
+        />
+      )}
       {preview && !preview.installable && (
         <p role="alert">{templateText(locale, 'conflict')}</p>
+      )}
+      {preview && preview.warnings.length > 0 && (
+        <ul>
+          {preview.warnings.map((warning) => (
+            <li key={warning}>{warning}</li>
+          ))}
+        </ul>
       )}
       {preview && (
         <ul>
           {preview.items.map((item) => (
             <li key={`${item.kind}-${item.key}`}>
+              {itemKindLabel(item.kind, locale)
+                ? `${itemKindLabel(item.kind, locale)} · `
+                : ''}
               {item.key} — {itemActionLabel(item.action, locale)}
             </li>
           ))}
@@ -129,8 +184,28 @@ export function TemplateInstallPanel({
       >
         {busy
           ? templateText(locale, 'installing')
-          : templateText(locale, 'install')}
+          : upgrading
+            ? templateText(locale, 'upgrade')
+            : templateText(locale, 'install')}
       </Btn>
+      {summary.installedVersion != null && (
+        <Btn
+          variant="secondary"
+          disabled={busy || !suffixOk}
+          onClick={() => void run('rollback')}
+        >
+          {templateText(locale, 'rollback')}
+        </Btn>
+      )}
+      {summary.appKey && summary.installedVersion != null && (
+        <Btn
+          variant="secondary"
+          disabled={busy}
+          onClick={() => onOpenApp?.(summary.appKey as string)}
+        >
+          {templateText(locale, 'openApp')}
+        </Btn>
+      )}
     </section>
   );
 }

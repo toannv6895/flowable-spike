@@ -7,7 +7,8 @@ import {
 import { recordReportsApi } from '../api/recordReports';
 import {
   ExcelMode, FormComponent, Locale, RecordBinding, RecordBindingView,
-  RecordDetailMode, RefreshTrigger, VALUE_SOURCE_KINDS, ValueSource,
+  CUSTOM_VALUE_SOURCE_TYPES, RecordDetailMode, RefreshTrigger,
+  SYSTEM_VALUE_SOURCES, VALUE_SOURCE_KINDS, ValueSource,
   ValueSourceKind,
 } from '../formspike/schema';
 import {
@@ -442,7 +443,26 @@ const SOURCE_LABEL_KEYS: Record<
   record: 'formBuilder.valueSourceRecord',
   recordField: 'formBuilder.valueSourceRecordField',
   expression: 'formBuilder.valueSourceExpression',
+  system: 'formBuilder.valueSourceSystem',
+  custom: 'formBuilder.valueSourceCustom',
 };
+
+const SYSTEM_SOURCE_LABEL_KEYS = {
+  currentUser: 'formBuilder.systemCurrentUser',
+  currentCase: 'formBuilder.systemCurrentCase',
+  currentTask: 'formBuilder.systemCurrentTask',
+  orgUnit: 'formBuilder.systemOrgUnit',
+  process: 'formBuilder.systemProcess',
+  document: 'formBuilder.systemDocument',
+} as const;
+
+const CUSTOM_SOURCE_LABEL_KEYS = {
+  recordType: 'formBuilder.customRecordType',
+  dataObject: 'formBuilder.customDataObject',
+  dataDictionary: 'formBuilder.customDataDictionary',
+  masterData: 'formBuilder.customMasterData',
+  service: 'formBuilder.customService',
+} as const;
 
 /** Field nguồn cập nhật giá trị: tĩnh/biến/bản ghi/trường/biểu thức. */
 export function ValueSourceEditor({ identity, locale, component,
@@ -469,6 +489,9 @@ export function ValueSourceEditor({ identity, locale, component,
       recordIdVariable: source?.recordIdVariable,
       recordId: source?.recordId,
       field: source?.field,
+      source: source?.source,
+      sourceType: source?.sourceType,
+      sourceKey: source?.sourceKey,
       refreshOn: source?.refreshOn,
     });
   };
@@ -525,6 +548,74 @@ export function ValueSourceEditor({ identity, locale, component,
               ...source, expression: event.target.value || undefined,
             })} />
         </div>
+      )}
+      {source?.kind === 'system' && (
+        <>
+          <div className="field">
+            <label>{tr('formBuilder.systemSource')}</label>
+            <SelectField aria-label={tr('formBuilder.systemSource')}
+              value={source.source ?? ''}
+              onChange={(event) => patchSource({
+                ...source,
+                source: (event.target.value || undefined) as
+                  ValueSource['source'],
+              })}>
+              <option value="">—</option>
+              {SYSTEM_VALUE_SOURCES.map((item) => (
+                <option key={item} value={item}>
+                  {tr(SYSTEM_SOURCE_LABEL_KEYS[item])}
+                </option>
+              ))}
+            </SelectField>
+          </div>
+          <div className="field">
+            <label>{tr('formBuilder.sourceField')}</label>
+            <TextField aria-label={tr('formBuilder.sourceField')}
+              value={source.field ?? ''}
+              onChange={(event) => patchSource({
+                ...source, field: event.target.value || undefined,
+              })} />
+          </div>
+        </>
+      )}
+      {source?.kind === 'custom' && (
+        <>
+          <div className="field">
+            <label>{tr('formBuilder.customSourceType')}</label>
+            <SelectField
+              aria-label={tr('formBuilder.customSourceType')}
+              value={source.sourceType ?? ''}
+              onChange={(event) => patchSource({
+                ...source,
+                sourceType: (event.target.value || undefined) as
+                  ValueSource['sourceType'],
+              })}>
+              <option value="">—</option>
+              {CUSTOM_VALUE_SOURCE_TYPES.map((item) => (
+                <option key={item} value={item}>
+                  {tr(CUSTOM_SOURCE_LABEL_KEYS[item])}
+                </option>
+              ))}
+            </SelectField>
+          </div>
+          <div className="field">
+            <label>{tr('formBuilder.customSourceKey')}</label>
+            <TextField aria-label={tr('formBuilder.customSourceKey')}
+              value={source.sourceKey ?? ''}
+              onChange={(event) => patchSource({
+                ...source,
+                sourceKey: event.target.value || undefined,
+              })} />
+          </div>
+          <div className="field">
+            <label>{tr('formBuilder.sourceField')}</label>
+            <TextField aria-label={tr('formBuilder.sourceField')}
+              value={source.field ?? ''}
+              onChange={(event) => patchSource({
+                ...source, field: event.target.value || undefined,
+              })} />
+          </div>
+        </>
       )}
       {(source?.kind === 'record' || source?.kind === 'recordField') && (
         <>
