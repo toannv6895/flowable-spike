@@ -1,10 +1,47 @@
 /* Report designer desktop: rail+panel | A4 band canvas | properties.
-   Tokens only (--ds-*); panel fill, one primary, icon toolbar. */
+   Tokens only (--ds-*); panel fill, one primary, icon toolbar.
+   Panel fill: .rd-root fills its parent (height:100%, no viewport
+   calc / fixed min-height); the definite height comes from the
+   Design shell chain below, scoped by :has() to the visible report
+   tab only, so other editors/screens keep their own layout:
+   .app (100dvh flex) > topbar + DesignShell div (flex 1)
+   > chrome (none) + wrapper div (flex 1) > .design-editor (flex 1)
+   > tab div (flex 1) > .rd-root. Left/right panel + canvas share
+   the workspace bottom; the status bar sits on the root bottom. */
+.app:has(> div > div:not([hidden]) > .design-editor
+    > div:not([hidden]) .rd-root) {
+  height: 100dvh; display: flex; flex-direction: column;
+  padding-bottom: 12px; box-sizing: border-box;
+}
+.app:has(> div > div:not([hidden]) > .design-editor
+    > div:not([hidden]) .rd-root) > .topbar { flex: none; }
+.app:has(> div > div:not([hidden]) > .design-editor
+    > div:not([hidden]) .rd-root) > div {
+  flex: 1 1 auto; min-height: 0;
+  display: flex; flex-direction: column;
+}
+.app:has(> div > div:not([hidden]) > .design-editor
+    > div:not([hidden]) .rd-root) .design-editor-chrome { flex: none; }
+.app:has(> div > div:not([hidden]) > .design-editor
+    > div:not([hidden]) .rd-root) .design-editor-chrome + div {
+  flex: 1 1 auto; min-height: 0;
+  display: flex; flex-direction: column;
+}
+.design-editor:has(> div:not([hidden]) .rd-root) {
+  flex: 1 1 auto; min-height: 0;
+  display: flex; flex-direction: column;
+}
+.design-editor:has(> div:not([hidden]) .rd-root) > div:not([hidden]) {
+  flex: 1 1 auto; min-height: 0;
+  display: flex; flex-direction: column;
+}
 .rd-root {
   display: grid;
   grid-template-rows: 44px minmax(0, 1fr) auto auto;
-  height: calc(100dvh - 104px);
-  min-height: 600px;
+  height: 100%;
+  min-height: 0;
+  flex: 1 1 auto;
+  box-sizing: border-box;
   background: var(--ds-bg);
   color: var(--ds-text);
   font-size: 13px;
