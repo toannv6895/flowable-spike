@@ -3,12 +3,13 @@ import {
 } from './schema';
 
 export type {
+  BadgeTone,
   CommandAction, CommandBarConfig, CommandItem, MediaAnnotation,
   MediaItem, MediaViewerConfig, NavigationBarConfig, NavigationItem,
   OperationItem, OperationsPanelConfig, PersonaItem, RecordSummaryConfig,
   SidePanelConfig, SummaryField,
 } from './schema';
-import type { CommandItem, NavigationItem } from './schema';
+import type { BadgeTone, CommandItem, NavigationItem } from './schema';
 
 // P1 bổ sung (own-decision, desktop): 4 type hợp nhất thay vì thêm
 // hàng chục palette trùng nhau. navigationBar = breadcrumb/context/
@@ -26,6 +27,29 @@ export type P1SupplementType = (typeof P1_SUPPLEMENT_TYPES)[number];
 
 export function isP1SupplementType(type: string): type is P1SupplementType {
   return (P1_SUPPLEMENT_TYPES as readonly string[]).includes(type);
+}
+
+export const BADGE_TONES: readonly BadgeTone[] = [
+  'neutral', 'primary', 'success', 'warning', 'danger',
+];
+
+/** Tông badge hiệu lực: khai rõ thắng; chưa khai thì trung tính,
+ *  chỉ mục danger mới đỏ (số đếm thường không phải cảnh báo). */
+export function resolveBadgeTone(
+  item: { badgeTone?: BadgeTone; danger?: boolean },
+): BadgeTone {
+  return item.badgeTone && BADGE_TONES.includes(item.badgeTone)
+    ? item.badgeTone : item.danger ? 'danger' : 'neutral';
+}
+
+export function badgeToneColor(tone: BadgeTone): string {
+  switch (tone) {
+    case 'primary': return 'var(--ds-primary, #0e7490)';
+    case 'success': return 'var(--ds-success, #15803d)';
+    case 'warning': return 'var(--ds-warning, #b45309)';
+    case 'danger': return 'var(--ds-danger, #dc2626)';
+    default: return 'var(--ds-text-muted, #64748b)';
+  }
 }
 
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
@@ -256,6 +280,10 @@ export function configProblems(component: FormComponent): string[] {
     checkItems(c?.items, 100, 'navigationBar');
     if (c?.items?.some((i) => i.href !== undefined
       && !isSafeInternalHref(i.href))) problems.push('navigationBar href');
+    const badTone = (items: NavigationItem[] | undefined): boolean =>
+      (items ?? []).some((i) => (i.badgeTone !== undefined
+        && !BADGE_TONES.includes(i.badgeTone)) || badTone(i.children));
+    if (badTone(c?.items)) problems.push('navigationBar badgeTone');
   }
   if (component.type === 'recordSummary') {
     const c = component.recordSummary;
@@ -296,6 +324,10 @@ export function configProblems(component: FormComponent): string[] {
         if (item.action?.kind === 'customEvent'
           && !KEY_RE.test(item.action.eventName ?? '')) {
           problems.push('commandBar eventName');
+        }
+        if (item.badgeTone !== undefined
+          && !BADGE_TONES.includes(item.badgeTone)) {
+          problems.push('commandBar badgeTone');
         }
         if (item.children) walk(item.children, depth + 1);
       }

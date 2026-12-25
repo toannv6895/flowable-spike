@@ -6688,5 +6688,13 @@ html[data-a11y-focus="strong"] :focus-visible {
 }
 
 .workspace-app-topbar .workspace-app-item{width:max-content;justify-content:flex-start;margin-top:0}
+/* Panel-fill: menu/workspace fill viewport, content card auto-height. */
+.workspace-app-layout{align-items:stretch;min-height:calc(100dvh - 72px);box-sizing:border-box}
+.workspace-app-layout .workspace-app-menu{align-self:start;position:sticky;top:56px;height:calc(100dvh - 72px);max-height:calc(100dvh - 72px);overflow-y:auto;overflow-x:hidden;box-sizing:border-box}
+.workspace-app-layout.preset-left-top .workspace-app-menu{height:calc(100dvh - 140px);max-height:calc(100dvh - 140px)}
+.workspace-app-menu-head{position:sticky;top:-10px;z-index:1;background:var(--ds-surface);padding-top:10px;margin-top:-10px}
+.workspace-app-topbar{width:100%;box-sizing:border-box}
+.workspace-app-main{min-width:0;min-height:0}
+.workspace-app-page-card{height:auto}
 .workspace-app-item-initial{display:none}
 .workspace-app-layout.collapsed .workspace-app-item-initial{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:6px;background:var(--wa-active-bg);color:var(--wa-accent);font-weight:700}

@@ -13,7 +13,8 @@ import {
   CommandIcon, CommandItem, FormComponent, Locale, resolveLabel,
 } from '../../formspike/schema';
 import {
-  duplicateGroups, initialsOf, MediaAnnotation, splitCommandOverflow,
+  badgeToneColor, duplicateGroups, initialsOf, MediaAnnotation,
+  resolveBadgeTone, splitCommandOverflow,
   splitOverflow, versionDiff, visibleCommandItems,
   visibleNavigationItems,
 } from '../../formspike/p1Supplement';
@@ -118,7 +119,10 @@ function NavigationBarField(props: P1SupplementFieldProps) {
               disabled={item.disabled || props.disabled}
               onClick={() => toggle(item.id)}>
               {resolveLabel(item.label, locale)}
-              {item.badge ? ` · ${item.badge}` : ''}
+              {item.badge ? <Badge count={item.badge} size="small"
+                color={badgeToneColor(resolveBadgeTone(item))}
+                data-badge-tone={resolveBadgeTone(item)}
+                style={{ marginLeft: 6 }} /> : null}
             </Button>
           );
         })}
@@ -164,7 +168,10 @@ function NavigationBarField(props: P1SupplementFieldProps) {
           flexDirection: vertical ? 'column' : 'row',
           flexWrap: vertical ? 'nowrap' : 'wrap',
           alignItems: vertical ? 'stretch' : 'center',
+          width: '100%', boxSizing: 'border-box', minWidth: 0,
           height: vertical ? '100%' : undefined,
+          minHeight: vertical ? 0 : undefined,
+          overflowY: vertical ? 'auto' : undefined,
         }}>
         {config?.collapsible ? (
           <Button type="text" size="small" aria-expanded={!collapsed}
@@ -188,6 +195,8 @@ function NavigationBarField(props: P1SupplementFieldProps) {
               }}>
               {resolveLabel(item.label, locale)}
               {item.badge ? <Badge count={item.badge} size="small"
+                color={badgeToneColor(resolveBadgeTone(item))}
+                data-badge-tone={resolveBadgeTone(item)}
                 style={{ marginLeft: 6 }} /> : null}
             </Button>
           );
@@ -687,6 +696,8 @@ function CommandBarField(props: P1SupplementFieldProps) {
         onClick={() => { if (!item.children?.length) run(item); }}>
         {resolveLabel(item.label, locale)}
         {item.badge ? <Badge count={item.badge} size="small"
+          color={badgeToneColor(resolveBadgeTone(item))}
+          data-badge-tone={resolveBadgeTone(item)}
           style={{ marginLeft: 6 }} /> : null}
         {item.disabled && item.disabledReason ? (
           <span id={`${c.id}-${item.id}-reason`} className="sr-only">
@@ -729,6 +740,7 @@ function CommandBarField(props: P1SupplementFieldProps) {
       }}
       style={{
         display: 'flex', gap: 8, flexWrap: 'nowrap', alignItems: 'center',
+        width: '100%', boxSizing: 'border-box', minWidth: 0,
         overflowX: 'auto', padding: '8px 0',
         position: config?.position?.startsWith('sticky')
           ? 'sticky' : undefined,
@@ -760,29 +772,56 @@ function CommandBarField(props: P1SupplementFieldProps) {
 
 export function SidePanelShell(props: P1SupplementFieldProps & {
   children: React.ReactNode;
+  header?: React.ReactNode;
 }) {
   const config = props.component.sidePanel;
   const [open, setOpen] = useState(config?.defaultOpen ?? true);
-  const width = Math.max(180, Math.min(520, config?.width ?? 280));
+  const desired = Math.max(180, Math.min(520, config?.width ?? 280));
+  // Có span = cột đã được cấp bề rộng: fill 100% cột (không để
+  // dead-gap giữa panel 280px và cột span). Không span: width là
+  // bề rộng mong muốn dạng max-width, panel vẫn co theo khung hẹp.
+  const hasSpan = typeof props.component.span === 'number'
+    && Number.isFinite(props.component.span);
   return (
     <aside data-testid="p1s-side-panel"
+      data-panel-fill={hasSpan ? 'column' : 'desired'}
       aria-label={resolveLabel(props.component.label, props.locale)}
       style={{
-        width: open ? width : 48, minHeight: '100%', height: '100%',
-        boxSizing: 'border-box', overflowY: 'auto',
+        width: open ? '100%' : 48,
+        maxWidth: open && !hasSpan ? desired : undefined,
+        flex: '1 1 auto', minHeight: 0, height: '100%',
+        boxSizing: 'border-box', display: 'flex',
+        flexDirection: 'column', overflow: 'hidden',
         border: '1px solid var(--ds-border-subtle)', borderRadius: 8,
         background: 'var(--ds-surface)', padding: open ? 12 : 6,
         position: config?.sticky ? 'sticky' : undefined,
         top: config?.sticky ? 12 : undefined,
+        maxHeight: config?.sticky ? 'calc(100dvh - 24px)' : undefined,
         marginLeft: config?.side === 'right' ? 'auto' : undefined,
       }}>
-      {config?.collapsible ? (
-        <Button type="text" size="small" aria-expanded={open}
-          aria-label={tr(open ? 'form.p1sCollapse' : 'form.p1sExpand')}
-          icon={<MenuOutlined aria-hidden />}
-          onClick={() => setOpen((v) => !v)} />
+      {(config?.collapsible || (open && props.header)) ? (
+        <div data-testid="p1s-side-panel-header" style={{
+          display: 'flex', alignItems: 'center', gap: 8,
+          flex: '0 0 auto', position: 'sticky', top: 0, zIndex: 1,
+          background: 'var(--ds-surface)',
+          paddingBottom: open && props.header ? 8 : 0,
+        }}>
+          {open ? props.header : null}
+          {config?.collapsible ? (
+            <Button type="text" size="small" aria-expanded={open}
+              style={{ marginLeft: 'auto' }}
+              aria-label={tr(open ? 'form.p1sCollapse' : 'form.p1sExpand')}
+              icon={<MenuOutlined aria-hidden />}
+              onClick={() => setOpen((v) => !v)} />
+          ) : null}
+        </div>
       ) : null}
-      {open ? props.children : null}
+      {open ? (
+        <div data-testid="p1s-side-panel-body" style={{
+          flex: '1 1 auto', minHeight: 0, overflowY: 'auto',
+          overflowX: 'hidden',
+        }}>{props.children}</div>
+      ) : null}
     </aside>
   );
 }

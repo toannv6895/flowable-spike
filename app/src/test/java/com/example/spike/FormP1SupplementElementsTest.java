@@ -41,7 +41,7 @@ class FormP1SupplementElementsTest {
                 {"id":"n","type":"navigationBar","label":"Nav",
                  "variable":"filters",
                  "navigationBar":{"mode":"filters","multiSelect":true,
-                   "items":[{"id":"open","label":"Open"}]}},
+                   "items":[{"id":"open","label":"Open","badge":"12","badgeTone":"neutral"}]}},
                 {"id":"s","type":"recordSummary","label":"Summary",
                  "recordSummary":{"rating":4.5,
                    "people":[{"id":"o","name":"Owner",
@@ -110,6 +110,12 @@ class FormP1SupplementElementsTest {
                 {"id":"o","type":"operationsPanel","label":"Ops",
                  "variable":"selected",
                  "operationsPanel":{"mode":"jobs","bogus":1,"items":[]}}
+                """)).isNotEmpty();
+        assertThat(problems("""
+                {"id":"n","type":"navigationBar","label":"Nav",
+                 "variable":"filters",
+                 "navigationBar":{"items":[{"id":"x","label":"X",
+                   "badge":"12","badgeTone":"red"}]}}
                 """)).isNotEmpty();
     }
 
