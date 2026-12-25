@@ -490,7 +490,9 @@ public final class JasperReportRenderer {
     /**
      * Lower-bound page estimate from definition geometry:
      * detail height per row over printable page height, title
-     * and summary once, page header/footer reserved per page.
+     * and summary once, page header/footer reserved per page,
+     * plus the synthesised table header (per page when REPEAT,
+     * once when FIRST) and table footer bands the compiler adds.
      * Wrapping, groups and subreports only add pages, so an
      * estimate above the limit is a certain refusal and can
      * happen before any fill cost; an estimate below it proves
@@ -520,6 +522,7 @@ public final class JasperReportRenderer {
         double onceMm = 0;
         int pageBreaksPerRow = 0;
         boolean hasDetail = false;
+        boolean countedTable = false;
         for (Map<String, Object> band
                 : asMapList(definition.get("bands"))) {
             String type = String.valueOf(band.get("type"));
@@ -536,6 +539,55 @@ public final class JasperReportRenderer {
                         if ("PAGE_BREAK".equals(
                                 String.valueOf(element.get("type")))) {
                             pageBreaksPerRow++;
+                        }
+                        if ("TABLE".equals(String.valueOf(
+                                element.get("type")))
+                                && !countedTable) {
+                            countedTable = true;
+                            Map<String, Object> table =
+                                    asMap(element.get("table"));
+                            // Header/footer band height in the
+                            // compiler: clamp(element height,
+                            // 14pt, 18pt), at least one line.
+                            double bandMm = Math.max(
+                                    14 * 25.4 / 72.0, Math.min(
+                                            18 * 25.4 / 72.0,
+                                            lengthMm(element
+                                                    .get("height"))));
+                            String mode = String.valueOf(
+                                    table.get("headerMode"));
+                            if ("REPEAT".equals(mode)
+                                    || (!"FIRST".equals(mode)
+                                            && !"NONE".equals(mode)
+                                            && !Boolean.FALSE.equals(
+                                                    table.get(
+                                                            "repeatHeader")))) {
+                                perPageMm += bandMm;
+                            } else if ("FIRST".equals(mode)
+                                    || Boolean.FALSE.equals(table
+                                            .get("repeatHeader"))) {
+                                onceMm += bandMm;
+                            }
+                            boolean hasFooter = false;
+                            boolean hasGroupFooter = false;
+                            for (Map<String, Object> column
+                                    : asMapList(
+                                            table.get("columns"))) {
+                                hasFooter |= column.get(
+                                        "footerExpression") != null;
+                                hasGroupFooter |= column.get(
+                                        "groupFooterExpression")
+                                        != null;
+                            }
+                            if (hasFooter) {
+                                onceMm += bandMm;
+                            }
+                            if (hasGroupFooter
+                                    && !asMapList(definition
+                                            .get("groups"))
+                                            .isEmpty()) {
+                                onceMm += bandMm;
+                            }
                         }
                     }
                 }
@@ -759,7 +811,12 @@ public final class JasperReportRenderer {
                         text.getFullText(), frc).getWidth();
                 double available = text.getWidth() - 2.0;
                 if (textWidth > available && available > 0) {
-                    float shrunk = (float) Math.max(3.5,
+                    // Floor 2pt, not 3.5pt: a 30-digit amount in a
+                    // 24mm column still overflowed at 3.5pt and lost
+                    // its tail in PDF (QA pagination torture). A
+                    // tiny but complete number beats a clipped one;
+                    // XLSX keeps the full numeric cell either way.
+                    float shrunk = (float) Math.max(2.0,
                             size * available / textWidth);
                     if (shrunk < size) {
                         // JRTemplatePrintText is immutable (setFontSize is

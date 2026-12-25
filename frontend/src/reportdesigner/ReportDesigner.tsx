@@ -3081,7 +3081,7 @@ export default function ReportDesigner({
             data-ui-gate-prop-section-heading="">In ấn</div>
           {propRow("Ngắt dải", (
             <Select size="small" className="rd-grow" disabled={locked}
-              value={selectedBand.splitType ?? "STRETCH"}
+              value={selectedBand.splitType ?? (["GROUP_HEADER", "GROUP_FOOTER", "SUMMARY", "TITLE"].includes(selectedBand.type) || (selectedBand.type === "DETAIL" && selectedBand.elements.some((e) => e.type === "TABLE")) ? "PREVENT" : "STRETCH")}
               options={[
                 { value: "STRETCH", label: "Kéo dài theo nội dung" },
                 { value: "PREVENT", label: "Không ngắt giữa trang" },

@@ -179,6 +179,11 @@ public final class JasperDesignCompiler {
         JasperDesign design = new JasperDesign();
         design.setName(str(definition.get("key")));
         design.setWhenNoDataType(WhenNoDataTypeEnum.NO_DATA_SECTION);
+        // A summary pushed onto its own page (detail exactly fills
+        // the previous page) must keep the page header/footer and
+        // page number instead of printing a context-free total
+        // page (QA pagination, 10k rows).
+        design.setSummaryWithPageHeaderAndFooter(true);
         applyPage(design, map(definition.get("page")),
                 landscapeFlip(definition));
         addStyles(design, list(definition.get("styles")));
@@ -485,8 +490,6 @@ public final class JasperDesignCompiler {
                 .anyMatch(b -> "PAGE_HEADER".equals(str(b.get("type"))));
         boolean hasSummary = bands.stream()
                 .anyMatch(b -> "SUMMARY".equals(str(b.get("type"))));
-        boolean hasGroupFooterBand = bands.stream()
-                .anyMatch(b -> "GROUP_FOOTER".equals(str(b.get("type"))));
         boolean hasTitle = bands.stream()
                 .anyMatch(b -> "TITLE".equals(str(b.get("type"))));
         String headerMode = table == null ? "NONE" : headerMode(table);
@@ -514,19 +517,36 @@ public final class JasperDesignCompiler {
                 case "GROUP_HEADER" -> ((JRDesignSection) groups
                         .get(str(band.get("groupKey"))).getGroupHeaderSection()).addBand(jr);
                 case "GROUP_FOOTER" -> ((JRDesignSection) groups
-                        .get(str(band.get("groupKey"))).getGroupFooterSection()).addBand(mergeGroupFooter(ctx, jr, table));
+                        .get(str(band.get("groupKey"))).getGroupFooterSection()).addBand(mergeGroupFooter(ctx, jr, table,
+                                str(band.get("groupKey"))));
                 default -> throw new IllegalArgumentException(
                         "Loại dải không hỗ trợ: " + band.get("type"));
             }
         }
         if (table != null && !hasSummary && hasFooter(table, "footerExpression")) {
-            design.setSummary(tableFooterBand(ctx, table, false));
+            design.setSummary(tableFooterBand(ctx, table, false, null));
         }
-        if (table != null && !hasGroupFooterBand && !groups.isEmpty()
-                && hasFooter(table, "groupFooterExpression")) {
-            JRDesignGroup first = groups.values().iterator().next();
-            ((JRDesignSection) first.getGroupFooterSection())
-                    .addBand(tableFooterBand(ctx, table, true));
+        if (table != null && hasFooter(table, "groupFooterExpression")) {
+            // Subtotal at every group level, reset by that level:
+            // a two-level report (customer > bucket) prints the
+            // bucket subtotal and the customer subtotal. The old
+            // first-group-only band dropped the inner subtotal and
+            // showed the outer cumulative value instead (QA
+            // pagination). Levels with a user GROUP_FOOTER band
+            // already received the merged footer above.
+            for (Map.Entry<String, JRDesignGroup> group
+                    : groups.entrySet()) {
+                boolean hasBand = bands.stream().anyMatch(b ->
+                        "GROUP_FOOTER".equals(str(b.get("type")))
+                                && group.getKey().equals(
+                                        str(b.get("groupKey"))));
+                if (!hasBand) {
+                    ((JRDesignSection) group.getValue()
+                            .getGroupFooterSection()).addBand(
+                                    tableFooterBand(ctx, table, true,
+                                            group.getKey()));
+                }
+            }
         }
         // Khong de tieu de nhom mo coi o cuoi trang: nhom chi bat dau
         // khi con du cho cho tieu de + it nhat mot dong chi tiet.
@@ -548,8 +568,20 @@ public final class JasperDesignCompiler {
     private JRDesignBand band(Ctx ctx, Map<String, Object> band) {
         JRDesignBand jr = new JRDesignBand();
         jr.setHeight(Math.max(1, pt(lengthMm(map(band.get("height"))))));
-        String splitDefault = "GROUP_HEADER".equals(str(band.get("type")))
-                || "GROUP_FOOTER".equals(str(band.get("type")))
+        // A table detail band is one printed row: splitting it
+        // across pages strands the row code on one page and the
+        // wrapped description tail on the next (QA pagination).
+        // Summary/title/group bands likewise keep together by
+        // default; an explicit splitType in the definition wins,
+        // and Jasper still splits a band taller than a full page.
+        boolean detailWithTableBand = "DETAIL".equals(
+                str(band.get("type")))
+                && list(band.get("elements")).stream().anyMatch(
+                        e -> "TABLE".equals(str(e.get("type"))));
+        String splitDefault = detailWithTableBand
+                || java.util.Set.of("GROUP_HEADER", "GROUP_FOOTER",
+                        "SUMMARY", "TITLE")
+                        .contains(str(band.get("type")))
                 ? "PREVENT" : "STRETCH";
         jr.setSplitType(switch (str(band.get("splitType")) == null
                 ? splitDefault : str(band.get("splitType"))) {
@@ -1402,7 +1434,11 @@ public final class JasperDesignCompiler {
                                        Map<String, Object> tableElement) {
         Map<String, Object> rowNumber = map(map(tableElement.get("table"))
                 .get("rowNumber"));
-        String group = firstGroupKey(ctx);
+        // GROUP scope restarts at the innermost group (the group
+        // each row most specifically belongs to, matching the
+        // wizard's group-total default); first-group reset kept
+        // counting across inner groups (QA pagination).
+        String group = lastGroupKey(ctx);
         if (!"GROUP".equals(str(rowNumber.get("scope"))) || group == null) {
             return "$V{REPORT_COUNT}";
         }
@@ -1537,7 +1573,8 @@ public final class JasperDesignCompiler {
 
     private JRDesignBand tableFooterBand(Ctx ctx,
                                          Map<String, Object> tableElement,
-                                         boolean groupFooter) {
+                                         boolean groupFooter,
+                                         String resetGroupKey) {
         ReportTableLayout.Parsed parsed = tableLayout(ctx, tableElement);
         Map<String, Map<String, Object>> byKey = columnsByKey(parsed);
         TableStyle style = tableStyle(tableElement);
@@ -1551,7 +1588,7 @@ public final class JasperDesignCompiler {
         int originX = pt(lengthMm(map(tableElement.get("x"))));
         double scale = leafScale(parsed, tableElement);
         int sttWidth = pt(rowNumberWidthMm(tableElement));
-        String resetGroup = groupFooter ? firstGroupKey(ctx) : null;
+        String resetGroup = groupFooter ? resetGroupKey : null;
         var leaves = parsed.result().leaves();
         if (sttWidth > 0) {
             JRDesignStaticText blank = new JRDesignStaticText();
@@ -1604,9 +1641,10 @@ public final class JasperDesignCompiler {
         return band;
     }
 
-    private String firstGroupKey(Ctx ctx) {
+    private String lastGroupKey(Ctx ctx) {
         List<Map<String, Object>> groups = list(ctx.definition().get("groups"));
-        return groups.isEmpty() ? null : str(groups.get(0).get("key"));
+        return groups.isEmpty() ? null
+                : str(groups.get(groups.size() - 1).get("key"));
     }
 
     /**
@@ -1678,6 +1716,11 @@ public final class JasperDesignCompiler {
     /** Stacks {@code below} under {@code existing} without overlap. */
     private JRDesignBand mergeBelow(JRDesignBand existing,
                                     JRDesignBand below) {
+        // The merged band must keep the existing band's split
+        // policy: returning the synthetic footer/header band as-is
+        // silently dropped GROUP_FOOTER/SUMMARY PREVENT, so a
+        // subtotal could split away from its label (QA pagination).
+        below.setSplitType(existing.getSplitType());
         int offset = existing.getHeight();
         below.setHeight(offset + below.getHeight());
         for (Object element : below.getElements()) {
@@ -1715,22 +1758,18 @@ public final class JasperDesignCompiler {
         if (table == null || !hasFooter(table, "footerExpression")) {
             return existing;
         }
-        return mergeFooter(ctx, existing, table, false);
+        return mergeBelow(existing,
+                tableFooterBand(ctx, table, false, null));
     }
 
     private JRDesignBand mergeGroupFooter(Ctx ctx, JRDesignBand existing,
-                                          Map<String, Object> table) {
+                                          Map<String, Object> table,
+                                          String groupKey) {
         if (table == null || !hasFooter(table, "groupFooterExpression")) {
             return existing;
         }
-        return mergeFooter(ctx, existing, table, true);
-    }
-
-    private JRDesignBand mergeFooter(Ctx ctx, JRDesignBand existing,
-                                     Map<String, Object> table,
-                                     boolean groupFooter) {
         return mergeBelow(existing,
-                tableFooterBand(ctx, table, groupFooter));
+                tableFooterBand(ctx, table, true, groupKey));
     }
 
     /**

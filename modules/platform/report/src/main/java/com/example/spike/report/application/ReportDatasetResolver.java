@@ -289,7 +289,16 @@ public final class ReportDatasetResolver {
             throw new Refused("Không đọc được nguồn dữ liệu báo cáo",
                     403);
         }
-        boolean truncated = totalCount > effectiveCap;
+        // Cap is enforced here, not trusted to the store: a page
+        // larger than the requested limit must not push a preview
+        // past its 500-row cap (QA pagination API check).
+        boolean oversized = views.size() > effectiveCap;
+        if (oversized) {
+            views.subList(effectiveCap, views.size()).clear();
+        }
+        // Not cursor != null: the store returns a cursor whenever
+        // a page is full, including an exact-cap final page.
+        boolean truncated = totalCount > effectiveCap || oversized;
         if (truncated && !allowTruncate) {
             throw new Refused("Dữ liệu vượt giới hạn " + effectiveCap
                     + " dòng của báo cáo; hãy thu hẹp bộ lọc");
