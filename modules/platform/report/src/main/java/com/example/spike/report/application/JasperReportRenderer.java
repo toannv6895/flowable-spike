@@ -43,6 +43,8 @@ import net.sf.jasperreports.export.SimpleExporterInput;
 import net.sf.jasperreports.export.SimpleOutputStreamExporterOutput;
 import net.sf.jasperreports.export.SimpleXlsxReportConfiguration;
 import net.sf.jasperreports.governors.MaxPagesGovernor;
+import net.sf.jasperreports.governors.MaxPagesGovernorException;
+import net.sf.jasperreports.governors.TimeoutGovernorException;
 import net.sf.jasperreports.governors.TimeoutGovernor;
 import net.sf.jasperreports.pdf.JRPdfExporter;
 import net.sf.jasperreports.pdf.SimplePdfExporterConfiguration;
@@ -50,11 +52,16 @@ import net.sf.jasperreports.pdf.SimplePdfExporterConfiguration;
 /**
  * Render definition da validate bang rows da phan quyen. PDF la
  * canonical preview/print; XLSX la xuat du lieu; DOCX best-effort.
- * Gioi han cung: governor max-pages + timeout cua JasperReports
- * (max-pages chi ap PDF/DOCX; XLSX la xuat du lieu khong phan
- * trang nen chi bi tran dong/timeout/output, khong bi tran trang
- * chan oan o 10k dong), virtualizer swap-file khi nhieu dong,
- * output cap byte. Tham so
+ * Chinh sach governor nhat quan (2026-12-25): tran du lieu
+ * 10.000 dong o tang service; PDF/DOCX tran 500 trang (10.000
+ * dong layout chuan A4 = 304 trang, do that ~2s PDF / ~0,5s
+ * DOCX, output < 0,3MB) nen du lieu hop le khong bi chan oan;
+ * XLSX la xuat du lieu khong phan trang nen khong tran trang.
+ * Vuot tran trang thi tu choi som: uoc tinh can duoi so trang
+ * truoc khi fill, governor trong fill lam backstop; thong bao
+ * than thien kem goi y loc/chia ky/xuat Excel, khong loi
+ * generic. Timeout 30s, output cap 20MB, bulkhead o service
+ * va virtualizer swap-file la tran tai nguyen con lai. Tham so
  * chi nhan khoa da khai trong definition (allowlist o
  * ReportParameters, kiem lai tai day); tham so he thong do
  * renderer tu dat sau cung, client khong de duoc.
@@ -65,12 +72,16 @@ public final class JasperReportRenderer {
         PDF, XLSX, DOCX
     }
 
+    /** Tran trang PDF/DOCX mac dinh; XLSX khong ap tran trang. */
+    public static final int DEFAULT_MAX_PAGES = 500;
+
     /** Gioi han render; mac dinh cho duong dong bo. */
     public record Limits(int maxPages, long timeoutMillis,
                          int maxOutputBytes,
                          int virtualizerThresholdRows) {
         public static Limits defaults() {
-            return new Limits(200, 30_000L, 20 * 1024 * 1024, 1_000);
+            return new Limits(DEFAULT_MAX_PAGES, 30_000L,
+                    20 * 1024 * 1024, 1_000);
         }
     }
 
@@ -104,7 +115,69 @@ public final class JasperReportRenderer {
     /** Output vuot cap byte. */
     public static final class OutputTooLarge extends RuntimeException {
         public OutputTooLarge(int cap) {
-            super("Báo cáo vượt giới hạn kích thước " + cap + " byte");
+            super("Báo cáo quá lớn cho một lần xuất. Hãy lọc hẹp "
+                    + "hơn hoặc chia theo kỳ, hoặc xuất Excel để "
+                    + "lấy đủ dữ liệu.");
+        }
+    }
+
+    /**
+     * PDF/DOCX vuot tran trang: tu choi than thien (khong loi
+     * generic/raw code), kem so trang uoc tinh neu biet truoc
+     * fill de nguoi dung loc/chia ky hoac chuyen sang Excel.
+     */
+    public static final class PageLimitExceeded
+            extends RuntimeException {
+        private final Format format;
+        private final int maxPages;
+        private final int estimatedPages;
+        private final int rowCount;
+
+        public PageLimitExceeded(Format format, int maxPages,
+                                 int estimatedPages, int rowCount) {
+            super(message(format, maxPages, estimatedPages));
+            this.format = format;
+            this.maxPages = maxPages;
+            this.estimatedPages = estimatedPages;
+            this.rowCount = rowCount;
+        }
+
+        private static String message(Format format, int maxPages,
+                                      int estimatedPages) {
+            String kind = format == Format.DOCX ? "Word" : "PDF";
+            String estimate = estimatedPages > 0
+                    ? " dự kiến khoảng " + estimatedPages + " trang,"
+                    : "";
+            return "Báo cáo " + kind + estimate + " vượt giới hạn "
+                    + maxPages + " trang cho một lần xuất. Hãy lọc "
+                    + "hẹp hơn hoặc chia theo kỳ, hoặc xuất Excel "
+                    + "để lấy đủ dữ liệu.";
+        }
+
+        public Format format() {
+            return format;
+        }
+
+        public int maxPages() {
+            return maxPages;
+        }
+
+        /** So trang uoc tinh truoc fill; -1 neu governor chan. */
+        public int estimatedPages() {
+            return estimatedPages;
+        }
+
+        public int rowCount() {
+            return rowCount;
+        }
+    }
+
+    /** Fill vuot timeout governor: dung som, bao than thien. */
+    public static final class RenderTimeout extends RuntimeException {
+        public RenderTimeout() {
+            super("Báo cáo tạo quá lâu nên đã dừng để bảo vệ hệ "
+                    + "thống. Hãy lọc hẹp hơn hoặc chia theo kỳ, "
+                    + "hoặc xuất Excel để lấy đủ dữ liệu.");
         }
     }
 
@@ -273,32 +346,44 @@ public final class JasperReportRenderer {
 
     /**
      * Spreadsheet formula injection guard for XLSX cells (OWASP
-     * CSV injection): a cell whose first meaningful character is
-     * =, +, -, @ (or a full-width variant), possibly after leading
-     * tab/CR/LF/space, is neutralised with a leading apostrophe.
-     * Plain numbers spelled as text stay untouched so sums keep
-     * working; typed numeric cells never reach here as strings.
-     * Applies to row values and parameter values alike.
+     * CSV injection, hardened 2026-12-25): a text cell whose
+     * first meaningful character is =, +, -, @, | or % (or a
+     * full-width variant), possibly after leading space, tab,
+     * CR, LF, other control characters, NBSP, BOM or zero-width
+     * characters, is neutralised with a leading apostrophe.
+     * Plain numbers spelled as text stay untouched (typed
+     * numeric cells are the SUM path; text numbers stay text).
+     * Applies to row values, parameter values and, via
+     * {@link #guardPrintTextForXlsx}, static/computed print
+     * text that never passed through row sanitisation.
      */
     static Object sanitizeCell(Object value) {
         if (!(value instanceof String text) || text.isEmpty()) {
             return value;
         }
         int i = 0;
-        while (i < text.length()
-                && " \t\r\n".indexOf(text.charAt(i)) >= 0) {
+        while (i < text.length() && isSkippablePrefix(text.charAt(i))) {
             i++;
         }
         if (i >= text.length()) {
             return value;
         }
         char first = text.charAt(i);
-        boolean trigger = "=+-@\uFF1D\uFF0B\uFF0D\uFF20"
-                .indexOf(first) >= 0;
+        boolean trigger = "=+-@|%\uFF1D\uFF0B\uFF0D\uFF20\uFF5C"
+                .indexOf(first) >= 0
+                || first == '\uFF05' || first == '\u2212';
         if (!trigger || isPlainNumber(text.trim())) {
             return value;
         }
         return "'" + text;
+    }
+
+    /** Whitespace/control characters Excel or CSV readers skip. */
+    private static boolean isSkippablePrefix(char c) {
+        return c <= ' ' || c == '\u007F' || c == '\u00A0'
+                || c == '\uFEFF' || (c >= '\u2000' && c <= '\u200D')
+                || c == '\u2028' || c == '\u2029' || c == '\u202F'
+                || c == '\u205F' || c == '\u3000';
     }
 
     private static boolean isPlainNumber(String text) {
@@ -333,8 +418,197 @@ public final class JasperReportRenderer {
         return copy;
     }
 
+    /**
+     * Last XLSX gate at print level: static template text and
+     * computed expressions never pass row sanitisation, and
+     * with detectCellType on, a print text starting with "="
+     * would become a live Excel formula. Neutralise any print
+     * text the cell guard would rewrite, except formatted
+     * number/date text (pattern present and the value is a
+     * formatted number/date, e.g. a negative amount), which
+     * must stay numeric for SUM. Mutates copies in place in
+     * the page element lists, frames included.
+     */
+    private static void guardPrintTextForXlsx(JasperPrint print) {
+        for (JRPrintPage page : print.getPages()) {
+            List<net.sf.jasperreports.engine.JRPrintElement> elements =
+                    new ArrayList<>(page.getElements());
+            if (guardElements(print, elements)) {
+                page.setElements(elements);
+            }
+        }
+    }
+
+    private static boolean guardElements(
+            JasperPrint print,
+            List<net.sf.jasperreports.engine.JRPrintElement> elements) {
+        boolean changed = false;
+        for (int i = 0; i < elements.size(); i++) {
+            var element = elements.get(i);
+            if (element instanceof net.sf.jasperreports.engine
+                    .JRPrintFrame frame) {
+                // Frame element list is mutable in place.
+                if (guardElements(print, frame.getElements())) {
+                    changed = true;
+                }
+            } else if (element instanceof JRPrintText text
+                    && text.getFullText() != null
+                    && needsPrintGuard(text)) {
+                var copy = copyWithFontSize(print, text,
+                        text.getFontSize());
+                copy.setText((String) sanitizeCell(
+                        text.getFullText()));
+                elements.set(i, copy);
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    private static boolean needsPrintGuard(JRPrintText text) {
+        String value = text.getFullText();
+        if (sanitizeCell(value) == value) {
+            return false;
+        }
+        if (text.getPattern() == null) {
+            return true;
+        }
+        // Formatted number/date: a leading - or + is part of
+        // the value; =, @, |, % never are.
+        int i = 0;
+        while (i < value.length() && isSkippablePrefix(value.charAt(i))) {
+            i++;
+        }
+        return i < value.length() && "=|%@\uFF1D\uFF20\uFF5C\uFF05"
+                .indexOf(value.charAt(i)) >= 0;
+    }
+
     private record Filled(JasperPrint print,
                           JRSwapFileVirtualizer virtualizer) {
+    }
+
+    /**
+     * Lower-bound page estimate from definition geometry:
+     * detail height per row over printable page height, title
+     * and summary once, page header/footer reserved per page.
+     * Wrapping, groups and subreports only add pages, so an
+     * estimate above the limit is a certain refusal and can
+     * happen before any fill cost; an estimate below it proves
+     * nothing and the governor remains the backstop. Returns
+     * -1 when geometry cannot bound the result (no detail
+     * band, printWhen on detail, degenerate page).
+     */
+    public static int estimatePages(Map<String, Object> definition,
+                             int rowCount) {
+        if (definition == null || rowCount <= 0) {
+            return -1;
+        }
+        Map<String, Object> page = asMap(definition.get("page"));
+        double[] size = switch (String.valueOf(page.get("size"))) {
+            case "A5" -> new double[] {148, 210};
+            case "LETTER" -> new double[] {216, 279};
+            default -> new double[] {210, 297};
+        };
+        boolean landscape = "LANDSCAPE".equals(
+                String.valueOf(page.get("orientation")));
+        double pageHeight = landscape ? size[0] : size[1];
+        Map<String, Object> margins = asMap(page.get("margins"));
+        double printable = pageHeight - lengthMm(margins.get("top"))
+                - lengthMm(margins.get("bottom"));
+        double detailMm = 0;
+        double perPageMm = 0;
+        double onceMm = 0;
+        int pageBreaksPerRow = 0;
+        boolean hasDetail = false;
+        for (Map<String, Object> band
+                : asMapList(definition.get("bands"))) {
+            String type = String.valueOf(band.get("type"));
+            double height = lengthMm(band.get("height"));
+            switch (type) {
+                case "DETAIL" -> {
+                    hasDetail = true;
+                    if (band.get("printWhen") != null) {
+                        return -1;
+                    }
+                    detailMm += detailHeightMm(band, height);
+                    for (Map<String, Object> element
+                            : asMapList(band.get("elements"))) {
+                        if ("PAGE_BREAK".equals(
+                                String.valueOf(element.get("type")))) {
+                            pageBreaksPerRow++;
+                        }
+                    }
+                }
+                case "PAGE_HEADER", "PAGE_FOOTER" -> perPageMm += height;
+                case "TITLE", "SUMMARY" -> onceMm += height;
+                default -> {
+                }
+            }
+        }
+        double usable = printable - perPageMm;
+        if (!hasDetail || usable <= 0 || detailMm <= 0) {
+            return -1;
+        }
+        int byHeight = (int) Math.ceil(
+                (onceMm + rowCount * detailMm) / usable);
+        int byBreaks = pageBreaksPerRow > 0
+                ? rowCount * pageBreaksPerRow : 0;
+        return Math.max(1, Math.max(byHeight, byBreaks));
+    }
+
+    /**
+     * Printed detail height: a table in the detail band prints
+     * one capped row per record (canvas band height is not
+     * the row height); other detail content prints at least
+     * its band height, more when elements overflow the band.
+     */
+    private static double detailHeightMm(Map<String, Object> band,
+                                         double bandHeightMm) {
+        double contentMm = 0;
+        boolean hasTable = false;
+        for (Map<String, Object> element
+                : asMapList(band.get("elements"))) {
+            if ("TABLE".equals(String.valueOf(element.get("type")))) {
+                hasTable = true;
+                double rowMm = Math.min(18 * 25.4 / 72.0,
+                        lengthMm(element.get("height")));
+                contentMm = Math.max(contentMm,
+                        rowMm > 0 ? rowMm : 18 * 25.4 / 72.0);
+            } else {
+                contentMm = Math.max(contentMm,
+                        lengthMm(element.get("y"))
+                                + lengthMm(element.get("height")));
+            }
+        }
+        return hasTable ? Math.max(contentMm, 1)
+                : Math.max(bandHeightMm, contentMm);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> asMap(Object value) {
+        return value instanceof Map<?, ?> map
+                ? (Map<String, Object>) map : Map.of();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> asMapList(Object value) {
+        if (!(value instanceof List<?> list)) {
+            return List.of();
+        }
+        return list.stream()
+                .filter(item -> item instanceof Map<?, ?>)
+                .map(item -> (Map<String, Object>) item)
+                .toList();
+    }
+
+    private static double lengthMm(Object length) {
+        Map<String, Object> map = asMap(length);
+        if (!(map.get("value") instanceof Number number)) {
+            return 0;
+        }
+        double value = number.doubleValue();
+        return "pt".equals(String.valueOf(map.get("unit")))
+                ? value * 25.4 / 72.0 : value;
     }
 
     private Filled fillInternal(Map<String, Object> definition,
@@ -373,6 +647,15 @@ public final class JasperReportRenderer {
         if (!errors.isEmpty()) {
             throw new InvalidDefinition(errors);
         }
+        if (format != Format.XLSX && limits.maxPages() > 0) {
+            int estimated = estimatePages(definition,
+                    rows == null ? 0 : rows.size());
+            if (estimated > limits.maxPages()) {
+                throw new PageLimitExceeded(format,
+                        limits.maxPages(), estimated,
+                        rows == null ? 0 : rows.size());
+            }
+        }
         JasperReport report = compiledReport(definition, format,
                 maskedFieldKeys);
         Map<String, Object> bound = ReportParameters.bind(
@@ -407,12 +690,24 @@ public final class JasperReportRenderer {
                     report, params,
                     new JRMapCollectionDataSource(data));
             shrinkFormattedTextToFit(print);
-            if (format != Format.XLSX
+            if (format != Format.XLSX && limits.maxPages() > 0
                     && print.getPages().size() > limits.maxPages()) {
-                throw new JRException("Báo cáo vượt giới hạn "
-                        + limits.maxPages() + " trang");
+                throw new PageLimitExceeded(format,
+                        limits.maxPages(), -1,
+                        rows == null ? 0 : rows.size());
             }
             return new Filled(print, virtualizer);
+        } catch (MaxPagesGovernorException governor) {
+            if (virtualizer != null) {
+                virtualizer.cleanup();
+            }
+            throw new PageLimitExceeded(format, limits.maxPages(),
+                    -1, rows == null ? 0 : rows.size());
+        } catch (TimeoutGovernorException governor) {
+            if (virtualizer != null) {
+                virtualizer.cleanup();
+            }
+            throw new RenderTimeout();
         } catch (JRException | RuntimeException e) {
             if (virtualizer != null) {
                 virtualizer.cleanup();
@@ -705,6 +1000,7 @@ public final class JasperReportRenderer {
                     exporter.exportReport();
                 }
                 case XLSX -> {
+                    guardPrintTextForXlsx(print);
                     JRXlsxExporter exporter = new JRXlsxExporter();
                     exporter.setExporterInput(
                             new SimpleExporterInput(print));
@@ -713,10 +1009,16 @@ public final class JasperReportRenderer {
                     SimpleXlsxReportConfiguration config =
                             new SimpleXlsxReportConfiguration();
                     config.setOnePagePerSheet(false);
-                    // detectCellType=true bien text bat dau bang
-                    // =/+/-/@ thanh cong thuc Excel (formula
-                    // injection tu du lieu); tat de giu text.
-                    config.setDetectCellType(false);
+                    // detectCellType=true: so/ngay that (co
+                    // pattern hoac kieu so) ghi numeric/date
+                    // cell de Excel SUM/sap xep duoc, giu
+                    // numFmt so/tien/phan tram/ngay. Text
+                    // khong bi bien thanh so/cong thuc vi
+                    // sanitizeCell (dong/tham so) va
+                    // guardPrintTextForXlsx (text tinh/bieu
+                    // thuc) da vo hieu hoa trigger = + - @ | %
+                    // ke ca sau khoang trang/control.
+                    config.setDetectCellType(true);
                     config.setWhitePageBackground(false);
                     exporter.setConfiguration(config);
                     exporter.exportReport();

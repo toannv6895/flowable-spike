@@ -81,10 +81,12 @@ Dataset ngoài RECORD_TYPE bị từ chối chung chung.
    `***`, còn lại fingerprint SHA-256 rút gọn — không bao giờ
    giá trị thô) và quyết định ACL. Render dữ liệu thật mà ghi
    audit thất bại thì từ chối, không trả byte chưa kiểm toán.
-8. **Formula injection.** XLSX: ô bắt đầu (sau tab/CR/LF/space)
-   bằng `= + - @` hoặc biến thể full-width bị trung hoà bằng
-   dấu `'` theo OWASP, trừ số thuần viết dạng chữ; áp cho cả
-   giá trị parameter lẫn dữ liệu dòng.
+8. **Formula injection.** XLSX: ô bắt đầu (sau space/tab/CR/LF,
+   control, NBSP, BOM hoặc zero-width) bằng `= + - @ | %` hoặc
+   biến thể full-width bị trung hoà bằng dấu `'` theo OWASP,
+   trừ số thuần viết dạng chữ; áp cho dữ liệu dòng, parameter
+   và cả print text tĩnh/biểu thức. Số/ngày thật vẫn ghi
+   numeric/date cell để Excel SUM được (2026-12-25).
 
 ## Adopt-vs-build
 

@@ -190,6 +190,62 @@ public final class ReportMath {
         }
     }
 
+    /**
+     * Date value for a text field with a date pattern: Jasper
+     * only applies the pattern (and the XLSX exporter only
+     * writes a real date cell) for java.util.Date, while
+     * dataset DATE/DATETIME values arrive as java.time types
+     * and would print ISO text ignoring the pattern. Converts
+     * java.time, Date and ISO / dd/MM/yyyy strings; anything
+     * else renders blank, never raw.
+     */
+    public static Date toUtilDate(Object value) {
+        if (value == null) {
+            return null;
+        }
+        try {
+            if (value instanceof Date date) {
+                return date;
+            }
+            if (value instanceof LocalDate date) {
+                return Date.from(date.atStartOfDay(REPORT_ZONE)
+                        .toInstant());
+            }
+            if (value instanceof LocalDateTime dateTime) {
+                return Date.from(dateTime.atZone(REPORT_ZONE)
+                        .toInstant());
+            }
+            if (value instanceof OffsetDateTime offset) {
+                return Date.from(offset.toInstant());
+            }
+            if (value instanceof Instant instant) {
+                return Date.from(instant);
+            }
+            String text = String.valueOf(value).trim();
+            for (String pattern : new String[] {
+                    "dd/MM/yyyy HH:mm:ss", "dd/MM/yyyy HH:mm",
+                    "dd/MM/yyyy", "yyyy-MM-dd HH:mm:ss",
+                    "yyyy-MM-dd HH:mm"}) {
+                try {
+                    return Date.from(LocalDateTime.parse(text,
+                            DateTimeFormatter.ofPattern(pattern))
+                            .atZone(REPORT_ZONE).toInstant());
+                } catch (RuntimeException notThisPattern) {
+                    // Try the next allowlisted shape.
+                }
+            }
+            try {
+                return Date.from(LocalDateTime.parse(text)
+                        .atZone(REPORT_ZONE).toInstant());
+            } catch (RuntimeException notDateTime) {
+                return Date.from(LocalDate.parse(text)
+                        .atStartOfDay(REPORT_ZONE).toInstant());
+            }
+        } catch (RuntimeException unparseable) {
+            return null;
+        }
+    }
+
     /** CHECKBOX element: checked box only for a true boolean value. */
     public static String checkboxText(Object value, String label) {
         boolean checked = Boolean.TRUE.equals(value)
