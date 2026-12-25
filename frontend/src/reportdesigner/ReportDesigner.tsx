@@ -43,6 +43,7 @@ import {
 } from "./designerUi";
 import dayjs from "dayjs";
 import { ExpressionBuilder } from "./ExpressionBuilder";
+import { useModalFocusTrap } from "./modalFocusTrap";
 import { TableWizard } from "./TableWizard";
 import PagelessViewer from "./PagelessViewer";
 import type { PagelessFeedFn } from "./pagelessWindow";
@@ -154,7 +155,7 @@ function footerSample(def: ReportDefinition, column: {
     : expr.function === "AVERAGE"
       ? values.reduce((a, b) => a + b, 0) / values.length
       : expr.function === "MIN" ? Math.min(...values) : Math.max(...values);
-  return new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 })
+  return new Intl.NumberFormat(def.locale, { maximumFractionDigits: 2 })
     .format(value);
 }
 
@@ -460,6 +461,21 @@ export default function ReportDesigner({
       const target = e.target as HTMLElement;
       const typing = target.tagName === "INPUT"
         || target.tagName === "TEXTAREA" || target.isContentEditable;
+      // QA a11y 2026-12-25: phím tắt canvas không được bắn khi focus
+      // đang ở control/modal — Backspace trên nút Xuất từng xoá phần
+      // tử đang chọn, mũi tên trong properties từng di chuyển canvas.
+      const inModal = !!target.closest?.(
+        ".ant-modal, .ant-dropdown, .ant-select-dropdown,"
+        + " .ant-picker-dropdown, [role='dialog'], [role='menu'],"
+        + " [role='listbox']");
+      const interactive = inModal
+        || ["BUTTON", "SELECT", "A"].includes(target.tagName)
+        || !!target.closest?.(
+          "[role='button'], [role='tab'], [role='treeitem'],"
+          + " [role='option'], [role='menuitem'], [role='checkbox'],"
+          + " [role='radio'], [role='switch'], [role='slider'],"
+          + " [role='spinbutton'], [role='combobox']");
+      const onCanvasElement = !!target.closest?.(".rd-element");
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key.toLowerCase() === "k") {
         e.preventDefault();
@@ -467,7 +483,7 @@ export default function ReportDesigner({
         return;
       }
       if (typing) return;
-      if (e.key === "?" && !mod) {
+      if (e.key === "?" && !mod && !interactive) {
         setShortcutsOpen(true);
         return;
       }
@@ -489,24 +505,30 @@ export default function ReportDesigner({
       } else if (mod && e.key === "-") {
         e.preventDefault();
         setZoom((z) => Math.max(0.5, Math.round((z - 0.1) * 10) / 10));
-      } else if (mod && e.key.toLowerCase() === "c") {
+      } else if (mod && e.key.toLowerCase() === "c"
+        && (!interactive || onCanvasElement)) {
         copySelection(false);
-      } else if (mod && e.key.toLowerCase() === "x") {
+      } else if (mod && e.key.toLowerCase() === "x"
+        && (!interactive || onCanvasElement)) {
         copySelection(true);
-      } else if (mod && e.key.toLowerCase() === "v") {
+      } else if (mod && e.key.toLowerCase() === "v"
+        && (!interactive || onCanvasElement)) {
         pasteClipboard();
-      } else if (mod && e.key.toLowerCase() === "d") {
+      } else if (mod && e.key.toLowerCase() === "d"
+        && (!interactive || onCanvasElement)) {
         e.preventDefault(); duplicateSelection();
-      } else if (mod && e.key.toLowerCase() === "a") {
+      } else if (mod && e.key.toLowerCase() === "a"
+        && (!interactive || onCanvasElement)) {
         e.preventDefault();
         const band = value.bands.find((b) => b.key === activeBandKey);
         setSelection((band?.elements ?? []).map((el) => ({
           bandKey: band!.key, elementKey: el.key,
         })));
       } else if ((e.key === "Delete" || e.key === "Backspace")
-        && selection.length > 0) {
+        && selection.length > 0
+        && (!interactive || onCanvasElement)) {
         e.preventDefault(); deleteSelection();
-      } else if (e.key === "Escape") {
+      } else if (e.key === "Escape" && !inModal) {
         if (editing) setEditing(null);
         else if (selection.length > 0) setSelection([]);
         else setBandKey(null);
@@ -518,7 +540,7 @@ export default function ReportDesigner({
           text: primary.text ?? "",
         });
       } else if (e.key.startsWith("Arrow") && selection.length > 0
-        && !locked) {
+        && !locked && (!interactive || onCanvasElement)) {
         e.preventDefault();
         const step = e.altKey ? 0.1 : 1;
         const dx = e.key === "ArrowLeft" ? -step
@@ -536,6 +558,9 @@ export default function ReportDesigner({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
+
+  useModalFocusTrap(exportOpen || templatePending != null
+    || paramDraft != null || jumpOpen || shortcutsOpen || totalOpen);
 
   const fields = value.dataset.fields.filter((f) => !fieldQuery
     || normalizeSearch(`${f.label} ${f.key}`)
@@ -689,7 +714,7 @@ export default function ReportDesigner({
                         textAlign: (c.align ?? "LEFT").toLowerCase() as
                           "left" | "center" | "right",
                       }}>
-                      {field ? sampleValue(field, row)
+                      {field ? sampleValue(field, row, value.locale)
                         : previewExpression(value, c.expression).text}
                     </span>
                   );
@@ -848,10 +873,10 @@ export default function ReportDesigner({
     return false;
   });
   const formatPreview = !boundField ? "—"
-    : primary?.format?.includes("₫") ? `${sampleValue(boundField)} ₫`
-    : primary?.format === "#,##0.00" ? `${sampleValue(boundField)},00`
+    : primary?.format?.includes("₫") ? `${sampleValue(boundField, 0, value.locale)} ₫`
+    : primary?.format === "#,##0.00" ? `${sampleValue(boundField, 0, value.locale)},00`
     : primary?.format === "0.0%" ? "12,5%"
-    : sampleValue(boundField);
+    : sampleValue(boundField, 0, value.locale);
   const patchStyle = (patch: Parameters<typeof patchElementStyle>[3]) => {
     if (!primaryRef) return;
     emit(patchElementStyle(value, primaryRef.bandKey,
@@ -859,10 +884,12 @@ export default function ReportDesigner({
   };
 
   const toolbar = (
-    <div className="rd-toolbar">
+    <div className="rd-toolbar" role="toolbar"
+      aria-label="Thanh công cụ báo cáo">
       <div className="rd-toolbar-group rd-toolbar-title">
         <strong title={value.name}>{value.name}</strong>
-        <span className={`rd-save-state${dirty ? " dirty" : ""}`}>
+        <span className={`rd-save-state${dirty ? " dirty" : ""}`}
+          role="status" aria-live="polite">
           <span className="rd-dot" aria-hidden />
           {permissionDenied ? "Không có quyền"
             : readOnly ? "Chỉ xem"
@@ -870,7 +897,7 @@ export default function ReportDesigner({
         </span>
       </div>
       <div className="rd-toolbar-group rd-toolbar-context">
-        <Segmented size="small" value={mode}
+        <Segmented size="small" value={mode} aria-label="Chế độ báo cáo"
           onChange={(v) => switchMode(v as Mode)}
           options={[
             { value: "design", label: "Thiết kế" },
@@ -1129,11 +1156,12 @@ export default function ReportDesigner({
               ? "Chưa có trường dữ liệu" : "Không có trường phù hợp"}</span>
           </div>
         ) : fields.map((field) => (
-          <div key={field.key} className="rd-field"
-            draggable={!locked} title="Kéo vào dải, hoặc nhấp đúp để thêm"
+          <button key={field.key} type="button" className="rd-field"
+            draggable={!locked} disabled={locked}
+            title="Kéo vào dải, hoặc nhấp để thêm"
             onDragStart={(e) => e.dataTransfer.setData(
               "text/report-field", field.key)}
-            onDoubleClick={() => activeBandKey
+            onClick={() => activeBandKey
               && addToBand(activeBandKey, "FIELD", field.key)}>
             <HolderOutlined aria-hidden className="rd-grip" />
             {field.type === "DATE" || field.type === "DATETIME"
@@ -1149,7 +1177,11 @@ export default function ReportDesigner({
             <span className="rd-field-type">
               {FIELD_TYPE_LABEL[field.type] ?? field.type}
             </span>
-          </div>
+            <span className="rd-sr-only">
+              — thêm trường vào dải đang chọn
+              {field.sensitive ? " (trường nhạy cảm)" : ""}
+            </span>
+          </button>
         ))}
       </div>
       <div className="rd-sample-box">
@@ -1253,13 +1285,14 @@ export default function ReportDesigner({
             {PARAM_TYPE_LABEL[param.type] ?? param.type}
           </span>
           <Tooltip title="Sửa tham số">
-            <Button type="text" size="small" aria-label="Sửa tham số"
+            <Button type="text" size="small"
+              aria-label={`Sửa tham số ${param.label}`}
               icon={<EditOutlined aria-hidden />} disabled={locked}
               onClick={() => setParamDraft({ ...param })} />
           </Tooltip>
           <Tooltip title="Xoá tham số">
             <Button type="text" size="small" danger
-              aria-label="Xoá tham số"
+              aria-label={`Xoá tham số ${param.label}`}
               icon={<DeleteOutlined aria-hidden />} disabled={locked}
               onClick={() => emit({
                 ...value,
@@ -1674,10 +1707,10 @@ export default function ReportDesigner({
                         onKeyDown={(e) => {
                           if (locked) return;
                           if (e.key === "ArrowUp") {
-                            e.preventDefault();
+                            e.preventDefault(); e.stopPropagation();
                             emit(moveBand(value, band.key, bandIndex - 1));
                           } else if (e.key === "ArrowDown") {
-                            e.preventDefault();
+                            e.preventDefault(); e.stopPropagation();
                             emit(moveBand(value, band.key, bandIndex + 1));
                           }
                         }}
@@ -1742,7 +1775,15 @@ export default function ReportDesigner({
                         return (
                           <div key={element.key} data-element={element.key}
                             role="button" tabIndex={0}
-                            aria-label={elementDisplayName(value, element)}
+                            aria-label={["TABLE", "MATRIX", "CROSSTAB",
+                              "CONTAINER"].includes(element.type)
+                              ? undefined
+                              : element.type === "PAGE_NUMBER"
+                                ? `${element.pageNumber?.mode
+                                  === "CURRENT_TOTAL"
+                                  ? "Trang 1 / 1" : "Trang 1"}`
+                                  + " — Số trang"
+                                : elementDisplayName(value, element)}
                             aria-pressed={isSelected}
                             title={elementDisplayName(value, element)}
                             className={`rd-element type-${element.type.toLowerCase()}${isSelected ? " selected" : ""}${locked ? " locked" : ""}`}
@@ -1766,6 +1807,31 @@ export default function ReportDesigner({
                                 bandKey: band.key, elementKey: element.key,
                               }]);
                               setBandKey(band.key);
+                            }}
+                            onKeyDown={(e) => {
+                              // role=button phải kích hoạt được bằng
+                              // Enter/Space như nhấp đúp (QA a11y).
+                              if (locked || (e.key !== "Enter"
+                                && e.key !== " ")) return;
+                              e.preventDefault();
+                              if (element.type === "TEXT"
+                                || element.type === "SIGNATURE") {
+                                setEditing({
+                                  bandKey: band.key,
+                                  elementKey: element.key,
+                                  text: element.text ?? "",
+                                });
+                              } else if (element.type === "TABLE") {
+                                setWizardOpen(true);
+                              } else if (element.type === "FIELD") {
+                                setExprTarget({
+                                  title: "Biểu thức trường dữ liệu",
+                                  initial: element.expression,
+                                  apply: (expr) => emit(updateElement(
+                                    value, band.key, element.key,
+                                    { expression: expr })),
+                                });
+                              }
                             }}
                             onPointerDown={(e) =>
                               onElementPointerDown(e, band, element)}
@@ -1792,7 +1858,15 @@ export default function ReportDesigner({
                                 });
                               }
                             }}>
-                            {renderElementBody(element)}
+                            {["TABLE", "MATRIX", "CROSSTAB", "CONTAINER"]
+                              .includes(element.type) && (
+                              <span className="rd-sr-only">
+                                {elementDisplayName(value, element)}:{" "}
+                              </span>
+                            )}
+                            <span className="rd-element-body">
+                              {renderElementBody(element)}
+                            </span>
                             {isPrimary && selection.length === 1
                               && !locked && HANDLES.map((handle) => (
                               <span key={handle} aria-hidden
@@ -1869,7 +1943,7 @@ export default function ReportDesigner({
                                       textAlign: (c.align ?? "LEFT")
                                         .toLowerCase() as "left",
                                     }}>
-                                      {field ? sampleValue(field, row) : ""}
+                                      {field ? sampleValue(field, row, value.locale) : ""}
                                     </span>
                                   );
                                 })}
@@ -2031,6 +2105,7 @@ export default function ReportDesigner({
               (value.groups ?? []).map((g) => g.field), fieldKey,
               (value.dataset.sort ?? []).at(-1)?.direction ?? "ASC"))} />
           <Segmented size="small" block className="rd-sort-dir" disabled={locked}
+            aria-label="Chiều sắp xếp"
             value={(value.dataset.sort ?? []).find(
               (s) => !(value.groups ?? [])
                 .some((g) => g.field === s.field))?.direction ?? "ASC"}
@@ -2307,6 +2382,7 @@ export default function ReportDesigner({
                 {primary.table.rowNumber?.enabled && (<>
                   {propRow("Đếm theo", (
                     <Segmented size="small" block disabled={locked}
+                      aria-label="Phạm vi đánh số dòng"
                       value={primary.table.rowNumber.scope ?? "REPORT"}
                       onChange={(scope) => patchTable({ rowNumber: {
                         ...primary.table!.rowNumber!, enabled: true,
@@ -3609,7 +3685,7 @@ export default function ReportDesigner({
       </div>
       {!leafText && (
         <div className="rd-prop-level">
-          <Segmented block size="small" value={propTab}
+          <Segmented block size="small" value={propTab} aria-label="Nhóm thuộc tính"
             onChange={(v) => setPropTab(v as PropTab)}
             options={[
               { value: "content", label: "Nội dung" },
@@ -3726,8 +3802,9 @@ export default function ReportDesigner({
   return (
     <div className="rd-root" data-region="report.designer">
       {toolbar}
-      <div className={`rd-workspace${mode !== "design" ? " preview" : ""}`}>
-        {leftPanel}
+      <div className={`rd-workspace${mode !== "design" ? " preview" : ""}${
+        permissionDenied ? " rd-workspace-denied" : ""}`}>
+        {!permissionDenied && leftPanel}
         {mode === "pageless" ? (
           <section className="rd-canvas rd-canvas-pageless"
             aria-label="Bản cuộn dài">
@@ -3748,7 +3825,7 @@ export default function ReportDesigner({
             </Suspense>
           </section>
         ) : canvas}
-        {rightPanel}
+        {!permissionDenied && rightPanel}
       </div>
       {errorList}
       {statusBar}
@@ -4013,7 +4090,7 @@ function AddTotalModal({ open, def, bandKey, tableKey, onCancel,
         </label>
         <label className="rd-row">
           <span>Phạm vi</span>
-          <Segmented size="small" value={scope}
+          <Segmented size="small" value={scope} aria-label="Phạm vi tổng"
             onChange={(v) => setScope(v as "GROUP" | "GRAND")}
             options={[
               { value: "GROUP", label: "Cộng nhóm",

@@ -92,11 +92,12 @@ export function pagelessFooterValue(
   footerExpression: Expression | undefined,
   rows: number[],
   valueOf: (field: DatasetField, row: number) => string,
+  locale = "vi-VN",
 ): string {
   const expr = footerExpression;
   if (!expr?.function) return "";
   if (expr.function === "COUNT") {
-    return new Intl.NumberFormat("vi-VN").format(rows.length);
+    return new Intl.NumberFormat(locale).format(rows.length);
   }
   const field = fields.find((f) => f.key === expr.args?.[0]?.ref);
   if (!field || rows.length === 0) return "—";
@@ -115,7 +116,7 @@ export function pagelessFooterValue(
   const value = expr.function === "SUM" ? sum
     : expr.function === "AVERAGE" ? sum / rows.length
       : expr.function === "MIN" ? min : max;
-  return new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 })
+  return new Intl.NumberFormat(locale, { maximumFractionDigits: 2 })
     .format(value);
 }
 
@@ -152,6 +153,7 @@ export function formatPagelessCell(
   field: DatasetField | undefined,
   value: unknown,
   masked = false,
+  locale = "vi-VN",
 ): string {
   if (masked) return "•••";
   if (value == null || value === "") return "—";
@@ -160,34 +162,43 @@ export function formatPagelessCell(
     case "NUMBER": {
       const n = Number(value);
       return Number.isFinite(n)
-        ? new Intl.NumberFormat("vi-VN",
+        ? new Intl.NumberFormat(locale,
           { maximumFractionDigits: 2 }).format(n)
         : String(value);
     }
-    case "DATE": {
-      const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value));
-      return m ? `${m[3]}/${m[2]}/${m[1]}` : String(value);
-    }
+    case "DATE":
     case "DATETIME": {
-      const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/
+      const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/
         .exec(String(value));
-      return m
-        ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}:${m[5]}`
-        : String(value);
+      if (!m) return String(value);
+      const date = new Date(Date.UTC(
+        Number(m[1]), Number(m[2]) - 1, Number(m[3]),
+        Number(m[4] ?? 0), Number(m[5] ?? 0)));
+      const day = new Intl.DateTimeFormat(locale, {
+        day: "2-digit", month: "2-digit", year: "numeric",
+        timeZone: "UTC",
+      }).format(date);
+      return field?.type === "DATETIME"
+        ? day + " " + m[4] + ":" + m[5] : day;
     }
-    case "BOOLEAN":
-      return value === true || value === "true" ? "Có" : "Không";
+    case "BOOLEAN": {
+      const yes = value === true || value === "true";
+      return locale.startsWith("en") ? (yes ? "Yes" : "No")
+        : (yes ? "Có" : "Không");
+    }
     default:
       return String(value);
   }
 }
 
 /** Footer total from the server (decimal string or count). */
-export function formatPagelessTotal(value: unknown): string {
+export function formatPagelessTotal(
+  value: unknown, locale = "vi-VN",
+): string {
   if (value == null) return "—";
   const n = Number(value);
   return Number.isFinite(n)
-    ? new Intl.NumberFormat("vi-VN",
+    ? new Intl.NumberFormat(locale,
       { maximumFractionDigits: 2 }).format(n)
     : String(value);
 }

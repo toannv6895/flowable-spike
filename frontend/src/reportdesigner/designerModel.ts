@@ -749,14 +749,31 @@ export function expressionLabel(
 
 /** Deterministic sample values for design-time preview only; never sent
  * to the server and never presented as real data. */
-export function sampleValue(field: DatasetField, row = 0): string {
+const sampleMoneyFormatters = new Map<string, Intl.NumberFormat>();
+function sampleMoneyFormat(locale: string): Intl.NumberFormat {
+  let formatter = sampleMoneyFormatters.get(locale);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(locale);
+    sampleMoneyFormatters.set(locale, formatter);
+  }
+  return formatter;
+}
+
+export function sampleValue(
+  field: DatasetField, row = 0, locale = "vi-VN",
+): string {
   if (field.sensitive) return "•••";
+  const en = locale.startsWith("en");
   switch (field.type) {
-    case "MONEY": return ["1.250.000", "860.000", "2.400.000", "475.000", "990.000"][row % 5];
+    case "MONEY": return sampleMoneyFormat(locale)
+      .format([1250000, 860000, 2400000, 475000, 990000][row % 5]);
     case "NUMBER": return String([12, 8, 25, 4, 16][row % 5]);
-    case "DATE": return ["05/12/2026", "12/12/2026", "19/12/2026"][row % 3];
-    case "DATETIME": return "05/12/2026 09:30";
-    case "BOOLEAN": return row % 2 ? "Không" : "Có";
+    case "DATE": return en
+      ? ["12/05/2026", "12/12/2026", "12/19/2026"][row % 3]
+      : ["05/12/2026", "12/12/2026", "19/12/2026"][row % 3];
+    case "DATETIME": return en ? "12/05/2026 09:30" : "05/12/2026 09:30";
+    case "BOOLEAN": return en
+      ? (row % 2 ? "No" : "Yes") : (row % 2 ? "Không" : "Có");
     default: return row === 0 ? field.label : `${field.label} ${row + 1}`;
   }
 }
@@ -776,14 +793,21 @@ export function previewExpression(
   collectExpressionIssues(def, expr, false, issues);
   if (issues.length > 0) return { text: "—", error: issues[0] };
   const value = evalSample(def, expr);
-  return { text: value == null ? "—" : formatSample(value) };
+  return { text: value == null ? "—" : formatSample(value, def.locale) };
 }
 
-function formatSample(value: string | number | boolean): string {
+function formatSample(
+  value: string | number | boolean, locale = "vi-VN",
+): string {
   if (typeof value === "number") {
-    return new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }).format(value);
+    return new Intl.NumberFormat(locale, { maximumFractionDigits: 2 })
+      .format(value);
   }
-  return typeof value === "boolean" ? (value ? "Có" : "Không") : value;
+  if (typeof value === "boolean") {
+    return locale.startsWith("en")
+      ? (value ? "Yes" : "No") : (value ? "Có" : "Không");
+  }
+  return value;
 }
 
 function evalSample(
@@ -845,7 +869,7 @@ function evalSample(
         }
         return null;
       }
-      if (expr.function === "FORMAT_NUMBER") return formatSample(Number(inner) || 0);
+      if (expr.function === "FORMAT_NUMBER") return formatSample(Number(inner) || 0, def.locale);
       return inner;
     }
     case "BINARY": {

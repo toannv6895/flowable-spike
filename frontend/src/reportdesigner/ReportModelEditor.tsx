@@ -4,6 +4,9 @@ import {
 import { designApi, DesignModel } from "../api/design";
 import { Identity } from "../api/types";
 import { recordBuilderApi } from "../api/recordBuilder";
+import {
+  canWriteDesignGroups, hasAnyPermission, usePermissions,
+} from "../api/rbacPermissions";
 import { EditorLoading, toastApiError, toastError, toastSuccess }
   from "../components/ui";
 import { usePublishEditorVersion } from "../components/editorVersion";
@@ -45,6 +48,18 @@ export function ReportModelEditor({ identity, model, saveTabId,
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [previewMode, setPreviewMode] = useState<string | null>(null);
+  // Persona (QA 2026-12-25): reader chỉ xem — trước đây host không
+  // truyền readOnly/permissionDenied nên reader sửa được trên UI,
+  // lưu/xuất mới bị server 403. Fail-closed khi permission đang tải.
+  const permissionState = usePermissions(identity);
+  const canUpdate = permissionState.status === "ready"
+    && (hasAnyPermission(permissionState.permissions, [
+      "report:report:update", "design:model:update",
+    ]) || canWriteDesignGroups(identity.groups));
+  const canView = permissionState.status === "ready"
+    && (canUpdate || hasAnyPermission(permissionState.permissions, [
+      "report:report:view", "design:report:view", "design:model:view",
+    ]));
   const [dataSources, setDataSources] =
     useState<{ key: string; label: string }[]>([]);
   const previewUrlRef = useRef<string | null>(null);
@@ -266,6 +281,8 @@ export function ReportModelEditor({ identity, model, saveTabId,
 
   return (
     <ReportDesigner
+      readOnly={!canUpdate}
+      permissionDenied={permissionState.status === "ready" && !canView}
       value={definition}
       onChange={setDefinition}
       onSave={() => void save().catch(() => undefined)}

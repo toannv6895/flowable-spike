@@ -13,6 +13,7 @@ import {
 } from "./designerModel";
 import { FIELD_TYPE_LABEL } from "./designerUi";
 import type { ReportDefinition } from "./reportTypes";
+import { useModalFocusTrap } from "./modalFocusTrap";
 
 /**
  * Table wizard: columns -> group/sort -> totals. Produces the table,
@@ -26,6 +27,7 @@ export function TableWizard({ open, def, onCancel, onOk }: {
   onCancel: () => void;
   onOk: (next: ReportDefinition, ref: ElementRef | null) => void;
 }) {
+  useModalFocusTrap(open);
   const [step, setStep] = useState(0);
   const [columns, setColumns] = useState<string[]>([]);
   const [groups, setGroups] = useState<string[]>([]);
@@ -239,7 +241,7 @@ export function TableWizard({ open, def, onCancel, onOk }: {
                   .filter((f) => !groups.includes(f.key))
                   .map((f) => ({ value: f.key, label: f.label }))}
                 onChange={setSortField} />
-              <Segmented size="small" value={sortDir}
+              <Segmented size="small" value={sortDir} aria-label="Chiều sắp xếp"
                 onChange={(v) => setSortDir(v as "ASC" | "DESC")}
                 options={[
                   { value: "ASC", label: "Tăng" },

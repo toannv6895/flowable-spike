@@ -133,7 +133,7 @@ export default function PagelessViewer({ value, parameters = {},
 
   const sampleRows = useMemo(
     () => filterSampleRows(rowCount, query, value.dataset.fields,
-      (f, row) => sampleValue(f, row)),
+      (f, row) => sampleValue(f, row, value.locale)),
     [rowCount, query, value.dataset.fields]);
   const totalRows = real ? feedState.total : sampleRows.length;
   const win = computePagelessWindow(
@@ -213,7 +213,7 @@ export default function PagelessViewer({ value, parameters = {},
   };
 
   const sv = (field: DatasetField | undefined, row = 0) =>
-    field ? sampleValue(field, row) : "—";
+    field ? sampleValue(field, row, value.locale) : "—";
   const fieldOf = (key?: string) =>
     value.dataset.fields.find((f) => f.key === key);
   /** Cell text: real feed value (masked -> bullets) or sample. */
@@ -223,7 +223,7 @@ export default function PagelessViewer({ value, parameters = {},
     if (!field) return "—";
     return formatPagelessCell(field,
       feedState.rows[rowIndex]?.[field.key],
-      feedState.masked.has(field.key));
+      feedState.masked.has(field.key), value.locale);
   };
 
   const toggleSort = (fieldKey: string) => {
@@ -446,10 +446,10 @@ export default function PagelessViewer({ value, parameters = {},
                     {c.footerExpression
                       ? real
                         ? formatPagelessTotal(
-                          feedState.totals[c.key])
+                          feedState.totals[c.key], value.locale)
                         : pagelessFooterValue(value.dataset.fields,
                           c.footerExpression, sampleRows,
-                          (f, row) => sampleValue(f, row))
+                          (f, row) => sampleValue(f, row, value.locale), value.locale)
                       : i === 0 ? "Tổng cộng" : ""}
                   </td>
                 ))}
@@ -466,14 +466,14 @@ export default function PagelessViewer({ value, parameters = {},
     : feedState.status === "loading"
       ? "Đang tải dữ liệu thật…"
       : real
-        ? `${totalRows.toLocaleString("vi-VN")} dòng`
+        ? `${totalRows.toLocaleString(value.locale)} dòng`
           + (feedState.rows.length < totalRows
             ? ` · đã tải ${feedState.rows.length
-              .toLocaleString("vi-VN")}` : "")
+              .toLocaleString(value.locale)}` : "")
           + (feedState.totalsTruncated
             ? " · tổng chưa tính hết tập lớn" : "")
-        : `${sampleRows.length.toLocaleString("vi-VN")}/`
-          + `${rowCount.toLocaleString("vi-VN")} dòng mẫu`;
+        : `${sampleRows.length.toLocaleString(value.locale)}/`
+          + `${rowCount.toLocaleString(value.locale)} dòng mẫu`;
 
   return (
     <div className="rd-pageless" data-region="report.pageless">
