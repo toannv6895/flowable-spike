@@ -24,9 +24,9 @@ import com.example.spike.report.domain.ReportDefinitionValidator;
  *
  * <p>Authorisation here is group-based (admin/designer/
  * access-modeling-write for design and publish, admin only for
- * ACL replacement) on top of the flat RBAC route gate; HTTP
- * wiring for these operations lands with its RBAC route in a
- * later slice, so this service is the contract that slice calls.
+ * ACL replacement) on top of the flat RBAC route gate
+ * (report:report:update for every /definitions/ path); HTTP
+ * wiring is ReportDefinitionController.
  */
 @Service
 public class ReportDefinitionService {
@@ -72,11 +72,19 @@ public class ReportDefinitionService {
         ReportPolicyStore store = requireStore();
         String key = requireKey(definition);
         enforceAcl(store, tenant, user, groups, key, "design");
-        validate(definition);
+        // version/status/contentHash are server-owned: strip the
+        // client echo (stale hash after an edit, or a spoofed
+        // "published") before validation, then stamp fresh ones.
+        Map<String, Object> content = new LinkedHashMap<>(
+                definition);
+        content.remove("version");
+        content.remove("status");
+        content.remove("contentHash");
+        validate(content);
         int version = store.findDraft(tenant, key)
                 .map(ReportPolicyStore.StoredDefinition::version)
                 .orElseGet(() -> store.maxVersion(tenant, key) + 1);
-        Map<String, Object> stamped = stamp(definition, version,
+        Map<String, Object> stamped = stamp(content, version,
                 "draft");
         return store.upsertDraft(
                 new ReportPolicyStore.StoredDefinition(
@@ -139,6 +147,18 @@ public class ReportDefinitionService {
             throw new DefinitionRefused(
                     "Không có quyền với báo cáo này", true);
         }
+    }
+
+    /** ACL read for designers/admins (same surface as versions). */
+    public List<ReportAclPolicy.Entry> aclEntries(
+            String tenant, String user, Set<String> groups,
+            String reportKey) {
+        requireDesigner(groups);
+        if (reportKey == null || reportKey.isBlank()) {
+            throw new DefinitionRefused(
+                    "Thiếu khoá báo cáo", false);
+        }
+        return requireStore().aclEntries(tenant, reportKey);
     }
 
     /** ACL replacement is admin-only: it grants data exfiltration. */

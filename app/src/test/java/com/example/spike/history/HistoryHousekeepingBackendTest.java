@@ -441,9 +441,10 @@ class HistoryHousekeepingBackendTest {
     private void seedScopedAudit(String scopeId, String scopeType) {
         jdbc.update("insert into unified_audit (tenant_id, category,"
                 + " action, actor_type, actor, outcome, scope_type,"
-                + " scope_id, created_at) values (?,?,?,?,?,?,?,?,?)",
+                + " scope_id, sensitive, created_at)"
+                + " values (?,?,?,?,?,?,?,?,?,?)",
                 tenant, "BUSINESS", "hk.seed", "USER", "olivia", "SUCCESS",
-                scopeType, scopeId,
+                scopeType, scopeId, false,
                 java.sql.Timestamp.from(Instant.now()));
     }
 

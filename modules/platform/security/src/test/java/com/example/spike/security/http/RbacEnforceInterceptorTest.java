@@ -272,6 +272,23 @@ class RbacEnforceInterceptorTest {
                 "u-m", "access-modeling-write").passed()).isTrue();
         assertThat(call("POST", "/api/report-templates/export",
                 "u-m", "access-modeling-write").passed()).isTrue();
+        // Definitions (draft/publish/versions/ACL): be mat thiet
+        // ke, view khong du, update/legacy modeler duoc.
+        for (String path : new String[] {
+                "/api/report-templates/definitions/invoice/draft",
+                "/api/report-templates/definitions/invoice/publish",
+                "/api/report-templates/definitions/invoice/versions",
+                "/api/report-templates/definitions/invoice/acl"}) {
+            assertThat(call("POST", path, "u-rview", null).passed())
+                    .as(path).isFalse();
+            assertThat(call("POST", path, "u-rupdate", null)
+                    .passed()).as(path).isTrue();
+            assertThat(call("POST", path, "u-d", "access-design")
+                    .passed()).as(path).isFalse();
+            assertThat(call("POST", path, "u-m",
+                    "access-modeling-write").passed())
+                    .as(path).isTrue();
+        }
     }
 
     @Test

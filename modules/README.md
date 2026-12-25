@@ -182,7 +182,7 @@ bãi chứa, charter chốt, folder nhóm không pom.
 <!-- generated:deps -->
 <!-- Sinh từ dependency nội bộ khai trong pom từng module (Maven graph) bằng `tools/arch/check-index --write`. Không sửa tay đoạn này; `--check` so khớp từng dòng. Mũi tên A --> B nghĩa là A phụ thuộc B. -->
 
-Tổng: 42 module, 245 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 42 module).
+Tổng: 42 module, 247 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 42 module).
 
 ```mermaid
 flowchart LR
@@ -481,6 +481,8 @@ flowchart LR
   workspaceapp --> governance
   workspaceapp --> kernel
   workspaceapp --> page
+  workspaceapp --> recordstore
+  workspaceapp --> security
 ```
 
 | Module | Phụ thuộc nội bộ trực tiếp |
@@ -526,6 +528,6 @@ flowchart LR
 | `testmodel` | `bpmn`, `cmmn`, `design`, `dmn`, `form`, `kernel` |
 | `usermodel` | `design`, `kernel` |
 | `work` | `assignment`, `audit`, `bpmn`, `cmmn`, `content`, `engineshared`, `form`, `identity`, `kernel`, `notification`, `org`, `page`, `recordstore`, `search`, `security`, `sla`, `web` |
-| `workspaceapp` | `design`, `engineshared`, `governance`, `kernel`, `page` |
+| `workspaceapp` | `design`, `engineshared`, `governance`, `kernel`, `page`, `recordstore`, `security` |
 | `app` (assembly, ngoài 42) | `kernel`, `bpmn`, `cmmn`, `dmn`, `engineshared`, `action`, `assignment`, `audit`, `comments`, `content`, `dashboard`, `datadictionary`, `dataobject`, `decisionservice`, `eventregistry`, `expression`, `form`, `history`, `identity`, `masterdata`, `notification`, `org`, `page`, `query`, `recordmodel`, `recordstore`, `report`, `search`, `secrets`, `security`, `serviceregistry`, `sla`, `web`, `businessapimodel`, `design`, `governance`, `hub`, `inspect`, `testmodel`, `usermodel`, `work`, `workspaceapp` |
 <!-- /generated:deps -->

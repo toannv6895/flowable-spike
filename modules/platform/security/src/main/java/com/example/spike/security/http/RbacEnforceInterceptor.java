@@ -215,6 +215,15 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
                     RbacSurface.DESIGN, false, user, groups);
             boolean designWrite = RbacSurfaceGate.legacyAllowed(
                     RbacSurface.DESIGN, true, user, groups);
+            if (path.contains("/definitions/")) {
+                // Draft/publish/versions/ACL la be mat thiet ke:
+                // update cho ca doc versions/ACL; thay ACL con
+                // bi service khoa admin-only o lop trong.
+                return new Route(RbacSurface.DESIGN,
+                        "report:report:update", designWrite,
+                        "access-modeling-write",
+                        List.of("design:model:update"));
+            }
             if (path.endsWith("/preview/sample")
                     || path.endsWith("/validate")) {
                 return new Route(RbacSurface.DESIGN,
