@@ -107,8 +107,6 @@ public final class JasperReportRenderer {
 
     private final ReportDefinitionValidator validator =
             new ReportDefinitionValidator();
-    private final JasperDesignCompiler compiler =
-            new JasperDesignCompiler();
     private final Limits limits;
 
     // Compiled-report cache theo hash dinh nghia + governor limits
@@ -412,7 +410,13 @@ public final class JasperReportRenderer {
         if (cached != null) {
             return cached;
         }
-        JasperDesign design = compiler.compile(definition);
+        // Fresh compiler per definition: it holds per-compile state
+        // (synthetic footer aggregate variables); sharing one instance
+        // across definitions leaks that state into the next compile
+        // (variable referenced but never added) and races under
+        // concurrent renders.
+        JasperDesign design =
+                new JasperDesignCompiler().compile(definition);
         applyGovernors(design, format);
         JasperReport report =
                 JasperCompileManager.compileReport(design);
