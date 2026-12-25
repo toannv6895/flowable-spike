@@ -100,6 +100,7 @@ public final class ReportDefinitionValidator {
             Map.entry("SPARKLINE", Set.of("sparkline")),
             Map.entry("MAP", Set.of("map")),
             Map.entry("HYPERLINK", Set.of("text", "hyperlink")),
+            Map.entry("PAGE_NUMBER", Set.of("pageNumber")),
             Map.entry("DATE_TIME", Set.of("expression", "format")));
     private static final Set<String> CHART_TYPES =
             Set.of("BAR", "LINE", "AREA", "PIE", "DOUGHNUT");
@@ -683,8 +684,9 @@ public final class ReportDefinitionValidator {
                             "Định dạng ngày giờ không thuộc danh sách cho phép");
                 }
             }
+            case "PAGE_NUMBER" -> validatePageNumber(ctx, element, path);
             default -> {
-                // LINE, SHAPE, PAGE_NUMBER, PAGE_BREAK: no extra props.
+                // LINE, SHAPE, PAGE_BREAK: no extra props.
             }
         }
     }
@@ -731,6 +733,133 @@ public final class ReportDefinitionValidator {
         }
     }
 
+    private void validatePageNumber(Ctx ctx, Map<String, Object> element,
+                                    String path) {
+        Map<String, Object> props = map(element.get("pageNumber"));
+        if (props == null) {
+            if (element.containsKey("pageNumber")) {
+                ctx.error("REPORT_PAGE_NUMBER_PROPS", path + ".pageNumber",
+                        "Cấu hình số trang phải là đối tượng");
+            }
+            return;
+        }
+        checkUnknownKeys(ctx, props, Set.of("mode"),
+                path + ".pageNumber", "REPORT_PAGE_NUMBER_PROPS");
+        String mode = str(props.get("mode"));
+        if (mode != null && !Set.of("CURRENT", "CURRENT_TOTAL").contains(mode)) {
+            ctx.error("REPORT_PAGE_NUMBER_PROPS", path + ".pageNumber.mode",
+                    "Số trang chỉ nhận trang hiện tại hoặc trang trên tổng");
+        }
+    }
+
+    private void validateTableStyle(Ctx ctx, Map<String, Object> table,
+                                    String path) {
+        Map<String, Object> style = map(table.get("style"));
+        if (style == null) {
+            if (table.containsKey("style")) {
+                ctx.error("REPORT_TABLE_PROPS", path + ".table.style",
+                        "Kiểu bảng phải là đối tượng");
+            }
+        } else {
+            checkUnknownKeys(ctx, style,
+                    Set.of("borderPreset", "borderStyle", "borderColor",
+                            "borderWidthPt", "headerBackgroundColor",
+                            "headerColor", "headerBold", "zebra",
+                            "oddRowColor", "evenRowColor",
+                            "footerBackgroundColor", "footerBold",
+                            "footerSpacingMm"),
+                    path + ".table.style", "REPORT_TABLE_PROPS");
+            String preset = str(style.get("borderPreset"));
+            if (preset != null && !Set.of("GRID", "HORIZONTAL", "OUTER",
+                    "NONE").contains(preset)) {
+                ctx.error("REPORT_TABLE_PROPS",
+                        path + ".table.style.borderPreset",
+                        "Kiểu viền bảng không thuộc danh sách cho phép");
+            }
+            String borderStyle = str(style.get("borderStyle"));
+            if (borderStyle != null && !Set.of("SOLID", "DASHED", "DOTTED",
+                    "DOUBLE").contains(borderStyle)) {
+                ctx.error("REPORT_TABLE_PROPS",
+                        path + ".table.style.borderStyle",
+                        "Kiểu nét viền không thuộc danh sách cho phép");
+            }
+            for (String colorProp : List.of("borderColor",
+                    "headerBackgroundColor", "headerColor", "oddRowColor",
+                    "evenRowColor", "footerBackgroundColor")) {
+                Object raw = style.get(colorProp);
+                if (raw != null && !(raw instanceof String hex
+                        && hex.matches("#[0-9A-Fa-f]{6}"))) {
+                    ctx.error("REPORT_TABLE_PROPS",
+                            path + ".table.style." + colorProp,
+                            "Màu bảng phải dạng #RRGGBB");
+                }
+            }
+            for (String boolProp : List.of("headerBold", "zebra",
+                    "footerBold")) {
+                if (style.containsKey(boolProp)
+                        && !(style.get(boolProp) instanceof Boolean)) {
+                    ctx.error("REPORT_TABLE_PROPS",
+                            path + ".table.style." + boolProp,
+                            "Thuộc tính kiểu bảng phải là đúng/sai");
+                }
+            }
+            if (style.containsKey("borderWidthPt")
+                    && (!(style.get("borderWidthPt") instanceof Number width)
+                            || !Double.isFinite(width.doubleValue())
+                            || width.doubleValue() < 0.25
+                            || width.doubleValue() > 3)) {
+                ctx.error("REPORT_TABLE_PROPS",
+                        path + ".table.style.borderWidthPt",
+                        "Độ dày viền phải từ 0,25 đến 3pt");
+            }
+            if (style.containsKey("footerSpacingMm")
+                    && (!(style.get("footerSpacingMm") instanceof Number gap)
+                            || !Double.isFinite(gap.doubleValue())
+                            || gap.doubleValue() < 0
+                            || gap.doubleValue() > 20)) {
+                ctx.error("REPORT_TABLE_PROPS",
+                        path + ".table.style.footerSpacingMm",
+                        "Khoảng cách chân bảng phải từ 0 đến 20mm");
+            }
+        }
+        Map<String, Object> rowNumber = map(table.get("rowNumber"));
+        if (rowNumber == null) {
+            if (table.containsKey("rowNumber")) {
+                ctx.error("REPORT_TABLE_PROPS", path + ".table.rowNumber",
+                        "Cấu hình cột số thứ tự phải là đối tượng");
+            }
+            return;
+        }
+        checkUnknownKeys(ctx, rowNumber,
+                Set.of("enabled", "scope", "label", "widthMm"),
+                path + ".table.rowNumber", "REPORT_TABLE_PROPS");
+        if (rowNumber.containsKey("enabled")
+                && !(rowNumber.get("enabled") instanceof Boolean)) {
+            ctx.error("REPORT_TABLE_PROPS",
+                    path + ".table.rowNumber.enabled",
+                    "Hiện cột số thứ tự phải là đúng/sai");
+        }
+        String scope = str(rowNumber.get("scope"));
+        if (scope != null && !Set.of("REPORT", "GROUP").contains(scope)) {
+            ctx.error("REPORT_TABLE_PROPS", path + ".table.rowNumber.scope",
+                    "Đếm số thứ tự chỉ nhận toàn bảng hoặc mỗi nhóm");
+        }
+        String label = str(rowNumber.get("label"));
+        if (rowNumber.containsKey("label")
+                && (label == null || label.length() > 50)) {
+            ctx.error("REPORT_TABLE_PROPS", path + ".table.rowNumber.label",
+                    "Nhãn số thứ tự tối đa 50 ký tự");
+        }
+        if (rowNumber.containsKey("widthMm")
+                && (!(rowNumber.get("widthMm") instanceof Number width)
+                        || !Double.isFinite(width.doubleValue())
+                        || width.doubleValue() < 6
+                        || width.doubleValue() > 30)) {
+            ctx.error("REPORT_TABLE_PROPS", path + ".table.rowNumber.widthMm",
+                    "Rộng cột số thứ tự phải từ 6 đến 30mm");
+        }
+    }
+
     private void validateTable(Ctx ctx, Map<String, Object> element, String path,
                                double widthMm, double xMm,
                                double printableMm) {
@@ -741,7 +870,8 @@ public final class ReportDefinitionValidator {
         }
         checkUnknownKeys(ctx, table,
                 Set.of("columns", "repeatHeader", "headerMode",
-                        "overflowPolicy", "columnGroups"),
+                        "overflowPolicy", "columnGroups", "style",
+                        "rowNumber"),
                 path + ".table", "REPORT_TABLE_PROPS");
         if (table.containsKey("repeatHeader")
                 && !(table.get("repeatHeader") instanceof Boolean)) {
@@ -760,6 +890,7 @@ public final class ReportDefinitionValidator {
             ctx.error("REPORT_TABLE_PROPS", path + ".table.overflowPolicy",
                     "Cách xử lý tràn cột không thuộc danh sách cho phép");
         }
+        validateTableStyle(ctx, table, path);
         validateColumnGroups(ctx, table.get("columnGroups"), path, 0,
                 new int[]{0});
         List<?> rawColumns = rawList(table.get("columns"));

@@ -65,6 +65,7 @@ export function createEmptyReport(key: string, name: string): ReportDefinition {
           {
             key: "pageNumber",
             type: "PAGE_NUMBER",
+            pageNumber: { mode: "CURRENT_TOTAL" },
             x: mm(150),
             y: mm(0),
             width: mm(36),
@@ -221,7 +222,8 @@ export function defaultElement(
         format: "dd/MM/yyyy HH:mm",
       };
     case "PAGE_NUMBER":
-      return { ...base, x: mm(Math.max(0, width - 36)), width: w(36), height: mm(6) };
+      return { ...base, x: mm(Math.max(0, width - 36)), width: w(36),
+        height: mm(6), pageNumber: { mode: "CURRENT_TOTAL" } };
     case "PAGE_BREAK":
       return { ...base, width: mm(width), height: mm(4) };
     case "TOC":
@@ -978,7 +980,11 @@ export function buildTableElement(
   return {
     key: nextKey("table"), type: "TABLE", x: mm(0), y: mm(0),
     width: mm(printableWidthMm(def)), height: mm(30),
-    table: { repeatHeader, columns },
+    table: {
+      repeatHeader, columns,
+      style: { borderPreset: "GRID", zebra: false, footerSpacingMm: 3 },
+      rowNumber: { enabled: false, scope: "REPORT", label: "STT", widthMm: 12 },
+    },
   };
 }
 

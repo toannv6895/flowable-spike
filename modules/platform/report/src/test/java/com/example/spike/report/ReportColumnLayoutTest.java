@@ -322,10 +322,10 @@ class ReportColumnLayoutTest {
         assertEquals(2, detail.getElements().length);
         JRElement detailAmount = detail.getElements()[1];
         JRDesignBand summary = (JRDesignBand) design.getSummary();
-        assertEquals(1, summary.getElements().length);
-        assertEquals(detailAmount.getX(), summary.getElements()[0].getX());
+        assertEquals(2, summary.getElements().length, "blank footer cell keeps border continuous");
+        assertEquals(detailAmount.getX(), summary.getElements()[1].getX());
         assertEquals(detailAmount.getWidth(),
-                summary.getElements()[0].getWidth());
+                summary.getElements()[1].getWidth());
         // Flex customer absorbs surplus: total fills 186mm in pt.
         int totalPt = detail.getElements()[0].getWidth()
                 + detailAmount.getWidth();
@@ -334,11 +334,11 @@ class ReportColumnLayoutTest {
         JRDesignBand groupFooter = (JRDesignBand) ((JRDesignSection)
                 design.getGroupsMap().get("byRegion")
                         .getGroupFooterSection()).getBandsList().get(0);
-        assertEquals(1, groupFooter.getElements().length);
+        assertEquals(2, groupFooter.getElements().length);
         assertEquals(detailAmount.getX(),
-                groupFooter.getElements()[0].getX());
+                groupFooter.getElements()[1].getX());
         assertEquals(detailAmount.getWidth(),
-                groupFooter.getElements()[0].getWidth());
+                groupFooter.getElements()[1].getWidth());
         assertTrue(design.getVariablesMap().values().stream().anyMatch(v ->
                 "byRegion".equals(v.getResetGroup())));
     }
