@@ -31,7 +31,7 @@ describe("report designer i18n", () => {
 
   it("mọi key dùng trong ReportDesigner.tsx có trong fragment và ngược lại", () => {
     const used = new Set(
-      [...tsx.matchAll(/.(reportDesigner\.[A-Za-z0-9]+)./g)]
+      [...tsx.matchAll(/'(reportDesigner\.[A-Za-z0-9]+)'/g)]
         .map((m) => m[1]));
     expect([...used].sort())
       .toEqual(Object.keys(designerMessages.vi).sort());
