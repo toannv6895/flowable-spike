@@ -269,8 +269,8 @@
 }
 .rd-printable[data-grid] {
   background-image:
-    linear-gradient(to right, var(--ds-border-subtle) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--ds-border-subtle) 1px, transparent 1px);
+    linear-gradient(to right, color-mix(in srgb, var(--ds-border-subtle) 45%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--ds-border-subtle) 45%, transparent) 1px, transparent 1px);
 }
 .rd-guide { position: absolute; z-index: 6; pointer-events: none; background: var(--ds-primary); }
 .rd-guide-x { top: 0; bottom: 0; width: 1px; }
