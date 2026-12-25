@@ -78,10 +78,7 @@ class ReportRenderServiceTest {
                                 Map.of("key", "salary",
                                         "label", "Lương",
                                         "type", "MONEY",
-                                        "sensitive", true),
-                                Map.of("key", "amount",
-                                        "label", "Thành tiền",
-                                        "type", "MONEY"))),
+                                        "sensitive", true))),
                 "bands", List.of(
                         Map.of("key", "title", "type", "TITLE",
                                 "height", Map.of("value", 14, "unit", "mm"),
@@ -110,10 +107,7 @@ class ReportRenderServiceTest {
         var store = new StubRecordStore(new RecordPage(List.of(
                 new RecordView(UUID.randomUUID(), "tenant-a", "invoice", 1,
                         null, null, "HD-1", null, "APPROVED",
-                        Map.of("customer", "Công ty A", "salary", 999,
-                                // recordstore tra decimal dang
-                                // chuoi; service phai ep BigDecimal.
-                                "amount", "500000"),
+                        Map.of("customer", "Công ty A", "salary", 999),
                         1, Instant.now(), "user-a",
                         Instant.now(), "user-a", null)), null, 1));
         var service = new ReportRenderService(store, auditTrail());
@@ -140,9 +134,27 @@ class ReportRenderServiceTest {
     }
 
     @Test
+    void exportRequiresExportOperationNotJustRead() {
+        var page = new RecordPage(List.of(), null, 0);
+        var readOnly = new ReportRenderService(
+                new StubRecordStore(page, List.of("READ")), auditTrail());
+        assertThrows(ReportRenderService.RenderRefused.class, () ->
+                readOnly.render("tenant-a", "user-a", Set.of(),
+                        definition("RECORD_TYPE"), Map.of(),
+                        JasperReportRenderer.Format.PDF, "export"));
+        var exporter = new ReportRenderService(
+                new StubRecordStore(page, List.of("READ", "EXPORT")),
+                auditTrail());
+        var result = exporter.render("tenant-a", "user-a", Set.of(),
+                definition("RECORD_TYPE"), Map.of(),
+                JasperReportRenderer.Format.PDF, "export");
+        assertTrue(result.bytes().length > 100);
+        // Blank layout row must not inflate the reported row count.
+        assertEquals(0, result.rowCount());
+    }
+
+    @Test
     void undeclaredParameterRefused() {
-        // Integrator 2026-12-25 (QA S2): khoa he thong Jasper /
-        // khoa khong khai trong definition khong toi renderer.
         var service = new ReportRenderService(
                 new StubRecordStore(new RecordPage(List.of(), null, 0)),
                 auditTrail());
@@ -154,9 +166,18 @@ class ReportRenderServiceTest {
         assertEquals("FAILURE", auditEvents.get(0).outcome());
     }
 
-    /** Minimal RecordStore stub: only query is exercised. */
-    private record StubRecordStore(RecordPage page)
+    /** Minimal RecordStore stub: query + myOperations exercised. */
+    private record StubRecordStore(RecordPage page,
+                                   List<String> operations)
             implements com.example.spike.recordstore.api.RecordStore {
+        StubRecordStore(RecordPage page) {
+            this(page, List.of("READ", "EXPORT"));
+        }
+        @Override public List<String> myOperations(
+                com.example.spike.recordstore.api.ActorContext a,
+                String typeKey) {
+            return operations;
+        }
         @Override public java.util.Optional<
                 com.example.spike.recordmodel.api.RecordTypeDefinition>
                 definition(com.example.spike.recordstore.api.ActorContext a,

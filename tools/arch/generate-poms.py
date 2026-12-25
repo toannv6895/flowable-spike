@@ -80,6 +80,7 @@ VERSIONS = {
     "org.hibernate:hibernate-core": "${hibernate.version}",
     "com.nimbusds:nimbus-jose-jwt": "10.4",
     "com.github.librepdf:openpdf": "1.3.43",
+    "com.google.zxing:core": "3.5.3",
 }
 VERSION_PREFIXES = [
     ("org.flowable:", "${flowable.version}"),

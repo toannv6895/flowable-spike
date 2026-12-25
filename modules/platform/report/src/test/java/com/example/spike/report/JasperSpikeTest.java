@@ -264,4 +264,45 @@ class JasperSpikeTest {
         byte[] pdf = renderer.render(def, rows, Map.of(), JasperReportRenderer.Format.PDF);
         assertTrue(new String(pdf, 0, 4).equals("%PDF"));
     }
+
+    @Test
+    void barcodeQrAndChartRender() throws Exception {
+        Map<String, Object> def = base("thong-ke", "Thống kê");
+        def.put("dataset", Map.of(
+                "sourceType", "RECORD_TYPE", "sourceKey", "sale",
+                "fields", List.of(field("month", "STRING"),
+                        field("amount", "MONEY"),
+                        field("code", "STRING"))));
+        Map<String, Object> chart = new LinkedHashMap<>();
+        chart.put("key", "chart"); chart.put("type", "CHART");
+        chart.put("x", mm(0)); chart.put("y", mm(0));
+        chart.put("width", mm(160)); chart.put("height", mm(80));
+        chart.put("chart", Map.of("chartType", "BAR", "title", "Doanh thu",
+                "categoryExpression", Map.of("kind", "FIELD", "ref", "month"),
+                "valueExpression", Map.of("kind", "FIELD", "ref", "amount")));
+        Map<String, Object> qr = new LinkedHashMap<>();
+        qr.put("key", "qr"); qr.put("type", "QR_CODE");
+        qr.put("x", mm(0)); qr.put("y", mm(82));
+        qr.put("width", mm(30)); qr.put("height", mm(30));
+        qr.put("expression", Map.of("kind", "FIELD", "ref", "code"));
+        Map<String, Object> barcode = new LinkedHashMap<>(qr);
+        barcode.put("key", "barcode"); barcode.put("type", "BARCODE");
+        barcode.put("x", mm(40)); barcode.put("width", mm(60));
+        barcode.put("height", mm(15));
+        def.put("bands", List.of(
+                Map.of("key", "title", "type", "TITLE", "height", mm(14),
+                        "elements", List.of(textElement("t", "THỐNG KÊ", 0, 160))),
+                Map.of("key", "detail", "type", "DETAIL", "height", mm(6),
+                        "elements", List.of(fieldElement("m", "month", 0, 60, null))),
+                Map.of("key", "summary", "type", "SUMMARY", "height", mm(115),
+                        "elements", List.of(chart, qr, barcode))));
+        List<Map<String, Object>> rows = List.of(
+                Map.of("month", "01/2026", "amount", new BigDecimal("1200000"), "code", "HD-001"),
+                Map.of("month", "02/2026", "amount", new BigDecimal("1800000"), "code", "HD-002"));
+        byte[] pdf = renderer.render(def, rows, Map.of(),
+                JasperReportRenderer.Format.PDF);
+        assertTrue(pdf.length > 1000);
+        assertEquals("%PDF", new String(pdf, 0, 4,
+                java.nio.charset.StandardCharsets.US_ASCII));
+    }
 }

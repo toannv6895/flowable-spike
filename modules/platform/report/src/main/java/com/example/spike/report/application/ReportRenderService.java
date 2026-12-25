@@ -1,5 +1,6 @@
 package com.example.spike.report.application;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -41,6 +42,7 @@ public class ReportRenderService {
     }
 
     private static final int TENANT_MAX_ROWS = 10_000;
+    static final int MAX_OUTPUT_BYTES = 20 * 1024 * 1024;
 
     private final RecordStore recordStore;
     private final AuditTrail auditTrail;
@@ -62,17 +64,20 @@ public class ReportRenderService {
         String reportKey = String.valueOf(
                 definition.getOrDefault("key", "report"));
         try {
-            List<Map<String, Object>> rows = resolveRows(
-                    tenant, user, groups, definition);
+            ResolvedRows resolved = resolveRows(
+                    tenant, user, groups, definition, action);
             byte[] bytes = renderer.render(
-                    definition, rows,
+                    definition, resolved.rows(),
                     allowedParameters(definition, parameters), format);
+            if (bytes.length > MAX_OUTPUT_BYTES) {
+                throw new RenderRefused(
+                        "Báo cáo vượt giới hạn dung lượng xuất");
+            }
             audit(tenant, user, reportKey, action, format,
-                    rows.size(), started, "SUCCESS");
-            return new RenderResult(bytes, rows.size(), format);
+                    resolved.realRowCount(), started, "SUCCESS");
+            return new RenderResult(bytes, resolved.realRowCount(),
+                    format);
         } catch (Exception e) {
-            // Nguyen nhan chi o log server; client nhan thong bao
-            // da sanitize (integrator 2026-12-25).
             LOG.warn("Report render failed action={} tenant={} "
                     + "report={}: {}", action, tenant, reportKey,
                     e.getMessage());
@@ -90,9 +95,13 @@ public class ReportRenderService {
     }
 
     @SuppressWarnings("unchecked")
-    private List<Map<String, Object>> resolveRows(
+    private record ResolvedRows(List<Map<String, Object>> rows,
+                                int realRowCount) {
+    }
+
+    private ResolvedRows resolveRows(
             String tenant, String user, Set<String> groups,
-            Map<String, Object> definition) {
+            Map<String, Object> definition, String action) {
         Map<String, Object> dataset = definition.get("dataset")
                 instanceof Map<?, ?> map
                 ? (Map<String, Object>) map : Map.of();
@@ -109,8 +118,6 @@ public class ReportRenderService {
         int maxRows = dataset.get("maxRows") instanceof Number number
                 ? number.intValue() : TENANT_MAX_ROWS;
         if (maxRows < 1 || maxRows > TENANT_MAX_ROWS) {
-            // Fail-closed (integrator 2026-12-25, tu nhanh BE):
-            // khong cat lang du lieu vuot tran tenant.
             throw new RenderRefused("Giới hạn dòng không hợp lệ");
         }
 
@@ -120,6 +127,15 @@ public class ReportRenderService {
         }
         ActorContext actor = new ActorContext(
                 tenant, user, groups, ActorContext.Source.UI);
+        // Export/print takes data out of the system: READ alone is
+        // not enough, the data policy must grant EXPORT explicitly
+        // (Operation.EXPORT is a separate exfiltration surface).
+        if (!"preview".equals(action)
+                && !recordStore.myOperations(actor, sourceKey)
+                        .contains("EXPORT")) {
+            throw new RenderRefused(
+                    "Không có quyền xuất dữ liệu nguồn báo cáo");
+        }
         List<RecordQuery.SortKey> sort = new ArrayList<>();
         if (dataset.get("sort") instanceof List<?> list) {
             for (Object item : list) {
@@ -132,7 +148,7 @@ public class ReportRenderService {
         }
         RecordPage page = recordStore.query(actor, sourceKey,
                 new RecordQuery(null, sort, null,
-                        maxRows, 0));
+                        Math.min(maxRows, TENANT_MAX_ROWS), 0));
         if (page.totalCount() > maxRows) {
             throw new RenderRefused("Dữ liệu vượt giới hạn "
                     + maxRows + " dòng của báo cáo");
@@ -147,7 +163,8 @@ public class ReportRenderService {
                 if (Boolean.TRUE.equals(field.get("sensitive"))) {
                     row.put(key, null);
                 } else {
-                    row.put(key, coerceValue(field, view.data().get(key)));
+                    row.put(key, coerceValue(field,
+                            view.data().get(key)));
                 }
             }
             rows.add(row);
@@ -163,13 +180,14 @@ public class ReportRenderService {
             }
             rows.add(blank);
         }
-        return rows;
+        return new ResolvedRows(rows, (int) page.totalCount());
     }
 
     /**
      * Chi tham so khai trong definition moi toi renderer, gia tri
-     * scalar; khoa he thong cua Jasper (REPORT_*) va khoa la bi
-     * tu choi fail-closed (QA S2, tu nhanh BE 2026-12-25).
+     * scalar ep theo kieu khai; khoa he thong Jasper (REPORT_*)
+     * va khoa la bi tu choi fail-closed (QA S2, integrator
+     * 2026-12-25 tu nhanh BE).
      */
     @SuppressWarnings("unchecked")
     static Map<String, Object> allowedParameters(
@@ -206,10 +224,10 @@ public class ReportRenderService {
     }
 
     /**
-     * Ep gia tri ban ghi/tham so theo kieu khai trong definition:
-     * recordstore tra so thap phan dang chuoi chinh xac, Jasper
-     * can BigDecimal/LocalDate (integrator 2026-12-25, tu nhanh
-     * BE coerceScalar). Sai dinh dang la RenderRefused.
+     * Record store keeps decimals as strings for exactness; Jasper
+     * fields are typed (BigDecimal/LocalDate/LocalDateTime), so
+     * coerce by the declared dataset type. Unparseable values are
+     * refused, not silently nulled (integrator 2026-12-25).
      */
     static Object coerceValue(Map<String, Object> field, Object raw) {
         if (raw == null) {
@@ -218,12 +236,13 @@ public class ReportRenderService {
         String type = String.valueOf(field.get("type"));
         try {
             return switch (type) {
-                case "NUMBER", "MONEY" -> raw instanceof java.math.BigDecimal bd
-                        ? bd : new java.math.BigDecimal(
+                case "NUMBER", "MONEY" -> raw instanceof BigDecimal bd
+                        ? bd : new BigDecimal(
                                 String.valueOf(raw).trim());
                 case "DATE" -> raw instanceof java.time.LocalDate date
                         ? date : java.time.LocalDate.parse(
-                                String.valueOf(raw).trim());
+                                String.valueOf(raw).trim()
+                                        .substring(0, 10));
                 case "DATETIME" -> raw instanceof java.time.LocalDateTime time
                         ? time : java.time.LocalDateTime.parse(
                                 String.valueOf(raw).trim()

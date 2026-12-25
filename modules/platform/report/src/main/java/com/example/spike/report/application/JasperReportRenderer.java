@@ -5,7 +5,6 @@ import com.example.spike.report.domain.JasperDesignCompiler;
 import com.example.spike.report.domain.ReportDefinitionValidator;
 import net.sf.jasperreports.engine.DefaultJasperReportsContext;
 import net.sf.jasperreports.engine.JRException;
-import net.sf.jasperreports.engine.JRPropertiesUtil;
 import net.sf.jasperreports.engine.JasperCompileManager;
 import net.sf.jasperreports.engine.JasperFillManager;
 import net.sf.jasperreports.engine.JasperPrint;
@@ -21,13 +20,12 @@ import net.sf.jasperreports.pdf.JRPdfExporter;
 import net.sf.jasperreports.pdf.SimplePdfExporterConfiguration;
 
 import java.io.ByteArrayOutputStream;
-import java.io.IOException;
+import java.io.File;
 import java.io.InputStream;
-import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.security.CodeSource;
+import java.util.jar.JarFile;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -41,10 +39,6 @@ import java.util.Map;
  * re-run here so no caller can render an unvalidated definition.
  */
 public final class JasperReportRenderer {
-
-    private static final org.slf4j.Logger LOG =
-            org.slf4j.LoggerFactory.getLogger(
-                    JasperReportRenderer.class);
 
     public enum Format {
         PDF, XLSX, DOCX
@@ -64,96 +58,64 @@ public final class JasperReportRenderer {
         }
     }
 
-    private static volatile boolean compilerClasspathReady;
-
-    /**
-     * JasperReports biên dịch lớp biểu thức bằng javac với
-     * classpath lấy từ thuộc tính
-     * {@code net.sf.jasperreports.compiler.classpath} (mặc định
-     * {@code java.class.path}). Trong fat jar của Spring Boot,
-     * jasperreports nằm ở jar lồng BOOT-INF/lib nên javac không
-     * thấy JREvaluator và mọi render lỗi 422 (phát hiện khi chạy
-     * HTTP thật 2026-12-25; test surefire classpath phẳng không
-     * lộ). Trích jar engine ra file tạm một lần rồi trỏ compiler
-     * vào đó; classpath phẳng (dev/test) dùng thẳng file jar.
-     */
-    private static void ensureCompilerClasspath() throws JRException {
-        if (compilerClasspathReady) {
-            return;
-        }
-        synchronized (JasperReportRenderer.class) {
-            if (compilerClasspathReady) {
-                return;
-            }
-            try {
-                CodeSource source = JasperCompileManager.class
-                        .getProtectionDomain().getCodeSource();
-                URL location = source == null ? null
-                        : source.getLocation();
-                String classpath = null;
-                if (location != null
-                        && "file".equals(location.getProtocol())) {
-                    classpath = Path.of(location.toURI()).toString();
-                } else if (location != null) {
-                    // Boot fat jar: jar:nested:/app.jar/!BOOT-INF/lib/
-                    // jasperreports.jar!/ (hoac jar:file:/app.jar!/...).
-                    String spec = location.toString();
-                    if (spec.startsWith("jar:nested:")) {
-                        spec = spec.substring("jar:nested:".length());
-                    } else if (spec.startsWith("jar:")) {
-                        spec = spec.substring("jar:".length());
-                    }
-                    int bang = spec.indexOf("/!");
-                    String outer = bang > 0
-                            ? spec.substring(0, bang) : null;
-                    String inner = bang > 0
-                            ? spec.substring(bang + 2) : null;
-                    if (inner != null && inner.endsWith("!/")) {
-                        inner = inner.substring(0,
-                                inner.length() - 2);
-                    }
-                    if (outer != null
-                            && !outer.startsWith("file:")) {
-                        outer = "file:" + outer;
-                    }
-                    if (outer != null && inner != null
-                            && inner.endsWith(".jar")) {
-                        Path extracted = Files.createTempFile(
-                                "jasperreports-engine-", ".jar");
-                        extracted.toFile().deleteOnExit();
-                        try (java.util.jar.JarFile jar =
-                                new java.util.jar.JarFile(
-                                        Path.of(java.net.URI.create(
-                                                outer)).toFile());
-                             InputStream in = jar.getInputStream(
-                                     jar.getEntry(inner))) {
-                            Files.copy(in, extracted,
-                                    StandardCopyOption
-                                            .REPLACE_EXISTING);
-                        }
-                        classpath = extracted.toString();
-                    }
-                }
-                LOG.info("Report compiler classpath location={} "
-                        + "resolved={}", location, classpath);
-                if (classpath != null) {
-                    JRPropertiesUtil.getInstance(
-                            DefaultJasperReportsContext.getInstance())
-                            .setProperty("net.sf.jasperreports"
-                                    + ".compiler.classpath",
-                                    classpath);
-                }
-                compilerClasspathReady = true;
-            } catch (IOException | java.net.URISyntaxException e) {
-                throw new JRException(
-                        "Không chuẩn bị được classpath biên dịch"
-                                + " báo cáo", e);
-            }
-        }
-    }
-
     private final ReportDefinitionValidator validator = new ReportDefinitionValidator();
     private final JasperDesignCompiler compiler = new JasperDesignCompiler();
+
+    static {
+        ensureCompilerClasspath();
+    }
+
+    /**
+     * JasperReports compiles report expressions with javac, which
+     * cannot see jars nested inside the Spring Boot fat jar
+     * (BOOT-INF/lib). Extract the JasperReports jar once and point
+     * the compiler classpath at it; on a plain classpath (tests,
+     * exploded deployment) the code source is already a real file.
+     */
+    private static void ensureCompilerClasspath() {
+        try {
+            var source = JasperReport.class.getProtectionDomain()
+                    .getCodeSource();
+            if (source == null || source.getLocation() == null) {
+                return;
+            }
+            String location = source.getLocation().toString();
+            String classpath = null;
+            if (location.contains("BOOT-INF/lib/")) {
+                // jar:file:/app.jar!/BOOT-INF/lib/x.jar!/ (Boot 3)
+                // jar:nested:/app.jar/!BOOT-INF/lib/x.jar!/ (Boot 4)
+                int boot = location.indexOf("BOOT-INF/lib/");
+                String outer = location.substring(0, boot)
+                        .replaceFirst("^jar:(file:|nested:)", "")
+                        .replaceAll("[!/]+$", "");
+                String entry = location.substring(boot)
+                        .replaceAll("!/?$", "");
+                Path extracted = Files.createTempFile(
+                        "jasperreports-compiler-", ".jar");
+                try (JarFile jar = new JarFile(new File(outer));
+                     InputStream in = jar.getInputStream(
+                             jar.getEntry(entry))) {
+                    Files.copy(in, extracted,
+                            StandardCopyOption.REPLACE_EXISTING);
+                }
+                extracted.toFile().deleteOnExit();
+                classpath = extracted.toString();
+            } else if (location.startsWith("file:")
+                    && location.endsWith(".jar")) {
+                classpath = Path.of(source.getLocation().toURI())
+                        .toString();
+            }
+            if (classpath != null) {
+                String existing = System.getProperty("java.class.path", "");
+                DefaultJasperReportsContext.getInstance().setProperty(
+                        "net.sf.jasperreports.compiler.classpath",
+                        classpath + File.pathSeparator + existing);
+            }
+        } catch (Exception ignored) {
+            // Plain-classpath runs compile without this; a failure here
+            // surfaces as the usual Jasper compile error at render.
+        }
+    }
 
     public JasperPrint fill(Map<String, Object> definition,
                             List<Map<String, Object>> rows,
@@ -162,7 +124,6 @@ public final class JasperReportRenderer {
         if (!errors.isEmpty()) {
             throw new InvalidDefinition(errors);
         }
-        ensureCompilerClasspath();
         JasperReport report = JasperCompileManager.compileReport(
                 compiler.compile(definition));
         Map<String, Object> params = new HashMap<>();
