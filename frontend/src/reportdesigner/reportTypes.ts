@@ -65,15 +65,15 @@ export const CHART_TYPES: ChartType[] = [
   "COLUMN", "BAR", "LINE", "AREA", "PIE", "DONUT",
 ];
 
-export type BarcodeSymbology =
-  | "CODE128" | "CODE39" | "EAN13" | "EAN8" | "UPC_A" | "ITF";
-export const BARCODE_SYMBOLOGIES: BarcodeSymbology[] = [
-  "CODE128", "CODE39", "EAN13", "EAN8", "UPC_A", "ITF",
-];
+// Contract (contracts/report/report-definition.schema.json + server
+// validator): barcode accepts CODE128/EAN13 (QR only via QR_CODE).
+export type BarcodeSymbology = "CODE128" | "EAN13";
+export const BARCODE_SYMBOLOGIES: BarcodeSymbology[] = ["CODE128", "EAN13"];
 
-export type MatrixAggregation = "SUM" | "COUNT" | "AVERAGE" | "MIN" | "MAX";
+// Contract: matrix aggregation is SUM/COUNT/AVERAGE only.
+export type MatrixAggregation = "SUM" | "COUNT" | "AVERAGE";
 export const MATRIX_AGGREGATIONS: MatrixAggregation[] = [
-  "SUM", "COUNT", "AVERAGE", "MIN", "MAX",
+  "SUM", "COUNT", "AVERAGE",
 ];
 
 export type ChartProps = {

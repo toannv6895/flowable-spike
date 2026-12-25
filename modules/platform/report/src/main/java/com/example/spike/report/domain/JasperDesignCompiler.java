@@ -102,6 +102,17 @@ public final class JasperDesignCompiler {
 
     private final JasperExpressionCompiler expressions = new JasperExpressionCompiler();
 
+    /**
+     * Table element height is the canvas block height in the designer
+     * (wizard default 30mm); the printed row/header/footer height is one
+     * text line. Capping keeps FE-created definitions from printing
+     * 30mm-tall rows while leaving row-height definitions (6mm) intact.
+     */
+    private static final int TABLE_ROW_MAX_PT = 18;
+
+    /** Synthetic footer aggregate variables, keyed by function+argument. */
+    private final Map<String, String> footerVariables = new LinkedHashMap<>();
+
     private record Ctx(JasperDesign design, Map<String, String> fieldTypes) {
     }
 
@@ -289,7 +300,7 @@ public final class JasperDesignCompiler {
                 case "TITLE" -> design.setTitle(jr);
                 case "PAGE_HEADER" -> design.setPageHeader(mergeHeader(jr, table));
                 case "PAGE_FOOTER" -> design.setPageFooter(jr);
-                case "SUMMARY" -> design.setSummary(mergeSummary(jr, table));
+                case "SUMMARY" -> design.setSummary(mergeSummary(ctx, jr, table));
                 case "NO_DATA" -> design.setNoData(jr);
                 case "DETAIL" -> ((JRDesignSection) design.getDetailSection()).addBand(jr);
                 case "GROUP_HEADER" -> ((JRDesignSection) groups
@@ -301,7 +312,7 @@ public final class JasperDesignCompiler {
             }
         }
         if (table != null && !hasSummary && hasFooter(table)) {
-            design.setSummary(tableFooterBand(table));
+            design.setSummary(tableFooterBand(ctx, table));
         }
     }
 
@@ -321,11 +332,21 @@ public final class JasperDesignCompiler {
         for (Map<String, Object> element : list(band.get("elements"))) {
             addElement(ctx, jr::addElement, element);
         }
+        int contentBottom = 0;
         for (net.sf.jasperreports.engine.JRElement element : jr.getElements()) {
             int bottom = element.getY() + element.getHeight();
+            contentBottom = Math.max(contentBottom, bottom);
             if (bottom > jr.getHeight()) {
                 jr.setHeight(bottom);
             }
+        }
+        // A detail band holding a table repeats once per row: its height
+        // is the row height, so shrink the canvas band height to content.
+        boolean detailWithTable = "DETAIL".equals(str(band.get("type")))
+                && list(band.get("elements")).stream()
+                        .anyMatch(e -> "TABLE".equals(str(e.get("type"))));
+        if (detailWithTable && contentBottom > 0) {
+            jr.setHeight(contentBottom);
         }
         return jr;
     }
@@ -905,7 +926,8 @@ public final class JasperDesignCompiler {
                                  Map<String, Object> element) {
         int x = pt(lengthMm(map(element.get("x"))));
         int y = pt(lengthMm(map(element.get("y"))));
-        int height = Math.max(1, pt(lengthMm(map(element.get("height")))));
+        int height = Math.min(TABLE_ROW_MAX_PT,
+                Math.max(1, pt(lengthMm(map(element.get("height"))))));
         for (Map<String, Object> column : list(map(element.get("table")).get("columns"))) {
             int width = Math.max(1, pt(lengthMm(map(column.get("width")))));
             group.accept(textField(
@@ -918,7 +940,8 @@ public final class JasperDesignCompiler {
 
     private JRDesignBand tableHeaderBand(Map<String, Object> tableElement) {
         JRDesignBand band = new JRDesignBand();
-        int height = Math.max(14, pt(lengthMm(map(tableElement.get("height")))));
+        int height = Math.min(TABLE_ROW_MAX_PT,
+                Math.max(14, pt(lengthMm(map(tableElement.get("height"))))));
         band.setHeight(height);
         int x = pt(lengthMm(map(tableElement.get("x"))));
         for (Map<String, Object> column : list(map(tableElement.get("table")).get("columns"))) {
@@ -938,22 +961,73 @@ public final class JasperDesignCompiler {
         return band;
     }
 
-    private JRDesignBand tableFooterBand(Map<String, Object> tableElement) {
+    private JRDesignBand tableFooterBand(Ctx ctx, Map<String, Object> tableElement) {
         JRDesignBand band = new JRDesignBand();
-        int height = Math.max(14, pt(lengthMm(map(tableElement.get("height")))));
+        int height = Math.min(TABLE_ROW_MAX_PT,
+                Math.max(14, pt(lengthMm(map(tableElement.get("height"))))));
         band.setHeight(height);
         int x = pt(lengthMm(map(tableElement.get("x"))));
         for (Map<String, Object> column : list(map(tableElement.get("table")).get("columns"))) {
             int width = Math.max(1, pt(lengthMm(map(column.get("width")))));
             if (column.get("footerExpression") != null) {
                 band.addElement(textField(
-                        expressions.compile(map(column.get("footerExpression"))),
+                        expressions.compile(map(column.get("footerExpression")),
+                                aggregate -> footerVariable(ctx, aggregate)),
                         x, 0, width, height, "base", str(column.get("format")),
                         str(column.get("align")), null));
             }
             x += width;
         }
         return band;
+    }
+
+    /**
+     * Binds a footer aggregate (SUM(field) from the table wizard) to a
+     * synthetic report variable. The validator allows aggregates only in
+     * variables and table footers; without this the wizard's grand total
+     * validated but refused at render time.
+     */
+    private String footerVariable(Ctx ctx, Map<String, Object> aggregate) {
+        String function = str(aggregate.get("function"));
+        List<Map<String, Object>> args = list(aggregate.get("args"));
+        String argument = args.isEmpty() ? "null" : expressions.compile(args.get(0));
+        String cacheKey = function + "(" + argument + ")";
+        String existing = footerVariables.get(cacheKey);
+        if (existing != null) {
+            return "$V{" + existing + "}";
+        }
+        String base = "footer_" + function.toLowerCase(java.util.Locale.ROOT)
+                + "_" + argument.replaceAll("[^A-Za-z0-9_]", "_");
+        if (base.length() > 56) {
+            base = base.substring(0, 56);
+        }
+        String name = base;
+        int suffix = 2;
+        while (ctx.design().getVariablesMap().containsKey(name)) {
+            name = base + "_" + suffix;
+            suffix += 1;
+        }
+        JRDesignVariable variable = new JRDesignVariable();
+        variable.setName(name);
+        variable.setValueClass(BigDecimal.class);
+        variable.setCalculation(switch (function == null ? "SUM" : function) {
+            case "COUNT" -> CalculationEnum.COUNT;
+            case "AVERAGE" -> CalculationEnum.AVERAGE;
+            case "MIN" -> CalculationEnum.LOWEST;
+            case "MAX" -> CalculationEnum.HIGHEST;
+            default -> CalculationEnum.SUM;
+        });
+        variable.setExpression(expression(argument));
+        variable.setInitialValueExpression(expression("java.math.BigDecimal.ZERO"));
+        variable.setResetType(ResetTypeEnum.REPORT);
+        try {
+            ctx.design().addVariable(variable);
+        } catch (JRException e) {
+            throw new IllegalStateException(
+                    "Không tạo được biến tổng hợp chân bảng", e);
+        }
+        footerVariables.put(cacheKey, name);
+        return "$V{" + name + "}";
     }
 
     private JRDesignBand mergeHeader(JRDesignBand existing, Map<String, Object> table) {
@@ -968,11 +1042,12 @@ public final class JasperDesignCompiler {
         return header;
     }
 
-    private JRDesignBand mergeSummary(JRDesignBand existing, Map<String, Object> table) {
+    private JRDesignBand mergeSummary(Ctx ctx, JRDesignBand existing,
+                                      Map<String, Object> table) {
         if (table == null || !hasFooter(table)) {
             return existing;
         }
-        JRDesignBand footer = tableFooterBand(table);
+        JRDesignBand footer = tableFooterBand(ctx, table);
         int offset = existing.getHeight();
         footer.setHeight(offset + footer.getHeight());
         for (Object element : existing.getElements()) {

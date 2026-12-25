@@ -1,10 +1,47 @@
 /* Report designer desktop: rail+panel | A4 band canvas | properties.
-   Tokens only (--ds-*); panel fill, one primary, icon toolbar. */
+   Tokens only (--ds-*); panel fill, one primary, icon toolbar.
+   Panel fill: .rd-root fills its parent (height:100%, no viewport
+   calc / fixed min-height); the definite height comes from the
+   Design shell chain below, scoped by :has() to the visible report
+   tab only, so other editors/screens keep their own layout:
+   .app (100dvh flex) > topbar + DesignShell div (flex 1)
+   > chrome (none) + wrapper div (flex 1) > .design-editor (flex 1)
+   > tab div (flex 1) > .rd-root. Left/right panel + canvas share
+   the workspace bottom; the status bar sits on the root bottom. */
+.app:has(> div > div:not([hidden]) > .design-editor
+    > div:not([hidden]) .rd-root) {
+  height: 100dvh; display: flex; flex-direction: column;
+  padding-bottom: 12px; box-sizing: border-box;
+}
+.app:has(> div > div:not([hidden]) > .design-editor
+    > div:not([hidden]) .rd-root) > .topbar { flex: none; }
+.app:has(> div > div:not([hidden]) > .design-editor
+    > div:not([hidden]) .rd-root) > div {
+  flex: 1 1 auto; min-height: 0;
+  display: flex; flex-direction: column;
+}
+.app:has(> div > div:not([hidden]) > .design-editor
+    > div:not([hidden]) .rd-root) .design-editor-chrome { flex: none; }
+.app:has(> div > div:not([hidden]) > .design-editor
+    > div:not([hidden]) .rd-root) .design-editor-chrome + div {
+  flex: 1 1 auto; min-height: 0;
+  display: flex; flex-direction: column;
+}
+.design-editor:has(> div:not([hidden]) .rd-root) {
+  flex: 1 1 auto; min-height: 0;
+  display: flex; flex-direction: column;
+}
+.design-editor:has(> div:not([hidden]) .rd-root) > div:not([hidden]) {
+  flex: 1 1 auto; min-height: 0;
+  display: flex; flex-direction: column;
+}
 .rd-root {
   display: grid;
   grid-template-rows: 44px minmax(0, 1fr) auto auto;
-  height: calc(100dvh - 104px);
-  min-height: 600px;
+  height: 100%;
+  min-height: 0;
+  flex: 1 1 auto;
+  box-sizing: border-box;
   background: var(--ds-bg);
   color: var(--ds-text);
   font-size: 13px;
@@ -93,7 +130,7 @@
 .rd-palette-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .rd-tile {
   display: flex; flex-direction: column; align-items: center;
-  justify-content: center; gap: 6px; height: 62px; padding: 4px;
+  justify-content: center; gap: 4px; height: 52px; padding: 4px;
   border: 1px solid var(--ds-border-subtle);
   border-radius: var(--ds-radius);
   background: var(--ds-surface); color: var(--ds-text);
@@ -439,7 +476,7 @@
 
 /* Expression builder + wizard */
 .rd-expr { display: flex; flex-direction: column; gap: 14px; }
-.rd-expr-body { display: flex; gap: 16px; min-height: 260px; }
+.rd-expr-body { display: flex; gap: 16px; }
 .rd-expr-catalog {
   display: flex; flex-direction: column; gap: 8px;
   width: 300px; flex: none;
@@ -583,4 +620,35 @@
   width: 100%; height: 100%; color: var(--ds-text-muted);
   border: 1px dashed var(--ds-border-mid);
   border-radius: var(--ds-radius-sm); background: var(--ds-surface-2);
+}
+
+/* Integrator UI fixes 2026-12-25: detail fill, empty state,
+   preview summary anchored to panel bottom. */
+.rd-detail-ghost {
+  -webkit-mask-image: linear-gradient(to bottom, #000 72%, transparent);
+  mask-image: linear-gradient(to bottom, #000 72%, transparent);
+}
+.rd-detail-empty {
+  position: absolute; inset: 16px;
+  display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 10px;
+  border: 1px dashed var(--ds-border-mid);
+  border-radius: var(--ds-radius);
+  color: var(--ds-text-muted); font-size: 13px;
+}
+.rd-detail-empty .anticon { font-size: 26px; }
+.rd-prop-body { display: flex; flex-direction: column; }
+.rd-preview-summary { margin-top: auto; }
+.rd-summary-list {
+  display: flex; flex-direction: column; gap: 6px; margin: 0;
+  padding: 10px 12px; background: var(--ds-surface-2);
+  border-radius: var(--ds-radius); font-size: 12px;
+}
+.rd-summary-list div {
+  display: flex; justify-content: space-between; gap: 12px;
+}
+.rd-summary-list dt { color: var(--ds-text-muted); }
+.rd-summary-list dd {
+  margin: 0; font-weight: 600; text-align: right;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }

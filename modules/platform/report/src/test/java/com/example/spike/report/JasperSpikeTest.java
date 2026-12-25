@@ -80,6 +80,67 @@ class JasperSpikeTest {
         return out.toString();
     }
 
+
+    /**
+     * Regression: the table wizard writes the grand total as a footer
+     * aggregate FUNCTION SUM(field) and the table height as the canvas
+     * block height (30mm). That definition validated but refused at
+     * render ("Hàm tổng hợp phải khai thành biến") and would have printed
+     * 30mm-tall rows. Footer aggregates now bind to a synthetic variable
+     * and row/header/footer heights cap at one text line.
+     */
+    @Test
+    void wizardFooterAggregateAndCanvasTableHeightRender() throws Exception {
+        Map<String, Object> def = base("hoa-don-ban-hang", "Hoá đơn bán hàng");
+        def.put("dataset", Map.of(
+                "sourceType", "RECORD_TYPE", "sourceKey", "hoa_don",
+                "maxRows", 10000,
+                "fields", List.of(field("customer", "STRING"),
+                        field("amount", "MONEY"))));
+        Map<String, Object> table = new LinkedHashMap<>();
+        table.put("key", "tbl");
+        table.put("type", "TABLE");
+        table.put("x", mm(0));
+        table.put("y", mm(0));
+        table.put("width", mm(186));
+        table.put("height", mm(30));
+        table.put("table", Map.of("repeatHeader", true, "columns", List.of(
+                Map.of("key", "customer", "label", "Khách hàng",
+                        "width", mm(120),
+                        "expression", Map.of("kind", "FIELD", "ref", "customer")),
+                Map.of("key", "amount", "label", "Thành tiền",
+                        "width", mm(66), "align", "RIGHT", "format", "#,##0",
+                        "expression", Map.of("kind", "FIELD", "ref", "amount"),
+                        "footerExpression", Map.of("kind", "FUNCTION",
+                                "function", "SUM",
+                                "args", List.of(Map.of("kind", "FIELD",
+                                        "ref", "amount")))))));
+        def.put("bands", List.of(
+                Map.of("key", "title", "type", "TITLE", "height", mm(18),
+                        "elements", List.of(textElement("t",
+                                "HOÁ ĐƠN BÁN HÀNG", 0, 186))),
+                Map.of("key", "detail", "type", "DETAIL", "height", mm(12),
+                        "elements", List.of(table)),
+                Map.of("key", "summary", "type", "SUMMARY", "height", mm(12),
+                        "elements", List.of())));
+        List<Map<String, Object>> rows = List.of(
+                Map.of("customer", "Công ty TNHH Minh Anh",
+                        "amount", new BigDecimal("1250000")),
+                Map.of("customer", "Công ty Cổ phần Sông Hồng",
+                        "amount", new BigDecimal("860000")),
+                Map.of("customer", "Hộ kinh doanh Lan Chi",
+                        "amount", new BigDecimal("2400000")));
+        JasperPrint print = renderer.fill(def, rows, Map.of());
+        assertEquals(1, print.getPages().size(),
+                "3 rows at one-line row height fit one page");
+        String text = allText(print);
+        assertTrue(text.contains("4.510.000"),
+                "footer SUM total vi-VN format: " + text);
+        byte[] pdf = renderer.render(def, rows, Map.of(),
+                JasperReportRenderer.Format.PDF);
+        assertTrue(new String(pdf, 0, 4).equals("%PDF"));
+    }
+
     @Test
     void invoice200LinesPdfXlsxDocx() throws Exception {
         Map<String, Object> def = base("invoice", "Hoá đơn bán hàng");
