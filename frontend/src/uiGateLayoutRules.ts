@@ -1,15 +1,26 @@
 /**
- * UI Gate layout rules bổ sung (desktop, P1 cụm D 2026-12-24):
- * empty state trong container/lưới phải nằm trong khung và
- * căn giữa, không dính mép/tràn ra ngoài. Panel-fill ở
- * uiGatePanelFill, control-part ở uiGateElementSpec; file này
- * gom điểm vào một chỗ cho test/linter dùng chung.
+ * UI Gate layout rules (desktop): panel-fill 7 rule ở
+ * uiGatePanelFill (panel-fill-viewport, panel-bottom-asymmetry,
+ * panel-inline-dead-gap, scroll-region-ownership,
+ * empty-in-fill-region, footer-anchor, dead-area-budget),
+ * empty-in-grid ở file này, control-part ở uiGateElementSpec;
+ * file này gom điểm vào một chỗ cho test/linter dùng chung.
  */
-export { evaluatePanelFill, PANEL_FILL_SELECTORS } from './uiGatePanelFill';
+export {
+  PANEL_FILL_DECLARATION_ATTRIBUTES, PANEL_FILL_SELECTORS,
+  PANEL_FILL_THRESHOLDS, evaluateDeadAreaBudget,
+  evaluateEmptyInFillRegion, evaluateFooterAnchor, evaluatePanelFill,
+  evaluatePanelInlineDeadGap, evaluatePanelLayout,
+  evaluateScrollRegionOwnership,
+} from './uiGatePanelFill';
 export type {
-  PanelFillCandidate, PanelFillFinding,
+  DeadAreaCandidate, EmptyInFillCandidate, FooterAnchorCandidate,
+  PanelFillCandidate, PanelFillFinding, PanelFillOptions,
+  PanelFillRuleId, PanelLayoutCandidate, PanelRect,
+  ScrollOwnershipCandidate, ScrollRegionCandidate,
 } from './uiGatePanelFill';
 export { evaluateElementConvention, ELEMENT_SPEC } from './uiGateElementSpec';
+
 
 export interface EmptyInGridCandidate {
   selector: string;

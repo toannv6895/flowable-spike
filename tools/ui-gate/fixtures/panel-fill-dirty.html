@@ -1,0 +1,36 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box}body{margin:0;font-family:sans-serif}
+.shell{display:flex;gap:16px;padding:16px;height:900px}
+.column{width:500px}
+.left{width:300px;margin-left:60px;height:400px;border:1px solid #ccc}
+.scrollwrap{height:180px;overflow-y:auto}
+.other{height:80px;overflow-y:auto}
+.tall{height:1000px}
+.wrap{height:60px}.empty-state{width:200px;height:50px;margin:0 auto}
+.panel-footer{height:40px}
+.right{width:400px;height:868px;border:1px solid #ccc}
+.toolbar{height:40px}
+</style></head><body>
+<div class="shell">
+  <div class="column" data-ui-gate-column>
+    <section class="left" data-ui-gate-fill="panel" data-ui-gate-row="shell">
+      <div class="scrollwrap">
+        <div class="toolbar">Công cụ cuộn theo</div>
+        <div class="tall">Nội dung dài</div>
+      </div>
+      <div class="other"><div class="tall">Vùng cuộn thứ hai</div></div>
+      <div class="wrap"><div class="empty-state">Chưa có dữ liệu</div></div>
+      <div class="panel-footer">Chân lơ lửng</div>
+    </section>
+  </div>
+  <section class="right" data-ui-gate-fill="panel" data-ui-gate-row="shell">
+    <div class="toolbar">Panel cao nhưng trống</div>
+  </section>
+</div>
+<pre id="out"></pre>
+<script src="../panel-fill-rule.js"></script>
+<script>
+document.getElementById('out').textContent =
+  'RESULT:' + JSON.stringify(window.UIGatePanelFillLint());
+</script>
+</body></html>

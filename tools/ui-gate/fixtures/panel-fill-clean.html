@@ -1,0 +1,30 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box}body{margin:0;font-family:sans-serif}
+.shell{display:flex;gap:16px;padding:16px;height:900px}
+.panel{display:flex;flex-direction:column;height:868px;border:1px solid #ccc}
+.sidebar{width:240px}.column{flex:1;display:flex}
+.main{flex:1;margin:0 16px}
+.toolbar{height:40px}.pager{height:40px}.panel-footer{height:40px}
+.scroll{flex:1;overflow-y:auto}.tall{height:2000px}
+</style></head><body>
+<div class="shell">
+  <aside class="panel sidebar hub-sidebar" data-ui-gate-fill="panel" data-ui-gate-row="shell">
+    <div class="toolbar">Công cụ</div>
+    <nav class="scroll"><div class="tall">Điều hướng dài</div></nav>
+    <div class="panel-footer">Chân</div>
+  </aside>
+  <div class="column" data-ui-gate-column>
+    <section class="panel main" data-ui-gate-fill="listview" data-ui-gate-row="shell">
+      <div class="toolbar">Danh sách</div>
+      <div class="scroll"><div class="tall">Dòng dữ liệu dài</div></div>
+      <div class="pager">Trang 1</div>
+    </section>
+  </div>
+</div>
+<pre id="out"></pre>
+<script src="../panel-fill-rule.js"></script>
+<script>
+document.getElementById('out').textContent =
+  'RESULT:' + JSON.stringify(window.UIGatePanelFillLint());
+</script>
+</body></html>
