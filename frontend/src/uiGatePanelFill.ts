@@ -586,7 +586,7 @@ export const PANEL_FILL_SELECTORS = [
   '.inspect-side',
   '.design-model-scroll', '.design-home-panel',
   '.workspace-app-menu', '[data-testid="p1s-side-panel"]',
-  '.rd-panel', '.rd-root',
+  '.rd-panel', '.rd-canvas',
 ] as const;
 
 /** Selector khai báo tường minh cho adapter DOM. */

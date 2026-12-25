@@ -18,7 +18,12 @@ import {
   type ReportVariable,
   type TableColumn,
 } from "./reportTypes";
+import { formatNumber, intlLocale } from "../i18n";
 import { solveTableLayout } from "./columnLayout";
+import { modelMessages } from "./messages/modelMessages";
+import {
+  liveArray, liveRecord, modelT, type ModelMessageKey,
+} from "./messages/modelT";
 
 /** Pure designer state operations. Every edit returns a new definition so
  * the component stays a thin view and undo/history can layer on top.
@@ -40,7 +45,7 @@ export function createEmptyReport(key: string, name: string): ReportDefinition {
     schemaVersion: 1,
     key,
     name,
-    locale: "vi-VN",
+    locale: intlLocale(),
     page: {
       size: "A4",
       orientation: "PORTRAIT",
@@ -54,7 +59,7 @@ export function createEmptyReport(key: string, name: string): ReportDefinition {
       ] },
       { key: "detail", type: "DETAIL", height: mm(12), elements: [] },
       { key: "summary", type: "SUMMARY", height: mm(12), elements: [
-        { key: "summaryText", type: "TEXT", text: "Tổng cộng",
+        { key: "summaryText", type: "TEXT", text: modelT("reportDesigner.seedGrandTotal"),
           x: mm(110), y: mm(1), width: mm(40), height: mm(8) },
       ] },
       {
@@ -103,11 +108,11 @@ export function defaultElement(
   const numberField = pickField(def, ["NUMBER", "MONEY"], firstFieldKey);
   switch (type) {
     case "TEXT":
-      return { ...base, width: w(80), height: mm(8), text: "Nhãn" };
+      return { ...base, width: w(80), height: mm(8), text: modelT("reportDesigner.elementShortText") };
     case "RICH_TEXT":
       return {
         ...base, width: w(140), height: mm(24),
-        text: "Đoạn văn bản. Nhập nội dung tại thuộc tính.",
+        text: modelT("reportDesigner.seedRichText"),
       };
     case "FIELD":
       return {
@@ -164,7 +169,7 @@ export function defaultElement(
           chartType: "COLUMN",
           categoryExpression: fieldExpr(textField),
           valueExpression: fieldExpr(numberField),
-          title: "Biểu đồ",
+          title: modelT("reportDesigner.elementChart"),
         },
       };
     case "SPARKLINE":
@@ -206,14 +211,14 @@ export function defaultElement(
       return {
         ...base, width: w(56), height: mm(7),
         expression: fieldExpr(pickField(def, ["BOOLEAN"], firstFieldKey)),
-        checkbox: { label: "Đã duyệt" },
+        checkbox: { label: modelT("reportDesigner.seedCheckboxLabel") },
       };
     case "SIGNATURE":
-      return { ...base, width: w(64), height: mm(26), text: "Người ký" };
+      return { ...base, width: w(64), height: mm(26), text: modelT("reportDesigner.seedSigner") };
     case "HYPERLINK":
       return {
         ...base, width: w(64), height: mm(7),
-        text: "Xem chi tiết", hyperlink: { url: "" },
+        text: modelT("reportDesigner.seedViewDetails"), hyperlink: { url: "" },
       };
     case "DATE_TIME":
       return {
@@ -482,16 +487,19 @@ export function derivePagelessSections(
     .filter((b) => b.type === "TITLE" || b.type === "PAGE_HEADER")
     .map((b) => b.key);
   if (head.length) {
-    sections.push({ key: "head", title: "Đầu báo cáo", bandKeys: head });
+    sections.push({ key: "head",
+      title: modelT("reportDesigner.sectionHead"), bandKeys: head });
   }
   for (const band of def.bands) {
     if (band.type === "GROUP_HEADER" || band.type === "DETAIL"
       || band.type === "GROUP_FOOTER") {
       sections.push({
         key: `band-${band.key}`,
-        title: band.type === "DETAIL" ? "Chi tiết"
-          : band.type === "GROUP_HEADER" ? "Đầu nhóm"
-            : "Cuối nhóm",
+        title: band.type === "DETAIL"
+          ? modelT("reportDesigner.bandDetail")
+          : band.type === "GROUP_HEADER"
+            ? modelT("reportDesigner.bandGroupHeader")
+            : modelT("reportDesigner.bandGroupFooter"),
         bandKeys: [band.key],
       });
     }
@@ -500,12 +508,14 @@ export function derivePagelessSections(
     .filter((b) => b.type === "SUMMARY" || b.type === "NO_DATA")
     .map((b) => b.key);
   if (tail.length) {
-    sections.push({ key: "tail", title: "Tổng kết", bandKeys: tail });
+    sections.push({ key: "tail",
+      title: modelT("reportDesigner.bandSummary"), bandKeys: tail });
   }
   const footer = def.bands.filter((b) => b.type === "PAGE_FOOTER")
     .map((b) => b.key);
   if (footer.length) {
-    sections.push({ key: "foot", title: "Chân trang", bandKeys: footer });
+    sections.push({ key: "foot",
+      title: modelT("reportDesigner.bandPageFooter"), bandKeys: footer });
   }
   return sections;
 }
@@ -581,13 +591,13 @@ export function parseSampleJson(text: string): SampleParseResult {
   try {
     parsed = JSON.parse(text);
   } catch {
-    return { ok: false, error: "JSON không hợp lệ" };
+    return { ok: false, error: modelT("reportDesigner.sampleInvalidJson") };
   }
   const rows = Array.isArray(parsed) ? parsed : [parsed];
   if (rows.length === 0
     || rows.some((r) => r == null || typeof r !== "object"
       || Array.isArray(r))) {
-    return { ok: false, error: "Cần một mảng các dòng dữ liệu mẫu" };
+    return { ok: false, error: modelT("reportDesigner.sampleNeedRows") };
   }
   const clean = (rows as Record<string, unknown>[]).slice(0, 200)
     .map((row) => Object.fromEntries(
@@ -597,7 +607,7 @@ export function parseSampleJson(text: string): SampleParseResult {
           .includes(typeof value)))));
   const fields = inferSampleFields(clean);
   if (fields.length === 0) {
-    return { ok: false, error: "Không tìm thấy trường dữ liệu mẫu" };
+    return { ok: false, error: modelT("reportDesigner.sampleNoFields") };
   }
   return { ok: true, rows: clean, fields };
 }
@@ -651,43 +661,108 @@ export function resetElementStyle(
 
 export const AGGREGATES = ["SUM", "COUNT", "AVERAGE", "MIN", "MAX"] as const;
 export type Aggregate = (typeof AGGREGATES)[number];
-export const AGGREGATE_LABEL: Record<string, string> = {
-  SUM: "Tổng", COUNT: "Đếm", AVERAGE: "Trung bình", MIN: "Nhỏ nhất", MAX: "Lớn nhất",
+const AGGREGATE_KEYS: Record<string, ModelMessageKey> = {
+  SUM: "reportDesigner.aggregateSum",
+  COUNT: "reportDesigner.aggregateCount",
+  AVERAGE: "reportDesigner.aggregateAverage",
+  MIN: "reportDesigner.aggregateMin",
+  MAX: "reportDesigner.aggregateMax",
 };
 
-export const FUNCTION_CATALOG: {
-  key: string; label: string; description: string; type: string; aggregate?: boolean;
-}[] = [
-  { key: "SUM", label: "Tổng", description: "Cộng các giá trị trong phạm vi tổng", type: "Số", aggregate: true },
-  { key: "COUNT", label: "Đếm", description: "Đếm số dòng trong phạm vi tổng", type: "Số", aggregate: true },
-  { key: "AVERAGE", label: "Trung bình", description: "Giá trị trung bình trong phạm vi tổng", type: "Số", aggregate: true },
-  { key: "MIN", label: "Nhỏ nhất", description: "Giá trị nhỏ nhất trong phạm vi tổng", type: "Số", aggregate: true },
-  { key: "MAX", label: "Lớn nhất", description: "Giá trị lớn nhất trong phạm vi tổng", type: "Số", aggregate: true },
-  { key: "ROUND", label: "Làm tròn", description: "Làm tròn số tới số nguyên gần nhất", type: "Số" },
-  { key: "ABS", label: "Trị tuyệt đối", description: "Bỏ dấu âm của số", type: "Số" },
-  { key: "COALESCE", label: "Giá trị dự phòng", description: "Lấy giá trị đầu tiên không trống", type: "Theo trường" },
-  { key: "FORMAT_NUMBER", label: "Định dạng số", description: "Hiển thị số theo mẫu 1.234.567", type: "Chữ" },
-  { key: "FORMAT_DATE", label: "Định dạng ngày", description: "Hiển thị ngày theo mẫu 31/12/2026", type: "Chữ" },
-];
+export function aggregateLabel(key: string): string | undefined {
+  const messageKey = AGGREGATE_KEYS[key];
+  return messageKey ? modelT(messageKey) : undefined;
+}
 
-export const OPERATOR_CATALOG: { key: string; label: string; symbol: string }[] = [
-  { key: "ADD", label: "Cộng", symbol: "+" },
-  { key: "SUBTRACT", label: "Trừ", symbol: "−" },
-  { key: "MULTIPLY", label: "Nhân", symbol: "×" },
-  { key: "DIVIDE", label: "Chia", symbol: "÷" },
-  { key: "EQ", label: "Bằng", symbol: "=" },
-  { key: "NE", label: "Khác", symbol: "≠" },
-  { key: "GT", label: "Lớn hơn", symbol: ">" },
-  { key: "GTE", label: "Lớn hơn hoặc bằng", symbol: "≥" },
-  { key: "LT", label: "Nhỏ hơn", symbol: "<" },
-  { key: "LTE", label: "Nhỏ hơn hoặc bằng", symbol: "≤" },
-  { key: "AND", label: "Và", symbol: "và" },
-  { key: "OR", label: "Hoặc", symbol: "hoặc" },
-  { key: "NOT", label: "Phủ định", symbol: "không" },
-];
+/** @deprecated Prefer aggregateLabel(key); kept as a live record
+ * (resolves at read time) for existing direct readers. */
+export const AGGREGATE_LABEL: Record<string, string> = liveRecord(
+  Object.keys(AGGREGATE_KEYS),
+  (key) => aggregateLabel(key) ?? key);
+
+export type FunctionCatalogEntry = {
+  key: string; label: string; description: string; type: string;
+  aggregate?: boolean;
+};
+
+export function functionCatalog(): FunctionCatalogEntry[] {
+  const number = modelT("reportDesigner.fieldTypeNumber");
+  const text = modelT("reportDesigner.fieldTypeString");
+  return [
+    { key: "SUM", label: modelT("reportDesigner.aggregateSum"),
+      description: modelT("reportDesigner.fnSumDesc"),
+      type: number, aggregate: true },
+    { key: "COUNT", label: modelT("reportDesigner.aggregateCount"),
+      description: modelT("reportDesigner.fnCountDesc"),
+      type: number, aggregate: true },
+    { key: "AVERAGE", label: modelT("reportDesigner.aggregateAverage"),
+      description: modelT("reportDesigner.fnAverageDesc"),
+      type: number, aggregate: true },
+    { key: "MIN", label: modelT("reportDesigner.aggregateMin"),
+      description: modelT("reportDesigner.fnMinDesc"),
+      type: number, aggregate: true },
+    { key: "MAX", label: modelT("reportDesigner.aggregateMax"),
+      description: modelT("reportDesigner.fnMaxDesc"),
+      type: number, aggregate: true },
+    { key: "ROUND", label: modelT("reportDesigner.fnRound"),
+      description: modelT("reportDesigner.fnRoundDesc"), type: number },
+    { key: "ABS", label: modelT("reportDesigner.fnAbs"),
+      description: modelT("reportDesigner.fnAbsDesc"), type: number },
+    { key: "COALESCE", label: modelT("reportDesigner.fnCoalesce"),
+      description: modelT("reportDesigner.fnCoalesceDesc"),
+      type: modelT("reportDesigner.fnTypeField") },
+    { key: "FORMAT_NUMBER",
+      label: modelT("reportDesigner.fnFormatNumber"),
+      description: modelT("reportDesigner.fnFormatNumberDesc",
+        [modelT("reportDesigner.formatExampleInteger")]),
+      type: text },
+    { key: "FORMAT_DATE", label: modelT("reportDesigner.fnFormatDate"),
+      description: modelT("reportDesigner.fnFormatDateDesc"),
+      type: text },
+  ];
+}
+
+/** @deprecated Prefer functionCatalog(); kept as a live array
+ * (labels resolve at read time) for existing direct readers. */
+export const FUNCTION_CATALOG: FunctionCatalogEntry[] =
+  liveArray(functionCatalog);
+
+export type OperatorCatalogEntry = {
+  key: string; label: string; symbol: string;
+};
+
+export function operatorCatalog(): OperatorCatalogEntry[] {
+  return [
+    { key: "ADD", label: modelT("reportDesigner.opAdd"), symbol: "+" },
+    { key: "SUBTRACT", label: modelT("reportDesigner.opSubtract"),
+      symbol: "−" },
+    { key: "MULTIPLY", label: modelT("reportDesigner.opMultiply"),
+      symbol: "×" },
+    { key: "DIVIDE", label: modelT("reportDesigner.opDivide"),
+      symbol: "÷" },
+    { key: "EQ", label: modelT("reportDesigner.opEq"), symbol: "=" },
+    { key: "NE", label: modelT("reportDesigner.opNe"), symbol: "≠" },
+    { key: "GT", label: modelT("reportDesigner.opGt"), symbol: ">" },
+    { key: "GTE", label: modelT("reportDesigner.opGte"), symbol: "≥" },
+    { key: "LT", label: modelT("reportDesigner.opLt"), symbol: "<" },
+    { key: "LTE", label: modelT("reportDesigner.opLte"), symbol: "≤" },
+    { key: "AND", label: modelT("reportDesigner.opAnd"),
+      symbol: modelT("reportDesigner.opAndSymbol") },
+    { key: "OR", label: modelT("reportDesigner.opOr"),
+      symbol: modelT("reportDesigner.opOrSymbol") },
+    { key: "NOT", label: modelT("reportDesigner.opNot"),
+      symbol: modelT("reportDesigner.opNotSymbol") },
+  ];
+}
+
+/** @deprecated Prefer operatorCatalog(); kept as a live array
+ * (labels resolve at read time) for existing direct readers. */
+export const OPERATOR_CATALOG: OperatorCatalogEntry[] =
+  liveArray(operatorCatalog);
 
 export function fieldLabel(def: ReportDefinition, key?: string): string {
-  return def.dataset.fields.find((f) => f.key === key)?.label ?? "Trường chưa chọn";
+  return def.dataset.fields.find((f) => f.key === key)?.label
+    ?? modelT("reportDesigner.fieldNotSelected");
 }
 
 export function variableLabel(
@@ -696,14 +771,21 @@ export function variableLabel(
   seenVariables: Set<string> = new Set(),
 ): string {
   const variable = def.variables?.find((v) => v.key === key);
-  if (!variable) return "Biến chưa chọn";
-  if (key && seenVariables.has(key)) return "Biến vòng lặp";
+  if (!variable) return modelT("reportDesigner.variableNotSelected");
+  if (key && seenVariables.has(key)) {
+    return modelT("reportDesigner.variableCycle");
+  }
   const seen = key ? new Set(seenVariables).add(key) : seenVariables;
   const inner = variable.expression?.args?.[0] ?? variable.expression;
   const scope = variable.resetScope === "GROUP"
-    ? `theo nhóm ${def.groups?.find((g) => g.key === variable.resetGroup)?.label
-      ?? fieldLabel(def, def.groups?.find((g) => g.key === variable.resetGroup)?.field)}`
-    : variable.resetScope === "PAGE" ? "theo trang" : "toàn báo cáo";
+    ? modelT("reportDesigner.variableScopeGroup", [
+      def.groups?.find((g) => g.key === variable.resetGroup)?.label
+        ?? fieldLabel(def,
+          def.groups?.find((g) => g.key === variable.resetGroup)?.field),
+    ])
+    : variable.resetScope === "PAGE"
+      ? modelT("reportDesigner.variableScopePage")
+      : modelT("reportDesigner.variableScopeReport");
   return `${AGGREGATE_LABEL[variable.calculation] ?? variable.calculation} `
     + `${expressionLabel(def, inner, seen)} · ${scope}`;
 }
@@ -713,67 +795,85 @@ export function expressionLabel(
   expr?: Expression | null,
   seenVariables: Set<string> = new Set(),
 ): string {
-  if (!expr) return "Chưa gắn dữ liệu";
+  if (!expr) return modelT("reportDesigner.expressionNoData");
   switch (expr.kind) {
     case "FIELD": return fieldLabel(def, expr.ref);
     case "PARAMETER":
       return def.parameters?.find((p) => p.key === expr.ref)?.label
-        ?? "Tham số chưa chọn";
+        ?? modelT("reportDesigner.parameterNotSelected");
     case "VARIABLE": return variableLabel(def, expr.ref, seenVariables);
     case "LITERAL":
-      return expr.value == null || expr.value === "" ? "Trống" : String(expr.value);
+      return expr.value == null || expr.value === ""
+        ? modelT("reportDesigner.literalEmpty") : String(expr.value);
     case "FUNCTION": {
       const fn = FUNCTION_CATALOG.find((f) => f.key === expr.function);
       const args = (expr.args ?? [])
         .map((a) => expressionLabel(def, a, seenVariables)).join(", ");
-      return `${fn?.label ?? "Hàm"}(${args})`;
+      return `${fn?.label ?? modelT("reportDesigner.functionFallback")}(${args})`;
     }
     case "BINARY": {
       const op = OPERATOR_CATALOG.find((o) => o.key === expr.operator);
       const args = expr.args ?? [];
       if (expr.operator === "NOT") {
-        return `Không (${expressionLabel(def, args[0], seenVariables)})`;
+        return modelT("reportDesigner.expressionNot",
+          [expressionLabel(def, args[0], seenVariables)]);
       }
       return `${expressionLabel(def, args[0], seenVariables)} `
         + `${op?.symbol ?? "?"} ${expressionLabel(def, args[1], seenVariables)}`;
     }
     case "CONDITIONAL": {
       const args = expr.args ?? [];
-      return `Nếu ${expressionLabel(def, args[0], seenVariables)} `
-        + `thì ${expressionLabel(def, args[1], seenVariables)}`
-        + `, không thì ${expressionLabel(def, args[2], seenVariables)}`;
+      return modelT("reportDesigner.expressionIf", [
+        expressionLabel(def, args[0], seenVariables),
+        expressionLabel(def, args[1], seenVariables),
+        expressionLabel(def, args[2], seenVariables),
+      ]);
     }
-    default: return "Biểu thức";
+    default: return modelT("reportDesigner.expressionFallback");
   }
+}
+
+// Cached per locale: sampleValue runs per row in the 100k-row
+// pageless filter, so building an Intl formatter per call is too
+// slow (regression caught by pagelessWindow.test timeout).
+const sampleDateFormat = new Map<string, Intl.DateTimeFormat>();
+const sampleMoneyCache = new Map<string, string[]>();
+
+function sampleDate(day: number, locale = intlLocale()): string {
+  let format = sampleDateFormat.get(locale);
+  if (!format) {
+    format = new Intl.DateTimeFormat(locale, {
+      day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC",
+    });
+    sampleDateFormat.set(locale, format);
+  }
+  return format.format(new Date(Date.UTC(2026, 11, day)));
+}
+
+function sampleMoney(row: number, locale = intlLocale()): string {
+  let values = sampleMoneyCache.get(locale);
+  if (!values) {
+    values = [1250000, 860000, 2400000, 475000, 990000]
+      .map((value) => new Intl.NumberFormat(locale).format(value));
+    sampleMoneyCache.set(locale, values);
+  }
+  return values[row % 5];
 }
 
 /** Deterministic sample values for design-time preview only; never sent
  * to the server and never presented as real data. */
-const sampleMoneyFormatters = new Map<string, Intl.NumberFormat>();
-function sampleMoneyFormat(locale: string): Intl.NumberFormat {
-  let formatter = sampleMoneyFormatters.get(locale);
-  if (!formatter) {
-    formatter = new Intl.NumberFormat(locale);
-    sampleMoneyFormatters.set(locale, formatter);
-  }
-  return formatter;
-}
-
 export function sampleValue(
-  field: DatasetField, row = 0, locale = "vi-VN",
+  field: DatasetField, row = 0, locale = intlLocale(),
 ): string {
   if (field.sensitive) return "•••";
-  const en = locale.startsWith("en");
   switch (field.type) {
-    case "MONEY": return sampleMoneyFormat(locale)
-      .format([1250000, 860000, 2400000, 475000, 990000][row % 5]);
+    case "MONEY": return sampleMoney(row, locale);
     case "NUMBER": return String([12, 8, 25, 4, 16][row % 5]);
-    case "DATE": return en
-      ? ["12/05/2026", "12/12/2026", "12/19/2026"][row % 3]
-      : ["05/12/2026", "12/12/2026", "19/12/2026"][row % 3];
-    case "DATETIME": return en ? "12/05/2026 09:30" : "05/12/2026 09:30";
-    case "BOOLEAN": return en
-      ? (row % 2 ? "No" : "Yes") : (row % 2 ? "Không" : "Có");
+    case "DATE": return sampleDate([5, 12, 19][row % 3], locale);
+    case "DATETIME": return `${sampleDate(5, locale)} 09:30`;
+    case "BOOLEAN":
+      return modelMessages[locale.startsWith("en") ? "en" : "vi"][
+        row % 2 ? "reportDesigner.boolNo" : "reportDesigner.boolYes"];
     default: return row === 0 ? field.label : `${field.label} ${row + 1}`;
   }
 }
@@ -788,7 +888,9 @@ export function previewExpression(
   def: ReportDefinition,
   expr?: Expression | null,
 ): { text: string; error?: string } {
-  if (!expr) return { text: "—", error: "Chưa chọn trường, tham số hoặc hàm" };
+  if (!expr) {
+    return { text: "—", error: modelT("reportDesigner.previewNoBinding") };
+  }
   const issues: string[] = [];
   collectExpressionIssues(def, expr, false, issues);
   if (issues.length > 0) return { text: "—", error: issues[0] };
@@ -797,17 +899,16 @@ export function previewExpression(
 }
 
 function formatSample(
-  value: string | number | boolean, locale = "vi-VN",
+  value: string | number | boolean, locale = intlLocale(),
 ): string {
   if (typeof value === "number") {
     return new Intl.NumberFormat(locale, { maximumFractionDigits: 2 })
       .format(value);
   }
-  if (typeof value === "boolean") {
-    return locale.startsWith("en")
-      ? (value ? "Yes" : "No") : (value ? "Có" : "Không");
-  }
-  return value;
+  return typeof value === "boolean"
+    ? modelMessages[locale.startsWith("en") ? "en" : "vi"][
+      value ? "reportDesigner.boolYes" : "reportDesigner.boolNo"]
+    : value;
 }
 
 function evalSample(
@@ -828,8 +929,11 @@ function evalSample(
       const raw = param?.defaultValue ?? param?.label ?? null;
       if (typeof raw === "string" && param?.type === "DATE"
         && /^\d{4}-\d{2}-\d{2}$/.test(raw)) {
-        const [y, m, d] = raw.split("-");
-        return `${d}/${m}/${y}`;
+        const [y, m, d] = raw.split("-").map(Number);
+        return new Intl.DateTimeFormat(intlLocale(), {
+          day: "2-digit", month: "2-digit", year: "numeric",
+          timeZone: "UTC",
+        }).format(new Date(Date.UTC(y, m - 1, d)));
       }
       return raw;
     }
@@ -910,29 +1014,29 @@ function collectExpressionIssues(
 ): void {
   if (expr.kind === "FIELD"
     && !def.dataset.fields.some((f) => f.key === expr.ref)) {
-    issues.push("Trường dữ liệu không còn trong nguồn đã chọn");
+    issues.push(modelT("reportDesigner.issueFieldGone"));
   }
   if (expr.kind === "PARAMETER"
     && !(def.parameters ?? []).some((p) => p.key === expr.ref)) {
-    issues.push("Tham số không còn tồn tại");
+    issues.push(modelT("reportDesigner.issueParameterGone"));
   }
   if (expr.kind === "VARIABLE"
     && !(def.variables ?? []).some((v) => v.key === expr.ref)) {
-    issues.push("Biến tổng không còn tồn tại");
+    issues.push(modelT("reportDesigner.issueVariableGone"));
   }
   if (expr.kind === "FUNCTION") {
     if (!FUNCTION_CATALOG.some((f) => f.key === expr.function)) {
-      issues.push("Hàm không thuộc danh sách cho phép");
+      issues.push(modelT("reportDesigner.issueFunctionNotAllowed"));
     }
     if (AGGREGATES.includes(expr.function as Aggregate) && !aggregateScope) {
-      issues.push("Hàm tổng chỉ dùng ở chân bảng hoặc biến tổng");
+      issues.push(modelT("reportDesigner.issueAggregateScope"));
     }
-    if ((expr.args ?? []).length === 0) issues.push("Hàm chưa có đối số");
+    if ((expr.args ?? []).length === 0) issues.push(modelT("reportDesigner.issueFunctionNoArgs"));
   }
   if (expr.kind === "BINARY") {
     const needed = expr.operator === "NOT" ? 1 : 2;
     if ((expr.args ?? []).length !== needed) {
-      issues.push("Toán tử chưa đủ hai vế");
+      issues.push(modelT("reportDesigner.issueOperatorOperands"));
     }
   }
   for (const arg of expr.args ?? []) {
@@ -1007,7 +1111,8 @@ export function buildTableElement(
     table: {
       repeatHeader, columns,
       style: { borderPreset: "GRID", zebra: false, footerSpacingMm: 3 },
-      rowNumber: { enabled: false, scope: "REPORT", label: "STT", widthMm: 12 },
+      rowNumber: { enabled: false, scope: "REPORT",
+        label: modelT("reportDesigner.seedRowNumberLabel"), widthMm: 12 },
     },
   };
 }
@@ -1032,7 +1137,8 @@ function ensureGroupBands(
         height: mm(8),
         elements: [
           { key: nextKey("text"), type: "TEXT",
-            text: `${field?.label ?? "Nhóm"}:`, x: mm(0), y: mm(1),
+            text: `${field?.label ?? modelT("reportDesigner.seedGroupFallback")}:`,
+            x: mm(0), y: mm(1),
             width: mm(42), height: mm(6) },
           { key: nextKey("field"), type: "FIELD",
             expression: { kind: "FIELD", ref: group.field },
@@ -1122,12 +1228,19 @@ function upsertGroupTotal(
       ?? "#,##0",
     x: mm(round1(pos.x)), y: mm(1), width: mm(round1(pos.width)), height: mm(6),
   };
+  // The seed label is report content written in the locale active
+  // when it was created; recognise every locale's seed so switching
+  // language never duplicates it.
+  const groupTotalSeeds = Object.values(modelMessages)
+    .map((table) => table["reportDesigner.seedGroupTotal"]);
   const labelExists = footer.elements.some(
-    (e) => e.type === "TEXT" && (e.text ?? "").startsWith("Cộng nhóm"));
+    (e) => e.type === "TEXT"
+      && groupTotalSeeds.some((seed) => (e.text ?? "").startsWith(seed)));
   const elements = [
     ...footer.elements.filter((e) => e.key !== element.key),
     ...(labelExists ? [] : [{
-      key: nextKey("text"), type: "TEXT" as const, text: "Cộng nhóm",
+      key: nextKey("text"), type: "TEXT" as const,
+      text: modelT("reportDesigner.seedGroupTotal"),
       x: mm(0), y: mm(1), width: mm(36), height: mm(6),
     }]),
     element,
@@ -1236,10 +1349,21 @@ export function applyTableWizard(
 
 export type TemplateKey = "invoice" | "debt" | "payroll" | "balance";
 
-export const TEMPLATE_LABEL: Record<TemplateKey, string> = {
-  invoice: "Hoá đơn", debt: "Công nợ", payroll: "Bảng lương",
-  balance: "Cân đối",
+const TEMPLATE_KEYS: Record<TemplateKey, ModelMessageKey> = {
+  invoice: "reportDesigner.templateInvoice",
+  debt: "reportDesigner.templateDebt",
+  payroll: "reportDesigner.templatePayroll",
+  balance: "reportDesigner.templateBalance",
 };
+
+export function templateLabel(template: TemplateKey): string {
+  return modelT(TEMPLATE_KEYS[template]);
+}
+
+/** @deprecated Prefer templateLabel(template); kept as a live record
+ * (resolves at read time) for existing direct readers. */
+export const TEMPLATE_LABEL: Record<TemplateKey, string> = liveRecord(
+  Object.keys(TEMPLATE_KEYS) as TemplateKey[], templateLabel);
 
 /** Layout templates over the current dataset fields only — a template
  * never invents a data source or fields the user has no rights to. */
@@ -1331,41 +1455,41 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
   const detailCount = def.bands.filter((b) => b.type === "DETAIL").length;
   if (detailCount !== 1) {
     issues.push({ code: "DETAIL_COUNT", severity: "error",
-      message: "Cần đúng một dải chi tiết" });
+      message: modelT("reportDesigner.validateDetailCount") });
   }
   if (!def.dataset.sourceKey) {
     issues.push({ code: "DATASET_SOURCE", severity: "error",
-      message: "Chưa chọn nguồn dữ liệu", property: "dataset" });
+      message: modelT("reportDesigner.validateDatasetSource"), property: "dataset" });
   }
   if (def.dataset.fields.length === 0) {
     issues.push({ code: "DATASET_FIELDS", severity: "error",
-      message: "Nguồn dữ liệu chưa có trường nào", property: "dataset" });
+      message: modelT("reportDesigner.validateDatasetFields"), property: "dataset" });
   }
   for (const sort of def.dataset.sort ?? []) {
     if (!def.dataset.fields.some((f) => f.key === sort.field)) {
       issues.push({ code: "SORT_FIELD", severity: "error", property: "dataset",
-        message: "Trường sắp xếp không còn trong nguồn dữ liệu" });
+        message: modelT("reportDesigner.validateSortField") });
     }
   }
   const groups = def.groups ?? [];
   if (groups.length > 2) {
     issues.push({ code: "GROUP_LIMIT", severity: "error", property: "groups",
-      message: "Chỉ hỗ trợ tối đa 2 cấp nhóm" });
+      message: modelT("reportDesigner.validateGroupLimit") });
   }
   groups.forEach((group, i) => {
     if (!def.dataset.fields.some((f) => f.key === group.field)) {
       issues.push({ code: "GROUP_FIELD", severity: "error", property: "groups",
-        message: `Trường nhóm ${i + 1} không còn trong nguồn dữ liệu` });
+        message: modelT("reportDesigner.validateGroupField", [i + 1]) });
     }
     if (def.dataset.sort?.[i]?.field !== group.field) {
       issues.push({ code: "GROUP_SORT", severity: "error", property: "groups",
-        message: "Sắp xếp phải bắt đầu bằng trường nhóm" });
+        message: modelT("reportDesigner.validateGroupSort") });
     }
   });
   for (const param of def.parameters ?? []) {
     if (!param.label.trim()) {
       issues.push({ code: "PARAM_LABEL", severity: "error", property: "parameters",
-        message: "Tham số chưa có nhãn hiển thị" });
+        message: modelT("reportDesigner.validateParamLabel") });
     }
   }
   // Dependency DAG diagnostics (server validator stays authoritative):
@@ -1396,7 +1520,7 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
   if (variables.some((v) => visitVariable(v.key))) {
     issues.push({ code: "VARIABLE_CYCLE", severity: "error",
       property: "variables",
-      message: "Biến tính toán đang tham chiếu vòng lặp lẫn nhau" });
+      message: modelT("reportDesigner.validateVariableCycle") });
   }
   const sensitiveFields = new Set(
     def.dataset.fields.filter((f) => f.sensitive).map((f) => f.key));
@@ -1416,14 +1540,14 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
     if (hasAggregateFn(variable.expression)) {
       issues.push({ code: "VARIABLE_AGGREGATE", severity: "error",
         property: "variables",
-        message: aggregate
-          ? "Biến đã khai phép tổng hợp nên biểu thức phải là giá trị theo dòng"
-          : "Biến tính toán không chứa hàm tổng hợp; hãy khai phép tổng hợp và phạm vi" });
+        message: modelT(aggregate
+          ? "reportDesigner.validateVariableAggregateDeclared"
+          : "reportDesigner.validateVariableAggregateMissing") });
     }
     if (aggregate && taintedVariables.has(variable.key)) {
       issues.push({ code: "TAINT_AGGREGATE", severity: "error",
         property: "variables",
-        message: "Tổng hợp từ dữ liệu nhạy cảm bị che sẽ lộ giá trị qua tổng hoặc tỷ lệ" });
+        message: modelT("reportDesigner.validateTaintAggregate") });
     }
   }
   const seenElements = new Set<string>();
@@ -1431,18 +1555,19 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
     if ((band.type === "GROUP_HEADER" || band.type === "GROUP_FOOTER")
       && !groups.some((g) => g.key === band.groupKey)) {
       issues.push({ code: "BAND_GROUP", severity: "error", bandKey: band.key,
-        message: "Dải nhóm chưa gắn với nhóm hợp lệ" });
+        message: modelT("reportDesigner.validateBandGroup") });
     }
     for (const element of band.elements) {
       const at = { bandKey: band.key, elementKey: element.key };
       if (seenElements.has(element.key)) {
         issues.push({ code: "ELEMENT_KEY", severity: "error", ...at,
-          message: "Có phần tử bị trùng định danh" });
+          message: modelT("reportDesigner.validateElementKeyDuplicate") });
       }
       seenElements.add(element.key);
       if (element.width.value <= 0 || element.height.value <= 0) {
         issues.push({ code: "ELEMENT_SIZE", severity: "error", ...at,
-          property: "size", message: "Kích thước phần tử phải lớn hơn 0" });
+          property: "size",
+          message: modelT("reportDesigner.validateElementSize") });
       }
       const landscapeTable = element.type === "TABLE"
         && element.table?.overflowPolicy === "LANDSCAPE";
@@ -1455,7 +1580,8 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
             <= landscapePrintable + 0.5)) {
         issues.push({ code: "ELEMENT_OVERFLOW", severity: "error", ...at,
           property: "size",
-          message: `“${elementDisplayName(def, element)}” vượt chiều rộng in được` });
+          message: modelT("reportDesigner.validateElementOverflow",
+            [elementDisplayName(def, element)]) });
       }
       // A table paginates/repeats: its design height is a viewport,
       // not a single printed row, so band overflow does not apply.
@@ -1463,7 +1589,8 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
         && element.y.value + element.height.value > band.height.value + 0.5) {
         issues.push({ code: "ELEMENT_BAND_OVERFLOW", severity: "warning", ...at,
           property: "size",
-          message: `“${elementDisplayName(def, element)}” cao hơn dải chứa nó` });
+          message: modelT("reportDesigner.validateElementBandOverflow",
+            [elementDisplayName(def, element)]) });
       }
       const exprIssues: string[] = [];
       if (element.expression) {
@@ -1471,7 +1598,7 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
       }
       if (element.type === "FIELD" && !element.expression?.ref
         && element.expression?.kind === "FIELD") {
-        exprIssues.push("Chưa chọn trường dữ liệu");
+        exprIssues.push(modelT("reportDesigner.issueFieldNotSelected"));
       }
       if (element.printWhen) {
         collectExpressionIssues(def, element.printWhen, false, exprIssues);
@@ -1479,13 +1606,15 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
       for (const message of [...new Set(exprIssues)]) {
         issues.push({ code: "BINDING", severity: "error", ...at,
           property: "expression",
-          message: `“${elementDisplayName(def, element)}”: ${message}` });
+          message: modelT("reportDesigner.validateBinding",
+            [elementDisplayName(def, element), message]) });
       }
       if (element.type === "TABLE") {
         const columns = element.table?.columns ?? [];
         if (columns.length === 0) {
           issues.push({ code: "TABLE_COLUMNS", severity: "error", ...at,
-            property: "table", message: "Bảng chưa có cột nào" });
+            property: "table",
+              message: modelT("reportDesigner.validateTableColumns") });
         }
         // Shared solver (mirror of server): hidden/dynamic/flex/shrink
         // and overflow policy decide fit, never a silent cut.
@@ -1507,8 +1636,7 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
           && layout.pages.length > 1) {
           issues.push({ code: "TABLE_SPLIT", severity: "error", ...at,
             property: "table",
-            message: "Tách bảng theo chiều ngang chưa hỗ trợ in; "
-              + "không cắt cột, hãy thu hẹp hoặc xoay ngang" });
+            message: modelT("reportDesigner.validateTableSplit") });
         }
         for (const column of columns) {
           if (column.dynamic) continue;
@@ -1524,7 +1652,8 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
           for (const message of [...new Set(columnIssues)]) {
             issues.push({ code: "TABLE_BINDING", severity: "error", ...at,
               property: "table",
-              message: `Cột “${column.label}”: ${message}` });
+              message: modelT("reportDesigner.validateColumnBinding",
+                [column.label, message]) });
           }
         }
       }
@@ -1536,18 +1665,21 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
         if (!ref) {
           issues.push({ code: "FIELD_REF", severity: "error", ...at,
             property: "expression",
-            message: `${label}: chưa chọn ${what}` });
+            message: modelT("reportDesigner.validateFieldRefMissing",
+              [label, what]) });
         } else if (fieldKeys.size > 0 && !fieldKeys.has(ref)) {
           issues.push({ code: "FIELD_REF", severity: "error", ...at,
             property: "expression",
-            message: `${label}: ${what} không có trong dữ liệu` });
+            message: modelT("reportDesigner.validateFieldRefGone",
+              [label, what]) });
         }
       };
       const checkExpr = (expr: Expression | undefined, what: string) => {
         if (!expr || (expr.kind === "FIELD" && !expr.ref)) {
           issues.push({ code: "FIELD_REF", severity: "error", ...at,
             property: "expression",
-            message: `${label}: chưa chọn ${what}` });
+            message: modelT("reportDesigner.validateFieldRefMissing",
+              [label, what]) });
         } else if (expr.kind === "FIELD") {
           checkRef(expr.ref, what);
         }
@@ -1558,45 +1690,46 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
           if (!element.text?.trim()) {
             issues.push({ code: "TEXT_EMPTY", severity: "error", ...at,
               property: "text",
-              message: `${label}: chưa nhập nội dung` });
+              message: modelT("reportDesigner.validateTextEmpty",
+                [label]) });
           }
           break;
         case "IMAGE":
         case "DATE_TIME":
         case "QR_CODE":
-          checkExpr(element.expression, "trường dữ liệu");
+          checkExpr(element.expression, modelT("reportDesigner.whatDataField"));
           break;
         case "MATRIX": {
           const m = element.matrix;
-          checkRef(m?.rowField, "trường hàng");
-          checkRef(m?.colField, "trường cột");
+          checkRef(m?.rowField, modelT("reportDesigner.whatRowField"));
+          checkRef(m?.colField, modelT("reportDesigner.whatColumnField"));
           if (m?.rowField && m.rowField === m.colField) {
             issues.push({ code: "MATRIX_FIELDS", severity: "error", ...at,
               property: "matrix",
-              message: "Ma trận: trường hàng và cột phải khác nhau" });
+              message: modelT("reportDesigner.validateMatrixFields") });
           }
-          checkExpr(m?.valueExpression, "trường giá trị");
+          checkExpr(m?.valueExpression, modelT("reportDesigner.whatValueField"));
           if (!m || !MATRIX_AGGREGATIONS.includes(m.aggregation)) {
             issues.push({ code: "MATRIX_AGG", severity: "error", ...at,
               property: "matrix",
-              message: "Ma trận: cách tổng hợp không hợp lệ" });
+              message: modelT("reportDesigner.validateMatrixAggregation") });
           }
           break;
         }
         case "CROSSTAB": {
           const c = element.crosstab;
-          checkRef(c?.rowField, "trường hàng");
-          checkRef(c?.columnField, "trường cột");
-          checkRef(c?.measureField, "trường đo");
+          checkRef(c?.rowField, modelT("reportDesigner.whatRowField"));
+          checkRef(c?.columnField, modelT("reportDesigner.whatColumnField"));
+          checkRef(c?.measureField, modelT("reportDesigner.whatMeasureField"));
           if (c?.rowField && c.rowField === c.columnField) {
             issues.push({ code: "CROSSTAB_FIELDS", severity: "error", ...at,
               property: "crosstab",
-              message: "Bảng chéo: trường hàng và cột phải khác nhau" });
+              message: modelT("reportDesigner.validateCrosstabFields") });
           }
           if (!c || !MATRIX_AGGREGATIONS.includes(c.aggregation)) {
             issues.push({ code: "CROSSTAB_AGG", severity: "error", ...at,
               property: "crosstab",
-              message: "Bảng chéo: cách tổng hợp không hợp lệ" });
+              message: modelT("reportDesigner.validateCrosstabAggregation") });
           }
           break;
         }
@@ -1605,15 +1738,15 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
           if (!c || !CHART_TYPES.includes(c.chartType)) {
             issues.push({ code: "CHART_TYPE", severity: "error", ...at,
               property: "chart",
-              message: "Biểu đồ: chưa chọn dạng biểu đồ" });
+              message: modelT("reportDesigner.validateChartType") });
           }
-          checkExpr(c?.categoryExpression, "trường nhóm");
-          checkExpr(c?.valueExpression, "trường giá trị");
+          checkExpr(c?.categoryExpression, modelT("reportDesigner.whatGroupField"));
+          checkExpr(c?.valueExpression, modelT("reportDesigner.whatValueField"));
           break;
         }
         case "SPARKLINE":
-          checkExpr(element.sparkline?.categoryExpression, "trường nhóm");
-          checkExpr(element.sparkline?.valueExpression, "trường giá trị");
+          checkExpr(element.sparkline?.categoryExpression, modelT("reportDesigner.whatGroupField"));
+          checkExpr(element.sparkline?.valueExpression, modelT("reportDesigner.whatValueField"));
           break;
         case "GAUGE": {
           const g = element.gauge;
@@ -1621,21 +1754,21 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
             || g.min >= g.max) {
             issues.push({ code: "GAUGE_RANGE", severity: "error", ...at,
               property: "gauge",
-              message: "Mức đo: giá trị nhỏ nhất phải nhỏ hơn lớn nhất" });
+              message: modelT("reportDesigner.validateGaugeRange") });
           }
-          checkExpr(element.expression, "trường giá trị");
+          checkExpr(element.expression, modelT("reportDesigner.whatValueField"));
           break;
         }
         case "MAP": {
           const m = element.map;
-          checkRef(m?.latitudeField, "trường vĩ độ");
-          checkRef(m?.longitudeField, "trường kinh độ");
+          checkRef(m?.latitudeField, modelT("reportDesigner.whatLatitudeField"));
+          checkRef(m?.longitudeField, modelT("reportDesigner.whatLongitudeField"));
           if (m?.latitudeField && m.latitudeField === m.longitudeField) {
             issues.push({ code: "MAP_FIELDS", severity: "error", ...at,
               property: "map",
-              message: "Bản đồ: vĩ độ và kinh độ phải khác nhau" });
+              message: modelT("reportDesigner.validateMapFields") });
           }
-          if (m?.labelField) checkRef(m.labelField, "trường nhãn");
+          if (m?.labelField) checkRef(m.labelField, modelT("reportDesigner.whatLabelField"));
           break;
         }
         case "BARCODE":
@@ -1643,15 +1776,15 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
             || !BARCODE_SYMBOLOGIES.includes(element.barcode.symbology)) {
             issues.push({ code: "BARCODE_SYMBOLOGY", severity: "error",
               ...at, property: "barcode",
-              message: "Mã vạch: chưa chọn chuẩn mã" });
+              message: modelT("reportDesigner.validateBarcodeSymbology") });
           }
-          checkExpr(element.expression, "trường dữ liệu");
+          checkExpr(element.expression, modelT("reportDesigner.whatDataField"));
           break;
         case "CHECKBOX":
           if (!element.checkbox?.label?.trim()) {
             issues.push({ code: "CHECKBOX_LABEL", severity: "error", ...at,
               property: "checkbox",
-              message: "Ô chọn: chưa nhập nhãn" });
+              message: modelT("reportDesigner.validateCheckboxLabel") });
           }
           break;
         case "HYPERLINK": {
@@ -1661,7 +1794,7 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
           if (!ok) {
             issues.push({ code: "HYPERLINK_URL", severity: "error", ...at,
               property: "hyperlink",
-              message: "Liên kết: địa chỉ phải bắt đầu bằng https://" });
+              message: modelT("reportDesigner.validateHyperlinkUrl") });
           }
           break;
         }
@@ -1670,7 +1803,7 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
           if (!level || !Number.isInteger(level) || level < 1 || level > 3) {
             issues.push({ code: "TOC_LEVEL", severity: "error", ...at,
               property: "toc",
-              message: "Mục lục: cấp tối đa từ 1 đến 3" });
+              message: modelT("reportDesigner.validateTocLevel") });
           }
           break;
         }
@@ -1679,14 +1812,14 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
           if (!sub?.reportKey?.trim()) {
             issues.push({ code: "SUBREPORT_KEY", severity: "error", ...at,
               property: "subreport",
-              message: "Báo cáo con: chưa chọn báo cáo" });
+              message: modelT("reportDesigner.validateSubreportKey") });
           }
           const paramKeys = (sub?.parameters ?? []).map((x) => x.key);
           if (paramKeys.some((k) => !k.trim())
             || new Set(paramKeys).size !== paramKeys.length) {
             issues.push({ code: "SUBREPORT_PARAMS", severity: "error", ...at,
               property: "subreport",
-              message: "Báo cáo con: tham số trống hoặc trùng tên" });
+              message: modelT("reportDesigner.validateSubreportParams") });
           }
           break;
         }
@@ -1703,13 +1836,19 @@ export function elementDisplayName(
   element: ReportElement,
 ): string {
   if (element.type === "TEXT" || element.type === "SIGNATURE") {
-    return element.text?.trim() || "Nhãn chữ";
+    return element.text?.trim()
+      || modelT("reportDesigner.elementText");
   }
   if (element.type === "FIELD") return expressionLabel(def, element.expression);
-  if (element.type === "TABLE") return "Bảng dữ liệu";
-  if (element.type === "PAGE_NUMBER") return "Số trang";
-  if (element.type === "LINE") return "Đường kẻ";
-  if (element.type === "IMAGE") return "Hình ảnh";
-  if (element.type === "SHAPE") return "Khung";
-  return ELEMENT_LABELS[element.type] ?? "Phần tử";
+  if (element.type === "TABLE") {
+    return modelT("reportDesigner.elementTableData");
+  }
+  if (element.type === "PAGE_NUMBER") {
+    return modelT("reportDesigner.elementPageNumber");
+  }
+  if (element.type === "LINE") return modelT("reportDesigner.elementLine");
+  if (element.type === "IMAGE") return modelT("reportDesigner.elementImage");
+  if (element.type === "SHAPE") return modelT("reportDesigner.elementShape");
+  return ELEMENT_LABELS[element.type]
+    ?? modelT("reportDesigner.elementFallback");
 }

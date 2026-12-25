@@ -3,6 +3,7 @@ import {
   inferSample,
   type SampleInference,
 } from "./sampleInference";
+import { t, useLocale } from "../i18n";
 
 /**
  * Standalone sample-data panel (catalog slice). Not wired into the
@@ -15,6 +16,7 @@ import {
 export function SampleDataPanel(props: {
   onContract?: (inference: SampleInference, rowsPath: string) => void;
 }) {
+  useLocale();
   const [text, setText] = useState("");
   const [rowsPath, setRowsPath] = useState("$.data[*]");
   const [error, setError] = useState<string | null>(null);
@@ -31,19 +33,15 @@ export function SampleDataPanel(props: {
       props.onContract?.(result, result.rowsPath);
     } catch (e) {
       setInference(null);
-      setError(e instanceof Error ? e.message : "JSON mẫu không hợp lệ");
+      setError(e instanceof Error ? e.message : t('reportPanels.sampleInvalidJson'));
     }
   };
 
   return (
-    <section aria-label="Dữ liệu mẫu">
-      <p>
-        Dán JSON mẫu để suy ra cấu trúc trường. Không dán dữ liệu thật
-        hoặc nhạy cảm; dữ liệu mẫu chỉ dùng khi thiết kế và xem trước
-        bản mẫu có dấu “Dữ liệu mẫu”.
-      </p>
+    <section aria-label={t('reportPanels.sampleTitle')}>
+      <p>{t('reportPanels.sampleIntro')}</p>
       <label>
-        Đường dẫn dòng
+        {t('reportPanels.sampleRowsPath')}
         <input
           value={rowsPath}
           onChange={(e) => setRowsPath(e.target.value)}
@@ -51,32 +49,29 @@ export function SampleDataPanel(props: {
         />
       </label>
       <textarea
-        aria-label="JSON mẫu"
+        aria-label={t('reportPanels.sampleJsonLabel')}
         value={text}
         onChange={(e) => setText(e.target.value)}
         rows={10}
         spellCheck={false}
-        placeholder={'{"data":[{"tenHang":"Gạch 60x60","soLuong":10}]}'}
+        placeholder={t('reportPanels.sampleJsonPlaceholder')}
       />
       <button type="button" disabled={!canInfer} onClick={runInfer}>
-        Suy ra cấu trúc trường
+        {t('reportPanels.sampleInfer')}
       </button>
       {error ? <p role="alert">{error}</p> : null}
       {inference ? (
         <>
-          <p>
-            {inference.rowCount} dòng mẫu · {inference.fields.length} trường
-            · Chưa nối nguồn thật
-          </p>
+          <p>{t('reportPanels.sampleSummary', [inference.rowCount, inference.fields.length])}</p>
           {inference.problems.map((problem) => (
             <p key={problem} role="alert">{problem}</p>
           ))}
           <table>
             <thead>
               <tr>
-                <th>Trường</th>
-                <th>Kiểu</th>
-                <th>Trạng thái</th>
+                <th>{t('reportPanels.sampleColField')}</th>
+                <th>{t('reportPanels.sampleColType')}</th>
+                <th>{t('reportPanels.sampleColStatus')}</th>
               </tr>
             </thead>
             <tbody>
@@ -86,12 +81,12 @@ export function SampleDataPanel(props: {
                   <td>{field.type}</td>
                   <td>
                     {field.conflict
-                      ? "Xung đột kiểu"
+                      ? t('reportPanels.sampleStatusConflict')
                       : field.sensitiveHint
-                        ? "Có thể nhạy cảm"
+                        ? t('reportPanels.sampleStatusSensitive')
                         : field.nullable
-                          ? "Có thể trống"
-                          : "Đủ dữ liệu"}
+                          ? t('reportPanels.sampleStatusNullable')
+                          : t('reportPanels.sampleStatusOk')}
                   </td>
                 </tr>
               ))}

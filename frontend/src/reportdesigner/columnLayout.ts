@@ -1,3 +1,4 @@
+import { modelT } from "./messages/modelT";
 import type {
   ColumnGroup, DatasetField, OverflowPolicy, ReportElement, TableColumn,
 } from "./reportTypes";
@@ -88,8 +89,8 @@ export function expandColumns(
     }
     if (excluded > 0) {
       diagnostics.push({ code: "DYNAMIC_EXCLUDED", error: false,
-        message: `${excluded} trường không đưa vào cột động `
-          + "(đã khai riêng hoặc thuộc diện che)" });
+        message: modelT("reportDesigner.columnDynamicExcluded",
+          [excluded]) });
     }
   }
   return { columns: out, diagnostics };
@@ -115,11 +116,11 @@ export function solveTableLayout(
   const hidden = expanded.columns.length - visible.length;
   if (hidden > 0) {
     diagnostics.push({ code: "HIDDEN_COLUMNS", error: false,
-      message: `${hidden} cột đang ẩn, không chiếm chiều rộng` });
+      message: modelT("reportDesigner.columnHidden", [hidden]) });
   }
   if (visible.length === 0 || !(usable0 > 0)) {
     diagnostics.push({ code: "NO_VISIBLE_COLUMNS", error: true,
-      message: "Bảng không còn cột nào hiển thị" });
+      message: modelT("reportDesigner.columnNoneVisible") });
     return { ok: false, leaves: [], spans: [], pages: [], totalMm: 0,
       usableMm: usable0, leftoverMm: 0, landscapeSuggested: false,
       diagnostics };
@@ -129,7 +130,7 @@ export function solveTableLayout(
     const min = column.minWidth?.value ?? Math.min(preferred, 5);
     if (min > preferred + EPS) {
       diagnostics.push({ code: "MIN_GT_PREFERRED", error: true,
-        message: "Chiều rộng tối thiểu lớn hơn chiều rộng ưu tiên" });
+        message: modelT("reportDesigner.columnMinGtPreferred") });
       preferred = min;
     }
     return { column, min: column.fixed ? preferred : min, base: preferred };
@@ -160,15 +161,13 @@ export function solveTableLayout(
   if (sum(width) > usable + EPS) {
     if (policy === "DESIGN_ERROR") {
       diagnostics.push({ code: "OVERFLOW", error: true,
-        message: "Tổng cột vượt chiều rộng dùng được; sửa thiết kế "
-          + "hoặc chọn cách xử lý tràn" });
+        message: modelT("reportDesigner.columnOverflowIssue") });
       ok = false;
     } else if (policy === "SHRINK_PROPORTIONAL"
         || policy === "HEADER_WRAP") {
       if (!shrink(usable)) {
         diagnostics.push({ code: "OVERFLOW_MIN", error: true,
-          message: "Thu hẹp tới chiều rộng tối thiểu vẫn vượt trang; "
-            + "không cắt cột" });
+          message: modelT("reportDesigner.columnOverflowMin") });
         ok = false;
       }
     } else if (policy === "LANDSCAPE") {
@@ -182,7 +181,7 @@ export function solveTableLayout(
         }
       } else {
         diagnostics.push({ code: "OVERFLOW_LANDSCAPE", error: true,
-          message: "Xoay ngang trang vẫn không đủ chỗ cho các cột" });
+          message: modelT("reportDesigner.columnOverflowLandscape") });
         ok = false;
       }
     } else if (policy === "SPLIT_HORIZONTAL") {
@@ -194,8 +193,7 @@ export function solveTableLayout(
             width[i] = usable;
           } else {
             diagnostics.push({ code: "OVERFLOW_COLUMN", error: true,
-              message: "Một cột rộng hơn trang và không thu hẹp được; "
-                + "không cắt cột" });
+              message: modelT("reportDesigner.columnOverflowColumn") });
             ok = false;
           }
         }
@@ -267,7 +265,7 @@ export function solveTableLayout(
   const walk = (group: ColumnGroup, depth: number): void => {
     if (depth >= 3) {
       diagnostics.push({ code: "GROUP_DEPTH", error: true,
-        message: "Nhóm cột lồng quá 3 cấp" });
+        message: modelT("reportDesigner.columnGroupDepth") });
       ok = false;
       return;
     }
@@ -277,7 +275,7 @@ export function solveTableLayout(
     for (let i = 1; i < keys.length; i++) {
       if ((order.get(keys[i]) ?? 0) !== (order.get(keys[i - 1]) ?? 0) + 1) {
         diagnostics.push({ code: "GROUP_NOT_CONTIGUOUS", error: true,
-          message: "Cột trong một nhóm phải nằm kề nhau" });
+          message: modelT("reportDesigner.columnGroupContiguous") });
         ok = false;
         break;
       }

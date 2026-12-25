@@ -10,6 +10,7 @@ import {
 } from "./designerModel";
 import type { Expression, ReportDefinition } from "./reportTypes";
 import { useModalFocusTrap } from "./modalFocusTrap";
+import { t, useLocale } from "../i18n";
 
 /**
  * Expression builder over the allowlisted AST only (fields, parameters,
@@ -21,14 +22,14 @@ import { useModalFocusTrap } from "./modalFocusTrap";
 type Mode = "field" | "parameter" | "variable" | "function" | "binary"
   | "conditional" | "literal";
 
-const MODES: { value: Mode; label: string }[] = [
-  { value: "field", label: "Trường" },
-  { value: "parameter", label: "Tham số" },
-  { value: "variable", label: "Biến tổng" },
-  { value: "function", label: "Hàm" },
-  { value: "binary", label: "Phép tính" },
-  { value: "conditional", label: "Điều kiện" },
-  { value: "literal", label: "Giá trị cố định" },
+const MODES: { value: Mode; labelKey: string }[] = [
+  { value: "field", labelKey: "exprModeField" },
+  { value: "parameter", labelKey: "exprModeParameter" },
+  { value: "variable", labelKey: "exprModeVariable" },
+  { value: "function", labelKey: "exprModeFunction" },
+  { value: "binary", labelKey: "exprModeBinary" },
+  { value: "conditional", labelKey: "exprModeConditional" },
+  { value: "literal", labelKey: "exprModeLiteral" },
 ];
 
 function modeOf(expr?: Expression | null): Mode {
@@ -76,13 +77,13 @@ function OperandPicker({ def, value, onChange, label, allowAggregateField }: {
           }
         }}
         options={[
-          { value: "FIELD", label: "Trường" },
-          { value: "PARAMETER", label: "Tham số" },
-          ...(allowAggregateField ? [] : [{ value: "VARIABLE", label: "Biến" }]),
-          { value: "LITERAL", label: "Cố định" },
+          { value: "FIELD", label: t('reportPanels.commonField') },
+          { value: "PARAMETER", label: t('reportPanels.commonParameter') },
+          ...(allowAggregateField ? [] : [{ value: "VARIABLE", label: t('reportPanels.exprOperandVariable') }]),
+          { value: "LITERAL", label: t('reportPanels.exprOperandLiteral') },
         ]} />
       {kind === "LITERAL" ? (
-        <Input size="small" aria-label={label} placeholder="Nhập giá trị"
+        <Input size="small" aria-label={label} placeholder={t('reportPanels.exprEnterValue')}
           value={value?.value == null ? "" : String(value.value)}
           onChange={(e) => {
             const raw = e.target.value;
@@ -95,7 +96,7 @@ function OperandPicker({ def, value, onChange, label, allowAggregateField }: {
           }} />
       ) : (
         <Select size="small" showSearch className="rd-expr-select"
-          aria-label={label} placeholder="Chọn"
+          aria-label={label} placeholder={t('reportPanels.commonSelect')}
           value={value?.ref || undefined} options={options}
           onChange={(ref) => onChange({ kind, ref })} />
       )}
@@ -113,6 +114,7 @@ export function ExpressionBuilder({ open, def, initial, title,
   onCancel: () => void;
   onOk: (expr: Expression | undefined) => void;
 }) {
+  useLocale();
   const [mode, setMode] = useState<Mode>("field");
   const [draft, setDraft] = useState<Expression>({ kind: "FIELD", ref: "" });
   const [query, setQuery] = useState("");
@@ -157,8 +159,8 @@ export function ExpressionBuilder({ open, def, initial, title,
           args: [
             { kind: "BINARY", operator: "GT",
               args: [firstField, { kind: "LITERAL", value: 0 }] },
-            { kind: "LITERAL", value: "Đạt" },
-            { kind: "LITERAL", value: "Chưa đạt" },
+            { kind: "LITERAL", value: t('reportPanels.exprDefaultPass') },
+            { kind: "LITERAL", value: t('reportPanels.exprDefaultFail') },
           ],
         });
         break;
@@ -177,11 +179,11 @@ export function ExpressionBuilder({ open, def, initial, title,
   const catalog = (
     <div className="rd-expr-catalog">
       <Input size="small" allowClear prefix={<SearchOutlined aria-hidden />}
-        placeholder="Tìm hàm" aria-label="Tìm hàm"
+        placeholder={t('reportPanels.exprSearchFunction')} aria-label={t('reportPanels.exprSearchFunction')}
         value={query} onChange={(e) => setQuery(e.target.value)} />
-      <div className="rd-expr-catalog-list" role="listbox" aria-label="Danh sách hàm">
+      <div className="rd-expr-catalog-list" role="listbox" aria-label={t('reportPanels.exprFunctionList')}>
         {functions.length === 0 && (
-          <p className="rd-muted">Không có hàm phù hợp</p>
+          <p className="rd-muted">{t('reportPanels.exprNoFunction')}</p>
         )}
         {functions.map((fn) => (
           <button key={fn.key} type="button" role="option"
@@ -208,53 +210,55 @@ export function ExpressionBuilder({ open, def, initial, title,
     <Modal open={open} title={title} width={760} destroyOnHidden
       onCancel={onCancel}
       footer={[
-        <Tooltip key="clear" title="Bỏ gắn dữ liệu">
+        <Tooltip key="clear" title={t('reportPanels.exprClearBindingTip')}>
           <Button icon={<DeleteOutlined aria-hidden />}
             onClick={() => onOk(undefined)}>
-            Bỏ gắn
+            {t('reportPanels.exprClearBinding')}
           </Button>
         </Tooltip>,
-        <Button key="cancel" onClick={onCancel}>Huỷ</Button>,
+        <Button key="cancel" onClick={onCancel}>{t('reportPanels.commonCancel')}</Button>,
         <Button key="ok" type="primary" disabled={!valid}
           onClick={() => onOk(draft)}>
-          Áp dụng
+          {t('reportPanels.exprApply')}
         </Button>,
       ]}>
       <div className="rd-expr">
         <Segmented block value={mode} aria-label="Kiểu biểu thức"
           onChange={(v) => switchMode(v as Mode)}
           options={MODES.filter((m) =>
-            m.value !== "variable" || (def.variables ?? []).length > 0)} />
+            m.value !== "variable" || (def.variables ?? []).length > 0)
+            .map((m) => ({ value: m.value,
+              label: t(`reportPanels.${m.labelKey}` as never) }))} />
         <div className="rd-expr-body">
           {mode === "function" && catalog}
           <div className="rd-expr-main">
             {mode === "field" && (
-              <OperandPicker def={def} label="Trường dữ liệu" value={draft}
+              <OperandPicker def={def} label={t('reportPanels.exprDataField')} value={draft}
                 onChange={setDraft} />
             )}
             {mode === "parameter" && (
               (def.parameters ?? []).length === 0
-                ? <p className="rd-muted">Báo cáo chưa có tham số. Thêm tham số ở panel Dữ liệu.</p>
-                : <OperandPicker def={def} label="Tham số" value={draft}
+                ? <p className="rd-muted">{t('reportPanels.exprNoParameters')}</p>
+                : <OperandPicker def={def} label={t('reportPanels.commonParameter')} value={draft}
                   onChange={setDraft} />
             )}
             {mode === "variable" && (
-              <OperandPicker def={def} label="Biến tổng" value={draft}
+              <OperandPicker def={def} label={t('reportPanels.exprModeVariable')} value={draft}
                 onChange={setDraft} />
             )}
             {mode === "literal" && (
-              <OperandPicker def={def} label="Giá trị cố định" value={draft}
+              <OperandPicker def={def} label={t('reportPanels.exprModeLiteral')} value={draft}
                 onChange={setDraft} />
             )}
             {mode === "function" && (
               <>
-                <OperandPicker def={def} label="Đối số"
+                <OperandPicker def={def} label={t('reportPanels.exprArgument')}
                   value={draft.args?.[0]}
                   allowAggregateField={AGGREGATES.includes(
                     draft.function as typeof AGGREGATES[number])}
                   onChange={(arg) => setDraft({ ...draft, args: [arg] })} />
                 {draft.function === "COALESCE" && (
-                  <OperandPicker def={def} label="Giá trị dự phòng"
+                  <OperandPicker def={def} label={t('reportPanels.exprFallbackValue')}
                     value={draft.args?.[1]}
                     onChange={(arg) => setDraft({
                       ...draft,
@@ -266,16 +270,16 @@ export function ExpressionBuilder({ open, def, initial, title,
             )}
             {mode === "binary" && (
               <>
-                <OperandPicker def={def} label="Vế trái"
+                <OperandPicker def={def} label={t('reportPanels.exprLeftOperand')}
                   value={draft.args?.[0]}
                   onChange={(arg) => setDraft({
                     ...draft,
                     args: [arg, draft.args?.[1] ?? { kind: "LITERAL", value: 0 }],
                   })} />
                 <label className="rd-row">
-                  <span>Toán tử</span>
+                  <span>{t('reportPanels.exprOperator')}</span>
                   <Select size="small" value={draft.operator ?? "ADD"}
-                    aria-label="Toán tử"
+                    aria-label={t('reportPanels.exprOperator')}
                     options={OPERATOR_CATALOG.map((o) => ({
                       value: o.key, label: `${o.symbol}  ${o.label}`,
                     }))}
@@ -288,7 +292,7 @@ export function ExpressionBuilder({ open, def, initial, title,
                     })} />
                 </label>
                 {draft.operator !== "NOT" && (
-                  <OperandPicker def={def} label="Vế phải"
+                  <OperandPicker def={def} label={t('reportPanels.exprRightOperand')}
                     value={draft.args?.[1]}
                     onChange={(arg) => setDraft({
                       ...draft,
@@ -300,7 +304,7 @@ export function ExpressionBuilder({ open, def, initial, title,
             )}
             {mode === "conditional" && (
               <>
-                <OperandPicker def={def} label="Nếu trường"
+                <OperandPicker def={def} label={t('reportPanels.exprIfField')}
                   value={draft.args?.[0]?.args?.[0]}
                   onChange={(arg) => {
                     const cond = draft.args?.[0];
@@ -316,8 +320,8 @@ export function ExpressionBuilder({ open, def, initial, title,
                     });
                   }} />
                 <label className="rd-row">
-                  <span>So sánh</span>
-                  <Select size="small" aria-label="So sánh"
+                  <span>{t('reportPanels.exprCompare')}</span>
+                  <Select size="small" aria-label={t('reportPanels.exprCompare')}
                     value={draft.args?.[0]?.operator ?? "GT"}
                     options={OPERATOR_CATALOG
                       .filter((o) => ["EQ", "NE", "GT", "GTE", "LT", "LTE"]
@@ -338,7 +342,7 @@ export function ExpressionBuilder({ open, def, initial, title,
                       });
                     }} />
                 </label>
-                <OperandPicker def={def} label="Với giá trị"
+                <OperandPicker def={def} label={t('reportPanels.exprWithValue')}
                   value={draft.args?.[0]?.args?.[1]}
                   onChange={(arg) => {
                     const cond = draft.args?.[0];
@@ -353,14 +357,14 @@ export function ExpressionBuilder({ open, def, initial, title,
                       ],
                     });
                   }} />
-                <OperandPicker def={def} label="Thì hiện"
+                <OperandPicker def={def} label={t('reportPanels.exprThenShow')}
                   value={draft.args?.[1]}
                   onChange={(arg) => setDraft({
                     ...draft,
                     args: [draft.args?.[0] ?? { kind: "LITERAL", value: true },
                       arg, draft.args?.[2] ?? { kind: "LITERAL", value: "" }],
                   })} />
-                <OperandPicker def={def} label="Không thì hiện"
+                <OperandPicker def={def} label={t('reportPanels.exprElseShow')}
                   value={draft.args?.[2]}
                   onChange={(arg) => setDraft({
                     ...draft,
@@ -377,7 +381,7 @@ export function ExpressionBuilder({ open, def, initial, title,
                     : <DatabaseOutlined aria-hidden />}
                 {expressionLabel(def, draft)}
               </span>
-              <strong>{preview.error ?? `Mẫu: ${preview.text}`}</strong>
+              <strong>{preview.error ?? t('reportPanels.exprSamplePreview', [preview.text])}</strong>
             </div>
           </div>
         </div>

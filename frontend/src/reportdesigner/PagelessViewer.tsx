@@ -17,6 +17,7 @@ import {
   type DatasetField, type ReportBand, type ReportDefinition,
   type ReportElement,
 } from "./reportTypes";
+import { intlLocale, t, useLocale } from "../i18n";
 
 /** Pageless viewer: the same banded definition rendered as one
  * continuous scroll (sections from `views.pageless`, derived when
@@ -43,7 +44,7 @@ type FeedState = {
   totals: Record<string, unknown>;
   totalsTruncated: boolean;
   masked: Set<string>;
-  notice: string | null;
+  notice: { key: string } | { text: string } | null;
 };
 
 const SAMPLE_STATE: FeedState = {
@@ -58,6 +59,7 @@ export default function PagelessViewer({ value, parameters = {},
   parameters?: Record<string, unknown>;
   feed?: PagelessFeedFn;
 }) {
+  const locale = useLocale();
   const rowCount = SAMPLE_ROWS;
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
@@ -126,8 +128,9 @@ export default function PagelessViewer({ value, parameters = {},
       const status = (error as { status?: number })?.status;
       const message = error instanceof Error ? error.message : "";
       setFeedState({ ...SAMPLE_STATE, notice: status === 403
-        ? "Chưa có quyền xuất dữ liệu thật của nguồn này"
-        : message || "Chưa nối được dữ liệu thật" });
+        ? { key: "pagelessNoExportPermission" }
+        : message ? { text: message }
+          : { key: "pagelessNoRealData" } });
     });
     // value identity changes on every edit; signature gates refetch.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -174,7 +177,7 @@ export default function PagelessViewer({ value, parameters = {},
       // Keep the cursor: a transient failure must not strand the
       // viewer on placeholder rows with no way to resume.
       setFeedState((prev) => ({ ...prev,
-        notice: "Không tải thêm được dòng dữ liệu" }));
+        notice: { key: "pagelessLoadMoreFailed" } }));
     }).finally(() => {
       loadingMoreRef.current = false;
       setLoadingMore(false);
@@ -255,7 +258,7 @@ export default function PagelessViewer({ value, parameters = {},
         const field = fieldOf(element.expression?.ref);
         return (
           <div className="rd-pl-field">
-            <span>{field?.label ?? "Trường"}</span>
+            <span>{field?.label ?? t('reportPanels.pagelessFieldFallback')}</span>
             <strong>{cellText(field, row)}</strong>
           </div>
         );
@@ -265,11 +268,11 @@ export default function PagelessViewer({ value, parameters = {},
       case "SHAPE":
         return <div className="rd-pl-shape" aria-hidden />;
       case "PAGE_NUMBER":
-        return <div className="rd-pl-muted">Cuộn dài · không phân trang</div>;
+        return <div className="rd-pl-muted">{t('reportPanels.pagelessNoPagination')}</div>;
       case "CHART":
         return (
           <div className="rd-pl-chart" role="img"
-            aria-label={element.chart?.title ?? "Biểu đồ"}>
+            aria-label={element.chart?.title ?? t('reportPanels.pagelessChart')}>
             {[45, 70, 55, 90, 65, 80].map((h, i) => (
               <span key={i} style={{ height: `${h}%` }} />
             ))}
@@ -277,30 +280,30 @@ export default function PagelessViewer({ value, parameters = {},
         );
       case "BARCODE":
         return (
-          <div className="rd-pl-code" aria-label="Mã vạch">
+          <div className="rd-pl-code" aria-label={t('reportPanels.pagelessBarcode')}>
             <BarcodeOutlined aria-hidden />
             <span className="rd-barcode" aria-hidden />
           </div>
         );
       case "QR_CODE":
         return (
-          <div className="rd-pl-code rd-pl-qr" aria-label="Mã QR">
+          <div className="rd-pl-code rd-pl-qr" aria-label={t('reportPanels.pagelessQrCode')}>
             <QrcodeOutlined aria-hidden />
           </div>
         );
       case "IMAGE":
         return (
           <div className="rd-pl-image">
-            <PictureOutlined aria-hidden /> Ảnh
+            <PictureOutlined aria-hidden /> {t('reportPanels.pagelessImage')}
           </div>
         );
       case "DATE_TIME":
-        return <div className="rd-pl-muted">05/12/2026 09:30</div>;
+        return <div className="rd-pl-muted">{t('reportPanels.pagelessSampleDateTime')}</div>;
       case "CHECKBOX":
         return (
           <div className="rd-pl-field">
-            <span>{element.checkbox?.label ?? "Ô chọn"}</span>
-            <strong>{row % 2 ? "Không" : "Có"}</strong>
+            <span>{element.checkbox?.label ?? t('reportPanels.pagelessCheckboxFallback')}</span>
+            <strong>{row % 2 ? t('reportPanels.pagelessNo') : t('reportPanels.pagelessYes')}</strong>
           </div>
         );
       case "TABLE":
@@ -343,7 +346,7 @@ export default function PagelessViewer({ value, parameters = {},
       (sum, c) => sum + (c.widthMm ?? 0), 0);
     const hasFooter = columns.some((c) => c.footerExpression);
     if (!columns.length) {
-      return <div className="rd-pl-muted">Chưa có trường dữ liệu</div>;
+      return <div className="rd-pl-muted">{t('reportPanels.pagelessNoFields')}</div>;
     }
     const visibleIndices = real
       ? Array.from({ length: win.end - win.start },
@@ -375,7 +378,7 @@ export default function PagelessViewer({ value, parameters = {},
                   background: style.headerBackgroundColor,
                   color: style.headerColor,
                   fontWeight: style.headerBold ? 700 : 400,
-                }}>{table?.rowNumber?.label ?? "STT"}</th>
+                }}>{table?.rowNumber?.label ?? t('reportPanels.pagelessRowNumber')}</th>
               )}
               {columns.map((c) => (
                 <th key={c.key}
@@ -391,7 +394,7 @@ export default function PagelessViewer({ value, parameters = {},
                   }}>
                   {real && c.field ? (
                     <button type="button" className="rd-pl-sort"
-                      aria-label={`Sắp xếp theo ${c.label}`}
+                      aria-label={t('reportPanels.pagelessSortByField', [c.label])}
                       onClick={() => toggleSort(c.field!.key)}>
                       {c.label}
                       {sort?.field === c.field.key && (
@@ -426,7 +429,7 @@ export default function PagelessViewer({ value, parameters = {},
                       className={c.align === "RIGHT" ? "num" : undefined}>
                       {loaded
                         ? cellText(c.field, row)
-                        : colIndex === 0 ? "Đang tải…" : ""}
+                        : colIndex === 0 ? t('reportPanels.pagelessLoadingRows') : ""}
                     </td>
                   ))}
                 </tr>
@@ -441,7 +444,7 @@ export default function PagelessViewer({ value, parameters = {},
             {totalRows === 0 && (
               <tr>
                 <td colSpan={columns.length + (showStt ? 1 : 0)} className="rd-pl-empty-cell">
-                  Không có dòng khớp bộ lọc
+                  {t('reportPanels.pagelessNoMatchingRows')}
                 </td>
               </tr>
             )}
@@ -460,7 +463,7 @@ export default function PagelessViewer({ value, parameters = {},
                         : pagelessFooterValue(value.dataset.fields,
                           c.footerExpression, sampleRows,
                           (f, row) => sampleValue(f, row, value.locale), value.locale)
-                      : i === 0 ? "Tổng cộng" : ""}
+                      : i === 0 ? t('reportPanels.pagelessGrandTotal') : ""}
                   </td>
                 ))}
               </tr>
@@ -471,47 +474,48 @@ export default function PagelessViewer({ value, parameters = {},
     );
   };
 
+  const num = (n: number) => n.toLocaleString(intlLocale(locale));
   const countLabel = !value.dataset.fields.length
-    ? "Chưa có trường dữ liệu"
+    ? t('reportPanels.pagelessNoFields')
     : feedState.status === "loading"
-      ? "Đang tải dữ liệu thật…"
+      ? t('reportPanels.pagelessLoadingReal')
       : real
-        ? `${totalRows.toLocaleString(value.locale)} dòng`
+        ? t('reportPanels.pagelessRealCount', [num(totalRows)])
           + (feedState.rows.length < totalRows
-            ? ` · đã tải ${feedState.rows.length
-              .toLocaleString(value.locale)}` : "")
+            ? t('reportPanels.pagelessLoadedCount', [num(feedState.rows.length)]) : "")
           + (feedState.totalsTruncated
-            ? " · tổng chưa tính hết tập lớn" : "")
-        : `${sampleRows.length.toLocaleString(value.locale)}/`
-          + `${rowCount.toLocaleString(value.locale)} dòng mẫu`;
+            ? t('reportPanels.pagelessTotalsTruncated') : "")
+        : t('reportPanels.pagelessSampleCount', [num(sampleRows.length), num(rowCount)]);
 
   return (
     <div className="rd-pageless" data-region="report.pageless">
       <div className="rd-pl-toolbar">
         <Input size="small" allowClear className="rd-pl-search"
           prefix={<SearchOutlined aria-hidden />}
-          placeholder={canReal ? "Lọc dữ liệu thật" : "Lọc dòng mẫu"}
-          aria-label={canReal ? "Lọc dữ liệu thật" : "Lọc dòng mẫu"}
+          placeholder={canReal ? t('reportPanels.pagelessFilterReal') : t('reportPanels.pagelessFilterSample')}
+          aria-label={canReal ? t('reportPanels.pagelessFilterReal') : t('reportPanels.pagelessFilterSample')}
           value={query} onChange={(e) => setQuery(e.target.value)} />
         <span className={`rd-pl-badge${real ? " real" : ""}`}>
-          {real ? "Dữ liệu thật" : "Dữ liệu mẫu"}
+          {real ? t('reportPanels.pagelessRealData') : t('reportPanels.pagelessSampleData')}
         </span>
         <span className="rd-pl-count">{countLabel}</span>
         {feedState.notice && (
           <span className="rd-pl-notice" role="status">
-            {feedState.notice}
+            {"key" in feedState.notice
+              ? t(`reportPanels.${feedState.notice.key}` as never)
+              : feedState.notice.text}
             <button type="button" className="rd-pl-retry"
               onClick={() => real
                 ? setMoreRetryNonce((v) => v + 1)
                 : setRetryNonce((v) => v + 1)}>
-              Thử lại
+              {t('reportPanels.pagelessRetry' as never)}
             </button>
           </span>
         )}
       </div>
       <div className="rd-pl-scroll" ref={scrollRef} onScroll={onScroll}
         tabIndex={0} role="region"
-        aria-label="Nội dung báo cáo cuộn dài">
+        aria-label={t('reportPanels.pagelessRegionLabel')}>
         <div className="rd-pl-sheet">
           {sections.filter((s) => !s.hidden).map((section) => (
             <section key={section.key} className="rd-pl-section"

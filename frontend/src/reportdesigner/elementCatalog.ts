@@ -1,7 +1,10 @@
+import {
+  liveArray, modelT, type ModelMessageKey,
+} from "./messages/modelT";
 import type { ElementType } from "./reportTypes";
 
 /** Palette catalog: the frozen 23 element types in 5 groups
- * (Chữ / Vùng dữ liệu / Biểu đồ / Mã / Trang & bố cục). Every type
+ * (text / data region / chart / code / page & layout). Every type
  * here has a server renderer on the canonical branch; do not add a
  * type without one, or users could design what cannot print. */
 
@@ -15,13 +18,28 @@ export type CatalogEntry = {
   keywords: string;
 };
 
-export const ELEMENT_GROUPS: { key: ElementGroup; label: string }[] = [
-  { key: "text", label: "Chữ" },
-  { key: "data", label: "Vùng dữ liệu" },
-  { key: "chart", label: "Biểu đồ" },
-  { key: "code", label: "Mã" },
-  { key: "layout", label: "Trang & bố cục" },
-];
+const GROUP_KEYS: Record<ElementGroup, ModelMessageKey> = {
+  text: "reportDesigner.groupText",
+  data: "reportDesigner.groupData",
+  chart: "reportDesigner.elementChart",
+  code: "reportDesigner.groupCode",
+  layout: "reportDesigner.groupLayout",
+};
+
+export function elementGroupLabel(group: ElementGroup): string {
+  return modelT(GROUP_KEYS[group]);
+}
+
+export function elementGroups(): { key: ElementGroup; label: string }[] {
+  return (Object.keys(GROUP_KEYS) as ElementGroup[])
+    .map((key) => ({ key, label: elementGroupLabel(key) }));
+}
+
+/** @deprecated Prefer elementGroups(); kept as a live array (labels
+ * resolve at read time) for existing direct readers. */
+export const ELEMENT_GROUPS: {
+  key: ElementGroup; label: string;
+}[] = liveArray(elementGroups);
 
 export const ELEMENT_CATALOG: CatalogEntry[] = [
   { type: "TEXT", group: "text", keywords: "text label nhan chu tieu de" },

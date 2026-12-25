@@ -59,6 +59,14 @@ import {
 } from "./reportTypes";
 import { solveTableLayout } from "./columnLayout";
 import { OVERFLOW_POLICIES } from "./reportTypes";
+import { t, useLocale } from "../i18n";
+import { ScrollCue } from "../components/ui";
+import {
+  LEFT_PANEL_DEFAULT_WIDTH, LEFT_PANEL_MIN_WIDTH,
+  LEFT_PANEL_STORAGE_KEY, clampLeftPanelWidth,
+  leftPanelMaxWidth, leftPanelWidthForKey,
+  parseStoredLeftPanelWidth,
+} from "./leftPanel";
 import "./reportDesigner.css";
 
 const PreviewPane = lazy(() => import("./PreviewPane"));
@@ -167,9 +175,40 @@ export default function ReportDesigner({
   previewMode = null,
   dataSources = [], onDataSourceChange, pagelessFeed,
 }: ReportDesignerProps) {
+  useLocale();
   const locked = readOnly || permissionDenied;
   const [mode, setMode] = useState<Mode>("design");
   const [leftTab, setLeftTab] = useState<LeftTab>("add");
+  const [leftWidth, setLeftWidth] = useState(() => {
+    try {
+      return parseStoredLeftPanelWidth(
+        localStorage.getItem(LEFT_PANEL_STORAGE_KEY));
+    } catch {
+      return LEFT_PANEL_DEFAULT_WIDTH;
+    }
+  });
+  const [workspaceWidth, setWorkspaceWidth] = useState(0);
+  const [resizingLeft, setResizingLeft] = useState(false);
+  const workspaceRef = useRef<HTMLDivElement>(null);
+  const leftDragRef = useRef<{ startX: number; startWidth: number }
+    | null>(null);
+  const leftMaxWidth = leftPanelMaxWidth(workspaceWidth);
+  const effectiveLeftWidth = clampLeftPanelWidth(
+    leftWidth, leftMaxWidth);
+  useEffect(() => {
+    try {
+      localStorage.setItem(LEFT_PANEL_STORAGE_KEY, String(leftWidth));
+    } catch { /* storage blocked: width still applies this session */ }
+  }, [leftWidth]);
+  useEffect(() => {
+    const el = workspaceRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(() =>
+      setWorkspaceWidth(el.clientWidth));
+    observer.observe(el);
+    setWorkspaceWidth(el.clientWidth);
+    return () => observer.disconnect();
+  }, []);
   const [propTab, setPropTab] = useState<PropTab>("content");
   const [selection, setSelection] = useState<ElementRef[]>([]);
   const [bandKey, setBandKey] = useState<string | null>(null);
@@ -571,7 +610,7 @@ export default function ReportDesigner({
     if (editing?.elementKey === element.key) {
       return (
         <Input size="small" autoFocus className="rd-inline-edit"
-          aria-label="Sửa nội dung" value={editing.text}
+          aria-label={t('reportDesigner.editContent')} value={editing.text}
           onChange={(e) => setEditing({ ...editing, text: e.target.value })}
           onBlur={() => {
             emit(updateElement(value, editing.bandKey, editing.elementKey,
@@ -587,11 +626,11 @@ export default function ReportDesigner({
     }
     switch (element.type) {
       case "LINE": return <span className="rd-line" />;
-      case "PAGE_NUMBER": return <span>{element.pageNumber?.mode === "CURRENT_TOTAL" ? "Trang 1 / 1" : "Trang 1"}</span>;
+      case "PAGE_NUMBER": return <span>{element.pageNumber?.mode === "CURRENT_TOTAL" ? t('reportDesigner.pageNumberSampleTotal') : t('reportDesigner.pageNumberSample')}</span>;
       case "IMAGE":
         return (
           <span className="rd-placeholder">
-            <PictureOutlined aria-hidden /> Hình ảnh
+            <PictureOutlined aria-hidden /> {t('reportDesigner.imagePlaceholder')}
           </span>
         );
       case "CHART":
@@ -609,7 +648,7 @@ export default function ReportDesigner({
         return (
           <span className="rd-signature">
             <span className="rd-signature-line" />
-            {element.text ?? "Người ký"}
+            {element.text ?? t('reportDesigner.signerPlaceholder')}
           </span>
         );
       case "FIELD": {
@@ -676,7 +715,7 @@ export default function ReportDesigner({
               {showStt && (
                 <span style={{ width: pct(sttMm), textAlign: "center",
                   ...headStyle }}>
-                  {element.table?.rowNumber?.label ?? "STT"}
+                  {element.table?.rowNumber?.label ?? t('reportDesigner.rowNumberDefaultLabel')}
                 </span>
               )}
               {leaves.map((leaf) => (
@@ -738,7 +777,7 @@ export default function ReportDesigner({
                     }}>
                     {leaf.column.footerExpression
                       ? footerSample(value, leaf.column)
-                      : i === 0 ? "Tổng cộng" : ""}
+                      : i === 0 ? t('reportDesigner.grandTotalLabel') : ""}
                   </span>
                 ))}
               </span>
@@ -748,7 +787,7 @@ export default function ReportDesigner({
       }
       case "RICH_TEXT":
         return <span className="rd-mock-rich">{element.text
-          ?? "Đoạn văn bản"}</span>;
+          ?? t('reportDesigner.richTextPlaceholder')}</span>;
       case "MATRIX":
         return (
           <span className="rd-mock-matrix" aria-hidden>
@@ -778,21 +817,21 @@ export default function ReportDesigner({
       case "MAP":
         return (
           <span className="rd-placeholder">
-            <EnvironmentOutlined aria-hidden /> Bản đồ
+            <EnvironmentOutlined aria-hidden /> {t('reportDesigner.mapPlaceholder')}
           </span>
         );
       case "CHECKBOX":
         return (
           <span className="rd-mock-checkbox">
             <CheckSquareOutlined aria-hidden />
-            {element.checkbox?.label ?? "Ô chọn"}
+            {element.checkbox?.label ?? t('reportDesigner.checkboxPlaceholder')}
           </span>
         );
       case "HYPERLINK":
         return (
           <span className="rd-mock-link">
             <LinkOutlined aria-hidden />
-            {element.text ?? "Liên kết"}
+            {element.text ?? t('reportDesigner.linkPlaceholder')}
           </span>
         );
       case "DATE_TIME": {
@@ -800,7 +839,7 @@ export default function ReportDesigner({
         return (
           <span className="rd-mock-datetime">
             <CalendarOutlined aria-hidden />
-            {preview.error ? "Ngày giờ" : preview.text}
+            {preview.error ? t('reportDesigner.dateTimePlaceholder') : preview.text}
           </span>
         );
       }
@@ -811,22 +850,22 @@ export default function ReportDesigner({
       case "TOC":
         return (
           <span className="rd-mock-toc" aria-hidden>
-            <span>Mục 1</span><span>Mục 2</span><span>Mục 3</span>
+            <span>{t('reportDesigner.tocItem', [1])}</span><span>{t('reportDesigner.tocItem', [2])}</span><span>{t('reportDesigner.tocItem', [3])}</span>
           </span>
         );
       case "SUBREPORT":
         return (
           <span className="rd-placeholder">
             <SnippetsOutlined aria-hidden />
-            {element.subreport?.reportKey || "Báo cáo con"}
+            {element.subreport?.reportKey || t('reportDesigner.subreport')}
           </span>
         );
       case "CONTAINER":
         return (
           <span className="rd-mock-container">
             {element.container?.children?.length
-              ? `${element.container.children.length} phần tử`
-              : "Khung chứa"}
+              ? t('reportDesigner.elementCount', [element.container.children.length])
+              : t('reportDesigner.containerPlaceholder')}
           </span>
         );
       default:
@@ -855,9 +894,11 @@ export default function ReportDesigner({
   );
 
   const primaryStyle = primary ? elementStyle(value, primary) : undefined;
-  const leafText = !!primary && ["TEXT", "RICH_TEXT", "FIELD",
-    "HYPERLINK", "DATE_TIME", "SIGNATURE", "PAGE_NUMBER"]
-    .includes(primary.type);
+  // One scrolling column for report/band/every element except TABLE:
+  // tabs+search only earn their place on the long table panel. Other
+  // objects rendered every section regardless of tab (fake tabs) and
+  // left a large dead void under a handful of rows.
+  const leafText = !primary || primary.type !== "TABLE";
   const boundField = primary?.expression?.kind === "FIELD"
     ? value.dataset.fields.find((f) => f.key === primary.expression?.ref)
     : undefined;
@@ -891,46 +932,47 @@ export default function ReportDesigner({
         <span className={`rd-save-state${dirty ? " dirty" : ""}`}
           role="status" aria-live="polite">
           <span className="rd-dot" aria-hidden />
-          {permissionDenied ? "Không có quyền"
-            : readOnly ? "Chỉ xem"
-              : saving ? "Đang lưu" : dirty ? "Chưa lưu" : "Đã lưu"}
+          {permissionDenied ? t('reportDesigner.noPermission')
+            : readOnly ? t('reportDesigner.readOnly')
+              : saving ? t('reportDesigner.saving') : dirty ? t('reportDesigner.unsaved') : t('reportDesigner.saved')}
         </span>
       </div>
-      <div className="rd-toolbar-group rd-toolbar-context">
-        <Segmented size="small" value={mode} aria-label="Chế độ báo cáo"
+      {!permissionDenied && (<div className="rd-toolbar-group rd-toolbar-context">
+        <Segmented size="small" value={mode}
+          aria-label={t('reportDesigner.reportMode')}
           onChange={(v) => switchMode(v as Mode)}
           options={[
-            { value: "design", label: "Thiết kế" },
-            { value: "pageless", label: "Cuộn dài" },
-            { value: "preview", label: "Xem trước" },
+            { value: "design", label: t('reportDesigner.modeDesign') },
+            { value: "pageless", label: t('reportDesigner.modePageless') },
+            { value: "preview", label: t('reportDesigner.modePreview') },
           ]} />
         {mode === "design" && (
           <>
             <span className="rd-divider" aria-hidden />
-            {iconBtn("Hoàn tác (Ctrl+Z)", <UndoOutlined aria-hidden />,
+            {iconBtn(t('reportDesigner.undoShortcut'), <UndoOutlined aria-hidden />,
               undo, { disabled: undoStack.length === 0 || locked })}
-            {iconBtn("Làm lại (Ctrl+Y)", <RedoOutlined aria-hidden />,
+            {iconBtn(t('reportDesigner.redoShortcut'), <RedoOutlined aria-hidden />,
               redo, { disabled: redoStack.length === 0 || locked })}
             {selection.length > 0 && (
               <>
                 <span className="rd-divider" aria-hidden />
-                {iconBtn("Nhân bản (Ctrl+D)", <CopyOutlined aria-hidden />,
+                {iconBtn(t('reportDesigner.duplicateShortcut'), <CopyOutlined aria-hidden />,
                   duplicateSelection, { disabled: locked })}
-                {iconBtn("Cắt (Ctrl+X)", <ScissorOutlined aria-hidden />,
+                {iconBtn(t('reportDesigner.cutShortcut'), <ScissorOutlined aria-hidden />,
                   () => copySelection(true), { disabled: locked })}
-                {iconBtn("Dán (Ctrl+V)", <SnippetsOutlined aria-hidden />,
+                {iconBtn(t('reportDesigner.pasteShortcut'), <SnippetsOutlined aria-hidden />,
                   pasteClipboard, { disabled: locked })}
-                {iconBtn("Xoá (Delete)", <DeleteOutlined aria-hidden />,
+                {iconBtn(t('reportDesigner.deleteShortcut'), <DeleteOutlined aria-hidden />,
                   deleteSelection, { disabled: locked, danger: true })}
               </>
             )}
             {primary && primary.type !== "TABLE" && (
               <>
                 <span className="rd-divider" aria-hidden />
-                {iconBtn("Đậm", <BoldOutlined aria-hidden />,
+                {iconBtn(t('reportDesigner.bold'), <BoldOutlined aria-hidden />,
                   () => patchStyle({ bold: !primaryStyle?.bold }),
                   { disabled: locked, active: primaryStyle?.bold })}
-                {iconBtn("Nghiêng", <ItalicOutlined aria-hidden />,
+                {iconBtn(t('reportDesigner.italic'), <ItalicOutlined aria-hidden />,
                   () => patchStyle({ italic: !primaryStyle?.italic }),
                   { disabled: locked, active: primaryStyle?.italic })}
               </>
@@ -938,13 +980,13 @@ export default function ReportDesigner({
             {selection.length > 0 && (
               <>
                 <span className="rd-divider" aria-hidden />
-                {iconBtn("Căn trái", <AlignLeftOutlined aria-hidden />,
+                {iconBtn(t('reportDesigner.alignLeft'), <AlignLeftOutlined aria-hidden />,
                   () => alignSelection("left"), { disabled: locked })}
-                {iconBtn("Căn giữa", <AlignCenterOutlined aria-hidden />,
+                {iconBtn(t('reportDesigner.alignCenter'), <AlignCenterOutlined aria-hidden />,
                   () => alignSelection("center"), { disabled: locked })}
-                {iconBtn("Căn phải", <AlignRightOutlined aria-hidden />,
+                {iconBtn(t('reportDesigner.alignRight'), <AlignRightOutlined aria-hidden />,
                   () => alignSelection("right"), { disabled: locked })}
-                {selection.length >= 3 && iconBtn("Giãn đều ngang",
+                {selection.length >= 3 && iconBtn(t('reportDesigner.distributeHorizontally'),
                   <HolderOutlined aria-hidden />, distributeSelection,
                   { disabled: locked })}
               </>
@@ -955,29 +997,29 @@ export default function ReportDesigner({
                 <Button size="small" disabled={locked}
                   icon={<TableOutlined aria-hidden />}
                   onClick={() => setWizardOpen(true)}>
-                  Cột & nhóm
+                  {t('reportDesigner.columnsAndGroups')}
                 </Button>
                 <Button size="small" disabled={locked}
                   icon={<CalculatorOutlined aria-hidden />}
                   onClick={() => setTotalOpen(true)}>
-                  Thêm tổng
+                  {t('reportDesigner.addTotal')}
                 </Button>
               </>
             )}
             <span className="rd-divider" aria-hidden />
-            {iconBtn("Lưới 5 mm", <BorderOutlined aria-hidden />,
+            {iconBtn(t('reportDesigner.grid5mm'), <BorderOutlined aria-hidden />,
               () => setGrid((v) => !v), { active: grid })}
-            {iconBtn("Bắt điểm", <HolderOutlined aria-hidden />,
+            {iconBtn(t('reportDesigner.snap'), <HolderOutlined aria-hidden />,
               () => setSnap((v) => !v), { active: snap })}
-            {iconBtn("Thước đo", <LayoutOutlined aria-hidden />,
+            {iconBtn(t('reportDesigner.rulers'), <LayoutOutlined aria-hidden />,
               () => setRulers((v) => !v), { active: rulers })}
           </>
         )}
-      </div>
-      <div className="rd-toolbar-group">
+      </div>)}
+      {!permissionDenied && (<div className="rd-toolbar-group">
         {issues.length > 0 && (
           <button type="button" className="rd-issue-badge"
-            title="Mở danh sách lỗi"
+            title={t('reportDesigner.openErrorList')}
             onClick={() => setShowErrors((v) => !v)}>
             {errorCount > 0
               ? <CloseCircleOutlined aria-hidden />
@@ -987,14 +1029,14 @@ export default function ReportDesigner({
         )}
         {mode === "design" && (
           <>
-            {iconBtn("Thu nhỏ", <ZoomOutOutlined aria-hidden />,
+            {iconBtn(t('reportDesigner.zoomOut'), <ZoomOutOutlined aria-hidden />,
               () => setZoom((z) =>
                 Math.max(0.5, Math.round((z - 0.1) * 10) / 10)))}
-            <button type="button" className="rd-zoom" title="Vừa trang"
+            <button type="button" className="rd-zoom" title={t('reportDesigner.fitPage')}
               onClick={fitZoom}>
               {Math.round(zoom * 100)}%
             </button>
-            {iconBtn("Phóng to", <ZoomInOutlined aria-hidden />,
+            {iconBtn(t('reportDesigner.zoomIn'), <ZoomInOutlined aria-hidden />,
               () => setZoom((z) =>
                 Math.min(1.6, Math.round((z + 0.1) * 10) / 10)))}
           </>
@@ -1003,13 +1045,13 @@ export default function ReportDesigner({
           <Button size="small" icon={<PrinterOutlined aria-hidden />}
             disabled={permissionDenied}
             onClick={() => onPrint(value, paramValues)}>
-            In
+            {t('reportDesigner.print')}
           </Button>
         )}
         <Button size="small" icon={<DownloadOutlined aria-hidden />}
           disabled={permissionDenied}
           onClick={() => setExportOpen(true)}>
-          Xuất
+          {t('reportDesigner.export')}
         </Button>
         {onSave && (
           <Button size="small" type="primary" loading={saving}
@@ -1017,20 +1059,20 @@ export default function ReportDesigner({
             icon={dirty ? <SaveOutlined aria-hidden />
               : <CheckOutlined aria-hidden />}
             onClick={() => onSave(value)}>
-            Lưu
+            {t('reportDesigner.save')}
           </Button>
         )}
-      </div>
+      </div>)}
     </div>
   );
 
   const leftRail = (
-    <div className="rd-rail" role="tablist" aria-label="Panel trái">
+    <div className="rd-rail" role="tablist" aria-label={t('reportDesigner.leftPanel')}>
       {([
-        ["add", "Phần tử", <AppstoreOutlined aria-hidden />],
-        ["data", "Dữ liệu", <DatabaseOutlined aria-hidden />],
-        ["structure", "Cấu trúc", <ApartmentOutlined aria-hidden />],
-        ["templates", "Mẫu", <LayoutOutlined aria-hidden />],
+        ["add", t('reportDesigner.elementsTab'), <AppstoreOutlined aria-hidden />],
+        ["data", t('reportDesigner.data'), <DatabaseOutlined aria-hidden />],
+        ["structure", t('reportDesigner.structure'), <ApartmentOutlined aria-hidden />],
+        ["templates", t('reportDesigner.templatesTab'), <LayoutOutlined aria-hidden />],
       ] as [LeftTab, string, React.ReactNode][]).map(([key, label, icon]) => (
         <button key={key} type="button" role="tab"
           aria-selected={leftTab === key} title={label}
@@ -1043,12 +1085,14 @@ export default function ReportDesigner({
     </div>
   );
 
+  const catalogEntries = filterCatalog(
+    addQuery, (type) => ELEMENT_LABEL[type]);
   const addPanel = (
-    <div className="rd-panel-body">
-      <div className="rd-palette-search">
+    <>
+      <div className="rd-panel-tools rd-palette-search">
         <Input size="small" allowClear
           prefix={<SearchOutlined aria-hidden />}
-          placeholder="Tìm…" aria-label="Tìm phần tử"
+          placeholder={t('reportDesigner.searchPlaceholder')} aria-label={t('reportDesigner.searchElements')}
           value={addQuery} onChange={(e) => setAddQuery(e.target.value)} />
         <Dropdown disabled={locked} menu={{
           items: BAND_ADDABLE
@@ -1062,13 +1106,20 @@ export default function ReportDesigner({
         }}>
           <Button size="small" disabled={locked}
             icon={<PlusOutlined aria-hidden />}>
-            Dải
+            {t('reportDesigner.band')}
           </Button>
         </Dropdown>
       </div>
+      <ScrollCue className="rd-panel-body"
+        label={t('reportDesigner.elementsTab')}>
+      {catalogEntries.length === 0 && (
+        <div className="rd-empty">
+          <SearchOutlined aria-hidden />
+          <span>{t('reportDesigner.noMatchingResults')}</span>
+        </div>
+      )}
       {ELEMENT_GROUPS.map((group) => {
-        const entries = filterCatalog(
-          addQuery, (t) => ELEMENT_LABEL[t])
+        const entries = catalogEntries
           .filter((e) => e.group === group.key);
         if (entries.length === 0) return null;
         const folded = !addQuery && collapsedGroups.has(group.key);
@@ -1095,8 +1146,8 @@ export default function ReportDesigner({
                     draggable={!locked} disabled={locked}
                     className="rd-tile"
                     title={entry.type === "TABLE"
-                      ? "Tạo bảng bằng trình hướng dẫn"
-                      : `Thêm ${ELEMENT_LABEL[entry.type].toLowerCase()} vào dải đang chọn`}
+                      ? t('reportDesigner.createTableWizard')
+                      : t('reportDesigner.addElementToBand', [ELEMENT_LABEL[entry.type].toLowerCase()])}
                     onDragStart={(e) => e.dataTransfer.setData(
                       "text/report-element", entry.type)}
                     onClick={() => activeBandKey
@@ -1114,15 +1165,17 @@ export default function ReportDesigner({
           </div>
         );
       })}
-    </div>
+      </ScrollCue>
+    </>
   );
 
   const dataPanel = (
-    <div className="rd-panel-body">
-      <div className="rd-group-title">Nguồn thật · Loại bản ghi</div>
+    <ScrollCue className="rd-panel-body"
+      label={t('reportDesigner.data')}>
+      <div className="rd-group-title">{t('reportDesigner.realSourceRecordType')}</div>
       {dataSources.length > 0 ? (
         <Select size="small" showSearch className="rd-full"
-          aria-label="Nguồn dữ liệu" placeholder="Chọn nguồn dữ liệu"
+          aria-label={t('reportDesigner.dataSource')} placeholder={t('reportDesigner.chooseDataSource')}
           disabled={locked}
           value={value.dataset.sourceKey || undefined}
           options={dataSources.map((s) => ({ value: s.key, label: s.label }))}
@@ -1135,16 +1188,16 @@ export default function ReportDesigner({
           title={value.dataset.sourceKey || undefined}>
           <DatabaseOutlined aria-hidden />
           <span>{value.dataset.sourceKey
-            ? "Nguồn đã chọn" : "Chưa chọn nguồn"}</span>
+            ? t('reportDesigner.sourceSelected') : t('reportDesigner.noSourceSelectedShort')}</span>
         </div>
       )}
       <div className="rd-group-title rd-group-title-row">
-        <span>Trường ({value.dataset.fields.length})</span>
+        <span>{t('reportDesigner.fieldsCount', [value.dataset.fields.length])}</span>
       </div>
       {value.dataset.fields.length > 6 && (
         <Input size="small" allowClear
           prefix={<SearchOutlined aria-hidden />}
-          placeholder="Tìm trường" aria-label="Tìm trường"
+          placeholder={t('reportDesigner.searchFields')} aria-label={t('reportDesigner.searchFields')}
           value={fieldQuery}
           onChange={(e) => setFieldQuery(e.target.value)} />
       )}
@@ -1153,12 +1206,12 @@ export default function ReportDesigner({
           <div className="rd-empty">
             <DatabaseOutlined aria-hidden />
             <span>{value.dataset.fields.length === 0
-              ? "Chưa có trường dữ liệu" : "Không có trường phù hợp"}</span>
+              ? t('reportDesigner.noDataFields') : t('reportDesigner.noMatchingFields')}</span>
           </div>
         ) : fields.map((field) => (
           <button key={field.key} type="button" className="rd-field"
             draggable={!locked} disabled={locked}
-            title="Kéo vào dải, hoặc nhấp để thêm"
+            title={t('reportDesigner.dragFieldHint')}
             onDragStart={(e) => e.dataTransfer.setData(
               "text/report-field", field.key)}
             onClick={() => activeBandKey
@@ -1171,27 +1224,27 @@ export default function ReportDesigner({
               {field.label}
             </span>
             {field.sensitive && (
-              <LockOutlined aria-label="Trường nhạy cảm"
+              <LockOutlined aria-label={t('reportDesigner.sensitiveField')}
                 className="rd-sensitive" />
             )}
             <span className="rd-field-type">
               {FIELD_TYPE_LABEL[field.type] ?? field.type}
             </span>
             <span className="rd-sr-only">
-              — thêm trường vào dải đang chọn
-              {field.sensitive ? " (trường nhạy cảm)" : ""}
+              — {t('reportDesigner.addFieldToBand')}
+              {field.sensitive ? t('reportDesigner.sensitiveSuffix') : ""}
             </span>
           </button>
         ))}
       </div>
       <div className="rd-sample-box">
         <div className="rd-group-title rd-group-title-row">
-          <span>Dữ liệu mẫu</span>
-          <span className="rd-sample-tag">Mẫu</span>
+          <span>{t('reportDesigner.sampleData')}</span>
+          <span className="rd-sample-tag">{t('reportDesigner.sampleTag')}</span>
         </div>
         <Input.TextArea size="small" rows={4} disabled={locked}
           className="rd-sample-textarea"
-          aria-label="JSON dữ liệu mẫu"
+          aria-label={t('reportDesigner.sampleJson')}
           placeholder='[{"ten": "An", "so_tien": 1250000}]'
           value={sampleText}
           onChange={(e) => setSampleText(e.target.value)} />
@@ -1200,9 +1253,9 @@ export default function ReportDesigner({
         )}
         {sampleRows && (
           <p className="rd-muted">
-            Đang dùng {sampleRows.length} dòng mẫu
             {value.dataset.sourceKey
-              ? " (không thay nguồn thật)" : ""}.
+              ? t('reportDesigner.usingSampleRowsKeepSource', [sampleRows.length])
+              : t('reportDesigner.usingSampleRows', [sampleRows.length])}
           </p>
         )}
         <div className="rd-inline rd-prop-actions">
@@ -1222,10 +1275,10 @@ export default function ReportDesigner({
                 });
               }
             }}>
-            Áp dụng mẫu
+            {t('reportDesigner.applySample')}
           </Button>
           <label className="rd-upload-btn">
-            <UploadOutlined aria-hidden /> Tải JSON
+            <UploadOutlined aria-hidden /> {t('reportDesigner.uploadJson')}
             <input type="file" accept=".json,application/json" hidden
               disabled={locked}
               onChange={(e) => {
@@ -1246,27 +1299,27 @@ export default function ReportDesigner({
                     ...value,
                     page: {
                       ...value.page,
-                      watermark: value.page.watermark ?? "MẪU",
+                      watermark: value.page.watermark ?? t('reportDesigner.sampleWatermark'),
                     },
                   }, sampleRows);
                 }}>
-                Xem trước mẫu
+                {t('reportDesigner.previewSample')}
               </Button>
               <Button size="small" disabled={locked}
                 onClick={() => {
                   setSampleRows(null);
                   setSampleError(null);
                 }}>
-                Xoá mẫu
+                {t('reportDesigner.clearSample')}
               </Button>
             </>
           )}
         </div>
       </div>
       <div className="rd-group-title rd-group-title-row">
-        <span>Tham số ({(value.parameters ?? []).length})</span>
-        <Tooltip title="Thêm tham số">
-          <Button type="text" size="small" aria-label="Thêm tham số"
+        <span>{t('reportDesigner.parametersCount', [(value.parameters ?? []).length])}</span>
+        <Tooltip title={t('reportDesigner.addParameter')}>
+          <Button type="text" size="small" aria-label={t('reportDesigner.addParameter')}
             icon={<PlusOutlined aria-hidden />} disabled={locked}
             onClick={() => setParamDraft({
               key: `tham_so_${(value.parameters ?? []).length + 1}`,
@@ -1275,7 +1328,7 @@ export default function ReportDesigner({
         </Tooltip>
       </div>
       {(value.parameters ?? []).length === 0 ? (
-        <p className="rd-muted">Chưa có tham số</p>
+        <p className="rd-muted">{t('reportDesigner.noParameters')}</p>
       ) : (value.parameters ?? []).map((param) => (
         <div key={param.key} className="rd-field rd-param-row">
           <span className="rd-field-name" title={param.label}>
@@ -1284,15 +1337,15 @@ export default function ReportDesigner({
           <span className="rd-field-type">
             {PARAM_TYPE_LABEL[param.type] ?? param.type}
           </span>
-          <Tooltip title="Sửa tham số">
+          <Tooltip title={t('reportDesigner.editParameter')}>
             <Button type="text" size="small"
-              aria-label={`Sửa tham số ${param.label}`}
+              aria-label={`${t('reportDesigner.editParameter')} ${param.label}`}
               icon={<EditOutlined aria-hidden />} disabled={locked}
               onClick={() => setParamDraft({ ...param })} />
           </Tooltip>
-          <Tooltip title="Xoá tham số">
+          <Tooltip title={t('reportDesigner.deleteParameter')}>
             <Button type="text" size="small" danger
-              aria-label={`Xoá tham số ${param.label}`}
+              aria-label={`${t('reportDesigner.deleteParameter')} ${param.label}`}
               icon={<DeleteOutlined aria-hidden />} disabled={locked}
               onClick={() => emit({
                 ...value,
@@ -1304,7 +1357,7 @@ export default function ReportDesigner({
       ))}
       {(value.variables ?? []).length > 0 && (
         <>
-          <div className="rd-group-title">Biến tổng</div>
+          <div className="rd-group-title">{t('reportDesigner.totalVariables')}</div>
           {(value.variables ?? []).map((variable) => (
             <div key={variable.key} className="rd-field"
               title={expressionLabel(value,
@@ -1318,16 +1371,20 @@ export default function ReportDesigner({
           ))}
         </>
       )}
-    </div>
+    </ScrollCue>
   );
 
   const structurePanel = (
-    <div className="rd-panel-body">
-      <Input size="small" allowClear prefix={<SearchOutlined aria-hidden />}
-        placeholder="Tìm dải hoặc phần tử" aria-label="Tìm trong cấu trúc"
-        value={structureQuery}
-        onChange={(e) => setStructureQuery(e.target.value)} />
-      <div className="rd-tree" role="tree" aria-label="Cấu trúc báo cáo">
+    <>
+      <div className="rd-panel-tools">
+        <Input size="small" allowClear prefix={<SearchOutlined aria-hidden />}
+          placeholder={t('reportDesigner.searchBandsOrElements')} aria-label={t('reportDesigner.searchStructure')}
+          value={structureQuery}
+          onChange={(e) => setStructureQuery(e.target.value)} />
+      </div>
+      <ScrollCue className="rd-panel-body"
+        label={t('reportDesigner.structure')}>
+      <div className="rd-tree" role="tree" aria-label={t('reportDesigner.reportStructure')}>
         {value.bands.map((band) => {
           const bandIssues = issues.filter((i) => i.bandKey === band.key);
           const elements = band.elements.filter((el) => !structureQuery
@@ -1375,30 +1432,18 @@ export default function ReportDesigner({
           );
         })}
       </div>
-      <div className="rd-prop-section rd-prop-summary">
-        <div className="rd-group-title">Tóm tắt</div>
-        <dl className="rd-summary-list">
-          <div><dt>Dải</dt><dd>{value.bands.length}</dd></div>
-          <div><dt>Phần tử</dt><dd>
-            {value.bands.reduce((sum, b) => sum + b.elements.length, 0)}
-          </dd></div>
-          <div><dt>Vấn đề</dt><dd>
-            {issues.length === 0 ? "Không có"
-              : errorCount + " lỗi · "
-                + (issues.length - errorCount) + " cảnh báo"}
-          </dd></div>
-        </dl>
-      </div>
-    </div>
+      </ScrollCue>
+    </>
   );
 
   const templatesPanel = (
-    <div className="rd-panel-body">
+    <ScrollCue className="rd-panel-body"
+      label={t('reportDesigner.templatesTab')}>
       {(Object.keys(TEMPLATE_LABEL) as TemplateKey[]).map((key) => (
         <button key={key} type="button" className="rd-template"
           disabled={locked || value.dataset.fields.length === 0}
           title={value.dataset.fields.length === 0
-            ? "Chọn nguồn dữ liệu trước" : `Áp dụng mẫu ${TEMPLATE_LABEL[key]}`}
+            ? t('reportDesigner.chooseDataSourceFirst') : t('reportDesigner.applyTemplateNamed', [TEMPLATE_LABEL[key]])}
           onClick={() => setTemplatePending(key)}>
           <span className="rd-template-thumb" aria-hidden>
             <span className="rd-thumb-title" />
@@ -1411,18 +1456,60 @@ export default function ReportDesigner({
         </button>
       ))}
       {value.dataset.fields.length === 0 && (
-        <p className="rd-muted">Chọn nguồn dữ liệu ở panel Dữ liệu trước.</p>
+        <p className="rd-muted">{t('reportDesigner.chooseDataSourceInDataPanel')}</p>
       )}
-    </div>
+    </ScrollCue>
   );
 
-  const leftPanel = mode === "design" && (
-    <aside className="rd-left" aria-label="Panel thiết kế">
+  const leftResizeHandle = (
+    <div className="rd-left-resize" role="separator"
+      aria-orientation="vertical"
+      aria-label={t('reportDesigner.resizeLeftPanel')}
+      aria-valuemin={LEFT_PANEL_MIN_WIDTH}
+      aria-valuemax={leftMaxWidth}
+      aria-valuenow={effectiveLeftWidth}
+      tabIndex={0}
+      title={t('reportDesigner.resizeLeftPanelHint')}
+      onDoubleClick={() => setLeftWidth(LEFT_PANEL_DEFAULT_WIDTH)}
+      onKeyDown={(e) => {
+        const next = leftPanelWidthForKey(
+          e.key, effectiveLeftWidth, leftMaxWidth, e.shiftKey);
+        if (next == null) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setLeftWidth(next);
+      }}
+      onPointerDown={(e) => {
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        leftDragRef.current = {
+          startX: e.clientX, startWidth: effectiveLeftWidth,
+        };
+        setResizingLeft(true);
+      }}
+      onPointerMove={(e) => {
+        const drag = leftDragRef.current;
+        if (!drag) return;
+        setLeftWidth(clampLeftPanelWidth(
+          drag.startWidth + e.clientX - drag.startX, leftMaxWidth));
+      }}
+      onPointerUp={() => {
+        leftDragRef.current = null;
+        setResizingLeft(false);
+      }}
+      onPointerCancel={() => {
+        leftDragRef.current = null;
+        setResizingLeft(false);
+      }} />
+  );
+
+  const leftPanel = mode === "design" && !permissionDenied && (
+    <aside className="rd-left" aria-label={t('reportDesigner.designPanel')}>
       {leftRail}
       <div className="rd-panel rd-left-panel">
         <div className="rd-panel-head">
-          {{ add: "Phần tử", data: "Dữ liệu", structure: "Cấu trúc",
-            templates: "Mẫu" }[leftTab]}
+          {{ add: t('reportDesigner.elementsTab'), data: t('reportDesigner.data'), structure: t('reportDesigner.structure'),
+            templates: t('reportDesigner.templatesTab') }[leftTab]}
         </div>
         {{ add: addPanel, data: dataPanel, structure: structurePanel,
           templates: templatesPanel }[leftTab]}
@@ -1511,7 +1598,9 @@ export default function ReportDesigner({
   };
 
   const canvas = (
-    <section className="rd-canvas" aria-label="Trang báo cáo" ref={canvasRef}
+    <section className="rd-canvas" aria-label={t('reportDesigner.reportPage')} ref={canvasRef}
+      data-ui-gate-dead-area="canvas" data-ui-gate-bottom-inset="28"
+     
       onPointerDown={(e) => {
         if (e.target === e.currentTarget) {
           setSelection([]);
@@ -1521,7 +1610,7 @@ export default function ReportDesigner({
       {permissionDenied ? (
         <div className="rd-empty rd-canvas-empty" role="alert">
           <LockOutlined aria-hidden />
-          <span>Không có quyền xem báo cáo này</span>
+          <span>{t('reportDesigner.noPermissionViewReport')}</span>
         </div>
       ) : (
         <div className="rd-sheet-wrap"
@@ -1697,8 +1786,8 @@ export default function ReportDesigner({
                       <button type="button"
                         className={`rd-band-pill${isBandSelected ? " selected" : ""}`}
                         draggable={!locked}
-                        aria-label={`Dải ${BAND_LABEL[band.type]}`}
-                        title={`${BAND_LABEL[band.type]} · ${band.height.value} mm — kéo để đổi thứ tự, nhấp đúp để ${isCollapsed ? "mở" : "thu gọn"}`}
+                        aria-label={t('reportDesigner.bandNamed', [BAND_LABEL[band.type]])}
+                        title={isCollapsed ? t('reportDesigner.bandPillTitleExpand', [BAND_LABEL[band.type], band.height.value]) : t('reportDesigner.bandPillTitleCollapse', [BAND_LABEL[band.type], band.height.value])}
                         onDragStart={(e) => {
                           e.dataTransfer.setData(
                             "text/report-band", band.key);
@@ -1727,7 +1816,7 @@ export default function ReportDesigner({
                         <HolderOutlined aria-hidden />
                         <span>{BAND_LABEL[band.type]}</span>
                         {bandIssues.length > 0 && (
-                          <WarningOutlined aria-label="Dải có lỗi"
+                          <WarningOutlined aria-label={t('reportDesigner.bandHasErrors')}
                             className="rd-band-warn" />
                         )}
                         <small>
@@ -1741,24 +1830,24 @@ export default function ReportDesigner({
                       {!isCollapsed && band.elements.length === 0
                         && band.type !== "DETAIL" && (
                         <span className="rd-band-empty" aria-hidden>
-                          Kéo phần tử vào đây
+                          {t('reportDesigner.dragElementsHere')}
                         </span>
                       )}
                       {!isCollapsed && band.elements.length === 0
                         && band.type === "DETAIL" && (
                         <div className="rd-detail-empty">
                           <TableOutlined aria-hidden />
-                          <span>Dải chi tiết trống</span>
+                          <span>{t('reportDesigner.emptyDetailBand')}</span>
                           {!locked && (
                             <span className="rd-inline">
                               <Button size="small"
                                 onClick={() => setWizardOpen(true)}>
-                                Thêm bảng
+                                {t('reportDesigner.addTable')}
                               </Button>
                               {!value.dataset.sourceKey && (
                                 <Button size="small"
                                   onClick={() => setLeftTab("data")}>
-                                  Chọn nguồn dữ liệu
+                                  {t('reportDesigner.chooseDataSource')}
                                 </Button>
                               )}
                             </span>
@@ -1850,7 +1939,7 @@ export default function ReportDesigner({
                                 setWizardOpen(true);
                               } else if (element.type === "FIELD") {
                                 setExprTarget({
-                                  title: "Biểu thức trường dữ liệu",
+                                  title: t('reportDesigner.fieldExpression'),
                                   initial: element.expression,
                                   apply: (expr) => emit(updateElement(
                                     value, band.key, element.key,
@@ -1954,7 +2043,7 @@ export default function ReportDesigner({
                       })()}
                       {!locked && !isCollapsed && (
                         <span className="rd-band-resize" aria-hidden
-                          title="Kéo để đổi chiều cao dải"
+                          title={t('reportDesigner.dragBandHeight')}
                           onPointerDown={(e) => {
                             e.stopPropagation();
                             dragRef.current = {
@@ -2033,7 +2122,7 @@ export default function ReportDesigner({
   );
 
   const resetButton = (label: string, onReset: () => void,
-    short = "Đặt lại") => (
+    short = t('reportDesigner.reset')) => (
     <Button type="text" size="small" className="rd-prop-reset"
       aria-label={label} title={label} data-ui-gate-prop-reset=""
       disabled={locked} onClick={onReset}>
@@ -2051,20 +2140,20 @@ export default function ReportDesigner({
     </span>
   ), (
     <>
-      {fxButton(`Sửa biểu thức ${label.toLowerCase()}`, expr, apply,
+      {fxButton(t('reportDesigner.editExpressionFor', [label.toLowerCase()]), expr, apply,
         allowAggregate)}
-      {expr && resetButton(`Bỏ gắn ${label.toLowerCase()}`,
-        () => apply(undefined), "Bỏ gắn")}
+      {expr && resetButton(t('reportDesigner.unbindFor', [label.toLowerCase()]),
+        () => apply(undefined), t('reportDesigner.unbind'))}
     </>
   ), { id: `data.expr-${label}`, expression: !!expr });
 
   const groupSortEditor = (
     <div className="rd-prop-section" data-ui-gate-prop-section="data">
       <div className="rd-group-title"
-        data-ui-gate-prop-section-heading="">Nhóm & sắp xếp</div>
-      {[0, 1].map((level) => propRow(`Nhóm cấp ${level + 1}`, (
+        data-ui-gate-prop-section-heading="">{t('reportDesigner.groupAndSort')}</div>
+      {[0, 1].map((level) => propRow(t('reportDesigner.groupLevel', [level + 1]), (
         <Select size="small" allowClear showSearch className="rd-grow"
-          aria-label={`Nhóm cấp ${level + 1}`} placeholder="Không nhóm"
+          aria-label={t('reportDesigner.groupLevel', [level + 1])} placeholder={t('reportDesigner.noGrouping')}
           disabled={locked}
           value={(value.groups ?? [])[level]?.field}
           options={value.dataset.fields
@@ -2081,18 +2170,18 @@ export default function ReportDesigner({
               sort?.field, sort?.direction ?? "ASC"));
           }} />
       ), (value.groups ?? [])[level]
-        ? resetButton(`Bỏ nhóm cấp ${level + 1}`, () => {
+        ? resetButton(t('reportDesigner.removeGroupLevel', [level + 1]), () => {
             const fields = (value.groups ?? [])
               .map((g) => g.field).filter((_, i) => i !== level);
             emit(setGroups(value, fields, undefined, "ASC"));
-          }, "Bỏ nhóm")
+          }, t('reportDesigner.ungroup'))
         : undefined,
       { id: `data.group-${level + 1}`,
         changed: !!(value.groups ?? [])[level] }))}
-      {propRow("Sắp xếp theo", (
+      {propRow(t('reportDesigner.sortBy'), (
         <>
           <Select size="small" allowClear showSearch className="rd-grow rd-sort-field"
-            aria-label="Sắp xếp theo" placeholder="Gốc"
+            aria-label={t('reportDesigner.sortBy')} placeholder={t('reportDesigner.originalOrder')}
             disabled={locked}
             value={(value.dataset.sort ?? []).find(
               (s) => !(value.groups ?? [])
@@ -2118,15 +2207,15 @@ export default function ReportDesigner({
                 dir as "ASC" | "DESC"));
             }}
             options={[
-              { value: "ASC", label: "Tăng" },
-              { value: "DESC", label: "Giảm" },
+              { value: "ASC", label: t('reportDesigner.ascending') },
+              { value: "DESC", label: t('reportDesigner.descending') },
             ]} />
         </>
       ), (value.dataset.sort ?? []).some(
           (s) => !(value.groups ?? []).some((g) => g.field === s.field))
-        ? resetButton("Bỏ sắp xếp", () => emit(setGroups(value,
+        ? resetButton(t('reportDesigner.clearSort'), () => emit(setGroups(value,
             (value.groups ?? []).map((g) => g.field), undefined, "ASC")),
-            "Bỏ xếp")
+            t('reportDesigner.clearSortShort'))
         : undefined,
       { id: "data.sort", changed: (value.dataset.sort ?? []).some(
           (s) => !(value.groups ?? []).some((g) => g.field === s.field)) })}
@@ -2138,7 +2227,7 @@ export default function ReportDesigner({
               groups: (value.groups ?? []).map((g) => g.key === group.key
                 ? { ...g, repeatHeader: e.target.checked } : g),
             })}>
-            Lặp đầu nhóm {fieldLabel(value, group.field)}
+            {t('reportDesigner.repeatGroupHeader', [fieldLabel(value, group.field)])}
           </Checkbox>
           <Checkbox disabled={locked} checked={group.startNewPage ?? false}
             onChange={(e) => emit({
@@ -2146,7 +2235,7 @@ export default function ReportDesigner({
               groups: (value.groups ?? []).map((g) => g.key === group.key
                 ? { ...g, startNewPage: e.target.checked } : g),
             })}>
-            Sang trang mới
+            {t('reportDesigner.newPage')}
           </Checkbox>
         </div>
       ))}
@@ -2172,7 +2261,7 @@ export default function ReportDesigner({
       <code>{valueHex.toUpperCase()}</code>
     </span>
   ), defaultHex && valueHex.toLowerCase() !== defaultHex.toLowerCase()
-    ? resetButton(`Đặt lại ${label.toLowerCase()}`,
+    ? resetButton(t('reportDesigner.resetFor', [label.toLowerCase()]),
         () => onChange(defaultHex))
     : undefined,
   { id: `appearance.${label}`,
@@ -2187,15 +2276,15 @@ export default function ReportDesigner({
               primary.type === "FIELD" ? "data" : "content"}>
             <div className="rd-group-title"
               data-ui-gate-prop-section-heading="">
-              {primary.type === "FIELD" ? "Nguồn dữ liệu" : "Nội dung"}
+              {primary.type === "FIELD" ? t('reportDesigner.dataSource') : t('reportDesigner.content')}
             </div>
             {(primary.type === "TEXT" || primary.type === "SIGNATURE")
               && (
                 <label className="rd-row rd-row-col">
-                  <span>Nội dung</span>
+                  <span>{t('reportDesigner.content')}</span>
                   <Input.TextArea size="small" className="rd-full"
                     disabled={locked} rows={2} value={primary.text ?? ""}
-                    placeholder="Nhập nội dung" aria-label="Nội dung"
+                    placeholder={t('reportDesigner.enterContent')} aria-label={t('reportDesigner.content')}
                     onChange={(e) =>
                       patchPrimary({ text: e.target.value })} />
                 </label>
@@ -2213,8 +2302,8 @@ export default function ReportDesigner({
                   : undefined}>
                 <div className="rd-binding-main">
                   <Select size="small" className="rd-grow" showSearch
-                    disabled={locked} aria-label="Trường gắn dữ liệu"
-                    placeholder="Chọn trường"
+                    disabled={locked} aria-label={t('reportDesigner.boundField')}
+                    placeholder={t('reportDesigner.chooseField')}
                     value={boundField?.key}
                     options={value.dataset.fields.map((fld) => ({
                       value: fld.key,
@@ -2224,11 +2313,11 @@ export default function ReportDesigner({
                     onChange={(key) => patchPrimary({
                       expression: { kind: "FIELD", ref: key },
                     })} />
-                  {fxButton("Sửa biểu thức dữ liệu", primary.expression,
+                  {fxButton(t('reportDesigner.editDataExpression'), primary.expression,
                     (expr) => patchPrimary({ expression: expr }))}
-                  {primary.expression && resetButton("Bỏ gắn dữ liệu",
+                  {primary.expression && resetButton(t('reportDesigner.unbindData'),
                     () => patchPrimary({ expression: undefined }),
-                    "Bỏ gắn")}
+                    t('reportDesigner.unbind'))}
                 </div>
                 {primary.expression
                   && primary.expression.kind !== "FIELD" && (
@@ -2241,16 +2330,16 @@ export default function ReportDesigner({
                 <div className={`rd-binding-meta${
                   primary.expression ? "" : " warn"}`}>
                   <span>
-                    {!primary.expression ? "Chưa gắn trường"
-                      : boundField?.sensitive ? "Được che"
-                      : primary.expression.kind !== "FIELD" ? "Biểu thức"
-                      : value.dataset.sourceKey ? "Nguồn thật"
-                      : sampleRows ? "Dữ liệu mẫu" : "Chưa có nguồn"}
+                    {!primary.expression ? t('reportDesigner.noFieldBound')
+                      : boundField?.sensitive ? t('reportDesigner.masked')
+                      : primary.expression.kind !== "FIELD" ? t('reportDesigner.expression')
+                      : value.dataset.sourceKey ? t('reportDesigner.realSource')
+                      : sampleRows ? t('reportDesigner.sampleData') : t('reportDesigner.noSource')}
                   </span>
                   {(!boundField || boundField.sensitive) && (
                     <span>
-                      {value.dataset.sourceKey ? "Nguồn thật"
-                        : sampleRows ? "Dữ liệu mẫu" : "Chưa có nguồn"}
+                      {value.dataset.sourceKey ? t('reportDesigner.realSource')
+                        : sampleRows ? t('reportDesigner.sampleData') : t('reportDesigner.noSource')}
                     </span>
                   )}
                 </div>
@@ -2265,21 +2354,21 @@ export default function ReportDesigner({
               return (
               <>
                 <div className="rd-prop-subhead rd-group-title-row">
-                  <span>Kiểu bảng</span>
+                  <span>{t('reportDesigner.tableStyle')}</span>
                   {primary.table.style
                     && Object.keys(primary.table.style).length > 0 && (
                     <span data-ui-gate-prop-section-reset="">
-                      {resetButton("Đặt lại kiểu bảng",
+                      {resetButton(t('reportDesigner.resetTableStyle'),
                         () => patchTable({ style: undefined }),
-                        "Đặt lại tất cả")}
+                        t('reportDesigner.resetAll'))}
                     </span>
                   )}
                 </div>
                 <div className="rd-border-presets" role="radiogroup"
-                  aria-label="Kiểu viền bảng">
+                  aria-label={t('reportDesigner.tableBorderStyle')}>
                   {([
-                    ["GRID", "Lưới"], ["HORIZONTAL", "Ngang"],
-                    ["OUTER", "Ngoài"], ["NONE", "Không viền"],
+                    ["GRID", t('reportDesigner.borderGrid')], ["HORIZONTAL", t('reportDesigner.borderHorizontal')],
+                    ["OUTER", t('reportDesigner.borderOuter')], ["NONE", t('reportDesigner.borderNone')],
                   ] as [TableBorderPreset, string][]).map(([preset, label]) => (
                     <button key={preset} type="button" role="radio"
                       aria-checked={tStyle.borderPreset === preset}
@@ -2294,9 +2383,9 @@ export default function ReportDesigner({
                     </button>
                   ))}
                 </div>
-                {colorRow("Màu tiêu đề", tStyle.headerBackgroundColor,
+                {colorRow(t('reportDesigner.headerColor'), tStyle.headerBackgroundColor,
                   (hex) => patchTableStyle({ headerBackgroundColor: hex }), "#eef4f7")}
-                {colorRow("Chữ tiêu đề", tStyle.headerColor,
+                {colorRow(t('reportDesigner.headerTextColor'), tStyle.headerColor,
                   (hex) => patchTableStyle({ headerColor: hex }), "#1f2937")}
                 <label className="rd-switch-line"
                   data-ui-gate-prop="appearance.zebra"
@@ -2306,60 +2395,60 @@ export default function ReportDesigner({
                       <i className="rd-prop-marker" aria-hidden
                         data-ui-gate-prop-marker="" />
                     )}
-                    Chẵn / lẻ
+                    {t('reportDesigner.zebraRows')}
                   </span>
                   <span className="rd-inline"
                     data-ui-gate-prop-control="">
                     <Switch size="small" disabled={locked}
-                      aria-label="Tô màu dòng chẵn lẻ" title="Dòng chẵn / lẻ"
+                      aria-label={t('reportDesigner.zebraRowsAria')} title={t('reportDesigner.evenOddRows')}
                       checked={tStyle.zebra}
                       onChange={(zebra) => patchTableStyle({ zebra })} />
-                    {tStyle.zebra && resetButton("Tắt dòng chẵn lẻ",
+                    {tStyle.zebra && resetButton(t('reportDesigner.turnOffZebra'),
                       () => patchTableStyle({ zebra: false }))}
                   </span>
                 </label>
                 {tStyle.zebra && (<>
-                  {colorRow("Dòng lẻ", tStyle.oddRowColor,
+                  {colorRow(t('reportDesigner.oddRow'), tStyle.oddRowColor,
                     (hex) => patchTableStyle({ oddRowColor: hex }), "#ffffff")}
-                  {colorRow("Dòng chẵn", tStyle.evenRowColor,
+                  {colorRow(t('reportDesigner.evenRow'), tStyle.evenRowColor,
                     (hex) => patchTableStyle({ evenRowColor: hex }), "#f6f9fb")}
                 </>)}
                 <details className="rd-advanced">
-                  <summary>Viền chi tiết</summary>
-                  {propRow("Kiểu nét", (
+                  <summary>{t('reportDesigner.borderDetails')}</summary>
+                  {propRow(t('reportDesigner.lineStyle'), (
                     <Select size="small" className="rd-grow" disabled={locked}
-                      aria-label="Kiểu nét viền" value={tStyle.borderStyle}
+                      aria-label={t('reportDesigner.borderLineStyle')} value={tStyle.borderStyle}
                       options={[
-                        { value: "SOLID", label: "Liền" },
-                        { value: "DASHED", label: "Đứt" },
-                        { value: "DOTTED", label: "Chấm" },
-                        { value: "DOUBLE", label: "Đôi" },
+                        { value: "SOLID", label: t('reportDesigner.lineSolid') },
+                        { value: "DASHED", label: t('reportDesigner.lineDashed') },
+                        { value: "DOTTED", label: t('reportDesigner.lineDotted') },
+                        { value: "DOUBLE", label: t('reportDesigner.lineDouble') },
                       ]}
                       onChange={(borderStyle) =>
                         patchTableStyle({ borderStyle })} />
                   ))}
-                  {propRow("Độ dày", (
+                  {propRow(t('reportDesigner.thickness'), (
                     <InputNumber size="small" className="rd-grow"
                       min={0.25} max={3} step={0.25} disabled={locked}
-                      aria-label="Độ dày viền (pt)"
+                      aria-label={t('reportDesigner.borderThicknessPt')}
                       value={tStyle.borderWidthPt} addonAfter="pt"
                       onChange={(v) => patchTableStyle({
                         borderWidthPt: v ?? 0.5 })} />
                   ))}
-                  {colorRow("Màu viền", tStyle.borderColor,
+                  {colorRow(t('reportDesigner.borderColor'), tStyle.borderColor,
                     (hex) => patchTableStyle({ borderColor: hex }), "#cbd5e1")}
                 </details>
 
-                <div className="rd-prop-subhead">Cấu trúc</div>
-                {propRow("Tiêu đề cột", (
+                <div className="rd-prop-subhead">{t('reportDesigner.structure')}</div>
+                {propRow(t('reportDesigner.columnHeader'), (
                   <Select size="small" className="rd-grow" disabled={locked}
-                    aria-label="Tiêu đề cột"
+                    aria-label={t('reportDesigner.columnHeader')}
                     value={primary.table.headerMode
                       ?? (primary.table.repeatHeader ? "REPEAT" : "FIRST")}
                     options={[
-                      { value: "REPEAT", label: "Lặp mỗi trang" },
-                      { value: "FIRST", label: "Chỉ trang đầu" },
-                      { value: "NONE", label: "Không hiện" },
+                      { value: "REPEAT", label: t('reportDesigner.repeatEveryPage') },
+                      { value: "FIRST", label: t('reportDesigner.firstPageOnly') },
+                      { value: "NONE", label: t('reportDesigner.hidden') },
                     ]}
                     onChange={(headerMode) => patchTable({
                       headerMode,
@@ -2368,19 +2457,19 @@ export default function ReportDesigner({
                 ))}
                 <label className="rd-switch-line"
                   data-ui-gate-prop="content.row-number">
-                  <span data-ui-gate-prop-label="">Cột số thứ tự</span>
+                  <span data-ui-gate-prop-label="">{t('reportDesigner.rowNumberColumn')}</span>
                   <span data-ui-gate-prop-control="">
                   <Switch size="small" disabled={locked}
-                    aria-label="Hiện cột số thứ tự" title="Cột số thứ tự"
+                    aria-label={t('reportDesigner.showRowNumberColumn')} title={t('reportDesigner.rowNumberColumn')}
                     checked={primary.table.rowNumber?.enabled ?? false}
                     onChange={(enabled) => patchTable({ rowNumber: {
-                      scope: "REPORT", label: "STT", widthMm: 12,
+                      scope: "REPORT", label: t('reportDesigner.rowNumberDefaultLabel'), widthMm: 12,
                       ...primary.table!.rowNumber, enabled,
                     } })} />
                   </span>
                 </label>
                 {primary.table.rowNumber?.enabled && (<>
-                  {propRow("Đếm theo", (
+                  {propRow(t('reportDesigner.countBy'), (
                     <Segmented size="small" block disabled={locked}
                       aria-label="Phạm vi đánh số dòng"
                       value={primary.table.rowNumber.scope ?? "REPORT"}
@@ -2389,33 +2478,35 @@ export default function ReportDesigner({
                         scope: scope as "REPORT" | "GROUP",
                       } })}
                       options={[
-                        { value: "REPORT", label: "Toàn bảng" },
-                        { value: "GROUP", label: "Mỗi nhóm" },
+                        { value: "REPORT", label: t('reportDesigner.wholeTable') },
+                        { value: "GROUP", label: t('reportDesigner.eachGroup') },
                       ]} />
                   ))}
-                  {propRow("Nhãn STT", (
+                  {propRow(t('reportDesigner.rowNumberLabel'), (
                     <Input size="small" className="rd-grow" disabled={locked}
-                      aria-label="Nhãn cột số thứ tự" maxLength={50}
-                      value={primary.table.rowNumber.label ?? "STT"}
+                      aria-label={t('reportDesigner.rowNumberColumnLabel')} maxLength={50}
+                      value={primary.table.rowNumber.label ?? t('reportDesigner.rowNumberDefaultLabel')}
                       onChange={(e) => patchTable({ rowNumber: {
                         ...primary.table!.rowNumber!, enabled: true,
                         label: e.target.value,
                       } })} />
                   ))}
                 </>)}
-                {propRow("Đệm chân", (
+                {propRow(t('reportDesigner.footerSpacing'), (
                   <InputNumber size="small" className="rd-grow"
                     min={0} max={20} step={1} disabled={locked}
-                    aria-label="Khoảng cách tới chân bảng (mm)"
+                    aria-label={t('reportDesigner.footerSpacingAria')}
                     value={tStyle.footerSpacingMm} addonAfter="mm"
                     onChange={(v) => patchTableStyle({
                       footerSpacingMm: v ?? 0 })} />
                 ))}
-                {colorRow("Màu chân bảng", tStyle.footerBackgroundColor,
+                {colorRow(t('reportDesigner.tableFooterColor'), tStyle.footerBackgroundColor,
                   (hex) => patchTableStyle({ footerBackgroundColor: hex }), "#e6f4f7")}
 
+                {(!propQuery || normalizeSearch(t('reportDesigner.column'))
+                  .includes(normalizeSearch(propQuery))) && (<>
                 <div className="rd-prop-subhead">
-                  Cột ({primary.table.columns.length})
+                  {t('reportDesigner.columnsCount', [primary.table.columns.length])}
                 </div>
                 <div className="rd-columns">
                   {primary.table.columns.map((col, i) => (
@@ -2423,25 +2514,25 @@ export default function ReportDesigner({
                       <div className="rd-column-head">
                         <span className="rd-column-index">{i + 1}</span>
                         <Input size="small" value={col.label} disabled={locked}
-                          aria-label={`Tên cột ${i + 1}`}
+                          aria-label={t('reportDesigner.columnName', [i + 1])}
                           title={fieldLabel(value, col.expression.ref)}
                           onChange={(e) =>
                             patchColumn(i, { label: e.target.value })} />
-                        {fxButton(`Biểu thức cột ${col.label}`,
+                        {fxButton(t('reportDesigner.columnExpression', [col.label]),
                           col.expression,
                           (expr) => expr && patchColumn(i, { expression: expr }))}
                       </div>
                       <div className="rd-column-meta">
                         <span title={fieldLabel(value, col.expression.ref)}>
-                          {fieldLabel(value, col.expression.ref) || "Biểu thức"}
+                          {fieldLabel(value, col.expression.ref) || t('reportDesigner.expression')}
                         </span>
                         <InputNumber size="small" min={5} disabled={locked}
                           value={col.width.value}
-                          aria-label={`Rộng cột ${i + 1} (mm)`} addonAfter="mm"
+                          aria-label={t('reportDesigner.columnWidth', [i + 1])} addonAfter="mm"
                           onChange={(v) =>
                             patchColumn(i, { width: mm(v ?? 5) })} />
                         <Segmented size="small" disabled={locked}
-                          aria-label={`Căn cột ${i + 1}`}
+                          aria-label={t('reportDesigner.columnAlign', [i + 1])}
                           value={col.align ?? "LEFT"}
                           onChange={(align) => patchColumn(i, {
                             align: align as "LEFT" | "CENTER" | "RIGHT",
@@ -2456,25 +2547,25 @@ export default function ReportDesigner({
                           ]} />
                       </div>
                       <details className="rd-advanced rd-column-advanced">
-                        <summary>Nâng cao</summary>
+                        <summary>{t('reportDesigner.advanced')}</summary>
                         <div className="rd-column-sizing">
                           <Checkbox disabled={locked}
                             checked={col.visible !== false}
                             onChange={(e) => patchColumn(i, {
-                              visible: e.target.checked })}>Hiện</Checkbox>
+                              visible: e.target.checked })}>{t('reportDesigner.show')}</Checkbox>
                           <Checkbox disabled={locked}
                             checked={col.fixed ?? false}
                             onChange={(e) => patchColumn(i, {
-                              fixed: e.target.checked })}>Cố định</Checkbox>
+                              fixed: e.target.checked })}>{t('reportDesigner.fixed')}</Checkbox>
                           <InputNumber size="small" min={1} disabled={locked}
-                            value={col.minWidth?.value} placeholder="Min mm"
-                            aria-label={`Rộng tối thiểu cột ${i + 1} (mm)`}
+                            value={col.minWidth?.value} placeholder={t('reportDesigner.minWidthPlaceholder')}
+                            aria-label={t('reportDesigner.columnMinWidth', [i + 1])}
                             onChange={(v) => patchColumn(i, {
                               minWidth: v ? mm(v) : undefined })} />
                           <InputNumber size="small" min={0} max={100}
                             disabled={locked} value={col.flexWeight}
-                            placeholder="Giãn"
-                            aria-label={`Trọng số giãn cột ${i + 1}`}
+                            placeholder={t('reportDesigner.flexPlaceholder')}
+                            aria-label={t('reportDesigner.columnFlexWeight', [i + 1])}
                             onChange={(v) => patchColumn(i, {
                               flexWeight: v ?? undefined })} />
                         </div>
@@ -2482,9 +2573,10 @@ export default function ReportDesigner({
                     </div>
                   ))}
                 </div>
-                {propRow("Khi tràn cột", (
+                </>)}
+                {propRow(t('reportDesigner.columnOverflow'), (
                   <Select size="small" className="rd-grow" disabled={locked}
-                    aria-label="Cách xử lý tràn cột"
+                    aria-label={t('reportDesigner.columnOverflowAria')}
                     value={primary.table.overflowPolicy ?? "DESIGN_ERROR"}
                     options={OVERFLOW_POLICIES}
                     onChange={(overflowPolicy) =>
@@ -2494,12 +2586,12 @@ export default function ReportDesigner({
                   <Button size="small" disabled={locked}
                     icon={<TableOutlined aria-hidden />}
                     onClick={() => setWizardOpen(true)}>
-                    Cột & nhóm
+                    {t('reportDesigner.columnsAndGroups')}
                   </Button>
                   <Button size="small" disabled={locked}
                     icon={<CalculatorOutlined aria-hidden />}
                     onClick={() => setTotalOpen(true)}>
-                    Thêm tổng
+                    {t('reportDesigner.addTotal')}
                   </Button>
                 </div>
               </>
@@ -2508,15 +2600,15 @@ export default function ReportDesigner({
             {(primary.type === "RICH_TEXT" || primary.type === "HYPERLINK")
               && (
                 <label className="rd-row rd-row-col">
-                  <span>Nội dung</span>
+                  <span>{t('reportDesigner.content')}</span>
                   <Input.TextArea size="small" className="rd-full"
                     disabled={locked} rows={3} value={primary.text ?? ""}
-                    placeholder="Nhập nội dung" aria-label="Nội dung"
+                    placeholder={t('reportDesigner.enterContent')} aria-label={t('reportDesigner.content')}
                     onChange={(e) =>
                       patchPrimary({ text: e.target.value })} />
                 </label>
               )}
-            {primary.type === "HYPERLINK" && propRow("Địa chỉ", (
+            {primary.type === "HYPERLINK" && propRow(t('reportDesigner.address'), (
               <Input size="small" className="rd-grow" disabled={locked}
                 value={primary.hyperlink?.url ?? ""}
                 placeholder="https://…"
@@ -2527,11 +2619,11 @@ export default function ReportDesigner({
             {(primary.type === "IMAGE" || primary.type === "DATE_TIME"
               || primary.type === "BARCODE" || primary.type === "QR_CODE"
               || primary.type === "GAUGE" || primary.type === "CHECKBOX")
-              && expressionRow("Dữ liệu", primary.expression,
+              && expressionRow(t('reportDesigner.data'), primary.expression,
                 (expr) => patchPrimary({ expression: expr }))}
             {primary.type === "BARCODE" && (
               <>
-                {propRow("Chuẩn mã", (
+                {propRow(t('reportDesigner.barcodeSymbology'), (
                   <Select size="small" className="rd-grow" disabled={locked}
                     value={primary.barcode?.symbology ?? "CODE128"}
                     options={BARCODE_SYMBOLOGIES.map((x) => ({
@@ -2545,8 +2637,8 @@ export default function ReportDesigner({
                     })} />
                 ))}
                 <label className="rd-switch-row">
-                  <span>Hiện chữ dưới mã</span>
-                  <Switch size="small" disabled={locked} aria-label="Hiện chữ dưới mã" title="Hiện chữ dưới mã"
+                  <span>{t('reportDesigner.showTextUnderBarcode')}</span>
+                  <Switch size="small" disabled={locked} aria-label={t('reportDesigner.showTextUnderBarcode')} title={t('reportDesigner.showTextUnderBarcode')}
                     checked={primary.barcode?.showText ?? true}
                     onChange={(showText) => patchPrimary({
                       barcode: {
@@ -2557,7 +2649,7 @@ export default function ReportDesigner({
                 </label>
               </>
             )}
-            {primary.type === "CHECKBOX" && propRow("Nhãn", (
+            {primary.type === "CHECKBOX" && propRow(t('reportDesigner.label'), (
               <Input size="small" className="rd-grow" disabled={locked}
                 value={primary.checkbox?.label ?? ""}
                 onChange={(e) => patchPrimary({
@@ -2566,14 +2658,14 @@ export default function ReportDesigner({
             ))}
             {primary.type === "GAUGE" && (
               <>
-                {propRow("Nhỏ nhất", (
+                {propRow(t('reportDesigner.minimum'), (
                   <InputNumber size="small" className="rd-grow"
                     disabled={locked} value={primary.gauge?.min ?? 0}
                     onChange={(v) => patchPrimary({
                       gauge: { min: v ?? 0, max: primary.gauge?.max ?? 100 },
                     })} />
                 ))}
-                {propRow("Lớn nhất", (
+                {propRow(t('reportDesigner.maximum'), (
                   <InputNumber size="small" className="rd-grow"
                     disabled={locked} value={primary.gauge?.max ?? 100}
                     onChange={(v) => patchPrimary({
@@ -2584,7 +2676,7 @@ export default function ReportDesigner({
             )}
             {primary.type === "CHART" && (
               <>
-                {propRow("Dạng biểu đồ", (
+                {propRow(t('reportDesigner.chartType'), (
                   <Select size="small" className="rd-grow" disabled={locked}
                     value={primary.chart?.chartType ?? "COLUMN"}
                     options={CHART_TYPES.map((x) => ({
@@ -2594,7 +2686,7 @@ export default function ReportDesigner({
                       chart: { ...primary.chart, chartType },
                     })} />
                 ))}
-                {propRow("Tiêu đề", (
+                {propRow(t('reportDesigner.title'), (
                   <Input size="small" className="rd-grow" disabled={locked}
                     value={primary.chart?.title ?? ""}
                     onChange={(e) => patchPrimary({
@@ -2604,7 +2696,7 @@ export default function ReportDesigner({
                       },
                     })} />
                 ))}
-                {expressionRow("Nhóm theo",
+                {expressionRow(t('reportDesigner.groupBy'),
                   primary.chart?.categoryExpression,
                   (expr) => patchPrimary({
                     chart: {
@@ -2612,7 +2704,7 @@ export default function ReportDesigner({
                       ...primary.chart, categoryExpression: expr,
                     },
                   }))}
-                {expressionRow("Giá trị",
+                {expressionRow(t('reportDesigner.value'),
                   primary.chart?.valueExpression,
                   (expr) => patchPrimary({
                     chart: {
@@ -2624,13 +2716,13 @@ export default function ReportDesigner({
             )}
             {primary.type === "SPARKLINE" && (
               <>
-                {expressionRow("Nhóm theo",
+                {expressionRow(t('reportDesigner.groupBy'),
                   primary.sparkline?.categoryExpression,
                   (expr) => patchPrimary({
                     sparkline: { ...primary.sparkline,
                       categoryExpression: expr },
                   }))}
-                {expressionRow("Giá trị",
+                {expressionRow(t('reportDesigner.value'),
                   primary.sparkline?.valueExpression,
                   (expr) => patchPrimary({
                     sparkline: { ...primary.sparkline,
@@ -2640,11 +2732,11 @@ export default function ReportDesigner({
             )}
             {primary.type === "MATRIX" && (
               <>
-                {propRow("Trường hàng", (
+                {propRow(t('reportDesigner.rowField'), (
                   <Select size="small" className="rd-grow" showSearch
                     disabled={locked}
                     value={primary.matrix?.rowField || undefined}
-                    placeholder="Chọn trường"
+                    placeholder={t('reportDesigner.chooseField')}
                     options={value.dataset.fields.map((f) => ({
                       value: f.key, label: f.label,
                     }))}
@@ -2656,11 +2748,11 @@ export default function ReportDesigner({
                       },
                     })} />
                 ))}
-                {propRow("Trường cột", (
+                {propRow(t('reportDesigner.columnField'), (
                   <Select size="small" className="rd-grow" showSearch
                     disabled={locked}
                     value={primary.matrix?.colField || undefined}
-                    placeholder="Chọn trường"
+                    placeholder={t('reportDesigner.chooseField')}
                     options={value.dataset.fields.map((f) => ({
                       value: f.key, label: f.label,
                     }))}
@@ -2673,7 +2765,7 @@ export default function ReportDesigner({
                       },
                     })} />
                 ))}
-                {propRow("Tổng hợp", (
+                {propRow(t('reportDesigner.aggregation'), (
                   <Select size="small" className="rd-grow" disabled={locked}
                     value={primary.matrix?.aggregation ?? "SUM"}
                     options={MATRIX_AGGREGATIONS.map((x) => ({
@@ -2688,7 +2780,7 @@ export default function ReportDesigner({
                       },
                     })} />
                 ))}
-                {expressionRow("Giá trị",
+                {expressionRow(t('reportDesigner.value'),
                   primary.matrix?.valueExpression,
                   (expr) => patchPrimary({
                     matrix: {
@@ -2702,11 +2794,11 @@ export default function ReportDesigner({
             )}
             {primary.type === "MAP" && (
               <>
-                {propRow("Vĩ độ", (
+                {propRow(t('reportDesigner.latitude'), (
                   <Select size="small" className="rd-grow" showSearch
                     disabled={locked}
                     value={primary.map?.latitudeField || undefined}
-                    placeholder="Chọn trường"
+                    placeholder={t('reportDesigner.chooseField')}
                     options={value.dataset.fields.map((f) => ({
                       value: f.key, label: f.label,
                     }))}
@@ -2718,11 +2810,11 @@ export default function ReportDesigner({
                       },
                     })} />
                 ))}
-                {propRow("Kinh độ", (
+                {propRow(t('reportDesigner.longitude'), (
                   <Select size="small" className="rd-grow" showSearch
                     disabled={locked}
                     value={primary.map?.longitudeField || undefined}
-                    placeholder="Chọn trường"
+                    placeholder={t('reportDesigner.chooseField')}
                     options={value.dataset.fields.map((f) => ({
                       value: f.key, label: f.label,
                     }))}
@@ -2734,11 +2826,11 @@ export default function ReportDesigner({
                       },
                     })} />
                 ))}
-                {propRow("Nhãn điểm", (
+                {propRow(t('reportDesigner.pointLabel'), (
                   <Select size="small" className="rd-grow" showSearch
                     allowClear disabled={locked}
                     value={primary.map?.labelField || undefined}
-                    placeholder="Không nhãn"
+                    placeholder={t('reportDesigner.noLabel')}
                     options={value.dataset.fields.map((f) => ({
                       value: f.key, label: f.label,
                     }))}
@@ -2752,17 +2844,17 @@ export default function ReportDesigner({
                 ))}
               </>
             )}
-            {primary.type === "TOC" && propRow("Cấp tối đa", (
+            {primary.type === "TOC" && propRow(t('reportDesigner.maxLevel'), (
               <InputNumber size="small" className="rd-grow" min={1} max={3}
                 disabled={locked} value={primary.toc?.maxLevel ?? 3}
                 onChange={(v) => patchPrimary({
                   toc: { maxLevel: v ?? 3 },
                 })} />
             ))}
-            {primary.type === "SUBREPORT" && propRow("Báo cáo con", (
+            {primary.type === "SUBREPORT" && propRow(t('reportDesigner.subreport'), (
               <Input size="small" className="rd-grow" disabled={locked}
                 value={primary.subreport?.reportKey ?? ""}
-                placeholder="Mã báo cáo"
+                placeholder={t('reportDesigner.reportCode')}
                 onChange={(e) => patchPrimary({
                   subreport: {
                     reportKey: e.target.value,
@@ -2772,19 +2864,19 @@ export default function ReportDesigner({
             ))}
             {primary.type === "CONTAINER" && (
               <p className="rd-muted">
-                {primary.container?.children?.length ?? 0} phần tử con
+                {t('reportDesigner.childElementCount', [primary.container?.children?.length ?? 0])}
               </p>
             )}
-            {primary.type === "PAGE_NUMBER" && propRow("Số trang", (
+            {primary.type === "PAGE_NUMBER" && propRow(t('reportDesigner.pageNumber'), (
               <Segmented size="small" block disabled={locked}
-                aria-label="Kiểu số trang"
+                aria-label={t('reportDesigner.pageNumberStyle')}
                 value={primary.pageNumber?.mode ?? "CURRENT"}
                 onChange={(mode) => patchPrimary({ pageNumber: {
                   mode: mode as "CURRENT" | "CURRENT_TOTAL",
                 } })}
                 options={[
-                  { value: "CURRENT", label: "Trang hiện tại" },
-                  { value: "CURRENT_TOTAL", label: "Trang / Tổng" },
+                  { value: "CURRENT", label: t('reportDesigner.currentPage') },
+                  { value: "CURRENT_TOTAL", label: t('reportDesigner.pageOfTotal') },
                 ]} />
             ))}
             {(primary.type === "LINE" || primary.type === "SHAPE"
@@ -2794,30 +2886,31 @@ export default function ReportDesigner({
       )}
       {(leafText || propTab === "format") && (
           <div className="rd-prop-section"
-            data-ui-gate-prop-section="value-format">
+            data-ui-gate-prop-section={primary.type === "FIELD" || primary.type === "DATE_TIME" ? "value-format" : "appearance"}>
             <div className="rd-group-title rd-group-title-row"
               data-ui-gate-prop-section-heading="">
-              <span>{leafText ? "Hiển thị" : "Định dạng"}</span>
+              <span>{leafText ? t('reportDesigner.display') : t('reportDesigner.format')}</span>
               {(primary.styleKey || primary.format) && (
                 <span data-ui-gate-prop-section-reset="">
-                  {resetButton("Đặt lại toàn bộ định dạng", () => {
+                  {resetButton(t('reportDesigner.resetAllFormatting'), () => {
                     emit(resetElementStyle(value, primaryRef.bandKey,
                       primaryRef.elementKey));
                     patchPrimary({ format: undefined });
-                  }, "Đặt lại tất cả")}
+                  }, t('reportDesigner.resetAll'))}
                 </span>
               )}
             </div>
-            {primary.type !== "TABLE" && formatOptions.length > 1
-              && propRow("Định dạng", (
+            {(primary.type === "FIELD" || primary.type === "DATE_TIME")
+              && formatOptions.length > 1
+              && propRow(t('reportDesigner.format'), (
               <Select size="small" className="rd-grow" disabled={locked}
-                aria-label="Định dạng giá trị"
+                aria-label={t('reportDesigner.valueFormat')}
                 value={primary.format ?? ""} options={formatOptions}
                 onChange={(format) => patchPrimary({
                   format: format || undefined,
                 })} />
             ), primary.format
-              ? resetButton("Đặt lại định dạng",
+              ? resetButton(t('reportDesigner.resetFormat'),
                   () => patchPrimary({ format: undefined }))
               : undefined,
             { id: "value-format.format", changed: !!primary.format,
@@ -2836,25 +2929,25 @@ export default function ReportDesigner({
               && formatOptions.length > 1 && (
               <div className="rd-format-preview" aria-live="polite"
                 data-ui-gate-prop-format-preview="">
-                <span>Ví dụ</span>
+                <span>{t('reportDesigner.example')}</span>
                 <strong>{formatPreview}</strong>
               </div>
             )}
-            {propRow("Cỡ chữ", (
+            {propRow(t('reportDesigner.fontSize'), (
               <InputNumber size="small" min={7} max={36} disabled={locked}
                 className="rd-grow"
-                aria-label="Cỡ chữ (pt)" addonAfter="pt"
+                aria-label={t('reportDesigner.fontSizePt')} addonAfter="pt"
                 value={primaryStyle?.fontSizePt ?? 11}
                 onChange={(v) => patchStyle({ fontSizePt: v ?? 11 })} />
             ), (primaryStyle?.fontSizePt ?? 11) !== 11
-              ? resetButton("Đặt lại cỡ chữ",
+              ? resetButton(t('reportDesigner.resetFontSize'),
                   () => patchStyle({ fontSizePt: 11 }))
               : undefined,
             { id: "text.font-size",
               changed: (primaryStyle?.fontSizePt ?? 11) !== 11 })}
-            {propRow("Căn chữ", (
+            {propRow(t('reportDesigner.textAlign'), (
               <Segmented size="small" block disabled={locked}
-                aria-label="Căn chữ"
+                aria-label={t('reportDesigner.textAlign')}
                 value={primaryStyle?.align ?? "LEFT"}
                 onChange={(align) => patchStyle({
                   align: align as "LEFT" | "CENTER" | "RIGHT",
@@ -2865,14 +2958,14 @@ export default function ReportDesigner({
                   { value: "RIGHT", icon: <AlignRightOutlined aria-hidden /> },
                 ]} />
             ), (primaryStyle?.align ?? "LEFT") !== "LEFT"
-              ? resetButton("Đặt lại căn chữ",
+              ? resetButton(t('reportDesigner.resetTextAlign'),
                   () => patchStyle({ align: "LEFT" }))
               : undefined,
             { id: "text.align",
               changed: (primaryStyle?.align ?? "LEFT") !== "LEFT" })}
-            {colorRow("Màu chữ", primaryStyle?.color ?? "#1f2937",
+            {colorRow(t('reportDesigner.textColor'), primaryStyle?.color ?? "#1f2937",
               (hex) => patchStyle({ color: hex }), "#1f2937")}
-            {colorRow("Màu nền",
+            {colorRow(t('reportDesigner.backgroundColor'),
               primaryStyle?.backgroundColor ?? "#ffffff",
               (hex) => patchStyle({ backgroundColor: hex }), "#ffffff")}
             {primary.type !== "TABLE" && (
@@ -2885,15 +2978,15 @@ export default function ReportDesigner({
                     <i className="rd-prop-marker" aria-hidden
                       data-ui-gate-prop-marker="" />
                   )}
-                  Viền quanh
+                  {t('reportDesigner.outlineBorder')}
                 </span>
                 <span className="rd-inline"
                   data-ui-gate-prop-control="">
                   <Switch size="small" disabled={locked}
-                    aria-label="Viền quanh" title="Viền quanh"
+                    aria-label={t('reportDesigner.outlineBorder')} title={t('reportDesigner.outlineBorder')}
                     checked={primaryStyle?.border ?? false}
                     onChange={(border) => patchStyle({ border })} />
-                  {primaryStyle?.border && resetButton("Tắt viền quanh",
+                  {primaryStyle?.border && resetButton(t('reportDesigner.turnOffOutlineBorder'),
                     () => patchStyle({ border: false }))}
                 </span>
               </label>
@@ -2905,7 +2998,7 @@ export default function ReportDesigner({
             data-ui-gate-prop-section="layout">
             <div className="rd-group-title"
               data-ui-gate-prop-section-heading="">
-              {leafText ? "Vị trí & kích thước" : "Bố cục"}
+              {leafText ? t('reportDesigner.positionAndSize') : t('reportDesigner.layout')}
             </div>
             <div className="rd-grid2">
               {([
@@ -2913,9 +3006,9 @@ export default function ReportDesigner({
                   (v: number) => patchPrimary({ x: mm(v) })],
                 ["Y (mm)", primary.y.value,
                   (v: number) => patchPrimary({ y: mm(v) })],
-                ["Rộng (mm)", primary.width.value,
+                [t('reportDesigner.widthMm'), primary.width.value,
                   (v: number) => patchPrimary({ width: mm(v) })],
-                ["Cao (mm)", primary.height.value,
+                [t('reportDesigner.heightMm'), primary.height.value,
                   (v: number) => patchPrimary({ height: mm(v) })],
               ] as [string, number, (v: number) => void][])
                 .map(([label, val, set]) => (
@@ -2928,21 +3021,21 @@ export default function ReportDesigner({
                   </label>
                 ))}
             </div>
-            {propRow("Căn trong dải", (
+            {propRow(t('reportDesigner.alignInBand'), (
               <span className="rd-align-band" role="group"
-                aria-label="Căn trong dải">
-                {iconBtn("Căn trên", <VerticalAlignTopOutlined aria-hidden />,
+                aria-label={t('reportDesigner.alignInBand')}>
+                {iconBtn(t('reportDesigner.alignTop'), <VerticalAlignTopOutlined aria-hidden />,
                   () => alignSelection("top"),
                   { disabled: locked,
                     active: primary.y.value <= 0.1 })}
-                {iconBtn("Căn giữa dọc",
+                {iconBtn(t('reportDesigner.alignMiddle'),
                   <VerticalAlignMiddleOutlined aria-hidden />,
                   () => alignSelection("middle"),
                   { disabled: locked, active: !!primaryBand
                     && Math.abs(primary.y.value
                       - (primaryBand.height.value
                         - primary.height.value) / 2) <= 0.1 })}
-                {iconBtn("Căn dưới",
+                {iconBtn(t('reportDesigner.alignBottom'),
                   <VerticalAlignBottomOutlined aria-hidden />,
                   () => alignSelection("bottom"),
                   { disabled: locked, active: !!primaryBand
@@ -2955,18 +3048,18 @@ export default function ReportDesigner({
       {leafText ? (
         <details className="rd-prop-section rd-advanced rd-leaf-advanced"
           data-ui-gate-prop-section="advanced">
-          <summary data-ui-gate-prop-section-heading="">Nâng cao</summary>
-          {expressionRow("Chỉ in khi", primary.printWhen,
+          <summary data-ui-gate-prop-section-heading="">{t('reportDesigner.advanced')}</summary>
+          {expressionRow(t('reportDesigner.printWhen'), primary.printWhen,
             (expr) => patchPrimary({ printWhen: expr }))}
-          {propRow("Thứ tự lớp", (
+          {propRow(t('reportDesigner.layerOrder'), (
             <>
               <Button size="small" disabled={locked}
                 onClick={() => zOrder(true)}>
-                Lên trên
+                {t('reportDesigner.bringForward')}
               </Button>
               <Button size="small" disabled={locked}
                 onClick={() => zOrder(false)}>
-                Xuống dưới
+                {t('reportDesigner.sendBackward')}
               </Button>
             </>
           ))}
@@ -2977,22 +3070,22 @@ export default function ReportDesigner({
           <div className="rd-prop-section"
             data-ui-gate-prop-section="visibility">
             <div className="rd-group-title"
-              data-ui-gate-prop-section-heading="">Hiển thị khi in</div>
-            {expressionRow("Chỉ in khi", primary.printWhen,
+              data-ui-gate-prop-section-heading="">{t('reportDesigner.printVisibility')}</div>
+            {expressionRow(t('reportDesigner.printWhen'), primary.printWhen,
               (expr) => patchPrimary({ printWhen: expr }))}
           </div>
           <div className="rd-prop-section"
             data-ui-gate-prop-section="advanced">
             <div className="rd-group-title"
-              data-ui-gate-prop-section-heading="">Thứ tự lớp</div>
+              data-ui-gate-prop-section-heading="">{t('reportDesigner.layerOrder')}</div>
             <div className="rd-inline">
               <Button size="small" disabled={locked}
                 onClick={() => zOrder(true)}>
-                Đưa lên trên
+                {t('reportDesigner.bringToFront')}
               </Button>
               <Button size="small" disabled={locked}
                 onClick={() => zOrder(false)}>
-                Đưa xuống dưới
+                {t('reportDesigner.sendToBack')}
               </Button>
             </div>
           </div>
@@ -3003,24 +3096,24 @@ export default function ReportDesigner({
           data-ui-gate-prop-section="data">
           <div className="rd-group-title rd-group-title-row"
             data-ui-gate-prop-section-heading="">
-            <span>Gắn dữ liệu</span>
+            <span>{t('reportDesigner.bindData')}</span>
             {sampleRows && !value.dataset.sourceKey && (
-              <span className="rd-sample-tag">Mẫu</span>
+              <span className="rd-sample-tag">{t('reportDesigner.sampleTag')}</span>
             )}
           </div>
           <p className="rd-muted">
             {value.dataset.sourceKey
-              ? "Nguồn thật · Loại bản ghi"
+              ? t('reportDesigner.realSourceRecordType')
               : sampleRows
-                ? `Dữ liệu mẫu · ${sampleRows.length} dòng`
-                : "Chưa chọn nguồn dữ liệu"}
+                ? t('reportDesigner.sampleDataRows', [sampleRows.length])
+                : t('reportDesigner.noDataSourceSelected')}
           </p>
           {primary.type === "FIELD" && (
             <label className="rd-row rd-row-col">
-              <span>Trường</span>
+              <span>{t('reportDesigner.field')}</span>
               <Select size="small" className="rd-full" showSearch
-                disabled={locked} aria-label="Trường gắn dữ liệu"
-                placeholder="Chọn trường"
+                disabled={locked} aria-label={t('reportDesigner.boundField')}
+                placeholder={t('reportDesigner.chooseField')}
                 value={primary.expression?.ref}
                 options={value.dataset.fields.map((fld) => ({
                   value: fld.key, label: fld.label,
@@ -3050,38 +3143,32 @@ export default function ReportDesigner({
               <Button size="small" disabled={locked}
                 icon={<TableOutlined aria-hidden />}
                 onClick={() => setWizardOpen(true)}>
-                Cột & nhóm
+                {t('reportDesigner.columnsAndGroups')}
               </Button>
             </>
           )}
           {(primary.type === "CHART" || primary.type === "SPARKLINE") && (
             <p className="rd-muted">
-              Nhóm: {fieldLabel(value,
-                (primary.chart ?? primary.sparkline)
-                  ?.categoryExpression?.ref) || "—"}
-              {" · "}Giá trị: {fieldLabel(value,
-                (primary.chart ?? primary.sparkline)
-                  ?.valueExpression?.ref) || "—"}
+              {t('reportDesigner.groupValueSummary', [fieldLabel(value, (primary.chart ?? primary.sparkline)?.categoryExpression?.ref) || "—", fieldLabel(value, (primary.chart ?? primary.sparkline)?.valueExpression?.ref) || "—"])}
             </p>
           )}
           {primary.type === "MATRIX" && primary.matrix && (
             <p className="rd-muted">
-              Dòng: {fieldLabel(value, primary.matrix.rowField)}
-              {" · "}Cột: {fieldLabel(value, primary.matrix.colField)}
+              {t('reportDesigner.rowColumnSummary', [fieldLabel(value, primary.matrix.rowField), fieldLabel(value, primary.matrix.colField)])}
             </p>
           )}
           {primary.type !== "FIELD" && primary.type !== "TABLE"
             && primary.type !== "CHART" && primary.type !== "SPARKLINE"
             && primary.type !== "MATRIX" && (
             <p className="rd-muted">
-              Phần tử này không gắn trường dữ liệu.
+              {t('reportDesigner.elementNotBound')}
             </p>
           )}
           {value.dataset.fields.length > 0 && (
             <>
               <div className="rd-group-title">
                 {primary.type === "FIELD"
-                  ? "Đổi trường" : "Thêm trường vào dải"}
+                  ? t('reportDesigner.changeField') : t('reportDesigner.addFieldToBand')}
               </div>
               <div className="rd-fields">
                 {value.dataset.fields.map((fld) => (
@@ -3089,7 +3176,7 @@ export default function ReportDesigner({
                     className="rd-field rd-bind-field"
                     disabled={locked}
                     title={primary.type === "FIELD"
-                      ? `Gắn ${fld.label}` : `Thêm ${fld.label}`}
+                      ? t('reportDesigner.bindFieldNamed', [fld.label]) : t('reportDesigner.addFieldNamed', [fld.label])}
                     onClick={() => {
                       if (primary.type === "FIELD") {
                         patchPrimary({
@@ -3119,8 +3206,8 @@ export default function ReportDesigner({
     <>
       <div className="rd-prop-section" data-ui-gate-prop-section="layout">
         <div className="rd-group-title"
-          data-ui-gate-prop-section-heading="">Dải</div>
-        {propRow("Chiều cao", (
+          data-ui-gate-prop-section-heading="">{t('reportDesigner.band')}</div>
+        {propRow(t('reportDesigner.height'), (
           <InputNumber size="small" min={4} step={1} disabled={locked}
             className="rd-grow" value={selectedBand.height.value}
             addonAfter="mm"
@@ -3131,12 +3218,12 @@ export default function ReportDesigner({
           <Button size="small" disabled={locked}
             icon={<PlusOutlined aria-hidden />}
             onClick={() => addToBand(selectedBand.key, "TEXT")}>
-            Thêm nhãn
+            {t('reportDesigner.addLabel')}
           </Button>
           <Button size="small" disabled={locked}
             icon={<TableOutlined aria-hidden />}
             onClick={() => setWizardOpen(true)}>
-            Bảng
+            {t('reportDesigner.table')}
           </Button>
           {selectedBand.type !== "DETAIL" && (
             <Button size="small" danger disabled={locked}
@@ -3145,7 +3232,7 @@ export default function ReportDesigner({
                 emit(removeBand(value, selectedBand.key));
                 setBandKey(null);
               }}>
-              Xoá dải
+              {t('reportDesigner.deleteBand')}
             </Button>
           )}
         </div>
@@ -3154,14 +3241,14 @@ export default function ReportDesigner({
         <div className="rd-prop-section"
           data-ui-gate-prop-section="visibility">
           <div className="rd-group-title"
-            data-ui-gate-prop-section-heading="">In ấn</div>
-          {propRow("Ngắt dải", (
+            data-ui-gate-prop-section-heading="">{t('reportDesigner.printing')}</div>
+          {propRow(t('reportDesigner.bandSplit'), (
             <Select size="small" className="rd-grow" disabled={locked}
               value={selectedBand.splitType ?? (["GROUP_HEADER", "GROUP_FOOTER", "SUMMARY", "TITLE"].includes(selectedBand.type) || (selectedBand.type === "DETAIL" && selectedBand.elements.some((e) => e.type === "TABLE")) ? "PREVENT" : "STRETCH")}
               options={[
-                { value: "STRETCH", label: "Kéo dài theo nội dung" },
-                { value: "PREVENT", label: "Không ngắt giữa trang" },
-                { value: "IMMEDIATE", label: "Ngắt ngay" },
+                { value: "STRETCH", label: t('reportDesigner.splitStretch') },
+                { value: "PREVENT", label: t('reportDesigner.splitPrevent') },
+                { value: "IMMEDIATE", label: t('reportDesigner.splitImmediate') },
               ]}
               onChange={(splitType) => emit(updateBand(
                 value, selectedBand.key, { splitType }))} />
@@ -3171,35 +3258,35 @@ export default function ReportDesigner({
               checked={selectedBand.repeatOnNewPage ?? false}
               onChange={(e) => emit(updateBand(value, selectedBand.key,
                 { repeatOnNewPage: e.target.checked }))}>
-              Lặp ở đầu mỗi trang
+              {t('reportDesigner.repeatAtTopOfPage')}
             </Checkbox>
             <Checkbox disabled={locked}
               checked={selectedBand.keepTogether ?? false}
               onChange={(e) => emit(updateBand(value, selectedBand.key,
                 { keepTogether: e.target.checked }))}>
-              Giữ cùng trang
+              {t('reportDesigner.keepOnSamePage')}
             </Checkbox>
             <Checkbox disabled={locked}
               checked={selectedBand.breakBefore ?? false}
               onChange={(e) => emit(updateBand(value, selectedBand.key,
                 { breakBefore: e.target.checked }))}>
-              Sang trang trước dải
+              {t('reportDesigner.pageBreakBeforeBand')}
             </Checkbox>
             <Checkbox disabled={locked}
               checked={selectedBand.breakAfter ?? false}
               onChange={(e) => emit(updateBand(value, selectedBand.key,
                 { breakAfter: e.target.checked }))}>
-              Sang trang sau dải
+              {t('reportDesigner.pageBreakAfterBand')}
             </Checkbox>
           </div>
-          {expressionRow("Chỉ in khi", selectedBand.printWhen,
+          {expressionRow(t('reportDesigner.printWhen'), selectedBand.printWhen,
             (expr) => emit(updateBand(value, selectedBand.key,
               { printWhen: expr })))}
         </div>
       )}
       {selectedBand.elements.length > 0 && (
         <div className="rd-prop-section">
-          <div className="rd-group-title">Phần tử trong dải</div>
+          <div className="rd-group-title">{t('reportDesigner.elementsInBand')}</div>
           <div className="rd-tree">
             {selectedBand.elements.map((element) => (
               <button key={element.key} type="button"
@@ -3245,41 +3332,41 @@ export default function ReportDesigner({
     <>
       <div className="rd-prop-section" data-ui-gate-prop-section="content">
         <div className="rd-group-title"
-          data-ui-gate-prop-section-heading="">Báo cáo</div>
-        {propRow("Ngôn ngữ", (
+          data-ui-gate-prop-section-heading="">{t('reportDesigner.report')}</div>
+        {propRow(t('reportDesigner.language'), (
           <Select size="small" className="rd-grow" disabled={locked}
-            aria-label="Ngôn ngữ báo cáo"
+            aria-label={t('reportDesigner.reportLanguage')}
             value={value.locale}
             options={[
-              { value: "vi-VN", label: "Tiếng Việt" },
-              { value: "en-US", label: "English" },
+              { value: "vi-VN", label: t('reportDesigner.languageVietnamese') },
+              { value: "en-US", label: t('reportDesigner.languageEnglish') },
             ]}
             onChange={(locale) => emit({ ...value, locale })} />
         ), value.locale !== "vi-VN"
-          ? resetButton("Đặt lại ngôn ngữ",
+          ? resetButton(t('reportDesigner.resetLanguage'),
               () => emit({ ...value, locale: "vi-VN" }))
           : undefined,
         { id: "content.locale", changed: value.locale !== "vi-VN" })}
-        {propRow("Mô tả", (
+        {propRow(t('reportDesigner.description'), (
           <Input size="small" className="rd-grow" disabled={locked}
-            aria-label="Mô tả báo cáo"
-            placeholder="Không có" value={value.description ?? ""}
+            aria-label={t('reportDesigner.reportDescription')}
+            placeholder={t('reportDesigner.nonePlaceholder')} value={value.description ?? ""}
             onChange={(e) => emit({
               ...value, description: e.target.value || undefined,
             }, false)} />
         ), value.description
-          ? resetButton("Xoá mô tả",
-              () => emit({ ...value, description: undefined }), "Xoá")
+          ? resetButton(t('reportDesigner.clearDescription'),
+              () => emit({ ...value, description: undefined }), t('reportDesigner.delete'))
           : undefined,
         { id: "content.description", changed: !!value.description })}
       </div>
       {groupSortEditor}
       <div className="rd-prop-section" data-ui-gate-prop-section="layout">
         <div className="rd-group-title"
-          data-ui-gate-prop-section-heading="">Trang</div>
-        {propRow("Khổ giấy", (
+          data-ui-gate-prop-section-heading="">{t('reportDesigner.page')}</div>
+        {propRow(t('reportDesigner.paperSize'), (
           <Select size="small" className="rd-grow" disabled={locked}
-            aria-label="Khổ giấy"
+            aria-label={t('reportDesigner.paperSize')}
             value={value.page.size}
             options={["A4", "A5", "LETTER"].map((s) => ({
               value: s, label: s === "LETTER" ? "Letter" : s,
@@ -3288,13 +3375,13 @@ export default function ReportDesigner({
               ...value, page: { ...value.page, size },
             })} />
         ), value.page.size !== "A4"
-          ? resetButton("Đặt lại khổ giấy A4", () => emit({
+          ? resetButton(t('reportDesigner.resetPaperSizeA4'), () => emit({
               ...value, page: { ...value.page, size: "A4" } }))
           : undefined,
         { id: "layout.page-size", changed: value.page.size !== "A4" })}
-        {propRow("Hướng", (
+        {propRow(t('reportDesigner.orientation'), (
           <Segmented size="small" block disabled={locked}
-            aria-label="Hướng trang"
+            aria-label={t('reportDesigner.pageOrientation')}
             value={value.page.orientation}
             onChange={(orientation) => emit({
               ...value,
@@ -3304,25 +3391,25 @@ export default function ReportDesigner({
               },
             })}
             options={[
-              { value: "PORTRAIT", label: "Dọc" },
-              { value: "LANDSCAPE", label: "Ngang" },
+              { value: "PORTRAIT", label: t('reportDesigner.portrait') },
+              { value: "LANDSCAPE", label: t('reportDesigner.landscape') },
             ]} />
         ), value.page.orientation !== "PORTRAIT"
-          ? resetButton("Đặt lại hướng dọc", () => emit({
+          ? resetButton(t('reportDesigner.resetPortrait'), () => emit({
               ...value,
               page: { ...value.page, orientation: "PORTRAIT" } }))
           : undefined,
         { id: "layout.orientation",
           changed: value.page.orientation !== "PORTRAIT" })}
-        <div className="rd-prop-subhead">Lề · mm</div>
+        <div className="rd-prop-subhead">{t('reportDesigner.marginsMm')}</div>
         <Segmented size="small" block disabled={locked}
-          aria-label="Mẫu lề trang" value={marginPreset}
+          aria-label={t('reportDesigner.marginPreset')} value={marginPreset}
           onChange={(preset) => setMarginPreset(String(preset))}
           options={[
-            { value: "NARROW", label: "Hẹp" },
-            { value: "NORMAL", label: "Thường" },
-            { value: "WIDE", label: "Rộng" },
-            { value: "CUSTOM", label: "Tuỳ chỉnh", disabled: true },
+            { value: "NARROW", label: t('reportDesigner.marginNarrow') },
+            { value: "NORMAL", label: t('reportDesigner.marginNormal') },
+            { value: "WIDE", label: t('reportDesigner.marginWide') },
+            { value: "CUSTOM", label: t('reportDesigner.marginCustom'), disabled: true },
           ]} />
         <div className="rd-grid2 rd-margin-grid"
           data-ui-gate-prop="layout.margins"
@@ -3331,12 +3418,13 @@ export default function ReportDesigner({
           {(["top", "bottom", "left", "right"] as const).map((side) => (
             <label key={side} className="rd-row rd-row-col">
               <span>
-                {{ top: "Trên", bottom: "Dưới", left: "Trái",
-                  right: "Phải" }[side]}
+                {{ top: t('reportDesigner.marginTop'), bottom: t('reportDesigner.marginBottom'),
+                  left: t('reportDesigner.marginLeft'), right: t('reportDesigner.marginRight') }[side]}
               </span>
               <InputNumber size="small" min={0} max={50} disabled={locked}
-                aria-label={`Lề ${{ top: "trên", bottom: "dưới",
-                  left: "trái", right: "phải" }[side]} (mm)`}
+                aria-label={{ top: t('reportDesigner.marginTopAria'),
+                  bottom: t('reportDesigner.marginBottomAria'), left: t('reportDesigner.marginLeftAria'),
+                  right: t('reportDesigner.marginRightAria') }[side]}
                 value={value.page.margins[side].value}
                 onChange={(v) => emit({
                   ...value,
@@ -3351,15 +3439,15 @@ export default function ReportDesigner({
             <span className="rd-margin-reset">
               <i className="rd-prop-marker" aria-hidden
                 data-ui-gate-prop-marker="" />
-              {resetButton("Đặt lại lề thường",
+              {resetButton(t('reportDesigner.resetNormalMargins'),
                 () => setMarginPreset("NORMAL"))}
             </span>
           )}
         </div>
-        {propRow("Hình mờ", (
+        {propRow(t('reportDesigner.watermark'), (
           <Input size="small" className="rd-grow" disabled={locked}
-            aria-label="Hình mờ"
-            placeholder="Không có" value={value.page.watermark ?? ""}
+            aria-label={t('reportDesigner.watermark')}
+            placeholder={t('reportDesigner.nonePlaceholder')} value={value.page.watermark ?? ""}
             onChange={(e) => emit({
               ...value,
               page: {
@@ -3368,22 +3456,21 @@ export default function ReportDesigner({
               },
             }, false)} />
         ), value.page.watermark
-          ? resetButton("Xoá hình mờ", () => emit({
+          ? resetButton(t('reportDesigner.clearWatermark'), () => emit({
               ...value,
-              page: { ...value.page, watermark: undefined } }), "Xoá")
+              page: { ...value.page, watermark: undefined } }), t('reportDesigner.delete'))
           : undefined,
         { id: "layout.watermark", changed: !!value.page.watermark })}
         <p className="rd-muted rd-prop-note">
-          {value.dataset.fields.length} trường · vùng in{" "}
-          {Math.round(printable)} mm
+          {t('reportDesigner.fieldsPrintableNote', [value.dataset.fields.length, Math.round(printable)])}
         </p>
       </div>
       <details className="rd-prop-section rd-advanced"
         data-ui-gate-prop-section="advanced">
-        <summary data-ui-gate-prop-section-heading="">Nâng cao</summary>
-        {propRow("Tối đa dòng", (
+        <summary data-ui-gate-prop-section-heading="">{t('reportDesigner.advanced')}</summary>
+        {propRow(t('reportDesigner.maxRows'), (
           <InputNumber size="small" min={1} max={100000} disabled={locked}
-            aria-label="Tối đa dòng"
+            aria-label={t('reportDesigner.maxRows')}
             className="rd-grow" value={value.dataset.maxRows}
             formatter={(v) => `${v ?? ""}`.replace(
               /\B(?=(\d{3})+(?!\d))/g, ".")}
@@ -3393,7 +3480,7 @@ export default function ReportDesigner({
               dataset: { ...value.dataset, maxRows: v ?? 10000 },
             })} />
         ), value.dataset.maxRows !== 10000
-          ? resetButton("Đặt lại tối đa dòng", () => emit({
+          ? resetButton(t('reportDesigner.resetMaxRows'), () => emit({
               ...value,
               dataset: { ...value.dataset, maxRows: 10000 } }))
           : undefined,
@@ -3401,14 +3488,14 @@ export default function ReportDesigner({
           changed: value.dataset.maxRows !== 10000 })}
       </details>
       <div className="rd-prop-section">
-        <div className="rd-group-title">Dải trong trang</div>
+        <div className="rd-group-title">{t('reportDesigner.bandsInPage')}</div>
         <div className="rd-tree">
           {value.bands.map((band) => (
             <button key={band.key} type="button"
               className="rd-tree-row"
               onClick={() => { setSelection([]); setBandKey(band.key); }}>
               <span className="rd-field-name">{BAND_LABEL[band.type]}</span>
-              <small>{band.elements.length} phần tử · {band.height.value} mm</small>
+              <small>{t('reportDesigner.bandElementCount', [band.elements.length, band.height.value])}</small>
             </button>
           ))}
         </div>
@@ -3420,29 +3507,28 @@ export default function ReportDesigner({
     <div className="rd-prop-section" data-ui-gate-prop-section="action">
       <div className="rd-group-title"
         data-ui-gate-prop-section-heading="">
-        {selection.length} phần tử đang chọn
+        {t('reportDesigner.selectedElementCount', [selection.length])}
       </div>
       <div className="rd-inline rd-prop-actions">
         <Button size="small" disabled={locked}
-          onClick={() => alignSelection("left")}>Căn trái</Button>
+          onClick={() => alignSelection("left")}>{t('reportDesigner.alignLeft')}</Button>
         <Button size="small" disabled={locked}
-          onClick={() => alignSelection("center")}>Căn giữa</Button>
+          onClick={() => alignSelection("center")}>{t('reportDesigner.alignCenter')}</Button>
         <Button size="small" disabled={locked}
-          onClick={() => alignSelection("right")}>Căn phải</Button>
+          onClick={() => alignSelection("right")}>{t('reportDesigner.alignRight')}</Button>
         {selection.length >= 3 && (
           <Button size="small" disabled={locked}
-            onClick={distributeSelection}>Giãn đều</Button>
+            onClick={distributeSelection}>{t('reportDesigner.distribute')}</Button>
         )}
         <Button size="small" disabled={locked}
           icon={<CopyOutlined aria-hidden />}
-          onClick={duplicateSelection}>Nhân bản</Button>
+          onClick={duplicateSelection}>{t('reportDesigner.duplicate')}</Button>
         <Button size="small" danger disabled={locked}
           icon={<DeleteOutlined aria-hidden />}
-          onClick={deleteSelection}>Xoá</Button>
+          onClick={deleteSelection}>{t('reportDesigner.delete')}</Button>
       </div>
       <p className="rd-muted">
-        Mũi tên di chuyển 1 mm · Shift + mũi tên đổi kích thước ·
-        Alt + mũi tên 0,1 mm
+        {t('reportDesigner.arrowKeyHint')}
       </p>
     </div>
   );
@@ -3452,17 +3538,17 @@ export default function ReportDesigner({
       || paramValues[p.key] == null));
 
   const previewPanel = (
-    <aside className="rd-panel rd-properties" aria-label="Tham số xem trước">
+    <aside className="rd-panel rd-properties" aria-label={t('reportDesigner.previewParameters')}>
       <div className="rd-panel-head">
-        Xem trước
+        {t('reportDesigner.modePreview')}
         {previewMode === "sample" && (
-          <span className="rd-sample-tag">Dữ liệu mẫu</span>
+          <span className="rd-sample-tag">{t('reportDesigner.sampleData')}</span>
         )}
       </div>
       <div className="rd-prop-body">
         {(value.parameters ?? []).length > 0 && (
           <div className="rd-prop-section">
-            <div className="rd-group-title">Tham số</div>
+            <div className="rd-group-title">{t('reportDesigner.parameters')}</div>
             {(value.parameters ?? []).map((param) => (
               <label key={param.key} className="rd-row rd-row-col">
                 <span>{param.label}{param.required ? " *" : ""}</span>
@@ -3478,7 +3564,7 @@ export default function ReportDesigner({
                 ) : param.type === "DATE" || param.type === "DATETIME" ? (
                   <DatePicker size="small" className="rd-full"
                     placeholder={param.type === "DATE"
-                      ? "Chọn ngày" : "Chọn ngày giờ"}
+                      ? t('reportDesigner.chooseDate') : t('reportDesigner.chooseDateTime')}
                     aria-label={param.label}
                     format={param.type === "DATE"
                       ? "DD/MM/YYYY" : "DD/MM/YYYY HH:mm"}
@@ -3508,64 +3594,28 @@ export default function ReportDesigner({
             ))}
             {missingParams.length > 0 && (
               <p className="rd-param-missing" role="alert">
-                Chưa nhập: {missingParams.map((p) => p.label).join(", ")}
+                {t('reportDesigner.missingParams', [missingParams.map((p) => p.label).join(", ")])}
               </p>
             )}
             <Button type="primary" block loading={previewLoading}
               disabled={missingParams.length > 0}
               icon={<EyeOutlined aria-hidden />}
               onClick={() => onPreview?.(value, paramValues)}>
-              Áp dụng
+              {t('reportDesigner.apply')}
             </Button>
           </div>
         )}
-        <div className="rd-prop-section">
-          {onPrint && (
-            <Button block disabled={missingParams.length > 0}
-              icon={<PrinterOutlined aria-hidden />}
-              onClick={() => onPrint(value, paramValues)}>
-              In báo cáo
-            </Button>
-          )}
-          <Button block icon={<EyeOutlined aria-hidden />}
-            onClick={() => switchMode("design")}>
-            Quay lại thiết kế
-          </Button>
-        </div>
-        <div className="rd-prop-section rd-preview-summary">
-          <div className="rd-group-title">Tóm tắt</div>
-          <dl className="rd-summary-list">
-            <div><dt>Nguồn dữ liệu</dt><dd>
-              {previewMode === "sample" ? "Dữ liệu mẫu"
-                : value.dataset.sourceKey
-                ? (dataSources.find(
-                    (d) => d.key === value.dataset.sourceKey)?.label
-                  ?? "Loại bản ghi")
-                : "Chưa chọn — xem trước mẫu"}
-            </dd></div>
-            <div><dt>Trường</dt>
-              <dd>{value.dataset.fields.length}</dd></div>
-            <div><dt>Khổ giấy</dt><dd>
-              {value.page.size} · {value.page.orientation === "LANDSCAPE"
-                ? "Ngang" : "Dọc"}
-            </dd></div>
-            <div><dt>Vấn đề</dt><dd>
-              {issues.length === 0 ? "Không có"
-                : `${errorCount} lỗi · ${issues.length - errorCount} cảnh báo`}
-            </dd></div>
-          </dl>
-        </div>
       </div>
     </aside>
   );
 
   const pagelessPanel = (
-    <aside className="rd-panel rd-properties" aria-label="Cuộn dài"
+    <aside className="rd-panel rd-properties" aria-label={t('reportDesigner.modePageless')}
       data-ui-gate-properties="" data-ui-gate-prop-fill="">
       <div className="rd-panel-head" data-ui-gate-prop-identity="">
-        Cuộn dài
-        <Tooltip title="Cùng định nghĩa dải, hiển thị cuộn liên tục thay vì phân trang. Bản in/xuất vẫn theo trang.">
-          <QuestionCircleOutlined aria-label="Giới thiệu cuộn dài"
+        {t('reportDesigner.modePageless')}
+        <Tooltip title={t('reportDesigner.pagelessAbout')}>
+          <QuestionCircleOutlined aria-label={t('reportDesigner.pagelessIntro')}
             className="rd-prop-help" />
         </Tooltip>
       </div>
@@ -3574,10 +3624,10 @@ export default function ReportDesigner({
           data-ui-gate-prop-section="content">
           <label className="rd-switch-line"
             data-ui-gate-prop="visibility.pageless">
-            <span data-ui-gate-prop-label="">Bật cuộn dài</span>
+            <span data-ui-gate-prop-label="">{t('reportDesigner.enablePageless')}</span>
             <span data-ui-gate-prop-control="">
             <Switch size="small" disabled={locked}
-              aria-label="Bật bản cuộn dài" title="Bật bản cuộn dài"
+              aria-label={t('reportDesigner.enablePagelessView')} title={t('reportDesigner.enablePagelessView')}
               checked={value.views?.pageless?.enabled ?? false}
               onChange={(checked) =>
                 emit(setPagelessEnabled(value, checked))} />
@@ -3587,7 +3637,7 @@ export default function ReportDesigner({
         <div className="rd-prop-section"
           data-ui-gate-prop-section="visibility">
           <div className="rd-group-title"
-            data-ui-gate-prop-section-heading="">Mục hiển thị</div>
+            data-ui-gate-prop-section-heading="">{t('reportDesigner.visibleSections')}</div>
           {(value.views?.pageless?.sections ?? []).map((section) => (
             <label key={section.key} className="rd-switch-line"
               data-ui-gate-prop={`visibility.section-${section.key}`}>
@@ -3597,8 +3647,8 @@ export default function ReportDesigner({
                 ?? "DETAIL"]}</span>
               <span data-ui-gate-prop-control="">
               <Switch size="small" disabled={locked}
-                aria-label={`Hiện mục ${section.title ?? ""}`.trim()}
-                title={`Hiện mục ${section.title ?? ""}`.trim()}
+                aria-label={t('reportDesigner.showSection', [section.title ?? ""]).trim()}
+                title={t('reportDesigner.showSection', [section.title ?? ""]).trim()}
                 checked={!section.hidden}
                 onChange={(checked) => {
                   const view = value.views?.pageless;
@@ -3617,33 +3667,15 @@ export default function ReportDesigner({
             </label>
           ))}
         </div>
-        <Button block onClick={() => switchMode("design")}>
-          Quay lại thiết kế
-        </Button>
-        <div className="rd-prop-section rd-prop-summary">
-          <div className="rd-group-title">Tóm tắt</div>
-          <dl className="rd-summary-list">
-            <div><dt>Mục hiển thị</dt><dd>
-              {(value.views?.pageless?.sections ?? [])
-                .filter((s) => !s.hidden).length}
-              /{(value.views?.pageless?.sections ?? []).length}
-            </dd></div>
-            <div><dt>Dải</dt><dd>{value.bands.length}</dd></div>
-            <div><dt>Trường</dt>
-              <dd>{value.dataset.fields.length}</dd></div>
-            <div><dt>Khổ giấy khi in</dt><dd>
-              {value.page.size} · {value.page.orientation === "LANDSCAPE"
-                ? "Ngang" : "Dọc"}
-            </dd></div>
-          </dl>
-        </div>
       </div>
     </aside>
   );
 
-  const rightPanel = mode === "preview" ? previewPanel
+  const rightPanel = permissionDenied ? null
+    : mode === "preview"
+      ? ((value.parameters ?? []).length > 0 ? previewPanel : null)
     : mode === "pageless" ? pagelessPanel : (
-    <aside className="rd-panel rd-properties" aria-label="Thuộc tính"
+    <aside className="rd-panel rd-properties" aria-label={t('reportDesigner.properties')}
       data-ui-gate-properties="" data-ui-gate-prop-fill="">
       <div className="rd-panel-head rd-prop-head">
         {primary && selection.length === 1 && (
@@ -3654,11 +3686,11 @@ export default function ReportDesigner({
         <span className="rd-prop-object" data-ui-gate-prop-identity="">
           <strong title={primary ? elementDisplayName(value, primary)
             : selectedBand ? BAND_LABEL[selectedBand.type]
-              : "Trang báo cáo"}>
-            {selection.length > 1 ? `${selection.length} phần tử`
+              : t('reportDesigner.reportPage')}>
+            {selection.length > 1 ? t('reportDesigner.elementCount', [selection.length])
               : primary ? elementDisplayName(value, primary)
                 : selectedBand ? BAND_LABEL[selectedBand.type]
-                  : "Trang báo cáo"}
+                  : t('reportDesigner.reportPage')}
           </strong>
           {primary && selection.length === 1 && (
             <small>{ELEMENT_LABEL[primary.type]}</small>
@@ -3668,9 +3700,9 @@ export default function ReportDesigner({
           <Dropdown trigger={["click"]} menu={{
             items: [
               { key: "duplicate", icon: <CopyOutlined aria-hidden />,
-                label: "Nhân bản", disabled: locked },
+                label: t('reportDesigner.duplicate'), disabled: locked },
               { key: "delete", icon: <DeleteOutlined aria-hidden />,
-                label: "Xoá", danger: true, disabled: locked },
+                label: t('reportDesigner.delete'), danger: true, disabled: locked },
             ],
             onClick: ({ key }) => {
               if (key === "duplicate") duplicateSelection();
@@ -3678,7 +3710,7 @@ export default function ReportDesigner({
             },
           }}>
             <Button type="text" size="small" className="rd-icon-btn"
-              aria-label="Thao tác phần tử" title="Thao tác phần tử"
+              aria-label={t('reportDesigner.elementActions')} title={t('reportDesigner.elementActions')}
               icon={<MoreOutlined aria-hidden />} />
           </Dropdown>
         )}
@@ -3688,27 +3720,28 @@ export default function ReportDesigner({
           <Segmented block size="small" value={propTab} aria-label="Nhóm thuộc tính"
             onChange={(v) => setPropTab(v as PropTab)}
             options={[
-              { value: "content", label: "Nội dung" },
-              { value: "data", label: "Dữ liệu" },
-              { value: "layout", label: "Bố cục" },
-              { value: "format", label: "Định dạng" },
+              { value: "content", label: t('reportDesigner.content') },
+              { value: "data", label: t('reportDesigner.data') },
+              { value: "layout", label: t('reportDesigner.layout') },
+              { value: "format", label: t('reportDesigner.format') },
             ]} />
           <span data-ui-gate-prop-search="">
           <Input size="small"
             prefix={<SearchOutlined aria-hidden />}
             suffix={propQuery ? (
               <Button type="text" size="small" className="rd-search-clear"
-                aria-label="Xoá tìm kiếm" title="Xoá tìm kiếm"
+                aria-label={t('reportDesigner.clearSearch')} title={t('reportDesigner.clearSearch')}
                 icon={<CloseCircleOutlined aria-hidden />}
                 onClick={() => setPropQuery("")} />
             ) : undefined}
-            placeholder="Tìm thuộc tính" aria-label="Tìm thuộc tính"
+            placeholder={t('reportDesigner.searchProperties')} aria-label={t('reportDesigner.searchProperties')}
             value={propQuery}
             onChange={(e) => setPropQuery(e.target.value)} />
           </span>
         </div>
       )}
-      <div className={`rd-prop-body${leafText ? " leaf" : ""}${
+      <div
+        className={`rd-prop-body${leafText ? " leaf" : ""}${
         !leafText && propQuery ? " searching" : ""}`}>
         {multiProps}
         {elementProps}
@@ -3719,16 +3752,16 @@ export default function ReportDesigner({
   );
 
   const errorList = showErrors && issues.length > 0 && (
-    <div className="rd-errors" role="region" aria-label="Danh sách lỗi">
+    <div className="rd-errors" role="region" aria-label={t('reportDesigner.errorList')}>
       <div className="rd-errors-head">
         <strong>
-          {errorCount > 0 ? `${errorCount} lỗi` : "Cảnh báo"}
+          {errorCount > 0 ? t(errorCount === 1 ? 'reportDesigner.errorCountOne' : 'reportDesigner.errorCount', [errorCount]) : t('reportDesigner.warnings')}
           {issues.length > errorCount
-            ? ` · ${issues.length - errorCount} cảnh báo` : ""}
+            ? t('reportDesigner.warningCountSuffix', [issues.length - errorCount]) : ""}
         </strong>
-        <Button type="text" size="small" aria-label="Đóng danh sách lỗi"
+        <Button type="text" size="small" aria-label={t('reportDesigner.closeErrorList')}
           onClick={() => setShowErrors(false)}>
-          Đóng
+          {t('reportDesigner.close')}
         </Button>
       </div>
       <div className="rd-errors-list">
@@ -3739,18 +3772,22 @@ export default function ReportDesigner({
               ? <CloseCircleOutlined aria-hidden className="rd-error-icon" />
               : <WarningOutlined aria-hidden className="rd-warn-icon" />}
             <span className="rd-field-name">{issue.message}</span>
-            <small>Đi tới chỗ sửa</small>
+            <small>{t('reportDesigner.goToFix')}</small>
           </button>
         ))}
       </div>
     </div>
   );
 
-  const statusBar = (
+  const statusBar = permissionDenied ? (
+    <div className="rd-status">
+      <span className="rd-status-left">{t('reportDesigner.noPermission')}</span>
+    </div>
+  ) : (
     <div className="rd-status">
       <span className="rd-status-left">
         {primaryBand ? BAND_LABEL[primaryBand.type]
-          : selectedBand ? BAND_LABEL[selectedBand.type] : "Trang"}
+          : selectedBand ? BAND_LABEL[selectedBand.type] : t('reportDesigner.page')}
         {primary ? ` › ${elementDisplayName(value, primary)}` : ""}
         {selection.length > 1 ? ` (+${selection.length - 1})` : ""}
       </span>
@@ -3762,14 +3799,14 @@ export default function ReportDesigner({
         {issues.length > 0 && (
           <button type="button" className="rd-issues"
             onClick={() => setShowErrors((v) => !v)}>
-            <WarningOutlined aria-hidden /> {issues.length} vấn đề
+            <WarningOutlined aria-hidden /> {t(issues.length === 1 ? 'reportDesigner.issueCountOne' : 'reportDesigner.issueCount', [issues.length])}
           </button>
         )}
       </span>
       <span className="rd-status-right">
         {value.page.size === "LETTER" ? "Letter" : value.page.size}{" "}
-        {value.page.orientation === "PORTRAIT" ? "dọc" : "ngang"}
-        {" · "}Vùng in {Math.round(printable)} mm
+        {value.page.orientation === "PORTRAIT" ? t('reportDesigner.portraitStatus') : t('reportDesigner.landscapeStatus')}
+        {" · "}{t('reportDesigner.printableArea', [Math.round(printable)])}
         {" · "}{Math.round(zoom * 100)}%
       </span>
     </div>
@@ -3787,33 +3824,43 @@ export default function ReportDesigner({
     }))),
     ...value.dataset.fields.map((field) => ({
       key: `field-${field.key}`,
-      label: `Thêm trường ${field.label}`,
-      hint: "Dữ liệu",
+      label: t('reportDesigner.addFieldJump', [field.label]),
+      hint: t('reportDesigner.data'),
       run: () => activeBandKey && addToBand(activeBandKey, "FIELD", field.key),
     })),
-    { key: "wizard", label: "Tạo bảng dữ liệu", hint: "Bảng",
+    { key: "wizard", label: t('reportDesigner.createDataTable'), hint: t('reportDesigner.table'),
       run: () => setWizardOpen(true) },
-    { key: "preview", label: "Xem trước PDF", hint: "Xem trước",
+    { key: "preview", label: t('reportDesigner.previewPdf'), hint: t('reportDesigner.modePreview'),
       run: () => switchMode("preview") },
   ].filter((item) => !jumpQuery
     || normalizeSearch(`${item.label} ${item.hint}`)
       .includes(normalizeSearch(jumpQuery)));
 
+  const workspaceStyle = {
+    "--rd-left-w": `${effectiveLeftWidth}px`,
+  } as React.CSSProperties;
+
   return (
-    <div className="rd-root" data-region="report.designer">
+    <div className={`rd-root${resizingLeft ? " rd-resizing" : ""}`}
+      data-region="report.designer">
       {toolbar}
-      <div className={`rd-workspace${mode !== "design" ? " preview" : ""}${
-        permissionDenied ? " rd-workspace-denied" : ""}`}>
-        {!permissionDenied && leftPanel}
+      <div ref={workspaceRef}
+        style={workspaceStyle}
+        className={`rd-workspace${permissionDenied
+          || (mode === "preview"
+            && (value.parameters ?? []).length === 0)
+          ? " denied" : mode !== "design" ? " preview" : ""}`}>
+        {leftPanel}
+        {leftPanel && leftResizeHandle}
         {mode === "pageless" ? (
-          <section className="rd-canvas rd-canvas-pageless"
-            aria-label="Bản cuộn dài">
+          <section className="rd-canvas rd-canvas-pageless" data-ui-gate-dead-area="canvas" data-ui-gate-bottom-inset="28"
+            aria-label={t('reportDesigner.pagelessView')}>
             <PagelessViewer value={value} parameters={paramValues}
               feed={pagelessFeed} />
           </section>
         ) : mode === "preview" ? (
-          <section className="rd-canvas rd-canvas-preview"
-            aria-label="Xem trước báo cáo">
+          <section className="rd-canvas rd-canvas-preview" data-ui-gate-dead-area="preview" data-ui-gate-bottom-inset="28"
+            aria-label={t('reportDesigner.previewReport')}>
             <Suspense fallback={(
               <div className="rd-preview">
                 <div className="rd-preview-skeleton" />
@@ -3841,7 +3888,7 @@ export default function ReportDesigner({
           }
         }} />
       <ExpressionBuilder open={exprTarget != null} def={value}
-        title={exprTarget?.title ?? "Biểu thức"}
+        title={exprTarget?.title ?? t('reportDesigner.expression')}
         initial={exprTarget?.initial}
         allowAggregate={exprTarget?.allowAggregate}
         onCancel={() => setExprTarget(null)}
@@ -3864,11 +3911,11 @@ export default function ReportDesigner({
               primaryRef.elementKey, fieldKey, scope));
           }
         }} />
-      <Modal centered open={exportOpen} title="Xuất báo cáo"
+      <Modal centered width={420} open={exportOpen} title={t('reportDesigner.exportReport')}
         onCancel={() => setExportOpen(false)}
         footer={[
           <Button key="cancel" onClick={() => setExportOpen(false)}>
-            Huỷ
+            {t('reportDesigner.cancel')}
           </Button>,
           <Button key="export" type="primary"
             icon={<DownloadOutlined aria-hidden />}
@@ -3877,14 +3924,14 @@ export default function ReportDesigner({
               setExportOpen(false);
               onExport?.(value, exportFormat, paramValues);
             }}>
-            Xuất
+            {t('reportDesigner.export')}
           </Button>,
         ]}>
         <div className="rd-export-dialog">
           <label className="rd-row">
-            <span>Định dạng</span>
+            <span>{t('reportDesigner.format')}</span>
             <Select value={exportFormat} className="rd-full"
-              aria-label="Định dạng xuất"
+              aria-label={t('reportDesigner.exportFormat')}
               onChange={(v: ReportExportFormat) => setExportFormat(v)}
               options={[
                 { value: "PDF", label: EXPORT_LABEL.PDF },
@@ -3894,14 +3941,13 @@ export default function ReportDesigner({
           </label>
           {missingParams.length > 0 && (
             <p className="rd-export-warn" role="alert">
-              <WarningOutlined aria-hidden /> Chưa nhập tham số bắt buộc:{" "}
-              {missingParams.map((p) => p.label).join(", ")}
+              <WarningOutlined aria-hidden /> {t('reportDesigner.missingRequiredParams', [missingParams.map((p) => p.label).join(", ")])}
             </p>
           )}
         </div>
       </Modal>
-      <Modal open={templatePending != null} title="Áp dụng mẫu"
-        okText="Áp dụng" cancelText="Huỷ"
+      <Modal open={templatePending != null} title={t('reportDesigner.applyTemplate')}
+        okText={t('reportDesigner.apply')} cancelText={t('reportDesigner.cancel')}
         onCancel={() => setTemplatePending(null)}
         onOk={() => {
           if (templatePending) {
@@ -3911,16 +3957,14 @@ export default function ReportDesigner({
           setTemplatePending(null);
         }}>
         <p>
-          Mẫu {templatePending ? TEMPLATE_LABEL[templatePending] : ""} sẽ
-          thay bố cục bảng hiện tại bằng các trường của nguồn dữ liệu
-          đang chọn. Có thể hoàn tác bằng Ctrl+Z.
+          {t('reportDesigner.applyTemplateConfirm', [templatePending ? TEMPLATE_LABEL[templatePending] : ""])}
         </p>
       </Modal>
       <Modal open={paramDraft != null}
         title={paramDraft && (value.parameters ?? [])
           .some((p) => p.key === paramDraft.key)
-          ? "Sửa tham số" : "Thêm tham số"}
-        okText="Lưu tham số" cancelText="Huỷ"
+          ? t('reportDesigner.editParameter') : t('reportDesigner.addParameter')}
+        okText={t('reportDesigner.saveParameter')} cancelText={t('reportDesigner.cancel')}
         okButtonProps={{ disabled: !paramDraft?.label.trim() }}
         onCancel={() => setParamDraft(null)}
         onOk={() => {
@@ -3939,22 +3983,22 @@ export default function ReportDesigner({
         {paramDraft && (
           <div className="rd-wizard-single">
             <label className="rd-row">
-              <span>Nhãn</span>
+              <span>{t('reportDesigner.label')}</span>
               <Input size="small" value={paramDraft.label}
-                placeholder="Ví dụ: Từ ngày"
+                placeholder={t('reportDesigner.parameterLabelExample')}
                 onChange={(e) => setParamDraft({
                   ...paramDraft, label: e.target.value,
                 })} />
             </label>
             <label className="rd-row">
-              <span>Kiểu</span>
+              <span>{t('reportDesigner.type')}</span>
               <Select size="small" value={paramDraft.type}
                 options={Object.entries(PARAM_TYPE_LABEL)
                   .map(([v, label]) => ({ value: v, label }))}
                 onChange={(type) => setParamDraft({ ...paramDraft, type })} />
             </label>
             <label className="rd-row">
-              <span>Mặc định</span>
+              <span>{t('reportDesigner.defaultValue')}</span>
               <Input size="small"
                 value={paramDraft.defaultValue == null
                   ? "" : String(paramDraft.defaultValue)}
@@ -3967,17 +4011,17 @@ export default function ReportDesigner({
               onChange={(e) => setParamDraft({
                 ...paramDraft, required: e.target.checked,
               })}>
-              Bắt buộc nhập khi xem trước
+              {t('reportDesigner.requiredForPreview')}
             </Checkbox>
           </div>
         )}
       </Modal>
-      <Modal open={jumpOpen} title="Tìm nhanh" footer={null}
+      <Modal open={jumpOpen} title={t('reportDesigner.quickFind')} footer={null}
         onCancel={() => setJumpOpen(false)}>
         <Input autoFocus allowClear
           prefix={<SearchOutlined aria-hidden />}
-          placeholder="Tìm phần tử, trường, thao tác"
-          aria-label="Tìm nhanh" value={jumpQuery}
+          placeholder={t('reportDesigner.quickFindPlaceholder')}
+          aria-label={t('reportDesigner.quickFind')} value={jumpQuery}
           onChange={(e) => setJumpQuery(e.target.value)} />
         <div className="rd-jump-list">
           {jumpItems.slice(0, 12).map((item) => (
@@ -3992,25 +4036,25 @@ export default function ReportDesigner({
             </button>
           ))}
           {jumpItems.length === 0 && (
-            <p className="rd-muted">Không có kết quả phù hợp</p>
+            <p className="rd-muted">{t('reportDesigner.noMatchingResults')}</p>
           )}
         </div>
       </Modal>
-      <Modal open={shortcutsOpen} title="Phím tắt" footer={null}
+      <Modal open={shortcutsOpen} title={t('reportDesigner.shortcuts')} footer={null}
         onCancel={() => setShortcutsOpen(false)}>
         <div className="rd-shortcuts">
           {[
-            ["Ctrl+K", "Tìm nhanh"], ["Ctrl+S", "Lưu"],
-            ["Ctrl+Z / Ctrl+Y", "Hoàn tác / làm lại"],
-            ["Ctrl+C / X / V", "Sao chép / cắt / dán"],
-            ["Ctrl+D", "Nhân bản"], ["Ctrl+A", "Chọn cả dải"],
-            ["Delete", "Xoá"], ["F2", "Sửa nội dung tại chỗ"],
-            ["Tab / Shift+Tab", "Duyệt phần tử"],
-            ["Mũi tên", "Di chuyển 1 mm"],
-            ["Shift + mũi tên", "Đổi kích thước"],
-            ["Alt + mũi tên", "Di chuyển 0,1 mm"],
-            ["Esc", "Bỏ chọn"], ["Ctrl+P", "Xem trước"],
-            ["Ctrl+0", "Vừa trang"], ["Ctrl + / −", "Phóng / thu"],
+            ["Ctrl+K", t('reportDesigner.quickFind')], ["Ctrl+S", t('reportDesigner.save')],
+            ["Ctrl+Z / Ctrl+Y", t('reportDesigner.undoRedoShortcutLabel')],
+            ["Ctrl+C / X / V", t('reportDesigner.copyCutPaste')],
+            ["Ctrl+D", t('reportDesigner.duplicate')], ["Ctrl+A", t('reportDesigner.selectWholeBand')],
+            ["Delete", t('reportDesigner.delete')], ["F2", t('reportDesigner.editContentInline')],
+            ["Tab / Shift+Tab", t('reportDesigner.browseElements')],
+            [t('reportDesigner.arrowKeys'), t('reportDesigner.move1mm')],
+            [t('reportDesigner.shiftArrowKeys'), t('reportDesigner.resize')],
+            [t('reportDesigner.altArrowKeys'), t('reportDesigner.move01mm')],
+            ["Esc", t('reportDesigner.clearSelection')], ["Ctrl+P", t('reportDesigner.modePreview')],
+            ["Ctrl+0", t('reportDesigner.fitPage')], ["Ctrl + / −", t('reportDesigner.zoomInOut')],
           ].map(([key, label]) => (
             <div key={key} className="rd-shortcut-row">
               <kbd>{key}</kbd><span>{label}</span>
@@ -4034,6 +4078,7 @@ function AddTotalModal({ open, def, bandKey, tableKey, onCancel,
   }) => void;
   onRemove: (fieldKey: string, scope: "GROUP" | "GRAND") => void;
 }) {
+  useLocale();
   const table = def.bands.find((b) => b.key === bandKey)
     ?.elements.find((e) => e.key === tableKey);
   const numeric = (table?.table?.columns ?? []).filter((c) => {
@@ -4053,8 +4098,7 @@ function AddTotalModal({ open, def, bandKey, tableKey, onCancel,
     if (column.footerExpression?.function) {
       rows.push({
         fieldKey: column.key, scope: "GRAND",
-        label: `${AGGREGATE_LABEL[column.footerExpression.function]} `
-          + `${column.label} · tổng cuối`,
+        label: t('reportDesigner.grandTotalRow', [AGGREGATE_LABEL[column.footerExpression.function], column.label]),
       });
     }
     for (const variable of def.variables ?? []) {
@@ -4062,15 +4106,14 @@ function AddTotalModal({ open, def, bandKey, tableKey, onCancel,
         && variable.expression?.ref === column.key) {
         rows.push({
           fieldKey: column.key, scope: "GROUP",
-          label: `${AGGREGATE_LABEL[variable.calculation]} `
-            + `${column.label} · cộng nhóm`,
+          label: t('reportDesigner.groupTotalRow', [AGGREGATE_LABEL[variable.calculation], column.label]),
         });
       }
     }
     return rows;
   });
   return (
-    <Modal open={open} title="Thêm tổng" okText="Thêm" cancelText="Đóng"
+    <Modal open={open} title={t('reportDesigner.addTotal')} okText={t('reportDesigner.add')} cancelText={t('reportDesigner.close')}
       okButtonProps={{ disabled: !fieldKey
         || (scope === "GROUP" && (def.groups ?? []).length === 0) }}
       onCancel={onCancel}
@@ -4080,41 +4123,42 @@ function AddTotalModal({ open, def, bandKey, tableKey, onCancel,
       }}>
       <div className="rd-wizard-single">
         {numeric.length === 0 && (
-          <p className="rd-muted">Bảng chưa có cột số hoặc tiền.</p>
+          <p className="rd-muted">{t('reportDesigner.noNumericColumns')}</p>
         )}
         <label className="rd-row">
-          <span>Cột</span>
-          <Select size="small" value={fieldKey} aria-label="Cột tính tổng"
+          <span>{t('reportDesigner.column')}</span>
+          <Select size="small" value={fieldKey} aria-label={t('reportDesigner.totalColumn')}
             options={numeric.map((c) => ({ value: c.key, label: c.label }))}
             onChange={setFieldKey} />
         </label>
         <label className="rd-row">
-          <span>Phạm vi</span>
-          <Segmented size="small" value={scope} aria-label="Phạm vi tổng"
+          <span>{t('reportDesigner.scope')}</span>
+          <Segmented size="small" value={scope}
+            aria-label={t('reportDesigner.scope')}
             onChange={(v) => setScope(v as "GROUP" | "GRAND")}
             options={[
-              { value: "GROUP", label: "Cộng nhóm",
+              { value: "GROUP", label: t('reportDesigner.groupSubtotal'),
                 disabled: (def.groups ?? []).length === 0 },
-              { value: "GRAND", label: "Tổng cuối" },
+              { value: "GRAND", label: t('reportDesigner.grandTotalScope') },
             ]} />
         </label>
         <label className="rd-row">
-          <span>Cách tính</span>
-          <Select size="small" value={aggregate} aria-label="Cách tính"
+          <span>{t('reportDesigner.calculation')}</span>
+          <Select size="small" value={aggregate} aria-label={t('reportDesigner.calculation')}
             options={Object.entries(AGGREGATE_LABEL)
               .map(([v, label]) => ({ value: v, label }))}
             onChange={(v) => setAggregate(v as Aggregate)} />
         </label>
         {existing.length > 0 && (
           <>
-            <div className="rd-group-title">Tổng đang có</div>
+            <div className="rd-group-title">{t('reportDesigner.existingTotals')}</div>
             {existing.map((row, i) => (
               <div key={i} className="rd-field">
                 <CalculatorOutlined aria-hidden />
                 <span className="rd-field-name">{row.label}</span>
-                <Tooltip title="Bỏ tổng này">
+                <Tooltip title={t('reportDesigner.removeThisTotal')}>
                   <Button type="text" size="small" danger
-                    aria-label="Bỏ tổng này"
+                    aria-label={t('reportDesigner.removeThisTotal')}
                     icon={<DeleteOutlined aria-hidden />}
                     onClick={() => onRemove(row.fieldKey, row.scope)} />
                 </Tooltip>

@@ -7,6 +7,7 @@ import {
 import { Document, Page, pdfjs } from "react-pdf";
 import "react-pdf/dist/Page/AnnotationLayer.css";
 import "react-pdf/dist/Page/TextLayer.css";
+import { t, useLocale } from "../i18n";
 
 /**
  * Real PDF preview (server-rendered, same renderer as export) through
@@ -33,6 +34,7 @@ export default function PreviewPane({ url, loading, error, onRetry }: {
   error: string | null;
   onRetry: () => void;
 }) {
+  useLocale();
   const [numPages, setNumPages] = useState(0);
   const [page, setPage] = useState(1);
   const [zoomIndex, setZoomIndex] = useState(2);
@@ -86,9 +88,9 @@ export default function PreviewPane({ url, loading, error, onRetry }: {
   if (loading) {
     return (
       <div className="rd-preview">
-        <div className="rd-preview-skeleton" aria-label="Đang tạo bản xem trước">
+        <div className="rd-preview-skeleton" aria-label={t('reportPanels.previewCreating')}>
           <Spin size="large" />
-          <span>Đang tạo bản xem trước</span>
+          <span>{t('reportPanels.previewCreating')}</span>
         </div>
       </div>
     );
@@ -98,10 +100,10 @@ export default function PreviewPane({ url, loading, error, onRetry }: {
       <div className="rd-preview">
         <div className="rd-empty rd-preview-empty" role="alert">
           <WarningOutlined aria-hidden />
-          <span>{error ?? "Không mở được bản xem trước"}</span>
+          <span>{error ?? t('reportPanels.previewOpenFailed')}</span>
           <Button size="small" type="primary"
             icon={<ReloadOutlined aria-hidden />} onClick={onRetry}>
-            Thử lại
+            {t('reportPanels.previewRetry')}
           </Button>
         </div>
       </div>
@@ -112,9 +114,9 @@ export default function PreviewPane({ url, loading, error, onRetry }: {
       <div className="rd-preview">
         <div className="rd-empty rd-preview-empty">
           <EyeOutlined aria-hidden />
-          <span>Chưa có bản xem trước</span>
+          <span>{t('reportPanels.previewNone')}</span>
           <Button size="small" type="primary" onClick={onRetry}>
-            Xem trước
+            {t('reportPanels.previewAction')}
           </Button>
         </div>
       </div>
@@ -133,37 +135,37 @@ export default function PreviewPane({ url, loading, error, onRetry }: {
   return (
     <div className="rd-preview-wrap">
       <div className="rd-preview-bar">
-        {iconBtn("Trang trước", <LeftOutlined aria-hidden />,
+        {iconBtn(t('reportPanels.previewPrevPage'), <LeftOutlined aria-hidden />,
           () => setPage((p) => Math.max(1, p - 1)), page <= 1)}
         <span className="rd-preview-page" aria-live="polite">
           {numPages ? `${page} / ${numPages}` : "…"}
         </span>
-        {iconBtn("Trang sau", <RightOutlined aria-hidden />,
+        {iconBtn(t('reportPanels.previewNextPage'), <RightOutlined aria-hidden />,
           () => setPage((p) => Math.min(numPages, p + 1)),
           page >= numPages)}
         <span className="rd-divider" aria-hidden />
-        {iconBtn("Thu nhỏ", <ZoomOutOutlined aria-hidden />,
+        {iconBtn(t('reportPanels.previewZoomOut'), <ZoomOutOutlined aria-hidden />,
           () => setZoomIndex((i) => Math.max(0, i - 1)), zoomIndex === 0)}
-        <button type="button" className="rd-zoom" title="Vừa chiều rộng"
+        <button type="button" className="rd-zoom" title={t('reportPanels.previewFitWidth')}
           onClick={() => setZoomIndex(2)}>
           {Math.round(zoom * 100)}%
         </button>
-        {iconBtn("Phóng to", <ZoomInOutlined aria-hidden />,
+        {iconBtn(t('reportPanels.previewZoomIn'), <ZoomInOutlined aria-hidden />,
           () => setZoomIndex((i) => Math.min(ZOOMS.length - 1, i + 1)),
           zoomIndex === ZOOMS.length - 1)}
         <span className="rd-divider" aria-hidden />
         <Input size="small" allowClear className="rd-preview-search"
           prefix={<SearchOutlined aria-hidden />}
-          placeholder="Tìm trong báo cáo" aria-label="Tìm trong báo cáo"
+          placeholder={t('reportPanels.previewSearch')} aria-label={t('reportPanels.previewSearch')}
           value={query} onChange={(e) => void search(e.target.value)} />
         {query.trim().length >= 2 && (
           <span className="rd-preview-matches" aria-live="polite">
-            {matches.length ? `${matches.length} trang có kết quả`
-              : "Không thấy"}
+            {matches.length ? t('reportPanels.previewMatchPages', [matches.length])
+              : t('reportPanels.previewNoMatch')}
           </span>
         )}
         <span className="rd-grow" />
-        {iconBtn("Tải lại bản xem trước", <ReloadOutlined aria-hidden />,
+        {iconBtn(t('reportPanels.previewReload'), <ReloadOutlined aria-hidden />,
           onRetry)}
       </div>
       <Document file={url} suspense={false}
@@ -172,7 +174,7 @@ export default function PreviewPane({ url, loading, error, onRetry }: {
           <div className="rd-preview">
             <div className="rd-empty rd-preview-empty" role="alert">
               <WarningOutlined aria-hidden />
-              <span>Không mở được bản xem trước</span>
+              <span>{t('reportPanels.previewOpenFailed')}</span>
             </div>
           </div>
         )}
@@ -184,11 +186,11 @@ export default function PreviewPane({ url, loading, error, onRetry }: {
         onLoadError={() => setFailed(true)}>
         <div className="rd-preview-body">
           {numPages > 1 && (
-            <div className="rd-thumbs" aria-label="Các trang">
+            <div className="rd-thumbs" aria-label={t('reportPanels.previewPages')}>
               {Array.from({ length: numPages }, (_, i) => i + 1).map((n) => (
                 <button key={n} type="button"
                   className={`rd-thumb${n === page ? " active" : ""}`}
-                  aria-label={`Trang ${n}`} aria-current={n === page}
+                  aria-label={t('reportPanels.previewPageN', [n])} aria-current={n === page}
                   onClick={() => setPage(n)}>
                   <Page pageNumber={n} width={92} suspense={false}
                     renderAnnotationLayer={false} renderTextLayer={false} />

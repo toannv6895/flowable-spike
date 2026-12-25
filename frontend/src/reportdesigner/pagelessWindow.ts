@@ -1,3 +1,5 @@
+import { formatNumber, intlLocale } from "../i18n";
+import { liveArray, modelT } from "./messages/modelT";
 import type { DatasetField, Expression } from "./reportTypes";
 
 /** Pure windowing/filter/footer math for the pageless (continuous scroll)
@@ -12,17 +14,35 @@ import type { DatasetField, Expression } from "./reportTypes";
  * viewport, and the end window is clamped so the last row is always
  * reachable. */
 
+const dateFormats = new Map<string, Intl.DateTimeFormat>();
+function dateFormat(): Intl.DateTimeFormat {
+  const locale = intlLocale();
+  let format = dateFormats.get(locale);
+  if (!format) {
+    format = new Intl.DateTimeFormat(locale, {
+      day: "2-digit", month: "2-digit", year: "numeric",
+      timeZone: "UTC",
+    });
+    dateFormats.set(locale, format);
+  }
+  return format;
+}
+
 export const PAGELESS_ROW_HEIGHT = 33;
 export const PAGELESS_OVERSCAN = 16;
 
 /** Sample-row choices. The ceiling matches the dataset contract
  * (maxRows <= 100_000); rendering stays windowed at every size. */
-export const PAGELESS_ROW_OPTIONS = [
-  { value: 24, label: "24 dòng" },
-  { value: 1000, label: "1.000 dòng" },
-  { value: 10000, label: "10.000 dòng" },
-  { value: 100000, label: "100.000 dòng" },
-];
+export function pagelessRowOptions(): { value: number; label: string }[] {
+  return [24, 1000, 10000, 100000].map((value) => ({
+    value,
+    label: modelT("reportDesigner.pagelessRows", [formatNumber(value)]),
+  }));
+}
+
+/** @deprecated Prefer pagelessRowOptions(); kept as a live array
+ * (labels resolve at read time) for existing direct readers. */
+export const PAGELESS_ROW_OPTIONS = liveArray(pagelessRowOptions);
 
 export type PagelessWindow = {
   start: number;
@@ -92,7 +112,7 @@ export function pagelessFooterValue(
   footerExpression: Expression | undefined,
   rows: number[],
   valueOf: (field: DatasetField, row: number) => string,
-  locale = "vi-VN",
+  locale = intlLocale(),
 ): string {
   const expr = footerExpression;
   if (!expr?.function) return "";
@@ -153,7 +173,7 @@ export function formatPagelessCell(
   field: DatasetField | undefined,
   value: unknown,
   masked = false,
-  locale = "vi-VN",
+  locale = intlLocale(),
 ): string {
   if (masked) return "•••";
   if (value == null || value === "") return "—";
@@ -178,8 +198,8 @@ export function formatPagelessCell(
     }
     case "BOOLEAN": {
       const yes = value === true || value === "true";
-      return locale.startsWith("en") ? (yes ? "Yes" : "No")
-        : (yes ? "Có" : "Không");
+      return modelMessages[locale.startsWith("en") ? "en" : "vi"][
+        yes ? "reportDesigner.boolYes" : "reportDesigner.boolNo"];
     }
     default:
       return String(value);
@@ -210,7 +230,7 @@ export function formatDecimalVi(value: unknown): string {
 /** Exact decimal formatting honouring locale grouping (vi: 1.234,5;
  * en: 1,234.5) without a float round-trip. */
 export function formatDecimalLocale(
-  value: unknown, locale = "vi-VN",
+  value: unknown, locale = intlLocale(),
 ): string {
   if (!locale.startsWith("en")) return formatDecimalVi(value);
   const text = String(value).trim();
@@ -231,7 +251,7 @@ export function formatDecimalLocale(
 
 /** Footer total from the server (decimal string or count). */
 export function formatPagelessTotal(
-  value: unknown, locale = "vi-VN",
+  value: unknown, locale = intlLocale(),
 ): string {
   if (value == null) return "—";
   return formatDecimalLocale(value, locale);
