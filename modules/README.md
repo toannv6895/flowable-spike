@@ -192,10 +192,7 @@ bãi chứa, charter chốt, folder nhóm không pom.
 <!-- generated:deps -->
 <!-- Sinh từ dependency nội bộ khai trong pom từng module (Maven graph) bằng `tools/arch/check-index --write`. Không sửa tay đoạn này; `--check` so khớp từng dòng. Mũi tên A --> B nghĩa là A phụ thuộc B. -->
 
-Tổng: 44 module, 266 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 44 module).
-Tổng: 43 module, 250 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 43 module).
-Tổng: 43 module, 249 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 43 module).
-Tổng: 43 module, 264 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 43 module).
+Tổng: 47 module, 277 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 47 module).
 
 ```mermaid
 flowchart LR
@@ -356,10 +353,10 @@ flowchart LR
   identity --> org
   identity --> secrets
   identity --> web
-  masterdata --> datasource
   ledger --> audit
   ledger --> kernel
   ledger --> security
+  masterdata --> datasource
   masterdata --> kernel
   masterdata --> security
   notification --> assignment
@@ -465,6 +462,7 @@ flowchart LR
   design --> page
   design --> query
   design --> recordstore
+  design --> report
   design --> security
   design --> serviceregistry
   design --> sla
@@ -547,21 +545,17 @@ flowchart LR
 | `content` | `assignment`, `audit`, `datasource`, `engineshared`, `identity`, `kernel`, `web` |
 | `dashboard` | `engineshared`, `form`, `kernel`, `page`, `security`, `web` |
 | `datadictionary` | `datasource`, `kernel`, `security` |
+| `datagraph` | `audit`, `kernel`, `security` |
 | `dataobject` | `audit`, `datadictionary`, `datasource`, `kernel`, `recordmodel`, `recordstore`, `security`, `serviceregistry` |
 | `datasource` | `kernel`, `web` |
-| `datadictionary` | `kernel`, `security` |
-| `datagraph` | `audit`, `kernel`, `security` |
-| `dataobject` | `audit`, `datadictionary`, `kernel`, `recordmodel`, `recordstore`, `security`, `serviceregistry` |
 | `decisionservice` | `dmn`, `engineshared`, `form`, `history`, `kernel`, `page`, `security`, `web` |
 | `eventregistry` | `audit`, `cmmn`, `form`, `kernel`, `secrets`, `web` |
 | `expression` | — |
 | `form` | `assignment`, `audit`, `content`, `datadictionary`, `dataobject`, `datasource`, `engineshared`, `expression`, `identity`, `kernel`, `masterdata`, `org`, `recordstore`, `security`, `serviceregistry`, `web` |
 | `history` | `audit`, `content`, `engineshared`, `form`, `identity`, `kernel`, `security`, `web` |
 | `identity` | `audit`, `datasource`, `kernel`, `org`, `secrets`, `web` |
-| `masterdata` | `datasource`, `kernel`, `security` |
-| `identity` | `audit`, `kernel`, `org`, `secrets`, `web` |
 | `ledger` | `audit`, `kernel`, `security` |
-| `masterdata` | `kernel`, `security` |
+| `masterdata` | `datasource`, `kernel`, `security` |
 | `notification` | `assignment`, `content`, `engineshared`, `identity`, `kernel`, `org`, `secrets`, `security`, `web` |
 | `org` | `datasource`, `kernel` |
 | `page` | `audit`, `datasource`, `engineshared`, `expression`, `form`, `kernel`, `masterdata`, `query`, `sla`, `web` |
@@ -577,7 +571,7 @@ flowchart LR
 | `sla` | `assignment`, `audit`, `engineshared`, `kernel`, `notification`, `org`, `web` |
 | `web` | `kernel` |
 | `businessapimodel` | `action`, `bpmn`, `cmmn`, `design`, `kernel` |
-| `design` | `action`, `assignment`, `audit`, `bpmn`, `cmmn`, `content`, `dashboard`, `datadictionary`, `dataobject`, `decisionservice`, `dmn`, `engineshared`, `eventregistry`, `form`, `history`, `identity`, `kernel`, `masterdata`, `notification`, `page`, `query`, `recordstore`, `security`, `serviceregistry`, `sla`, `web` |
+| `design` | `action`, `assignment`, `audit`, `bpmn`, `cmmn`, `content`, `dashboard`, `datadictionary`, `dataobject`, `decisionservice`, `dmn`, `engineshared`, `eventregistry`, `form`, `history`, `identity`, `kernel`, `masterdata`, `notification`, `page`, `query`, `recordstore`, `report`, `security`, `serviceregistry`, `sla`, `web` |
 | `governance` | `audit`, `design`, `engineshared`, `kernel`, `secrets`, `web` |
 | `hub` | `audit`, `content`, `dataobject`, `eventregistry`, `form`, `history`, `identity`, `kernel`, `masterdata`, `search`, `secrets`, `security`, `sla`, `web` |
 | `inspect` | `audit`, `bpmn`, `cmmn`, `design`, `engineshared`, `kernel`, `testmodel`, `web` |
@@ -585,10 +579,5 @@ flowchart LR
 | `usermodel` | `design`, `kernel` |
 | `work` | `assignment`, `audit`, `bpmn`, `cmmn`, `content`, `datasource`, `engineshared`, `form`, `identity`, `kernel`, `notification`, `org`, `page`, `recordstore`, `search`, `security`, `sla`, `web` |
 | `workspaceapp` | `design`, `engineshared`, `governance`, `kernel`, `page`, `recordstore`, `security` |
-| `app` (assembly, ngoài 44) | `kernel`, `bpmn`, `cmmn`, `dmn`, `engineshared`, `action`, `allocation`, `assignment`, `audit`, `comments`, `content`, `dashboard`, `datadictionary`, `dataobject`, `datasource`, `decisionservice`, `eventregistry`, `expression`, `form`, `history`, `identity`, `masterdata`, `notification`, `org`, `page`, `query`, `recordmodel`, `recordstore`, `report`, `search`, `secrets`, `security`, `serviceregistry`, `sla`, `web`, `businessapimodel`, `design`, `governance`, `hub`, `inspect`, `testmodel`, `usermodel`, `work`, `workspaceapp` |
-| `work` | `assignment`, `audit`, `bpmn`, `cmmn`, `content`, `engineshared`, `form`, `identity`, `kernel`, `notification`, `org`, `page`, `recordstore`, `search`, `security`, `sla`, `web` |
-| `app` (assembly, ngoài 43) | `kernel`, `bpmn`, `cmmn`, `dmn`, `engineshared`, `action`, `assignment`, `audit`, `comments`, `content`, `dashboard`, `datadictionary`, `dataobject`, `decisionservice`, `eventregistry`, `expression`, `form`, `history`, `identity`, `ledger`, `masterdata`, `notification`, `org`, `page`, `query`, `recordmodel`, `recordstore`, `report`, `search`, `secrets`, `security`, `serviceregistry`, `sla`, `web`, `businessapimodel`, `design`, `governance`, `hub`, `inspect`, `testmodel`, `usermodel`, `work`, `workspaceapp` |
-| `workspaceapp` | `design`, `engineshared`, `governance`, `kernel`, `page`, `recordstore`, `security` |
-| `app` (assembly, ngoài 43) | `kernel`, `bpmn`, `cmmn`, `dmn`, `engineshared`, `action`, `assignment`, `audit`, `comments`, `content`, `dashboard`, `datadictionary`, `datagraph`, `dataobject`, `decisionservice`, `eventregistry`, `expression`, `form`, `history`, `identity`, `masterdata`, `notification`, `org`, `page`, `query`, `recordmodel`, `recordstore`, `report`, `search`, `secrets`, `security`, `serviceregistry`, `sla`, `web`, `businessapimodel`, `design`, `governance`, `hub`, `inspect`, `testmodel`, `usermodel`, `work`, `workspaceapp` |
-| `app` (assembly, ngoài 43) | `kernel`, `bpmn`, `cmmn`, `dmn`, `engineshared`, `action`, `assignment`, `audit`, `comments`, `content`, `dashboard`, `datadictionary`, `dataobject`, `decisionservice`, `eventregistry`, `expression`, `form`, `history`, `identity`, `masterdata`, `notification`, `org`, `page`, `query`, `recordmodel`, `recordstore`, `report`, `schedule`, `search`, `secrets`, `security`, `serviceregistry`, `sla`, `web`, `businessapimodel`, `design`, `governance`, `hub`, `inspect`, `testmodel`, `usermodel`, `work`, `workspaceapp` |
+| `app` (assembly, ngoài 47) | `kernel`, `bpmn`, `cmmn`, `dmn`, `engineshared`, `action`, `allocation`, `assignment`, `audit`, `comments`, `content`, `dashboard`, `datadictionary`, `datagraph`, `dataobject`, `datasource`, `decisionservice`, `eventregistry`, `expression`, `form`, `history`, `identity`, `ledger`, `masterdata`, `notification`, `org`, `page`, `query`, `recordmodel`, `recordstore`, `report`, `schedule`, `search`, `secrets`, `security`, `serviceregistry`, `sla`, `web`, `businessapimodel`, `design`, `governance`, `hub`, `inspect`, `testmodel`, `usermodel`, `work`, `workspaceapp` |
 <!-- /generated:deps -->

@@ -207,10 +207,8 @@ def main():
     names = [n for n, _, _ in modules]
     if len(names) != len(set(names)):
         errors.append("tên module trùng trong root pom")
-    if len(modules) != 44:
-        errors.append(f"root pom có {len(modules)} module (kỳ vọng 44; "
-    if len(modules) != 43:
-        errors.append(f"root pom có {len(modules)} module (kỳ vọng 42; "
+    if len(modules) != 47:
+        errors.append(f"root pom có {len(modules)} module (kỳ vọng 47; "
                       f"thêm/bớt module phải cập nhật cả kỳ vọng này, "
                       f"taxonomy GROUPS và index)")
 
