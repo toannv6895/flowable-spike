@@ -65,6 +65,8 @@ export default function PagelessViewer({ value, parameters = {},
     { field: string; direction: "ASC" | "DESC" } | null>(null);
   const [feedState, setFeedState] = useState<FeedState>(SAMPLE_STATE);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [retryNonce, setRetryNonce] = useState(0);
+  const [moreRetryNonce, setMoreRetryNonce] = useState(0);
   const scrollRef = useRef<HTMLDivElement>(null);
   const tableWrapRef = useRef<HTMLDivElement>(null);
   const rafRef = useRef(0);
@@ -129,7 +131,7 @@ export default function PagelessViewer({ value, parameters = {},
     });
     // value identity changes on every edit; signature gates refetch.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canReal, feed, signature, debouncedQuery, sort]);
+  }, [canReal, feed, signature, debouncedQuery, sort, retryNonce]);
 
   const sampleRows = useMemo(
     () => filterSampleRows(rowCount, query, value.dataset.fields,
@@ -149,22 +151,29 @@ export default function PagelessViewer({ value, parameters = {},
       return;
     }
     const token = requestToken.current;
+    const cursor = feedState.nextCursor;
     loadingMoreRef.current = true;
     setLoadingMore(true);
     feed(value, parameters, {
-      cursor: feedState.nextCursor, pageSize: PAGE_SIZE,
+      cursor, pageSize: PAGE_SIZE,
       search: debouncedQuery, sort, includeTotals: false,
     }).then((page) => {
       if (requestToken.current !== token) return;
-      setFeedState((prev) => prev.status !== "real" ? prev : {
+      // Idempotent append: a duplicate in-flight page for the
+      // same cursor must not shift every later row by a page.
+      setFeedState((prev) => prev.status !== "real"
+        || prev.nextCursor !== cursor ? prev : {
         ...prev,
         rows: [...prev.rows, ...page.rows],
         total: page.totalCount,
         nextCursor: page.nextCursor,
+        notice: null,
       });
     }).catch(() => {
       if (requestToken.current !== token) return;
-      setFeedState((prev) => ({ ...prev, nextCursor: null,
+      // Keep the cursor: a transient failure must not strand the
+      // viewer on placeholder rows with no way to resume.
+      setFeedState((prev) => ({ ...prev,
         notice: "Không tải thêm được dòng dữ liệu" }));
     }).finally(() => {
       loadingMoreRef.current = false;
@@ -172,7 +181,8 @@ export default function PagelessViewer({ value, parameters = {},
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [real, feed, win.end, feedState.rows.length,
-    feedState.nextCursor, debouncedQuery, sort, signature]);
+    feedState.nextCursor, debouncedQuery, sort, signature,
+    moreRetryNonce]);
 
   const measure = () => {
     const sc = scrollRef.current;
@@ -436,7 +446,7 @@ export default function PagelessViewer({ value, parameters = {},
               </tr>
             )}
           </tbody>
-          {hasFooter && totalRows > 0 && (
+          {hasFooter && (totalRows > 0 || real) && (
             <tfoot>
               <tr>
                 {showStt && <td aria-hidden />}
@@ -490,6 +500,12 @@ export default function PagelessViewer({ value, parameters = {},
         {feedState.notice && (
           <span className="rd-pl-notice" role="status">
             {feedState.notice}
+            <button type="button" className="rd-pl-retry"
+              onClick={() => real
+                ? setMoreRetryNonce((v) => v + 1)
+                : setRetryNonce((v) => v + 1)}>
+              Thử lại
+            </button>
           </span>
         )}
       </div>

@@ -135,6 +135,13 @@ public final class ReportDatasetResolver {
      * Tap lon hon: totalsTruncated, cho aggregate pushdown sau.
      */
     static final int TOTALS_SCAN_CAP = 10_000;
+    /**
+     * Tran tong tap Pageless: khop tran contract dataset
+     * (maxRows <= 100_000). Cuon het tap tuong duong xuat, nen
+     * tap lon hon phai thu hep bo loc thay vi doc vo han theo
+     * trang; export van giu tran tenant rieng 10_000.
+     */
+    static final int PAGELESS_MAX_ROWS = 100_000;
     private static final Set<String> SYSTEM_SORT_FIELDS = Set.of(
             "createdAt", "updatedAt", "status", "businessKey",
             "externalId", "lineNo");
@@ -379,6 +386,12 @@ public final class ReportDatasetResolver {
                 ? null : request.cursor();
         RecordPage page = queryPage(actor, sourceKey, filter, sort,
                 cursor, pageSize);
+        if (page.totalCount() > PAGELESS_MAX_ROWS) {
+            throw new Refused("Dữ liệu vượt giới hạn "
+                    + PAGELESS_MAX_ROWS
+                    + " dòng của chế độ cuộn dài; hãy thu hẹp"
+                    + " bộ lọc", 400);
+        }
         List<Map<String, Object>> rows = new ArrayList<>();
         for (RecordView view : page.items()) {
             rows.add(pageRow(view, fields, masked));
@@ -1263,6 +1276,11 @@ public final class ReportDatasetResolver {
             };
         } catch (ReportParameters.Refused refused) {
             throw new Refused(refused.getMessage());
+        } catch (RuntimeException invalid) {
+            // Gia tri loc/dong khong dung kieu (so, ngay) la loi
+            // yeu cau 400, khong phai loi he thong 500.
+            throw new Refused("Giá trị trường " + field.key()
+                    + " không hợp lệ", 400);
         }
     }
 }
