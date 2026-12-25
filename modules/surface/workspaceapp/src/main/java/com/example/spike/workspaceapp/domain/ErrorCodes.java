@@ -7,6 +7,8 @@ public final class ErrorCodes {
     public static final String INVALID = "WORKSPACE_APP_INVALID";
     public static final String FORBIDDEN = "WORKSPACE_APP_FORBIDDEN";
     public static final String URL_CONFLICT = "WORKSPACE_APP_URL_CONFLICT";
+    public static final String VERSION_CONFLICT =
+            "WORKSPACE_APP_VERSION_CONFLICT";
 
     private ErrorCodes() {
     }

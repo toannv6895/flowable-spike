@@ -12,6 +12,16 @@ public final class WorkspaceAppDefaults {
     /** URL segment grammar for app and page segments. */
     public static final String URL_SEGMENT_PATTERN = "[a-z0-9][a-z0-9-]{0,63}";
     public static final String DEFAULT_ICON = "appstore";
+    /** Icon registry dùng chung app + page mount (FE render theo tên này). */
+    public static final java.util.Set<String> ICONS = java.util.Set.of(
+            "appstore", "dashboard", "layout", "home",
+            "folder", "team", "bank", "file");
+    /** Segment của shell, app/page không được chiếm (deep-link không mở được). */
+    public static final java.util.Set<String> RESERVED_SEGMENTS =
+            java.util.Set.of("tasks", "work", "design", "hub", "inspect",
+                    "api", "login");
+    public static final int MAX_LABEL_LENGTH = 120;
+    public static final int MAX_MENU_GROUP_LENGTH = 80;
     public static final String DEFAULT_THEME = "default";
     /** Preset Workspace App themes applied in Work (accent/menu/header). */
     public static final java.util.Set<String> THEMES = java.util.Set.of(

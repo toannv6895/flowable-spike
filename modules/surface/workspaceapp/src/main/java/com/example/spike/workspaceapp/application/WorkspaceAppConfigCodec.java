@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.example.spike.workspaceapp.domain.WorkspaceAppDefaults;
 import com.example.spike.workspaceapp.domain.WorkspaceAppFields;
 import com.example.spike.workspaceapp.domain.WorkspaceAppLayout;
 import com.example.spike.workspaceapp.domain.WorkspaceAppPageMount;
@@ -18,6 +19,9 @@ import org.springframework.stereotype.Component;
 /**
  * JSON encoding for the Workspace App config blobs (access lists, mounted
  * pages) and the page-mount view shape shared by config and runtime.
+ * Additive fields (appKind/header/navigation/landing, page icon/menuGroup/
+ * hidden) encode/decode/view đầy đủ; dữ liệu cũ thiếu trường đọc về mặc
+ * định tương thích.
  */
 @Component
 public class WorkspaceAppConfigCodec {
@@ -59,6 +63,15 @@ public class WorkspaceAppConfigCodec {
             node.put(WorkspaceAppFields.ORDER, mount.order());
             ArrayNode access = node.putArray(WorkspaceAppFields.ACCESS_PERMISSIONS);
             mount.accessPermissions().forEach(access::add);
+            node.put(WorkspaceAppFields.ICON, mount.icon());
+            if (mount.hasMenuGroup()) {
+                ObjectNode group = node.putObject(WorkspaceAppFields.MENU_GROUP);
+                group.put(WorkspaceAppFields.VI, mount.menuGroupVi());
+                group.put(WorkspaceAppFields.EN, mount.menuGroupEn());
+            } else {
+                node.putNull(WorkspaceAppFields.MENU_GROUP);
+            }
+            node.put(WorkspaceAppFields.HIDDEN, mount.hidden());
         }
         return array.toString();
     }
@@ -70,13 +83,25 @@ public class WorkspaceAppConfigCodec {
         try {
             List<WorkspaceAppPageMount> result = new ArrayList<>();
             for (JsonNode node : objectMapper.readTree(json)) {
+                String icon = text(node, WorkspaceAppFields.ICON);
+                if (icon == null
+                        || !WorkspaceAppDefaults.ICONS.contains(icon)) {
+                    icon = WorkspaceAppPageMount.DEFAULT_ICON;
+                }
+                JsonNode group = node.path(WorkspaceAppFields.MENU_GROUP);
                 result.add(new WorkspaceAppPageMount(
                         text(node, WorkspaceAppFields.PAGE_KEY),
                         text(node, WorkspaceAppFields.URL_SEGMENT),
                         text(node.path(WorkspaceAppFields.LABEL), WorkspaceAppFields.VI),
                         text(node.path(WorkspaceAppFields.LABEL), WorkspaceAppFields.EN),
                         node.path(WorkspaceAppFields.ORDER).asInt(0),
-                        strings(node.get(WorkspaceAppFields.ACCESS_PERMISSIONS))));
+                        strings(node.get(WorkspaceAppFields.ACCESS_PERMISSIONS)),
+                        icon,
+                        group.isObject()
+                                ? text(group, WorkspaceAppFields.VI) : null,
+                        group.isObject()
+                                ? text(group, WorkspaceAppFields.EN) : null,
+                        node.path(WorkspaceAppFields.HIDDEN).asBoolean(false)));
             }
             return sorted(result);
         } catch (Exception e) {
@@ -92,10 +117,29 @@ public class WorkspaceAppConfigCodec {
                 layout.defaultCollapsed());
         node.put(WorkspaceAppFields.SHOW_TITLE, layout.showTitle());
         node.put(WorkspaceAppFields.SHOW_SEARCH, layout.showSearch());
+        node.put(WorkspaceAppFields.APP_KIND, layout.appKind());
+        ObjectNode header = node.putObject(WorkspaceAppFields.HEADER);
+        header.put(WorkspaceAppFields.HEADER_ENABLED, layout.header().enabled());
+        header.put(WorkspaceAppFields.SHOW_APP_NAME,
+                layout.header().showAppName());
+        header.put(WorkspaceAppFields.SHOW_PAGE_TITLE,
+                layout.header().showPageTitle());
+        header.put(WorkspaceAppFields.SHOW_USER, layout.header().showUser());
+        ObjectNode navigation = node.putObject(WorkspaceAppFields.NAVIGATION);
+        navigation.put(WorkspaceAppFields.SHOW_INBOX,
+                layout.navigation().showInbox());
+        navigation.put(WorkspaceAppFields.SHOW_FAVORITES,
+                layout.navigation().showFavorites());
+        if (layout.landingPageUrl() == null) {
+            node.putNull(WorkspaceAppFields.LANDING_PAGE_URL);
+        } else {
+            node.put(WorkspaceAppFields.LANDING_PAGE_URL,
+                    layout.landingPageUrl());
+        }
         return node.toString();
     }
 
-    /** Dữ liệu cũ/hỏng đọc về mặc định; ghi mới được service kiểm chặt. */
+    /** Dữ liệu cũ/hỏng đọc về mặc định; ghi mới được validator kiểm chặt. */
     public WorkspaceAppLayout decodeLayout(String json) {
         if (json == null || json.isBlank()) {
             return WorkspaceAppLayout.DEFAULT;
@@ -113,12 +157,32 @@ public class WorkspaceAppConfigCodec {
                     || width > WorkspaceAppLayout.MAX_SIDEBAR_WIDTH) {
                 return WorkspaceAppLayout.DEFAULT;
             }
+            boolean showTitle = node.path(WorkspaceAppFields.SHOW_TITLE)
+                    .asBoolean(true);
+            JsonNode header = node.path(WorkspaceAppFields.HEADER);
+            JsonNode navigation = node.path(WorkspaceAppFields.NAVIGATION);
             return new WorkspaceAppLayout(preset, width,
                     node.path(WorkspaceAppFields.DEFAULT_COLLAPSED)
                             .asBoolean(false),
-                    node.path(WorkspaceAppFields.SHOW_TITLE).asBoolean(true),
+                    showTitle,
                     node.path(WorkspaceAppFields.SHOW_SEARCH)
-                            .asBoolean(false));
+                            .asBoolean(false),
+                    text(node, WorkspaceAppFields.APP_KIND),
+                    new WorkspaceAppLayout.Header(
+                            header.path(WorkspaceAppFields.HEADER_ENABLED)
+                                    .asBoolean(true),
+                            header.path(WorkspaceAppFields.SHOW_APP_NAME)
+                                    .asBoolean(showTitle),
+                            header.path(WorkspaceAppFields.SHOW_PAGE_TITLE)
+                                    .asBoolean(true),
+                            header.path(WorkspaceAppFields.SHOW_USER)
+                                    .asBoolean(true)),
+                    new WorkspaceAppLayout.Navigation(
+                            navigation.path(WorkspaceAppFields.SHOW_INBOX)
+                                    .asBoolean(true),
+                            navigation.path(WorkspaceAppFields.SHOW_FAVORITES)
+                                    .asBoolean(true)),
+                    text(node, WorkspaceAppFields.LANDING_PAGE_URL));
         } catch (Exception e) {
             return WorkspaceAppLayout.DEFAULT;
         }
@@ -132,6 +196,22 @@ public class WorkspaceAppConfigCodec {
                 layout.defaultCollapsed());
         view.put(WorkspaceAppFields.SHOW_TITLE, layout.showTitle());
         view.put(WorkspaceAppFields.SHOW_SEARCH, layout.showSearch());
+        view.put(WorkspaceAppFields.APP_KIND, layout.appKind());
+        Map<String, Object> header = new LinkedHashMap<>();
+        header.put(WorkspaceAppFields.HEADER_ENABLED, layout.header().enabled());
+        header.put(WorkspaceAppFields.SHOW_APP_NAME,
+                layout.header().showAppName());
+        header.put(WorkspaceAppFields.SHOW_PAGE_TITLE,
+                layout.header().showPageTitle());
+        header.put(WorkspaceAppFields.SHOW_USER, layout.header().showUser());
+        view.put(WorkspaceAppFields.HEADER, header);
+        Map<String, Object> navigation = new LinkedHashMap<>();
+        navigation.put(WorkspaceAppFields.SHOW_INBOX,
+                layout.navigation().showInbox());
+        navigation.put(WorkspaceAppFields.SHOW_FAVORITES,
+                layout.navigation().showFavorites());
+        view.put(WorkspaceAppFields.NAVIGATION, navigation);
+        view.put(WorkspaceAppFields.LANDING_PAGE_URL, layout.landingPageUrl());
         return view;
     }
 
@@ -153,6 +233,16 @@ public class WorkspaceAppConfigCodec {
         view.put(WorkspaceAppFields.LABEL, label);
         view.put(WorkspaceAppFields.ORDER, mount.order());
         view.put(WorkspaceAppFields.ACCESS_PERMISSIONS, mount.accessPermissions());
+        view.put(WorkspaceAppFields.ICON, mount.icon());
+        if (mount.hasMenuGroup()) {
+            Map<String, Object> group = new LinkedHashMap<>();
+            group.put(WorkspaceAppFields.VI, mount.menuGroupVi());
+            group.put(WorkspaceAppFields.EN, mount.menuGroupEn());
+            view.put(WorkspaceAppFields.MENU_GROUP, group);
+        } else {
+            view.put(WorkspaceAppFields.MENU_GROUP, null);
+        }
+        view.put(WorkspaceAppFields.HIDDEN, mount.hidden());
         return view;
     }
 

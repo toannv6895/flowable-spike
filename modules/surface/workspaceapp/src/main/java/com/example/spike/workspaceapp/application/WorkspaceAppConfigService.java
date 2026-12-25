@@ -64,7 +64,11 @@ public class WorkspaceAppConfigService {
         if (body == null || !body.isObject()) {
             throw invalid("Workspace App config body must be a JSON object");
         }
-        boolean enabled = body.path(WorkspaceAppFields.ENABLED).asBoolean(false);
+        int currentVersion = configs.findByTenantIdAndAppKey(tenant, appKey)
+                .map(WorkspaceAppConfigEntity::getVersion).orElse(0);
+        WorkspaceAppValidator.requireExpectedVersion(body, currentVersion);
+        boolean enabled = WorkspaceAppValidator.boolField(body,
+                WorkspaceAppFields.ENABLED, false, "config");
         String requestedUrl = codec.text(body, WorkspaceAppFields.URL_SEGMENT);
         final String urlSegment = requestedUrl == null ? slug(appKey) : requestedUrl;
         requireUrlSegment(urlSegment, "urlSegment");
@@ -77,16 +81,25 @@ public class WorkspaceAppConfigService {
                 });
         String icon = orDefault(codec.text(body, WorkspaceAppFields.ICON),
                 WorkspaceAppDefaults.DEFAULT_ICON);
+        WorkspaceAppValidator.requireIcon(icon, "icon");
         String theme = orDefault(codec.text(body, WorkspaceAppFields.THEME),
                 WorkspaceAppDefaults.DEFAULT_THEME);
         if (!WorkspaceAppDefaults.THEMES.contains(theme)) {
             throw invalid("theme must be one of " + WorkspaceAppDefaults.THEMES);
         }
+        JsonNode orderNode = body.get(WorkspaceAppFields.ORDER);
+        if (orderNode != null && !orderNode.isNull()
+                && !orderNode.isIntegralNumber()) {
+            throw invalid("order must be an integer");
+        }
         int order = body.path(WorkspaceAppFields.ORDER).asInt(WorkspaceAppDefaults.DEFAULT_ORDER);
         List<String> usersAccess = codec.strings(body.get(WorkspaceAppFields.USERS_ACCESS));
         List<String> groupsAccess = codec.strings(body.get(WorkspaceAppFields.GROUPS_ACCESS));
         List<WorkspaceAppPageMount> pages = parsePages(tenant, body.get(WorkspaceAppFields.PAGES));
-        WorkspaceAppLayout layout = parseLayout(body.get(WorkspaceAppFields.LAYOUT));
+        WorkspaceAppLayout layout = WorkspaceAppValidator.parseLayout(
+                body.get(WorkspaceAppFields.LAYOUT),
+                pages.stream().map(WorkspaceAppPageMount::urlSegment)
+                        .collect(java.util.stream.Collectors.toSet()));
 
         Instant now = Instant.now();
         WorkspaceAppConfigEntity config = configs.findByTenantIdAndAppKey(tenant, appKey)
@@ -189,8 +202,9 @@ public class WorkspaceAppConfigService {
         int suffix = 2;
         while (true) {
             String candidate = urlSegment;
-            if (pages.stream().noneMatch(
-                    m -> m.urlSegment().equals(candidate))) {
+            if (!WorkspaceAppDefaults.RESERVED_SEGMENTS.contains(candidate)
+                    && pages.stream().noneMatch(
+                            m -> m.urlSegment().equals(candidate))) {
                 break;
             }
             urlSegment = baseUrl + "-" + suffix++;
@@ -211,62 +225,6 @@ public class WorkspaceAppConfigService {
 
     // --- validation / parsing ---
 
-    private WorkspaceAppLayout parseLayout(JsonNode node) {
-        if (node == null || node.isNull()) {
-            return WorkspaceAppLayout.DEFAULT;
-        }
-        if (!node.isObject()) {
-            throw invalid("layout must be an object");
-        }
-        java.util.Set<String> allowed = java.util.Set.of(
-                WorkspaceAppFields.PRESET, WorkspaceAppFields.SIDEBAR_WIDTH,
-                WorkspaceAppFields.DEFAULT_COLLAPSED,
-                WorkspaceAppFields.SHOW_TITLE, WorkspaceAppFields.SHOW_SEARCH);
-        for (var entry : node.properties()) {
-            if (!allowed.contains(entry.getKey())) {
-                throw invalid("layout has unknown field " + entry.getKey());
-            }
-        }
-        String preset = codec.text(node, WorkspaceAppFields.PRESET);
-        if (preset == null) {
-            preset = WorkspaceAppLayout.DEFAULT.preset();
-        }
-        if (!WorkspaceAppLayout.PRESETS.contains(preset)) {
-            throw invalid("layout.preset must be one of "
-                    + WorkspaceAppLayout.PRESETS);
-        }
-        JsonNode widthNode = node.get(WorkspaceAppFields.SIDEBAR_WIDTH);
-        int width = WorkspaceAppLayout.DEFAULT.sidebarWidth();
-        if (widthNode != null && !widthNode.isNull()) {
-            if (!widthNode.isIntegralNumber()
-                    || widthNode.intValue()
-                            < WorkspaceAppLayout.MIN_SIDEBAR_WIDTH
-                    || widthNode.intValue()
-                            > WorkspaceAppLayout.MAX_SIDEBAR_WIDTH) {
-                throw invalid("layout.sidebarWidth must be between "
-                        + WorkspaceAppLayout.MIN_SIDEBAR_WIDTH + " and "
-                        + WorkspaceAppLayout.MAX_SIDEBAR_WIDTH);
-            }
-            width = widthNode.intValue();
-        }
-        return new WorkspaceAppLayout(preset, width,
-                boolField(node, WorkspaceAppFields.DEFAULT_COLLAPSED, false),
-                boolField(node, WorkspaceAppFields.SHOW_TITLE, true),
-                boolField(node, WorkspaceAppFields.SHOW_SEARCH, false));
-    }
-
-    private boolean boolField(JsonNode node, String field,
-                              boolean fallback) {
-        JsonNode value = node.get(field);
-        if (value == null || value.isNull()) {
-            return fallback;
-        }
-        if (!value.isBoolean()) {
-            throw invalid("layout." + field + " must be a boolean");
-        }
-        return value.asBoolean();
-    }
-
     private List<WorkspaceAppPageMount> parsePages(String tenant, JsonNode node) {
         List<WorkspaceAppPageMount> pages = new ArrayList<>();
         if (node == null || node.isNull()) {
@@ -279,6 +237,7 @@ public class WorkspaceAppConfigService {
         Set<String> seenPageKeys = new HashSet<>();
         int index = 0;
         for (JsonNode item : node) {
+            WorkspaceAppValidator.requirePageShape(item, index);
             index++;
             String pageKey = codec.text(item, WorkspaceAppFields.PAGE_KEY);
             if (pageKey == null) {
@@ -305,9 +264,26 @@ public class WorkspaceAppConfigService {
                     ? codec.text(label, WorkspaceAppFields.EN) : null;
             int order = item.path(WorkspaceAppFields.ORDER)
                     .asInt(index * WorkspaceAppDefaults.ORDER_STEP);
+            JsonNode accessNode = item.get(WorkspaceAppFields.ACCESS_PERMISSIONS);
+            if (accessNode != null && !accessNode.isNull()
+                    && !accessNode.isArray() && !accessNode.isString()) {
+                throw invalid("pages[" + (index - 1)
+                        + "].accessPermissions must be an array");
+            }
+            String icon = orDefault(codec.text(item, WorkspaceAppFields.ICON),
+                    WorkspaceAppPageMount.DEFAULT_ICON);
+            JsonNode group = item.get(WorkspaceAppFields.MENU_GROUP);
+            String groupVi = group != null && group.isObject()
+                    ? codec.text(group, WorkspaceAppFields.VI) : null;
+            String groupEn = group != null && group.isObject()
+                    ? codec.text(group, WorkspaceAppFields.EN) : null;
+            boolean hidden = WorkspaceAppValidator.boolField(item,
+                    WorkspaceAppFields.HIDDEN, false,
+                    "pages[" + (index - 1) + "]");
             pages.add(new WorkspaceAppPageMount(pageKey, urlSegment,
                     orDefault(labelVi, pageKey), orDefault(labelEn, orDefault(labelVi, pageKey)),
-                    order, codec.strings(item.get(WorkspaceAppFields.ACCESS_PERMISSIONS))));
+                    order, codec.strings(accessNode),
+                    icon, groupVi, groupEn, hidden));
         }
         return codec.sorted(pages);
     }
@@ -323,10 +299,7 @@ public class WorkspaceAppConfigService {
     }
 
     private void requireUrlSegment(String urlSegment, String field) {
-        if (!urlSegment.matches(WorkspaceAppDefaults.URL_SEGMENT_PATTERN)) {
-            throw invalid(field + " '" + urlSegment + "' must match "
-                    + WorkspaceAppDefaults.URL_SEGMENT_PATTERN);
-        }
+        WorkspaceAppValidator.requireUrlSegment(urlSegment, field);
     }
 
     private DesignApps.AppRef requireApp(String tenant,
@@ -425,7 +398,9 @@ public class WorkspaceAppConfigService {
                 relabelled.add(new WorkspaceAppPageMount(mount.pageKey(),
                         mount.urlSegment(), "Kiểm tra & sự kiện",
                         mount.labelEn(), mount.order(),
-                        mount.accessPermissions()));
+                        mount.accessPermissions(), mount.icon(),
+                        mount.menuGroupVi(), mount.menuGroupEn(),
+                        mount.hidden()));
                 changed = true;
             } else {
                 relabelled.add(mount);

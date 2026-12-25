@@ -69,12 +69,21 @@ public class WorkspaceAppRuntimeService {
             if (!canSeeApp(config, user, groups)) {
                 continue;
             }
-            List<WorkspaceAppPageMount> pages = codec.decodePages(config.getPagesJson()).stream()
-                    .filter(mount -> WorkspaceAppAccessPolicy.canSeePage(mount, groups))
-                    .toList();
-            if (pages.isEmpty()) {
+            List<WorkspaceAppPageMount> accessible =
+                    codec.decodePages(config.getPagesJson()).stream()
+                            .filter(mount -> WorkspaceAppAccessPolicy
+                                    .canSeePage(mount, groups))
+                            .toList();
+            if (accessible.isEmpty()) {
                 continue;
             }
+            // Hidden chỉ ẩn khỏi menu (list này), không phải quyền:
+            // resolve deep-link/favorite/homepage vẫn theo access như cũ.
+            // App còn page truy cập được (dù hidden) vẫn có mặt để
+            // landing/homepage mở được.
+            List<WorkspaceAppPageMount> pages = accessible.stream()
+                    .filter(mount -> !mount.hidden())
+                    .toList();
             Map<String, Object> appView = appView(tenant, config);
             appView.put(WorkspaceAppFields.PAGES, pages.stream()
                     .map(mount -> pageView(config, mount, favorites)).toList());
