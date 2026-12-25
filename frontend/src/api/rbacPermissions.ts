@@ -187,6 +187,7 @@ export type DesignView = 'models' | 'records' | 'org' | 'identity'
   | 'ledger' | 'logs' | 'import';
 export type DesignView = 'models' | 'records' | 'graphs' | 'org'
   | 'identity' | 'logs' | 'import';
+  | 'logs' | 'import' | 'schedule';
 export type WorkSection = 'home' | 'work' | 'tasks' | 'reports'
   | 'dashboards' | 'documents';
 export type HubSectionKey = 'instances' | 'health' | 'jobs'
@@ -220,6 +221,7 @@ export const NAV_PERMISSIONS = {
     logs: ['design:model:view', 'audit:log:view'],
     // Import là hành động ghi: chỉ xem thì ẩn.
     import: ['design:model:create', 'design:model:update'],
+    schedule: ['schedule:schedule:view', 'schedule:calendar:view'],
   } satisfies Record<DesignView, string[]>,
   workSections: {
     // home suy ra từ các section còn lại, không có permission riêng.
@@ -318,6 +320,7 @@ export const DESIGN_VIEWS: DesignView[] = [
   'models', 'records', 'org', 'identity', 'ledger', 'logs', 'import'];
   'models', 'records', 'graphs', 'org', 'identity', 'logs',
   'import'];
+  'models', 'records', 'org', 'identity', 'logs', 'import', 'schedule'];
 export const WORK_SECTIONS: WorkSection[] = [
   'home', 'work', 'tasks', 'reports', 'dashboards', 'documents'];
 export const HUB_SECTION_KEYS: HubSectionKey[] = [

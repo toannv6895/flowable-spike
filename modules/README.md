@@ -109,6 +109,7 @@ tools/arch/check-index --check
 | `decisionservice` † | platform | Vận hành nghiệp vụ | Decision service definition/evaluation và task bọc DMN cho quy trình/hồ sơ | DMN engine/rules ở core (`dmn`); service call ngoài (`serviceregistry`) | `com.example.spike.decisionservice` | [`modules/platform/decisionservice/`](platform/decisionservice/) |
 | `sla` | platform | Vận hành nghiệp vụ | SLA definition, business calendar, clock đa cấp/operational timeout, escalation, urgency, summary | Phân công việc (`assignment`); delivery email (`notification`, sla chỉ gọi) | `com.example.spike.sla` | [`modules/platform/sla/`](platform/sla/) |
 | `allocation` | platform | Vận hành nghiệp vụ | Phân bổ/giữ chỗ/cấn trừ generic: pool sức chứa, reservation hold-consume-release-expire, matching hai/nhiều chiều, ledger truy vết. | Số dư/biến động bản ghi (recordstore); định nghĩa loại bản ghi (recordmodel); bề mặt Form/Page (form/page). | `com.example.spike.allocation` | [`modules/platform/allocation/`](platform/allocation/) |
+| `schedule` | platform | Vận hành nghiệp vụ | Generic business schedule/calendar: RRULE recurrence, working calendar, idempotent occurrence dispatch with claim/lease, retry/DLQ. | SLA clocks (sla), BPMN/CMMN timers (bpmn/cmmn), notification delivery (notification). | `com.example.spike.schedule` | [`modules/platform/schedule/`](platform/schedule/) |
 
 † Module tranh cãi thứ cấp — xếp nhóm theo trách nhiệm chính, lý do:
 `comments` vào Vận hành (gắn hồ sơ/task, mention/reaction là runtime cộng tác,
@@ -193,6 +194,7 @@ bãi chứa, charter chốt, folder nhóm không pom.
 
 Tổng: 44 module, 266 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 44 module).
 Tổng: 43 module, 250 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 43 module).
+Tổng: 43 module, 249 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 43 module).
 
 ```mermaid
 flowchart LR
@@ -232,6 +234,7 @@ flowchart LR
     recordmodel
     recordstore
     report
+    schedule
     search
     secrets
     security
@@ -398,6 +401,8 @@ flowchart LR
   report --> recordmodel
   report --> recordstore
   report --> web
+  schedule --> kernel
+  schedule --> security
   search --> assignment
   search --> content
   search --> engineshared
@@ -561,6 +566,7 @@ flowchart LR
 | `recordmodel` | `datadictionary`, `expression`, `kernel` |
 | `recordstore` | `audit`, `datasource`, `engineshared`, `expression`, `kernel`, `org`, `recordmodel`, `security` |
 | `report` | `audit`, `kernel`, `recordmodel`, `recordstore`, `web` |
+| `schedule` | `kernel`, `security` |
 | `search` | `assignment`, `content`, `engineshared`, `form`, `identity`, `kernel`, `security`, `web` |
 | `secrets` | `kernel` |
 | `security` | `assignment`, `audit`, `datasource`, `engineshared`, `identity`, `kernel`, `org`, `web` |
@@ -581,4 +587,5 @@ flowchart LR
 | `app` (assembly, ngoài 43) | `kernel`, `bpmn`, `cmmn`, `dmn`, `engineshared`, `action`, `assignment`, `audit`, `comments`, `content`, `dashboard`, `datadictionary`, `dataobject`, `decisionservice`, `eventregistry`, `expression`, `form`, `history`, `identity`, `ledger`, `masterdata`, `notification`, `org`, `page`, `query`, `recordmodel`, `recordstore`, `report`, `search`, `secrets`, `security`, `serviceregistry`, `sla`, `web`, `businessapimodel`, `design`, `governance`, `hub`, `inspect`, `testmodel`, `usermodel`, `work`, `workspaceapp` |
 | `workspaceapp` | `design`, `engineshared`, `governance`, `kernel`, `page`, `recordstore`, `security` |
 | `app` (assembly, ngoài 43) | `kernel`, `bpmn`, `cmmn`, `dmn`, `engineshared`, `action`, `assignment`, `audit`, `comments`, `content`, `dashboard`, `datadictionary`, `datagraph`, `dataobject`, `decisionservice`, `eventregistry`, `expression`, `form`, `history`, `identity`, `masterdata`, `notification`, `org`, `page`, `query`, `recordmodel`, `recordstore`, `report`, `search`, `secrets`, `security`, `serviceregistry`, `sla`, `web`, `businessapimodel`, `design`, `governance`, `hub`, `inspect`, `testmodel`, `usermodel`, `work`, `workspaceapp` |
+| `app` (assembly, ngoài 43) | `kernel`, `bpmn`, `cmmn`, `dmn`, `engineshared`, `action`, `assignment`, `audit`, `comments`, `content`, `dashboard`, `datadictionary`, `dataobject`, `decisionservice`, `eventregistry`, `expression`, `form`, `history`, `identity`, `masterdata`, `notification`, `org`, `page`, `query`, `recordmodel`, `recordstore`, `report`, `schedule`, `search`, `secrets`, `security`, `serviceregistry`, `sla`, `web`, `businessapimodel`, `design`, `governance`, `hub`, `inspect`, `testmodel`, `usermodel`, `work`, `workspaceapp` |
 <!-- /generated:deps -->

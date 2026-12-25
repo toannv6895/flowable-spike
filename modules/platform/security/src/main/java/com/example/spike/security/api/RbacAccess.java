@@ -77,6 +77,15 @@ public interface RbacAccess {
      * của caller. Mặc định không hỗ trợ: caller phải coi là lỗi rõ,
      * không đồng bộ lặng.
      */
+    /**
+     * Bảo đảm role hệ thống + mapping group của tenant đã seed
+     * (idempotent). Bề mặt enforce ngoài RbacSurfaceGate phải gọi
+     * trước decide, nếu không tenant chưa từng mở bề mặt RBAC nào
+     * sẽ deny cả admin. Mặc định không làm gì (test double).
+     */
+    default void ensureSeeded(String tenantId) {
+    }
+
     default ManagedSyncResult syncManagedAccess(
             String tenantId, String actor, ManagedAccessSync sync) {
         throw new UnsupportedOperationException(

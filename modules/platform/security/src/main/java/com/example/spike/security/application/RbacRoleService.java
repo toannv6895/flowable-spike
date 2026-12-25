@@ -96,6 +96,7 @@ public class RbacRoleService implements RbacAccess {
     private final KnownSubjectGuard subjectGuard =
             new KnownSubjectGuard();
     private AuditTrail auditTrail;
+    private RbacSystemRoleSeeder seeder;
 
     /**
      * Khoá theo tenant quanh guard + ghi (D-04 race): hai thao tác
@@ -137,6 +138,19 @@ public class RbacRoleService implements RbacAccess {
     @Autowired(required = false)
     void setAuditTrail(AuditTrail auditTrail) {
         this.auditTrail = auditTrail;
+    }
+
+    @Autowired(required = false)
+    void setSeeder(RbacSystemRoleSeeder seeder) {
+        this.seeder = seeder;
+    }
+
+    @Override
+    public void ensureSeeded(String tenantId) {
+        if (seeder != null && tenantId != null
+                && !tenantId.isBlank()) {
+            seeder.ensureSeeded(tenantId.trim());
+        }
     }
 
     private <T> T withTenantLock(String tenantId,

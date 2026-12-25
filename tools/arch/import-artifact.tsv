@@ -95,3 +95,5 @@ net.sf.jasperreports	net.sf.jasperreports:jasperreports	report engine + XLSX/DOC
 org.jfree	org.jfree:jfreechart	report chart customisers (LGPL-2.1-or-later, version aligned with jasperreports-charts)
 com.lowagie	com.github.librepdf:openpdf	report test PDF parsing (pre-existing unmapped prefix on main, mapped 2026-12-25 datasource branch)
 com.lowagie	com.github.librepdf:openpdf	report test PDF parse (OpenPDF giu package com.lowagie)
+net.fortuna.ical4j	org.mnode.ical4j:ical4j	RRULE RFC 5545 adapter (schedule, BSD-3-Clause)
+com.lowagie.text	com.github.librepdf:openpdf	report PDF test parse (pre-existing unmapped on main, khai bo sung de generate-poms chay)

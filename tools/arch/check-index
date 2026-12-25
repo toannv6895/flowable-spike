@@ -96,6 +96,7 @@ GROUPS = {
     "allocation": "Vận hành nghiệp vụ",
     "ledger": "Dữ liệu, nội dung & truy vấn",
     "datagraph": "Dữ liệu, nội dung & truy vấn",
+    "schedule": "Vận hành nghiệp vụ",
 }
 
 

@@ -23,6 +23,7 @@
 # P0 ledger element 2026-12-25: apiSurfaceFormPublicMembers 289->290 exact do 1 hang ComponentTypes LEDGER_HISTORY (element ledgerHistory), khong canh/module moi, khong buffer.
 # P0 ledger 2026-12-25 (ADR-0013): module platform/ledger born api-only; edge ledger->audit=1, ledger->security=4, cross 1198->1203, modules 42->43, moduleEdges 210->212, kernelImports 136->139. Exact do ArchitectureRatchetTest, khong buffer.
 # P0 graph 2026-12-25 (ADR-0013): module datagraph platform thu 43, edge datagraph->audit/security qua api, kernel +1. Exact do ratchet, khong buffer.
+# Schedule/Calendar P0 2026-12-25: module schedule platform thu 43, edge schedule->security=4 (RBAC decide + permission contribution), kernelImports +2 (ApiException/ApiHeaders), apiSurfaceSchedule tripwire tu dau. Exact, no buffer.
 # Application permission sync 2026-12-25 (integrator): workspaceapp->recordstore/security managed grant sync + recordstore->audit, cross 1182->1198, moduleEdges 208->210, recordstore api 51/159->52/160 (ManagedDataGrantSync). Exact, no buffer; removal: move sync behind design port.
 # Branch review merge 2026-12-25: apiSurfaceFormPublicMembers 287->289 exact do 2 hang schema FieldWrapper ACCESSIBILITY_TEXT/HEADING_LEVEL (sailwind-learnings), khong canh/module moi, khong buffer.
 # Grid full integrator 2026-12-25 (ADR-0012): grid backend trong
@@ -618,6 +619,8 @@ metric.modules=43
 metric.crossModuleImports=1203
 metric.crossModuleImports=1205
 metric.moduleEdges=212
+metric.crossModuleImports=1204
+metric.moduleEdges=211
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
 metric.nonApiCrossPairs=9
@@ -628,6 +631,7 @@ metric.apiOwnInfrastructureImports=0
 metric.kernelImports=146
 metric.kernelImports=139
 metric.kernelImports=137
+metric.kernelImports=138
 metric.kernelClasses=7
 metric.kernelPublicMembers=43
 metric.apiSurfaceContentClasses=12
@@ -656,6 +660,8 @@ metric.apiSurfaceWebPublicMembers=43
 metric.frameworkApiWeb=13
 metric.apiSurfaceSecurityClasses=11
 metric.apiSurfaceSecurityPublicMembers=66
+metric.apiSurfaceSecurityClasses=10
+metric.apiSurfaceSecurityPublicMembers=60
 metric.frameworkApiSecurity=4
 metric.apiSurfaceIdentityClasses=6
 metric.apiSurfaceIdentityPublicMembers=0
@@ -747,6 +753,9 @@ metric.frameworkApiAllocation=0
 metric.apiSurfaceLedgerClasses=3
 metric.apiSurfaceLedgerPublicMembers=53
 metric.frameworkApiLedger=0
+metric.apiSurfaceScheduleClasses=4
+metric.apiSurfaceSchedulePublicMembers=20
+metric.frameworkApiSchedule=0
 edge.action->cmmn=2
 edge.action->engineshared=2
 edge.action->form=2
@@ -912,6 +921,8 @@ edge.report->audit=1
 edge.report->recordmodel=4
 edge.report->recordstore=13
 edge.report->web=2
+edge.report->web=1
+edge.schedule->security=4
 edge.search->assignment=1
 edge.search->content=2
 edge.search->engineshared=3

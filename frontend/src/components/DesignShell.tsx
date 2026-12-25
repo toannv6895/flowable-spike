@@ -133,6 +133,9 @@ const ReportModelEditor = lazy(() =>
   import('../reportdesigner/ReportModelEditor')
     .then((m) => ({ default: m.ReportModelEditor })),
 );
+const SchedulePanel = lazy(() =>
+  import('./SchedulePanel').then((m) => ({ default: m.SchedulePanel })),
+);
 const RecordHomePanel = lazy(() =>
   import('./recordhome/RecordHomePanel')
     .then((m) => ({ default: m.RecordHomePanel })),
@@ -147,6 +150,7 @@ const RecordHomePanel = lazy(() =>
 
 export type UtilityView = 'models' | 'records' | 'org' | 'identity' | 'ledger' | 'logs' | 'import';
 export type UtilityView = 'models' | 'records' | 'graphs' | 'org' | 'identity' | 'logs' | 'import';
+export type UtilityView = 'models' | 'records' | 'org' | 'identity' | 'logs' | 'import' | 'schedule';
 
 // Đọc label mỗi lần gọi để đổi VI/EN không bị đóng băng lúc load module.
 /** Key tự sinh từ tên (docs: key automatically filled from name):
@@ -892,6 +896,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
               org: tr('common.organization'), identity: tr('common.identity'),
               ledger: tr('ledger.title'),
               logs: tr('common.logs'), import: tr('design.importOpenAPI') }[utility]}
+              logs: tr('common.logs'), import: tr('design.importOpenAPI'), schedule: tr('schedule.title') }[utility]}
           </Btn>
           <span className="design-quick-btn">
             <DsIconBtn label={tr('design.quickSearchCtrlK')}
@@ -922,6 +927,11 @@ export function DesignShell({ identity, utility, onUtilityChange,
         <DataGraphPanel identity={identity} />
       )}
       {utility === 'logs' && designViews.includes('logs') && <LogsPanel identity={identity} />}
+      {utility === 'schedule' && designViews.includes('schedule') && (
+        <Suspense fallback={<EditorLoading centered />}>
+          <SchedulePanel identity={identity} />
+        </Suspense>
+      )}
       {utility === 'import' && designViews.includes('import') && (
         <OpenApiImport
           identity={identity}
@@ -2428,6 +2438,7 @@ function QuickSearch({ identity, models, workspaces, apps, activeType, onClose,
     { view: 'ledger', get label() { return tr('ledger.title'); } },
     { view: 'logs', get label() { return tr('common.logs'); } },
     { view: 'import', get label() { return tr('design.importOpenAPI'); } },
+    { view: 'schedule', get label() { return tr('schedule.title'); } },
   ];
   const canModels = designViews.includes('models');
   const items: Item[] = [

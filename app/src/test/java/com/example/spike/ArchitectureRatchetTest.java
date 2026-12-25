@@ -280,6 +280,8 @@ class ArchitectureRatchetTest {
                     "datasource");
                     // P0 ledger 2026-12-25 (ADR-0013): born api-only.
                     "ledger");
+                    // Schedule/Calendar P0 2026-12-25: born api-only.
+                    "schedule");
     // Step 8a-4 (DL8-4): SHARED_AUTHORING_KIT — the only legal
     // non-api cross-module references left. The three versioned
     // model types inherit the shared authoring kit in design
@@ -344,6 +346,8 @@ class ArchitectureRatchetTest {
                     "ledger");
                     // P0 graph 2026-12-25 (ADR-0013).
                     "datagraph");
+                    // Schedule/Calendar P0 2026-12-25.
+                    "schedule");
     // Edges cut in steps 4-5 stay absent absolutely, baseline cannot
     // reopen. Step 7d adds the core boundary: every core module to
     // every platform/surface module (tier rule made hard), bpmn and
@@ -907,6 +911,8 @@ class ArchitectureRatchetTest {
                 "ledger")) {
                 // P0 graph 2026-12-25 (ADR-0013): platform module 43.
                 "datagraph")) {
+                // Schedule/Calendar P0 2026-12-25: platform module 43.
+                "schedule")) {
             tier.put(module, 2);
         }
         for (String module : List.of("design", "work", "hub", "inspect",
