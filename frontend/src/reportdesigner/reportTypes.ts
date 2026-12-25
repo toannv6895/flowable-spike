@@ -139,6 +139,20 @@ export type MapProps = {
 /** url must be https (validated locally and server-side). */
 export type HyperlinkProps = { url: string };
 
+export type OverflowPolicy =
+  | "DESIGN_ERROR" | "SHRINK_PROPORTIONAL" | "HEADER_WRAP"
+  | "LANDSCAPE" | "SPLIT_HORIZONTAL";
+
+export const OVERFLOW_POLICIES: { value: OverflowPolicy; label: string }[] = [
+  { value: "DESIGN_ERROR", label: "Báo lỗi thiết kế" },
+  { value: "SHRINK_PROPORTIONAL", label: "Thu hẹp theo tỉ lệ" },
+  { value: "HEADER_WRAP", label: "Thu hẹp, tiêu đề xuống dòng" },
+  { value: "LANDSCAPE", label: "Xoay ngang trang" },
+  { value: "SPLIT_HORIZONTAL", label: "Tách ngang (chưa hỗ trợ in)" },
+];
+
+/** Leaf column. `width` is the legacy/preferred width; every sizing
+ *  attribute is optional and additive (schema v1 backward compatible). */
 export type TableColumn = {
   key: string;
   label: string;
@@ -147,6 +161,31 @@ export type TableColumn = {
   format?: string;
   expression: Expression;
   footerExpression?: Expression;
+  groupFooterExpression?: Expression;
+  visible?: boolean;
+  fixed?: boolean;
+  minWidth?: Length;
+  preferredWidth?: Length;
+  flexWeight?: number;
+  allowWrap?: boolean;
+  allowShrink?: boolean;
+  /** Dynamic template: expression FIELD ref "*", expands over dataset
+   *  fields server-side, excluding sensitive/explicit fields. */
+  dynamic?: boolean;
+};
+
+/** Nested column group header; children are leaf keys or groups. */
+export type ColumnGroup = {
+  key: string;
+  label: string;
+  children: (string | ColumnGroup)[];
+};
+
+export type TableProps = {
+  columns: TableColumn[];
+  repeatHeader: boolean;
+  overflowPolicy?: OverflowPolicy;
+  columnGroups?: ColumnGroup[];
 };
 
 export type ReportElement = {
@@ -161,7 +200,7 @@ export type ReportElement = {
   format?: string;
   styleKey?: string;
   printWhen?: Expression;
-  table?: { columns: TableColumn[]; repeatHeader: boolean };
+  table?: TableProps;
   chart?: ChartProps;
   barcode?: BarcodeProps;
   matrix?: MatrixProps;

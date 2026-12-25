@@ -18,6 +18,7 @@ import {
   type ReportVariable,
   type TableColumn,
 } from "./reportTypes";
+import { solveTableLayout } from "./columnLayout";
 
 /** Pure designer state operations. Every edit returns a new definition so
  * the component stays a thin view and undo/history can layer on top.
@@ -1336,7 +1337,15 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
         issues.push({ code: "ELEMENT_SIZE", severity: "error", ...at,
           property: "size", message: "Kích thước phần tử phải lớn hơn 0" });
       }
-      if (element.x.value + element.width.value > printable + 0.5) {
+      const landscapeTable = element.type === "TABLE"
+        && element.table?.overflowPolicy === "LANDSCAPE";
+      const landscapePrintable = (def.page.size === "A5" ? 210
+        : def.page.size === "LETTER" ? 279 : 297)
+        - def.page.margins.left.value - def.page.margins.right.value;
+      if (element.x.value + element.width.value > printable + 0.5
+        && !(landscapeTable
+          && element.x.value + element.width.value
+            <= landscapePrintable + 0.5)) {
         issues.push({ code: "ELEMENT_OVERFLOW", severity: "error", ...at,
           property: "size",
           message: `“${elementDisplayName(def, element)}” vượt chiều rộng in được` });
@@ -1371,17 +1380,39 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
           issues.push({ code: "TABLE_COLUMNS", severity: "error", ...at,
             property: "table", message: "Bảng chưa có cột nào" });
         }
-        const sum = columns.reduce((s, c) => s + c.width.value, 0);
-        if (sum > element.width.value + 0.5) {
-          issues.push({ code: "TABLE_WIDTH", severity: "error", ...at,
+        // Shared solver (mirror of server): hidden/dynamic/flex/shrink
+        // and overflow policy decide fit, never a silent cut.
+        const landscapeUsable = (def.page.size === "A5" ? 210
+          : def.page.size === "LETTER" ? 279 : 297)
+          - def.page.margins.left.value - def.page.margins.right.value
+          - element.x.value;
+        const layout = solveTableLayout(element, def.dataset.fields,
+          landscapeUsable,
+          element.table?.overflowPolicy === "LANDSCAPE"
+            ? Math.max(0, printable - element.x.value) : 0);
+        for (const diagnostic of layout.diagnostics) {
+          if (diagnostic.error) {
+            issues.push({ code: "TABLE_LAYOUT", severity: "error", ...at,
+              property: "table", message: diagnostic.message });
+          }
+        }
+        if (element.table?.overflowPolicy === "SPLIT_HORIZONTAL"
+          && layout.pages.length > 1) {
+          issues.push({ code: "TABLE_SPLIT", severity: "error", ...at,
             property: "table",
-            message: "Tổng cột bảng vượt chiều rộng bảng" });
+            message: "Tách bảng theo chiều ngang chưa hỗ trợ in; "
+              + "không cắt cột, hãy thu hẹp hoặc xoay ngang" });
         }
         for (const column of columns) {
+          if (column.dynamic) continue;
           const columnIssues: string[] = [];
           collectExpressionIssues(def, column.expression, false, columnIssues);
           if (column.footerExpression) {
             collectExpressionIssues(def, column.footerExpression, true, columnIssues);
+          }
+          if (column.groupFooterExpression) {
+            collectExpressionIssues(def, column.groupFooterExpression,
+              true, columnIssues);
           }
           for (const message of [...new Set(columnIssues)]) {
             issues.push({ code: "TABLE_BINDING", severity: "error", ...at,

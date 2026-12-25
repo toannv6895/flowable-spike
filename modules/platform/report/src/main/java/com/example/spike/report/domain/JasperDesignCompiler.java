@@ -113,14 +113,17 @@ public final class JasperDesignCompiler {
     /** Synthetic footer aggregate variables, keyed by function+argument. */
     private final Map<String, String> footerVariables = new LinkedHashMap<>();
 
-    private record Ctx(JasperDesign design, Map<String, String> fieldTypes) {
+    private record Ctx(JasperDesign design, Map<String, String> fieldTypes,
+                       Map<String, Object> definition,
+                       Map<String, ReportTableLayout.Parsed> layouts) {
     }
 
     public JasperDesign compile(Map<String, Object> definition) throws JRException {
         JasperDesign design = new JasperDesign();
         design.setName(str(definition.get("key")));
         design.setWhenNoDataType(WhenNoDataTypeEnum.NO_DATA_SECTION);
-        applyPage(design, map(definition.get("page")));
+        applyPage(design, map(definition.get("page")),
+                landscapeFlip(definition));
         addStyles(design, list(definition.get("styles")));
         Map<String, Object> dataset = map(definition.get("dataset"));
         addFields(design, dataset);
@@ -134,13 +137,51 @@ public final class JasperDesignCompiler {
         for (Map<String, Object> field : list(dataset.get("fields"))) {
             fieldTypes.put(str(field.get("key")), str(field.get("type")));
         }
-        applyBands(new Ctx(design, fieldTypes), definition, groups);
+        applyBands(new Ctx(design, fieldTypes, definition,
+                new LinkedHashMap<>()), definition, groups);
         return design;
     }
 
-    private void applyPage(JasperDesign design, Map<String, Object> page) {
+    /** LANDSCAPE overflow policy: flip the page only when the shared
+     *  solver proves the columns fit landscape but not portrait. */
+    private boolean landscapeFlip(Map<String, Object> definition) {
+        Map<String, Object> page = map(definition.get("page"));
+        if ("LANDSCAPE".equals(str(page.get("orientation")))) {
+            return false;
+        }
+        double[] size = PAGE_MM.getOrDefault(str(page.get("size")),
+                PAGE_MM.get("A4"));
+        Map<String, Object> margins = map(page.get("margins"));
+        double landscapePrintable = Math.max(size[0], size[1])
+                - lengthMm(map(margins.get("left")))
+                - lengthMm(map(margins.get("right")));
+        double portraitPrintable = Math.min(size[0], size[1])
+                - lengthMm(map(margins.get("left")))
+                - lengthMm(map(margins.get("right")));
+        List<Map<String, Object>> fields =
+                list(map(definition.get("dataset")).get("fields"));
+        for (Map<String, Object> element : allElements(definition)) {
+            if (!"TABLE".equals(str(element.get("type")))) {
+                continue;
+            }
+            double xMm = lengthMm(map(element.get("x")));
+            ReportTableLayout.Parsed parsed = ReportTableLayout.parse(
+                    element, fields, landscapePrintable - xMm, 25.4 / 72.0,
+                    Math.max(0, portraitPrintable - xMm));
+            if (parsed.policy()
+                    == ReportColumnLayout.OverflowPolicy.LANDSCAPE
+                    && parsed.result().landscapeSuggested()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void applyPage(JasperDesign design, Map<String, Object> page,
+                           boolean flipToLandscape) {
         double[] size = PAGE_MM.getOrDefault(str(page.get("size")), PAGE_MM.get("A4"));
-        boolean landscape = "LANDSCAPE".equals(str(page.get("orientation")));
+        boolean landscape = flipToLandscape
+                || "LANDSCAPE".equals(str(page.get("orientation")));
         int width = pt(landscape ? size[1] : size[0]);
         int height = pt(landscape ? size[0] : size[1]);
         Map<String, Object> margins = map(page.get("margins"));
@@ -291,14 +332,16 @@ public final class JasperDesignCompiler {
                 .anyMatch(b -> "PAGE_HEADER".equals(str(b.get("type"))));
         boolean hasSummary = bands.stream()
                 .anyMatch(b -> "SUMMARY".equals(str(b.get("type"))));
+        boolean hasGroupFooterBand = bands.stream()
+                .anyMatch(b -> "GROUP_FOOTER".equals(str(b.get("type"))));
         if (table != null && !hasPageHeader) {
-            design.setPageHeader(tableHeaderBand(table));
+            design.setPageHeader(tableHeaderBand(ctx, table));
         }
         for (Map<String, Object> band : bands) {
             JRDesignBand jr = band(ctx, band);
             switch (str(band.get("type"))) {
                 case "TITLE" -> design.setTitle(jr);
-                case "PAGE_HEADER" -> design.setPageHeader(mergeHeader(jr, table));
+                case "PAGE_HEADER" -> design.setPageHeader(mergeHeader(ctx, jr, table));
                 case "PAGE_FOOTER" -> design.setPageFooter(jr);
                 case "SUMMARY" -> design.setSummary(mergeSummary(ctx, jr, table));
                 case "NO_DATA" -> design.setNoData(jr);
@@ -306,13 +349,19 @@ public final class JasperDesignCompiler {
                 case "GROUP_HEADER" -> ((JRDesignSection) groups
                         .get(str(band.get("groupKey"))).getGroupHeaderSection()).addBand(jr);
                 case "GROUP_FOOTER" -> ((JRDesignSection) groups
-                        .get(str(band.get("groupKey"))).getGroupFooterSection()).addBand(jr);
+                        .get(str(band.get("groupKey"))).getGroupFooterSection()).addBand(mergeGroupFooter(ctx, jr, table));
                 default -> throw new IllegalArgumentException(
                         "Loại dải không hỗ trợ: " + band.get("type"));
             }
         }
-        if (table != null && !hasSummary && hasFooter(table)) {
-            design.setSummary(tableFooterBand(ctx, table));
+        if (table != null && !hasSummary && hasFooter(table, "footerExpression")) {
+            design.setSummary(tableFooterBand(ctx, table, false));
+        }
+        if (table != null && !hasGroupFooterBand && !groups.isEmpty()
+                && hasFooter(table, "groupFooterExpression")) {
+            JRDesignGroup first = groups.values().iterator().next();
+            ((JRDesignSection) first.getGroupFooterSection())
+                    .addBand(tableFooterBand(ctx, table, true));
         }
     }
 
@@ -441,7 +490,7 @@ public final class JasperDesignCompiler {
                     group.accept(rect);
                 }
             }
-            case "TABLE" -> addTableColumns(group, element);
+            case "TABLE" -> addTableColumns(ctx, group, element);
             case "IMAGE" -> group.accept(imageElement(ctx, element, x, y, width, height,
                     style, DOMAIN + "ReportImageSource.toRenderable("
                             + expressions.compile(map(element.get("expression"))) + ")",
@@ -922,63 +971,151 @@ public final class JasperDesignCompiler {
         return frame;
     }
 
-    private void addTableColumns(java.util.function.Consumer<JRDesignElement> group,
+    /** The one solved layout for a table element, cached per compile
+     *  so header/detail/group-footer/summary share x/width exactly. */
+    private ReportTableLayout.Parsed tableLayout(Ctx ctx,
+                                                 Map<String, Object> element) {
+        String key = str(element.get("key"));
+        ReportTableLayout.Parsed cached = ctx.layouts().get(key);
+        if (cached != null) {
+            return cached;
+        }
+        double xMm = lengthMm(map(element.get("x")));
+        double landscapeUsableMm = ctx.design().getColumnWidth()
+                * 25.4 / 72.0 - xMm;
+        ReportTableLayout.Parsed parsed = ReportTableLayout.parse(element,
+                list(map(ctx.definition().get("dataset")).get("fields")),
+                landscapeUsableMm, 25.4 / 72.0);
+        if (parsed.policy()
+                == ReportColumnLayout.OverflowPolicy.SPLIT_HORIZONTAL
+                && parsed.result().pages().size() > 1) {
+            throw new IllegalArgumentException(
+                    "REPORT_TABLE_SPLIT_UNSUPPORTED: tách bảng theo chiều "
+                            + "ngang chưa hỗ trợ in, không cắt cột");
+        }
+        if (!parsed.result().ok()) {
+            StringBuilder message = new StringBuilder("REPORT_TABLE_LAYOUT:");
+            for (ReportColumnLayout.Diagnostic diagnostic
+                    : parsed.result().diagnostics()) {
+                if (diagnostic.error()) {
+                    message.append(' ').append(diagnostic.message())
+                            .append(';');
+                }
+            }
+            throw new IllegalArgumentException(message.toString());
+        }
+        ctx.layouts().put(key, parsed);
+        return parsed;
+    }
+
+    private Map<String, Map<String, Object>> columnsByKey(
+            ReportTableLayout.Parsed parsed) {
+        Map<String, Map<String, Object>> byKey = new LinkedHashMap<>();
+        for (Map<String, Object> column : parsed.columns()) {
+            byKey.put(str(column.get("key")), column);
+        }
+        return byKey;
+    }
+
+    private void addTableColumns(Ctx ctx,
+                                 java.util.function.Consumer<JRDesignElement> group,
                                  Map<String, Object> element) {
-        int x = pt(lengthMm(map(element.get("x"))));
+        ReportTableLayout.Parsed parsed = tableLayout(ctx, element);
+        Map<String, Map<String, Object>> byKey = columnsByKey(parsed);
+        int originX = pt(lengthMm(map(element.get("x"))));
         int y = pt(lengthMm(map(element.get("y"))));
         int height = Math.min(TABLE_ROW_MAX_PT,
                 Math.max(1, pt(lengthMm(map(element.get("height"))))));
-        for (Map<String, Object> column : list(map(element.get("table")).get("columns"))) {
-            int width = Math.max(1, pt(lengthMm(map(column.get("width")))));
-            group.accept(textField(
+        for (ReportColumnLayout.Leaf leaf : parsed.result().leaves()) {
+            Map<String, Object> column = byKey.get(leaf.key());
+            JRDesignTextField field = textField(
                     expressions.compile(map(column.get("expression"))),
-                    x, y, width, height, "base", str(column.get("format")),
-                    str(column.get("align")), element));
-            x += width;
+                    originX + pt(leaf.xMm()), y, Math.max(1, pt(leaf.widthMm())),
+                    height, "base", str(column.get("format")),
+                    str(column.get("align")), element);
+            if (Boolean.FALSE.equals(column.get("allowWrap"))) {
+                field.setTextAdjust(
+                        net.sf.jasperreports.engine.type.TextAdjustEnum.CUT_TEXT);
+            }
+            group.accept(field);
         }
     }
 
-    private JRDesignBand tableHeaderBand(Map<String, Object> tableElement) {
-        JRDesignBand band = new JRDesignBand();
-        int height = Math.min(TABLE_ROW_MAX_PT,
+    private JRDesignBand tableHeaderBand(Ctx ctx,
+                                         Map<String, Object> tableElement) {
+        ReportTableLayout.Parsed parsed = tableLayout(ctx, tableElement);
+        Map<String, Map<String, Object>> byKey = columnsByKey(parsed);
+        int rowHeight = Math.min(TABLE_ROW_MAX_PT,
                 Math.max(14, pt(lengthMm(map(tableElement.get("height"))))));
-        band.setHeight(height);
-        int x = pt(lengthMm(map(tableElement.get("x"))));
-        for (Map<String, Object> column : list(map(tableElement.get("table")).get("columns"))) {
-            int width = Math.max(1, pt(lengthMm(map(column.get("width")))));
+        int groupRows = parsed.result().spans().stream()
+                .mapToInt(span -> span.depth() + 1).max().orElse(0);
+        int headerLines = parsed.result().leaves().stream()
+                .mapToInt(ReportColumnLayout.Leaf::headerLines).max()
+                .orElse(1);
+        JRDesignBand band = new JRDesignBand();
+        band.setHeight((groupRows + headerLines) * rowHeight);
+        int originX = pt(lengthMm(map(tableElement.get("x"))));
+        for (ReportColumnLayout.Span span : parsed.result().spans()) {
             JRDesignStaticText label = new JRDesignStaticText();
-            label.setText(str(column.get("label")));
-            label.setX(x);
-            label.setY(0);
-            label.setWidth(width);
-            label.setHeight(height);
+            label.setText(span.label() == null ? "" : span.label());
+            label.setX(originX + pt(span.xMm()));
+            label.setY(span.depth() * rowHeight);
+            label.setWidth(Math.max(1, pt(span.widthMm())));
+            label.setHeight(rowHeight);
+            label.setStyleNameReference("base");
+            label.setBold(true);
+            label.setHorizontalTextAlign(HorizontalTextAlignEnum.CENTER);
+            band.addElement(label);
+        }
+        for (ReportColumnLayout.Leaf leaf : parsed.result().leaves()) {
+            Map<String, Object> column = byKey.get(leaf.key());
+            JRDesignStaticText label = new JRDesignStaticText();
+            label.setText(str(column.get("label")) == null
+                    ? "" : str(column.get("label")));
+            label.setX(originX + pt(leaf.xMm()));
+            label.setY(groupRows * rowHeight);
+            label.setWidth(Math.max(1, pt(leaf.widthMm())));
+            label.setHeight(headerLines * rowHeight);
             label.setStyleNameReference("base");
             label.setBold(true);
             label.setHorizontalTextAlign(align(str(column.get("align"))));
             band.addElement(label);
-            x += width;
         }
         return band;
     }
 
-    private JRDesignBand tableFooterBand(Ctx ctx, Map<String, Object> tableElement) {
-        JRDesignBand band = new JRDesignBand();
+    private JRDesignBand tableFooterBand(Ctx ctx,
+                                         Map<String, Object> tableElement,
+                                         boolean groupFooter) {
+        ReportTableLayout.Parsed parsed = tableLayout(ctx, tableElement);
+        Map<String, Map<String, Object>> byKey = columnsByKey(parsed);
+        String prop = groupFooter
+                ? "groupFooterExpression" : "footerExpression";
         int height = Math.min(TABLE_ROW_MAX_PT,
                 Math.max(14, pt(lengthMm(map(tableElement.get("height"))))));
+        JRDesignBand band = new JRDesignBand();
         band.setHeight(height);
-        int x = pt(lengthMm(map(tableElement.get("x"))));
-        for (Map<String, Object> column : list(map(tableElement.get("table")).get("columns"))) {
-            int width = Math.max(1, pt(lengthMm(map(column.get("width")))));
-            if (column.get("footerExpression") != null) {
+        int originX = pt(lengthMm(map(tableElement.get("x"))));
+        String resetGroup = groupFooter ? firstGroupKey(ctx) : null;
+        for (ReportColumnLayout.Leaf leaf : parsed.result().leaves()) {
+            Map<String, Object> column = byKey.get(leaf.key());
+            if (column.get(prop) != null) {
                 band.addElement(textField(
-                        expressions.compile(map(column.get("footerExpression")),
-                                aggregate -> footerVariable(ctx, aggregate)),
-                        x, 0, width, height, "base", str(column.get("format")),
-                        str(column.get("align")), null));
+                        expressions.compile(map(column.get(prop)),
+                                aggregate -> footerVariable(ctx, aggregate,
+                                        resetGroup)),
+                        originX + pt(leaf.xMm()), 0,
+                        Math.max(1, pt(leaf.widthMm())), height, "base",
+                        str(column.get("format")), str(column.get("align")),
+                        null));
             }
-            x += width;
         }
         return band;
+    }
+
+    private String firstGroupKey(Ctx ctx) {
+        List<Map<String, Object>> groups = list(ctx.definition().get("groups"));
+        return groups.isEmpty() ? null : str(groups.get(0).get("key"));
     }
 
     /**
@@ -987,11 +1124,13 @@ public final class JasperDesignCompiler {
      * variables and table footers; without this the wizard's grand total
      * validated but refused at render time.
      */
-    private String footerVariable(Ctx ctx, Map<String, Object> aggregate) {
+    private String footerVariable(Ctx ctx, Map<String, Object> aggregate,
+                                  String resetGroupKey) {
         String function = str(aggregate.get("function"));
         List<Map<String, Object>> args = list(aggregate.get("args"));
         String argument = args.isEmpty() ? "null" : expressions.compile(args.get(0));
-        String cacheKey = function + "(" + argument + ")";
+        String cacheKey = function + "(" + argument + ")@"
+                + (resetGroupKey == null ? "REPORT" : resetGroupKey);
         String existing = footerVariables.get(cacheKey);
         if (existing != null) {
             return "$V{" + existing + "}";
@@ -1019,7 +1158,13 @@ public final class JasperDesignCompiler {
         });
         variable.setExpression(expression(argument));
         variable.setInitialValueExpression(expression("java.math.BigDecimal.ZERO"));
-        variable.setResetType(ResetTypeEnum.REPORT);
+        if (resetGroupKey != null
+                && ctx.design().getGroupsMap().containsKey(resetGroupKey)) {
+            variable.setResetType(ResetTypeEnum.GROUP);
+            variable.setResetGroup(resetGroupKey);
+        } else {
+            variable.setResetType(ResetTypeEnum.REPORT);
+        }
         try {
             ctx.design().addVariable(variable);
         } catch (JRException e) {
@@ -1030,28 +1175,50 @@ public final class JasperDesignCompiler {
         return "$V{" + name + "}";
     }
 
-    private JRDesignBand mergeHeader(JRDesignBand existing, Map<String, Object> table) {
+    private JRDesignBand mergeHeader(Ctx ctx, JRDesignBand existing,
+                                     Map<String, Object> table) {
         if (table == null) {
             return existing;
         }
-        JRDesignBand header = tableHeaderBand(table);
-        header.setHeight(existing.getHeight() + header.getHeight());
+        JRDesignBand header = tableHeaderBand(ctx, table);
+        int offset = header.getHeight();
+        header.setHeight(existing.getHeight() + offset);
         for (Object element : existing.getElements()) {
-            header.addElement((net.sf.jasperreports.engine.JRElement) element);
+            JRDesignElement jr = (JRDesignElement) element;
+            jr.setY(jr.getY() + offset);
+            header.addElement(jr);
         }
         return header;
     }
 
     private JRDesignBand mergeSummary(Ctx ctx, JRDesignBand existing,
                                       Map<String, Object> table) {
-        if (table == null || !hasFooter(table)) {
+        if (table == null || !hasFooter(table, "footerExpression")) {
             return existing;
         }
-        JRDesignBand footer = tableFooterBand(ctx, table);
+        return mergeFooter(ctx, existing, table, false);
+    }
+
+    private JRDesignBand mergeGroupFooter(Ctx ctx, JRDesignBand existing,
+                                          Map<String, Object> table) {
+        if (table == null || !hasFooter(table, "groupFooterExpression")) {
+            return existing;
+        }
+        return mergeFooter(ctx, existing, table, true);
+    }
+
+    private JRDesignBand mergeFooter(Ctx ctx, JRDesignBand existing,
+                                     Map<String, Object> table,
+                                     boolean groupFooter) {
+        JRDesignBand footer = tableFooterBand(ctx, table, groupFooter);
         int offset = existing.getHeight();
         footer.setHeight(offset + footer.getHeight());
+        for (Object element : footer.getElements()) {
+            JRDesignElement jr = (JRDesignElement) element;
+            jr.setY(jr.getY() + offset);
+        }
         for (Object element : existing.getElements()) {
-            footer.addElement((net.sf.jasperreports.engine.JRElement) element);
+            footer.addElement((JRDesignElement) element);
         }
         return footer;
     }
@@ -1330,9 +1497,11 @@ public final class JasperDesignCompiler {
         return null;
     }
 
-    private boolean hasFooter(Map<String, Object> tableElement) {
+    private boolean hasFooter(Map<String, Object> tableElement, String prop) {
         return list(map(tableElement.get("table")).get("columns")).stream()
-                .anyMatch(c -> c.get("footerExpression") != null);
+                .anyMatch(c -> c.get(prop) != null
+                        && !Boolean.FALSE.equals(c.get("visible"))
+                        && !Boolean.TRUE.equals(c.get("dynamic")));
     }
 
     private String literal(String value) {

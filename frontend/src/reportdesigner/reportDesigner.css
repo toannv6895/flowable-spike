@@ -515,6 +515,14 @@
 .rd-row-col { grid-template-columns: 1fr; gap: 4px; }
 .rd-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .rd-columns { display: flex; flex-direction: column; gap: 6px; }
+.rd-column-block { display: flex; flex-direction: column; gap: 4px; }
+.rd-column-sizing {
+  display: grid; grid-template-columns: auto auto minmax(0, 1fr) 62px;
+  gap: 6px; align-items: center; font-size: 12px;
+}
+.rd-column-sizing .ant-input-number { width: 100%; min-width: 0; }
+.rd-column-sizing .ant-checkbox-wrapper { white-space: nowrap; }
+}
 .rd-column {
   display: grid; grid-template-columns: minmax(0, 1fr) 92px 70px 32px;
   gap: 6px; align-items: center;
