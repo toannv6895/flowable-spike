@@ -9,6 +9,10 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.Base64;
+import java.util.HashSet;
 
 import com.example.spike.dataobject.api.DataObjectInstanceService;
 import com.example.spike.dataobject.api.DataObjectException;
@@ -18,6 +22,7 @@ import com.example.spike.form.api.FormDefaults;
 import com.example.spike.form.api.FormException;
 import com.example.spike.form.api.FormFields;
 import com.example.spike.form.domain.ProblemIds;
+import com.example.spike.form.domain.GridTypes;
 import com.example.spike.form.domain.QueryTypes;
 import com.example.spike.kernel.context.CurrentUserContext;
 import tools.jackson.databind.JsonNode;
@@ -96,7 +101,13 @@ public class FormQueryTableService {
 
     private record Query(String source, String definitionKey, List<Filter> filters,
                          int page, int perPage, List<Sort> sorts,
-                         String keyword, List<String> searchFields) {
+                         String keyword, List<String> searchFields,
+                         JsonNode filterTree) {
+    }
+
+    /** Filtered + sorted rows plus the parsed view, for grid services. */
+    record FilteredView(Query query, List<ObjectNode> rows) {
+        String definitionKey() { return query.definitionKey(); }
     }
 
     private final DataObjectInstanceService dataObjectInstanceService;
@@ -114,6 +125,75 @@ public class FormQueryTableService {
 
     public Map<String, Object> query(String userId, String tenantId, Set<String> groups,
                                      JsonNode body) {
+        FilteredView view = filteredView(userId, tenantId, groups, body);
+        Query query = view.query();
+        List<ObjectNode> filtered = view.rows();
+        int total = filtered.size();
+        Set<String> masked = GridRowValues.parseMaskedFields(body);
+        Map<String, Object> result = new LinkedHashMap<>();
+
+        String cursor = text(body, GridTypes.CURSOR);
+        boolean cursorMode = cursor != null
+                || "cursor".equals(text(body, "pagingMode"));
+        List<ObjectNode> pageRows;
+        if (cursorMode) {
+            if (query.sorts().isEmpty()) {
+                filtered = new ArrayList<>(filtered);
+                filtered.sort((a, b) -> compareToCursor(a, query,
+                        objectMapper.createArrayNode(), path(b, "id")));
+            }
+            // Keyset (seek) paging: anchor on the last row's sort
+            // tuple + id tiebreaker, stable when rows are inserted
+            // before the cursor. Semantics are keyset; the scan is
+            // still listAll in memory (documented partial, no DB
+            // pushdown on the legacy data-object store).
+            List<ObjectNode> after = cursor == null ? filtered
+                    : afterCursor(filtered, query, cursor);
+            pageRows = after.subList(0, Math.min(query.perPage(), after.size()));
+            result.put(GridTypes.HAS_MORE, after.size() > query.perPage());
+            result.put(GridTypes.NEXT_CURSOR,
+                    after.size() > query.perPage() && !pageRows.isEmpty()
+                            ? encodeCursor(query, pageRows.get(pageRows.size() - 1))
+                            : null);
+        } else {
+            long from = (long) (query.page() - 1) * query.perPage();
+            pageRows = from < total
+                    ? filtered.subList((int) from,
+                            (int) Math.min(from + query.perPage(), total))
+                    : List.of();
+        }
+        result.put(FormFields.ITEMS, GridRowValues.toArray(pageRows, masked));
+        result.put(FormFields.TOTAL, total);
+
+        List<String> groupBy = GridRowValues.parseFieldList(
+                body.get(GridTypes.GROUP_BY), "groupBy", GridTypes.MAX_GROUP_FIELDS);
+        List<GridAggregates.Measure> measures = GridAggregates.parseMeasures(
+                body.get(GridTypes.AGGREGATES), masked);
+        int minCellSize = parseMinCellSize(body);
+        if (!groupBy.isEmpty()) {
+            groupBy.forEach(f -> GridRowValues.requireNotMasked(f, masked, "groupBy"));
+            result.put(GridTypes.GROUPS,
+                    GridAggregates.groups(filtered, groupBy, measures, minCellSize));
+        }
+        if (!measures.isEmpty()) {
+            result.put(GridTypes.SUMMARY,
+                    GridAggregates.measureValues(filtered, measures, minCellSize));
+        }
+        ObjectNode selection = selection(body, filtered);
+        if (selection != null) {
+            result.put(GridTypes.SELECTION, selection);
+        }
+        return result;
+    }
+
+    /**
+     * Rows after filters/filterTree/keyword, sorted, unpaged. The
+     * single funnel every grid verb (group, header values, pivot,
+     * tree, export) reads through, so tenant/allowedGroups and
+     * filter semantics cannot diverge between verbs.
+     */
+    FilteredView filteredView(String userId, String tenantId, Set<String> groups,
+                              JsonNode body) {
         Query query = parse(body);
         List<ObjectNode> rows = switch (query.source()) {
             case QueryTypes.SOURCE_DATA_OBJECT ->
@@ -125,22 +205,169 @@ public class FormQueryTableService {
         List<ObjectNode> filtered = new ArrayList<>();
         for (ObjectNode row : rows) {
             if (matchesAll(row, query.filters())
+                    && matchesTree(row, query.filterTree())
                     && matchesKeyword(row, query)) {
                 filtered.add(row);
             }
         }
         sort(filtered, query.sorts());
-        int total = filtered.size();
-        long from = (long) (query.page() - 1) * query.perPage();
-        ArrayNode items = objectMapper.createArrayNode();
-        if (from < total) {
-            int to = (int) Math.min(from + query.perPage(), total);
-            filtered.subList((int) from, to).forEach(items::add);
+        return new FilteredView(query, filtered);
+    }
+
+    static int parseMinCellSize(JsonNode body) {
+        JsonNode node = body == null ? null : body.get("minCellSize");
+        if (node == null || node.isNull()) {
+            return 0;
         }
-        Map<String, Object> view = new LinkedHashMap<>();
-        view.put(FormFields.ITEMS, items);
-        view.put(FormFields.TOTAL, total);
-        return view;
+        if (!node.isIntegralNumber() || node.asLong() < 0 || node.asLong() > 1000) {
+            throw GridRowValues.invalid("minCellSize must be an integer 0..1000");
+        }
+        return node.asInt();
+    }
+
+    /**
+     * Selection across pages: either an explicit key set kept by the
+     * client while paging, or select-all-filtered minus exclusions.
+     * The server resolves it against the current filtered set, so
+     * stale keys (deleted / no longer matching) drop out and the
+     * count is exact. Keys are capped; truncation is reported.
+     */
+    private ObjectNode selection(JsonNode body, List<ObjectNode> filtered) {
+        boolean allFiltered = body.has(GridTypes.SELECT_ALL_FILTERED)
+                && body.get(GridTypes.SELECT_ALL_FILTERED).asBoolean(false);
+        if (!allFiltered && !body.has(GridTypes.SELECTED_KEYS)) {
+            return null;
+        }
+        String keyField = text(body, GridTypes.ROW_KEY_FIELD);
+        if (keyField == null || keyField.isBlank()) {
+            keyField = "id";
+        }
+        GridRowValues.requireField(keyField, "rowKeyField");
+        Set<String> wanted = parseKeySet(body.get(
+                allFiltered ? GridTypes.EXCLUDED_KEYS : GridTypes.SELECTED_KEYS));
+        ArrayNode keys = objectMapper.createArrayNode();
+        long count = 0;
+        for (ObjectNode row : filtered) {
+            String key = GridRowValues.bucketText(path(row, keyField));
+            if (key == null) {
+                continue;
+            }
+            boolean selected = allFiltered != wanted.contains(key);
+            if (selected) {
+                count++;
+                if (keys.size() < GridTypes.MAX_SELECTION_KEYS) {
+                    keys.add(key);
+                }
+            }
+        }
+        ObjectNode out = objectMapper.createObjectNode();
+        out.put("mode", allFiltered ? "allFiltered" : "explicit");
+        out.put("count", count);
+        out.set("keys", keys);
+        out.put("keysTruncated", count > keys.size());
+        return out;
+    }
+
+    private Set<String> parseKeySet(JsonNode node) {
+        Set<String> keys = new HashSet<>();
+        if (node == null || node.isNull()) {
+            return keys;
+        }
+        if (!node.isArray() || node.size() > GridTypes.MAX_SELECTION_KEYS) {
+            throw invalid("selection keys must be an array of at most "
+                    + GridTypes.MAX_SELECTION_KEYS);
+        }
+        for (JsonNode entry : node) {
+            if (entry != null && (entry.isString() || entry.isNumber())) {
+                keys.add(entry.asString());
+            } else {
+                throw invalid("selection keys must be strings or numbers");
+            }
+        }
+        return keys;
+    }
+
+    // ---------- keyset cursor ----------
+
+    private String cursorFingerprint(Query query) {
+        String material = query.source() + "|" + query.definitionKey() + "|"
+                + query.filters() + "|" + query.sorts() + "|" + query.keyword()
+                + "|" + (query.filterTree() == null ? "" : query.filterTree().toString());
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256")
+                    .digest(material.getBytes(StandardCharsets.UTF_8));
+            return Base64.getUrlEncoder().withoutPadding()
+                    .encodeToString(java.util.Arrays.copyOf(hash, 12));
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private String encodeCursor(Query query, ObjectNode lastRow) {
+        ObjectNode cursor = objectMapper.createObjectNode();
+        cursor.put("v", 1);
+        cursor.put("fp", cursorFingerprint(query));
+        ArrayNode tuple = cursor.putArray("tuple");
+        for (Sort sort : query.sorts()) {
+            JsonNode value = path(lastRow, sort.field());
+            tuple.add(value == null ? objectMapper.nullNode() : value.deepCopy());
+        }
+        JsonNode id = path(lastRow, "id");
+        cursor.set("id", id == null ? objectMapper.nullNode() : id.deepCopy());
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(
+                cursor.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
+    private List<ObjectNode> afterCursor(List<ObjectNode> rows, Query query,
+                                         String cursorText) {
+        JsonNode cursor;
+        try {
+            cursor = objectMapper.readTree(Base64.getUrlDecoder().decode(cursorText));
+        } catch (Exception e) {
+            throw invalid("cursor is malformed");
+        }
+        if (!cursor.isObject() || cursor.path("v").asInt(0) != 1
+                || !cursorFingerprint(query).equals(text(cursor, "fp"))) {
+            throw invalid("cursor does not belong to this query view");
+        }
+        JsonNode tuple = cursor.get("tuple");
+        if (tuple == null || !tuple.isArray() || tuple.size() != query.sorts().size()) {
+            throw invalid("cursor is malformed");
+        }
+        List<ObjectNode> after = new ArrayList<>();
+        for (ObjectNode row : rows) {
+            if (compareToCursor(row, query, tuple, cursor.get("id")) > 0) {
+                after.add(row);
+            }
+        }
+        return after;
+    }
+
+    /** Same ordering as sort(): missing last both directions, id tiebreak. */
+    private int compareToCursor(ObjectNode row, Query query, JsonNode tuple,
+                                JsonNode cursorId) {
+        for (int i = 0; i < query.sorts().size(); i++) {
+            Sort sort = query.sorts().get(i);
+            JsonNode value = path(row, sort.field());
+            JsonNode cursorValue = tuple.get(i);
+            boolean missing = value == null || value.isNull();
+            boolean cursorMissing = cursorValue == null || cursorValue.isNull();
+            if (missing || cursorMissing) {
+                if (missing != cursorMissing) {
+                    return missing ? 1 : -1;
+                }
+                continue;
+            }
+            int comparison = compareForSort(value, cursorValue);
+            if (comparison != 0) {
+                return sort.descending() ? -comparison : comparison;
+            }
+        }
+        JsonNode id = path(row, "id");
+        if (id == null || id.isNull() || cursorId == null || cursorId.isNull()) {
+            return 0;
+        }
+        return compareForSort(id, cursorId);
     }
 
     // ---------- sources ----------
@@ -159,6 +386,7 @@ public class FormQueryTableService {
                 putIfAbsent(row, "externalId", instance.externalId());
                 putIfAbsent(row, "businessKey", instance.businessKey());
                 putIfAbsent(row, FormFields.DEFINITION_KEY, instance.definitionKey());
+                putIfAbsent(row, "version", instance.version());
                 rows.add(row);
             }
             return rows;
@@ -248,7 +476,8 @@ public class FormQueryTableService {
                                 DEFAULT_PER_PAGE, FormFields.PER_PAGE))),
                 parseSorts(body.get(FormFields.SORTS)),
                 keyword == null || keyword.isBlank() ? null : keyword.trim(),
-                parseSearchFields(body.get(FormFields.SEARCH_FIELDS)));
+                parseSearchFields(body.get(FormFields.SEARCH_FIELDS)),
+                parseFilterTree(body.get(GridTypes.FILTER_TREE)));
     }
 
     private List<String> parseSearchFields(JsonNode node) {
@@ -323,13 +552,11 @@ public class FormQueryTableService {
             String operator = text(filter, FormFields.OPERATOR);
             if (operator == null || !QueryTypes.OPERATORS.contains(operator)) {
                 throw invalid("filters[" + i + "] operator must be one of "
-                        + "eq, ne, gt, gte, lt, lte, contains, empty, notEmpty");
+                        + "eq, ne, gt, gte, lt, lte, contains, notContains, "
+                    + "startsWith, endsWith, in, notIn, between, empty, notEmpty");
             }
             JsonNode value = filter.get(FormFields.VALUE);
-            if (!QueryTypes.VALUELESS_OPERATORS.contains(operator)
-                    && (value == null || value.isObject() || value.isArray())) {
-                throw invalid("filters[" + i + "] requires a scalar value");
-            }
+            validateFilterValue(i, operator, value);
             filters.add(new Filter(field, operator, value));
         }
         return filters;
@@ -406,6 +633,126 @@ public class FormQueryTableService {
 
     // ---------- filtering / sorting ----------
 
+    private void validateFilterValue(int index, String operator, JsonNode value) {
+        if (QueryTypes.VALUELESS_OPERATORS.contains(operator)) {
+            return;
+        }
+        if (QueryTypes.ARRAY_VALUE_OPERATORS.contains(operator)) {
+            int expectedSize = QueryTypes.OP_BETWEEN.equals(operator) ? 2 : -1;
+            if (value == null || !value.isArray() || value.isEmpty()
+                    || value.size() > 200
+                    || (expectedSize > 0 && value.size() != expectedSize)) {
+                throw invalid("filters[" + index + "] operator " + operator
+                        + " requires an array value"
+                        + (expectedSize > 0 ? " of exactly 2 scalars" : ""));
+            }
+            for (JsonNode entry : value) {
+                if (entry == null || entry.isObject() || entry.isArray()) {
+                    throw invalid("filters[" + index + "] values must be scalars");
+                }
+            }
+            return;
+        }
+        if (value == null || value.isObject() || value.isArray()) {
+            throw invalid("filters[" + index + "] requires a scalar value");
+        }
+    }
+
+    /** Filter-builder tree validation: and/or/not over leaf filters. */
+    private JsonNode parseFilterTree(JsonNode node) {
+        if (node == null || node.isNull()) {
+            return null;
+        }
+        int[] budget = {GridTypes.MAX_FILTER_TREE_NODES};
+        validateTreeNode(node, 0, budget);
+        return node;
+    }
+
+    private void validateTreeNode(JsonNode node, int depth, int[] budget) {
+        if (node == null || !node.isObject() || depth > GridTypes.MAX_FILTER_TREE_DEPTH
+                || --budget[0] < 0) {
+            throw invalid("filterTree exceeds depth/node limits or is malformed");
+        }
+        String op = text(node, "op");
+        if (QueryTypes.TREE_AND.equals(op) || QueryTypes.TREE_OR.equals(op)) {
+            JsonNode children = node.get("children");
+            if (children == null || !children.isArray() || children.isEmpty()
+                    || children.size() > 50) {
+                throw invalid("filterTree " + op + " requires 1..50 children");
+            }
+            children.forEach(child -> validateTreeNode(child, depth + 1, budget));
+            return;
+        }
+        if (QueryTypes.TREE_NOT.equals(op)) {
+            validateTreeNode(node.get("child"), depth + 1, budget);
+            return;
+        }
+        if (op != null) {
+            throw invalid("filterTree op must be and, or or not");
+        }
+        // Leaf: same whitelist as flat filters.
+        String field = text(node, FormFields.FIELD);
+        if (field == null || !FIELD_NAME.matcher(field).matches()) {
+            throw invalid("filterTree leaf field must be an identifier or dotted path");
+        }
+        String operator = text(node, FormFields.OPERATOR);
+        if (operator == null || !QueryTypes.OPERATORS.contains(operator)) {
+            throw invalid("filterTree leaf operator is not whitelisted");
+        }
+        validateFilterValue(0, operator, node.get(FormFields.VALUE));
+    }
+
+    private boolean matchesTree(ObjectNode row, JsonNode node) {
+        if (node == null) {
+            return true;
+        }
+        String op = text(node, "op");
+        if (QueryTypes.TREE_AND.equals(op)) {
+            for (JsonNode child : node.get("children")) {
+                if (!matchesTree(row, child)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (QueryTypes.TREE_OR.equals(op)) {
+            for (JsonNode child : node.get("children")) {
+                if (matchesTree(row, child)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (QueryTypes.TREE_NOT.equals(op)) {
+            return !matchesTree(row, node.get("child"));
+        }
+        Filter leaf = new Filter(text(node, FormFields.FIELD),
+                text(node, FormFields.OPERATOR), node.get(FormFields.VALUE));
+        return matches(path(row, leaf.field()), leaf);
+    }
+
+    private boolean textMatch(JsonNode actual, JsonNode expected, boolean prefix) {
+        if (actual == null || !actual.isString() || expected == null
+                || !expected.isString()) {
+            return false;
+        }
+        String value = actual.asString().toLowerCase(Locale.ROOT);
+        String needle = expected.asString().toLowerCase(Locale.ROOT);
+        return prefix ? value.startsWith(needle) : value.endsWith(needle);
+    }
+
+    private boolean inValue(JsonNode actual, JsonNode expectedArray) {
+        if (expectedArray == null || !expectedArray.isArray()) {
+            return false;
+        }
+        for (JsonNode entry : expectedArray) {
+            if (equalsValue(actual, entry)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private boolean matchesAll(ObjectNode row, List<Filter> filters) {
         for (Filter filter : filters) {
             if (!matches(path(row, filter.field()), filter)) {
@@ -423,6 +770,15 @@ public class FormQueryTableService {
             case QueryTypes.OP_EQ -> equalsValue(actual, expected);
             case QueryTypes.OP_NE -> !equalsValue(actual, expected);
             case QueryTypes.OP_CONTAINS -> containsValue(actual, expected);
+            case QueryTypes.OP_NOT_CONTAINS -> !isEmpty(actual)
+                    && !containsValue(actual, expected);
+            case QueryTypes.OP_STARTS_WITH -> textMatch(actual, expected, true);
+            case QueryTypes.OP_ENDS_WITH -> textMatch(actual, expected, false);
+            case QueryTypes.OP_IN -> inValue(actual, expected);
+            case QueryTypes.OP_NOT_IN -> !isEmpty(actual)
+                    && !inValue(actual, expected);
+            case QueryTypes.OP_BETWEEN -> ordered(actual, expected.get(0), c -> c >= 0)
+                    && ordered(actual, expected.get(1), c -> c <= 0);
             case QueryTypes.OP_GT -> ordered(actual, expected, c -> c > 0);
             case QueryTypes.OP_GTE -> ordered(actual, expected, c -> c >= 0);
             case QueryTypes.OP_LT -> ordered(actual, expected, c -> c < 0);
@@ -518,7 +874,16 @@ public class FormQueryTableService {
                     return sort.descending() ? -comparison : comparison;
                 }
             }
-            return 0;
+            // Deterministic total order: id tiebreaker (keyset cursor
+            // and stable paging both need it). Rows without id keep
+            // their relative order (stable sort).
+            JsonNode leftId = path(left, "id");
+            JsonNode rightId = path(right, "id");
+            if (leftId == null || leftId.isNull()
+                    || rightId == null || rightId.isNull()) {
+                return 0;
+            }
+            return compareForSort(leftId, rightId);
         });
     }
 

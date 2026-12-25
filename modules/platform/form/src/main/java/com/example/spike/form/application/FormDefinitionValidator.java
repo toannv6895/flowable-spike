@@ -1324,7 +1324,13 @@ public class FormDefinitionValidator {
             if (isBlank(operator) || !QueryTypes.OPERATORS.contains(operator)) {
                 problems.add(ValidationProblem.of(ProblemIds.INVALID_QUERY,
                         "filters[" + i + "] operator must be one of "
-                                + "eq, ne, gt, gte, lt, lte, contains, empty, notEmpty"));
+                                + "eq, ne, gt, gte, lt, lte, contains, notContains, startsWith, endsWith, in, notIn, between, empty, notEmpty"));
+            } else if (QueryTypes.ARRAY_VALUE_OPERATORS.contains(operator)) {
+                JsonNode value = filter.get(FormFields.VALUE);
+                if (value == null || !value.isArray() || value.isEmpty()) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_QUERY,
+                            "filters[" + i + "] requires an array value"));
+                }
             } else if (!QueryTypes.VALUELESS_OPERATORS.contains(operator)) {
                 JsonNode value = filter.get(FormFields.VALUE);
                 if (value == null || value.isObject() || value.isArray()) {

@@ -21,6 +21,17 @@ public final class ApiPaths {
     public static final String START_FORM = "/start/{processDefinitionKey}";
     public static final String START_FORM_SUBMIT = "/start/{processDefinitionKey}/submit";
     public static final String QUERY_TABLE = "/query-table";
+    /** Grid backend (2026-12-25): header values, pivot, tree, export,
+     *  batch edit, master-detail save and presence. */
+    public static final String GRID_HEADER_VALUES = "/grid/header-values";
+    public static final String GRID_PIVOT = "/grid/pivot";
+    public static final String GRID_TREE_CHILDREN = "/grid/tree-children";
+    public static final String GRID_EXPORT = "/grid/export";
+    public static final String GRID_BATCH_EDIT = "/grid/batch-edit";
+    public static final String GRID_MASTER_DETAIL = "/grid/master-detail";
+    public static final String GRID_PRESENCE = "/grid/presence";
+    public static final String GRID_PRESENCE_LIST = "/grid/presence/list";
+    public static final String GRID_PRESENCE_RELEASE = "/grid/presence/release";
     public static final String ACTION_CREATE_INSTANCE = "/actions/create-instance";
     public static final String ACTION_USER_EVENT = "/actions/user-event";
     public static final String FILES = "/files";

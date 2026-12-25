@@ -273,8 +273,14 @@ public class PageDataService implements PageData {
         if (value.isString()) {
             String text = value.asString();
             String trimmed = text.stripLeading();
-            if (trimmed.startsWith("=") || trimmed.startsWith("+")
-                    || trimmed.startsWith("@")) {
+            // OWASP CSV injection: =, +, -, @, tab/CR o dau o; so am
+            // that (-123.45) la du lieu, khong phai formula.
+            boolean formulaStart = trimmed.startsWith("=")
+                    || trimmed.startsWith("+") || trimmed.startsWith("@")
+                    || trimmed.startsWith("\t") || trimmed.startsWith("\r")
+                    || (trimmed.startsWith("-")
+                            && !trimmed.matches("-\\d+(\\.\\d+)?"));
+            if (formulaStart) {
                 return "'" + text;
             }
             return text;

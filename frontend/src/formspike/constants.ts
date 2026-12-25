@@ -121,6 +121,16 @@ export const taskClaimUrl = (taskId: string): string =>
 export const FILES_URL = FILE_UPLOAD_URL;
 // queryTable + export CSV toàn bộ của page (contract backend).
 export const QUERY_TABLE_URL = `${FORM_API_BASE}/query-table`;
+/** Grid backend verbs (group/pivot/export/batch/presence/tree). */
+export const GRID_HEADER_VALUES_URL = `${FORM_API_BASE}/grid/header-values`;
+export const GRID_PIVOT_URL = `${FORM_API_BASE}/grid/pivot`;
+export const GRID_TREE_CHILDREN_URL = `${FORM_API_BASE}/grid/tree-children`;
+export const GRID_EXPORT_URL = `${FORM_API_BASE}/grid/export`;
+export const GRID_BATCH_EDIT_URL = `${FORM_API_BASE}/grid/batch-edit`;
+export const GRID_MASTER_DETAIL_URL = `${FORM_API_BASE}/grid/master-detail`;
+export const GRID_PRESENCE_URL = `${FORM_API_BASE}/grid/presence`;
+export const GRID_PRESENCE_LIST_URL = `${FORM_API_BASE}/grid/presence/list`;
+export const GRID_PRESENCE_RELEASE_URL = `${FORM_API_BASE}/grid/presence/release`;
 export const pageExportCsvUrl = (pageKey: string): string =>
   `${pageDataUrl(pageKey)}/export.csv`;
 export const fileDeleteUrl = (

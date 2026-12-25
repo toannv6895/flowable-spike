@@ -863,6 +863,24 @@ export interface GridDataConfig {
   searchFields?: string[];
   fill?: Record<string, string>;
   showSearch?: boolean;
+  /** Sửa ô/batch ngay trên bảng máy chủ: thay đổi staged tại client,
+   *  Lưu batch ghi diff {updates, deletes} vào batchVariable (mặc
+   *  định `<variable>Batch`) qua fill biến anh em để action/nộp biểu
+   *  mẫu xử lý; lưu thẳng xuống nguồn dữ liệu cần contract backend. */
+  editing?: {
+    enabled?: boolean;
+    /** Cột được sửa; trống = mọi cột không khai editable=false. */
+    columns?: string[];
+    batchVariable?: string;
+  };
+  /** Cuộn vô hạn thay pager (nạp thêm trang khi cuộn gần đáy). */
+  infiniteScroll?: boolean;
+  /** Trường cha cho tree grid (vd parentId); bật nút Cây ở runtime. */
+  treeParentField?: string;
+  /** Phân tích máy chủ (group/aggregate/checklist/filterTree/pivot/
+   *  header-values/export/tree qua grid backend). Mặc định bật khi
+   *  query máy chủ; đặt false để tính client trên dữ liệu đã cấp. */
+  serverAnalysis?: boolean;
 }
 
 export type PropertyFieldType =
@@ -907,7 +925,12 @@ export interface MasterDetailConfig {
   height?: number;
   searchFields?: string[];
   rowKeyField?: string;
-  pageSize?: number;}
+  pageSize?: number;
+  /** Lưu master+detail một giao dịch qua /grid/master-detail:
+   *  definition chi tiết + trường cha trỏ về master. Thiếu = chỉ xem. */
+  detailDefinitionKey?: string;
+  detailParentField?: string;
+}
 
 /** Một thẻ của cardList: avatar chữ tắt / ảnh, badge, trạng thái,
  *  tiến độ 0-100. id là giá trị ghi vào variable khi chọn. */
@@ -1611,6 +1634,8 @@ export interface PageColumn {
   valueLabels?: Record<string, LocalizedText>;
   /** custom: template an toàn {{ $item.field }} (không HTML/eval). */
   template?: string;
+  /** gridData editing: false = cột chỉ đọc khi bật sửa batch. */
+  editable?: boolean;
 }
 
 /** Rule conditional formatting cho datatable (cột hoặc cả dòng). */
