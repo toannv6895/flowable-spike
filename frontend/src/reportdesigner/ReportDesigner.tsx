@@ -1,23 +1,29 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  Button, Dropdown, Input, InputNumber, Segmented, Select, Tooltip,
+  Button, Dropdown, Input, InputNumber, Segmented, Select, Switch, Tooltip,
 } from "antd";
 import {
   AlignCenterOutlined, AlignLeftOutlined, AlignRightOutlined,
-  BorderOutlined, CalendarOutlined, CheckOutlined, DatabaseOutlined,
-  DeleteOutlined, DownloadOutlined, EyeOutlined, FontSizeOutlined,
-  HolderOutlined, LockOutlined, MinusOutlined, NumberOutlined,
-  RedoOutlined, SaveOutlined, SearchOutlined, TableOutlined,
-  UndoOutlined, WarningOutlined, ZoomInOutlined, ZoomOutOutlined,
+  BarcodeOutlined, BarChartOutlined, BorderInnerOutlined, BorderOutlined,
+  CalendarOutlined, CheckOutlined, CheckSquareOutlined, ClockCircleOutlined,
+  DashboardOutlined, DatabaseOutlined, DeleteOutlined, DownloadOutlined,
+  EditOutlined, EnvironmentOutlined, EyeOutlined, FileTextOutlined,
+  FontSizeOutlined, HolderOutlined, LayoutOutlined, LineChartOutlined,
+  LinkOutlined, LockOutlined, MinusOutlined, NumberOutlined,
+  OrderedListOutlined, PictureOutlined, PlusOutlined, QrcodeOutlined,
+  RedoOutlined, SaveOutlined, ScissorOutlined, SearchOutlined,
+  TableOutlined, UndoOutlined, WarningOutlined, ZoomInOutlined,
+  ZoomOutOutlined,
 } from "@ant-design/icons";
 import {
   addElement, defaultElement, moveElement, removeElement,
   updateElement, validateLocal,
 } from "./designerModel";
 import {
+  BARCODE_SYMBOLOGIES, CHART_TYPES, ELEMENT_LABELS, MATRIX_AGGREGATIONS,
   mm, PAGE_MM, printableWidthMm,
-  type ElementType, type ReportBand, type ReportDefinition,
-  type ReportElement,
+  type ChartType, type DatasetField, type ElementType, type ReportBand,
+  type ReportDefinition, type ReportElement,
 } from "./reportTypes";
 import "./reportDesigner.css";
 
@@ -41,13 +47,73 @@ const BAND_LABEL: Record<string, string> = {
   NO_DATA: "Không có dữ liệu",
 };
 
-const PALETTE: { type: ElementType; label: string; icon: React.ReactNode }[] = [
-  { type: "TEXT", label: "Nhãn chữ", icon: <FontSizeOutlined aria-hidden /> },
-  { type: "FIELD", label: "Trường", icon: <DatabaseOutlined aria-hidden /> },
-  { type: "TABLE", label: "Bảng", icon: <TableOutlined aria-hidden /> },
-  { type: "LINE", label: "Đường kẻ", icon: <MinusOutlined aria-hidden /> },
-  { type: "PAGE_NUMBER", label: "Số trang", icon: <NumberOutlined aria-hidden /> },
+type PaletteItem = { type: ElementType; icon: React.ReactNode };
+
+/** 23 element types in 5 groups; icon must read as the action at a glance. */
+const PALETTE_GROUPS: { label: string; items: PaletteItem[] }[] = [
+  {
+    label: "Chữ",
+    items: [
+      { type: "TEXT", icon: <FontSizeOutlined aria-hidden /> },
+      { type: "RICH_TEXT", icon: <AlignLeftOutlined aria-hidden /> },
+      { type: "HYPERLINK", icon: <LinkOutlined aria-hidden /> },
+      { type: "DATE_TIME", icon: <ClockCircleOutlined aria-hidden /> },
+    ],
+  },
+  {
+    label: "Dữ liệu",
+    items: [
+      { type: "FIELD", icon: <DatabaseOutlined aria-hidden /> },
+      { type: "TABLE", icon: <TableOutlined aria-hidden /> },
+      { type: "MATRIX", icon: <BorderInnerOutlined aria-hidden /> },
+      { type: "IMAGE", icon: <PictureOutlined aria-hidden /> },
+      { type: "CHECKBOX", icon: <CheckSquareOutlined aria-hidden /> },
+      { type: "SIGNATURE", icon: <EditOutlined aria-hidden /> },
+      { type: "SUBREPORT", icon: <FileTextOutlined aria-hidden /> },
+    ],
+  },
+  {
+    label: "Biểu đồ",
+    items: [
+      { type: "CHART", icon: <BarChartOutlined aria-hidden /> },
+      { type: "SPARKLINE", icon: <LineChartOutlined aria-hidden /> },
+      { type: "GAUGE", icon: <DashboardOutlined aria-hidden /> },
+      { type: "MAP", icon: <EnvironmentOutlined aria-hidden /> },
+    ],
+  },
+  {
+    label: "Mã",
+    items: [
+      { type: "BARCODE", icon: <BarcodeOutlined aria-hidden /> },
+      { type: "QR_CODE", icon: <QrcodeOutlined aria-hidden /> },
+    ],
+  },
+  {
+    label: "Trang",
+    items: [
+      { type: "LINE", icon: <MinusOutlined aria-hidden /> },
+      { type: "SHAPE", icon: <BorderOutlined aria-hidden /> },
+      { type: "CONTAINER", icon: <LayoutOutlined aria-hidden /> },
+      { type: "PAGE_NUMBER", icon: <NumberOutlined aria-hidden /> },
+      { type: "PAGE_BREAK", icon: <ScissorOutlined aria-hidden /> },
+      { type: "TOC", icon: <OrderedListOutlined aria-hidden /> },
+    ],
+  },
 ];
+
+const CHART_TYPE_LABEL: Record<ChartType, string> = {
+  COLUMN: "Cột", BAR: "Thanh ngang", LINE: "Đường",
+  AREA: "Vùng", PIE: "Tròn", DONUT: "Vành",
+};
+
+const AGGREGATION_LABEL: Record<string, string> = {
+  SUM: "Tổng", COUNT: "Đếm", AVERAGE: "Trung bình",
+  MIN: "Nhỏ nhất", MAX: "Lớn nhất",
+};
+
+const normalizeText = (value: string) => value
+  .toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+  .replace(/đ/g, "d");
 
 const FIELD_TYPE_LABEL: Record<string, string> = {
   STRING: "Chữ", NUMBER: "Số", MONEY: "Tiền", BOOLEAN: "Đúng/Sai",
@@ -61,6 +127,199 @@ const FORMAT_PRESETS = [
   { value: "dd/MM/yyyy", label: "31/12/2026" },
   { value: "dd/MM/yyyy HH:mm", label: "31/12/2026 14:30" },
 ];
+
+/** Canvas mocks: shape only, drawn with SVG/CSS in ds tokens — the real
+ * render is the server PDF, these just distinguish types while editing. */
+
+const hashSeed = (value: string) => {
+  let hash = 7;
+  for (const ch of value) hash = (hash * 31 + ch.charCodeAt(0)) % 9973;
+  return hash;
+};
+
+function BarcodeMock({ seed, showText, label }: {
+  seed: string; showText: boolean; label: string;
+}) {
+  let state = hashSeed(seed);
+  const bars: { x: number; w: number }[] = [];
+  let x = 0;
+  while (x < 116) {
+    state = (state * 37 + 11) % 9973;
+    const w = 1 + (state % 3);
+    if (state % 4 !== 0) bars.push({ x, w });
+    x += w + 1;
+  }
+  return (
+    <span className="rd-mock rd-mock-code">
+      <svg viewBox="0 0 120 40" preserveAspectRatio="none" aria-hidden>
+        {bars.map((bar, i) => (
+          <rect key={i} x={bar.x} y={0} width={bar.w} height={40} />
+        ))}
+      </svg>
+      {showText && <small>{label}</small>}
+    </span>
+  );
+}
+
+function QrMock({ seed }: { seed: string }) {
+  const size = 21;
+  let state = hashSeed(seed);
+  let path = "";
+  const finder = (fx: number, fy: number) =>
+    `M${fx} ${fy}h7v7h-7zM${fx + 1} ${fy + 1}h5v5h-5zM${fx + 2} ${fy + 2}h3v3h-3z`;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      state = (state * 41 + 17) % 9973;
+      const inFinder = (x < 8 && y < 8) || (x > 12 && y < 8)
+        || (x < 8 && y > 12);
+      if (!inFinder && state % 2 === 0) path += `M${x} ${y}h1v1h-1z`;
+    }
+  }
+  return (
+    <span className="rd-mock rd-mock-qr">
+      <svg viewBox={`0 0 ${size} ${size}`} aria-hidden>
+        <path d={path} />
+        <path fillRule="evenodd"
+          d={`${finder(0, 0)}${finder(14, 0)}${finder(0, 14)}`} />
+      </svg>
+    </span>
+  );
+}
+
+function ChartMock({ chartType, title }: {
+  chartType: ChartType; title?: string;
+}) {
+  const values = [38, 62, 45, 80, 56, 92];
+  const points = values.map((v, i) => `${8 + i * 21},${58 - v * 0.52}`).join(" ");
+  return (
+    <span className="rd-mock rd-mock-chart">
+      {title && <strong>{title}</strong>}
+      <svg viewBox="0 0 120 64"
+        preserveAspectRatio={chartType === "PIE" || chartType === "DONUT"
+          ? "xMidYMid meet" : "none"} aria-hidden>
+        {(chartType === "COLUMN") && values.map((v, i) => (
+          <rect key={i} className="rd-chart-bar"
+            x={6 + i * 19} y={60 - v * 0.56} width={12} height={v * 0.56} />
+        ))}
+        {chartType === "BAR" && values.map((v, i) => (
+          <rect key={i} className="rd-chart-bar"
+            x={4} y={3 + i * 10} width={v * 1.16} height={6} />
+        ))}
+        {chartType === "AREA" && (
+          <polygon className="rd-chart-area"
+            points={`8,60 ${points} 113,60`} />
+        )}
+        {(chartType === "LINE" || chartType === "AREA") && (
+          <polyline className="rd-chart-line" points={points} />
+        )}
+        {(chartType === "PIE" || chartType === "DONUT") && (
+          <>
+            <circle className="rd-chart-pie-a" cx={60} cy={32} r={24}
+              strokeDasharray="68 83" />
+            <circle className="rd-chart-pie-b" cx={60} cy={32} r={24}
+              strokeDasharray="45 106" strokeDashoffset={-68} />
+            <circle className="rd-chart-pie-c" cx={60} cy={32} r={24}
+              strokeDasharray="38 113" strokeDashoffset={-113} />
+          </>
+        )}
+        {chartType !== "PIE" && chartType !== "DONUT" && chartType !== "BAR" && (
+          <line className="rd-chart-axis" x1={2} y1={60} x2={118} y2={60} />
+        )}
+      </svg>
+    </span>
+  );
+}
+
+function SparklineMock() {
+  return (
+    <span className="rd-mock rd-mock-spark">
+      <svg viewBox="0 0 120 36" preserveAspectRatio="none" aria-hidden>
+        <polyline className="rd-chart-line"
+          points="2,28 20,20 38,24 56,12 74,17 92,7 118,11" />
+      </svg>
+    </span>
+  );
+}
+
+function GaugeMock({ min, max }: { min: number; max: number }) {
+  return (
+    <span className="rd-mock rd-mock-gauge">
+      <svg viewBox="0 0 120 72" aria-hidden>
+        <path className="rd-gauge-track" d="M14 62 A48 48 0 0 1 106 62" />
+        <path className="rd-gauge-value" d="M14 62 A48 48 0 0 1 84 24" />
+        <line className="rd-gauge-needle" x1={60} y1={62} x2={82} y2={30} />
+        <circle className="rd-gauge-hub" cx={60} cy={62} r={4} />
+      </svg>
+      <span className="rd-gauge-scale"><small>{min}</small><small>{max}</small></span>
+    </span>
+  );
+}
+
+function MapMock({ label }: { label: string }) {
+  return (
+    <span className="rd-mock rd-mock-map">
+      <svg viewBox="0 0 120 72" preserveAspectRatio="none" aria-hidden>
+        <path className="rd-map-road" d="M0 52 C30 40 55 58 82 34 L120 22" />
+        <path className="rd-map-road" d="M18 72 C28 44 44 30 70 0" />
+        <path className="rd-map-road rd-map-road-soft" d="M0 18 C40 26 78 12 120 40" />
+      </svg>
+      <EnvironmentOutlined aria-hidden className="rd-map-pin pin-a" />
+      <EnvironmentOutlined aria-hidden className="rd-map-pin pin-b" />
+      <EnvironmentOutlined aria-hidden className="rd-map-pin pin-c" />
+      {label && <small className="rd-map-label">{label}</small>}
+    </span>
+  );
+}
+
+function SignatureMock({ label }: { label: string }) {
+  return (
+    <span className="rd-mock rd-mock-signature">
+      <svg viewBox="0 0 120 36" preserveAspectRatio="none" aria-hidden>
+        <path className="rd-signature-line"
+          d="M8 26 C22 4 30 34 42 14 C52 0 58 30 72 16 C84 5 92 24 112 12" />
+      </svg>
+      <small>{label}</small>
+    </span>
+  );
+}
+
+function TocMock({ maxLevel }: { maxLevel: number }) {
+  const rows = [
+    { level: 1, page: 1 }, { level: 2, page: 2 }, { level: 2, page: 4 },
+    { level: 1, page: 6 }, { level: 2, page: 7 }, { level: 3, page: 9 },
+  ].filter((row) => row.level <= maxLevel);
+  return (
+    <span className="rd-mock rd-mock-toc">
+      {rows.map((row, i) => (
+        <span key={i} className="rd-toc-row"
+          style={{ paddingLeft: (row.level - 1) * 14 }}>
+          <span className="rd-toc-bar" style={{ width: `${52 - row.level * 8}%` }} />
+          <span className="rd-toc-dots" />
+          <small>{row.page}</small>
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function MatrixMock({ rowLabel, colLabel }: {
+  rowLabel: string; colLabel: string;
+}) {
+  return (
+    <span className="rd-mock rd-mock-matrix">
+      <span className="rd-matrix-row rd-matrix-head">
+        <span>{rowLabel}</span><span>{colLabel}</span><span>…</span>
+        <span>Tổng</span>
+      </span>
+      {[0, 1].map((row) => (
+        <span key={row} className="rd-matrix-row">
+          <span>{rowLabel} {row + 1}</span><span>…</span><span>…</span>
+          <span>…</span>
+        </span>
+      ))}
+    </span>
+  );
+}
 
 export type ReportExportFormat = "PDF" | "XLSX" | "DOCX";
 
@@ -96,6 +355,8 @@ export default function ReportDesigner({
   const [grid, setGrid] = useState(true);
   const [snap, setSnap] = useState(true);
   const [fieldQuery, setFieldQuery] = useState("");
+  const [paletteQuery, setPaletteQuery] = useState("");
+  const [leftTab, setLeftTab] = useState<"elements" | "data">("elements");
   const [exportFormat, setExportFormat] =
     useState<ReportExportFormat>("PDF");
   const [undoStack, setUndoStack] = useState<ReportDefinition[]>([]);
@@ -204,56 +465,199 @@ export default function ReportDesigner({
     || f.label.toLowerCase().includes(fieldQuery.toLowerCase())
     || f.key.toLowerCase().includes(fieldQuery.toLowerCase()));
 
+  const paletteGroups = PALETTE_GROUPS
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => {
+        const query = normalizeText(paletteQuery.trim());
+        return !query
+          || normalizeText(ELEMENT_LABELS[item.type]).includes(query)
+          || normalizeText(item.type).includes(query)
+          || normalizeText(group.label).includes(query);
+      }),
+    }))
+    .filter((group) => group.items.length > 0);
+
+  const fieldLabel = (key?: string) =>
+    value.dataset.fields.find((f) => f.key === key)?.label ?? "";
+
   const elementLabel = (element: ReportElement): string => {
-    if (element.type === "TEXT") return element.text ?? "Nhãn";
-    if (element.type === "FIELD") {
-      const field = value.dataset.fields.find(
-        (f) => f.key === element.expression?.ref);
-      return field?.label ?? "Trường dữ liệu";
+    switch (element.type) {
+      case "TEXT":
+      case "RICH_TEXT":
+      case "HYPERLINK":
+      case "SIGNATURE":
+        return element.text || ELEMENT_LABELS[element.type];
+      case "FIELD":
+      case "IMAGE":
+      case "DATE_TIME":
+      case "BARCODE":
+      case "QR_CODE":
+      case "GAUGE":
+        return fieldLabel(element.expression?.ref)
+          || ELEMENT_LABELS[element.type];
+      case "CHECKBOX":
+        return element.checkbox?.label || ELEMENT_LABELS.CHECKBOX;
+      case "CHART":
+        return element.chart?.title || ELEMENT_LABELS.CHART;
+      case "SUBREPORT":
+        return element.subreport?.reportKey || ELEMENT_LABELS.SUBREPORT;
+      default:
+        return ELEMENT_LABELS[element.type];
     }
-    if (element.type === "TABLE") return "Bảng dữ liệu";
-    if (element.type === "PAGE_NUMBER") return "Số trang";
-    if (element.type === "LINE") return "Đường kẻ";
-    return element.type;
   };
 
   const renderElementBody = (element: ReportElement) => {
-    if (element.type === "LINE") return <span className="rd-line" />;
-    if (element.type === "PAGE_NUMBER") return <>Trang 1</>;
-    if (element.type === "FIELD") {
-      return (
-        <span className="rd-field-chip">
-          <DatabaseOutlined aria-hidden />
-          {elementLabel(element)}
-        </span>
-      );
-    }
-    if (element.type === "TABLE" && element.table) {
-      const total = element.table.columns.reduce(
-        (s, c) => s + c.width.value, 0) || 1;
-      return (
-        <span className="rd-table">
-          <span className="rd-table-row rd-table-head">
-            {element.table.columns.map((c) => (
-              <span key={c.key} style={{ width: `${(c.width.value / total) * 100}%` }}>
-                {c.label}
-              </span>
-            ))}
+    switch (element.type) {
+      case "LINE":
+        return <span className="rd-line" />;
+      case "PAGE_NUMBER":
+        return <>Trang 1</>;
+      case "PAGE_BREAK":
+        return (
+          <span className="rd-mock rd-mock-break">
+            <span className="rd-break-line" />
+            <span className="rd-break-chip">
+              <ScissorOutlined aria-hidden /> Ngắt trang
+            </span>
+            <span className="rd-break-line" />
           </span>
-          {[0, 1].map((row) => (
-            <span key={row} className="rd-table-row">
-              {element.table!.columns.map((c) => (
+        );
+      case "FIELD":
+        return (
+          <span className="rd-field-chip">
+            <DatabaseOutlined aria-hidden />
+            {elementLabel(element)}
+          </span>
+        );
+      case "TEXT":
+        return <>{element.text}</>;
+      case "RICH_TEXT":
+        return <span className="rd-mock-rich">{element.text}</span>;
+      case "HYPERLINK":
+        return (
+          <span className="rd-mock-link">
+            <LinkOutlined aria-hidden /> {elementLabel(element)}
+          </span>
+        );
+      case "DATE_TIME":
+        return (
+          <span className="rd-mock-datetime">
+            <ClockCircleOutlined aria-hidden />
+            {element.format?.includes("HH")
+              ? "31/12/2026 14:30" : "31/12/2026"}
+          </span>
+        );
+      case "IMAGE":
+        return (
+          <span className="rd-mock rd-mock-image">
+            <PictureOutlined aria-hidden />
+            <small>{elementLabel(element)}</small>
+          </span>
+        );
+      case "SHAPE":
+        return <span className="rd-mock rd-mock-shape" />;
+      case "CONTAINER": {
+        const children = element.container?.children ?? [];
+        return (
+          <span className="rd-mock rd-mock-container">
+            <span className="rd-container-head">
+              <LayoutOutlined aria-hidden /> Khung chứa
+              <small>{children.length} phần tử</small>
+            </span>
+            {children.length > 0 && (
+              <span className="rd-container-children">
+                {children.map((child) => (
+                  <span key={child.key} className="rd-field-chip">
+                    {ELEMENT_LABELS[child.type]}
+                  </span>
+                ))}
+              </span>
+            )}
+          </span>
+        );
+      }
+      case "TABLE": {
+        if (!element.table) return <>{elementLabel(element)}</>;
+        const total = element.table.columns.reduce(
+          (sum, c) => sum + c.width.value, 0) || 1;
+        return (
+          <span className="rd-table">
+            <span className="rd-table-row rd-table-head">
+              {element.table.columns.map((c) => (
                 <span key={c.key}
                   style={{ width: `${(c.width.value / total) * 100}%` }}>
-                  {row === 0 ? "…" : ""}
+                  {c.label}
                 </span>
               ))}
             </span>
-          ))}
-        </span>
-      );
+            {[0, 1].map((row) => (
+              <span key={row} className="rd-table-row">
+                {element.table!.columns.map((c) => (
+                  <span key={c.key}
+                    style={{ width: `${(c.width.value / total) * 100}%` }}>
+                    {row === 0 ? "…" : ""}
+                  </span>
+                ))}
+              </span>
+            ))}
+          </span>
+        );
+      }
+      case "MATRIX":
+        return (
+          <MatrixMock
+            rowLabel={fieldLabel(element.matrix?.rowField) || "Hàng"}
+            colLabel={fieldLabel(element.matrix?.colField) || "Cột"} />
+        );
+      case "CHART":
+        return (
+          <ChartMock chartType={element.chart?.chartType ?? "COLUMN"}
+            title={element.chart?.title} />
+        );
+      case "SPARKLINE":
+        return <SparklineMock />;
+      case "GAUGE":
+        return (
+          <GaugeMock min={element.gauge?.min ?? 0}
+            max={element.gauge?.max ?? 100} />
+        );
+      case "MAP":
+        return <MapMock label={fieldLabel(element.map?.labelField)} />;
+      case "BARCODE":
+        return (
+          <BarcodeMock seed={element.key}
+            showText={element.barcode?.showText ?? true}
+            label={elementLabel(element)} />
+        );
+      case "QR_CODE":
+        return <QrMock seed={element.key} />;
+      case "CHECKBOX":
+        return (
+          <span className="rd-mock-checkbox">
+            <span className="rd-checkbox-box">
+              <CheckOutlined aria-hidden />
+            </span>
+            {elementLabel(element)}
+          </span>
+        );
+      case "SIGNATURE":
+        return <SignatureMock label={elementLabel(element)} />;
+      case "TOC":
+        return <TocMock maxLevel={element.toc?.maxLevel ?? 3} />;
+      case "SUBREPORT": {
+        const params = element.subreport?.parameters.length ?? 0;
+        return (
+          <span className="rd-mock rd-mock-subreport">
+            <FileTextOutlined aria-hidden />
+            <span>{elementLabel(element)}</span>
+            {params > 0 && <small>{params} tham số</small>}
+          </span>
+        );
+      }
+      default:
+        return <>{elementLabel(element)}</>;
     }
-    return <>{elementLabel(element)}</>;
   };
 
   const iconBtn = (
@@ -266,6 +670,62 @@ export default function ReportDesigner({
         icon={icon} disabled={opts.disabled || readOnly} onClick={onClick} />
     </Tooltip>
   );
+
+
+  type Expr = NonNullable<ReportElement["expression"]>;
+
+  const fieldOptions = (types?: DatasetField["type"][]) => {
+    const preferred = types
+      ? value.dataset.fields.filter((f) => types.includes(f.type)) : [];
+    const list = preferred.length > 0 ? preferred : value.dataset.fields;
+    return list.map((f) => ({ value: f.key, label: f.label }));
+  };
+
+  const propRow = (label: string, control: React.ReactNode) => (
+    <label className="rd-row"><span>{label}</span>{control}</label>
+  );
+
+  const fieldSelectRow = (
+    label: string, current: string | undefined,
+    onChange: (key: string) => void, types?: DatasetField["type"][],
+  ) => propRow(label, (
+    <Select size="small" showSearch placeholder="Chọn trường"
+      aria-label={label} value={current || undefined}
+      options={fieldOptions(types)} onChange={onChange} />
+  ));
+
+  const exprFieldRow = (
+    label: string, expr: Expr | undefined,
+    onChange: (expr: Expr) => void, types?: DatasetField["type"][],
+  ) => fieldSelectRow(label, expr?.ref,
+    (ref) => onChange({ kind: "FIELD", ref }), types);
+
+  const textRow = (
+    label: string, current: string, placeholder: string,
+    onChange: (text: string) => void, status?: "error",
+  ) => propRow(label, (
+    <Input size="small" value={current} placeholder={placeholder}
+      aria-label={label} status={status}
+      onChange={(e) => onChange(e.target.value)} />
+  ));
+
+  const numberRow = (
+    label: string, current: number, onChange: (value: number) => void,
+    min?: number, max?: number,
+  ) => propRow(label, (
+    <InputNumber size="small" value={current} min={min} max={max}
+      aria-label={label} className="rd-number-full"
+      onChange={(v) => onChange(v ?? min ?? 0)} />
+  ));
+
+  const selectRow = (
+    label: string, current: string,
+    options: { value: string; label: string }[],
+    onChange: (value: string) => void,
+  ) => propRow(label, (
+    <Select size="small" aria-label={label} value={current}
+      options={options} onChange={onChange} />
+  ));
 
   return (
     <div className="rd-root" data-region="report.designer">
@@ -338,88 +798,126 @@ export default function ReportDesigner({
       </div>
 
       <div className={`rd-workspace${mode === "preview" ? " preview" : ""}`}>
-        {/* Palette */}
+        {/* Palette / data */}
         {mode === "design" && (
-          <aside className="rd-panel rd-palette" aria-label="Phần tử">
-            <div className="rd-panel-head">Phần tử</div>
-            <div className="rd-palette-grid">
-              {PALETTE.map((item) => (
-                <button key={item.type} type="button" draggable={!readOnly}
-                  className="rd-tile" disabled={readOnly}
-                  title={`Thêm ${item.label.toLowerCase()} vào dải đang chọn`}
-                  onDragStart={(e) => e.dataTransfer.setData(
-                    "text/report-element", item.type)}
-                  onClick={() => activeBandKey
-                    && addToBand(activeBandKey, item.type)}>
-                  <span className="rd-tile-icon">{item.icon}</span>
-                  <span>{item.label}</span>
-                </button>
-              ))}
+          <aside className="rd-panel rd-palette" aria-label="Phần tử và dữ liệu">
+            <div className="rd-left-tabs">
+              <Segmented block size="small" value={leftTab}
+                onChange={(v) => setLeftTab(v as "elements" | "data")}
+                options={[
+                  { value: "elements", label: "Phần tử" },
+                  { value: "data", label: "Dữ liệu" },
+                ]} />
             </div>
-            <div className="rd-panel-head rd-panel-head-sub">Dữ liệu</div>
-            <div className="rd-source">
-              {dataSources.length > 0 ? (
-                <Select size="small" showSearch className="rd-source-select"
-                  aria-label="Nguồn dữ liệu"
-                  placeholder="Chọn nguồn dữ liệu"
-                  value={value.dataset.sourceKey || undefined}
-                  options={dataSources.map((s) => ({
-                    value: s.key, label: s.label,
-                  }))}
-                  onChange={(key) => {
-                    emit({
-                      ...value,
-                      dataset: { ...value.dataset, sourceKey: key },
-                    });
-                    onDataSourceChange?.(key);
-                  }} />
-              ) : (
-                <Input size="small" aria-label="Nguồn dữ liệu"
-                  placeholder="Mã nguồn dữ liệu"
-                  value={value.dataset.sourceKey}
-                  onChange={(e) => emit({
-                    ...value,
-                    dataset: { ...value.dataset, sourceKey: e.target.value },
-                  }, false)} />
-              )}
-            </div>
-            {value.dataset.fields.length > 8 && (
-              <div className="rd-field-search">
-                <Input size="small" allowClear
-                  prefix={<SearchOutlined aria-hidden />}
-                  placeholder="Tìm trường" aria-label="Tìm trường"
-                  value={fieldQuery}
-                  onChange={(e) => setFieldQuery(e.target.value)} />
-              </div>
-            )}
-            <div className="rd-fields">
-              {fields.length === 0 ? (
-                <div className="rd-empty">
-                  <DatabaseOutlined aria-hidden />
-                  <span>Chưa có trường dữ liệu</span>
+            {leftTab === "elements" ? (
+              <>
+                <div className="rd-palette-search">
+                  <Input size="small" allowClear
+                    prefix={<SearchOutlined aria-hidden />}
+                    placeholder="Tìm phần tử" aria-label="Tìm phần tử"
+                    value={paletteQuery}
+                    onChange={(e) => setPaletteQuery(e.target.value)} />
                 </div>
-              ) : fields.map((field) => (
-                <div key={field.key} className="rd-field" draggable={!readOnly}
-                  title="Kéo vào dải trên trang"
-                  onDragStart={(e) => e.dataTransfer.setData(
-                    "text/report-field", field.key)}
-                  onDoubleClick={() => activeBandKey
-                    && addToBand(activeBandKey, "FIELD", field.key)}>
-                  <HolderOutlined aria-hidden className="rd-grip" />
-                  {field.type === "DATE" || field.type === "DATETIME"
-                    ? <CalendarOutlined aria-hidden />
-                    : <DatabaseOutlined aria-hidden />}
-                  <span className="rd-field-name">{field.label}</span>
-                  {field.sensitive && (
-                    <LockOutlined aria-label="Trường nhạy cảm"
-                      className="rd-sensitive" />
+                <div className="rd-palette-scroll">
+                  {paletteGroups.length === 0 ? (
+                    <div className="rd-empty">
+                      <SearchOutlined aria-hidden />
+                      <span>Không tìm thấy phần tử</span>
+                    </div>
+                  ) : paletteGroups.map((group) => (
+                    <div key={group.label} className="rd-palette-group">
+                      <div className="rd-palette-group-head">{group.label}</div>
+                      <div className="rd-palette-grid">
+                        {group.items.map((item) => (
+                          <button key={item.type} type="button"
+                            draggable={!readOnly}
+                            className="rd-tile" disabled={readOnly}
+                            title={`Thêm ${ELEMENT_LABELS[item.type].toLowerCase()} vào dải đang chọn`}
+                            onDragStart={(e) => e.dataTransfer.setData(
+                              "text/report-element", item.type)}
+                            onClick={() => activeBandKey
+                              && addToBand(activeBandKey, item.type)}>
+                            <span className="rd-tile-icon">{item.icon}</span>
+                            <span className="rd-tile-label">
+                              {ELEMENT_LABELS[item.type]}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="rd-source">
+                  {dataSources.length > 0 ? (
+                    <Select size="small" showSearch className="rd-source-select"
+                      aria-label="Nguồn dữ liệu"
+                      placeholder="Chọn nguồn dữ liệu"
+                      value={value.dataset.sourceKey || undefined}
+                      options={dataSources.map((source) => ({
+                        value: source.key, label: source.label,
+                      }))}
+                      onChange={(key) => {
+                        emit({
+                          ...value,
+                          dataset: { ...value.dataset, sourceKey: key },
+                        });
+                        onDataSourceChange?.(key);
+                      }} />
+                  ) : (
+                    <Input size="small" aria-label="Nguồn dữ liệu"
+                      placeholder="Mã nguồn dữ liệu"
+                      value={value.dataset.sourceKey}
+                      onChange={(e) => emit({
+                        ...value,
+                        dataset: {
+                          ...value.dataset, sourceKey: e.target.value,
+                        },
+                      }, false)} />
                   )}
-                  <span className="rd-field-type">
-                    {FIELD_TYPE_LABEL[field.type] ?? field.type}
-                  </span>
                 </div>
-              ))}
-            </div>
+                {value.dataset.fields.length > 8 && (
+                  <div className="rd-field-search">
+                    <Input size="small" allowClear
+                      prefix={<SearchOutlined aria-hidden />}
+                      placeholder="Tìm trường" aria-label="Tìm trường"
+                      value={fieldQuery}
+                      onChange={(e) => setFieldQuery(e.target.value)} />
+                  </div>
+                )}
+                <div className="rd-fields">
+                  {fields.length === 0 ? (
+                    <div className="rd-empty">
+                      <DatabaseOutlined aria-hidden />
+                      <span>Chưa có trường dữ liệu</span>
+                    </div>
+                  ) : fields.map((field) => (
+                    <div key={field.key} className="rd-field"
+                      draggable={!readOnly}
+                      title="Kéo vào dải trên trang"
+                      onDragStart={(e) => e.dataTransfer.setData(
+                        "text/report-field", field.key)}
+                      onDoubleClick={() => activeBandKey
+                        && addToBand(activeBandKey, "FIELD", field.key)}>
+                      <HolderOutlined aria-hidden className="rd-grip" />
+                      {field.type === "DATE" || field.type === "DATETIME"
+                        ? <CalendarOutlined aria-hidden />
+                        : <DatabaseOutlined aria-hidden />}
+                      <span className="rd-field-name">{field.label}</span>
+                      {field.sensitive && (
+                        <LockOutlined aria-label="Trường nhạy cảm"
+                          className="rd-sensitive" />
+                      )}
+                      <span className="rd-field-type">
+                        {FIELD_TYPE_LABEL[field.type] ?? field.type}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
           </aside>
         )}
 
@@ -633,30 +1131,65 @@ export default function ReportDesigner({
                   <>
                     {propTab === "content" && (
                       <>
-                        {selected.type === "TEXT" && (
-                          <label className="rd-row">
-                            <span>Nội dung</span>
-                            <Input size="small" value={selected.text ?? ""}
-                              placeholder="Nhãn chữ"
-                              onChange={(e) => patchSelected({
-                                text: e.target.value,
-                              })} />
-                          </label>
-                        )}
-                        {selected.type === "FIELD" && (
-                          <label className="rd-row">
-                            <span>Trường</span>
-                            <Select size="small" showSearch
-                              placeholder="Chọn trường"
-                              value={selected.expression?.ref || undefined}
-                              options={value.dataset.fields.map((f) => ({
-                                value: f.key, label: f.label,
+                        {selected.type === "TEXT" && textRow(
+                          "Nội dung", selected.text ?? "", "Nhãn chữ",
+                          (text) => patchSelected({ text }))}
+                        {selected.type === "RICH_TEXT" && propRow("Nội dung", (
+                          <Input.TextArea size="small" rows={5}
+                            value={selected.text ?? ""}
+                            placeholder="Đoạn văn bản" aria-label="Nội dung"
+                            onChange={(e) => patchSelected({
+                              text: e.target.value,
+                            })} />
+                        ))}
+                        {selected.type === "FIELD" && exprFieldRow(
+                          "Trường", selected.expression,
+                          (expression) => patchSelected({ expression }))}
+                        {selected.type === "IMAGE" && exprFieldRow(
+                          "Trường ảnh", selected.expression,
+                          (expression) => patchSelected({ expression }),
+                          ["IMAGE_REF"])}
+                        {selected.type === "DATE_TIME" && (
+                          <>
+                            {exprFieldRow("Trường", selected.expression,
+                              (expression) => patchSelected({ expression }),
+                              ["DATETIME", "DATE"])}
+                            {selectRow("Hiển thị", selected.format ?? "",
+                              FORMAT_PRESETS,
+                              (format) => patchSelected({
+                                format: format || undefined,
                               }))}
-                              onChange={(ref) => patchSelected({
-                                expression: { kind: "FIELD", ref },
-                              })} />
-                          </label>
+                          </>
                         )}
+                        {selected.type === "HYPERLINK" && (
+                          <>
+                            {textRow("Nhãn", selected.text ?? "",
+                              "Xem chi tiết",
+                              (text) => patchSelected({ text }))}
+                            {textRow("Địa chỉ",
+                              selected.hyperlink?.url ?? "",
+                              "https://…",
+                              (url) => patchSelected({ hyperlink: { url } }),
+                              selected.hyperlink?.url
+                                && !selected.hyperlink.url.startsWith("https://")
+                                ? "error" : undefined)}
+                          </>
+                        )}
+                        {selected.type === "CHECKBOX" && (
+                          <>
+                            {textRow("Nhãn", selected.checkbox?.label ?? "",
+                              "Đã duyệt",
+                              (label) => patchSelected({
+                                checkbox: { label },
+                              }))}
+                            {exprFieldRow("Trường", selected.expression,
+                              (expression) => patchSelected({ expression }),
+                              ["BOOLEAN"])}
+                          </>
+                        )}
+                        {selected.type === "SIGNATURE" && textRow(
+                          "Người ký", selected.text ?? "", "Người ký",
+                          (text) => patchSelected({ text }))}
                         {selected.type === "TABLE" && selected.table && (
                           <div className="rd-columns">
                             {selected.table.columns.map((col, i) => (
@@ -702,10 +1235,252 @@ export default function ReportDesigner({
                             ))}
                           </div>
                         )}
-                        {selected.type !== "TEXT"
-                          && selected.type !== "FIELD"
-                          && selected.type !== "TABLE" && (
-                          <p className="rd-muted">{elementLabel(selected)}</p>
+                        {selected.type === "MATRIX" && selected.matrix && (
+                          <>
+                            {fieldSelectRow("Hàng", selected.matrix.rowField,
+                              (rowField) => patchSelected({
+                                matrix: { ...selected.matrix!, rowField },
+                              }))}
+                            {fieldSelectRow("Cột", selected.matrix.colField,
+                              (colField) => patchSelected({
+                                matrix: { ...selected.matrix!, colField },
+                              }))}
+                            {exprFieldRow("Giá trị",
+                              selected.matrix.valueExpression,
+                              (valueExpression) => patchSelected({
+                                matrix: {
+                                  ...selected.matrix!, valueExpression,
+                                },
+                              }), ["NUMBER", "MONEY"])}
+                            {selectRow("Tổng hợp", selected.matrix.aggregation,
+                              MATRIX_AGGREGATIONS.map((a) => ({
+                                value: a, label: AGGREGATION_LABEL[a],
+                              })),
+                              (aggregation) => patchSelected({
+                                matrix: {
+                                  ...selected.matrix!,
+                                  aggregation: aggregation as
+                                    typeof selected.matrix.aggregation,
+                                },
+                              }))}
+                          </>
+                        )}
+                        {selected.type === "CHART" && selected.chart && (
+                          <>
+                            {selectRow("Dạng", selected.chart.chartType,
+                              CHART_TYPES.map((t) => ({
+                                value: t, label: CHART_TYPE_LABEL[t],
+                              })),
+                              (chartType) => patchSelected({
+                                chart: {
+                                  ...selected.chart!,
+                                  chartType: chartType as ChartType,
+                                },
+                              }))}
+                            {textRow("Tiêu đề", selected.chart.title ?? "",
+                              "Biểu đồ",
+                              (title) => patchSelected({
+                                chart: { ...selected.chart!, title },
+                              }))}
+                            {exprFieldRow("Nhóm",
+                              selected.chart.categoryExpression,
+                              (categoryExpression) => patchSelected({
+                                chart: {
+                                  ...selected.chart!, categoryExpression,
+                                },
+                              }))}
+                            {exprFieldRow("Giá trị",
+                              selected.chart.valueExpression,
+                              (valueExpression) => patchSelected({
+                                chart: {
+                                  ...selected.chart!, valueExpression,
+                                },
+                              }), ["NUMBER", "MONEY"])}
+                          </>
+                        )}
+                        {selected.type === "SPARKLINE" && selected.sparkline && (
+                          <>
+                            {exprFieldRow("Nhóm",
+                              selected.sparkline.categoryExpression,
+                              (categoryExpression) => patchSelected({
+                                sparkline: {
+                                  ...selected.sparkline!, categoryExpression,
+                                },
+                              }))}
+                            {exprFieldRow("Giá trị",
+                              selected.sparkline.valueExpression,
+                              (valueExpression) => patchSelected({
+                                sparkline: {
+                                  ...selected.sparkline!, valueExpression,
+                                },
+                              }), ["NUMBER", "MONEY"])}
+                          </>
+                        )}
+                        {selected.type === "GAUGE" && selected.gauge && (
+                          <>
+                            {exprFieldRow("Giá trị", selected.expression,
+                              (expression) => patchSelected({ expression }),
+                              ["NUMBER", "MONEY"])}
+                            {numberRow("Nhỏ nhất", selected.gauge.min,
+                              (min) => patchSelected({
+                                gauge: { ...selected.gauge!, min },
+                              }))}
+                            {numberRow("Lớn nhất", selected.gauge.max,
+                              (max) => patchSelected({
+                                gauge: { ...selected.gauge!, max },
+                              }))}
+                          </>
+                        )}
+                        {selected.type === "MAP" && selected.map && (
+                          <>
+                            {fieldSelectRow("Vĩ độ",
+                              selected.map.latitudeField,
+                              (latitudeField) => patchSelected({
+                                map: { ...selected.map!, latitudeField },
+                              }), ["NUMBER"])}
+                            {fieldSelectRow("Kinh độ",
+                              selected.map.longitudeField,
+                              (longitudeField) => patchSelected({
+                                map: { ...selected.map!, longitudeField },
+                              }), ["NUMBER"])}
+                            {fieldSelectRow("Nhãn", selected.map.labelField,
+                              (labelField) => patchSelected({
+                                map: { ...selected.map!, labelField },
+                              }))}
+                          </>
+                        )}
+                        {selected.type === "BARCODE" && selected.barcode && (
+                          <>
+                            {selectRow("Chuẩn mã", selected.barcode.symbology,
+                              BARCODE_SYMBOLOGIES.map((s) => ({
+                                value: s, label: s,
+                              })),
+                              (symbology) => patchSelected({
+                                barcode: {
+                                  ...selected.barcode!,
+                                  symbology: symbology as
+                                    typeof selected.barcode.symbology,
+                                },
+                              }))}
+                            {exprFieldRow("Trường", selected.expression,
+                              (expression) => patchSelected({ expression }))}
+                            {propRow("Hiện mã", (
+                              <Switch size="small"
+                                checked={selected.barcode.showText}
+                                aria-label="Hiện mã"
+                                onChange={(showText) => patchSelected({
+                                  barcode: { ...selected.barcode!, showText },
+                                })} />
+                            ))}
+                          </>
+                        )}
+                        {selected.type === "QR_CODE" && exprFieldRow(
+                          "Trường", selected.expression,
+                          (expression) => patchSelected({ expression }))}
+                        {selected.type === "TOC" && selected.toc && numberRow(
+                          "Cấp tối đa", selected.toc.maxLevel,
+                          (maxLevel) => patchSelected({ toc: { maxLevel } }),
+                          1, 6)}
+                        {selected.type === "SUBREPORT" && selected.subreport && (
+                          <>
+                            {textRow("Báo cáo",
+                              selected.subreport.reportKey, "Mã báo cáo con",
+                              (reportKey) => patchSelected({
+                                subreport: {
+                                  ...selected.subreport!, reportKey,
+                                },
+                              }))}
+                            <div className="rd-params">
+                              {selected.subreport.parameters.map((param, i) => (
+                                <div key={i} className="rd-param">
+                                  <Input size="small" value={param.key}
+                                    placeholder="Tham số"
+                                    aria-label={`Tên tham số ${i + 1}`}
+                                    onChange={(e) => {
+                                      const parameters = selected.subreport!
+                                        .parameters.map((p, j) => j === i
+                                          ? { ...p, key: e.target.value } : p);
+                                      patchSelected({
+                                        subreport: {
+                                          ...selected.subreport!, parameters,
+                                        },
+                                      });
+                                    }} />
+                                  <Select size="small" showSearch
+                                    placeholder="Trường"
+                                    aria-label={`Trường tham số ${i + 1}`}
+                                    value={param.expression?.ref || undefined}
+                                    options={fieldOptions()}
+                                    onChange={(ref) => {
+                                      const parameters = selected.subreport!
+                                        .parameters.map((p, j) => j === i
+                                          ? {
+                                            ...p,
+                                            expression: {
+                                              kind: "FIELD" as const, ref,
+                                            },
+                                          } : p);
+                                      patchSelected({
+                                        subreport: {
+                                          ...selected.subreport!, parameters,
+                                        },
+                                      });
+                                    }} />
+                                  <Tooltip title="Xoá tham số">
+                                    <Button type="text" size="small" danger
+                                      aria-label="Xoá tham số"
+                                      icon={<DeleteOutlined aria-hidden />}
+                                      onClick={() => patchSelected({
+                                        subreport: {
+                                          ...selected.subreport!,
+                                          parameters: selected.subreport!
+                                            .parameters.filter(
+                                              (_, j) => j !== i),
+                                        },
+                                      })} />
+                                  </Tooltip>
+                                </div>
+                              ))}
+                              <Button size="small" type="dashed" block
+                                icon={<PlusOutlined aria-hidden />}
+                                onClick={() => patchSelected({
+                                  subreport: {
+                                    ...selected.subreport!,
+                                    parameters: [
+                                      ...selected.subreport!.parameters,
+                                      { key: "" },
+                                    ],
+                                  },
+                                })}>
+                                Thêm tham số
+                              </Button>
+                            </div>
+                          </>
+                        )}
+                        {selected.type === "CONTAINER" && (
+                          (selected.container?.children.length ?? 0) === 0 ? (
+                            <div className="rd-empty rd-empty-inline">
+                              <LayoutOutlined aria-hidden />
+                              <span>Chưa có phần tử trong khung</span>
+                            </div>
+                          ) : (
+                            <div className="rd-child-list">
+                              {selected.container!.children.map((child) => (
+                                <div key={child.key} className="rd-child">
+                                  <span>{ELEMENT_LABELS[child.type]}</span>
+                                  <small>{elementLabel(child)}</small>
+                                </div>
+                              ))}
+                            </div>
+                          )
+                        )}
+                        {(selected.type === "LINE"
+                          || selected.type === "SHAPE"
+                          || selected.type === "PAGE_NUMBER"
+                          || selected.type === "PAGE_BREAK") && (
+                          <p className="rd-muted">
+                            {ELEMENT_LABELS[selected.type]}
+                          </p>
                         )}
                       </>
                     )}
