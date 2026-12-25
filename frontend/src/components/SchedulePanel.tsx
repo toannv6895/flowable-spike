@@ -110,7 +110,7 @@ export function SchedulePanel({ identity }: { identity: Identity }) {
                 { title: tr('schedule.name'), dataIndex: 'name' },
                 { title: tr('schedule.status'), dataIndex: 'status',
                   render: (v: string) =>
-                    <Tag color={STATUS_COLOR[v]}>{tr(`schedule.status.${v}` as never)}</Tag> },
+                    <Tag color={STATUS_COLOR[v]}>{tr(`schedule.status${v.charAt(0) + v.slice(1).toLowerCase()}` as never)}</Tag> },
                 { title: tr('schedule.rrule'), dataIndex: 'rrule',
                   ellipsis: true },
                 { title: '', key: 'ops', width: 230, render: (_: unknown,
@@ -197,7 +197,7 @@ export function SchedulePanel({ identity }: { identity: Identity }) {
                   render: (v: string) => fmtLocal(v) },
                 { title: tr('schedule.status'), dataIndex: 'status',
                   render: (v: string) =>
-                    <Tag color={STATUS_COLOR[v]}>{tr(`schedule.status.${v}` as never)}</Tag> },
+                    <Tag color={STATUS_COLOR[v]}>{tr(`schedule.status${v.charAt(0) + v.slice(1).toLowerCase()}` as never)}</Tag> },
                 { title: tr('schedule.attempts'),
                   dataIndex: 'attempts' },
                 { title: '', key: 'ops', render: (_: unknown,

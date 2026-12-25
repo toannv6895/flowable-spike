@@ -282,8 +282,8 @@ export default function PagelessViewer({ value, parameters = {},
             .replace(",", "."))
           : sampleValue(f, row)])));
   const partialNote = real && feedState.rows.length < feedState.total
-    ? "Trên " + feedState.rows.length.toLocaleString("vi-VN")
-      + " dòng đã tải" : null;
+    ? t('reportPanels.pagelessPartialNote',
+        [feedState.rows.length.toLocaleString(intlLocale())]) : null;
   const numericOf = (v: unknown): number | null => {
     if (v == null || v === "") return null;
     const n = Number(v);
@@ -332,7 +332,7 @@ export default function PagelessViewer({ value, parameters = {},
           <thead><tr>
             <th>{fieldOf(rowKey)?.label ?? ""}</th>
             {pivot.cols.map((c) => <th key={c} className="num">{c}</th>)}
-            {showTotals && <th className="num">Tổng</th>}
+            {showTotals && <th className="num">{t('reportPanels.pagelessTotal')}</th>}
           </tr></thead>
           <tbody>
             {pivot.rows.map((r) => (
@@ -349,7 +349,7 @@ export default function PagelessViewer({ value, parameters = {},
             ))}
           </tbody>
           {showTotals && (
-            <tfoot><tr><td>Tổng</td>
+            <tfoot><tr><td>{t('reportPanels.pagelessTotal')}</td>
               {pivot.cols.map((c) => (
                 <td key={c} className="num">{fmtNum(pivot.colTotal(c))}</td>
               ))}
@@ -378,7 +378,7 @@ export default function PagelessViewer({ value, parameters = {},
       case "SIGNATURE":
         return (
           <div className="rd-pl-signature">
-            <span>{element.text ?? "Người ký"}</span>
+            <span>{element.text ?? t('reportPanels.pagelessSigner')}</span>
             <span className="rd-pl-signature-line" />
             <strong>{labelOf(exprRaw(element, row)) === "—"
               ? "" : labelOf(exprRaw(element, row))}</strong>
@@ -399,7 +399,7 @@ export default function PagelessViewer({ value, parameters = {},
           const totalKey = variable?.expression?.ref;
           return (
             <div className="rd-pl-field">
-              <span>{(totalKey ? fieldOf(totalKey)?.label : undefined) ?? "Tổng"}</span>
+              <span>{(totalKey ? fieldOf(totalKey)?.label : undefined) ?? t('reportPanels.pagelessTotal')}</span>
               <strong>
                 {real && totalKey && feedState.totals[totalKey] != null
                   ? formatPagelessTotal(feedState.totals[totalKey])
@@ -554,7 +554,7 @@ export default function PagelessViewer({ value, parameters = {},
                 <li key={d.label}><span>{d.label}</span>
                   <strong>{fmtNum(d.value)}</strong></li>
               ))}
-              {data.length === 0 && <li>Không có dữ liệu</li>}
+              {data.length === 0 && <li>{t('reportPanels.pagelessNoData')}</li>}
             </ul>
           );
         }
@@ -639,7 +639,7 @@ export default function PagelessViewer({ value, parameters = {},
       case "CHECKBOX": {
         const raw = exprRaw(element, row);
         const checked = raw === true || raw === "true"
-          || raw === "Có";
+          || raw === "\u0043\u00f3" || raw === "Yes";
         return (
           <div className="rd-pl-field">
             <span>{raw == null ? "☐" : checked ? "☑" : "☐"}{" "}

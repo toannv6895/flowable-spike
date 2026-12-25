@@ -41,7 +41,7 @@ export const round1 = (n: number) => Math.round(n * 10) / 10;
 
 export function normalizeSearch(text: string): string {
   return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-    .replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase().trim();
+    .replace(/\u0111/g, "d").replace(/\u0110/g, "D").toLowerCase().trim();
 }
 
 export function createEmptyReport(key: string, name: string): ReportDefinition {
@@ -138,7 +138,7 @@ export function defaultElement(
       return {
         ...base, width: w(140), height: mm(40),
         container: { children: [{
-          key: nextKey("text"), type: "TEXT", text: "Nội dung",
+          key: nextKey("text"), type: "TEXT", text: modelT("reportDesigner.content"),
           x: mm(4), y: mm(4), width: w(80), height: mm(8),
         }] },
       };
@@ -194,7 +194,7 @@ export function defaultElement(
       return {
         ...base, width: w(56), height: mm(40),
         expression: fieldExpr(numberField),
-        gauge: { min: 0, max: 100, label: "Mức đo" },
+        gauge: { min: 0, max: 100, label: modelT("reportDesigner.gaugeLabel") },
       };
     case "MAP": {
       const numberFields = def.dataset.fields.filter((f) => f.type === "NUMBER");
@@ -247,9 +247,9 @@ export function defaultElement(
     case "TOC":
       return { ...base, width: w(150), height: mm(48),
         toc: { maxLevel: 3, entries: [
-          { label: "Tổng quan", level: 1 },
-          { label: "Chi tiết", level: 1 },
-          { label: "Tổng kết", level: 1 },
+          { label: modelT("reportDesigner.overview"), level: 1 },
+          { label: modelT("reportDesigner.detail"), level: 1 },
+          { label: modelT("reportDesigner.summary"), level: 1 },
         ] } };
     case "SUBREPORT":
       return {
@@ -1721,26 +1721,26 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
         && band.type !== "TITLE" && band.type !== "SUMMARY") {
         issues.push({ code: "ELEMENT_PLACEMENT", severity: "error", ...at,
           property: "band",
-          message: ELEMENT_LABELS[element.type]
-            + ": chỉ đặt ở dải Tiêu đề hoặc Tổng kết" });
+          message: modelT("reportDesigner.validateBandOnlyTitleSummary",
+            [ELEMENT_LABELS[element.type]]) });
       }
       if (element.type === "TABLE" && band.type !== "DETAIL") {
         issues.push({ code: "ELEMENT_PLACEMENT", severity: "error", ...at,
           property: "band",
-          message: "Bảng: chỉ đặt ở dải Chi tiết" });
+          message: modelT("reportDesigner.validateTableDetailOnly") });
       }
       if (element.type === "PAGE_NUMBER"
         && band.type !== "PAGE_HEADER" && band.type !== "PAGE_FOOTER") {
         issues.push({ code: "ELEMENT_PLACEMENT", severity: "error", ...at,
           property: "band",
-          message: "Số trang: chỉ đặt ở Đầu trang hoặc Chân trang" });
+          message: modelT("reportDesigner.validatePageNumberBand") });
       }
       if (element.type === "PAGE_BREAK"
         && ["DETAIL", "PAGE_HEADER", "PAGE_FOOTER", "NO_DATA"]
           .includes(band.type)) {
         issues.push({ code: "ELEMENT_PLACEMENT", severity: "error", ...at,
           property: "band",
-          message: "Ngắt trang: không đặt ở dải này" });
+          message: modelT("reportDesigner.validatePageBreakBand") });
       }
       // Per-type checks for the 24-element catalog (server
       // validator stays authoritative).
@@ -1786,7 +1786,7 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
         case "DATE_TIME":
           // No expression = print time (server contract).
           if (element.expression) {
-            checkExpr(element.expression, "trường dữ liệu");
+            checkExpr(element.expression, modelT("reportDesigner.dataField"));
           }
           break;
         case "MATRIX": {
@@ -1930,7 +1930,7 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
                   || e.level < 1 || e.level > 3)))) {
             issues.push({ code: "TOC_ENTRIES", severity: "error", ...at,
               property: "toc",
-              message: "Mục lục: cần 1-100 mục có nhãn và cấp 1-3" });
+              message: modelT("reportDesigner.validateTocEntries") });
           }
           break;
         }
@@ -1944,7 +1944,7 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
             || children.some((c) => banned.includes(c.type))) {
             issues.push({ code: "CONTAINER_CHILDREN",
               severity: "error", ...at, property: "container",
-              message: "Khung chứa: cần 1-20 phần tử con đơn giản" });
+              message: modelT("reportDesigner.validateContainerChildren") });
           }
           break;
         }

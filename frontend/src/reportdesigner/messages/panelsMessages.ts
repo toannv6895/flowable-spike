@@ -154,6 +154,9 @@ export const panelsMessages = {
     'reportPanels.tableStepTotals': 'Tổng',
     'reportPanels.tableTitle': 'Bảng dữ liệu',
     'reportPanels.tableTotalForField': '{0} {1}',
+    'reportPanels.pagelessPartialNote': 'Trên {0} dòng đã tải',
+    'reportPanels.pagelessTotal': 'Tổng',
+    'reportPanels.pagelessSigner': 'Người ký',
   },
   en: {
     'reportPanels.commonCancel': 'Cancel',
@@ -301,5 +304,9 @@ export const panelsMessages = {
     'reportPanels.tableStepTotals': 'Totals',
     'reportPanels.tableTitle': 'Data table',
     'reportPanels.tableTotalForField': '{0} {1}',
+    'reportPanels.pagelessPartialNote': 'Over {0} loaded rows',
+    'reportPanels.pagelessTotal': 'Total',
+    'reportPanels.pagelessSigner': 'Signer',
+
   },
 } as const;

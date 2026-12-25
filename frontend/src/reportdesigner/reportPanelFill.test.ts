@@ -55,7 +55,9 @@ describe("report designer UI Gate 2026-12-25", () => {
     expect(tsx).toContain(
       "const leafText = !primary || primary.type !== \"TABLE\"");
   });
-  it("preview không tham số thì không panel phải trống", () => {
-    expect(tsx).toContain("(value.parameters ?? []).length > 0 ? previewPanel : null");
+  it("preview không panel phải; tham số ở thanh gọn trên canvas", () => {
+    expect(tsx).toContain('mode === "preview" ? null');
+    expect(tsx).toContain(
+      "const previewParamBar = (value.parameters ?? []).length > 0");
   });
 });

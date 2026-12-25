@@ -30,7 +30,7 @@ describe('P1 supplement elements', () => {
       expect(paletteFor('form').some((i) => i.type === type)).toBe(true);
       expect(paletteFor('page').some((i) => i.type === type)).toBe(true);
     }
-    expect(PALETTE).toHaveLength(97);
+    expect(PALETTE).toHaveLength(99); // +allocationPanel +ledgerHistory
   });
 
   it('createComponent seeds usable defaults', () => {

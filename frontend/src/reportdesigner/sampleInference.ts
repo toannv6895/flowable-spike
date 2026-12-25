@@ -60,15 +60,15 @@ function checkShape(node: unknown, depth: number, budget: { n: number }): void {
   }
   if (Array.isArray(node)) {
     if (depth > MAX_SAMPLE_DEPTH) {
-      throw new Error("Dữ liệu mẫu lồng quá sâu");
+      throw new Error(modelT("reportDesigner.sampleTooDeep"));
     }
     if (node.length > MAX_SAMPLE_ROWS * 10) {
-      throw new Error("Dữ liệu mẫu quá lớn");
+      throw new Error(modelT("reportDesigner.sampleTooLargePlain"));
     }
     node.forEach((item) => checkShape(item, depth + 1, budget));
   } else if (node !== null && typeof node === "object") {
     if (depth > MAX_SAMPLE_DEPTH) {
-      throw new Error("Dữ liệu mẫu lồng quá sâu");
+      throw new Error(modelT("reportDesigner.sampleTooDeep"));
     }
     for (const [key, value] of Object.entries(node)) {
       if (DANGEROUS.has(key)) {
@@ -77,15 +77,15 @@ function checkShape(node: unknown, depth: number, budget: { n: number }): void {
       if (!key.trim() || key.length > MAX_KEY_LENGTH
         || /[\u0000-\u001f\u007f]/.test(key)) {
         throw new Error(
-          `Tên trường mẫu không hợp lệ hoặc vượt quá ${MAX_KEY_LENGTH} ký tự`,
+          modelT("reportDesigner.sampleFieldNameTooLong", [MAX_KEY_LENGTH]),
         );
       }
       checkShape(value, depth + 1, budget);
     }
   } else if (typeof node === "string" && node.length > MAX_STRING_LENGTH) {
-    throw new Error("Chuỗi trong dữ liệu mẫu quá dài");
+    throw new Error(modelT("reportDesigner.sampleStringTooLong"));
   } else if (typeof node === "number" && !Number.isFinite(node)) {
-    throw new Error("Số trong dữ liệu mẫu không hợp lệ");
+    throw new Error(modelT("reportDesigner.sampleNumberInvalid"));
   }
 }
 
@@ -152,7 +152,7 @@ function sensitiveHint(segments: string[]): boolean {
   for (const segment of segments) {
     const plain = segment.normalize("NFD")
       .replace(/[\u0300-\u036f]/g, "")
-      .replace(/đ/g, "d").replace(/Đ/g, "D")
+      .replace(/\u0111/g, "d").replace(/\u0110/g, "D")
       .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
       .toLowerCase();
     tokens.push(...plain.split(/[^a-z0-9]+/).filter(Boolean));
@@ -229,7 +229,7 @@ export function inferSample(
           if (!acc.emptyWarned) {
             acc.emptyWarned = true;
             problems.push(
-              `Trường ${display} là đối tượng rỗng trong dữ liệu mẫu`,
+              modelT("reportDesigner.sampleEmptyObject", [display]),
             );
           }
         } else {
@@ -246,8 +246,8 @@ export function inferSample(
           acc.childArrayWarned = true;
           const kind = value.some((v) => v !== null && typeof v === "object")
             ? (value.some((v) => v === null || typeof v !== "object")
-              ? "lẫn phần tử" : "đối tượng")
-            : value.length ? "giá trị đơn" : "rỗng";
+              ? modelT("reportDesigner.sampleKindMixed") : modelT("reportDesigner.sampleKindObject"))
+            : value.length ? modelT("reportDesigner.sampleKindScalar") : modelT("reportDesigner.sampleKindEmpty");
           problems.push(
             modelT("reportDesigner.sampleChildArray",
               [segments.join(".") + " (" + kind + ")"]),
@@ -262,7 +262,7 @@ export function inferSample(
   };
   rows.forEach((row) => collect(row, [], 1));
   if (byPath.size > MAX_SAMPLE_FIELDS) {
-    throw new Error(`Dữ liệu mẫu vượt quá ${MAX_SAMPLE_FIELDS} trường`);
+    throw new Error(modelT("reportDesigner.sampleTooManyFields", [MAX_SAMPLE_FIELDS]));
   }
   const used = new Set<string>();
   const fields: SampleContractField[] = [];

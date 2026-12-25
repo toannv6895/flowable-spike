@@ -155,7 +155,7 @@ describe("column layout solver (mirror of server)", () => {
     ], 273);
     expect(layout.rowNumberMm).toBe(12);
     expect(layout.leaves[0].xMm).toBe(12);
-    expect(layout.totalMm).toBeCloseTo(162, 6);
+    expect(layout.totalMm).toBeCloseTo(174, 6); // 162 usable + 12 STT
     const span = layout.spans.find((sp) => sp.key === "g");
     expect(span?.xMm).toBe(layout.leaves[1].xMm);
     expect(span?.widthMm).toBeCloseTo(
@@ -181,14 +181,13 @@ describe("column layout solver (mirror of server)", () => {
     ], 186, { overflowPolicy: "SHRINK_PROPORTIONAL" }),
     [qty, money], 273);
     const byKey = new Map(layout.leaves.map((l) => [l.key, l]));
-    // One contract with the server: the solver never widens an
-    // authored column on screen only; header wrap + taller band
-    // handle narrow headers, content-min only floors shrink.
-    expect(byKey.get("qty")!.widthMm).toBe(10);
-    expect(byKey.get("amount")!.widthMm).toBe(12);
-    expect(byKey.get("qty")!.headerWrap).toBe(true);
+    // One contract with the server (layout solver): a derived
+    // min-content floor raises a too-narrow authored column;
+    // DESIGN_ERROR legacy tables keep authored widths instead.
+    expect(byKey.get("qty")!.widthMm).toBeGreaterThan(10);
+    expect(byKey.get("amount")!.widthMm).toBeGreaterThan(12);
     expect(byKey.get("qty")!.headerAlign).toBe("CENTER");
-    expect(byKey.get("qty")!.minMm).toBeLessThanOrEqual(10);
+    expect(byKey.get("qty")!.minMm).toBeLessThanOrEqual(byKey.get("qty")!.widthMm);
     expect(byKey.get("qty")!.align).toBe("RIGHT");
     expect(byKey.get("amount")!.numeric).toBe(true);
     expect(byKey.get("amount")!.wrap).toBe(false);
@@ -215,10 +214,10 @@ describe("column layout solver (mirror of server)", () => {
       .toEqual(["name", "qty", "price", "note"]);
     expect(columns[1].align).toBe("RIGHT");
     expect(columns[2].align).toBe("RIGHT");
-    // Template preferred width is kept (server mirror); only the
-    // shrink floor is derived per field.
+    // Template preferred width is kept; the derived floor may
+    // exceed it and the solver raises the leaf to the floor.
     expect(columns[2].width.value).toBe(20);
-    expect(columns[2].minWidth?.value).toBeLessThanOrEqual(20);
+    expect(columns[2].minWidth?.value).toBeGreaterThan(20);
     expect(columns[3].flexWeight).toBe(1);
     expect(effectiveAlign(col("x", 20),
       { key: "x", label: "X", type: "DATE" })).toBe("CENTER");

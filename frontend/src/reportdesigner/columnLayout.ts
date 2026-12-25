@@ -238,7 +238,7 @@ export function columnContentMinMm(
       : field?.type === "DATE" ? FORMAT_SAMPLE["dd/MM/yyyy"]
       : field?.type === "DATETIME"
         ? FORMAT_SAMPLE["dd/MM/yyyy HH:mm"]
-      : field?.type === "BOOLEAN" ? "Không" : undefined);
+      : field?.type === "BOOLEAN" ? modelT("reportDesigner.no") : undefined);
   if (sample) {
     needed = Math.max(needed,
       measureTextMm(sample, false) + cellPaddingMm);
@@ -295,7 +295,7 @@ export function formatCellValue(
   if (value == null || value === "") return "—";
   const pattern = format ?? field?.format;
   if (field?.type === "BOOLEAN") {
-    return value === true || value === "true" ? "Có" : "Không";
+    return value === true || value === "true" ? modelT("reportDesigner.yes") : modelT("reportDesigner.no");
   }
   if (field?.type === "DATE" || field?.type === "DATETIME"
       || (pattern && DATE_FORMATS.has(pattern))) {
@@ -453,7 +453,7 @@ export function solveTableLayout(
     if (max > 0 && (explicitMin ?? contentMin) > max + EPS
         && !column.fixed) {
       diagnostics.push({ code: "MIN_GT_MAX", error: true,
-        message: "Chiều rộng tối thiểu lớn hơn chiều rộng tối đa" });
+        message: modelT("reportDesigner.columnMinGtMax") });
     }
     // Min-content floor: raised unless fixed or an explicit
     // minWidth declares the author's own floor; maxWidth caps.
@@ -657,8 +657,7 @@ export function solveTableLayout(
           // Hidden/unknown/dynamic-template leaf: design error,
           // never a silently dropped group header (server mirror).
           diagnostics.push({ code: "GROUP_LEAF", error: true,
-            message: "Nhóm cột chứa cột không hiển thị, cột mẫu "
-              + "động hoặc cột không tồn tại" });
+            message: modelT("reportDesigner.columnGroupInvalid") });
           ok = false;
         }
       } else {
