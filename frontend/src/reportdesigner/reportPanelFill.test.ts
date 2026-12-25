@@ -33,7 +33,10 @@ describe("report designer panel fill", () => {
     expect(tsx).not.toContain(
       '<div className="rd-group-title">Xuất báo cáo</div>');
     expect(tsx).toContain("onClick={() => setExportOpen(true)}");
-    expect(tsx).toContain('<Modal open={exportOpen} title="Xuất báo cáo"');
+    // Dialog Xuất căn giữa desktop, không lệch trên (antd mặc định
+    // top 100px khi thiếu centered).
+    expect(tsx).toContain(
+      '<Modal centered open={exportOpen} title="Xuất báo cáo"');
     expect(tsx).toContain('aria-label="Định dạng xuất"');
     // Combobox lấy nhãn từ EXPORT_LABEL: PDF / Excel / Word.
     const ui = readFileSync("src/reportdesigner/designerUi.ts", "utf8");
