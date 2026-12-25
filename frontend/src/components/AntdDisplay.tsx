@@ -2462,7 +2462,8 @@ function formBoundFields(
           : component.type === 'accordion' ? component.sections : undefined;
       if (sections) {
         sections.forEach((section) => walk(section.components));
-      } else if ((component.type === 'panel' || component.type === 'modal')
+      } else if ((component.type === 'panel' || component.type === 'modal'
+        || component.type === 'sidePanel')
         && component.components) {
         walk(component.components);
       } else if (component.variable && !component.ignored) {

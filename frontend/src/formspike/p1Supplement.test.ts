@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { FormComponent } from './schema';
 import {
   configProblems, duplicateGroups, initialsOf, isSafeInternalHref,
-  isSafeMediaSrc, splitOverflow, validateP1SupplementValue, versionDiff,
+  isSafeMediaSrc, splitCommandOverflow, splitOverflow,
+  validateP1SupplementValue, versionDiff, visibleCommandItems,
+  visibleNavigationItems,
 } from './p1Supplement';
 import { createComponent, PALETTE, paletteFor } from './builder';
 
@@ -27,7 +29,7 @@ describe('P1 supplement elements', () => {
       expect(paletteFor('form').some((i) => i.type === type)).toBe(true);
       expect(paletteFor('page').some((i) => i.type === type)).toBe(true);
     }
-    expect(PALETTE).toHaveLength(95);
+    expect(PALETTE).toHaveLength(97);
   });
 
   it('createComponent seeds usable defaults', () => {
@@ -90,6 +92,43 @@ describe('P1 supplement elements', () => {
       { id: 'v2', label: 'V1', version: '2', status: 'approved' },
       'vi',
     ).map((r) => r.field)).toEqual(['Phiên bản', 'Trạng thái']);
+  });
+
+  it('commandBar/sidePanel defaults, permission projection, overflow', () => {
+    const bar = createComponent('commandBar', []);
+    expect(bar.variable).toBeUndefined();
+    expect(bar.commandBar?.items?.filter((i) => i.primary)).toHaveLength(1);
+    const panel = createComponent('sidePanel', []);
+    expect(panel.sidePanel).toMatchObject({ side: 'left', width: 280 });
+    expect(panel.components?.[0].type).toBe('navigationBar');
+    expect(visibleCommandItems([
+      { id: 'a', label: 'A' },
+      { id: 'secret', label: 'S', permissionGroups: ['admin'] },
+      { id: 'menu', label: 'M', kind: 'menu', children: [
+        { id: 'x', label: 'X', permissionGroups: ['admin'] },
+      ] },
+    ], ['sales']).map((i) => i.id)).toEqual(['a']);
+    expect(visibleNavigationItems([
+      { id: 'parent', label: 'P', children: [
+        { id: 'x', label: 'X', permissionGroups: ['admin'] },
+      ] },
+    ], []).length).toBe(0);
+    const split = splitCommandOverflow([
+      { id: 'low', label: 'Low' },
+      { id: 'create', label: 'Create', primary: true },
+      { id: 'search', label: 'Search', kind: 'search' },
+    ], 2);
+    expect(split.visible.map((i) => i.id)).toEqual(['create', 'search']);
+    expect(configProblems({
+      id: 'c1', type: 'commandBar', label: 'Bar',
+      commandBar: { items: [
+        { id: 'a', label: 'A', primary: true,
+          action: { kind: 'navigate', href: 'https://evil.example' } },
+        { id: 'b', label: 'B', primary: true },
+      ] },
+    })).toEqual(expect.arrayContaining([
+      'commandBar href', 'commandBar primary',
+    ]));
   });
 
   it('overflow keeps breadcrumb last item; initials; config problems', () => {

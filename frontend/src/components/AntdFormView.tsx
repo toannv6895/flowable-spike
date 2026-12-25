@@ -163,7 +163,10 @@ const P1SupplementField = lazy(
   () => import('./elements/P1SupplementField'));
 const P1_SUPPLEMENT_TYPE_SET = new Set([
   'navigationBar', 'recordSummary', 'mediaViewer', 'operationsPanel',
+  'commandBar',
 ]);
+const SidePanelShell = lazy(() => import('./elements/P1SupplementField')
+  .then((module) => ({ default: module.SidePanelShell })));
 
 // Renderer antd + ProComponents cho schema riêng (thay antd hoàn toàn).
 // Schema/backend/builder giữ nguyên; file này + AntdDisplay là lớp renderer.
@@ -1249,11 +1252,17 @@ function FieldControl(props: {
     case 'navigationBar':
     case 'mediaViewer':
     case 'operationsPanel':
+    case 'commandBar':
       return (
         <Suspense fallback={<Spin />}>
           <P1SupplementField component={c} locale={ctx.locale}
             disabled={props.disabled} value={props.value}
             values={ctx.values} identity={ctx.identity}
+            userGroups={ctx.userGroups}
+            onSiblingChange={(patch) => {
+              ctx.form.setFieldsValue(patch);
+              ctx.setValues((prev) => ({ ...prev, ...patch }));
+            }}
             onChange={props.onChange} />
         </Suspense>
       );
@@ -1893,12 +1902,41 @@ function renderComponent(
               detailActionScope(scope, row), null, disabledHere);
           }} />
       );
+    case 'commandBar':
+      return withEvents((
+        <div className={componentClassName(c, 'flw-styled')}
+          style={componentCssStyle(c.style)}>
+          <Suspense fallback={<Spin />}>
+            <P1SupplementField component={c} locale={ctx.locale}
+              disabled={disabledHere} values={scope}
+              identity={ctx.identity} userGroups={ctx.userGroups}
+              onSiblingChange={(patch) => {
+                ctx.form.setFieldsValue(patch);
+                ctx.setValues((prev) => ({ ...prev, ...patch }));
+              }} />
+          </Suspense>
+        </div>
+      ));
     case 'panel':
       return (
         <Card size="small" title={label || undefined}
           className={componentClassName(c)} style={componentCssStyle(c.style)}>
           {renderList(c.components ?? [], scope)}
         </Card>
+      );
+    case 'sidePanel':
+      return (
+        <Suspense fallback={<Spin />}>
+          <SidePanelShell component={c} locale={ctx.locale}
+            disabled={disabledHere} values={scope}
+            identity={ctx.identity} userGroups={ctx.userGroups}>
+            {label ? (
+              <Typography.Text strong style={{ display: 'block',
+                marginBottom: 8 }}>{label}</Typography.Text>
+            ) : null}
+            {renderList(c.components ?? [], scope, namePath, disabledHere)}
+          </SidePanelShell>
+        </Suspense>
       );
     case 'tabs':
       return <TabsView ctx={ctx} component={c} scope={scope}

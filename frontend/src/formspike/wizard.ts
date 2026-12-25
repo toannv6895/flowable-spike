@@ -162,7 +162,8 @@ function validateComponents(
       }
       continue;
     }
-    if ((component.type === 'panel' || component.type === 'modal')
+    if ((component.type === 'panel' || component.type === 'modal'
+        || component.type === 'sidePanel')
       && component.components) {
       validateComponents(component.components, values, locale, errors, prefix, options);
       continue;

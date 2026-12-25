@@ -2054,7 +2054,8 @@ public class FormDefinitionValidator {
     private void validateContainer(JsonNode component, String type,
                                    List<ValidationProblem> problems,
                                    Set<String> componentIds, Set<String> variables, int depth) {
-        if (ComponentTypes.PANEL.equals(type) || ComponentTypes.MODAL.equals(type)) {
+        if (ComponentTypes.PANEL.equals(type) || ComponentTypes.MODAL.equals(type)
+                || ComponentTypes.SIDE_PANEL.equals(type)) {
             if (ComponentTypes.MODAL.equals(type)) {
                 JsonNode triggerLabel = component.get(FormFields.TRIGGER_LABEL);
                 if (triggerLabel != null && !triggerLabel.isNull()

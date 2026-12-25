@@ -664,7 +664,8 @@ export function normalizeInitialVariables(
     for (const component of components) {
       // Container phẳng (panel/tabs/wizard/accordion/modal): biến con
       // cùng target.
-      if ((component.type === 'panel' || component.type === 'modal')
+      if ((component.type === 'panel' || component.type === 'modal'
+        || component.type === 'sidePanel')
         && component.components) {
         applyTo(component.components, target);
         continue;

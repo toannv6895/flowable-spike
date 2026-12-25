@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  firstPage, homepageHash, isSelected, pageHash, pageLabel, parsePageHash,
+  filterWorkspaceApps, firstPage, homepageHash, isSelected,
+  normalizeWorkspaceLayout, pageHash, pageLabel, parsePageHash,
   slugify, sortApps, workspaceTheme,
 } from './logic';
 import { WorkspaceAppSummary } from './api';
@@ -12,6 +13,7 @@ const app = (urlSegment: string, order: number, pages: [string, number][]):
   urlSegment,
   icon: 'appstore',
   theme: 'default',
+  layout: { preset: 'left', sidebarWidth: 232, defaultCollapsed: false, showTitle: true, showSearch: false },
   order,
   pages: pages.map(([pageUrl, pageOrder]) => ({
     pageKey: pageUrl,
@@ -81,5 +83,29 @@ describe('workspace app theme', () => {
     expect(workspaceTheme('light').name).toBe('light');
     expect(workspaceTheme('whatever').name).toBe('default');
     expect(workspaceTheme(undefined).name).toBe('default');
+  });
+});
+
+
+describe('workspace app layout', () => {
+  it('normalizes preset/width and defaults legacy config', () => {
+    expect(normalizeWorkspaceLayout(undefined)).toEqual({
+      preset: 'left', sidebarWidth: 232, defaultCollapsed: false,
+      showTitle: true, showSearch: false,
+    });
+    expect(normalizeWorkspaceLayout({
+      preset: 'top', sidebarWidth: 999, defaultCollapsed: true,
+      showTitle: false, showSearch: true,
+    })).toEqual({
+      preset: 'top', sidebarWidth: 420, defaultCollapsed: true,
+      showTitle: false, showSearch: true,
+    });
+  });
+
+  it('filters visible menu by app/page without diacritics', () => {
+    const apps = [app('loan', 10, [['dashboard', 10], ['queue', 20]])];
+    expect(filterWorkspaceApps(apps, 'trang dashboard', 'vi')[0].pages)
+      .toHaveLength(1);
+    expect(filterWorkspaceApps(apps, 'khong-co', 'vi')).toEqual([]);
   });
 });

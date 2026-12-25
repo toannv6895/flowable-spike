@@ -46,6 +46,8 @@ public class WorkspaceAppConfigEntity {
     private String groupsAccessJson;
     @Column(name = "pages_json", length = 100000)
     private String pagesJson;
+    @Column(name = "layout_json", length = 2000)
+    private String layoutJson;
     @Column(nullable = false)
     private int version;
     @Column(name = "updated_at", nullable = false)
@@ -57,7 +59,8 @@ public class WorkspaceAppConfigEntity {
     public WorkspaceAppConfigEntity(String tenantId, String workspaceKey, String appKey,
                                boolean enabled, String urlSegment, String icon, String theme,
                                int sortOrder, String usersAccessJson, String groupsAccessJson,
-                               String pagesJson, int version, Instant updatedAt) {
+                               String pagesJson, String layoutJson,
+                               int version, Instant updatedAt) {
         this.tenantId = tenantId;
         this.workspaceKey = workspaceKey;
         this.appKey = appKey;
@@ -69,6 +72,7 @@ public class WorkspaceAppConfigEntity {
         this.usersAccessJson = usersAccessJson;
         this.groupsAccessJson = groupsAccessJson;
         this.pagesJson = pagesJson;
+        this.layoutJson = layoutJson;
         this.version = version;
         this.updatedAt = updatedAt;
     }
@@ -76,7 +80,8 @@ public class WorkspaceAppConfigEntity {
     /** Applies a validated configuration update in place. */
     public void update(String workspaceKey, boolean enabled, String urlSegment, String icon,
                        String theme, int sortOrder, String usersAccessJson,
-                       String groupsAccessJson, String pagesJson, Instant now) {
+                       String groupsAccessJson, String pagesJson,
+                       String layoutJson, Instant now) {
         this.workspaceKey = workspaceKey;
         this.enabled = enabled;
         this.urlSegment = urlSegment;
@@ -86,6 +91,7 @@ public class WorkspaceAppConfigEntity {
         this.usersAccessJson = usersAccessJson;
         this.groupsAccessJson = groupsAccessJson;
         this.pagesJson = pagesJson;
+        this.layoutJson = layoutJson;
         this.version += 1;
         this.updatedAt = now;
     }
@@ -101,6 +107,7 @@ public class WorkspaceAppConfigEntity {
     public String getUsersAccessJson() { return usersAccessJson; }
     public String getGroupsAccessJson() { return groupsAccessJson; }
     public String getPagesJson() { return pagesJson; }
+    public String getLayoutJson() { return layoutJson; }
     public int getVersion() { return version; }
     public Instant getUpdatedAt() { return updatedAt; }
 }

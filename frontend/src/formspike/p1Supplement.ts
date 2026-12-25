@@ -3,10 +3,12 @@ import {
 } from './schema';
 
 export type {
-  MediaAnnotation, MediaItem, MediaViewerConfig, NavigationBarConfig,
-  NavigationItem, OperationItem, OperationsPanelConfig, PersonaItem,
-  RecordSummaryConfig, SummaryField,
+  CommandAction, CommandBarConfig, CommandItem, MediaAnnotation,
+  MediaItem, MediaViewerConfig, NavigationBarConfig, NavigationItem,
+  OperationItem, OperationsPanelConfig, PersonaItem, RecordSummaryConfig,
+  SidePanelConfig, SummaryField,
 } from './schema';
+import type { CommandItem, NavigationItem } from './schema';
 
 // P1 bổ sung (own-decision, desktop): 4 type hợp nhất thay vì thêm
 // hàng chục palette trùng nhau. navigationBar = breadcrumb/context/
@@ -18,6 +20,7 @@ export type {
 
 export const P1_SUPPLEMENT_TYPES = [
   'navigationBar', 'recordSummary', 'mediaViewer', 'operationsPanel',
+  'commandBar', 'sidePanel',
 ] as const;
 export type P1SupplementType = (typeof P1_SUPPLEMENT_TYPES)[number];
 
@@ -106,7 +109,9 @@ export function validateP1SupplementValue(
     case 'navigationBar': return validateNavigationValue(component, value);
     case 'mediaViewer': return validateMediaValue(component, value);
     case 'operationsPanel': return validateOperationsValue(component, value);
-    case 'recordSummary': return value === undefined || value === null;
+    case 'recordSummary':
+    case 'commandBar':
+    case 'sidePanel': return value === undefined || value === null;
     default: return true;
   }
 }
@@ -124,6 +129,57 @@ export function splitOverflow<T>(
     };
   }
   return { visible: items.slice(0, max), overflow: items.slice(max) };
+}
+
+/** Ẩn mục không quyền; parent chỉ còn khi còn child nhìn thấy. */
+export function visibleNavigationItems(
+  items: NavigationItem[], userGroups: string[] = [],
+): NavigationItem[] {
+  return items.flatMap((item) => {
+    if (item.permissionGroups?.length
+      && !item.permissionGroups.some((g) => userGroups.includes(g))) {
+      return [];
+    }
+    const children = item.children
+      ? visibleNavigationItems(item.children, userGroups) : undefined;
+    if (item.children?.length && !children?.length && !item.href) return [];
+    return [{ ...item, children }];
+  });
+}
+
+export function visibleCommandItems(
+  items: CommandItem[], userGroups: string[] = [],
+): CommandItem[] {
+  return items.flatMap((item) => {
+    if (item.permissionGroups?.length
+      && !item.permissionGroups.some((g) => userGroups.includes(g))) {
+      return [];
+    }
+    const children = item.children
+      ? visibleCommandItems(item.children, userGroups) : undefined;
+    if ((item.kind === 'menu' || item.children?.length)
+      && !children?.length) return [];
+    return [{ ...item, children }];
+  });
+}
+
+/** Overflow xác định: priority cao + primary/search giữ trước, thứ tự gốc ổn định. */
+export function splitCommandOverflow(
+  items: CommandItem[], maxVisible: number,
+): { visible: CommandItem[]; overflow: CommandItem[] } {
+  const max = Math.max(1, Math.min(20, maxVisible || 6));
+  if (items.length <= max) return { visible: items, overflow: [] };
+  const ranked = items.map((item, index) => ({
+    item, index,
+    score: (item.primary ? 1000 : 0)
+      + (item.kind === 'search' ? 500 : 0)
+      + (item.priority ?? 0),
+  })).sort((a, b) => b.score - a.score || a.index - b.index);
+  const keep = new Set(ranked.slice(0, max).map((r) => r.item.id));
+  return {
+    visible: items.filter((i) => keep.has(i.id)),
+    overflow: items.filter((i) => !keep.has(i.id)),
+  };
 }
 
 export function initialsOf(name: string): string {
@@ -226,6 +282,37 @@ export function configProblems(component: FormComponent): string[] {
   }
   if (component.type === 'operationsPanel') {
     checkItems(component.operationsPanel?.items, 500, 'operationsPanel');
+  }
+  if (component.type === 'commandBar') {
+    const items = component.commandBar?.items ?? [];
+    checkItems(items, 100, 'commandBar');
+    const walk = (list: CommandItem[], depth: number) => {
+      if (depth > 2) problems.push('commandBar depth');
+      for (const item of list) {
+        if (item.action?.kind === 'navigate'
+          && !isSafeInternalHref(item.action.href)) {
+          problems.push('commandBar href');
+        }
+        if (item.action?.kind === 'customEvent'
+          && !KEY_RE.test(item.action.eventName ?? '')) {
+          problems.push('commandBar eventName');
+        }
+        if (item.children) walk(item.children, depth + 1);
+      }
+    };
+    walk(items, 1);
+    if (items.filter((i) => i.primary).length > 1) {
+      problems.push('commandBar primary');
+    }
+  }
+  if (component.type === 'sidePanel') {
+    const width = component.sidePanel?.width;
+    if (width !== undefined && (width < 180 || width > 520)) {
+      problems.push('sidePanel width');
+    }
+    if (component.components?.some((c) => c.type === 'sidePanel')) {
+      problems.push('sidePanel nested');
+    }
   }
   return problems;
 }

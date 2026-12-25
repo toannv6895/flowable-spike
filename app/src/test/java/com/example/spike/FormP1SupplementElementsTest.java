@@ -55,7 +55,21 @@ class FormP1SupplementElementsTest {
                  "variable":"selected",
                  "operationsPanel":{"mode":"jobs","selectable":true,
                    "items":[{"id":"j1","label":"Import",
-                     "status":"running","progress":65}]}}
+                     "status":"running","progress":65}]}},
+                {"id":"c","type":"commandBar","label":"Commands",
+                 "commandBar":{"variant":"menu","position":"sticky-top",
+                   "searchVariable":"keyword","items":[
+                     {"id":"create","label":"Create","icon":"plus",
+                      "primary":true,"permissionGroups":["sales"],
+                      "action":{"kind":"customEvent","eventName":"create"}},
+                     {"id":"search","label":"Search","kind":"search"}]}},
+                {"id":"side","type":"sidePanel","label":"Panel",
+                 "sidePanel":{"side":"left","width":280,"collapsible":true},
+                 "components":[{"id":"nav2","type":"navigationBar",
+                   "label":"Nav","variable":"nav",
+                   "navigationBar":{"mode":"rail","orientation":"vertical",
+                     "items":[{"id":"home","label":"Home","icon":"home",
+                       "href":"#/work"}]}}]}
                 """)).isEmpty();
     }
 
@@ -76,6 +90,21 @@ class FormP1SupplementElementsTest {
         assertThat(problems("""
                 {"id":"t","type":"text","label":"T","variable":"v",
                  "navigationBar":{"mode":"filters","items":[]}}
+                """)).isNotEmpty();
+        assertThat(problems("""
+                {"id":"c","type":"commandBar","label":"Commands",
+                 "commandBar":{"items":[
+                   {"id":"a","label":"A","primary":true,
+                    "action":{"kind":"navigate",
+                      "href":"https://evil.example"}},
+                   {"id":"b","label":"B","primary":true}]}}
+                """)).isNotEmpty();
+        assertThat(problems("""
+                {"id":"side","type":"sidePanel","label":"Panel",
+                 "sidePanel":{"side":"left","width":900},
+                 "components":[{"id":"inner","type":"sidePanel",
+                   "label":"Inner","sidePanel":{"side":"left"},
+                   "components":[]}]}
                 """)).isNotEmpty();
         assertThat(problems("""
                 {"id":"o","type":"operationsPanel","label":"Ops",

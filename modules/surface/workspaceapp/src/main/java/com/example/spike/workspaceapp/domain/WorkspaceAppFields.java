@@ -10,6 +10,12 @@ public final class WorkspaceAppFields {
     public static final String URL_SEGMENT = "urlSegment";
     public static final String ICON = "icon";
     public static final String THEME = "theme";
+    public static final String LAYOUT = "layout";
+    public static final String PRESET = "preset";
+    public static final String SIDEBAR_WIDTH = "sidebarWidth";
+    public static final String DEFAULT_COLLAPSED = "defaultCollapsed";
+    public static final String SHOW_TITLE = "showTitle";
+    public static final String SHOW_SEARCH = "showSearch";
     public static final String ORDER = "order";
     public static final String USERS_ACCESS = "usersAccess";
     public static final String GROUPS_ACCESS = "groupsAccess";

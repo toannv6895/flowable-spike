@@ -136,6 +136,37 @@ class WorkspaceAppHttpTest {
         assertThat(saved.path("pages").get(1).path("urlSegment").asText()).isEqualTo("two");
         assertThat(saved.path("pages").get(0).path("label").path("en").asText())
                 .isEqualTo("One");
+        assertThat(saved.path("layout").path("preset").asText())
+                .isEqualTo("left");
+        JsonNode layoutSaved = putConfig(tenant, "appOne",
+                configJson("app-one",
+                        ",\"layout\":{\"preset\":\"left-top\","
+                                + "\"sidebarWidth\":300,"
+                                + "\"defaultCollapsed\":true,"
+                                + "\"showTitle\":false,"
+                                + "\"showSearch\":true}",
+                        TWO_PAGES), 200);
+        assertThat(layoutSaved.path("layout").path("preset").asText())
+                .isEqualTo("left-top");
+        assertThat(layoutSaved.path("layout").path("sidebarWidth").asInt())
+                .isEqualTo(300);
+        mockMvc.perform(as(get("/api/workspace-apps"),
+                        "vic", tenant, VIEWER))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.apps[0].layout.preset")
+                        .value("left-top"))
+                .andExpect(jsonPath("$.apps[0].layout.showSearch")
+                        .value(true));
+        putConfig(tenant, "appOne", configJson("app-one",
+                ",\"layout\":{\"preset\":\"diagonal\"}",
+                TWO_PAGES), 400);
+        putConfig(tenant, "appOne", configJson("app-one",
+                ",\"layout\":{\"preset\":\"left\","
+                        + "\"sidebarWidth\":100}",
+                TWO_PAGES), 400);
+        putConfig(tenant, "appOne", configJson("app-one",
+                ",\"layout\":{\"preset\":\"left\",\"bogus\":true}",
+                TWO_PAGES), 400);
 
         // Bad url grammar, unknown page, duplicate page url.
         putConfig(tenant, "appOne", configJson("Bad Url", "", TWO_PAGES), 400);

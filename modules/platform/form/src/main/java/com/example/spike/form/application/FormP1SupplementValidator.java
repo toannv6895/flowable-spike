@@ -23,7 +23,12 @@ final class FormP1SupplementValidator {
 
     private static final Set<String> TYPES = Set.of(
             ComponentTypes.NAVIGATION_BAR, ComponentTypes.RECORD_SUMMARY,
-            ComponentTypes.MEDIA_VIEWER, ComponentTypes.OPERATIONS_PANEL);
+            ComponentTypes.MEDIA_VIEWER, ComponentTypes.OPERATIONS_PANEL,
+            ComponentTypes.COMMAND_BAR, ComponentTypes.SIDE_PANEL);
+    private static final Set<String> ICONS = Set.of("plus", "refresh",
+            "search", "filter", "download", "upload", "print", "check",
+            "close", "edit", "delete", "more", "settings", "home",
+            "file", "menu");
     private static final Pattern ID =
             Pattern.compile("^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$");
     private static final Pattern KEY =
@@ -66,6 +71,10 @@ final class FormP1SupplementValidator {
                     validateMedia(component, problems);
             case ComponentTypes.OPERATIONS_PANEL ->
                     validateOperations(component, problems);
+            case ComponentTypes.COMMAND_BAR ->
+                    validateCommandBar(component, problems);
+            case ComponentTypes.SIDE_PANEL ->
+                    validateSidePanel(component, problems);
             default -> {
             }
         }
@@ -86,6 +95,10 @@ final class FormP1SupplementValidator {
             case ComponentTypes.MEDIA_VIEWER -> checkAnnotations(component, value);
             case ComponentTypes.RECORD_SUMMARY ->
                     "recordSummary is display-only";
+            case ComponentTypes.COMMAND_BAR ->
+                    "commandBar is display-only";
+            case ComponentTypes.SIDE_PANEL ->
+                    "sidePanel is display-only";
             default -> null;
         };
     }
@@ -190,19 +203,32 @@ final class FormP1SupplementValidator {
     private static void validateNavigation(JsonNode component,
                                            List<ValidationProblem> problems) {
         JsonNode cfg = config(component, ComponentTypes.NAVIGATION_BAR,
-                Set.of("mode", "items", "maxVisible", "multiSelect",
-                        "clearable"), problems);
+                Set.of("mode", "orientation", "variant", "items",
+                        "maxVisible", "multiSelect", "clearable",
+                        "activeId", "collapsible", "defaultCollapsed"),
+                problems);
         if (cfg == null) {
             return;
         }
-        enumOk(cfg, "mode", Set.of("breadcrumb", "menu", "filters"),
+        enumOk(cfg, "mode", Set.of("breadcrumb", "menu", "filters",
+                "tabs", "rail"), ComponentTypes.NAVIGATION_BAR, problems);
+        enumOk(cfg, "variant", Set.of("breadcrumb", "menu", "chips",
+                "tabs", "rail"), ComponentTypes.NAVIGATION_BAR, problems);
+        enumOk(cfg, "orientation", Set.of("horizontal", "vertical"),
                 ComponentTypes.NAVIGATION_BAR, problems);
         intRange(cfg, "maxVisible", 1, 20,
                 ComponentTypes.NAVIGATION_BAR, problems);
         boolOk(cfg, "multiSelect", ComponentTypes.NAVIGATION_BAR, problems);
         boolOk(cfg, "clearable", ComponentTypes.NAVIGATION_BAR, problems);
+        boolOk(cfg, "collapsible", ComponentTypes.NAVIGATION_BAR, problems);
+        boolOk(cfg, "defaultCollapsed", ComponentTypes.NAVIGATION_BAR,
+                problems);
+        textOk(cfg, "activeId", 64, ComponentTypes.NAVIGATION_BAR, problems);
         for (JsonNode item : items(cfg, "items", 100,
                 ComponentTypes.NAVIGATION_BAR, problems)) {
+            validateNavigationItem(item, 1, problems);
+        }
+        for (JsonNode item : List.<JsonNode>of()) {
             keysOk(item, Set.of("id", "label", "href", "badge", "disabled",
                     "danger"), "navigationBar item", problems);
             labelOk(item, "navigationBar item", problems);
@@ -399,6 +425,199 @@ final class FormP1SupplementValidator {
             textOk(item, "version", 64, "operationsPanel item", problems);
             textOk(item, "fingerprint", 256, "operationsPanel item",
                     problems);
+        }
+    }
+
+
+    private static void validateNavigationItem(JsonNode item, int depth,
+                                               List<ValidationProblem> problems) {
+        if (depth > 2) {
+            invalid(problems, "navigationBar children depth exceeds 2");
+            return;
+        }
+        keysOk(item, Set.of("id", "label", "href", "badge", "disabled",
+                "danger", "icon", "permissionGroups", "children"),
+                "navigationBar item", problems);
+        labelOk(item, "navigationBar item", problems);
+        boolOk(item, "disabled", "navigationBar item", problems);
+        boolOk(item, "danger", "navigationBar item", problems);
+        enumOk(item, "icon", ICONS, "navigationBar item", problems);
+        groupsOk(item, "navigationBar item", problems);
+        if (item.hasNonNull("badge") && !localized(item.get("badge"))
+                && !(item.get("badge").isNumber()
+                && item.get("badge").doubleValue() >= 0
+                && item.get("badge").doubleValue() <= 9999)) {
+            invalid(problems, "navigationBar badge is invalid");
+        }
+        String href = text(item, "href");
+        if (item.hasNonNull("href") && (href == null
+                || (!href.isEmpty() && !HREF.matcher(href).matches()))) {
+            invalid(problems,
+                    "navigationBar href must be an internal hash route");
+        }
+        JsonNode children = item.get("children");
+        if (children != null && !children.isNull()) {
+            if (!children.isArray() || children.size() > 50) {
+                invalid(problems, "navigationBar children are invalid");
+            } else {
+                for (JsonNode child : children) {
+                    if (child.isObject()) {
+                        validateNavigationItem(child, depth + 1, problems);
+                    } else {
+                        invalid(problems,
+                                "navigationBar child must be an object");
+                    }
+                }
+            }
+        }
+    }
+
+    private static void validateCommandBar(JsonNode component,
+                                           List<ValidationProblem> problems) {
+        JsonNode cfg = config(component, ComponentTypes.COMMAND_BAR,
+                Set.of("variant", "position", "items", "maxVisible",
+                        "searchVariable"), problems);
+        if (cfg == null) {
+            return;
+        }
+        enumOk(cfg, "variant", Set.of("toolbar", "menu", "floating"),
+                ComponentTypes.COMMAND_BAR, problems);
+        enumOk(cfg, "position", Set.of("top", "inline", "sticky-top",
+                "sticky-bottom"), ComponentTypes.COMMAND_BAR, problems);
+        intRange(cfg, "maxVisible", 1, 20,
+                ComponentTypes.COMMAND_BAR, problems);
+        String searchVariable = text(cfg, "searchVariable");
+        if (cfg.hasNonNull("searchVariable") && (searchVariable == null
+                || !KEY.matcher(searchVariable).matches())) {
+            invalid(problems, "commandBar searchVariable is invalid");
+        }
+        int[] primaries = {0};
+        for (JsonNode item : items(cfg, "items", 100,
+                ComponentTypes.COMMAND_BAR, problems)) {
+            validateCommandItem(item, 1, primaries, problems);
+        }
+        if (primaries[0] > 1) {
+            invalid(problems, "commandBar allows a single primary item");
+        }
+    }
+
+    private static void validateCommandItem(JsonNode item, int depth,
+                                            int[] primaries,
+                                            List<ValidationProblem> problems) {
+        if (depth > 2) {
+            invalid(problems, "commandBar children depth exceeds 2");
+            return;
+        }
+        keysOk(item, Set.of("id", "label", "kind", "icon", "action",
+                "primary", "danger", "disabled", "disabledReason",
+                "confirm", "badge", "priority", "shortcut",
+                "permissionGroups", "children"),
+                "commandBar item", problems);
+        labelOk(item, "commandBar item", problems);
+        enumOk(item, "kind", Set.of("action", "menu", "toggle",
+                "separator", "search", "filter"),
+                "commandBar item", problems);
+        enumOk(item, "icon", ICONS, "commandBar item", problems);
+        for (String field : List.of("primary", "danger", "disabled")) {
+            boolOk(item, field, "commandBar item", problems);
+        }
+        if (item.path("primary").asBoolean(false)) {
+            primaries[0]++;
+        }
+        intRange(item, "priority", -1000, 1000,
+                "commandBar item", problems);
+        textOk(item, "shortcut", 32, "commandBar item", problems);
+        groupsOk(item, "commandBar item", problems);
+        for (String field : List.of("disabledReason", "confirm", "badge")) {
+            if (item.hasNonNull(field) && !localized(item.get(field))) {
+                invalid(problems, "commandBar " + field + " is invalid");
+            }
+        }
+        JsonNode action = item.get("action");
+        if (action != null && !action.isNull()) {
+            if (!action.isObject()) {
+                invalid(problems, "commandBar action must be an object");
+            } else {
+                keysOk(action, Set.of("kind", "href", "eventName"),
+                        "commandBar action", problems);
+                enumOk(action, "kind", Set.of("navigate", "refresh",
+                        "customEvent"), "commandBar action", problems);
+                String kind = text(action, "kind");
+                if ("navigate".equals(kind)) {
+                    String href = text(action, "href");
+                    if (href == null || !HREF.matcher(href).matches()) {
+                        invalid(problems, "commandBar href must be an "
+                                + "internal hash route");
+                    }
+                }
+                if ("customEvent".equals(kind)) {
+                    String event = text(action, "eventName");
+                    if (event == null || !KEY.matcher(event).matches()) {
+                        invalid(problems,
+                                "commandBar eventName is invalid");
+                    }
+                }
+            }
+        }
+        JsonNode children = item.get("children");
+        if (children != null && !children.isNull()) {
+            if (!children.isArray() || children.size() > 50) {
+                invalid(problems, "commandBar children are invalid");
+            } else {
+                for (JsonNode child : children) {
+                    if (child.isObject()) {
+                        validateCommandItem(child, depth + 1, primaries,
+                                problems);
+                    } else {
+                        invalid(problems,
+                                "commandBar child must be an object");
+                    }
+                }
+            }
+        }
+    }
+
+    private static void validateSidePanel(JsonNode component,
+                                          List<ValidationProblem> problems) {
+        JsonNode cfg = config(component, ComponentTypes.SIDE_PANEL,
+                Set.of("side", "width", "collapsible", "defaultOpen",
+                        "sticky"), problems);
+        if (cfg == null) {
+            return;
+        }
+        enumOk(cfg, "side", Set.of("left", "right"),
+                ComponentTypes.SIDE_PANEL, problems);
+        intRange(cfg, "width", 180, 520,
+                ComponentTypes.SIDE_PANEL, problems);
+        for (String field : List.of("collapsible", "defaultOpen",
+                "sticky")) {
+            boolOk(cfg, field, ComponentTypes.SIDE_PANEL, problems);
+        }
+        JsonNode children = component.get("components");
+        if (children != null && children.isArray()) {
+            for (JsonNode child : children) {
+                if (ComponentTypes.SIDE_PANEL.equals(text(child, "type"))) {
+                    invalid(problems, "sidePanel cannot nest sidePanel");
+                }
+            }
+        }
+    }
+
+    private static void groupsOk(JsonNode item, String name,
+                                 List<ValidationProblem> problems) {
+        JsonNode groups = item.get("permissionGroups");
+        if (groups == null || groups.isNull()) {
+            return;
+        }
+        if (!groups.isArray() || groups.size() > 50) {
+            invalid(problems, name + " permissionGroups are invalid");
+            return;
+        }
+        for (JsonNode group : groups) {
+            if (!group.isString() || !KEY.matcher(group.asString()).matches()) {
+                invalid(problems, name + " permissionGroups are invalid");
+                return;
+            }
         }
     }
 

@@ -684,7 +684,8 @@ public class FormSubmissionValidator {
                                 List<ValidationProblem> problems, boolean ignoreValidation,
                                 boolean suppressRequired, String pathPrefix, String actor,
                                 State state, JsonNode previousScope) {
-        if (ComponentTypes.PANEL.equals(type) || ComponentTypes.MODAL.equals(type)) {
+        if (ComponentTypes.PANEL.equals(type) || ComponentTypes.MODAL.equals(type)
+                || ComponentTypes.SIDE_PANEL.equals(type)) {
             JsonNode nested = component.get(FormFields.COMPONENTS);
             if (nested != null && nested.isArray()) {
                 cleanComponents(nested, submitted, context, cleaned, problems,

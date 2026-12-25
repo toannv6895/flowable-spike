@@ -2,7 +2,8 @@ import { t as tr } from '../../i18n';
 import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import {
   AppstoreOutlined, BankOutlined, DashboardOutlined, FileOutlined, FolderOutlined,
-  HomeOutlined, InboxOutlined, LayoutOutlined, PushpinFilled, PushpinOutlined,
+  HomeOutlined, InboxOutlined, LayoutOutlined, MenuFoldOutlined,
+  MenuUnfoldOutlined, PushpinFilled, PushpinOutlined, SearchOutlined,
   StarFilled, StarOutlined, TeamOutlined,
 } from '@ant-design/icons';
 import { Identity } from '../../api/types';
@@ -15,7 +16,8 @@ import {
   ResolvedWorkspacePage, workspaceAppApi, WorkspaceAppList, WorkspaceAppRef,
 } from './api';
 import {
-  firstPage, homepageHash, isSelected, pageHash, pageLabel, sortApps,
+  filterWorkspaceApps, firstPage, homepageHash, isSelected,
+  normalizeWorkspaceLayout, pageHash, pageLabel, sortApps,
   WORK_HASH, workspaceTheme,
 } from './logic';
 import { Btn } from '../../ui';
@@ -48,6 +50,8 @@ export function WorkspaceAppWork(props: {
   const [page, setPage] = useState<UnifiedPageSchema | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
   const [loadingPage, setLoadingPage] = useState(false);
+  const [menuQuery, setMenuQuery] = useState('');
+  const [collapsed, setCollapsed] = useState<boolean | null>(null);
   const homepageChecked = useRef<string>('');
 
   const reloadList = useCallback(async () => {
@@ -145,63 +149,178 @@ export function WorkspaceAppWork(props: {
   const currentApp = route
     ? apps.find((app) => app.urlSegment === route.appUrl) : undefined;
   const theme = workspaceTheme(resolved?.app.theme ?? currentApp?.theme);
+  const layout = normalizeWorkspaceLayout(
+    resolved?.app.layout ?? currentApp?.layout);
+  const collapseKey = route
+    ? `wa-menu-collapsed:${identity.tenant}:${identity.user}:${route.appUrl}`
+    : '';
+  useEffect(() => {
+    if (!route) return;
+    const saved = window.localStorage.getItem(collapseKey);
+    setCollapsed(saved === null ? layout.defaultCollapsed : saved === '1');
+    // Chỉ đọc lại khi đổi app/người dùng; default đổi trong settings áp
+    // cho lần mở app kế tiếp nếu người dùng chưa tự thu/mở.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [collapseKey]);
+  const isCollapsed = collapsed ?? layout.defaultCollapsed;
+  const toggleCollapsed = () => {
+    const next = !isCollapsed;
+    setCollapsed(next);
+    window.localStorage.setItem(collapseKey, next ? '1' : '0');
+  };
+  const visibleApps = layout.showSearch
+    ? filterWorkspaceApps(apps, menuQuery, locale) : apps;
+  const visibleFavorites = layout.showSearch && menuQuery.trim()
+    ? favorites.filter((favorite) => pageLabel(favorite, locale)
+      .toLocaleLowerCase().includes(menuQuery.trim().toLocaleLowerCase()))
+    : favorites;
+  const currentTitle = resolved?.app.appName ?? currentApp?.appName;
+  const showLeft = route !== null
+    && (layout.preset === 'left' || layout.preset === 'left-top');
+  const showTop = route !== null
+    && (layout.preset === 'top' || layout.preset === 'left-top');
+  const menuSearch = layout.showSearch && (
+    <label className="workspace-app-search">
+      <SearchOutlined aria-hidden />
+      <input type="search" value={menuQuery}
+        aria-label={tr('workspaceApp.searchMenu')}
+        placeholder={tr('workspaceApp.searchMenu')}
+        onChange={(event) => setMenuQuery(event.target.value)} />
+    </label>
+  );
+  const inboxButton = (
+    <Btn variant="ghost" type="button" className="workspace-app-item"
+      aria-label={tr('workspaceApp.inbox')}
+      title={isCollapsed && showLeft && !showTop
+        ? tr('workspaceApp.inbox') : undefined}
+      onClick={() => props.onNavigate(WORK_HASH)}>
+      <InboxOutlined aria-hidden />
+      <span className="workspace-app-item-label">
+        {tr('workspaceApp.inbox')}
+      </span>
+    </Btn>
+  );
+  const favoriteButtons = visibleFavorites.map((favorite) => {
+    const active = isSelected(
+      route, favorite.appUrl ?? '', favorite.pageUrl ?? '');
+    return (
+      <Btn variant="ghost" key={`${favorite.appUrl}/${favorite.pageUrl}`}
+        type="button" aria-current={active ? 'page' : undefined}
+        aria-label={pageLabel(favorite, locale)}
+        title={pageLabel(favorite, locale)}
+        className={`workspace-app-item sub${active ? ' active' : ''}`}
+        onClick={() => props.onNavigate(
+          pageHash(favorite.appUrl ?? '', favorite.pageUrl ?? ''))}>
+        <span className="workspace-app-item-label">
+          {pageLabel(favorite, locale)}
+        </span>
+      </Btn>
+    );
+  });
+  const appButtons = (mode: 'all' | 'appsOnly' | 'pagesOnly') =>
+    visibleApps.map((app) => {
+    if (mode === 'pagesOnly' && route?.appUrl !== app.urlSegment) return null;
+    const first = firstPage(app);
+    return (
+      <div key={app.urlSegment} className="workspace-app-group-block">
+        {mode !== 'pagesOnly' && (
+          <Btn variant="ghost" type="button"
+            className="workspace-app-item app"
+            aria-label={app.appName} title={app.appName}
+            disabled={!first}
+            onClick={() => first
+              && props.onNavigate(pageHash(app.urlSegment, first.urlSegment))}>
+            {APP_ICONS[app.icon] ?? APP_ICONS.appstore}
+            <span className="workspace-app-item-label">{app.appName}</span>
+          </Btn>
+        )}
+        {mode !== 'appsOnly' && app.pages.map((mounted) => {
+          const active = isSelected(route, app.urlSegment, mounted.urlSegment);
+          return (
+            <Btn variant="ghost" key={mounted.urlSegment} type="button"
+              aria-current={active ? 'page' : undefined}
+              aria-label={pageLabel(mounted, locale)}
+              title={pageLabel(mounted, locale)}
+              className={`workspace-app-item sub${active ? ' active' : ''}`}
+              onClick={() => props.onNavigate(
+                pageHash(app.urlSegment, mounted.urlSegment))}>
+              <span className="workspace-app-item-label">
+                {pageLabel(mounted, locale)}
+              </span>
+              {mounted.favorite && (
+                <StarFilled aria-hidden className="workspace-app-star" />
+              )}
+            </Btn>
+          );
+        })}
+      </div>
+    );
+  });
 
   return (
-    <div data-region="workspace-app.work" className={`workspace-app-layout${route === null ? ' no-menu' : ''}`}
+    <div data-region="workspace-app.work"
+      className={`workspace-app-layout preset-${layout.preset}${
+        route === null || layout.preset === 'none' ? ' no-menu' : ''}${
+        isCollapsed && showLeft ? ' collapsed' : ''}`}
       data-wa-theme={theme.name}
+      data-wa-layout={layout.preset}
       style={{
         '--wa-accent': theme.accent,
         '--wa-menu-bg': theme.menuBg,
         '--wa-header-bg': theme.headerBg,
         '--wa-active-bg': theme.activeBg,
+        '--wa-sidebar-width': `${layout.sidebarWidth}px`,
       } as React.CSSProperties}>
-      {route !== null && (<nav className="card workspace-app-menu" aria-label={tr('common.workspaceApp')}>
-        <Btn variant="ghost" type="button"
-          className={`workspace-app-item${route === null ? ' active' : ''}`}
-          onClick={() => props.onNavigate(WORK_HASH)}>
-          <InboxOutlined aria-hidden /> {tr('workspaceApp.inbox')}
-        </Btn>
-        {favorites.length > 0 && (
-          <>
-            <div className="workspace-app-group">
-              <StarFilled aria-hidden /> {tr('workspaceApp.favorites')}
-            </div>
-            {favorites.map((favorite) => (
-              <Btn variant="ghost" key={`${favorite.appUrl}/${favorite.pageUrl}`} type="button"
-                className={`workspace-app-item sub${
-                  isSelected(route, favorite.appUrl ?? '', favorite.pageUrl ?? '')
-                    ? ' active' : ''}`}
-                onClick={() => props.onNavigate(
-                  pageHash(favorite.appUrl ?? '', favorite.pageUrl ?? ''))}>
-                {pageLabel(favorite, locale)}
-              </Btn>
-            ))}
-          </>
-        )}
-        {apps.map((app) => {
-          const first = firstPage(app);
-          return (
-            <div key={app.urlSegment}>
-              <Btn variant="ghost" type="button" className="workspace-app-item app"
-                disabled={!first}
-                onClick={() => first
-                  && props.onNavigate(pageHash(app.urlSegment, first.urlSegment))}>
-                {APP_ICONS[app.icon] ?? APP_ICONS.appstore} {app.appName}
-              </Btn>
-              {app.pages.map((mounted) => (
-                <Btn variant="ghost" key={mounted.urlSegment} type="button"
-                  className={`workspace-app-item sub${
-                    isSelected(route, app.urlSegment, mounted.urlSegment) ? ' active' : ''}`}
-                  onClick={() => props.onNavigate(
-                    pageHash(app.urlSegment, mounted.urlSegment))}>
-                  {pageLabel(mounted, locale)}
-                  {mounted.favorite && <StarFilled aria-hidden className="workspace-app-star" />}
-                </Btn>
-              ))}
-            </div>
-          );
-        })}
-      </nav>)}
+      {showTop && (
+        <nav className="card workspace-app-topbar"
+          aria-label={tr('common.workspaceApp')}>
+          {layout.showTitle && currentTitle && (
+            <strong className="workspace-app-title">{currentTitle}</strong>
+          )}
+          {menuSearch}
+          {inboxButton}
+          {visibleFavorites.length > 0 && (
+            <span className="workspace-app-top-group">
+              <span className="workspace-app-group">
+                <StarFilled aria-hidden /> {tr('workspaceApp.favorites')}
+              </span>
+              {favoriteButtons}
+            </span>
+          )}
+          {appButtons(layout.preset === 'left-top' ? 'appsOnly' : 'all')}
+        </nav>
+      )}
+      {showLeft && (
+        <nav className="card workspace-app-menu"
+          aria-label={tr('common.workspaceApp')}>
+          <div className="workspace-app-menu-head">
+            {layout.showTitle && currentTitle && !isCollapsed && (
+              <strong className="workspace-app-title">{currentTitle}</strong>
+            )}
+            <IconBtn
+              label={isCollapsed
+                ? tr('workspaceApp.expandMenu')
+                : tr('workspaceApp.collapseMenu')}
+              aria-expanded={!isCollapsed}
+              onClick={toggleCollapsed}>
+              {isCollapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+            </IconBtn>
+          </div>
+          {!isCollapsed && layout.preset === 'left' && menuSearch}
+          {layout.preset === 'left' && inboxButton}
+          {layout.preset === 'left' && visibleFavorites.length > 0 && (
+            <>
+              {!isCollapsed && (
+                <div className="workspace-app-group">
+                  <StarFilled aria-hidden /> {tr('workspaceApp.favorites')}
+                </div>
+              )}
+              {favoriteButtons}
+            </>
+          )}
+          {appButtons(layout.preset === 'left-top' ? 'pagesOnly' : 'all')}
+        </nav>
+      )}
       <div className="workspace-app-main">
         {route === null && props.children}
         {route !== null && (

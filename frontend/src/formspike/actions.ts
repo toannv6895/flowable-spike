@@ -178,7 +178,8 @@ export function flatFormComponents(components: FormComponent[]): FormComponent[]
             ? component.sections : undefined;
       if (sections) {
         for (const section of sections) walk(section.components);
-      } else if ((component.type === 'panel' || component.type === 'modal')
+      } else if ((component.type === 'panel' || component.type === 'modal'
+        || component.type === 'sidePanel')
         && component.components) {
         walk(component.components);
       } else {
@@ -206,7 +207,8 @@ function deepClone<T>(value: T): T {
 }
 
 function childListsOf(component: FormComponent): FormComponent[][] {
-  if (component.type === 'panel' || component.type === 'modal') {
+  if (component.type === 'panel' || component.type === 'modal'
+        || component.type === 'sidePanel') {
     return [component.components ?? []];
   }
   const sections = component.type === 'tabs' ? component.tabs

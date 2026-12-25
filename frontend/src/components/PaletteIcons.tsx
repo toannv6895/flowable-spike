@@ -133,6 +133,8 @@ const TYPE_ICONS: Partial<Record<ComponentType, ReactComponentType>> = {
   recordSummary: ProfileOutlined,
   mediaViewer: PictureOutlined,
   operationsPanel: CheckSquareFilled,
+  commandBar: MenuOutlined,
+  sidePanel: LayoutOutlined,
   hidden: EyeInvisibleOutlined,
 };
 

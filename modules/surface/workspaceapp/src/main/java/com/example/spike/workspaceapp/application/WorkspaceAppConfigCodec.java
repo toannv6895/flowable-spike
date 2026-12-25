@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 
 import com.example.spike.workspaceapp.domain.WorkspaceAppFields;
+import com.example.spike.workspaceapp.domain.WorkspaceAppLayout;
 import com.example.spike.workspaceapp.domain.WorkspaceAppPageMount;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -81,6 +82,57 @@ public class WorkspaceAppConfigCodec {
         } catch (Exception e) {
             return List.of();
         }
+    }
+
+    public String encodeLayout(WorkspaceAppLayout layout) {
+        ObjectNode node = objectMapper.createObjectNode();
+        node.put(WorkspaceAppFields.PRESET, layout.preset());
+        node.put(WorkspaceAppFields.SIDEBAR_WIDTH, layout.sidebarWidth());
+        node.put(WorkspaceAppFields.DEFAULT_COLLAPSED,
+                layout.defaultCollapsed());
+        node.put(WorkspaceAppFields.SHOW_TITLE, layout.showTitle());
+        node.put(WorkspaceAppFields.SHOW_SEARCH, layout.showSearch());
+        return node.toString();
+    }
+
+    /** Dữ liệu cũ/hỏng đọc về mặc định; ghi mới được service kiểm chặt. */
+    public WorkspaceAppLayout decodeLayout(String json) {
+        if (json == null || json.isBlank()) {
+            return WorkspaceAppLayout.DEFAULT;
+        }
+        try {
+            JsonNode node = objectMapper.readTree(json);
+            if (!node.isObject()) {
+                return WorkspaceAppLayout.DEFAULT;
+            }
+            String preset = text(node, WorkspaceAppFields.PRESET);
+            int width = node.path(WorkspaceAppFields.SIDEBAR_WIDTH)
+                    .asInt(WorkspaceAppLayout.DEFAULT.sidebarWidth());
+            if (!WorkspaceAppLayout.PRESETS.contains(preset)
+                    || width < WorkspaceAppLayout.MIN_SIDEBAR_WIDTH
+                    || width > WorkspaceAppLayout.MAX_SIDEBAR_WIDTH) {
+                return WorkspaceAppLayout.DEFAULT;
+            }
+            return new WorkspaceAppLayout(preset, width,
+                    node.path(WorkspaceAppFields.DEFAULT_COLLAPSED)
+                            .asBoolean(false),
+                    node.path(WorkspaceAppFields.SHOW_TITLE).asBoolean(true),
+                    node.path(WorkspaceAppFields.SHOW_SEARCH)
+                            .asBoolean(false));
+        } catch (Exception e) {
+            return WorkspaceAppLayout.DEFAULT;
+        }
+    }
+
+    public Map<String, Object> layoutView(WorkspaceAppLayout layout) {
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put(WorkspaceAppFields.PRESET, layout.preset());
+        view.put(WorkspaceAppFields.SIDEBAR_WIDTH, layout.sidebarWidth());
+        view.put(WorkspaceAppFields.DEFAULT_COLLAPSED,
+                layout.defaultCollapsed());
+        view.put(WorkspaceAppFields.SHOW_TITLE, layout.showTitle());
+        view.put(WorkspaceAppFields.SHOW_SEARCH, layout.showSearch());
+        return view;
     }
 
     /** Mounts in menu order (order, then url segment for stability). */

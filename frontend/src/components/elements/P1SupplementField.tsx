@@ -1,17 +1,21 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Avatar, Badge, Breadcrumb, Button, Descriptions, Dropdown, Empty,
-  Input, Progress, Rate, Space, Table, Tag, Timeline, Tooltip,
+  Input, Modal, Progress, Rate, Space, Table, Tag, Timeline, Tooltip,
 } from 'antd';
 import {
-  CheckOutlined, EllipsisOutlined, PlusOutlined,
+  CheckOutlined, CloseOutlined, DeleteOutlined, DownloadOutlined,
+  EditOutlined, EllipsisOutlined, FileOutlined, FilterOutlined,
+  HomeOutlined, MenuOutlined, PlusOutlined, PrinterOutlined,
+  ReloadOutlined, SearchOutlined, SettingOutlined, UploadOutlined,
 } from '@ant-design/icons';
 import {
-  FormComponent, Locale, resolveLabel,
+  CommandIcon, CommandItem, FormComponent, Locale, resolveLabel,
 } from '../../formspike/schema';
 import {
-  duplicateGroups, initialsOf, MediaAnnotation, splitOverflow,
-  versionDiff,
+  duplicateGroups, initialsOf, MediaAnnotation, splitCommandOverflow,
+  splitOverflow, versionDiff, visibleCommandItems,
+  visibleNavigationItems,
 } from '../../formspike/p1Supplement';
 import { requestJson } from '../../formspike/api';
 import type { Identity } from '../../api/types';
@@ -29,8 +33,30 @@ export interface P1SupplementFieldProps {
   value?: unknown;
   values?: Record<string, unknown>;
   identity?: Identity;
+  userGroups?: string[];
   onChange?: (value: unknown) => void;
+  onSiblingChange?: (patch: Record<string, unknown>) => void;
+  onCommand?: (item: CommandItem) => void;
 }
+
+export const COMMAND_ICONS: Record<CommandIcon, React.ReactNode> = {
+  plus: <PlusOutlined aria-hidden />,
+  refresh: <ReloadOutlined aria-hidden />,
+  search: <SearchOutlined aria-hidden />,
+  filter: <FilterOutlined aria-hidden />,
+  download: <DownloadOutlined aria-hidden />,
+  upload: <UploadOutlined aria-hidden />,
+  print: <PrinterOutlined aria-hidden />,
+  check: <CheckOutlined aria-hidden />,
+  close: <CloseOutlined aria-hidden />,
+  edit: <EditOutlined aria-hidden />,
+  delete: <DeleteOutlined aria-hidden />,
+  more: <EllipsisOutlined aria-hidden />,
+  settings: <SettingOutlined aria-hidden />,
+  home: <HomeOutlined aria-hidden />,
+  file: <FileOutlined aria-hidden />,
+  menu: <MenuOutlined aria-hidden />,
+};
 
 const FRAME: React.CSSProperties = {
   border: '1px solid var(--ds-border-subtle)',
@@ -58,8 +84,11 @@ function EmptyBox({ testId }: { testId: string }) {
 function NavigationBarField(props: P1SupplementFieldProps) {
   const { component: c, locale } = props;
   const config = c.navigationBar;
-  const mode = config?.mode ?? 'breadcrumb';
-  const items = config?.items ?? [];
+  const mode = config?.variant ?? config?.mode ?? 'breadcrumb';
+  const items = visibleNavigationItems(
+    config?.items ?? [], props.userGroups ?? []);
+  const [collapsed, setCollapsed] = useState(
+    config?.defaultCollapsed ?? false);
   const selected = Array.isArray(props.value)
     ? props.value.filter((v): v is string => typeof v === 'string') : [];
   if (!items.length) return <EmptyBox testId="p1s-navigation" />;
@@ -73,7 +102,7 @@ function NavigationBarField(props: P1SupplementFieldProps) {
         ? [] : [id]);
     }
   };
-  if (mode === 'filters') {
+  if (mode === 'filters' || mode === 'chips') {
     return (
       <div data-testid="p1s-navigation" role="group"
         aria-label={resolveLabel(c.label, locale)}
@@ -123,25 +152,62 @@ function NavigationBarField(props: P1SupplementFieldProps) {
         icon={<EllipsisOutlined />} disabled={props.disabled} />
     </Dropdown>
   ) : null;
-  if (mode === 'menu') {
+  if (mode === 'menu' || mode === 'tabs' || mode === 'rail') {
+    const vertical = config?.orientation === 'vertical' || mode === 'rail';
+    const active = (id: string) => selected.includes(id)
+      || config?.activeId === id;
     return (
-      <div data-testid="p1s-navigation" role="toolbar"
+      <nav data-testid="p1s-navigation"
         aria-label={resolveLabel(c.label, locale)}
-        style={{ display: 'flex', gap: 4, flexWrap: 'wrap',
-          alignItems: 'center' }}>
-        {visible.map((item) => (
-          <Button key={item.id} size="small"
-            type={selected.includes(item.id) ? 'primary' : 'default'}
-            danger={item.danger} disabled={item.disabled || props.disabled}
-            aria-pressed={selected.includes(item.id)}
-            onClick={() => toggle(item.id)}>
-            {resolveLabel(item.label, locale)}
-            {item.badge ? <Badge count={item.badge} size="small"
-              style={{ marginLeft: 6 }} /> : null}
-          </Button>
-        ))}
-        {overflowMenu}
-      </div>
+        style={{
+          display: 'flex', gap: 4,
+          flexDirection: vertical ? 'column' : 'row',
+          flexWrap: vertical ? 'nowrap' : 'wrap',
+          alignItems: vertical ? 'stretch' : 'center',
+          height: vertical ? '100%' : undefined,
+        }}>
+        {config?.collapsible ? (
+          <Button type="text" size="small" aria-expanded={!collapsed}
+            aria-label={tr(collapsed ? 'form.p1sExpand' : 'form.p1sCollapse')}
+            icon={<MenuOutlined aria-hidden />}
+            onClick={() => setCollapsed((v) => !v)} />
+        ) : null}
+        {!collapsed && visible.map((item) => {
+          const button = (
+            <Button key={item.id} size="small"
+              type={active(item.id) ? 'primary' : 'text'}
+              danger={item.danger}
+              disabled={item.disabled || props.disabled}
+              aria-current={active(item.id) ? 'page' : undefined}
+              aria-haspopup={item.children?.length ? 'menu' : undefined}
+              icon={item.icon ? COMMAND_ICONS[item.icon] : undefined}
+              style={vertical ? { justifyContent: 'flex-start' } : undefined}
+              onClick={() => {
+                if (item.href) window.location.hash = item.href;
+                toggle(item.id);
+              }}>
+              {resolveLabel(item.label, locale)}
+              {item.badge ? <Badge count={item.badge} size="small"
+                style={{ marginLeft: 6 }} /> : null}
+            </Button>
+          );
+          return item.children?.length ? (
+            <Dropdown key={item.id} trigger={['click']} menu={{
+              items: item.children.map((child) => ({
+                key: child.id,
+                label: resolveLabel(child.label, locale),
+                disabled: child.disabled, danger: child.danger,
+              })),
+              onClick: ({ key }) => {
+                const child = item.children?.find((x) => x.id === key);
+                if (child?.href) window.location.hash = child.href;
+                toggle(key);
+              },
+            }}>{button}</Dropdown>
+          ) : button;
+        })}
+        {!collapsed && overflowMenu}
+      </nav>
     );
   }
   return (
@@ -550,12 +616,184 @@ function OperationsPanelField(props: P1SupplementFieldProps) {
   );
 }
 
+function CommandBarField(props: P1SupplementFieldProps) {
+  const { component: c, locale } = props;
+  const config = c.commandBar;
+  const items = visibleCommandItems(
+    config?.items ?? [], props.userGroups ?? []);
+  const [toggled, setToggled] = useState<string[]>([]);
+  if (!items.length) return null;
+  const run = (item: CommandItem) => {
+    if (props.disabled || item.disabled) return;
+    const execute = () => {
+      if (item.kind === 'toggle') {
+        setToggled((prev) => prev.includes(item.id)
+          ? prev.filter((id) => id !== item.id) : [...prev, item.id]);
+      }
+      if (item.action?.kind === 'navigate' && item.action.href) {
+        window.location.hash = item.action.href;
+      } else if (item.action?.kind === 'refresh') {
+        window.dispatchEvent(new CustomEvent('flw:refresh'));
+      } else if (item.action?.kind === 'customEvent'
+        && item.action.eventName) {
+        window.dispatchEvent(new CustomEvent(
+          `flw:command:${item.action.eventName}`, { detail: item }));
+      }
+      props.onCommand?.(item);
+    };
+    if (item.confirm) {
+      Modal.confirm({
+        title: resolveLabel(item.confirm, locale),
+        okText: tr('form.oK'), cancelText: tr('common.cancel'),
+        onOk: execute,
+      });
+    } else execute();
+  };
+  const { visible, overflow } = splitCommandOverflow(
+    items, config?.maxVisible ?? 6);
+  const renderItem = (item: CommandItem) => {
+    if (item.kind === 'separator') {
+      return <span key={item.id} role="separator" aria-hidden
+        style={{ width: 1, alignSelf: 'stretch',
+          background: 'var(--ds-border-subtle)' }} />;
+    }
+    if (item.kind === 'search' || item.kind === 'filter') {
+      const variable = config?.searchVariable ?? 'keyword';
+      return (
+        <Input key={item.id} allowClear size="middle"
+          aria-label={resolveLabel(item.label, locale)}
+          placeholder={resolveLabel(item.label, locale)}
+          prefix={COMMAND_ICONS[item.icon ?? 'search']}
+          disabled={props.disabled || item.disabled}
+          style={{ width: 220, maxWidth: '40vw' }}
+          value={String(props.values?.[variable] ?? '')}
+          onChange={(event) => props.onSiblingChange?.({
+            [variable]: event.target.value,
+          })} />
+      );
+    }
+    const button = (
+      <Button key={item.id}
+        type={item.primary ? 'primary' : 'default'}
+        danger={item.danger}
+        disabled={props.disabled || item.disabled}
+        aria-pressed={item.kind === 'toggle'
+          ? toggled.includes(item.id) : undefined}
+        aria-haspopup={item.children?.length ? 'menu' : undefined}
+        aria-describedby={item.disabled && item.disabledReason
+          ? `${c.id}-${item.id}-reason` : undefined}
+        title={item.shortcut}
+        icon={item.icon ? COMMAND_ICONS[item.icon] : undefined}
+        onClick={() => { if (!item.children?.length) run(item); }}>
+        {resolveLabel(item.label, locale)}
+        {item.badge ? <Badge count={item.badge} size="small"
+          style={{ marginLeft: 6 }} /> : null}
+        {item.disabled && item.disabledReason ? (
+          <span id={`${c.id}-${item.id}-reason`} className="sr-only">
+            {resolveLabel(item.disabledReason, locale)}
+          </span>) : null}
+      </Button>
+    );
+    return item.children?.length ? (
+      <Dropdown key={item.id} trigger={['click']} menu={{
+        items: item.children.map((child) => ({
+          key: child.id, label: resolveLabel(child.label, locale),
+          disabled: child.disabled, danger: child.danger,
+        })),
+        onClick: ({ key }) => {
+          const child = item.children?.find((x) => x.id === key);
+          if (child) run(child);
+        },
+      }}>{button}</Dropdown>
+    ) : button;
+  };
+  const menubar = config?.variant === 'menu';
+  return (
+    <div data-testid="p1s-command-bar"
+      role={menubar ? 'menubar' : 'toolbar'}
+      aria-label={resolveLabel(c.label, locale)}
+      onKeyDown={(event) => {
+        if (!['ArrowRight', 'ArrowLeft', 'Home', 'End']
+          .includes(event.key)) return;
+        const buttons = Array.from(event.currentTarget
+          .querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
+        const index = buttons.indexOf(
+          document.activeElement as HTMLButtonElement);
+        if (index < 0) return;
+        event.preventDefault();
+        const next = event.key === 'Home' ? 0
+          : event.key === 'End' ? buttons.length - 1
+            : (index + (event.key === 'ArrowRight' ? 1 : -1)
+              + buttons.length) % buttons.length;
+        buttons[next]?.focus();
+      }}
+      style={{
+        display: 'flex', gap: 8, flexWrap: 'nowrap', alignItems: 'center',
+        overflowX: 'auto', padding: '8px 0',
+        position: config?.position?.startsWith('sticky')
+          ? 'sticky' : undefined,
+        top: config?.position === 'sticky-top' ? 0 : undefined,
+        bottom: config?.position === 'sticky-bottom' ? 0 : undefined,
+        zIndex: 5, background: 'var(--ds-surface)',
+      }}>
+      {visible.map(renderItem)}
+      {overflow.length ? (
+        <Dropdown trigger={['click']} menu={{
+          items: overflow.map((item) => ({
+            key: item.id, label: resolveLabel(item.label, locale),
+            disabled: item.disabled, danger: item.danger,
+          })),
+          onClick: ({ key }) => {
+            const item = overflow.find((x) => x.id === key);
+            if (item) run(item);
+          },
+        }}>
+          <Button aria-label={tr('form.p1sMoreActions')}
+            icon={<EllipsisOutlined aria-hidden />}>
+            {tr('form.p1sMoreActions')}
+          </Button>
+        </Dropdown>
+      ) : null}
+    </div>
+  );
+}
+
+export function SidePanelShell(props: P1SupplementFieldProps & {
+  children: React.ReactNode;
+}) {
+  const config = props.component.sidePanel;
+  const [open, setOpen] = useState(config?.defaultOpen ?? true);
+  const width = Math.max(180, Math.min(520, config?.width ?? 280));
+  return (
+    <aside data-testid="p1s-side-panel"
+      aria-label={resolveLabel(props.component.label, props.locale)}
+      style={{
+        width: open ? width : 48, minHeight: '100%', height: '100%',
+        boxSizing: 'border-box', overflowY: 'auto',
+        border: '1px solid var(--ds-border-subtle)', borderRadius: 8,
+        background: 'var(--ds-surface)', padding: open ? 12 : 6,
+        position: config?.sticky ? 'sticky' : undefined,
+        top: config?.sticky ? 12 : undefined,
+        marginLeft: config?.side === 'right' ? 'auto' : undefined,
+      }}>
+      {config?.collapsible ? (
+        <Button type="text" size="small" aria-expanded={open}
+          aria-label={tr(open ? 'form.p1sCollapse' : 'form.p1sExpand')}
+          icon={<MenuOutlined aria-hidden />}
+          onClick={() => setOpen((v) => !v)} />
+      ) : null}
+      {open ? props.children : null}
+    </aside>
+  );
+}
+
 export default function P1SupplementField(props: P1SupplementFieldProps) {
   switch (props.component.type) {
     case 'navigationBar': return <NavigationBarField {...props} />;
     case 'recordSummary': return <RecordSummaryField {...props} />;
     case 'mediaViewer': return <MediaViewerField {...props} />;
     case 'operationsPanel': return <OperationsPanelField {...props} />;
+    case 'commandBar': return <CommandBarField {...props} />;
     default: return null;
   }
 }

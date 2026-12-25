@@ -233,6 +233,8 @@ public class WorkspaceAppRuntimeService {
         view.put(WorkspaceAppFields.URL_SEGMENT, config.getUrlSegment());
         view.put(WorkspaceAppFields.ICON, config.getIcon());
         view.put(WorkspaceAppFields.THEME, config.getTheme());
+        view.put(WorkspaceAppFields.LAYOUT,
+                codec.layoutView(codec.decodeLayout(config.getLayoutJson())));
         view.put(WorkspaceAppFields.ORDER, config.getSortOrder());
         return view;
     }

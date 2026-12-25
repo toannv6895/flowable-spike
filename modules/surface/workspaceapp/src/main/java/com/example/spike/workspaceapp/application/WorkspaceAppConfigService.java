@@ -14,6 +14,7 @@ import com.example.spike.workspaceapp.domain.ErrorCodes;
 import com.example.spike.workspaceapp.domain.WorkspaceAppDefaults;
 import com.example.spike.workspaceapp.domain.WorkspaceAppException;
 import com.example.spike.workspaceapp.domain.WorkspaceAppFields;
+import com.example.spike.workspaceapp.domain.WorkspaceAppLayout;
 import com.example.spike.workspaceapp.domain.WorkspaceAppPageMount;
 import com.example.spike.workspaceapp.infrastructure.persistence.WorkspaceAppConfigEntity;
 import com.example.spike.workspaceapp.infrastructure.persistence.WorkspaceAppConfigRepository;
@@ -85,19 +86,22 @@ public class WorkspaceAppConfigService {
         List<String> usersAccess = codec.strings(body.get(WorkspaceAppFields.USERS_ACCESS));
         List<String> groupsAccess = codec.strings(body.get(WorkspaceAppFields.GROUPS_ACCESS));
         List<WorkspaceAppPageMount> pages = parsePages(tenant, body.get(WorkspaceAppFields.PAGES));
+        WorkspaceAppLayout layout = parseLayout(body.get(WorkspaceAppFields.LAYOUT));
 
         Instant now = Instant.now();
         WorkspaceAppConfigEntity config = configs.findByTenantIdAndAppKey(tenant, appKey)
                 .map(existing -> {
                     existing.update(app.workspaceKey(), enabled, urlSegment, icon, theme,
                             order, codec.encodeStrings(usersAccess),
-                            codec.encodeStrings(groupsAccess), codec.encodePages(pages), now);
+                            codec.encodeStrings(groupsAccess), codec.encodePages(pages),
+                            codec.encodeLayout(layout), now);
                     return existing;
                 })
                 .orElseGet(() -> new WorkspaceAppConfigEntity(tenant, app.workspaceKey(), appKey,
                         enabled, urlSegment, icon, theme, order,
                         codec.encodeStrings(usersAccess), codec.encodeStrings(groupsAccess),
-                        codec.encodePages(pages), 1, now));
+                        codec.encodePages(pages), codec.encodeLayout(layout),
+                        1, now));
         return view(app, configs.save(config));
     }
 
@@ -170,6 +174,7 @@ public class WorkspaceAppConfigService {
                                     slug(pageKey), labelVi, labelEn,
                                     WorkspaceAppDefaults.ORDER_STEP,
                                     List.of()))),
+                    codec.encodeLayout(WorkspaceAppLayout.DEFAULT),
                     1, now));
             return;
         }
@@ -199,11 +204,68 @@ public class WorkspaceAppConfigService {
                 config.getTheme(), config.getSortOrder(),
                 config.getUsersAccessJson(),
                 config.getGroupsAccessJson(),
-                codec.encodePages(codec.sorted(pages)), now);
+                codec.encodePages(codec.sorted(pages)),
+                config.getLayoutJson(), now);
         configs.save(config);
     }
 
     // --- validation / parsing ---
+
+    private WorkspaceAppLayout parseLayout(JsonNode node) {
+        if (node == null || node.isNull()) {
+            return WorkspaceAppLayout.DEFAULT;
+        }
+        if (!node.isObject()) {
+            throw invalid("layout must be an object");
+        }
+        java.util.Set<String> allowed = java.util.Set.of(
+                WorkspaceAppFields.PRESET, WorkspaceAppFields.SIDEBAR_WIDTH,
+                WorkspaceAppFields.DEFAULT_COLLAPSED,
+                WorkspaceAppFields.SHOW_TITLE, WorkspaceAppFields.SHOW_SEARCH);
+        for (var entry : node.properties()) {
+            if (!allowed.contains(entry.getKey())) {
+                throw invalid("layout has unknown field " + entry.getKey());
+            }
+        }
+        String preset = codec.text(node, WorkspaceAppFields.PRESET);
+        if (preset == null) {
+            preset = WorkspaceAppLayout.DEFAULT.preset();
+        }
+        if (!WorkspaceAppLayout.PRESETS.contains(preset)) {
+            throw invalid("layout.preset must be one of "
+                    + WorkspaceAppLayout.PRESETS);
+        }
+        JsonNode widthNode = node.get(WorkspaceAppFields.SIDEBAR_WIDTH);
+        int width = WorkspaceAppLayout.DEFAULT.sidebarWidth();
+        if (widthNode != null && !widthNode.isNull()) {
+            if (!widthNode.isIntegralNumber()
+                    || widthNode.intValue()
+                            < WorkspaceAppLayout.MIN_SIDEBAR_WIDTH
+                    || widthNode.intValue()
+                            > WorkspaceAppLayout.MAX_SIDEBAR_WIDTH) {
+                throw invalid("layout.sidebarWidth must be between "
+                        + WorkspaceAppLayout.MIN_SIDEBAR_WIDTH + " and "
+                        + WorkspaceAppLayout.MAX_SIDEBAR_WIDTH);
+            }
+            width = widthNode.intValue();
+        }
+        return new WorkspaceAppLayout(preset, width,
+                boolField(node, WorkspaceAppFields.DEFAULT_COLLAPSED, false),
+                boolField(node, WorkspaceAppFields.SHOW_TITLE, true),
+                boolField(node, WorkspaceAppFields.SHOW_SEARCH, false));
+    }
+
+    private boolean boolField(JsonNode node, String field,
+                              boolean fallback) {
+        JsonNode value = node.get(field);
+        if (value == null || value.isNull()) {
+            return fallback;
+        }
+        if (!value.isBoolean()) {
+            throw invalid("layout." + field + " must be a boolean");
+        }
+        return value.asBoolean();
+    }
 
     private List<WorkspaceAppPageMount> parsePages(String tenant, JsonNode node) {
         List<WorkspaceAppPageMount> pages = new ArrayList<>();
@@ -286,6 +348,8 @@ public class WorkspaceAppConfigService {
         view.put(WorkspaceAppFields.URL_SEGMENT, config.getUrlSegment());
         view.put(WorkspaceAppFields.ICON, config.getIcon());
         view.put(WorkspaceAppFields.THEME, config.getTheme());
+        view.put(WorkspaceAppFields.LAYOUT,
+                codec.layoutView(codec.decodeLayout(config.getLayoutJson())));
         view.put(WorkspaceAppFields.ORDER, config.getSortOrder());
         view.put(WorkspaceAppFields.USERS_ACCESS, codec.decodeStrings(config.getUsersAccessJson()));
         view.put(WorkspaceAppFields.GROUPS_ACCESS, codec.decodeStrings(config.getGroupsAccessJson()));
@@ -306,6 +370,8 @@ public class WorkspaceAppConfigService {
         view.put(WorkspaceAppFields.URL_SEGMENT, slug(app.appKey()));
         view.put(WorkspaceAppFields.ICON, WorkspaceAppDefaults.DEFAULT_ICON);
         view.put(WorkspaceAppFields.THEME, WorkspaceAppDefaults.DEFAULT_THEME);
+        view.put(WorkspaceAppFields.LAYOUT,
+                codec.layoutView(WorkspaceAppLayout.DEFAULT));
         view.put(WorkspaceAppFields.ORDER, WorkspaceAppDefaults.DEFAULT_ORDER);
         view.put(WorkspaceAppFields.USERS_ACCESS, List.of());
         view.put(WorkspaceAppFields.GROUPS_ACCESS, List.of());
@@ -339,7 +405,9 @@ public class WorkspaceAppConfigService {
                 WorkspaceAppDefaults.SEED_APP_KEY, true, WorkspaceAppDefaults.SEED_URL_SEGMENT,
                 WorkspaceAppDefaults.SEED_ICON, WorkspaceAppDefaults.DEFAULT_THEME,
                 WorkspaceAppDefaults.SEED_ORDER, codec.encodeStrings(List.of()),
-                codec.encodeStrings(List.of()), codec.encodePages(pages), 1, Instant.now()));
+                codec.encodeStrings(List.of()), codec.encodePages(pages),
+                codec.encodeLayout(WorkspaceAppLayout.DEFAULT),
+                1, Instant.now()));
     }
 
     /**
@@ -368,7 +436,8 @@ public class WorkspaceAppConfigService {
                     config.getUrlSegment(), config.getIcon(), config.getTheme(),
                     config.getSortOrder(), config.getUsersAccessJson(),
                     config.getGroupsAccessJson(),
-                    codec.encodePages(relabelled), Instant.now());
+                    codec.encodePages(relabelled), config.getLayoutJson(),
+                    Instant.now());
             configs.save(config);
         }
     }

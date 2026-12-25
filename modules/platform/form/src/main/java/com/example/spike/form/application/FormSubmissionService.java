@@ -279,7 +279,8 @@ public class FormSubmissionService {
                 return true;
             }
             String type = component.path(FormFields.TYPE).asString("");
-            if (ComponentTypes.PANEL.equals(type)
+            if ((ComponentTypes.PANEL.equals(type)
+                    || ComponentTypes.SIDE_PANEL.equals(type))
                     && hasComponentVariableIn(component.get(FormFields.COMPONENTS), variable)) {
                 return true;
             }

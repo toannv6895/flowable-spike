@@ -154,7 +154,7 @@ function collectFrom(
   for (const c of components) {
     if (c.ignored) continue;
     if (!isVisible(c, conditionScope, currentUser, options)) continue;
-    if (c.type === 'panel' || c.type === 'modal') {
+    if (c.type === 'panel' || c.type === 'modal' || c.type === 'sidePanel') {
       collectFrom(
         c.components ?? [], source, out, currentUser, conditionScope, options);
       continue;
@@ -219,7 +219,7 @@ export function fieldNames(
   const walk = (list: FormComponent[]) => {
     for (const c of list) {
       if (!isVisible(c, values, '', options)) continue;
-      if (c.type === 'panel' || c.type === 'modal') walk(c.components ?? []);
+      if (c.type === 'panel' || c.type === 'modal' || c.type === 'sidePanel') walk(c.components ?? []);
       else if (c.type === 'tabs') c.tabs?.forEach((t) => {
         if (isSectionVisible(t, values, '', options)) walk(t.components);
       });
@@ -261,6 +261,7 @@ export const ALL_COMPONENT_TYPES = [
   'miniChart', 'orgChart', 'chatThread', 'a11yToolbar',
   'kanban', 'calendar',
   'navigationBar', 'recordSummary', 'mediaViewer', 'operationsPanel',
+  'commandBar', 'sidePanel',
 ] as const;
 
 export function staticOptions(
@@ -277,7 +278,7 @@ export function formVariables(schema: FormSchema): string[] {
   const probe: Values = {};
   const collect = (list: FormComponent[]) => {
     for (const c of list) {
-      if (c.type === 'panel' || c.type === 'modal') collect(c.components ?? []);
+      if (c.type === 'panel' || c.type === 'modal' || c.type === 'sidePanel') collect(c.components ?? []);
       else if (c.type === 'tabs') c.tabs?.forEach((t) => collect(t.components));
       else if (c.type === 'wizard') c.steps?.forEach((s) => collect(s.components));
       else if (c.type === 'accordion' || c.type === 'splitter') c.sections?.forEach((s) => collect(s.components));

@@ -9,9 +9,13 @@ import { describeError } from '../../formspike/api';
 import { resolveLabel } from '../../formspike/schema';
 import { EditorLoading, IconBtn, toastError, toastSuccess } from '../ui';
 import {
-  workspaceAppApi, WorkspaceAppConfig, WorkspaceAppPageMount,
+  workspaceAppApi, WorkspaceAppConfig, WorkspaceAppLayout,
+  WorkspaceAppLayoutPreset, WorkspaceAppPageMount,
 } from './api';
-import { slugify, sortPages, WORKSPACE_THEMES, workspaceTheme } from './logic';
+import {
+  normalizeWorkspaceLayout, slugify, sortPages, WORKSPACE_THEMES,
+  workspaceTheme,
+} from './logic';
 import { SelectField, TextField } from '../../ui';
 // Design-side Workspace App settings for one app: enable, url, icon,
 // theme, order, app access, and the mounted pages (add from page
@@ -57,7 +61,11 @@ export function WorkspaceAppSettings(props: {
     workspaceAppApi.getConfig(identity, appKey)
       .then((loaded) => {
         if (cancelled) return;
-        setConfig({ ...loaded, pages: sortPages(loaded.pages) });
+        setConfig({
+          ...loaded,
+          layout: normalizeWorkspaceLayout(loaded.layout),
+          pages: sortPages(loaded.pages),
+        });
         setUsersAccess(csv(loaded.usersAccess));
         setGroupsAccess(csv(loaded.groupsAccess));
       })
@@ -71,6 +79,12 @@ export function WorkspaceAppSettings(props: {
 
   const patch = (partial: Partial<WorkspaceAppConfig>) =>
     setConfig((current) => (current ? { ...current, ...partial } : current));
+
+  const patchLayout = (partial: Partial<WorkspaceAppLayout>) =>
+    setConfig((current) => (current ? {
+      ...current,
+      layout: normalizeWorkspaceLayout({ ...current.layout, ...partial }),
+    } : current));
 
   const patchPage = (index: number, partial: Partial<WorkspaceAppPageMount>) =>
     setConfig((current) => {
@@ -122,7 +136,11 @@ export function WorkspaceAppSettings(props: {
         groupsAccess: parseCsv(groupsAccess),
         pages: sortPages(config.pages),
       });
-      setConfig({ ...saved, pages: sortPages(saved.pages) });
+      setConfig({
+        ...saved,
+        layout: normalizeWorkspaceLayout(saved.layout),
+        pages: sortPages(saved.pages),
+      });
       toastSuccess(tr('workspaceApp.workspaceApp'));
     } catch (error) {
       toastError(describeError(error));
@@ -179,6 +197,49 @@ export function WorkspaceAppSettings(props: {
                 <span className="wa-theme-swatch" aria-hidden
                   style={{ background: workspaceTheme(config.theme).accent }} />
               </span>
+            </div>
+            <div className="field">
+              <label htmlFor="wa-layout">{tr('workspaceApp.layout')}</label>
+              <SelectField id="wa-layout" value={config.layout.preset}
+                onChange={(e) => patchLayout({
+                  preset: e.target.value as WorkspaceAppLayoutPreset,
+                })}>
+                <option value="left">{tr('workspaceApp.layoutLeft')}</option>
+                <option value="top">{tr('workspaceApp.layoutTop')}</option>
+                <option value="left-top">
+                  {tr('workspaceApp.layoutLeftTop')}
+                </option>
+                <option value="none">{tr('workspaceApp.layoutNone')}</option>
+              </SelectField>
+            </div>
+            <div className="field">
+              <label htmlFor="wa-sidebar-width">
+                {tr('workspaceApp.sidebarWidth')}
+              </label>
+              <TextField id="wa-sidebar-width" type="number" min={180}
+                max={420} step={4} value={config.layout.sidebarWidth}
+                onChange={(e) => patchLayout({
+                  sidebarWidth: Number(e.target.value) || 232,
+                })} />
+            </div>
+            <div className="field row" style={{ gap: 8, alignItems: 'center' }}>
+              <Switch aria-label={tr('workspaceApp.defaultCollapsed')}
+                checked={config.layout.defaultCollapsed}
+                onChange={(defaultCollapsed) =>
+                  patchLayout({ defaultCollapsed })} />
+              <span>{tr('workspaceApp.defaultCollapsed')}</span>
+            </div>
+            <div className="field row" style={{ gap: 8, alignItems: 'center' }}>
+              <Switch aria-label={tr('workspaceApp.showTitle')}
+                checked={config.layout.showTitle}
+                onChange={(showTitle) => patchLayout({ showTitle })} />
+              <span>{tr('workspaceApp.showTitle')}</span>
+            </div>
+            <div className="field row" style={{ gap: 8, alignItems: 'center' }}>
+              <Switch aria-label={tr('workspaceApp.showSearch')}
+                checked={config.layout.showSearch}
+                onChange={(showSearch) => patchLayout({ showSearch })} />
+              <span>{tr('workspaceApp.showSearch')}</span>
             </div>
             <div className="field">
               <label htmlFor="wa-order">{tr('workspaceApp.order')}</label>

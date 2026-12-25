@@ -2604,20 +2604,26 @@ function P1SupplementPropertyEditor({ component, onPatch }: {
   onPatch: (patch: Partial<FormComponent>) => void;
 }) {
   if (!['navigationBar', 'recordSummary', 'mediaViewer',
-    'operationsPanel'].includes(component.type)) return null;
+    'operationsPanel', 'commandBar', 'sidePanel']
+    .includes(component.type)) return null;
   const field = component.type as 'navigationBar' | 'recordSummary'
-    | 'mediaViewer' | 'operationsPanel';
+    | 'mediaViewer' | 'operationsPanel' | 'commandBar' | 'sidePanel';
   const config = (component[field] ?? {}) as Record<string, unknown>;
   const modeOptions: Record<string, [string, string][]> = {
     navigationBar: [['breadcrumb', 'Breadcrumb'], ['menu', 'Menu'],
-      ['filters', 'Filter chips']],
+      ['filters', 'Filter chips'], ['tabs', 'Tabs'], ['rail', 'Rail']],
+    commandBar: [['toolbar', 'Toolbar'], ['menu', 'Menubar'],
+      ['floating', 'Floating']],
+    sidePanel: [['left', 'Left'], ['right', 'Right']],
     mediaViewer: [['gallery', 'Gallery'], ['single', 'Single'],
       ['spreadsheet', 'Spreadsheet']],
     operationsPanel: [['approval', 'Approval'], ['bulk', 'Bulk'],
       ['jobs', 'Jobs'], ['versions', 'Versions'],
       ['duplicates', 'Duplicates']],
   };
-  const modeKey = field === 'mediaViewer' ? 'layout' : 'mode';
+  const modeKey = field === 'mediaViewer' ? 'layout'
+    : field === 'commandBar' ? 'variant'
+      : field === 'sidePanel' ? 'side' : 'mode';
   const itemsKey = field === 'recordSummary' ? 'fields' : 'items';
   const patchConfig = (patch: Record<string, unknown>) => {
     const next: Partial<FormComponent> =
@@ -2681,10 +2687,50 @@ function P1SupplementPropertyEditor({ component, onPatch }: {
         'statusField')}
     </>) : null}
     {field === 'navigationBar' ? (<>
+      <div className="field">
+        <label htmlFor="prop-p1s-orientation">
+          {tr('formBuilder.p1sOrientation')}</label>
+        <SelectField id="prop-p1s-orientation"
+          value={String(config.orientation ?? 'horizontal')}
+          onChange={(event) => patchConfig({
+            orientation: event.target.value,
+          })}>
+          <option value="horizontal">{tr('formBuilder.p1sHorizontal')}</option>
+          <option value="vertical">{tr('formBuilder.p1sVertical')}</option>
+        </SelectField>
+      </div>
+      {textProp('prop-p1s-active', tr('formBuilder.p1sActiveId'), 'activeId')}
+      {checkProp(tr('formBuilder.p1sCollapsible'), 'collapsible')}
       {checkProp(tr('formBuilder.p1sMultiSelect'), 'multiSelect')}
       {checkProp(tr('formBuilder.p1sClearable'), 'clearable')}
       {numProp('prop-p1s-max-visible', tr('formBuilder.p1sMaxVisible'),
         'maxVisible')}
+    </>) : null}
+    {field === 'commandBar' ? (<>
+      <div className="field">
+        <label htmlFor="prop-p1s-position">
+          {tr('formBuilder.p1sPosition')}</label>
+        <SelectField id="prop-p1s-position"
+          value={String(config.position ?? 'sticky-top')}
+          onChange={(event) => patchConfig({
+            position: event.target.value,
+          })}>
+          <option value="sticky-top">Sticky top</option>
+          <option value="top">Top</option>
+          <option value="inline">Inline</option>
+          <option value="sticky-bottom">Sticky bottom</option>
+        </SelectField>
+      </div>
+      {textProp('prop-p1s-search-var',
+        tr('formBuilder.p1sSearchVariable'), 'searchVariable')}
+      {numProp('prop-p1s-max-visible', tr('formBuilder.p1sMaxVisible'),
+        'maxVisible')}
+    </>) : null}
+    {field === 'sidePanel' ? (<>
+      {numProp('prop-p1s-width', tr('formBuilder.p1sWidth'), 'width')}
+      {checkProp(tr('formBuilder.p1sCollapsible'), 'collapsible')}
+      {checkProp(tr('formBuilder.p1sDefaultOpen'), 'defaultOpen')}
+      {checkProp(tr('formBuilder.p1sSticky'), 'sticky')}
     </>) : null}
     {field === 'mediaViewer' ? (<>
       {checkProp(tr('formBuilder.p1sAllowAnnotate'), 'allowAnnotate')}
@@ -2696,7 +2742,7 @@ function P1SupplementPropertyEditor({ component, onPatch }: {
       {numProp('prop-p1s-max-visible', tr('formBuilder.p1sMaxVisible'),
         'maxVisible')}
     </>) : null}
-    <div className="field">
+    {field !== 'sidePanel' ? (<div className="field">
       <label htmlFor="prop-p1s-items">{tr('formBuilder.p1sItems')}</label>
       <TextAreaField id="prop-p1s-items" rows={6}
         value={JSON.stringify(config[itemsKey] ?? [], null, 1)}
@@ -2710,7 +2756,7 @@ function P1SupplementPropertyEditor({ component, onPatch }: {
             }
           } catch { /* JSON chưa hoàn chỉnh: giữ cấu hình cũ */ }
         }} />
-    </div>
+    </div>) : null}
   </>);
 }
 
@@ -5749,7 +5795,7 @@ function BuilderItem(props: BuilderListProps & {
         </span>
       )}
       {(component.type === 'subform' || component.type === 'panel'
-        || component.type === 'modal') && (
+        || component.type === 'modal' || component.type === 'sidePanel') && (
         <div className="builder-nested-wrap">
           <BuilderList
             {...props}
@@ -6557,11 +6603,29 @@ function CanvasMock({ component, locale, currentUser }: {
         </MockControl>
       );
     }
+    case 'commandBar': {
+      const items = (component.commandBar?.items ?? []).slice(0, 4);
+      return (
+        <MockControl kind="command-bar"
+          className="builder-mock mock-options">
+          {(items.length ? items : [null]).map((item, index) => (
+            <span key={item?.id ?? index} className="mock-option">
+              <MockPart part="value" slot={1}>
+                {item ? canvasDisplayText(
+                  resolveLabel(item.label, locale), currentUser) : label}
+              </MockPart>
+            </span>
+          ))}
+        </MockControl>
+      );
+    }
+    case 'sidePanel':
+      return null;
     case 'codeEditor':
       return <span data-mock className="builder-mock mock-textarea">{placeholder}</span>;
     case 'gridData': case 'propertyGrid':
       return <span data-mock className="builder-mock mock-table" aria-hidden><i /><i /><i /></span>;    case 'subform': case 'panel': case 'tabs': case 'wizard':
-    case 'accordion': case 'masterDetail': case 'splitter':
+    case 'accordion': case 'masterDetail': case 'splitter': case 'sidePanel':
       // Container: nội dung con lồng bên dưới là hình thật; mock lặp nhãn
       // chỉ làm canvas khác preview/runtime.
       return null;

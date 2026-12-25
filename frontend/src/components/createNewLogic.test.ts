@@ -27,6 +27,7 @@ const apps: WorkspaceAppSummary[] = [{
   urlSegment: 'loan',
   icon: '',
   theme: '',
+  layout: { preset: 'left', sidebarWidth: 232, defaultCollapsed: false, showTitle: true, showSearch: false },
   order: 1,
   pages: [
     {

@@ -15,6 +15,16 @@ export interface WorkspaceAppPageMount {
   favorite?: boolean;
 }
 
+export type WorkspaceAppLayoutPreset = 'none' | 'top' | 'left' | 'left-top';
+
+export interface WorkspaceAppLayout {
+  preset: WorkspaceAppLayoutPreset;
+  sidebarWidth: number;
+  defaultCollapsed: boolean;
+  showTitle: boolean;
+  showSearch: boolean;
+}
+
 export interface WorkspaceAppConfig {
   appKey: string;
   appName: string;
@@ -24,6 +34,7 @@ export interface WorkspaceAppConfig {
   urlSegment: string;
   icon: string;
   theme: string;
+  layout: WorkspaceAppLayout;
   order: number;
   usersAccess: string[];
   groupsAccess: string[];
@@ -38,6 +49,7 @@ export interface WorkspaceAppSummary {
   urlSegment: string;
   icon: string;
   theme: string;
+  layout: WorkspaceAppLayout;
   order: number;
   pages: WorkspaceAppPageMount[];
 }

@@ -123,6 +123,8 @@ export const PALETTE: PaletteItem[] = [
   { type: 'recordSummary', label: { vi: 'Tóm tắt bản ghi', en: 'Record summary' } },
   { type: 'mediaViewer', label: { vi: 'Xem phương tiện', en: 'Media viewer' }, variableBase: 'annotations' },
   { type: 'operationsPanel', label: { vi: 'Vận hành / duyệt', en: 'Operations / approval' }, variableBase: 'selectedOperations' },
+  { type: 'commandBar', label: { vi: 'Thanh lệnh', en: 'Command bar' } },
+  { type: 'sidePanel', label: { vi: 'Panel bên', en: 'Side panel' } },
 ];
 
 /** Palette theo model type: Form 88, Page 90 (kanban/calendar/queryBuilder + P1 cả hai). Page trừ
@@ -145,9 +147,9 @@ export const PALETTE_GROUPS: PaletteGroup[] = [
   { id: 'input', label: { vi: 'Nhập liệu', en: 'Input' }, types: ['text','textarea','number','date','password','richText','signature','slider','file','userPicker','person','groupOfPeople','masked','currency','dateRange','smartInput','barcode','mapPicker','unitDuration','codeEditor','chatThread'] },
   { id: 'choice', label: { vi: 'Lựa chọn', en: 'Choice' }, types: ['select','radio','checkbox','switch','checkboxGroup','multiSelect','dataObjectSelect','serviceModelSelect','lookup','tagbox','treeSelect'] },
   { id: 'display', label: { vi: 'Hiển thị', en: 'Display' }, types: ['heading','label','divider','blankSpace','image','badge','progress','alert','textDisplay','textList','list','chart','validationPanel','iframe','cardList','miniChart','orgChart','a11yToolbar','recordSummary'] },
-  { id: 'container', label: { vi: 'Khung chứa', en: 'Container' }, types: ['panel','tabs','wizard','accordion','modal','subform','masterDetail','splitter'] },
+  { id: 'container', label: { vi: 'Khung chứa', en: 'Container' }, types: ['panel','tabs','wizard','accordion','modal','subform','masterDetail','splitter','sidePanel'] },
   { id: 'data', label: { vi: 'Dữ liệu', en: 'Data' }, types: ['queryBuilder','taskList','processList','caseList','queryTable','gridData','propertyGrid','dataObjectTable','serviceModelTable','documentGallery','pdfViewer','attachmentList','imageGallery','datatable','kpi','scopeDetail','record','kanban','calendar','savedView','activityTimeline','approvalChecklist','importWizard','auditDiff','notificationCenter','navigationBar','mediaViewer','operationsPanel'] },
-  { id: 'action', label: { vi: 'Hành động', en: 'Action' }, types: ['button','link','actionButton','createInstanceButton','userEventListenerButton','expressionButton','serviceButton','work-action'] },
+  { id: 'action', label: { vi: 'Hành động', en: 'Action' }, types: ['button','link','actionButton','createInstanceButton','userEventListenerButton','expressionButton','serviceButton','work-action','commandBar'] },
 ];
 /** Nhãn ngắn cho ô palette lưới icon+text; tên đầy đủ vẫn ở label/tooltip. */
 const PALETTE_SHORT_LABELS: Partial<Record<ComponentType, { vi: string; en: string }>> = {
@@ -218,6 +220,8 @@ const PALETTE_SHORT_LABELS: Partial<Record<ComponentType, { vi: string; en: stri
   chatThread: { vi: 'Trao đổi', en: 'Chat' },
   a11yToolbar: { vi: 'Trợ năng', en: 'Accessibility' },
   navigationBar: { vi: 'Điều hướng', en: 'Navigation' },
+  commandBar: { vi: 'Thanh lệnh', en: 'Command bar' },
+  sidePanel: { vi: 'Panel bên', en: 'Side panel' },
   recordSummary: { vi: 'Tóm tắt', en: 'Summary' },
   mediaViewer: { vi: 'Phương tiện', en: 'Media' },
   operationsPanel: { vi: 'Vận hành', en: 'Operations' },
@@ -256,7 +260,7 @@ const PALETTE_ICONS: Partial<Record<ComponentType,string>> = {
   savedView:'▤', activityTimeline:'≣', approvalChecklist:'☑', importWizard:'⇪', auditDiff:'⇄', notificationCenter:'◔',
   cardList:'▦', smartInput:'✎', barcode:'▥', mapPicker:'◎', unitDuration:'◷', codeEditor:'ƒx',
   miniChart:'◔', orgChart:'⑂', chatThread:'◍', a11yToolbar:'◎',
-  kanban:'▥', calendar:'▦', navigationBar:'☰', recordSummary:'◧', mediaViewer:'▣', operationsPanel:'☑',
+  kanban:'▥', calendar:'▦', navigationBar:'☰', recordSummary:'◧', mediaViewer:'▣', operationsPanel:'☑', commandBar:'⌘', sidePanel:'◨',
 };
 export function paletteIcon(type: ComponentType): string { return PALETTE_ICONS[type] ?? '▢'; }
 function foldText(v:string):string{return v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d');}
@@ -329,7 +333,8 @@ export function childLists(component: FormComponent): FormComponent[][] {
 export function isFlatContainer(component: FormComponent): boolean {
   return component.type === 'panel' || component.type === 'tabs'
     || component.type === 'wizard' || component.type === 'accordion'
-    || component.type === 'modal' || component.type === 'splitter';
+    || component.type === 'modal' || component.type === 'splitter'
+    || component.type === 'sidePanel';
 }
 
 /** Áp dụng hàm lên mọi danh sách con, trả component mới (không mutate). */
@@ -828,6 +833,51 @@ export function createComponent(
             { id: 'created', label: { vi: 'Tạo hồ sơ', en: 'Created' }, at: '2026-12-25 08:00' },
           ],
         };
+        break;
+      case 'commandBar':
+        component.commandBar = {
+          variant: 'toolbar', position: 'sticky-top', maxVisible: 6,
+          searchVariable: 'keyword',
+          items: [
+            { id: 'create', label: { vi: 'Tạo mới', en: 'Create' },
+              icon: 'plus', primary: true, priority: 100,
+              action: { kind: 'customEvent', eventName: 'create' } },
+            { id: 'search', label: { vi: 'Tìm kiếm', en: 'Search' },
+              kind: 'search', icon: 'search', priority: 90 },
+            { id: 'refresh', label: { vi: 'Tải lại', en: 'Refresh' },
+              icon: 'refresh', action: { kind: 'refresh' } },
+            { id: 'more', label: { vi: 'Thao tác khác', en: 'More actions' },
+              kind: 'menu', icon: 'more', children: [
+                { id: 'export', label: { vi: 'Xuất', en: 'Export' },
+                  icon: 'download',
+                  action: { kind: 'customEvent', eventName: 'export' } },
+                { id: 'print', label: { vi: 'In', en: 'Print' },
+                  icon: 'print',
+                  action: { kind: 'customEvent', eventName: 'print' } },
+              ] },
+          ],
+        };
+        break;
+      case 'sidePanel':
+        component.sidePanel = {
+          side: 'left', width: 280, collapsible: true,
+          defaultOpen: true, sticky: true,
+        };
+        component.components = [{
+          id: uniqueId([...existing, component]), type: 'navigationBar',
+          label: { vi: 'Điều hướng', en: 'Navigation' },
+          variable: uniqueVariable(existing, 'navigation'),
+          navigationBar: {
+            mode: 'menu', orientation: 'vertical', variant: 'rail',
+            maxVisible: 12,
+            items: [
+              { id: 'overview', label: { vi: 'Tổng quan', en: 'Overview' },
+                icon: 'home', href: '#/work' },
+              { id: 'records', label: { vi: 'Bản ghi', en: 'Records' },
+                icon: 'file', href: '#/work' },
+            ],
+          },
+        }];
         break;
       default:
         break;

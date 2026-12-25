@@ -330,7 +330,8 @@ export function validateComponents(
         }
         continue;
       }
-      if ((component.type === 'panel' || component.type === 'modal')
+      if ((component.type === 'panel' || component.type === 'modal'
+        || component.type === 'sidePanel')
         && component.components) {
         walk(component.components, scope, prefix);
         continue;

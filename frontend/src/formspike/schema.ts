@@ -82,7 +82,11 @@ export type ComponentType =
   // P1 bổ sung hợp nhất: navigationBar/mediaViewer/operationsPanel
   // bind variable; recordSummary display-only (nguồn thật tuỳ chọn).
   | 'navigationBar' | 'recordSummary' | 'mediaViewer'
-  | 'operationsPanel';
+  | 'operationsPanel'
+  // Toolbar/navigation supplement (own-decision): commandBar là
+  // toolbar/menubar hợp nhất theo variant; sidePanel là container
+  // trái/phải, không tạo toolbar/menubar/leftPanel rời trùng shell.
+  | 'commandBar' | 'sidePanel';
 
 export const DISPLAY_COMPONENT_TYPES: readonly ComponentType[] = [
   'heading', 'label', 'divider', 'image', 'badge', 'progress', 'panel', 'tabs',
@@ -96,7 +100,7 @@ export const DISPLAY_COMPONENT_TYPES: readonly ComponentType[] = [
   'datatable', 'kpi', 'scopeDetail', 'work-action', 'record', 'splitter',
   'activityTimeline', 'auditDiff', 'notificationCenter',
   'miniChart', 'orgChart', 'a11yToolbar',
-  'kanban', 'calendar', 'recordSummary',
+  'kanban', 'calendar', 'recordSummary', 'commandBar', 'sidePanel',
 ];
 
 export const PAGE_ONLY_COMPONENT_TYPES: readonly ComponentType[] = [
@@ -115,7 +119,7 @@ export function isDisplayComponent(type: ComponentType): boolean {
  *  panel/tabs/wizard/accordion/modal (biến con phẳng ở cấp form). */
 export const CONTAINER_COMPONENT_TYPES: readonly ComponentType[] = [
   'subform', 'panel', 'tabs', 'wizard', 'accordion', 'modal', 'masterDetail',
-  'splitter',
+  'splitter', 'sidePanel',
 ];
 
 export function isContainerComponent(type: ComponentType): boolean {
@@ -1119,14 +1123,44 @@ export interface CalendarConfig {
 
 
 /** P1 bổ sung hợp nhất (own-decision): xem p1Supplement.ts. */
+export type CommandIcon =
+  | 'plus' | 'refresh' | 'search' | 'filter' | 'download' | 'upload'
+  | 'print' | 'check' | 'close' | 'edit' | 'delete' | 'more'
+  | 'settings' | 'home' | 'file' | 'menu';
 export interface NavigationItem {
   id: string; label: LocalizedText; href?: string; badge?: string;
-  disabled?: boolean; danger?: boolean;
+  disabled?: boolean; danger?: boolean; icon?: CommandIcon;
+  permissionGroups?: string[]; children?: NavigationItem[];
 }
 export interface NavigationBarConfig {
-  mode?: 'breadcrumb' | 'menu' | 'filters';
+  mode?: 'breadcrumb' | 'menu' | 'filters' | 'tabs' | 'rail';
+  orientation?: 'horizontal' | 'vertical';
+  variant?: 'breadcrumb' | 'tabs' | 'menu' | 'chips' | 'rail';
   items?: NavigationItem[]; maxVisible?: number;
-  multiSelect?: boolean; clearable?: boolean;
+  multiSelect?: boolean; clearable?: boolean; activeId?: string;
+  collapsible?: boolean; defaultCollapsed?: boolean;
+}
+export interface CommandAction {
+  kind: 'navigate' | 'refresh' | 'customEvent';
+  href?: string; eventName?: string;
+}
+export interface CommandItem {
+  id: string; label: LocalizedText;
+  kind?: 'action' | 'menu' | 'toggle' | 'separator' | 'search' | 'filter';
+  icon?: CommandIcon; action?: CommandAction;
+  primary?: boolean; danger?: boolean; disabled?: boolean;
+  disabledReason?: LocalizedText; confirm?: LocalizedText;
+  badge?: string; priority?: number; shortcut?: string;
+  permissionGroups?: string[]; children?: CommandItem[];
+}
+export interface CommandBarConfig {
+  variant?: 'toolbar' | 'menu' | 'floating';
+  position?: 'top' | 'inline' | 'sticky-top' | 'sticky-bottom';
+  items?: CommandItem[]; maxVisible?: number; searchVariable?: string;
+}
+export interface SidePanelConfig {
+  side?: 'left' | 'right'; width?: number; collapsible?: boolean;
+  defaultOpen?: boolean; sticky?: boolean;
 }
 export interface PersonaItem {
   id: string; name: LocalizedText; role?: LocalizedText;
@@ -1441,6 +1475,8 @@ export interface FormComponent {
   recordSummary?: RecordSummaryConfig;
   mediaViewer?: MediaViewerConfig;
   operationsPanel?: OperationsPanelConfig;
+  commandBar?: CommandBarConfig;
+  sidePanel?: SidePanelConfig;
   /** Layout lưới 12 cột: bề rộng component (1-12, mặc định 12 = cả hàng)
    *  và số cột trống phía trước (0-11). Adapter đóng các component liên
    *  tiếp thành hàng grid antd; definition cũ không có layout render
