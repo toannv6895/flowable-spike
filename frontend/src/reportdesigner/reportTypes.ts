@@ -300,6 +300,8 @@ export type DatasetField = {
   type: "STRING" | "NUMBER" | "MONEY" | "BOOLEAN" | "DATE" | "DATETIME" | "IMAGE_REF";
   format?: string;
   sensitive?: boolean;
+  /** Trường nguồn thật khi khóa ra khác (vd customerName ← partner). */
+  source?: string;
 };
 
 export type ReportParameter = {
@@ -380,6 +382,9 @@ export type ReportDefinition = {
     sourceKey: string;
     maxRows: number;
     fields: DatasetField[];
+    /** Master-detail: dòng con của chứng từ; khóa ra gộp vào
+     * tập trường dataset, source là trường thật của dòng con. */
+    detail?: { childField: string; fields: DatasetField[] };
     sort?: { field: string; direction: "ASC" | "DESC" }[];
   };
   parameters?: ReportParameter[];

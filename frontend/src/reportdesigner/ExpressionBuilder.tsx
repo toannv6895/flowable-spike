@@ -5,8 +5,8 @@ import {
   FunctionOutlined, SearchOutlined, SlidersOutlined,
 } from "@ant-design/icons";
 import {
-  AGGREGATES, FUNCTION_CATALOG, OPERATOR_CATALOG, expressionLabel,
-  normalizeSearch, previewExpression,
+  AGGREGATES, FUNCTION_CATALOG, OPERATOR_CATALOG, allDatasetFields,
+  expressionLabel, normalizeSearch, previewExpression,
 } from "./designerModel";
 import type { Expression, ReportDefinition } from "./reportTypes";
 
@@ -54,7 +54,7 @@ function OperandPicker({ def, value, onChange, label, allowAggregateField }: {
   const kind = value?.kind === "PARAMETER" || value?.kind === "VARIABLE"
     || value?.kind === "LITERAL" ? value.kind : "FIELD";
   const options = kind === "FIELD"
-    ? def.dataset.fields.map((f) => ({ value: f.key, label: f.label }))
+    ? allDatasetFields(def).map((f) => ({ value: f.key, label: f.label }))
     : kind === "PARAMETER"
       ? (def.parameters ?? []).map((p) => ({ value: p.key, label: p.label }))
       : (def.variables ?? []).map((v) => ({

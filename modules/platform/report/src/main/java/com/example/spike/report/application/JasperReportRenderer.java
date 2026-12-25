@@ -305,7 +305,12 @@ public final class JasperReportRenderer {
     }
 
     private static boolean isCompilerJar(String fileName) {
+        // Module report la jar long BOOT-INF/lib/spike-report-*.jar
+        // (khong nam o BOOT-INF/classes): bieu thuc Jasper goi
+        // ReportMath/barcode/image domain, javac phai thay jar nay
+        // neu khong moi truong DATE/barcode loi compile o fat jar.
         return fileName.startsWith("jasperreports")
+                || fileName.startsWith("spike-report-")
                 || fileName.startsWith("jfreechart")
                 // ZXing core artifact name is plain "core-<version>.jar".
                 || fileName.matches("core-3\\..*\\.jar");

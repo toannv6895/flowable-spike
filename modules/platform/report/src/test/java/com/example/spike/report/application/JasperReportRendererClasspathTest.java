@@ -28,6 +28,7 @@ class JasperReportRendererClasspathTest {
                     "BOOT-INF/lib/jfreechart-1.5.6.jar",
                     "BOOT-INF/lib/core-3.5.3.jar",
                     "BOOT-INF/lib/spring-core-7.0.0.jar",
+                    "BOOT-INF/lib/spike-report-0.1.0-SNAPSHOT.jar",
                     "BOOT-INF/classes/com/example/spike/report/domain/ReportMath.class",
                     "BOOT-INF/classes/com/example/spike/report/domain/ReportBarcodeRenderer.class",
                     "BOOT-INF/classes/com/example/other/Unrelated.class"}) {
@@ -39,13 +40,14 @@ class JasperReportRendererClasspathTest {
         String classpath = JasperReportRenderer.extractBootClasspath(fatJar);
         for (String expected : new String[]{
                 "jasperreports-7.1.1.jar", "jasperreports-charts-7.1.1.jar",
-                "jfreechart-1.5.6.jar", "core-3.5.3.jar", "classes"}) {
+                "jfreechart-1.5.6.jar", "core-3.5.3.jar",
+                "spike-report-0.1.0-SNAPSHOT.jar", "classes"}) {
             assertTrue(classpath.contains(expected),
                     expected + " missing from " + classpath);
         }
         assertTrue(!classpath.contains("spring-core"),
                 "unrelated jars stay nested: " + classpath);
-        String classesDir = classpath.split(File.pathSeparator)[4];
+        String classesDir = classpath.split(File.pathSeparator)[5];
         assertTrue(Files.exists(Path.of(classesDir,
                 "com/example/spike/report/domain/ReportMath.class")));
         assertTrue(Files.exists(Path.of(classesDir,

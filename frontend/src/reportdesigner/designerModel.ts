@@ -687,7 +687,34 @@ export const OPERATOR_CATALOG: { key: string; label: string; symbol: string }[] 
 ];
 
 export function fieldLabel(def: ReportDefinition, key?: string): string {
-  return def.dataset.fields.find((f) => f.key === key)?.label ?? "Trường chưa chọn";
+  return allDatasetFields(def).find((f) => f.key === key)?.label ?? "Trường chưa chọn";
+}
+
+/** Trường đầu chứng từ + trường dòng con (master-detail). */
+export function allDatasetFields(def: ReportDefinition) {
+  return [...def.dataset.fields, ...(def.dataset.detail?.fields ?? [])];
+}
+
+const PLACEHOLDER_RE = /\{\{\s*([A-Za-z][A-Za-z0-9_]{0,63})\s*\}\}/g;
+
+/** Khóa trường trong placeholder {{field}} của phần tử Chữ. */
+export function placeholderFields(text?: string): string[] {
+  if (!text) return [];
+  return [...text.matchAll(PLACEHOLDER_RE)].map((m) => m[1]);
+}
+
+/**
+ * Thay placeholder bằng giá trị dòng hiện tại (null/thiếu ->
+ * rỗng). Chỉ khóa trường đã khai; không eval biểu thức.
+ */
+export function fillPlaceholders(
+  text: string,
+  row: Record<string, unknown> | undefined,
+): string {
+  return text.replace(PLACEHOLDER_RE, (_m, key: string) => {
+    const value = row?.[key];
+    return value == null ? "" : String(value);
+  });
 }
 
 export function variableLabel(
@@ -794,7 +821,7 @@ function evalSample(
   switch (expr.kind) {
     case "LITERAL": return expr.value ?? null;
     case "FIELD": {
-      const field = def.dataset.fields.find((f) => f.key === expr.ref);
+      const field = allDatasetFields(def).find((f) => f.key === expr.ref);
       if (!field) return null;
       return field.type === "NUMBER" || field.type === "MONEY"
         ? sampleNumber(field) : sampleValue(field);
@@ -885,7 +912,7 @@ function collectExpressionIssues(
   issues: string[],
 ): void {
   if (expr.kind === "FIELD"
-    && !def.dataset.fields.some((f) => f.key === expr.ref)) {
+    && !allDatasetFields(def).some((f) => f.key === expr.ref)) {
     issues.push("Trường dữ liệu không còn trong nguồn đã chọn");
   }
   if (expr.kind === "PARAMETER"
@@ -1320,7 +1347,27 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
   for (const sort of def.dataset.sort ?? []) {
     if (!def.dataset.fields.some((f) => f.key === sort.field)) {
       issues.push({ code: "SORT_FIELD", severity: "error", property: "dataset",
-        message: "Trường sắp xếp không còn trong nguồn dữ liệu" });
+        message: "Trường sắp xếp phải là trường đầu chứng từ" });
+    }
+  }
+  const allKeys = new Set<string>();
+  for (const field of allDatasetFields(def)) {
+    if (allKeys.has(field.key)) {
+      issues.push({ code: "DETAIL_FIELD_DUPLICATE", severity: "error",
+        property: "dataset",
+        message: `Khóa trường trùng giữa đầu chứng từ và dòng con: ${field.key}` });
+    }
+    allKeys.add(field.key);
+  }
+  for (const band of def.bands) {
+    for (const element of band.elements) {
+      if (element.type !== "TEXT") continue;
+      for (const ref of placeholderFields(element.text)) {
+        if (!allKeys.has(ref)) {
+          issues.push({ code: "PLACEHOLDER_FIELD", severity: "error",
+            message: `Placeholder trỏ tới trường chưa khai: ${ref}` });
+        }
+      }
     }
   }
   const groups = def.groups ?? [];
@@ -1375,7 +1422,7 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
       message: "Biến tính toán đang tham chiếu vòng lặp lẫn nhau" });
   }
   const sensitiveFields = new Set(
-    def.dataset.fields.filter((f) => f.sensitive).map((f) => f.key));
+    allDatasetFields(def).filter((f) => f.sensitive).map((f) => f.key));
   const taintedVariables = new Set<string>();
   for (let round = 0; round <= variables.length; round += 1) {
     for (const variable of variables) {
@@ -1469,7 +1516,7 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
           : def.page.size === "LETTER" ? 279 : 297)
           - def.page.margins.left.value - def.page.margins.right.value
           - element.x.value;
-        const layout = solveTableLayout(element, def.dataset.fields,
+        const layout = solveTableLayout(element, allDatasetFields(def),
           landscapeUsable,
           element.table?.overflowPolicy === "LANDSCAPE"
             ? Math.max(0, printable - element.x.value) : 0);

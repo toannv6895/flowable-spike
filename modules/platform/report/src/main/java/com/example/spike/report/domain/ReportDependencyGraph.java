@@ -304,8 +304,17 @@ public final class ReportDependencyGraph {
         Map<String, ValueType> variableTypes = new LinkedHashMap<>();
         Map<String, VariableKind> variableKinds = new LinkedHashMap<>();
 
-        List<Map<String, Object>> fields = dataset == null ? List.of()
-                : list(dataset.get("fields"));
+        List<Map<String, Object>> fields = new ArrayList<>(
+                dataset == null ? List.of()
+                        : list(dataset.get("fields")));
+        // Truong dong con (master-detail) cung la truong dataset
+        // cua dong phang: bieu thuc/cot/placeholder tham chieu
+        // nhu truong dau chung tu, taint nhu nhau.
+        Map<String, Object> detail = dataset == null ? null
+                : map(dataset.get("detail"));
+        if (detail != null) {
+            fields.addAll(list(detail.get("fields")));
+        }
         for (Map<String, Object> field : fields) {
             String key = str(field.get("key"));
             if (key == null) {
@@ -689,8 +698,17 @@ public final class ReportDependencyGraph {
                     }
                 }
             }
+            case "TEXT" -> {
+                // Placeholder {{field}} la phu thuoc du lieu that:
+                // requiredFields + taint phai thay, neu khong
+                // compiler thieu truong / lo truong bi che.
+                String text = str(element.get("text"));
+                for (String ref : ReportPlaceholder.fields(text)) {
+                    dependOnField(id, ref);
+                }
+            }
             default -> {
-                // Text/line/shape/page-number carry no data dependency.
+                // Line/shape/page-number carry no data dependency.
             }
         }
         return id;

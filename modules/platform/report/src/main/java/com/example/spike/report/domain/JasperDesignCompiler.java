@@ -192,7 +192,7 @@ public final class JasperDesignCompiler {
                 list(definition.get("groups")), definition);
         addVariables(design, list(definition.get("variables")), graph);
         Map<String, String> fieldTypes = new LinkedHashMap<>();
-        for (Map<String, Object> field : list(dataset.get("fields"))) {
+        for (Map<String, Object> field : allDatasetFields(dataset)) {
             fieldTypes.put(str(field.get("key")), str(field.get("type")));
         }
         Map<String, Map<String, Object>> variablesByKey =
@@ -292,11 +292,23 @@ public final class JasperDesignCompiler {
         }
     }
 
+    /** Truong dau chung tu + truong dong con (master-detail). */
+    private static List<Map<String, Object>> allDatasetFields(
+            Map<String, Object> dataset) {
+        List<Map<String, Object>> fields = new ArrayList<>(
+                list(dataset.get("fields")));
+        Map<String, Object> detail = map(dataset.get("detail"));
+        if (detail != null) {
+            fields.addAll(list(detail.get("fields")));
+        }
+        return fields;
+    }
+
     private void addFields(JasperDesign design, Map<String, Object> dataset,
                            ReportDependencyGraph graph)
             throws JRException {
         java.util.Set<String> required = graph.requiredFields();
-        for (Map<String, Object> field : list(dataset.get("fields"))) {
+        for (Map<String, Object> field : allDatasetFields(dataset)) {
             if (!required.contains(str(field.get("key")))) {
                 continue;
             }
@@ -600,11 +612,22 @@ public final class JasperDesignCompiler {
             return;
         }
         switch (type == null ? "" : type) {
-            case "TEXT" -> group.accept(stretchText(
-                    str(element.get("text")) == null ? ""
-                            : str(element.get("text")),
-                    x, y, width, height, style,
-                    str(element.get("align")), element, false));
+            case "TEXT" -> {
+                String text = str(element.get("text")) == null ? ""
+                        : str(element.get("text"));
+                if (ReportPlaceholder.hasPlaceholder(text)) {
+                    JRDesignTextField field = textField(
+                            ReportPlaceholder.jasperExpression(text),
+                            x, y, width, height, style, null,
+                            str(element.get("align")), element);
+                    group.accept(field);
+                } else {
+                    group.accept(stretchText(text, x, y, width,
+                            height, style,
+                            str(element.get("align")), element,
+                            false));
+                }
+            }
             case "SIGNATURE" -> {
                 if (height < 36) {
                     // Khung thap: mot dong nhan/ten, khong cat chu.
@@ -1205,7 +1228,7 @@ public final class JasperDesignCompiler {
         double landscapeUsableMm = ctx.design().getColumnWidth()
                 * 25.4 / 72.0 - xMm;
         ReportTableLayout.Parsed parsed = ReportTableLayout.parse(element,
-                list(map(ctx.definition().get("dataset")).get("fields")),
+                allDatasetFields(map(ctx.definition().get("dataset"))),
                 landscapeUsableMm, 25.4 / 72.0);
         if (parsed.policy()
                 == ReportColumnLayout.OverflowPolicy.SPLIT_HORIZONTAL
