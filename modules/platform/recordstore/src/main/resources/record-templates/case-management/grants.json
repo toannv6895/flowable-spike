@@ -1,0 +1,611 @@
+[
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "teamlead",
+    "typeKey": "caseops_queue",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "auditor",
+    "typeKey": "caseops_queue",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "teamlead",
+    "typeKey": "caseops_case",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "caseops_triage",
+      "caseops_start",
+      "caseops_wait_requester",
+      "caseops_resume",
+      "caseops_resolve",
+      "caseops_close",
+      "caseops_reopen",
+      "caseops_escalate",
+      "caseops_create_process_link"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "auditor",
+    "typeKey": "caseops_case",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {
+      "internalNote": "HIDDEN",
+      "description": "HIDDEN"
+    },
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "teamlead",
+    "typeKey": "caseops_task",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "caseops_complete_task"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "auditor",
+    "typeKey": "caseops_task",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "teamlead",
+    "typeKey": "caseops_comment",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "auditor",
+    "typeKey": "caseops_comment",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {
+      "body": "HIDDEN"
+    },
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "teamlead",
+    "typeKey": "caseops_sla_policy",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "auditor",
+    "typeKey": "caseops_sla_policy",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "teamlead",
+    "typeKey": "caseops_routing_rule",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "auditor",
+    "typeKey": "caseops_routing_rule",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "teamlead",
+    "typeKey": "caseops_escalation",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "auditor",
+    "typeKey": "caseops_escalation",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "teamlead",
+    "typeKey": "caseops_csat",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "caseops_review_csat"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "auditor",
+    "typeKey": "caseops_csat",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {
+      "comment": "HIDDEN"
+    },
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "teamlead",
+    "typeKey": "caseops_knowledge",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "auditor",
+    "typeKey": "caseops_knowledge",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {
+      "body": "HIDDEN"
+    },
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "teamlead",
+    "typeKey": "caseops_process_link",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "auditor",
+    "typeKey": "caseops_process_link",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "agent",
+    "typeKey": "caseops_case",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"orgUnit\", \"cmp\": \"eq\", \"subjectAttr\": \"orgUnit\"}",
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "caseops_triage",
+      "caseops_start",
+      "caseops_wait_requester",
+      "caseops_resume",
+      "caseops_resolve",
+      "caseops_close",
+      "caseops_reopen",
+      "caseops_escalate",
+      "caseops_create_process_link"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "agent",
+    "typeKey": "caseops_task",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"orgUnit\", \"cmp\": \"eq\", \"subjectAttr\": \"orgUnit\"}",
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "caseops_complete_task"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "agent",
+    "typeKey": "caseops_comment",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"orgUnit\", \"cmp\": \"eq\", \"subjectAttr\": \"orgUnit\"}",
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "agent",
+    "typeKey": "caseops_escalation",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"orgUnit\", \"cmp\": \"eq\", \"subjectAttr\": \"orgUnit\"}",
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "agent",
+    "typeKey": "caseops_csat",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"orgUnit\", \"cmp\": \"eq\", \"subjectAttr\": \"orgUnit\"}",
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "caseops_review_csat"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "agent",
+    "typeKey": "caseops_process_link",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"orgUnit\", \"cmp\": \"eq\", \"subjectAttr\": \"orgUnit\"}",
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "agent",
+    "typeKey": "caseops_queue",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "agent",
+    "typeKey": "caseops_sla_policy",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "agent",
+    "typeKey": "caseops_routing_rule",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "agent",
+    "typeKey": "caseops_knowledge",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "requester",
+    "typeKey": "caseops_case",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"requesterCode\", \"cmp\": \"eq\", \"subjectAttr\": \"employeeId\"}",
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {
+      "internalNote": "HIDDEN"
+    },
+    "actions": [
+      "caseops_close",
+      "caseops_reopen"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "requester",
+    "typeKey": "caseops_csat",
+    "operations": [
+      "READ",
+      "CREATE"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"requesterCode\", \"cmp\": \"eq\", \"subjectAttr\": \"employeeId\"}",
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "requester",
+    "typeKey": "caseops_knowledge",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "slaadmin",
+    "typeKey": "caseops_sla_policy",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "slaadmin",
+    "typeKey": "caseops_routing_rule",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "slaadmin",
+    "typeKey": "caseops_queue",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "slaadmin",
+    "typeKey": "caseops_case",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {
+      "internalNote": "HIDDEN"
+    },
+    "actions": []
+  }
+]

@@ -1,0 +1,2390 @@
+[
+  {
+    "typeKey": "hr_org_unit",
+    "labels": {
+      "vi": "Đơn vị",
+      "en": "Org unit"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "staff",
+      "manager",
+      "hr",
+      "payroll",
+      "accountant",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "labels": {
+          "vi": "Mã đơn vị",
+          "en": "Code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "name",
+        "labels": {
+          "vi": "Tên đơn vị",
+          "en": "Name"
+        },
+        "typeRef": "string",
+        "required": true,
+        "searchable": true,
+        "order": 2
+      },
+      {
+        "name": "branch",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "managerCode",
+        "labels": {
+          "vi": "Mã quản lý",
+          "en": "Manager code"
+        },
+        "typeRef": "string",
+        "order": 4
+      },
+      {
+        "name": "headcountLimit",
+        "labels": {
+          "vi": "Định biên",
+          "en": "Headcount limit"
+        },
+        "typeRef": "integer",
+        "minValue": "0",
+        "order": 5
+      }
+    ],
+    "transitions": [
+      {
+        "name": "deactivate",
+        "fromStatuses": [
+          "ACTIVE"
+        ],
+        "toStatus": "INACTIVE",
+        "labels": {
+          "vi": "Ngừng hoạt động",
+          "en": "Deactivate"
+        },
+        "callerGroups": [
+          "hr"
+        ]
+      },
+      {
+        "name": "activate",
+        "fromStatuses": [
+          "INACTIVE"
+        ],
+        "toStatus": "ACTIVE",
+        "labels": {
+          "vi": "Kích hoạt",
+          "en": "Activate"
+        },
+        "callerGroups": [
+          "hr"
+        ]
+      }
+    ]
+  },
+  {
+    "typeKey": "hr_position",
+    "labels": {
+      "vi": "Vị trí",
+      "en": "Position"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "staff",
+      "manager",
+      "hr",
+      "payroll",
+      "accountant",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "labels": {
+          "vi": "Mã vị trí",
+          "en": "Code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "title",
+        "labels": {
+          "vi": "Chức danh",
+          "en": "Title"
+        },
+        "typeRef": "string",
+        "required": true,
+        "searchable": true,
+        "order": 2
+      },
+      {
+        "name": "orgUnit",
+        "labels": {
+          "vi": "Đơn vị",
+          "en": "Org unit"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "grade",
+        "labels": {
+          "vi": "Cấp bậc",
+          "en": "Grade"
+        },
+        "typeRef": "string",
+        "order": 4
+      },
+      {
+        "name": "headcount",
+        "labels": {
+          "vi": "Số biên",
+          "en": "Headcount"
+        },
+        "typeRef": "integer",
+        "minValue": "0",
+        "defaultExpression": "1",
+        "order": 5
+      },
+      {
+        "name": "filledQty",
+        "labels": {
+          "vi": "Đã tuyển",
+          "en": "Filled"
+        },
+        "typeRef": "integer",
+        "movement": {
+          "scale": 0,
+          "reversalGuard": "enforce",
+          "guard": "$balanceAfter >= 0 && $balanceAfter <= headcount",
+          "guardMessage": "Vượt định biên vị trí",
+          "minBalance": "0"
+        },
+        "order": 6
+      },
+      {
+        "name": "salaryBandMin",
+        "labels": {
+          "vi": "Dải lương từ",
+          "en": "Salary band min"
+        },
+        "typeRef": "decimal",
+        "sensitive": true,
+        "projectable": false,
+        "minValue": "0",
+        "order": 7
+      },
+      {
+        "name": "salaryBandMax",
+        "labels": {
+          "vi": "Dải lương đến",
+          "en": "Salary band max"
+        },
+        "typeRef": "decimal",
+        "sensitive": true,
+        "projectable": false,
+        "minValue": "0",
+        "order": 8
+      }
+    ],
+    "transitions": [],
+    "constraints": [
+      {
+        "name": "bandOrder",
+        "kind": "expression",
+        "expression": "salaryBandMax == null || salaryBandMin == null || salaryBandMax >= salaryBandMin",
+        "messages": {
+          "vi": "Dải lương đến phải lớn hơn hoặc bằng dải lương từ",
+          "en": "Dải lương đến phải lớn hơn hoặc bằng dải lương từ"
+        }
+      }
+    ]
+  },
+  {
+    "typeKey": "hr_employee",
+    "labels": {
+      "vi": "Nhân viên",
+      "en": "Employee"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "staff",
+      "manager",
+      "hr",
+      "payroll",
+      "accountant",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "labels": {
+          "vi": "Mã nhân viên",
+          "en": "Employee code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "name",
+        "labels": {
+          "vi": "Họ tên",
+          "en": "Full name"
+        },
+        "typeRef": "string",
+        "required": true,
+        "searchable": true,
+        "order": 2
+      },
+      {
+        "name": "orgUnit",
+        "labels": {
+          "vi": "Đơn vị",
+          "en": "Org unit"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "branch",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "managerCode",
+        "labels": {
+          "vi": "Mã quản lý trực tiếp",
+          "en": "Manager code"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "order": 5
+      },
+      {
+        "name": "positionCode",
+        "labels": {
+          "vi": "Mã vị trí",
+          "en": "Position code"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "order": 6
+      },
+      {
+        "name": "email",
+        "labels": {
+          "vi": "Email",
+          "en": "Email"
+        },
+        "typeRef": "string",
+        "sensitive": true,
+        "projectable": false,
+        "order": 7
+      },
+      {
+        "name": "phone",
+        "labels": {
+          "vi": "Điện thoại",
+          "en": "Phone"
+        },
+        "typeRef": "string",
+        "sensitive": true,
+        "projectable": false,
+        "order": 8
+      },
+      {
+        "name": "idNumber",
+        "labels": {
+          "vi": "Số định danh",
+          "en": "ID number"
+        },
+        "typeRef": "string",
+        "sensitive": true,
+        "projectable": false,
+        "order": 9
+      },
+      {
+        "name": "bankAccount",
+        "labels": {
+          "vi": "Tài khoản ngân hàng",
+          "en": "Bank account"
+        },
+        "typeRef": "string",
+        "sensitive": true,
+        "projectable": false,
+        "order": 10
+      },
+      {
+        "name": "baseSalary",
+        "labels": {
+          "vi": "Lương cơ bản",
+          "en": "Base salary"
+        },
+        "typeRef": "decimal",
+        "sensitive": true,
+        "projectable": false,
+        "minValue": "0",
+        "order": 11
+      },
+      {
+        "name": "insuranceSalary",
+        "labels": {
+          "vi": "Lương đóng bảo hiểm",
+          "en": "Insurance salary"
+        },
+        "typeRef": "decimal",
+        "sensitive": true,
+        "projectable": false,
+        "minValue": "0",
+        "order": 12
+      },
+      {
+        "name": "leaveBalance",
+        "labels": {
+          "vi": "Số dư phép",
+          "en": "Leave balance"
+        },
+        "typeRef": "decimal",
+        "movement": {
+          "scale": 1,
+          "reversalGuard": "enforce",
+          "guard": "$balanceAfter >= 0",
+          "guardMessage": "Số dư phép không đủ",
+          "minBalance": "0"
+        },
+        "order": 13
+      },
+      {
+        "name": "advanceOutstanding",
+        "labels": {
+          "vi": "Ứng lương chưa quyết toán",
+          "en": "Advance outstanding"
+        },
+        "typeRef": "decimal",
+        "movement": {
+          "scale": 0,
+          "reversalGuard": "enforce",
+          "guard": "$balanceAfter >= 0 && baseSalary != null && $balanceAfter <= baseSalary * 0.5",
+          "guardMessage": "Ứng lương vượt trần 50% lương cơ bản",
+          "minBalance": "0"
+        },
+        "order": 14
+      },
+      {
+        "name": "startDate",
+        "labels": {
+          "vi": "Ngày vào làm",
+          "en": "Start date"
+        },
+        "typeRef": "date",
+        "order": 15
+      }
+    ],
+    "transitions": [
+      {
+        "name": "terminate",
+        "fromStatuses": [
+          "ACTIVE"
+        ],
+        "toStatus": "TERMINATED",
+        "labels": {
+          "vi": "Thôi việc",
+          "en": "Terminate"
+        },
+        "callerGroups": [
+          "hr"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "reactivate",
+        "fromStatuses": [
+          "TERMINATED"
+        ],
+        "toStatus": "ACTIVE",
+        "labels": {
+          "vi": "Kích hoạt lại",
+          "en": "Reactivate"
+        },
+        "callerGroups": [
+          "hr"
+        ],
+        "actionOnly": true
+      }
+    ]
+  },
+  {
+    "typeKey": "hr_contract",
+    "labels": {
+      "vi": "Hợp đồng lao động",
+      "en": "Employment contract"
+    },
+    "initialStatus": "DRAFT",
+    "allowedGroups": [
+      "staff",
+      "manager",
+      "hr",
+      "payroll",
+      "accountant",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "labels": {
+          "vi": "Số hợp đồng",
+          "en": "Contract no."
+        },
+        "typeRef": "string",
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "employee",
+        "labels": {
+          "vi": "Nhân viên",
+          "en": "Employee"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "hr_employee",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "employeeCode",
+        "labels": {
+          "vi": "Mã nhân viên",
+          "en": "Employee code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "orgUnit",
+        "labels": {
+          "vi": "Đơn vị",
+          "en": "Org unit"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "contractType",
+        "labels": {
+          "vi": "Loại hợp đồng",
+          "en": "Contract type"
+        },
+        "typeRef": "string",
+        "required": true,
+        "defaultExpression": "'INDEFINITE'",
+        "order": 5
+      },
+      {
+        "name": "startDate",
+        "labels": {
+          "vi": "Ngày bắt đầu",
+          "en": "Start date"
+        },
+        "typeRef": "date",
+        "required": true,
+        "order": 6
+      },
+      {
+        "name": "endDate",
+        "labels": {
+          "vi": "Ngày kết thúc",
+          "en": "End date"
+        },
+        "typeRef": "date",
+        "order": 7
+      },
+      {
+        "name": "baseSalary",
+        "labels": {
+          "vi": "Lương cơ bản",
+          "en": "Base salary"
+        },
+        "typeRef": "decimal",
+        "sensitive": true,
+        "projectable": false,
+        "minValue": "0",
+        "order": 8
+      },
+      {
+        "name": "insuranceSalary",
+        "labels": {
+          "vi": "Lương đóng bảo hiểm",
+          "en": "Insurance salary"
+        },
+        "typeRef": "decimal",
+        "sensitive": true,
+        "projectable": false,
+        "minValue": "0",
+        "order": 9
+      }
+    ],
+    "transitions": [
+      {
+        "name": "activate",
+        "fromStatuses": [
+          "DRAFT"
+        ],
+        "toStatus": "ACTIVE",
+        "labels": {
+          "vi": "Kích hoạt",
+          "en": "Activate"
+        },
+        "callerGroups": [
+          "hr",
+          "manager"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "expire",
+        "fromStatuses": [
+          "ACTIVE"
+        ],
+        "toStatus": "EXPIRED",
+        "labels": {
+          "vi": "Hết hạn",
+          "en": "Expire"
+        },
+        "callerGroups": [
+          "hr"
+        ]
+      },
+      {
+        "name": "terminate",
+        "fromStatuses": [
+          "DRAFT",
+          "ACTIVE"
+        ],
+        "toStatus": "TERMINATED",
+        "labels": {
+          "vi": "Chấm dứt",
+          "en": "Terminate"
+        },
+        "callerGroups": [
+          "hr"
+        ],
+        "actionOnly": true
+      }
+    ],
+    "constraints": [
+      {
+        "name": "contractDates",
+        "kind": "expression",
+        "expression": "endDate == null || endDate >= startDate",
+        "messages": {
+          "vi": "Ngày kết thúc phải từ ngày bắt đầu trở đi",
+          "en": "Ngày kết thúc phải từ ngày bắt đầu trở đi"
+        }
+      },
+      {
+        "name": "contractTypeOk",
+        "kind": "expression",
+        "expression": "contractType == 'PROBATION' || contractType == 'FIXED_TERM' || contractType == 'INDEFINITE'",
+        "messages": {
+          "vi": "Loại hợp đồng không hợp lệ",
+          "en": "Loại hợp đồng không hợp lệ"
+        }
+      }
+    ]
+  },
+  {
+    "typeKey": "hr_candidate",
+    "labels": {
+      "vi": "Ứng viên",
+      "en": "Candidate"
+    },
+    "initialStatus": "NEW",
+    "allowedGroups": [
+      "staff",
+      "manager",
+      "hr",
+      "payroll",
+      "accountant",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "labels": {
+          "vi": "Mã ứng viên",
+          "en": "Code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "name",
+        "labels": {
+          "vi": "Họ tên",
+          "en": "Full name"
+        },
+        "typeRef": "string",
+        "required": true,
+        "searchable": true,
+        "order": 2
+      },
+      {
+        "name": "positionCode",
+        "labels": {
+          "vi": "Mã vị trí",
+          "en": "Position code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "orgUnit",
+        "labels": {
+          "vi": "Đơn vị",
+          "en": "Org unit"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "sourceChannel",
+        "labels": {
+          "vi": "Nguồn",
+          "en": "Source"
+        },
+        "typeRef": "string",
+        "defaultExpression": "'REFERRAL'",
+        "order": 5
+      },
+      {
+        "name": "expectedSalary",
+        "labels": {
+          "vi": "Lương kỳ vọng",
+          "en": "Expected salary"
+        },
+        "typeRef": "decimal",
+        "sensitive": true,
+        "projectable": false,
+        "minValue": "0",
+        "order": 6
+      },
+      {
+        "name": "score",
+        "labels": {
+          "vi": "Điểm đánh giá",
+          "en": "Score"
+        },
+        "typeRef": "integer",
+        "minValue": "0",
+        "maxValue": "100",
+        "order": 7
+      }
+    ],
+    "transitions": [
+      {
+        "name": "screen",
+        "fromStatuses": [
+          "NEW"
+        ],
+        "toStatus": "SCREENING",
+        "labels": {
+          "vi": "Sàng lọc",
+          "en": "Screen"
+        },
+        "callerGroups": [
+          "hr"
+        ]
+      },
+      {
+        "name": "interview",
+        "fromStatuses": [
+          "SCREENING"
+        ],
+        "toStatus": "INTERVIEW",
+        "labels": {
+          "vi": "Phỏng vấn",
+          "en": "Interview"
+        },
+        "callerGroups": [
+          "hr",
+          "manager"
+        ]
+      },
+      {
+        "name": "offer",
+        "fromStatuses": [
+          "INTERVIEW"
+        ],
+        "toStatus": "OFFER",
+        "labels": {
+          "vi": "Đề nghị",
+          "en": "Offer"
+        },
+        "callerGroups": [
+          "hr",
+          "manager"
+        ]
+      },
+      {
+        "name": "hire",
+        "fromStatuses": [
+          "OFFER"
+        ],
+        "toStatus": "HIRED",
+        "labels": {
+          "vi": "Trúng tuyển",
+          "en": "Hire"
+        },
+        "callerGroups": [
+          "hr"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "reject",
+        "fromStatuses": [
+          "NEW",
+          "SCREENING",
+          "INTERVIEW",
+          "OFFER"
+        ],
+        "toStatus": "REJECTED",
+        "labels": {
+          "vi": "Loại",
+          "en": "Reject"
+        },
+        "callerGroups": [
+          "hr",
+          "manager"
+        ]
+      }
+    ]
+  },
+  {
+    "typeKey": "hr_shift",
+    "labels": {
+      "vi": "Ca làm việc",
+      "en": "Shift"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "staff",
+      "manager",
+      "hr",
+      "payroll",
+      "accountant",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "labels": {
+          "vi": "Mã ca",
+          "en": "Code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "name",
+        "labels": {
+          "vi": "Tên ca",
+          "en": "Name"
+        },
+        "typeRef": "string",
+        "required": true,
+        "order": 2
+      },
+      {
+        "name": "startTime",
+        "labels": {
+          "vi": "Giờ bắt đầu",
+          "en": "Start time"
+        },
+        "typeRef": "string",
+        "required": true,
+        "order": 3
+      },
+      {
+        "name": "endTime",
+        "labels": {
+          "vi": "Giờ kết thúc",
+          "en": "End time"
+        },
+        "typeRef": "string",
+        "required": true,
+        "order": 4
+      },
+      {
+        "name": "breakMinutes",
+        "labels": {
+          "vi": "Nghỉ giữa ca (phút)",
+          "en": "Break minutes"
+        },
+        "typeRef": "integer",
+        "minValue": "0",
+        "defaultExpression": "60",
+        "order": 5
+      }
+    ],
+    "transitions": []
+  },
+  {
+    "typeKey": "hr_attendance",
+    "labels": {
+      "vi": "Bảng công",
+      "en": "Attendance"
+    },
+    "initialStatus": "OPEN",
+    "allowedGroups": [
+      "staff",
+      "manager",
+      "hr",
+      "payroll",
+      "accountant",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "labels": {
+          "vi": "Mã bảng công",
+          "en": "Code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "employee",
+        "labels": {
+          "vi": "Nhân viên",
+          "en": "Employee"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "hr_employee",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "employeeCode",
+        "labels": {
+          "vi": "Mã nhân viên",
+          "en": "Employee code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "orgUnit",
+        "labels": {
+          "vi": "Đơn vị",
+          "en": "Org unit"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "period",
+        "labels": {
+          "vi": "Kỳ",
+          "en": "Period"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 5
+      },
+      {
+        "name": "shiftCode",
+        "labels": {
+          "vi": "Mã ca",
+          "en": "Shift code"
+        },
+        "typeRef": "string",
+        "order": 6
+      },
+      {
+        "name": "workDays",
+        "labels": {
+          "vi": "Ngày công",
+          "en": "Work days"
+        },
+        "typeRef": "decimal",
+        "aggregatable": true,
+        "minValue": "0",
+        "order": 7
+      },
+      {
+        "name": "overtimeHours",
+        "labels": {
+          "vi": "Giờ tăng ca",
+          "en": "Overtime hours"
+        },
+        "typeRef": "decimal",
+        "aggregatable": true,
+        "minValue": "0",
+        "order": 8
+      },
+      {
+        "name": "lateMinutes",
+        "labels": {
+          "vi": "Đi muộn (phút)",
+          "en": "Late minutes"
+        },
+        "typeRef": "integer",
+        "minValue": "0",
+        "defaultExpression": "0",
+        "order": 9
+      },
+      {
+        "name": "leaveDays",
+        "labels": {
+          "vi": "Ngày phép",
+          "en": "Leave days"
+        },
+        "typeRef": "decimal",
+        "aggregatable": true,
+        "minValue": "0",
+        "order": 10
+      }
+    ],
+    "transitions": [
+      {
+        "name": "lock",
+        "fromStatuses": [
+          "OPEN"
+        ],
+        "toStatus": "LOCKED",
+        "labels": {
+          "vi": "Khoá bảng công",
+          "en": "Lock"
+        },
+        "callerGroups": [
+          "hr",
+          "payroll"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "unlock",
+        "fromStatuses": [
+          "LOCKED"
+        ],
+        "toStatus": "OPEN",
+        "labels": {
+          "vi": "Mở khoá",
+          "en": "Unlock"
+        },
+        "callerGroups": [
+          "hr"
+        ],
+        "actionOnly": true
+      }
+    ],
+    "constraints": [
+      {
+        "name": "workDaysRange",
+        "kind": "expression",
+        "expression": "workDays == null || (workDays >= 0 && workDays <= 31)",
+        "messages": {
+          "vi": "Ngày công phải trong khoảng 0 đến 31",
+          "en": "Ngày công phải trong khoảng 0 đến 31"
+        }
+      }
+    ]
+  },
+  {
+    "typeKey": "hr_request",
+    "labels": {
+      "vi": "Đơn từ",
+      "en": "Employee request"
+    },
+    "initialStatus": "PENDING",
+    "allowedGroups": [
+      "staff",
+      "manager",
+      "hr",
+      "payroll",
+      "accountant",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "labels": {
+          "vi": "Số đơn",
+          "en": "Request no."
+        },
+        "typeRef": "string",
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "employee",
+        "labels": {
+          "vi": "Nhân viên",
+          "en": "Employee"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "hr_employee",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "employeeCode",
+        "labels": {
+          "vi": "Mã nhân viên",
+          "en": "Employee code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "orgUnit",
+        "labels": {
+          "vi": "Đơn vị",
+          "en": "Org unit"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "kind",
+        "labels": {
+          "vi": "Loại đơn",
+          "en": "Kind"
+        },
+        "typeRef": "string",
+        "required": true,
+        "defaultExpression": "'LEAVE'",
+        "indexed": true,
+        "order": 5
+      },
+      {
+        "name": "days",
+        "labels": {
+          "vi": "Số ngày",
+          "en": "Days"
+        },
+        "typeRef": "decimal",
+        "aggregatable": true,
+        "minValue": "0",
+        "order": 6
+      },
+      {
+        "name": "amount",
+        "labels": {
+          "vi": "Số tiền",
+          "en": "Amount"
+        },
+        "typeRef": "decimal",
+        "aggregatable": true,
+        "minValue": "0",
+        "sensitive": true,
+        "projectable": false,
+        "order": 7
+      },
+      {
+        "name": "fromDate",
+        "labels": {
+          "vi": "Từ ngày",
+          "en": "From"
+        },
+        "typeRef": "date",
+        "order": 8
+      },
+      {
+        "name": "toDate",
+        "labels": {
+          "vi": "Đến ngày",
+          "en": "To"
+        },
+        "typeRef": "date",
+        "order": 9
+      },
+      {
+        "name": "period",
+        "labels": {
+          "vi": "Kỳ",
+          "en": "Period"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "order": 10
+      },
+      {
+        "name": "reason",
+        "labels": {
+          "vi": "Lý do",
+          "en": "Reason"
+        },
+        "typeRef": "string",
+        "sensitive": true,
+        "projectable": false,
+        "order": 11
+      }
+    ],
+    "transitions": [
+      {
+        "name": "approve",
+        "fromStatuses": [
+          "PENDING"
+        ],
+        "toStatus": "APPROVED",
+        "labels": {
+          "vi": "Duyệt",
+          "en": "Approve"
+        },
+        "callerGroups": [
+          "manager"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "reject",
+        "fromStatuses": [
+          "PENDING"
+        ],
+        "toStatus": "REJECTED",
+        "labels": {
+          "vi": "Từ chối",
+          "en": "Reject"
+        },
+        "callerGroups": [
+          "manager"
+        ]
+      },
+      {
+        "name": "cancel",
+        "fromStatuses": [
+          "PENDING",
+          "APPROVED"
+        ],
+        "toStatus": "CANCELLED",
+        "labels": {
+          "vi": "Huỷ",
+          "en": "Cancel"
+        },
+        "callerGroups": [
+          "manager",
+          "hr"
+        ],
+        "actionOnly": true
+      }
+    ],
+    "constraints": [
+      {
+        "name": "requestKindOk",
+        "kind": "expression",
+        "expression": "kind == 'LEAVE' || kind == 'OVERTIME' || kind == 'ADVANCE' || kind == 'BUSINESS_TRIP'",
+        "messages": {
+          "vi": "Loại đơn không hợp lệ",
+          "en": "Loại đơn không hợp lệ"
+        }
+      },
+      {
+        "name": "requestDates",
+        "kind": "expression",
+        "expression": "fromDate == null || toDate == null || toDate >= fromDate",
+        "messages": {
+          "vi": "Đến ngày phải từ ngày trở đi",
+          "en": "Đến ngày phải từ ngày trở đi"
+        }
+      }
+    ]
+  },
+  {
+    "typeKey": "hr_salary_component",
+    "labels": {
+      "vi": "Cấu phần lương",
+      "en": "Salary component"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "staff",
+      "manager",
+      "hr",
+      "payroll",
+      "accountant",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "labels": {
+          "vi": "Mã cấu phần",
+          "en": "Code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "name",
+        "labels": {
+          "vi": "Tên cấu phần",
+          "en": "Name"
+        },
+        "typeRef": "string",
+        "required": true,
+        "order": 2
+      },
+      {
+        "name": "kind",
+        "labels": {
+          "vi": "Loại",
+          "en": "Kind"
+        },
+        "typeRef": "string",
+        "required": true,
+        "defaultExpression": "'EARNING'",
+        "order": 3
+      },
+      {
+        "name": "taxable",
+        "labels": {
+          "vi": "Chịu thuế",
+          "en": "Taxable"
+        },
+        "typeRef": "boolean",
+        "defaultExpression": "true",
+        "order": 4
+      },
+      {
+        "name": "insurable",
+        "labels": {
+          "vi": "Đóng bảo hiểm",
+          "en": "Insurable"
+        },
+        "typeRef": "boolean",
+        "defaultExpression": "false",
+        "order": 5
+      },
+      {
+        "name": "defaultAmount",
+        "labels": {
+          "vi": "Số tiền mặc định",
+          "en": "Default amount"
+        },
+        "typeRef": "decimal",
+        "minValue": "0",
+        "order": 6
+      }
+    ],
+    "transitions": [],
+    "constraints": [
+      {
+        "name": "componentKindOk",
+        "kind": "expression",
+        "expression": "kind == 'EARNING' || kind == 'DEDUCTION'",
+        "messages": {
+          "vi": "Loại cấu phần phải là EARNING hoặc DEDUCTION",
+          "en": "Loại cấu phần phải là EARNING hoặc DEDUCTION"
+        }
+      }
+    ]
+  },
+  {
+    "typeKey": "hr_payslip",
+    "labels": {
+      "vi": "Phiếu lương",
+      "en": "Payslip"
+    },
+    "initialStatus": "DRAFT",
+    "allowedGroups": [
+      "staff",
+      "manager",
+      "hr",
+      "payroll",
+      "accountant",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "labels": {
+          "vi": "Mã phiếu lương",
+          "en": "Code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "employee",
+        "labels": {
+          "vi": "Nhân viên",
+          "en": "Employee"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "hr_employee",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "employeeCode",
+        "labels": {
+          "vi": "Mã nhân viên",
+          "en": "Employee code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "orgUnit",
+        "labels": {
+          "vi": "Đơn vị",
+          "en": "Org unit"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "period",
+        "labels": {
+          "vi": "Kỳ lương",
+          "en": "Period"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 5
+      },
+      {
+        "name": "baseSalary",
+        "labels": {
+          "vi": "Lương cơ bản",
+          "en": "Base salary"
+        },
+        "typeRef": "decimal",
+        "sensitive": true,
+        "projectable": false,
+        "minValue": "0",
+        "order": 6
+      },
+      {
+        "name": "workDays",
+        "labels": {
+          "vi": "Ngày công",
+          "en": "Work days"
+        },
+        "typeRef": "decimal",
+        "minValue": "0",
+        "order": 7
+      },
+      {
+        "name": "overtimePay",
+        "labels": {
+          "vi": "Tiền tăng ca",
+          "en": "Overtime pay"
+        },
+        "typeRef": "decimal",
+        "minValue": "0",
+        "defaultExpression": "0",
+        "order": 8
+      },
+      {
+        "name": "allowance",
+        "labels": {
+          "vi": "Phụ cấp",
+          "en": "Allowance"
+        },
+        "typeRef": "decimal",
+        "minValue": "0",
+        "defaultExpression": "0",
+        "order": 9
+      },
+      {
+        "name": "advanceDeduction",
+        "labels": {
+          "vi": "Khấu trừ ứng lương",
+          "en": "Advance deduction"
+        },
+        "typeRef": "decimal",
+        "minValue": "0",
+        "defaultExpression": "0",
+        "order": 10
+      },
+      {
+        "name": "insuranceEmployee",
+        "labels": {
+          "vi": "Bảo hiểm người lao động",
+          "en": "Employee insurance"
+        },
+        "typeRef": "decimal",
+        "sensitive": true,
+        "projectable": false,
+        "minValue": "0",
+        "aggregatable": true,
+        "defaultExpression": "0",
+        "order": 11
+      },
+      {
+        "name": "taxWithheld",
+        "labels": {
+          "vi": "Thuế khấu trừ",
+          "en": "Tax withheld"
+        },
+        "typeRef": "decimal",
+        "sensitive": true,
+        "projectable": false,
+        "minValue": "0",
+        "aggregatable": true,
+        "defaultExpression": "0",
+        "order": 12
+      },
+      {
+        "name": "grossPay",
+        "labels": {
+          "vi": "Tổng thu nhập",
+          "en": "Gross pay"
+        },
+        "typeRef": "decimal",
+        "aggregatable": true,
+        "computedExpression": "round(baseSalary + overtimePay + allowance, 0)",
+        "projectable": false,
+        "order": 13
+      },
+      {
+        "name": "netPay",
+        "labels": {
+          "vi": "Thực lĩnh",
+          "en": "Net pay"
+        },
+        "typeRef": "decimal",
+        "aggregatable": true,
+        "computedExpression": "round(baseSalary + overtimePay + allowance - advanceDeduction - insuranceEmployee - taxWithheld, 0)",
+        "projectable": false,
+        "order": 14
+      }
+    ],
+    "transitions": [
+      {
+        "name": "confirm",
+        "fromStatuses": [
+          "DRAFT"
+        ],
+        "toStatus": "CONFIRMED",
+        "labels": {
+          "vi": "Xác nhận",
+          "en": "Confirm"
+        },
+        "callerGroups": [
+          "payroll"
+        ]
+      }
+    ]
+  },
+  {
+    "typeKey": "hr_payroll_period",
+    "labels": {
+      "vi": "Kỳ lương",
+      "en": "Payroll period"
+    },
+    "initialStatus": "OPEN",
+    "allowedGroups": [
+      "staff",
+      "manager",
+      "hr",
+      "payroll",
+      "accountant",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "labels": {
+          "vi": "Mã kỳ lương",
+          "en": "Code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "period",
+        "labels": {
+          "vi": "Kỳ",
+          "en": "Period"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "orgUnit",
+        "labels": {
+          "vi": "Đơn vị",
+          "en": "Org unit"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "lines",
+        "labels": {
+          "vi": "Phiếu lương",
+          "en": "Payslips"
+        },
+        "kind": "CHILD_COLLECTION",
+        "projectable": false,
+        "child": {
+          "childTypeKey": "hr_payslip",
+          "orderBy": "code"
+        },
+        "order": 4
+      },
+      {
+        "name": "totalGross",
+        "labels": {
+          "vi": "Tổng thu nhập",
+          "en": "Total gross"
+        },
+        "typeRef": "decimal",
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "hr_payslip",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "grossPay",
+          "scale": 0
+        },
+        "order": 5
+      },
+      {
+        "name": "totalNet",
+        "labels": {
+          "vi": "Tổng thực lĩnh",
+          "en": "Total net"
+        },
+        "typeRef": "decimal",
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "hr_payslip",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "netPay",
+          "scale": 0
+        },
+        "order": 6
+      },
+      {
+        "name": "totalInsurance",
+        "labels": {
+          "vi": "Tổng bảo hiểm NLĐ",
+          "en": "Total employee insurance"
+        },
+        "typeRef": "decimal",
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "hr_payslip",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "insuranceEmployee",
+          "scale": 0
+        },
+        "order": 7
+      },
+      {
+        "name": "totalTax",
+        "labels": {
+          "vi": "Tổng thuế khấu trừ",
+          "en": "Total tax withheld"
+        },
+        "typeRef": "decimal",
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "hr_payslip",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "taxWithheld",
+          "scale": 0
+        },
+        "order": 8
+      },
+      {
+        "name": "note",
+        "labels": {
+          "vi": "Ghi chú",
+          "en": "Note"
+        },
+        "typeRef": "string",
+        "order": 9
+      }
+    ],
+    "transitions": [
+      {
+        "name": "calculate",
+        "fromStatuses": [
+          "OPEN"
+        ],
+        "toStatus": "CALCULATED",
+        "labels": {
+          "vi": "Tính lương",
+          "en": "Calculate"
+        },
+        "callerGroups": [
+          "payroll"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "approve",
+        "fromStatuses": [
+          "CALCULATED"
+        ],
+        "toStatus": "APPROVED",
+        "labels": {
+          "vi": "Duyệt kỳ lương",
+          "en": "Approve"
+        },
+        "callerGroups": [
+          "manager",
+          "accountant"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "post",
+        "fromStatuses": [
+          "APPROVED"
+        ],
+        "toStatus": "POSTED",
+        "labels": {
+          "vi": "Ghi sổ kế toán",
+          "en": "Post"
+        },
+        "callerGroups": [
+          "accountant",
+          "payroll"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "lock",
+        "fromStatuses": [
+          "POSTED",
+          "APPROVED"
+        ],
+        "toStatus": "LOCKED",
+        "labels": {
+          "vi": "Khoá kỳ",
+          "en": "Lock"
+        },
+        "callerGroups": [
+          "payroll",
+          "accountant"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "cancel",
+        "fromStatuses": [
+          "OPEN",
+          "CALCULATED"
+        ],
+        "toStatus": "CANCELLED",
+        "labels": {
+          "vi": "Huỷ kỳ",
+          "en": "Cancel"
+        },
+        "callerGroups": [
+          "payroll"
+        ]
+      }
+    ]
+  },
+  {
+    "typeKey": "hr_insurance_declaration",
+    "labels": {
+      "vi": "Khai báo bảo hiểm",
+      "en": "Insurance declaration"
+    },
+    "initialStatus": "DRAFT",
+    "allowedGroups": [
+      "staff",
+      "manager",
+      "hr",
+      "payroll",
+      "accountant",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "labels": {
+          "vi": "Mã khai báo",
+          "en": "Code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "employee",
+        "labels": {
+          "vi": "Nhân viên",
+          "en": "Employee"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "hr_employee",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "employeeCode",
+        "labels": {
+          "vi": "Mã nhân viên",
+          "en": "Employee code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "orgUnit",
+        "labels": {
+          "vi": "Đơn vị",
+          "en": "Org unit"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "kind",
+        "labels": {
+          "vi": "Loại khai báo",
+          "en": "Kind"
+        },
+        "typeRef": "string",
+        "required": true,
+        "defaultExpression": "'INCREASE'",
+        "order": 5
+      },
+      {
+        "name": "period",
+        "labels": {
+          "vi": "Kỳ",
+          "en": "Period"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 6
+      },
+      {
+        "name": "insuranceSalary",
+        "labels": {
+          "vi": "Lương đóng bảo hiểm",
+          "en": "Insurance salary"
+        },
+        "typeRef": "decimal",
+        "sensitive": true,
+        "projectable": false,
+        "minValue": "0",
+        "order": 7
+      },
+      {
+        "name": "rateEmployee",
+        "labels": {
+          "vi": "Tỷ lệ NLĐ (%)",
+          "en": "Employee rate (%)"
+        },
+        "typeRef": "decimal",
+        "minValue": "0",
+        "maxValue": "100",
+        "defaultExpression": "10.5",
+        "order": 8
+      },
+      {
+        "name": "rateEmployer",
+        "labels": {
+          "vi": "Tỷ lệ doanh nghiệp (%)",
+          "en": "Employer rate (%)"
+        },
+        "typeRef": "decimal",
+        "minValue": "0",
+        "maxValue": "100",
+        "defaultExpression": "21.5",
+        "order": 9
+      },
+      {
+        "name": "employeeContribution",
+        "labels": {
+          "vi": "NLĐ đóng",
+          "en": "Employee contribution"
+        },
+        "typeRef": "decimal",
+        "aggregatable": true,
+        "computedExpression": "round(insuranceSalary * rateEmployee / 100, 0)",
+        "projectable": false,
+        "order": 10
+      },
+      {
+        "name": "employerContribution",
+        "labels": {
+          "vi": "Doanh nghiệp đóng",
+          "en": "Employer contribution"
+        },
+        "typeRef": "decimal",
+        "aggregatable": true,
+        "computedExpression": "round(insuranceSalary * rateEmployer / 100, 0)",
+        "projectable": false,
+        "order": 11
+      }
+    ],
+    "transitions": [
+      {
+        "name": "submit",
+        "fromStatuses": [
+          "DRAFT"
+        ],
+        "toStatus": "SUBMITTED",
+        "labels": {
+          "vi": "Gửi khai báo mẫu",
+          "en": "Submit"
+        },
+        "callerGroups": [
+          "payroll",
+          "hr"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "approve",
+        "fromStatuses": [
+          "SUBMITTED"
+        ],
+        "toStatus": "APPROVED",
+        "labels": {
+          "vi": "Duyệt",
+          "en": "Approve"
+        },
+        "callerGroups": [
+          "manager",
+          "accountant"
+        ]
+      },
+      {
+        "name": "reject",
+        "fromStatuses": [
+          "SUBMITTED"
+        ],
+        "toStatus": "REJECTED",
+        "labels": {
+          "vi": "Từ chối",
+          "en": "Reject"
+        },
+        "callerGroups": [
+          "manager"
+        ]
+      }
+    ],
+    "constraints": [
+      {
+        "name": "insuranceKindOk",
+        "kind": "expression",
+        "expression": "kind == 'INCREASE' || kind == 'DECREASE' || kind == 'ADJUST'",
+        "messages": {
+          "vi": "Loại khai báo bảo hiểm không hợp lệ",
+          "en": "Loại khai báo bảo hiểm không hợp lệ"
+        }
+      }
+    ]
+  },
+  {
+    "typeKey": "hr_tax_withholding",
+    "labels": {
+      "vi": "Khấu trừ thuế",
+      "en": "Tax withholding"
+    },
+    "initialStatus": "DRAFT",
+    "allowedGroups": [
+      "staff",
+      "manager",
+      "hr",
+      "payroll",
+      "accountant",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "labels": {
+          "vi": "Mã khấu trừ",
+          "en": "Code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "employee",
+        "labels": {
+          "vi": "Nhân viên",
+          "en": "Employee"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "hr_employee",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "employeeCode",
+        "labels": {
+          "vi": "Mã nhân viên",
+          "en": "Employee code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "orgUnit",
+        "labels": {
+          "vi": "Đơn vị",
+          "en": "Org unit"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "period",
+        "labels": {
+          "vi": "Kỳ",
+          "en": "Period"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 5
+      },
+      {
+        "name": "taxableIncome",
+        "labels": {
+          "vi": "Thu nhập chịu thuế",
+          "en": "Taxable income"
+        },
+        "typeRef": "decimal",
+        "sensitive": true,
+        "projectable": false,
+        "minValue": "0",
+        "aggregatable": true,
+        "order": 6
+      },
+      {
+        "name": "dependents",
+        "labels": {
+          "vi": "Người phụ thuộc",
+          "en": "Dependents"
+        },
+        "typeRef": "integer",
+        "minValue": "0",
+        "defaultExpression": "0",
+        "order": 7
+      },
+      {
+        "name": "deductionAmount",
+        "labels": {
+          "vi": "Giảm trừ",
+          "en": "Deduction"
+        },
+        "typeRef": "decimal",
+        "minValue": "0",
+        "defaultExpression": "0",
+        "order": 8
+      },
+      {
+        "name": "taxWithheld",
+        "labels": {
+          "vi": "Thuế khấu trừ",
+          "en": "Tax withheld"
+        },
+        "typeRef": "decimal",
+        "sensitive": true,
+        "projectable": false,
+        "minValue": "0",
+        "aggregatable": true,
+        "order": 9
+      }
+    ],
+    "transitions": [
+      {
+        "name": "confirm",
+        "fromStatuses": [
+          "DRAFT"
+        ],
+        "toStatus": "CONFIRMED",
+        "labels": {
+          "vi": "Xác nhận",
+          "en": "Confirm"
+        },
+        "callerGroups": [
+          "payroll",
+          "accountant"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "cancel",
+        "fromStatuses": [
+          "DRAFT",
+          "CONFIRMED"
+        ],
+        "toStatus": "CANCELLED",
+        "labels": {
+          "vi": "Huỷ",
+          "en": "Cancel"
+        },
+        "callerGroups": [
+          "payroll"
+        ]
+      }
+    ]
+  },
+  {
+    "typeKey": "hr_dependent",
+    "labels": {
+      "vi": "Người phụ thuộc",
+      "en": "Dependent"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "staff",
+      "manager",
+      "hr",
+      "payroll",
+      "accountant",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "labels": {
+          "vi": "Mã người phụ thuộc",
+          "en": "Code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "employee",
+        "labels": {
+          "vi": "Nhân viên",
+          "en": "Employee"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "hr_employee",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "employeeCode",
+        "labels": {
+          "vi": "Mã nhân viên",
+          "en": "Employee code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "name",
+        "labels": {
+          "vi": "Họ tên",
+          "en": "Full name"
+        },
+        "typeRef": "string",
+        "required": true,
+        "order": 4
+      },
+      {
+        "name": "relation",
+        "labels": {
+          "vi": "Quan hệ",
+          "en": "Relation"
+        },
+        "typeRef": "string",
+        "order": 5
+      },
+      {
+        "name": "taxCode",
+        "labels": {
+          "vi": "Mã số thuế",
+          "en": "Tax code"
+        },
+        "typeRef": "string",
+        "sensitive": true,
+        "projectable": false,
+        "order": 6
+      },
+      {
+        "name": "fromDate",
+        "labels": {
+          "vi": "Từ ngày",
+          "en": "From"
+        },
+        "typeRef": "date",
+        "order": 7
+      },
+      {
+        "name": "toDate",
+        "labels": {
+          "vi": "Đến ngày",
+          "en": "To"
+        },
+        "typeRef": "date",
+        "order": 8
+      }
+    ],
+    "transitions": []
+  },
+  {
+    "typeKey": "hr_payroll_posting",
+    "labels": {
+      "vi": "Bút toán lương",
+      "en": "Payroll posting"
+    },
+    "initialStatus": "DRAFT",
+    "allowedGroups": [
+      "staff",
+      "manager",
+      "hr",
+      "payroll",
+      "accountant",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "labels": {
+          "vi": "Số bút toán",
+          "en": "Posting no."
+        },
+        "typeRef": "string",
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "period",
+        "labels": {
+          "vi": "Kỳ lương",
+          "en": "Period"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "orgUnit",
+        "labels": {
+          "vi": "Đơn vị",
+          "en": "Org unit"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "debitAccount",
+        "labels": {
+          "vi": "Tài khoản Nợ",
+          "en": "Debit account"
+        },
+        "typeRef": "string",
+        "required": true,
+        "defaultExpression": "'Chi phí lương'",
+        "order": 4
+      },
+      {
+        "name": "creditAccount",
+        "labels": {
+          "vi": "Tài khoản Có",
+          "en": "Credit account"
+        },
+        "typeRef": "string",
+        "required": true,
+        "defaultExpression": "'Phải trả người lao động'",
+        "order": 5
+      },
+      {
+        "name": "amount",
+        "labels": {
+          "vi": "Số tiền",
+          "en": "Amount"
+        },
+        "typeRef": "decimal",
+        "aggregatable": true,
+        "minValue": "0",
+        "order": 6
+      },
+      {
+        "name": "referenceCode",
+        "labels": {
+          "vi": "Chứng từ nguồn",
+          "en": "Source reference"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "order": 7
+      }
+    ],
+    "transitions": [
+      {
+        "name": "post",
+        "fromStatuses": [
+          "DRAFT"
+        ],
+        "toStatus": "POSTED",
+        "labels": {
+          "vi": "Ghi sổ",
+          "en": "Post"
+        },
+        "callerGroups": [
+          "accountant"
+        ]
+      },
+      {
+        "name": "cancel",
+        "fromStatuses": [
+          "DRAFT",
+          "POSTED"
+        ],
+        "toStatus": "CANCELLED",
+        "labels": {
+          "vi": "Huỷ",
+          "en": "Cancel"
+        },
+        "callerGroups": [
+          "accountant"
+        ]
+      }
+    ]
+  }
+]

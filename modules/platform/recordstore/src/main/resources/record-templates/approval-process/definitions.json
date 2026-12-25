@@ -1,0 +1,1651 @@
+{
+  "contractVersion": 1,
+  "status": "runtime",
+  "note": "Trang mẫu/Biểu mẫu phê duyệt: bảng + chi tiết placeholder + nút duyệt + biểu đồ. Không tự duyệt (SoD), không tạo trang/element nguồn dữ liệu riêng.",
+  "definitions": [
+    {
+      "key": "apprDashboardPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Tổng quan phê duyệt",
+        "en": "Approval overview"
+      },
+      "schema": {
+        "key": "apprDashboardPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Tổng quan phê duyệt",
+          "en": "Approval overview"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "apprDashboardPageHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Tổng quan phê duyệt",
+              "en": "Approval overview"
+            }
+          },
+          {
+            "id": "apprDashboardPageChart0",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "Theo trạng thái",
+              "en": "By status"
+            },
+            "reportKey": "appr_by_status",
+            "span": 6,
+            "recordBinding": {
+              "typeKey": "appr_request"
+            }
+          },
+          {
+            "id": "apprDashboardPageChart1",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "Theo đơn vị",
+              "en": "By unit"
+            },
+            "reportKey": "appr_amount_by_unit",
+            "span": 6,
+            "recordBinding": {
+              "typeKey": "appr_request"
+            }
+          },
+          {
+            "id": "apprDashboardPageChart2",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "Theo hạng mục",
+              "en": "By category"
+            },
+            "reportKey": "appr_by_category",
+            "span": 6,
+            "recordBinding": {
+              "typeKey": "appr_request"
+            }
+          },
+          {
+            "id": "apprDashboardPageChart3",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "Theo cấp duyệt",
+              "en": "By level"
+            },
+            "reportKey": "appr_by_level",
+            "span": 6,
+            "recordBinding": {
+              "typeKey": "appr_request"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "apprInboxPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Chờ duyệt",
+        "en": "Pending approval"
+      },
+      "schema": {
+        "key": "apprInboxPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Chờ duyệt",
+          "en": "Pending approval"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "apprInboxPageHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Chờ duyệt",
+              "en": "Pending approval"
+            }
+          },
+          {
+            "id": "apprInboxPageTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Chờ duyệt",
+              "en": "Pending approval"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "apprInboxPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "apprInboxPageHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "appr_request",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Mã đề xuất",
+                    "en": "Code"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "title",
+                  "label": {
+                    "vi": "Tiêu đề",
+                    "en": "Title"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "requesterCode",
+                  "label": {
+                    "vi": "Người đề xuất",
+                    "en": "Requester"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "orgUnit",
+                  "label": {
+                    "vi": "Đơn vị",
+                    "en": "Unit"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "category",
+                  "label": {
+                    "vi": "Hạng mục",
+                    "en": "Category"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "amount",
+                  "label": {
+                    "vi": "Số tiền",
+                    "en": "Amount"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                },
+                {
+                  "name": "approvalLevel",
+                  "label": {
+                    "vi": "Cấp duyệt",
+                    "en": "Level"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                },
+                {
+                  "name": "dueDate",
+                  "label": {
+                    "vi": "Hạn",
+                    "en": "Due"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "localDate"
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                }
+              ],
+              "searchFields": [
+                "code",
+                "title"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedapprInboxPageId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "apprInboxPageDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết",
+              "en": "Detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "appr_request",
+              "recordIdVariable": "selectedapprInboxPageId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "code",
+                  "readOnly": true
+                },
+                {
+                  "name": "title"
+                },
+                {
+                  "name": "requesterCode"
+                },
+                {
+                  "name": "orgUnit"
+                },
+                {
+                  "name": "branch"
+                },
+                {
+                  "name": "category"
+                },
+                {
+                  "name": "amount"
+                },
+                {
+                  "name": "riskLevel"
+                },
+                {
+                  "name": "approvalLevel",
+                  "readOnly": true
+                },
+                {
+                  "name": "referenceType"
+                },
+                {
+                  "name": "referenceCode"
+                },
+                {
+                  "name": "processKey"
+                },
+                {
+                  "name": "formKey"
+                },
+                {
+                  "name": "dueDate"
+                },
+                {
+                  "name": "delegateCode"
+                },
+                {
+                  "name": "returnReason"
+                },
+                {
+                  "name": "description"
+                }
+              ]
+            }
+          },
+          {
+            "id": "apprInboxPageAction0",
+            "type": "actionButton",
+            "label": {
+              "vi": "Quản lý duyệt",
+              "en": "Manager approve"
+            },
+            "actionKey": "appr_approve_manager",
+            "variant": "primary",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "appr_request",
+              "recordIdVariable": "selectedapprInboxPageId"
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "apprInboxPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "apprInboxPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "apprInboxPageHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "apprInboxPageAction1",
+            "type": "actionButton",
+            "label": {
+              "vi": "Tài chính duyệt",
+              "en": "Finance approve"
+            },
+            "actionKey": "appr_approve_finance",
+            "variant": "default",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "appr_request",
+              "recordIdVariable": "selectedapprInboxPageId"
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "apprInboxPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "apprInboxPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "apprInboxPageHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "apprInboxPageAction2",
+            "type": "actionButton",
+            "label": {
+              "vi": "Giám đốc duyệt",
+              "en": "Director approve"
+            },
+            "actionKey": "appr_approve_director",
+            "variant": "default",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "appr_request",
+              "recordIdVariable": "selectedapprInboxPageId"
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "apprInboxPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "apprInboxPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "apprInboxPageHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "apprInboxPageAction3",
+            "type": "actionButton",
+            "label": {
+              "vi": "Trả lại bổ sung",
+              "en": "Return"
+            },
+            "actionKey": "appr_return",
+            "variant": "default",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "appr_request",
+              "recordIdVariable": "selectedapprInboxPageId",
+              "inputs": [
+                {
+                  "name": "reason",
+                  "label": {
+                    "vi": "Lý do",
+                    "en": "Reason"
+                  },
+                  "required": true
+                }
+              ]
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "apprInboxPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "apprInboxPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "apprInboxPageHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "apprInboxPageAction4",
+            "type": "actionButton",
+            "label": {
+              "vi": "Gán duyệt thay",
+              "en": "Delegate"
+            },
+            "actionKey": "appr_delegate",
+            "variant": "default",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "appr_request",
+              "recordIdVariable": "selectedapprInboxPageId",
+              "inputs": [
+                {
+                  "name": "delegateCode",
+                  "label": {
+                    "vi": "Người duyệt thay",
+                    "en": "Delegate"
+                  },
+                  "required": true
+                }
+              ]
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "apprInboxPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "apprInboxPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "apprInboxPageHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "apprInboxPagePrint",
+            "type": "button",
+            "label": {
+              "vi": "In",
+              "en": "Print"
+            },
+            "printTemplateKey": "appr_request_print",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "appr_request",
+              "recordIdVariable": "selectedapprInboxPageId"
+            }
+          },
+          {
+            "id": "apprInboxPageChart",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "Theo trạng thái",
+              "en": "By status"
+            },
+            "reportKey": "appr_by_status",
+            "span": 6,
+            "recordBinding": {
+              "typeKey": "appr_request"
+            }
+          },
+          {
+            "id": "apprInboxPageHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "appr_request",
+              "recordIdVariable": "selectedapprInboxPageId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "apprMyRequestPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Đề xuất của tôi",
+        "en": "My requests"
+      },
+      "schema": {
+        "key": "apprMyRequestPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Đề xuất của tôi",
+          "en": "My requests"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "apprMyRequestPageHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Đề xuất của tôi",
+              "en": "My requests"
+            }
+          },
+          {
+            "id": "apprMyRequestPageTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Đề xuất của tôi",
+              "en": "My requests"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "apprMyRequestPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "apprMyRequestPageHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "appr_request",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Mã đề xuất",
+                    "en": "Code"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "title",
+                  "label": {
+                    "vi": "Tiêu đề",
+                    "en": "Title"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "requesterCode",
+                  "label": {
+                    "vi": "Người đề xuất",
+                    "en": "Requester"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "orgUnit",
+                  "label": {
+                    "vi": "Đơn vị",
+                    "en": "Unit"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "category",
+                  "label": {
+                    "vi": "Hạng mục",
+                    "en": "Category"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "amount",
+                  "label": {
+                    "vi": "Số tiền",
+                    "en": "Amount"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                },
+                {
+                  "name": "approvalLevel",
+                  "label": {
+                    "vi": "Cấp duyệt",
+                    "en": "Level"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                },
+                {
+                  "name": "dueDate",
+                  "label": {
+                    "vi": "Hạn",
+                    "en": "Due"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "localDate"
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                }
+              ],
+              "searchFields": [
+                "code",
+                "title"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedapprMyRequestPageId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "apprMyRequestPageDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết",
+              "en": "Detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "appr_request",
+              "recordIdVariable": "selectedapprMyRequestPageId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "code",
+                  "readOnly": true
+                },
+                {
+                  "name": "title"
+                },
+                {
+                  "name": "requesterCode"
+                },
+                {
+                  "name": "orgUnit"
+                },
+                {
+                  "name": "branch"
+                },
+                {
+                  "name": "category"
+                },
+                {
+                  "name": "amount"
+                },
+                {
+                  "name": "riskLevel"
+                },
+                {
+                  "name": "approvalLevel",
+                  "readOnly": true
+                },
+                {
+                  "name": "referenceType"
+                },
+                {
+                  "name": "referenceCode"
+                },
+                {
+                  "name": "processKey"
+                },
+                {
+                  "name": "formKey"
+                },
+                {
+                  "name": "dueDate"
+                },
+                {
+                  "name": "delegateCode"
+                },
+                {
+                  "name": "returnReason"
+                },
+                {
+                  "name": "description"
+                }
+              ]
+            }
+          },
+          {
+            "id": "apprMyRequestPageAction0",
+            "type": "actionButton",
+            "label": {
+              "vi": "Gửi duyệt",
+              "en": "Submit"
+            },
+            "actionKey": "appr_submit",
+            "variant": "primary",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "appr_request",
+              "recordIdVariable": "selectedapprMyRequestPageId"
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "apprMyRequestPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "apprMyRequestPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "apprMyRequestPageHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "apprMyRequestPagePrint",
+            "type": "button",
+            "label": {
+              "vi": "In",
+              "en": "Print"
+            },
+            "printTemplateKey": "appr_request_print",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "appr_request",
+              "recordIdVariable": "selectedapprMyRequestPageId"
+            }
+          },
+          {
+            "id": "apprMyRequestPageHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "appr_request",
+              "recordIdVariable": "selectedapprMyRequestPageId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "apprPolicyPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Chính sách duyệt",
+        "en": "Approval policies"
+      },
+      "schema": {
+        "key": "apprPolicyPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Chính sách duyệt",
+          "en": "Approval policies"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "apprPolicyPageHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Chính sách duyệt",
+              "en": "Approval policies"
+            }
+          },
+          {
+            "id": "apprPolicyPageTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Chính sách duyệt",
+              "en": "Approval policies"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "apprPolicyPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "apprPolicyPageHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "appr_policy",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Mã",
+                    "en": "Code"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "category",
+                  "label": {
+                    "vi": "Hạng mục",
+                    "en": "Category"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "minAmount",
+                  "label": {
+                    "vi": "Từ",
+                    "en": "Min"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                },
+                {
+                  "name": "maxAmount",
+                  "label": {
+                    "vi": "Đến",
+                    "en": "Max"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                },
+                {
+                  "name": "approvalLevel",
+                  "label": {
+                    "vi": "Cấp duyệt",
+                    "en": "Level"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "approverGroup",
+                  "label": {
+                    "vi": "Nhóm duyệt",
+                    "en": "Group"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                }
+              ],
+              "searchFields": [
+                "code",
+                "category"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedapprPolicyPageId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "apprPolicyPageDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết",
+              "en": "Detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "appr_policy",
+              "recordIdVariable": "selectedapprPolicyPageId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "code",
+                  "readOnly": true
+                },
+                {
+                  "name": "category"
+                },
+                {
+                  "name": "minAmount"
+                },
+                {
+                  "name": "maxAmount"
+                },
+                {
+                  "name": "approvalLevel"
+                },
+                {
+                  "name": "approverGroup"
+                },
+                {
+                  "name": "riskLevel"
+                }
+              ]
+            }
+          },
+          {
+            "id": "apprPolicyPageHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "appr_policy",
+              "recordIdVariable": "selectedapprPolicyPageId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "apprDelegationPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Uỷ quyền",
+        "en": "Delegations"
+      },
+      "schema": {
+        "key": "apprDelegationPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Uỷ quyền",
+          "en": "Delegations"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "apprDelegationPageHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Uỷ quyền",
+              "en": "Delegations"
+            }
+          },
+          {
+            "id": "apprDelegationPageTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Uỷ quyền",
+              "en": "Delegations"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "apprDelegationPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "apprDelegationPageHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "appr_delegation",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Mã",
+                    "en": "Code"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "delegatorCode",
+                  "label": {
+                    "vi": "Người uỷ quyền",
+                    "en": "Delegator"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "delegateCode",
+                  "label": {
+                    "vi": "Người được uỷ quyền",
+                    "en": "Delegate"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "fromDate",
+                  "label": {
+                    "vi": "Từ",
+                    "en": "From"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "localDate"
+                },
+                {
+                  "name": "toDate",
+                  "label": {
+                    "vi": "Đến",
+                    "en": "To"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "localDate"
+                },
+                {
+                  "name": "maxAmount",
+                  "label": {
+                    "vi": "Hạn mức",
+                    "en": "Max amount"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                }
+              ],
+              "searchFields": [
+                "code",
+                "delegatorCode",
+                "delegateCode"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedapprDelegationPageId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "apprDelegationPageDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết",
+              "en": "Detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "appr_delegation",
+              "recordIdVariable": "selectedapprDelegationPageId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "code",
+                  "readOnly": true
+                },
+                {
+                  "name": "delegatorCode"
+                },
+                {
+                  "name": "delegateCode"
+                },
+                {
+                  "name": "orgUnit"
+                },
+                {
+                  "name": "fromDate"
+                },
+                {
+                  "name": "toDate"
+                },
+                {
+                  "name": "maxAmount"
+                },
+                {
+                  "name": "scope"
+                }
+              ]
+            }
+          },
+          {
+            "id": "apprDelegationPageHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "appr_delegation",
+              "recordIdVariable": "selectedapprDelegationPageId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "apprReviewPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Rà soát song song",
+        "en": "Parallel reviews"
+      },
+      "schema": {
+        "key": "apprReviewPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Rà soát song song",
+          "en": "Parallel reviews"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "apprReviewPageHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Rà soát song song",
+              "en": "Parallel reviews"
+            }
+          },
+          {
+            "id": "apprReviewPageTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Rà soát song song",
+              "en": "Parallel reviews"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "apprReviewPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "apprReviewPageHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "appr_parallel_review",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Mã",
+                    "en": "Code"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "requestCode",
+                  "label": {
+                    "vi": "Đề xuất",
+                    "en": "Request"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "reviewKind",
+                  "label": {
+                    "vi": "Loại",
+                    "en": "Kind"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "reviewerCode",
+                  "label": {
+                    "vi": "Người rà soát",
+                    "en": "Reviewer"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                }
+              ],
+              "searchFields": [
+                "code",
+                "requestCode"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedapprReviewPageId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "apprReviewPageDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết",
+              "en": "Detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "appr_parallel_review",
+              "recordIdVariable": "selectedapprReviewPageId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "code",
+                  "readOnly": true
+                },
+                {
+                  "name": "request"
+                },
+                {
+                  "name": "requestCode"
+                },
+                {
+                  "name": "reviewKind"
+                },
+                {
+                  "name": "reviewerCode"
+                },
+                {
+                  "name": "orgUnit"
+                },
+                {
+                  "name": "comment"
+                }
+              ]
+            }
+          },
+          {
+            "id": "apprReviewPageAction0",
+            "type": "actionButton",
+            "label": {
+              "vi": "Đạt",
+              "en": "Approve"
+            },
+            "actionKey": "appr_approve_review",
+            "variant": "primary",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "appr_parallel_review",
+              "recordIdVariable": "selectedapprReviewPageId"
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "apprReviewPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "apprReviewPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "apprReviewPageHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "apprReviewPageChart",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "Rà soát theo loại",
+              "en": "Reviews by kind"
+            },
+            "reportKey": "appr_review_by_kind",
+            "span": 6,
+            "recordBinding": {
+              "typeKey": "appr_parallel_review"
+            }
+          },
+          {
+            "id": "apprReviewPageHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "appr_parallel_review",
+              "recordIdVariable": "selectedapprReviewPageId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "apprRequestForm",
+      "modelType": "form",
+      "name": {
+        "vi": "Đề xuất phê duyệt",
+        "en": "Approval request"
+      },
+      "schema": {
+        "key": "apprRequestForm",
+        "modelType": "form",
+        "name": {
+          "vi": "Đề xuất phê duyệt",
+          "en": "Approval request"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "recordId",
+            "type": "hidden",
+            "label": {
+              "vi": "Bản ghi",
+              "en": "Record"
+            },
+            "variable": "recordId"
+          },
+          {
+            "id": "apprRequestForm_code",
+            "type": "text",
+            "label": {
+              "vi": "Mã đề xuất",
+              "en": "Code"
+            },
+            "variable": "code",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "appr_request",
+              "recordIdVariable": "recordId",
+              "field": "code"
+            },
+            "required": true
+          },
+          {
+            "id": "apprRequestForm_title",
+            "type": "text",
+            "label": {
+              "vi": "Tiêu đề",
+              "en": "Title"
+            },
+            "variable": "title",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "appr_request",
+              "recordIdVariable": "recordId",
+              "field": "title"
+            },
+            "required": true
+          },
+          {
+            "id": "apprRequestForm_requesterCode",
+            "type": "text",
+            "label": {
+              "vi": "Người đề xuất",
+              "en": "Requester"
+            },
+            "variable": "requesterCode",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "appr_request",
+              "recordIdVariable": "recordId",
+              "field": "requesterCode"
+            },
+            "required": true
+          },
+          {
+            "id": "apprRequestForm_orgUnit",
+            "type": "text",
+            "label": {
+              "vi": "Đơn vị",
+              "en": "Unit"
+            },
+            "variable": "orgUnit",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "appr_request",
+              "recordIdVariable": "recordId",
+              "field": "orgUnit"
+            },
+            "required": true
+          },
+          {
+            "id": "apprRequestForm_category",
+            "type": "select",
+            "label": {
+              "vi": "Hạng mục",
+              "en": "Category"
+            },
+            "variable": "category",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "appr_request",
+              "recordIdVariable": "recordId",
+              "field": "category"
+            },
+            "datasource": {
+              "type": "static",
+              "options": [
+                {
+                  "label": {
+                    "vi": "Chi phí",
+                    "en": "Expense"
+                  },
+                  "value": "EXPENSE"
+                },
+                {
+                  "label": {
+                    "vi": "Mua hàng",
+                    "en": "Purchase"
+                  },
+                  "value": "PURCHASE"
+                },
+                {
+                  "label": {
+                    "vi": "Đầu tư",
+                    "en": "Capex"
+                  },
+                  "value": "CAPEX"
+                },
+                {
+                  "label": {
+                    "vi": "Hợp đồng",
+                    "en": "Contract"
+                  },
+                  "value": "CONTRACT"
+                }
+              ]
+            }
+          },
+          {
+            "id": "apprRequestForm_amount",
+            "type": "currency",
+            "label": {
+              "vi": "Số tiền",
+              "en": "Amount"
+            },
+            "variable": "amount",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "appr_request",
+              "recordIdVariable": "recordId",
+              "field": "amount"
+            }
+          },
+          {
+            "id": "apprRequestForm_riskLevel",
+            "type": "select",
+            "label": {
+              "vi": "Mức rủi ro",
+              "en": "Risk"
+            },
+            "variable": "riskLevel",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "appr_request",
+              "recordIdVariable": "recordId",
+              "field": "riskLevel"
+            },
+            "datasource": {
+              "type": "static",
+              "options": [
+                {
+                  "label": {
+                    "vi": "Thấp",
+                    "en": "Low"
+                  },
+                  "value": "LOW"
+                },
+                {
+                  "label": {
+                    "vi": "Trung bình",
+                    "en": "Medium"
+                  },
+                  "value": "MEDIUM"
+                },
+                {
+                  "label": {
+                    "vi": "Cao",
+                    "en": "High"
+                  },
+                  "value": "HIGH"
+                }
+              ]
+            }
+          },
+          {
+            "id": "apprRequestForm_approvalLevel",
+            "type": "text",
+            "label": {
+              "vi": "Cấp duyệt cần thiết",
+              "en": "Level"
+            },
+            "variable": "approvalLevel",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "appr_request",
+              "recordIdVariable": "recordId",
+              "field": "approvalLevel"
+            },
+            "disabled": true
+          },
+          {
+            "id": "apprRequestForm_dueDate",
+            "type": "date",
+            "label": {
+              "vi": "Hạn duyệt",
+              "en": "Due"
+            },
+            "variable": "dueDate",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "appr_request",
+              "recordIdVariable": "recordId",
+              "field": "dueDate"
+            }
+          },
+          {
+            "id": "apprRequestForm_description",
+            "type": "textarea",
+            "label": {
+              "vi": "Nội dung",
+              "en": "Description"
+            },
+            "variable": "description",
+            "span": 12,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "appr_request",
+              "recordIdVariable": "recordId",
+              "field": "description"
+            }
+          },
+          {
+            "id": "apprRequestFormAction",
+            "type": "work-action",
+            "label": {
+              "vi": "Gửi duyệt",
+              "en": "Submit"
+            },
+            "actionKey": "appr_submit",
+            "variant": "primary",
+            "recordBinding": {
+              "typeKey": "appr_request",
+              "recordIdVariable": "recordId"
+            }
+          },
+          {
+            "id": "apprRequestFormHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "appr_request",
+              "recordIdVariable": "recordId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

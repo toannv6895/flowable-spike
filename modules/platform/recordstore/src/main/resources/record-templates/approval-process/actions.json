@@ -1,0 +1,315 @@
+[
+  {
+    "actionKey": "appr_submit",
+    "labels": {
+      "vi": "Gửi duyệt",
+      "en": "Submit for approval"
+    },
+    "callerGroups": [
+      "requester",
+      "manager"
+    ],
+    "targetTypeKey": "appr_request",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "assert",
+        "stepId": "check_amount",
+        "expression": "$record.amount == null || $record.amount >= 0",
+        "message": "Số tiền không hợp lệ"
+      },
+      {
+        "kind": "create",
+        "stepId": "manager_step",
+        "typeKey": "appr_step",
+        "fieldValues": {
+          "code": {
+            "kind": "expression",
+            "expression": "$record.code + '-B1'"
+          },
+          "request": {
+            "kind": "expression",
+            "expression": "$record.id"
+          },
+          "requestCode": {
+            "kind": "expression",
+            "expression": "$record.code"
+          },
+          "requesterCode": {
+            "kind": "expression",
+            "expression": "$record.requesterCode"
+          },
+          "stepName": {
+            "kind": "literal",
+            "value": "Quản lý duyệt"
+          },
+          "approverGroup": {
+            "kind": "literal",
+            "value": "manager"
+          },
+          "orgUnit": {
+            "kind": "expression",
+            "expression": "$record.orgUnit"
+          },
+          "dueDate": {
+            "kind": "expression",
+            "expression": "$record.dueDate"
+          }
+        }
+      },
+      {
+        "kind": "transition",
+        "stepId": "submit",
+        "transitionName": "submit"
+      }
+    ]
+  },
+  {
+    "actionKey": "appr_approve_manager",
+    "labels": {
+      "vi": "Quản lý duyệt",
+      "en": "Manager approve"
+    },
+    "callerGroups": [
+      "manager"
+    ],
+    "targetTypeKey": "appr_request",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "create",
+        "stepId": "finance_step",
+        "typeKey": "appr_step",
+        "fieldValues": {
+          "code": {
+            "kind": "expression",
+            "expression": "$record.code + '-B2'"
+          },
+          "request": {
+            "kind": "expression",
+            "expression": "$record.id"
+          },
+          "requestCode": {
+            "kind": "expression",
+            "expression": "$record.code"
+          },
+          "requesterCode": {
+            "kind": "expression",
+            "expression": "$record.requesterCode"
+          },
+          "stepName": {
+            "kind": "literal",
+            "value": "Tài chính duyệt"
+          },
+          "approverGroup": {
+            "kind": "literal",
+            "value": "finance"
+          },
+          "orgUnit": {
+            "kind": "expression",
+            "expression": "$record.orgUnit"
+          }
+        },
+        "when": "$record.approvalLevel != 'MANAGER'"
+      },
+      {
+        "kind": "transition",
+        "stepId": "approve_manager",
+        "transitionName": "approve_manager",
+        "when": "$record.approvalLevel != 'MANAGER'"
+      },
+      {
+        "kind": "transition",
+        "stepId": "approve_final",
+        "transitionName": "approve_final",
+        "when": "$record.approvalLevel == 'MANAGER'"
+      }
+    ],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    }
+  },
+  {
+    "actionKey": "appr_approve_finance",
+    "labels": {
+      "vi": "Tài chính duyệt",
+      "en": "Finance approve"
+    },
+    "callerGroups": [
+      "finance"
+    ],
+    "targetTypeKey": "appr_request",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "create",
+        "stepId": "director_step",
+        "typeKey": "appr_step",
+        "fieldValues": {
+          "code": {
+            "kind": "expression",
+            "expression": "$record.code + '-B3'"
+          },
+          "request": {
+            "kind": "expression",
+            "expression": "$record.id"
+          },
+          "requestCode": {
+            "kind": "expression",
+            "expression": "$record.code"
+          },
+          "requesterCode": {
+            "kind": "expression",
+            "expression": "$record.requesterCode"
+          },
+          "stepName": {
+            "kind": "literal",
+            "value": "Giám đốc duyệt"
+          },
+          "approverGroup": {
+            "kind": "literal",
+            "value": "director"
+          },
+          "orgUnit": {
+            "kind": "expression",
+            "expression": "$record.orgUnit"
+          }
+        },
+        "when": "$record.approvalLevel == 'DIRECTOR'"
+      },
+      {
+        "kind": "transition",
+        "stepId": "approve_finance",
+        "transitionName": "approve_finance",
+        "when": "$record.approvalLevel == 'DIRECTOR'"
+      },
+      {
+        "kind": "transition",
+        "stepId": "approve_final",
+        "transitionName": "approve_final",
+        "when": "$record.approvalLevel != 'DIRECTOR'"
+      }
+    ],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    }
+  },
+  {
+    "actionKey": "appr_approve_director",
+    "labels": {
+      "vi": "Giám đốc duyệt",
+      "en": "Director approve"
+    },
+    "callerGroups": [
+      "director"
+    ],
+    "targetTypeKey": "appr_request",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "transition",
+        "stepId": "approve_director",
+        "transitionName": "approve_director"
+      }
+    ],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    }
+  },
+  {
+    "actionKey": "appr_return",
+    "labels": {
+      "vi": "Trả lại bổ sung",
+      "en": "Return for supplement"
+    },
+    "callerGroups": [
+      "manager",
+      "finance",
+      "director"
+    ],
+    "targetTypeKey": "appr_request",
+    "inputs": [
+      {
+        "name": "reason",
+        "required": true
+      }
+    ],
+    "steps": [
+      {
+        "kind": "update",
+        "stepId": "set_reason",
+        "fieldValues": {
+          "returnReason": {
+            "kind": "input",
+            "inputName": "reason"
+          }
+        }
+      },
+      {
+        "kind": "transition",
+        "stepId": "return_back",
+        "transitionName": "return_back"
+      }
+    ]
+  },
+  {
+    "actionKey": "appr_delegate",
+    "labels": {
+      "vi": "Gán người duyệt thay",
+      "en": "Assign delegate"
+    },
+    "callerGroups": [
+      "manager",
+      "director"
+    ],
+    "targetTypeKey": "appr_request",
+    "inputs": [
+      {
+        "name": "delegateCode",
+        "required": true
+      }
+    ],
+    "steps": [
+      {
+        "kind": "assert",
+        "stepId": "check_delegate",
+        "expression": "$input.delegateCode != $record.requesterCode",
+        "message": "Người duyệt thay không được là người đề xuất"
+      },
+      {
+        "kind": "update",
+        "stepId": "set_delegate",
+        "fieldValues": {
+          "delegateCode": {
+            "kind": "input",
+            "inputName": "delegateCode"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "actionKey": "appr_approve_review",
+    "labels": {
+      "vi": "Rà soát đạt",
+      "en": "Review approved"
+    },
+    "callerGroups": [
+      "finance",
+      "manager",
+      "director"
+    ],
+    "targetTypeKey": "appr_parallel_review",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "transition",
+        "stepId": "approve",
+        "transitionName": "approve"
+      }
+    ]
+  }
+]

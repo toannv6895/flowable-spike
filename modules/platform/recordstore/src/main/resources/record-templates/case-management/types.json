@@ -1,0 +1,1485 @@
+[
+  {
+    "typeKey": "caseops_queue",
+    "labels": {
+      "vi": "Hàng chờ xử lý",
+      "en": "Queue"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "requester",
+      "agent",
+      "teamlead",
+      "slaadmin",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "labels": {
+          "vi": "Mã hàng chờ",
+          "en": "Code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "name",
+        "labels": {
+          "vi": "Tên hàng chờ",
+          "en": "Name"
+        },
+        "typeRef": "string",
+        "required": true,
+        "searchable": true,
+        "order": 2
+      },
+      {
+        "name": "team",
+        "labels": {
+          "vi": "Nhóm xử lý",
+          "en": "Team"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "branch",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "responseHours",
+        "labels": {
+          "vi": "SLA phản hồi (giờ)",
+          "en": "Response SLA hours"
+        },
+        "typeRef": "decimal",
+        "minValue": "0",
+        "order": 5
+      },
+      {
+        "name": "resolveHours",
+        "labels": {
+          "vi": "SLA xử lý (giờ)",
+          "en": "Resolve SLA hours"
+        },
+        "typeRef": "decimal",
+        "minValue": "0",
+        "order": 6
+      }
+    ],
+    "transitions": []
+  },
+  {
+    "typeKey": "caseops_case",
+    "labels": {
+      "vi": "Hồ sơ",
+      "en": "Case"
+    },
+    "initialStatus": "NEW",
+    "allowedGroups": [
+      "requester",
+      "agent",
+      "teamlead",
+      "slaadmin",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "labels": {
+          "vi": "Mã hồ sơ",
+          "en": "Case code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "title",
+        "labels": {
+          "vi": "Tiêu đề",
+          "en": "Title"
+        },
+        "typeRef": "string",
+        "required": true,
+        "searchable": true,
+        "order": 2
+      },
+      {
+        "name": "requester",
+        "labels": {
+          "vi": "Người yêu cầu",
+          "en": "Requester"
+        },
+        "typeRef": "string",
+        "required": true,
+        "order": 3
+      },
+      {
+        "name": "requesterCode",
+        "labels": {
+          "vi": "Mã người yêu cầu",
+          "en": "Requester code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "channel",
+        "labels": {
+          "vi": "Kênh tiếp nhận",
+          "en": "Channel"
+        },
+        "typeRef": "string",
+        "required": true,
+        "defaultExpression": "'MANUAL'",
+        "indexed": true,
+        "order": 5
+      },
+      {
+        "name": "category",
+        "labels": {
+          "vi": "Loại hồ sơ",
+          "en": "Category"
+        },
+        "typeRef": "string",
+        "required": true,
+        "defaultExpression": "'SUPPORT'",
+        "indexed": true,
+        "order": 6
+      },
+      {
+        "name": "impact",
+        "labels": {
+          "vi": "Mức ảnh hưởng (1-3)",
+          "en": "Impact (1-3)"
+        },
+        "typeRef": "integer",
+        "minValue": "1",
+        "maxValue": "3",
+        "defaultExpression": "2",
+        "order": 7
+      },
+      {
+        "name": "urgency",
+        "labels": {
+          "vi": "Mức khẩn (1-3)",
+          "en": "Urgency (1-3)"
+        },
+        "typeRef": "integer",
+        "minValue": "1",
+        "maxValue": "3",
+        "defaultExpression": "2",
+        "order": 8
+      },
+      {
+        "name": "priorityScore",
+        "labels": {
+          "vi": "Điểm ưu tiên",
+          "en": "Priority score"
+        },
+        "typeRef": "integer",
+        "aggregatable": true,
+        "computedExpression": "impact * urgency",
+        "order": 9
+      },
+      {
+        "name": "priority",
+        "labels": {
+          "vi": "Ưu tiên",
+          "en": "Priority"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "computedExpression": "impact * urgency >= 6 ? 'HIGH' : (impact * urgency >= 3 ? 'MEDIUM' : 'LOW')",
+        "order": 10
+      },
+      {
+        "name": "team",
+        "labels": {
+          "vi": "Nhóm xử lý",
+          "en": "Team"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "order": 11
+      },
+      {
+        "name": "branch",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "typeRef": "string",
+        "order": 12
+      },
+      {
+        "name": "orgUnit",
+        "labels": {
+          "vi": "Đơn vị",
+          "en": "Org unit"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "order": 13
+      },
+      {
+        "name": "assigneeCode",
+        "labels": {
+          "vi": "Người xử lý",
+          "en": "Assignee"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "order": 14
+      },
+      {
+        "name": "responseDueDate",
+        "labels": {
+          "vi": "Hạn phản hồi",
+          "en": "Response due"
+        },
+        "typeRef": "date",
+        "order": 15
+      },
+      {
+        "name": "resolveDueDate",
+        "labels": {
+          "vi": "Hạn xử lý",
+          "en": "Resolve due"
+        },
+        "typeRef": "date",
+        "order": 16
+      },
+      {
+        "name": "slaStatus",
+        "labels": {
+          "vi": "Trạng thái SLA",
+          "en": "SLA status"
+        },
+        "typeRef": "string",
+        "defaultExpression": "'ON_TRACK'",
+        "indexed": true,
+        "order": 17
+      },
+      {
+        "name": "resolutionCode",
+        "labels": {
+          "vi": "Mã nguyên nhân đóng",
+          "en": "Resolution code"
+        },
+        "typeRef": "string",
+        "order": 18
+      },
+      {
+        "name": "reopenCount",
+        "labels": {
+          "vi": "Số lần mở lại",
+          "en": "Reopen count"
+        },
+        "typeRef": "integer",
+        "movement": {
+          "scale": 0,
+          "reversalGuard": "enforce",
+          "guard": "$balanceAfter >= 0",
+          "guardMessage": "Số lần mở lại không hợp lệ",
+          "minBalance": "0"
+        },
+        "order": 19
+      },
+      {
+        "name": "description",
+        "labels": {
+          "vi": "Mô tả",
+          "en": "Description"
+        },
+        "typeRef": "string",
+        "sensitive": true,
+        "projectable": false,
+        "order": 20
+      },
+      {
+        "name": "internalNote",
+        "labels": {
+          "vi": "Ghi chú nội bộ",
+          "en": "Internal note"
+        },
+        "typeRef": "string",
+        "sensitive": true,
+        "projectable": false,
+        "order": 21
+      },
+      {
+        "name": "duplicateOfCode",
+        "labels": {
+          "vi": "Trùng với hồ sơ",
+          "en": "Duplicate of"
+        },
+        "typeRef": "string",
+        "order": 22
+      }
+    ],
+    "transitions": [
+      {
+        "name": "triage",
+        "fromStatuses": [
+          "NEW",
+          "REOPENED"
+        ],
+        "toStatus": "TRIAGED",
+        "labels": {
+          "vi": "Phân loại",
+          "en": "Triage"
+        },
+        "callerGroups": [
+          "agent",
+          "teamlead"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "start",
+        "fromStatuses": [
+          "TRIAGED",
+          "REOPENED"
+        ],
+        "toStatus": "IN_PROGRESS",
+        "labels": {
+          "vi": "Bắt đầu xử lý",
+          "en": "Start"
+        },
+        "callerGroups": [
+          "agent",
+          "teamlead"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "wait_requester",
+        "fromStatuses": [
+          "IN_PROGRESS"
+        ],
+        "toStatus": "WAITING_REQUESTER",
+        "labels": {
+          "vi": "Chờ người yêu cầu",
+          "en": "Wait for requester"
+        },
+        "callerGroups": [
+          "agent",
+          "teamlead"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "wait_third_party",
+        "fromStatuses": [
+          "IN_PROGRESS"
+        ],
+        "toStatus": "WAITING_THIRD_PARTY",
+        "labels": {
+          "vi": "Chờ bên thứ ba",
+          "en": "Wait for third party"
+        },
+        "callerGroups": [
+          "agent",
+          "teamlead"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "resume",
+        "fromStatuses": [
+          "WAITING_REQUESTER",
+          "WAITING_THIRD_PARTY"
+        ],
+        "toStatus": "IN_PROGRESS",
+        "labels": {
+          "vi": "Tiếp tục xử lý",
+          "en": "Resume"
+        },
+        "callerGroups": [
+          "agent",
+          "teamlead"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "resolve",
+        "fromStatuses": [
+          "IN_PROGRESS",
+          "TRIAGED"
+        ],
+        "toStatus": "RESOLVED",
+        "labels": {
+          "vi": "Đã giải quyết",
+          "en": "Resolve"
+        },
+        "callerGroups": [
+          "agent",
+          "teamlead"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "close",
+        "fromStatuses": [
+          "RESOLVED"
+        ],
+        "toStatus": "CLOSED",
+        "labels": {
+          "vi": "Đóng hồ sơ",
+          "en": "Close"
+        },
+        "callerGroups": [
+          "agent",
+          "teamlead",
+          "requester"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "reopen",
+        "fromStatuses": [
+          "CLOSED",
+          "RESOLVED"
+        ],
+        "toStatus": "REOPENED",
+        "labels": {
+          "vi": "Mở lại",
+          "en": "Reopen"
+        },
+        "callerGroups": [
+          "agent",
+          "teamlead",
+          "requester"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "cancel",
+        "fromStatuses": [
+          "NEW",
+          "TRIAGED",
+          "IN_PROGRESS"
+        ],
+        "toStatus": "CANCELLED",
+        "labels": {
+          "vi": "Huỷ",
+          "en": "Cancel"
+        },
+        "callerGroups": [
+          "teamlead"
+        ],
+        "actionOnly": true
+      }
+    ],
+    "constraints": [
+      {
+        "name": "channelOk",
+        "kind": "expression",
+        "expression": "channel == 'MANUAL' || channel == 'EMAIL' || channel == 'PHONE' || channel == 'WEB' || channel == 'CHAT'",
+        "messages": {
+          "vi": "Kênh tiếp nhận không hợp lệ",
+          "en": "Kênh tiếp nhận không hợp lệ"
+        }
+      },
+      {
+        "name": "slaOk",
+        "kind": "expression",
+        "expression": "slaStatus == 'ON_TRACK' || slaStatus == 'AT_RISK' || slaStatus == 'BREACHED' || slaStatus == 'PAUSED'",
+        "messages": {
+          "vi": "Trạng thái SLA không hợp lệ",
+          "en": "Trạng thái SLA không hợp lệ"
+        }
+      }
+    ]
+  },
+  {
+    "typeKey": "caseops_task",
+    "labels": {
+      "vi": "Việc con hồ sơ",
+      "en": "Case task"
+    },
+    "initialStatus": "OPEN",
+    "allowedGroups": [
+      "requester",
+      "agent",
+      "teamlead",
+      "slaadmin",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "labels": {
+          "vi": "Mã việc",
+          "en": "Code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "caseRecord",
+        "labels": {
+          "vi": "Hồ sơ",
+          "en": "Case"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "caseops_case",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "caseCode",
+        "labels": {
+          "vi": "Mã hồ sơ",
+          "en": "Case code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "title",
+        "labels": {
+          "vi": "Tiêu đề việc",
+          "en": "Title"
+        },
+        "typeRef": "string",
+        "required": true,
+        "searchable": true,
+        "order": 4
+      },
+      {
+        "name": "kind",
+        "labels": {
+          "vi": "Loại việc",
+          "en": "Kind"
+        },
+        "typeRef": "string",
+        "required": true,
+        "defaultExpression": "'SURVEY'",
+        "order": 5
+      },
+      {
+        "name": "team",
+        "labels": {
+          "vi": "Nhóm xử lý",
+          "en": "Team"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "order": 6
+      },
+      {
+        "name": "orgUnit",
+        "labels": {
+          "vi": "Đơn vị",
+          "en": "Org unit"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "order": 7
+      },
+      {
+        "name": "assigneeCode",
+        "labels": {
+          "vi": "Người xử lý",
+          "en": "Assignee"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "order": 8
+      },
+      {
+        "name": "dueDate",
+        "labels": {
+          "vi": "Hạn",
+          "en": "Due date"
+        },
+        "typeRef": "date",
+        "order": 9
+      }
+    ],
+    "transitions": [
+      {
+        "name": "start",
+        "fromStatuses": [
+          "OPEN"
+        ],
+        "toStatus": "IN_PROGRESS",
+        "labels": {
+          "vi": "Bắt đầu",
+          "en": "Start"
+        },
+        "callerGroups": [
+          "agent",
+          "teamlead"
+        ]
+      },
+      {
+        "name": "complete",
+        "fromStatuses": [
+          "OPEN",
+          "IN_PROGRESS"
+        ],
+        "toStatus": "DONE",
+        "labels": {
+          "vi": "Hoàn thành",
+          "en": "Complete"
+        },
+        "callerGroups": [
+          "agent",
+          "teamlead"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "cancel",
+        "fromStatuses": [
+          "OPEN",
+          "IN_PROGRESS"
+        ],
+        "toStatus": "CANCELLED",
+        "labels": {
+          "vi": "Huỷ",
+          "en": "Cancel"
+        },
+        "callerGroups": [
+          "teamlead"
+        ]
+      }
+    ],
+    "constraints": [
+      {
+        "name": "taskKindOk",
+        "kind": "expression",
+        "expression": "kind == 'SURVEY' || kind == 'APPROVAL' || kind == 'VENDOR' || kind == 'OTHER'",
+        "messages": {
+          "vi": "Loại việc con không hợp lệ",
+          "en": "Loại việc con không hợp lệ"
+        }
+      }
+    ]
+  },
+  {
+    "typeKey": "caseops_comment",
+    "labels": {
+      "vi": "Trao đổi hồ sơ",
+      "en": "Case comment"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "requester",
+      "agent",
+      "teamlead",
+      "slaadmin",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "labels": {
+          "vi": "Mã trao đổi",
+          "en": "Code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "caseRecord",
+        "labels": {
+          "vi": "Hồ sơ",
+          "en": "Case"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "caseops_case",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "caseCode",
+        "labels": {
+          "vi": "Mã hồ sơ",
+          "en": "Case code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "visibility",
+        "labels": {
+          "vi": "Phạm vi",
+          "en": "Visibility"
+        },
+        "typeRef": "string",
+        "required": true,
+        "defaultExpression": "'PUBLIC'",
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "authorCode",
+        "labels": {
+          "vi": "Người viết",
+          "en": "Author"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 5
+      },
+      {
+        "name": "orgUnit",
+        "labels": {
+          "vi": "Đơn vị",
+          "en": "Org unit"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "order": 6
+      },
+      {
+        "name": "body",
+        "labels": {
+          "vi": "Nội dung",
+          "en": "Body"
+        },
+        "typeRef": "string",
+        "sensitive": true,
+        "projectable": false,
+        "order": 7
+      }
+    ],
+    "transitions": [],
+    "constraints": [
+      {
+        "name": "visibilityOk",
+        "kind": "expression",
+        "expression": "visibility == 'PUBLIC' || visibility == 'INTERNAL'",
+        "messages": {
+          "vi": "Phạm vi trao đổi phải là PUBLIC hoặc INTERNAL",
+          "en": "Phạm vi trao đổi phải là PUBLIC hoặc INTERNAL"
+        }
+      }
+    ]
+  },
+  {
+    "typeKey": "caseops_sla_policy",
+    "labels": {
+      "vi": "Chính sách SLA",
+      "en": "SLA policy"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "requester",
+      "agent",
+      "teamlead",
+      "slaadmin",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "labels": {
+          "vi": "Mã chính sách",
+          "en": "Code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "category",
+        "labels": {
+          "vi": "Loại hồ sơ",
+          "en": "Category"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "priority",
+        "labels": {
+          "vi": "Ưu tiên",
+          "en": "Priority"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "responseHours",
+        "labels": {
+          "vi": "Phản hồi (giờ)",
+          "en": "Response hours"
+        },
+        "typeRef": "decimal",
+        "minValue": "0",
+        "required": true,
+        "order": 4
+      },
+      {
+        "name": "resolveHours",
+        "labels": {
+          "vi": "Xử lý (giờ)",
+          "en": "Resolve hours"
+        },
+        "typeRef": "decimal",
+        "minValue": "0",
+        "required": true,
+        "order": 5
+      },
+      {
+        "name": "businessCalendar",
+        "labels": {
+          "vi": "Lịch làm việc",
+          "en": "Business calendar"
+        },
+        "typeRef": "string",
+        "defaultExpression": "'BUSINESS_HOURS'",
+        "order": 6
+      },
+      {
+        "name": "pauseWhenWaiting",
+        "labels": {
+          "vi": "Tạm dừng khi chờ người yêu cầu",
+          "en": "Pause when waiting"
+        },
+        "typeRef": "boolean",
+        "defaultExpression": "true",
+        "order": 7
+      },
+      {
+        "name": "escalationPercent",
+        "labels": {
+          "vi": "Escalation tại % thời gian",
+          "en": "Escalate at %"
+        },
+        "typeRef": "integer",
+        "minValue": "0",
+        "maxValue": "100",
+        "defaultExpression": "80",
+        "order": 8
+      }
+    ],
+    "transitions": []
+  },
+  {
+    "typeKey": "caseops_routing_rule",
+    "labels": {
+      "vi": "Quy tắc định tuyến",
+      "en": "Routing rule"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "requester",
+      "agent",
+      "teamlead",
+      "slaadmin",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "labels": {
+          "vi": "Mã quy tắc",
+          "en": "Code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "category",
+        "labels": {
+          "vi": "Loại hồ sơ",
+          "en": "Category"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "minPriorityScore",
+        "labels": {
+          "vi": "Điểm ưu tiên từ",
+          "en": "Min priority score"
+        },
+        "typeRef": "integer",
+        "minValue": "1",
+        "maxValue": "9",
+        "defaultExpression": "1",
+        "order": 3
+      },
+      {
+        "name": "team",
+        "labels": {
+          "vi": "Nhóm đích",
+          "en": "Target team"
+        },
+        "typeRef": "string",
+        "required": true,
+        "order": 4
+      },
+      {
+        "name": "priority",
+        "labels": {
+          "vi": "Ưu tiên đích",
+          "en": "Target priority"
+        },
+        "typeRef": "string",
+        "required": true,
+        "order": 5
+      },
+      {
+        "name": "note",
+        "labels": {
+          "vi": "Ghi chú",
+          "en": "Note"
+        },
+        "typeRef": "string",
+        "order": 6
+      }
+    ],
+    "transitions": []
+  },
+  {
+    "typeKey": "caseops_escalation",
+    "labels": {
+      "vi": "Escalation",
+      "en": "Escalation"
+    },
+    "initialStatus": "OPEN",
+    "allowedGroups": [
+      "requester",
+      "agent",
+      "teamlead",
+      "slaadmin",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "labels": {
+          "vi": "Mã escalation",
+          "en": "Code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "caseRecord",
+        "labels": {
+          "vi": "Hồ sơ",
+          "en": "Case"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "caseops_case",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "caseCode",
+        "labels": {
+          "vi": "Mã hồ sơ",
+          "en": "Case code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "level",
+        "labels": {
+          "vi": "Cấp",
+          "en": "Level"
+        },
+        "typeRef": "integer",
+        "minValue": "1",
+        "maxValue": "3",
+        "defaultExpression": "1",
+        "order": 4
+      },
+      {
+        "name": "reason",
+        "labels": {
+          "vi": "Lý do",
+          "en": "Reason"
+        },
+        "typeRef": "string",
+        "required": true,
+        "order": 5
+      },
+      {
+        "name": "team",
+        "labels": {
+          "vi": "Nhóm xử lý",
+          "en": "Team"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "order": 6
+      },
+      {
+        "name": "orgUnit",
+        "labels": {
+          "vi": "Đơn vị",
+          "en": "Org unit"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "order": 7
+      }
+    ],
+    "transitions": [
+      {
+        "name": "acknowledge",
+        "fromStatuses": [
+          "OPEN"
+        ],
+        "toStatus": "ACKNOWLEDGED",
+        "labels": {
+          "vi": "Đã nhận",
+          "en": "Acknowledge"
+        },
+        "callerGroups": [
+          "teamlead",
+          "agent"
+        ]
+      },
+      {
+        "name": "resolve",
+        "fromStatuses": [
+          "OPEN",
+          "ACKNOWLEDGED"
+        ],
+        "toStatus": "RESOLVED",
+        "labels": {
+          "vi": "Đã xử lý",
+          "en": "Resolve"
+        },
+        "callerGroups": [
+          "teamlead"
+        ]
+      }
+    ]
+  },
+  {
+    "typeKey": "caseops_csat",
+    "labels": {
+      "vi": "Đánh giá hài lòng",
+      "en": "CSAT"
+    },
+    "initialStatus": "RECEIVED",
+    "allowedGroups": [
+      "requester",
+      "agent",
+      "teamlead",
+      "slaadmin",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "labels": {
+          "vi": "Mã đánh giá",
+          "en": "Code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "caseRecord",
+        "labels": {
+          "vi": "Hồ sơ",
+          "en": "Case"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "caseops_case",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "caseCode",
+        "labels": {
+          "vi": "Mã hồ sơ",
+          "en": "Case code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "requesterCode",
+        "labels": {
+          "vi": "Mã người yêu cầu",
+          "en": "Requester code"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "orgUnit",
+        "labels": {
+          "vi": "Đơn vị",
+          "en": "Org unit"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "order": 5
+      },
+      {
+        "name": "score",
+        "labels": {
+          "vi": "Điểm (1-5)",
+          "en": "Score (1-5)"
+        },
+        "typeRef": "integer",
+        "minValue": "1",
+        "maxValue": "5",
+        "aggregatable": true,
+        "required": true,
+        "order": 6
+      },
+      {
+        "name": "comment",
+        "labels": {
+          "vi": "Nhận xét",
+          "en": "Comment"
+        },
+        "typeRef": "string",
+        "sensitive": true,
+        "projectable": false,
+        "order": 7
+      }
+    ],
+    "transitions": [
+      {
+        "name": "review",
+        "fromStatuses": [
+          "RECEIVED"
+        ],
+        "toStatus": "REVIEWED",
+        "labels": {
+          "vi": "Đã xem xét",
+          "en": "Review"
+        },
+        "callerGroups": [
+          "teamlead",
+          "agent"
+        ],
+        "actionOnly": true
+      }
+    ]
+  },
+  {
+    "typeKey": "caseops_knowledge",
+    "labels": {
+      "vi": "Bài kiến thức",
+      "en": "Knowledge article"
+    },
+    "initialStatus": "DRAFT",
+    "allowedGroups": [
+      "requester",
+      "agent",
+      "teamlead",
+      "slaadmin",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "labels": {
+          "vi": "Mã bài",
+          "en": "Code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "title",
+        "labels": {
+          "vi": "Tiêu đề",
+          "en": "Title"
+        },
+        "typeRef": "string",
+        "required": true,
+        "searchable": true,
+        "order": 2
+      },
+      {
+        "name": "category",
+        "labels": {
+          "vi": "Loại hồ sơ",
+          "en": "Category"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "body",
+        "labels": {
+          "vi": "Nội dung",
+          "en": "Body"
+        },
+        "typeRef": "string",
+        "projectable": false,
+        "order": 4
+      },
+      {
+        "name": "linkedCaseCode",
+        "labels": {
+          "vi": "Hồ sơ liên kết",
+          "en": "Linked case"
+        },
+        "typeRef": "string",
+        "order": 5
+      }
+    ],
+    "transitions": [
+      {
+        "name": "publish",
+        "fromStatuses": [
+          "DRAFT"
+        ],
+        "toStatus": "PUBLISHED",
+        "labels": {
+          "vi": "Xuất bản",
+          "en": "Publish"
+        },
+        "callerGroups": [
+          "teamlead",
+          "agent"
+        ]
+      },
+      {
+        "name": "archive",
+        "fromStatuses": [
+          "PUBLISHED"
+        ],
+        "toStatus": "ARCHIVED",
+        "labels": {
+          "vi": "Lưu trữ",
+          "en": "Archive"
+        },
+        "callerGroups": [
+          "teamlead"
+        ]
+      }
+    ]
+  },
+  {
+    "typeKey": "caseops_process_link",
+    "labels": {
+      "vi": "Liên kết quy trình",
+      "en": "Process link"
+    },
+    "initialStatus": "REQUESTED",
+    "allowedGroups": [
+      "requester",
+      "agent",
+      "teamlead",
+      "slaadmin",
+      "auditor"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "labels": {
+          "vi": "Mã liên kết",
+          "en": "Code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "caseRecord",
+        "labels": {
+          "vi": "Hồ sơ",
+          "en": "Case"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "caseops_case",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "caseCode",
+        "labels": {
+          "vi": "Mã hồ sơ",
+          "en": "Case code"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "processKey",
+        "labels": {
+          "vi": "Mã quy trình",
+          "en": "Process key"
+        },
+        "typeRef": "string",
+        "required": true,
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "formKey",
+        "labels": {
+          "vi": "Mã biểu mẫu",
+          "en": "Form key"
+        },
+        "typeRef": "string",
+        "order": 5
+      },
+      {
+        "name": "reportKey",
+        "labels": {
+          "vi": "Mã báo cáo",
+          "en": "Report key"
+        },
+        "typeRef": "string",
+        "order": 6
+      },
+      {
+        "name": "orgUnit",
+        "labels": {
+          "vi": "Đơn vị",
+          "en": "Org unit"
+        },
+        "typeRef": "string",
+        "indexed": true,
+        "order": 7
+      },
+      {
+        "name": "resultNote",
+        "labels": {
+          "vi": "Kết quả",
+          "en": "Result note"
+        },
+        "typeRef": "string",
+        "order": 8
+      }
+    ],
+    "transitions": [
+      {
+        "name": "start",
+        "fromStatuses": [
+          "REQUESTED"
+        ],
+        "toStatus": "RUNNING",
+        "labels": {
+          "vi": "Đang chạy",
+          "en": "Start"
+        },
+        "callerGroups": [
+          "agent",
+          "teamlead"
+        ]
+      },
+      {
+        "name": "complete",
+        "fromStatuses": [
+          "RUNNING",
+          "REQUESTED"
+        ],
+        "toStatus": "DONE",
+        "labels": {
+          "vi": "Hoàn thành",
+          "en": "Complete"
+        },
+        "callerGroups": [
+          "agent",
+          "teamlead"
+        ]
+      },
+      {
+        "name": "cancel",
+        "fromStatuses": [
+          "REQUESTED",
+          "RUNNING"
+        ],
+        "toStatus": "CANCELLED",
+        "labels": {
+          "vi": "Huỷ",
+          "en": "Cancel"
+        },
+        "callerGroups": [
+          "teamlead"
+        ]
+      }
+    ]
+  }
+]

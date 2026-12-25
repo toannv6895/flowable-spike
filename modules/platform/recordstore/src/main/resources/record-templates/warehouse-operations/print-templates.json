@@ -1,0 +1,59 @@
+[
+  {
+    "key": "wh_receipt_print",
+    "labels": {
+      "vi": "In phiếu nhập",
+      "en": "Print receipt"
+    },
+    "definition": {
+      "typeKey": "wh_receipt",
+      "titleField": "code",
+      "fields": [
+        "code",
+        "warehouseCode",
+        "docDate",
+        "supplierCode",
+        "totalQty",
+        "totalAmount"
+      ]
+    }
+  },
+  {
+    "key": "wh_issue_print",
+    "labels": {
+      "vi": "In phiếu xuất",
+      "en": "Print issue"
+    },
+    "definition": {
+      "typeKey": "wh_issue",
+      "titleField": "code",
+      "fields": [
+        "code",
+        "warehouseCode",
+        "docDate",
+        "issueKind",
+        "orderCode",
+        "totalQty"
+      ]
+    }
+  },
+  {
+    "key": "wh_count_print",
+    "labels": {
+      "vi": "In biên bản kiểm kê",
+      "en": "Print count"
+    },
+    "definition": {
+      "typeKey": "wh_count",
+      "titleField": "code",
+      "fields": [
+        "code",
+        "warehouseCode",
+        "docDate",
+        "countTeam",
+        "totalQty",
+        "totalAmount"
+      ]
+    }
+  }
+]

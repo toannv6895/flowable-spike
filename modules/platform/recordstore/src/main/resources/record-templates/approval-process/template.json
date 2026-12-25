@@ -1,0 +1,30 @@
+{
+  "templateKey": "approval-process",
+  "version": 1,
+  "labels": {
+    "vi": "Phê duyệt",
+    "en": "Approval process"
+  },
+  "descriptions": {
+    "vi": "Đề xuất duyệt nhiều cấp theo số tiền/rủi ro, trả lại bổ sung, uỷ quyền có hạn mức, rà soát song song tài chính/kỹ thuật/pháp lý, hộp thư duyệt. Mẫu chưa đóng gói model BPMN/DMN vào gói: cấp duyệt tính bằng biểu thức và bảng chính sách là bản ghi cấu hình; mã quy trình/biểu mẫu ghi trên đề xuất để liên kết.",
+    "en": "Multi-level approval by amount/risk, return for supplement, capped delegation, parallel finance/tech/legal review, approval inbox. Sample does not package BPMN/DMN models: approval level is computed and the policy table is configuration records; process/form keys are stored on the request for linking."
+  },
+  "domainLabels": {
+    "vi": "Quy trình",
+    "en": "Process"
+  },
+  "workspace": {
+    "key": "approval",
+    "labels": {
+      "vi": "Phê duyệt",
+      "en": "Approval process"
+    }
+  },
+  "app": {
+    "key": "approvalApp",
+    "labels": {
+      "vi": "Phê duyệt",
+      "en": "Approval process"
+    }
+  }
+}

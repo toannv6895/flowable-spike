@@ -82,6 +82,9 @@ class TemplateDefinitionsContractTest {
     @Test
     void accountingDefinitionsMatchPackage() throws Exception {
         checkPackage("accounting", 10, 8);
+    }
+
+    @Test
     void financeGlDependsOnErpAndPlaceholderSources()
             throws Exception {
         Map<String, String> files = new HashMap<>();
@@ -99,8 +102,8 @@ class TemplateDefinitionsContractTest {
         assertEquals(1, loaded.dependsOn().size());
         assertEquals("erp",
                 loaded.dependsOn().get(0).templateKey());
-        assertEquals(java.util.List.of("erp"),
-                loaded.summary().dependsOn());
+        assertEquals("erp", loaded.summary().dependsOn().get(0)
+                .templateKey());
         // Placeholder Page: field gắn nguồn hệ thống/custom ngay
         // trên element, không trang/element nguồn dữ liệu riêng.
         String definitions = files.get("definitions.json");
@@ -121,6 +124,27 @@ class TemplateDefinitionsContractTest {
                 "fin_reconcile_statement"}) {
             assertTrue(actions.contains(marker), marker);
         }
+    }
+
+    @Test
+    void hrOperationsDefinitionsMatchPackage() throws Exception {
+        checkPackage("hr-operations", 15, 12);
+    }
+
+    @Test
+    void caseManagementDefinitionsMatchPackage() throws Exception {
+        checkPackage("case-management", 10, 11);
+    }
+
+    @Test
+    void approvalProcessDefinitionsMatchPackage() throws Exception {
+        checkPackage("approval-process", 5, 7);
+    }
+
+    @Test
+    void warehouseOperationsDefinitionsMatchPackage()
+            throws Exception {
+        checkPackage("warehouse-operations", 16, 12);
     }
 
     @Test

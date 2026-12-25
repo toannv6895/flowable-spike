@@ -1,0 +1,30 @@
+{
+  "templateKey": "hr-operations",
+  "version": 1,
+  "labels": {
+    "vi": "Nhân sự",
+    "en": "Human resources"
+  },
+  "descriptions": {
+    "vi": "Hồ sơ, hợp đồng, tuyển dụng, ca/chấm công, đơn từ, kỳ lương/phiếu lương, khai báo bảo hiểm và khấu trừ thuế ở mức mẫu; tỷ lệ bảo hiểm là tham số trên bản ghi, chưa nộp cổng bảo hiểm/thuế, chưa tích hợp máy chấm công hay ngân hàng. Duyệt kỳ lương sinh bút toán lương mẫu sang kế toán.",
+    "en": "Employee records, contracts, recruitment, shifts/attendance, requests, payroll periods/payslips, sample insurance declarations and tax withholding; insurance rates are record parameters, no government portal filing, no attendance device or bank integration. Approving payroll creates a sample accounting posting."
+  },
+  "domainLabels": {
+    "vi": "Nhân sự",
+    "en": "People"
+  },
+  "workspace": {
+    "key": "hrOps",
+    "labels": {
+      "vi": "Nhân sự",
+      "en": "Human resources"
+    }
+  },
+  "app": {
+    "key": "hrOpsApp",
+    "labels": {
+      "vi": "Nhân sự",
+      "en": "Human resources"
+    }
+  }
+}

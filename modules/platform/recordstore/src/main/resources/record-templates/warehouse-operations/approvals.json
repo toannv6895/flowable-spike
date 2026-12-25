@@ -1,0 +1,79 @@
+[
+  {
+    "bindingKey": "wh_issue_approval",
+    "labels": {
+      "vi": "Duyệt xuất kho",
+      "en": "Issue approval"
+    },
+    "typeKey": "wh_issue",
+    "pendingStatuses": [
+      "DRAFT"
+    ],
+    "approverGroups": [
+      "manager"
+    ],
+    "scopeField": "orgUnit",
+    "approveActionKey": "wh_approve_issue",
+    "rejectTransition": "cancel",
+    "cancelTransition": "cancel",
+    "approvedStatuses": [
+      "APPROVED"
+    ],
+    "rejectedStatuses": [
+      "CANCELLED"
+    ],
+    "cancelledStatuses": [
+      "CANCELLED"
+    ],
+    "dueHours": 48,
+    "atRiskHours": 4,
+    "titleField": "code",
+    "detailFields": [
+      "code",
+      "warehouseCode",
+      "orgUnit",
+      "issueKind",
+      "orderCode",
+      "totalQty",
+      "status"
+    ]
+  },
+  {
+    "bindingKey": "wh_count_approval",
+    "labels": {
+      "vi": "Duyệt kiểm kê",
+      "en": "Count approval"
+    },
+    "typeKey": "wh_count",
+    "pendingStatuses": [
+      "DRAFT"
+    ],
+    "approverGroups": [
+      "manager"
+    ],
+    "scopeField": "orgUnit",
+    "approveActionKey": "wh_approve_count",
+    "rejectTransition": "cancel",
+    "cancelTransition": "cancel",
+    "approvedStatuses": [
+      "APPROVED"
+    ],
+    "rejectedStatuses": [
+      "CANCELLED"
+    ],
+    "cancelledStatuses": [
+      "CANCELLED"
+    ],
+    "dueHours": 48,
+    "atRiskHours": 4,
+    "titleField": "code",
+    "detailFields": [
+      "code",
+      "warehouseCode",
+      "orgUnit",
+      "totalQty",
+      "totalAmount",
+      "status"
+    ]
+  }
+]

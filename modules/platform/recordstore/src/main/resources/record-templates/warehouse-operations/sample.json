@@ -1,0 +1,255 @@
+[
+  {
+    "sampleKey": "wh-kho-hcm",
+    "typeKey": "wh_warehouse",
+    "data": {
+      "code": "KHO-HCM",
+      "name": "Kho Hồ Chí Minh",
+      "orgUnit": "HCM",
+      "managerCode": "NV-002",
+      "erpWarehouseCode": "KHO-HCM"
+    },
+    "businessKey": "KHO-HCM"
+  },
+  {
+    "sampleKey": "wh-kho-hn",
+    "typeKey": "wh_warehouse",
+    "data": {
+      "code": "KHO-HN",
+      "name": "Kho Hà Nội",
+      "orgUnit": "HN",
+      "managerCode": "NV-003",
+      "erpWarehouseCode": "KHO-HN"
+    },
+    "businessKey": "KHO-HN"
+  },
+  {
+    "sampleKey": "wh-loc-1",
+    "typeKey": "wh_location",
+    "data": {
+      "code": "KHO-HCM-A01",
+      "warehouse": "$sample:wh-kho-hcm",
+      "warehouseCode": "KHO-HCM",
+      "orgUnit": "HCM",
+      "zone": "A",
+      "bin": "01"
+    },
+    "businessKey": "KHO-HCM-A01"
+  },
+  {
+    "sampleKey": "wh-item-1",
+    "typeKey": "wh_item",
+    "data": {
+      "code": "HH-001",
+      "name": "Hàng mẫu một",
+      "unit": "Cái",
+      "trackLot": "true",
+      "shelfLifeDays": "365",
+      "minQty": "20",
+      "maxQty": "200",
+      "erpItemCode": "HH-001",
+      "barcode": "893000000001"
+    },
+    "businessKey": "HH-001"
+  },
+  {
+    "sampleKey": "wh-item-2",
+    "typeKey": "wh_item",
+    "data": {
+      "code": "HH-002",
+      "name": "Nguyên vật liệu mẫu",
+      "unit": "Kg",
+      "trackLot": "true",
+      "shelfLifeDays": "180",
+      "minQty": "50",
+      "maxQty": "500",
+      "erpItemCode": "HH-002"
+    },
+    "businessKey": "HH-002"
+  },
+  {
+    "sampleKey": "wh-lot-1",
+    "typeKey": "wh_lot",
+    "data": {
+      "code": "LO-20261201",
+      "item": "$sample:wh-item-1",
+      "itemCode": "HH-001",
+      "warehouseCode": "KHO-HCM",
+      "orgUnit": "HCM",
+      "manufactureDate": "2026-12-01",
+      "expiryDate": "2027-06-01"
+    },
+    "businessKey": "LO-20261201"
+  },
+  {
+    "sampleKey": "wh-lot-2",
+    "typeKey": "wh_lot",
+    "data": {
+      "code": "LO-20261101",
+      "item": "$sample:wh-item-1",
+      "itemCode": "HH-001",
+      "warehouseCode": "KHO-HCM",
+      "orgUnit": "HCM",
+      "manufactureDate": "2026-11-01",
+      "expiryDate": "2027-03-01"
+    },
+    "businessKey": "LO-20261101"
+  },
+  {
+    "sampleKey": "wh-bal-1",
+    "typeKey": "wh_stock_balance",
+    "data": {
+      "code": "HH-001@KHO-HCM@LO-20261101",
+      "item": "$sample:wh-item-1",
+      "itemCode": "HH-001",
+      "warehouse": "$sample:wh-kho-hcm",
+      "warehouseCode": "KHO-HCM",
+      "orgUnit": "HCM",
+      "locationCode": "KHO-HCM-A01",
+      "lotCode": "LO-20261101",
+      "expiryDate": "2027-03-01",
+      "unitCost": "120000",
+      "minQty": "20",
+      "maxQty": "200"
+    },
+    "businessKey": "HH-001@KHO-HCM@LO-20261101"
+  },
+  {
+    "sampleKey": "wh-bal-2",
+    "typeKey": "wh_stock_balance",
+    "data": {
+      "code": "HH-001@KHO-HCM@LO-20261201",
+      "item": "$sample:wh-item-1",
+      "itemCode": "HH-001",
+      "warehouse": "$sample:wh-kho-hcm",
+      "warehouseCode": "KHO-HCM",
+      "orgUnit": "HCM",
+      "locationCode": "KHO-HCM-A01",
+      "lotCode": "LO-20261201",
+      "expiryDate": "2027-06-01",
+      "unitCost": "125000",
+      "minQty": "20",
+      "maxQty": "200"
+    },
+    "businessKey": "HH-001@KHO-HCM@LO-20261201"
+  },
+  {
+    "sampleKey": "wh-bal-hn",
+    "typeKey": "wh_stock_balance",
+    "data": {
+      "code": "HH-001@KHO-HN",
+      "item": "$sample:wh-item-1",
+      "itemCode": "HH-001",
+      "warehouse": "$sample:wh-kho-hn",
+      "warehouseCode": "KHO-HN",
+      "orgUnit": "HN",
+      "unitCost": "120000",
+      "minQty": "10",
+      "maxQty": "100"
+    },
+    "businessKey": "HH-001@KHO-HN"
+  },
+  {
+    "sampleKey": "wh-receipt-1",
+    "typeKey": "wh_receipt",
+    "data": {
+      "code": "PN-001",
+      "warehouse": "$sample:wh-kho-hcm",
+      "warehouseCode": "KHO-HCM",
+      "orgUnit": "HCM",
+      "docDate": "2026-12-25",
+      "supplierCode": "NCC-001",
+      "receiptKind": "PURCHASE",
+      "referenceCode": "PO-001"
+    },
+    "businessKey": "PN-001"
+  },
+  {
+    "sampleKey": "wh-receipt-l1",
+    "typeKey": "wh_receipt_line",
+    "data": {
+      "item": "$sample:wh-item-1",
+      "itemCode": "HH-001",
+      "lotCode": "LO-20261101",
+      "expiryDate": "2027-03-01",
+      "stockBalance": "$sample:wh-bal-1",
+      "lot": "$sample:wh-lot-2",
+      "qty": "100",
+      "unitCost": "120000"
+    },
+    "parentSampleKey": "wh-receipt-1"
+  },
+  {
+    "sampleKey": "wh-receipt-l2",
+    "typeKey": "wh_receipt_line",
+    "data": {
+      "item": "$sample:wh-item-1",
+      "itemCode": "HH-001",
+      "lotCode": "LO-20261201",
+      "expiryDate": "2027-06-01",
+      "stockBalance": "$sample:wh-bal-2",
+      "lot": "$sample:wh-lot-1",
+      "qty": "50",
+      "unitCost": "125000"
+    },
+    "parentSampleKey": "wh-receipt-1"
+  },
+  {
+    "sampleKey": "wh-issue-1",
+    "typeKey": "wh_issue",
+    "data": {
+      "code": "PX-001",
+      "warehouse": "$sample:wh-kho-hcm",
+      "warehouseCode": "KHO-HCM",
+      "orgUnit": "HCM",
+      "docDate": "2026-12-26",
+      "issueKind": "SALE",
+      "orderCode": "DH-001",
+      "referenceCode": "DH-001"
+    },
+    "businessKey": "PX-001"
+  },
+  {
+    "sampleKey": "wh-issue-l1",
+    "typeKey": "wh_issue_line",
+    "data": {
+      "item": "$sample:wh-item-1",
+      "itemCode": "HH-001",
+      "lotCode": "LO-20261101",
+      "expiryDate": "2027-03-01",
+      "stockBalance": "$sample:wh-bal-1",
+      "lot": "$sample:wh-lot-2",
+      "fefoSuggested": "true",
+      "qty": "30",
+      "unitCost": "120000"
+    },
+    "parentSampleKey": "wh-issue-1"
+  },
+  {
+    "sampleKey": "wh-reorder-1",
+    "typeKey": "wh_reorder_rule",
+    "data": {
+      "code": "DM-HH001-HCM",
+      "item": "$sample:wh-item-1",
+      "itemCode": "HH-001",
+      "warehouseCode": "KHO-HCM",
+      "orgUnit": "HCM",
+      "minQty": "20",
+      "maxQty": "200",
+      "leadDays": "3"
+    },
+    "businessKey": "DM-HH001-HCM"
+  },
+  {
+    "sampleKey": "wh-bom-1",
+    "typeKey": "wh_bom",
+    "data": {
+      "code": "BOM-HH001-HH002",
+      "productCode": "HH-001",
+      "componentCode": "HH-002",
+      "qtyPerUnit": "2",
+      "scrapPercent": "5"
+    },
+    "businessKey": "BOM-HH001-HH002"
+  }
+]

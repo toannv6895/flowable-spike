@@ -1,0 +1,101 @@
+[
+  {
+    "group": "requester",
+    "labels": {
+      "vi": "Phê duyệt — người đề xuất",
+      "en": "Approval — requester"
+    },
+    "permissions": [
+      "work:task:view",
+      "work:task:update",
+      "work:case:view",
+      "work:document:view",
+      "data:record:view",
+      "dashboard:dashboard:view",
+      "identity:org:view",
+      "data:record:create",
+      "data:record:update"
+    ]
+  },
+  {
+    "group": "manager",
+    "labels": {
+      "vi": "Phê duyệt — quản lý",
+      "en": "Approval — manager"
+    },
+    "permissions": [
+      "work:task:view",
+      "work:task:update",
+      "work:case:view",
+      "work:document:view",
+      "data:record:view",
+      "dashboard:dashboard:view",
+      "identity:org:view",
+      "work:task:complete",
+      "work:case:update",
+      "data:record:create",
+      "data:record:update",
+      "data:record:export",
+      "identity:user:view"
+    ]
+  },
+  {
+    "group": "finance",
+    "labels": {
+      "vi": "Phê duyệt — tài chính",
+      "en": "Approval — finance"
+    },
+    "permissions": [
+      "work:task:view",
+      "work:task:update",
+      "work:case:view",
+      "work:document:view",
+      "data:record:view",
+      "dashboard:dashboard:view",
+      "identity:org:view",
+      "work:task:complete",
+      "work:case:update",
+      "data:record:create",
+      "data:record:update",
+      "data:record:export"
+    ]
+  },
+  {
+    "group": "director",
+    "labels": {
+      "vi": "Phê duyệt — giám đốc",
+      "en": "Approval — director"
+    },
+    "permissions": [
+      "work:task:view",
+      "work:task:update",
+      "work:case:view",
+      "work:document:view",
+      "data:record:view",
+      "dashboard:dashboard:view",
+      "identity:org:view",
+      "work:task:complete",
+      "work:case:update",
+      "data:record:update",
+      "data:record:export",
+      "identity:user:view"
+    ]
+  },
+  {
+    "group": "auditor",
+    "labels": {
+      "vi": "Phê duyệt — kiểm toán",
+      "en": "Approval — auditor"
+    },
+    "permissions": [
+      "work:task:view",
+      "work:task:update",
+      "work:case:view",
+      "work:document:view",
+      "data:record:view",
+      "dashboard:dashboard:view",
+      "identity:org:view",
+      "data:record:export"
+    ]
+  }
+]

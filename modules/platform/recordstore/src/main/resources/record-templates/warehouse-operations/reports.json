@@ -1,0 +1,172 @@
+[
+  {
+    "key": "wh_stock_by_warehouse",
+    "labels": {
+      "vi": "Tồn theo kho",
+      "en": "Stock by warehouse"
+    },
+    "definition": {
+      "sourceTypeKey": "wh_stock_balance",
+      "groupByField": "warehouseCode",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "qty"
+        },
+        {
+          "function": "SUM",
+          "field": "availableQty"
+        },
+        {
+          "function": "SUM",
+          "field": "stockValue"
+        },
+        {
+          "function": "COUNT"
+        }
+      ]
+    }
+  },
+  {
+    "key": "wh_stock_by_item",
+    "labels": {
+      "vi": "Tồn theo hàng",
+      "en": "Stock by item"
+    },
+    "definition": {
+      "sourceTypeKey": "wh_stock_balance",
+      "groupByField": "itemCode",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "qty"
+        },
+        {
+          "function": "SUM",
+          "field": "availableQty"
+        },
+        {
+          "function": "COUNT"
+        }
+      ]
+    }
+  },
+  {
+    "key": "wh_reorder_alert",
+    "labels": {
+      "vi": "Cảnh báo định mức",
+      "en": "Reorder alerts"
+    },
+    "definition": {
+      "sourceTypeKey": "wh_stock_balance",
+      "groupByField": "reorderStatus",
+      "measures": [
+        {
+          "function": "COUNT"
+        },
+        {
+          "function": "SUM",
+          "field": "qty"
+        }
+      ]
+    }
+  },
+  {
+    "key": "wh_lot_by_expiry",
+    "labels": {
+      "vi": "Lô theo hạn dùng",
+      "en": "Lots by expiry"
+    },
+    "definition": {
+      "sourceTypeKey": "wh_lot",
+      "groupByField": "expiryDate",
+      "measures": [
+        {
+          "function": "COUNT"
+        },
+        {
+          "function": "SUM",
+          "field": "qty"
+        }
+      ]
+    }
+  },
+  {
+    "key": "wh_receipt_by_warehouse",
+    "labels": {
+      "vi": "Nhập theo kho",
+      "en": "Receipts by warehouse"
+    },
+    "definition": {
+      "sourceTypeKey": "wh_receipt",
+      "groupByField": "warehouseCode",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "totalQty"
+        },
+        {
+          "function": "SUM",
+          "field": "totalAmount"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": {
+        "op": "eq",
+        "field": "status",
+        "value": "APPROVED"
+      }
+    }
+  },
+  {
+    "key": "wh_issue_by_warehouse",
+    "labels": {
+      "vi": "Xuất theo kho",
+      "en": "Issues by warehouse"
+    },
+    "definition": {
+      "sourceTypeKey": "wh_issue",
+      "groupByField": "warehouseCode",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "totalQty"
+        },
+        {
+          "function": "SUM",
+          "field": "totalAmount"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": {
+        "op": "eq",
+        "field": "status",
+        "value": "APPROVED"
+      }
+    }
+  },
+  {
+    "key": "wh_reservation_by_order",
+    "labels": {
+      "vi": "Giữ chỗ theo đơn",
+      "en": "Reservations by order"
+    },
+    "definition": {
+      "sourceTypeKey": "wh_reservation",
+      "groupByField": "orderCode",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "qty"
+        },
+        {
+          "function": "COUNT"
+        }
+      ]
+    }
+  }
+]

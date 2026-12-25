@@ -1,0 +1,80 @@
+[
+  {
+    "bindingKey": "hr_request_approval",
+    "labels": {
+      "vi": "Duyệt đơn từ",
+      "en": "Request approval"
+    },
+    "typeKey": "hr_request",
+    "pendingStatuses": [
+      "PENDING"
+    ],
+    "approverGroups": [
+      "manager"
+    ],
+    "scopeField": "orgUnit",
+    "approveActionKey": "hr_approve_request",
+    "rejectTransition": "reject",
+    "cancelTransition": "cancel",
+    "approvedStatuses": [
+      "APPROVED"
+    ],
+    "rejectedStatuses": [
+      "REJECTED"
+    ],
+    "cancelledStatuses": [
+      "CANCELLED"
+    ],
+    "dueHours": 48,
+    "atRiskHours": 4,
+    "titleField": "code",
+    "detailFields": [
+      "code",
+      "employeeCode",
+      "orgUnit",
+      "kind",
+      "days",
+      "amount",
+      "status"
+    ]
+  },
+  {
+    "bindingKey": "hr_payroll_approval",
+    "labels": {
+      "vi": "Duyệt kỳ lương",
+      "en": "Payroll approval"
+    },
+    "typeKey": "hr_payroll_period",
+    "pendingStatuses": [
+      "CALCULATED"
+    ],
+    "approverGroups": [
+      "manager",
+      "accountant"
+    ],
+    "scopeField": "orgUnit",
+    "approveActionKey": "hr_approve_payroll",
+    "rejectTransition": "cancel",
+    "cancelTransition": "cancel",
+    "approvedStatuses": [
+      "APPROVED",
+      "POSTED",
+      "LOCKED"
+    ],
+    "rejectedStatuses": [],
+    "cancelledStatuses": [
+      "CANCELLED"
+    ],
+    "dueHours": 72,
+    "atRiskHours": 4,
+    "titleField": "code",
+    "detailFields": [
+      "code",
+      "period",
+      "orgUnit",
+      "totalGross",
+      "totalNet",
+      "status"
+    ]
+  }
+]

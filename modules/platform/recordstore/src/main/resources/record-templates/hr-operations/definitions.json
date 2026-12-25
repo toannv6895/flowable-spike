@@ -1,0 +1,3085 @@
+{
+  "contractVersion": 1,
+  "status": "runtime",
+  "note": "Trang mẫu/Biểu mẫu nhân sự: bảng + chi tiết + nút hành động + in + biểu đồ báo cáo, element hiện có + recordBinding/valueSource. Menu là các Trang mẫu trong app; chi tiết là scopeDetail placeholder custom được. Không tạo trang/element nguồn dữ liệu riêng.",
+  "definitions": [
+    {
+      "key": "hrDashboardPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Tổng quan nhân sự",
+        "en": "HR overview"
+      },
+      "schema": {
+        "key": "hrDashboardPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Tổng quan nhân sự",
+          "en": "HR overview"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "hrDashboardPageHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Tổng quan nhân sự",
+              "en": "HR overview"
+            }
+          },
+          {
+            "id": "hrDashboardPageChart0",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "Nhân sự theo đơn vị",
+              "en": "Headcount by unit"
+            },
+            "reportKey": "hr_headcount_by_unit",
+            "span": 6,
+            "recordBinding": {
+              "typeKey": "hr_employee"
+            }
+          },
+          {
+            "id": "hrDashboardPageChart1",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "Thực lĩnh theo đơn vị",
+              "en": "Net pay by unit"
+            },
+            "reportKey": "hr_payroll_net_by_unit",
+            "span": 6,
+            "recordBinding": {
+              "typeKey": "hr_payslip"
+            }
+          },
+          {
+            "id": "hrDashboardPageChart2",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "Ứng viên theo trạng thái",
+              "en": "Candidates by status"
+            },
+            "reportKey": "hr_candidate_by_status",
+            "span": 6,
+            "recordBinding": {
+              "typeKey": "hr_candidate"
+            }
+          },
+          {
+            "id": "hrDashboardPageChart3",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "Tăng ca theo đơn vị",
+              "en": "Overtime by unit"
+            },
+            "reportKey": "hr_overtime_by_unit",
+            "span": 6,
+            "recordBinding": {
+              "typeKey": "hr_attendance"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "hrEmployeePage",
+      "modelType": "page",
+      "name": {
+        "vi": "Hồ sơ nhân sự",
+        "en": "Employees"
+      },
+      "schema": {
+        "key": "hrEmployeePage",
+        "modelType": "page",
+        "name": {
+          "vi": "Hồ sơ nhân sự",
+          "en": "Employees"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "hrEmployeePageHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Hồ sơ nhân sự",
+              "en": "Employees"
+            }
+          },
+          {
+            "id": "hrEmployeePageTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Hồ sơ nhân sự",
+              "en": "Employees"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrEmployeePageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrEmployeePageHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "hr_employee",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Mã",
+                    "en": "Code"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "name",
+                  "label": {
+                    "vi": "Họ tên",
+                    "en": "Name"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "orgUnit",
+                  "label": {
+                    "vi": "Đơn vị",
+                    "en": "Unit"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "positionCode",
+                  "label": {
+                    "vi": "Vị trí",
+                    "en": "Position"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "leaveBalance",
+                  "label": {
+                    "vi": "Số dư phép",
+                    "en": "Leave balance"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "number"
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                }
+              ],
+              "searchFields": [
+                "code",
+                "name"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedhrEmployeePageId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "hrEmployeePageDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết",
+              "en": "Detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "hr_employee",
+              "recordIdVariable": "selectedhrEmployeePageId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "code",
+                  "readOnly": true
+                },
+                {
+                  "name": "name"
+                },
+                {
+                  "name": "orgUnit"
+                },
+                {
+                  "name": "branch"
+                },
+                {
+                  "name": "managerCode"
+                },
+                {
+                  "name": "positionCode"
+                },
+                {
+                  "name": "baseSalary"
+                },
+                {
+                  "name": "insuranceSalary"
+                },
+                {
+                  "name": "leaveBalance",
+                  "readOnly": true
+                },
+                {
+                  "name": "advanceOutstanding",
+                  "readOnly": true
+                },
+                {
+                  "name": "startDate"
+                }
+              ]
+            }
+          },
+          {
+            "id": "hrEmployeePageAction0",
+            "type": "actionButton",
+            "label": {
+              "vi": "Cấp phép",
+              "en": "Grant leave"
+            },
+            "actionKey": "hr_grant_leave",
+            "variant": "primary",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "hr_employee",
+              "recordIdVariable": "selectedhrEmployeePageId",
+              "inputs": [
+                {
+                  "name": "days",
+                  "label": {
+                    "vi": "Số ngày",
+                    "en": "Days"
+                  },
+                  "required": true
+                }
+              ]
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrEmployeePageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrEmployeePageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrEmployeePageHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "hrEmployeePageKpi",
+            "type": "kpi",
+            "label": {
+              "vi": "Số dư phép",
+              "en": "Leave balance"
+            },
+            "span": 6,
+            "recordBinding": {
+              "typeKey": "hr_employee",
+              "recordIdVariable": "selectedhrEmployeePageId",
+              "field": "leaveBalance"
+            },
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "hr_employee",
+              "recordIdVariable": "selectedhrEmployeePageId",
+              "field": "leaveBalance",
+              "refreshOn": [
+                "rowSelect",
+                "actionDone"
+              ]
+            }
+          },
+          {
+            "id": "hrEmployeePageChart",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "Nhân sự theo đơn vị",
+              "en": "Headcount by unit"
+            },
+            "reportKey": "hr_headcount_by_unit",
+            "span": 6,
+            "recordBinding": {
+              "typeKey": "hr_employee"
+            }
+          },
+          {
+            "id": "hrEmployeePageHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "hr_employee",
+              "recordIdVariable": "selectedhrEmployeePageId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "hrContractPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Hợp đồng",
+        "en": "Contracts"
+      },
+      "schema": {
+        "key": "hrContractPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Hợp đồng",
+          "en": "Contracts"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "hrContractPageHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Hợp đồng",
+              "en": "Contracts"
+            }
+          },
+          {
+            "id": "hrContractPageTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Hợp đồng",
+              "en": "Contracts"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrContractPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrContractPageHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "hr_contract",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Số hợp đồng",
+                    "en": "Contract no."
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "employeeCode",
+                  "label": {
+                    "vi": "Mã nhân viên",
+                    "en": "Employee"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "orgUnit",
+                  "label": {
+                    "vi": "Đơn vị",
+                    "en": "Unit"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "contractType",
+                  "label": {
+                    "vi": "Loại",
+                    "en": "Type"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "startDate",
+                  "label": {
+                    "vi": "Bắt đầu",
+                    "en": "Start"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "localDate"
+                },
+                {
+                  "name": "endDate",
+                  "label": {
+                    "vi": "Kết thúc",
+                    "en": "End"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "localDate"
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                }
+              ],
+              "searchFields": [
+                "code",
+                "employeeCode"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedhrContractPageId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "hrContractPageDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết",
+              "en": "Detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "hr_contract",
+              "recordIdVariable": "selectedhrContractPageId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "code",
+                  "readOnly": true
+                },
+                {
+                  "name": "employee"
+                },
+                {
+                  "name": "employeeCode"
+                },
+                {
+                  "name": "orgUnit"
+                },
+                {
+                  "name": "contractType"
+                },
+                {
+                  "name": "startDate"
+                },
+                {
+                  "name": "endDate"
+                },
+                {
+                  "name": "baseSalary"
+                },
+                {
+                  "name": "insuranceSalary"
+                }
+              ]
+            }
+          },
+          {
+            "id": "hrContractPageAction0",
+            "type": "actionButton",
+            "label": {
+              "vi": "Kích hoạt",
+              "en": "Activate"
+            },
+            "actionKey": "hr_activate_contract",
+            "variant": "primary",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "hr_contract",
+              "recordIdVariable": "selectedhrContractPageId"
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrContractPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrContractPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrContractPageHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "hrContractPagePrint",
+            "type": "button",
+            "label": {
+              "vi": "In",
+              "en": "Print"
+            },
+            "printTemplateKey": "hr_contract_print",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "hr_contract",
+              "recordIdVariable": "selectedhrContractPageId"
+            }
+          },
+          {
+            "id": "hrContractPageChart",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "Hợp đồng theo trạng thái",
+              "en": "Contracts by status"
+            },
+            "reportKey": "hr_contract_by_status",
+            "span": 6,
+            "recordBinding": {
+              "typeKey": "hr_contract"
+            }
+          },
+          {
+            "id": "hrContractPageHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "hr_contract",
+              "recordIdVariable": "selectedhrContractPageId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "hrCandidatePage",
+      "modelType": "page",
+      "name": {
+        "vi": "Tuyển dụng",
+        "en": "Recruitment"
+      },
+      "schema": {
+        "key": "hrCandidatePage",
+        "modelType": "page",
+        "name": {
+          "vi": "Tuyển dụng",
+          "en": "Recruitment"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "hrCandidatePageHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Tuyển dụng",
+              "en": "Recruitment"
+            }
+          },
+          {
+            "id": "hrCandidatePageTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Tuyển dụng",
+              "en": "Recruitment"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrCandidatePageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrCandidatePageHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "hr_candidate",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Mã",
+                    "en": "Code"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "name",
+                  "label": {
+                    "vi": "Họ tên",
+                    "en": "Name"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "positionCode",
+                  "label": {
+                    "vi": "Vị trí",
+                    "en": "Position"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "orgUnit",
+                  "label": {
+                    "vi": "Đơn vị",
+                    "en": "Unit"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "score",
+                  "label": {
+                    "vi": "Điểm",
+                    "en": "Score"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "number"
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Giai đoạn",
+                    "en": "Stage"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                }
+              ],
+              "searchFields": [
+                "code",
+                "name"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedhrCandidatePageId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "hrCandidatePageDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết",
+              "en": "Detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "hr_candidate",
+              "recordIdVariable": "selectedhrCandidatePageId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "code",
+                  "readOnly": true
+                },
+                {
+                  "name": "name"
+                },
+                {
+                  "name": "positionCode"
+                },
+                {
+                  "name": "orgUnit"
+                },
+                {
+                  "name": "sourceChannel"
+                },
+                {
+                  "name": "expectedSalary"
+                },
+                {
+                  "name": "score"
+                }
+              ]
+            }
+          },
+          {
+            "id": "hrCandidatePageAction0",
+            "type": "actionButton",
+            "label": {
+              "vi": "Trúng tuyển",
+              "en": "Hire"
+            },
+            "actionKey": "hr_hire_candidate",
+            "variant": "primary",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "hr_candidate",
+              "recordIdVariable": "selectedhrCandidatePageId"
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrCandidatePageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrCandidatePageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrCandidatePageHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "hrCandidatePageChart",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "Ứng viên theo trạng thái",
+              "en": "Candidates by status"
+            },
+            "reportKey": "hr_candidate_by_status",
+            "span": 6,
+            "recordBinding": {
+              "typeKey": "hr_candidate"
+            }
+          },
+          {
+            "id": "hrCandidatePageHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "hr_candidate",
+              "recordIdVariable": "selectedhrCandidatePageId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "hrAttendancePage",
+      "modelType": "page",
+      "name": {
+        "vi": "Chấm công",
+        "en": "Attendance"
+      },
+      "schema": {
+        "key": "hrAttendancePage",
+        "modelType": "page",
+        "name": {
+          "vi": "Chấm công",
+          "en": "Attendance"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "hrAttendancePageHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Chấm công",
+              "en": "Attendance"
+            }
+          },
+          {
+            "id": "hrAttendancePageTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Chấm công",
+              "en": "Attendance"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrAttendancePageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrAttendancePageHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "hr_attendance",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Mã",
+                    "en": "Code"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "employeeCode",
+                  "label": {
+                    "vi": "Nhân viên",
+                    "en": "Employee"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "orgUnit",
+                  "label": {
+                    "vi": "Đơn vị",
+                    "en": "Unit"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "period",
+                  "label": {
+                    "vi": "Kỳ",
+                    "en": "Period"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "workDays",
+                  "label": {
+                    "vi": "Ngày công",
+                    "en": "Work days"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "number"
+                },
+                {
+                  "name": "overtimeHours",
+                  "label": {
+                    "vi": "Tăng ca (giờ)",
+                    "en": "Overtime"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "number"
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                }
+              ],
+              "searchFields": [
+                "code",
+                "employeeCode"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedhrAttendancePageId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "hrAttendancePageDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết",
+              "en": "Detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "hr_attendance",
+              "recordIdVariable": "selectedhrAttendancePageId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "code",
+                  "readOnly": true
+                },
+                {
+                  "name": "employee"
+                },
+                {
+                  "name": "employeeCode"
+                },
+                {
+                  "name": "orgUnit"
+                },
+                {
+                  "name": "period"
+                },
+                {
+                  "name": "shiftCode"
+                },
+                {
+                  "name": "workDays"
+                },
+                {
+                  "name": "overtimeHours"
+                },
+                {
+                  "name": "lateMinutes"
+                },
+                {
+                  "name": "leaveDays"
+                }
+              ]
+            }
+          },
+          {
+            "id": "hrAttendancePageAction0",
+            "type": "actionButton",
+            "label": {
+              "vi": "Khoá bảng công",
+              "en": "Lock"
+            },
+            "actionKey": "hr_lock_attendance",
+            "variant": "primary",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "hr_attendance",
+              "recordIdVariable": "selectedhrAttendancePageId"
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrAttendancePageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrAttendancePageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrAttendancePageHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "hrAttendancePageChart",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "Tăng ca theo đơn vị",
+              "en": "Overtime by unit"
+            },
+            "reportKey": "hr_overtime_by_unit",
+            "span": 6,
+            "recordBinding": {
+              "typeKey": "hr_attendance"
+            }
+          },
+          {
+            "id": "hrAttendancePageHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "hr_attendance",
+              "recordIdVariable": "selectedhrAttendancePageId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "hrRequestPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Đơn từ",
+        "en": "Requests"
+      },
+      "schema": {
+        "key": "hrRequestPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Đơn từ",
+          "en": "Requests"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "hrRequestPageHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Đơn từ",
+              "en": "Requests"
+            }
+          },
+          {
+            "id": "hrRequestPageTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Đơn từ",
+              "en": "Requests"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrRequestPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrRequestPageHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "hr_request",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Số đơn",
+                    "en": "No."
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "employeeCode",
+                  "label": {
+                    "vi": "Nhân viên",
+                    "en": "Employee"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "orgUnit",
+                  "label": {
+                    "vi": "Đơn vị",
+                    "en": "Unit"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "kind",
+                  "label": {
+                    "vi": "Loại",
+                    "en": "Kind"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "days",
+                  "label": {
+                    "vi": "Số ngày",
+                    "en": "Days"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "number"
+                },
+                {
+                  "name": "amount",
+                  "label": {
+                    "vi": "Số tiền",
+                    "en": "Amount"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                }
+              ],
+              "searchFields": [
+                "code",
+                "employeeCode"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedhrRequestPageId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "hrRequestPageDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết",
+              "en": "Detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "hr_request",
+              "recordIdVariable": "selectedhrRequestPageId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "code",
+                  "readOnly": true
+                },
+                {
+                  "name": "employee"
+                },
+                {
+                  "name": "employeeCode"
+                },
+                {
+                  "name": "orgUnit"
+                },
+                {
+                  "name": "kind"
+                },
+                {
+                  "name": "days"
+                },
+                {
+                  "name": "amount"
+                },
+                {
+                  "name": "fromDate"
+                },
+                {
+                  "name": "toDate"
+                },
+                {
+                  "name": "period"
+                },
+                {
+                  "name": "reason"
+                }
+              ]
+            }
+          },
+          {
+            "id": "hrRequestPageAction0",
+            "type": "actionButton",
+            "label": {
+              "vi": "Duyệt",
+              "en": "Approve"
+            },
+            "actionKey": "hr_approve_request",
+            "variant": "primary",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "hr_request",
+              "recordIdVariable": "selectedhrRequestPageId"
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrRequestPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrRequestPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrRequestPageHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "hrRequestPageAction1",
+            "type": "actionButton",
+            "label": {
+              "vi": "Huỷ",
+              "en": "Cancel"
+            },
+            "actionKey": "hr_cancel_request",
+            "variant": "default",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "hr_request",
+              "recordIdVariable": "selectedhrRequestPageId"
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrRequestPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrRequestPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrRequestPageHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "hrRequestPagePrint",
+            "type": "button",
+            "label": {
+              "vi": "In",
+              "en": "Print"
+            },
+            "printTemplateKey": "hr_request_print",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "hr_request",
+              "recordIdVariable": "selectedhrRequestPageId"
+            }
+          },
+          {
+            "id": "hrRequestPageChart",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "Ngày phép theo đơn vị",
+              "en": "Leave by unit"
+            },
+            "reportKey": "hr_leave_by_unit",
+            "span": 6,
+            "recordBinding": {
+              "typeKey": "hr_request"
+            }
+          },
+          {
+            "id": "hrRequestPageHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "hr_request",
+              "recordIdVariable": "selectedhrRequestPageId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "hrPayrollPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Kỳ lương",
+        "en": "Payroll periods"
+      },
+      "schema": {
+        "key": "hrPayrollPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Kỳ lương",
+          "en": "Payroll periods"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "hrPayrollPageHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Kỳ lương",
+              "en": "Payroll periods"
+            }
+          },
+          {
+            "id": "hrPayrollPageTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Kỳ lương",
+              "en": "Payroll periods"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrPayrollPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrPayrollPageHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "hr_payroll_period",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Mã kỳ",
+                    "en": "Code"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "period",
+                  "label": {
+                    "vi": "Kỳ",
+                    "en": "Period"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "orgUnit",
+                  "label": {
+                    "vi": "Đơn vị",
+                    "en": "Unit"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "totalGross",
+                  "label": {
+                    "vi": "Tổng thu nhập",
+                    "en": "Gross"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                },
+                {
+                  "name": "totalNet",
+                  "label": {
+                    "vi": "Tổng thực lĩnh",
+                    "en": "Net"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                }
+              ],
+              "searchFields": [
+                "code",
+                "period"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedhrPayrollPageId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "hrPayrollPageDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết",
+              "en": "Detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "hr_payroll_period",
+              "recordIdVariable": "selectedhrPayrollPageId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "code",
+                  "readOnly": true
+                },
+                {
+                  "name": "period"
+                },
+                {
+                  "name": "orgUnit"
+                },
+                {
+                  "name": "lines"
+                },
+                {
+                  "name": "totalGross",
+                  "readOnly": true
+                },
+                {
+                  "name": "totalNet",
+                  "readOnly": true
+                },
+                {
+                  "name": "totalInsurance",
+                  "readOnly": true
+                },
+                {
+                  "name": "totalTax",
+                  "readOnly": true
+                },
+                {
+                  "name": "note"
+                }
+              ]
+            }
+          },
+          {
+            "id": "hrPayrollPageAction0",
+            "type": "actionButton",
+            "label": {
+              "vi": "Tính lương",
+              "en": "Calculate"
+            },
+            "actionKey": "hr_calculate_payroll",
+            "variant": "primary",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "hr_payroll_period",
+              "recordIdVariable": "selectedhrPayrollPageId"
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrPayrollPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrPayrollPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrPayrollPageHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "hrPayrollPageAction1",
+            "type": "actionButton",
+            "label": {
+              "vi": "Duyệt",
+              "en": "Approve"
+            },
+            "actionKey": "hr_approve_payroll",
+            "variant": "default",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "hr_payroll_period",
+              "recordIdVariable": "selectedhrPayrollPageId"
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrPayrollPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrPayrollPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrPayrollPageHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "hrPayrollPageAction2",
+            "type": "actionButton",
+            "label": {
+              "vi": "Ghi sổ kế toán",
+              "en": "Post"
+            },
+            "actionKey": "hr_post_payroll",
+            "variant": "default",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "hr_payroll_period",
+              "recordIdVariable": "selectedhrPayrollPageId"
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrPayrollPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrPayrollPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrPayrollPageHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "hrPayrollPageAction3",
+            "type": "actionButton",
+            "label": {
+              "vi": "Khoá kỳ",
+              "en": "Lock"
+            },
+            "actionKey": "hr_lock_payroll",
+            "variant": "default",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "hr_payroll_period",
+              "recordIdVariable": "selectedhrPayrollPageId"
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrPayrollPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrPayrollPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrPayrollPageHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "hrPayrollPageHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "hr_payroll_period",
+              "recordIdVariable": "selectedhrPayrollPageId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "hrPayslipPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Phiếu lương",
+        "en": "Payslips"
+      },
+      "schema": {
+        "key": "hrPayslipPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Phiếu lương",
+          "en": "Payslips"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "hrPayslipPageHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Phiếu lương",
+              "en": "Payslips"
+            }
+          },
+          {
+            "id": "hrPayslipPageTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Phiếu lương",
+              "en": "Payslips"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrPayslipPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrPayslipPageHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "hr_payslip",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Mã phiếu",
+                    "en": "Code"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "employeeCode",
+                  "label": {
+                    "vi": "Nhân viên",
+                    "en": "Employee"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "period",
+                  "label": {
+                    "vi": "Kỳ",
+                    "en": "Period"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "grossPay",
+                  "label": {
+                    "vi": "Thu nhập",
+                    "en": "Gross"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                },
+                {
+                  "name": "netPay",
+                  "label": {
+                    "vi": "Thực lĩnh",
+                    "en": "Net"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                }
+              ],
+              "searchFields": [
+                "code",
+                "employeeCode"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedhrPayslipPageId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "hrPayslipPageDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết",
+              "en": "Detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "hr_payslip",
+              "recordIdVariable": "selectedhrPayslipPageId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "code",
+                  "readOnly": true
+                },
+                {
+                  "name": "employee"
+                },
+                {
+                  "name": "employeeCode"
+                },
+                {
+                  "name": "orgUnit"
+                },
+                {
+                  "name": "period"
+                },
+                {
+                  "name": "baseSalary"
+                },
+                {
+                  "name": "workDays"
+                },
+                {
+                  "name": "overtimePay"
+                },
+                {
+                  "name": "allowance"
+                },
+                {
+                  "name": "advanceDeduction"
+                },
+                {
+                  "name": "insuranceEmployee"
+                },
+                {
+                  "name": "taxWithheld"
+                },
+                {
+                  "name": "grossPay",
+                  "readOnly": true
+                },
+                {
+                  "name": "netPay",
+                  "readOnly": true
+                }
+              ]
+            }
+          },
+          {
+            "id": "hrPayslipPagePrint",
+            "type": "button",
+            "label": {
+              "vi": "In",
+              "en": "Print"
+            },
+            "printTemplateKey": "hr_payslip_print",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "hr_payslip",
+              "recordIdVariable": "selectedhrPayslipPageId"
+            }
+          },
+          {
+            "id": "hrPayslipPageChart",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "Thực lĩnh theo đơn vị",
+              "en": "Net by unit"
+            },
+            "reportKey": "hr_payroll_net_by_unit",
+            "span": 6,
+            "recordBinding": {
+              "typeKey": "hr_payslip"
+            }
+          },
+          {
+            "id": "hrPayslipPageHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "hr_payslip",
+              "recordIdVariable": "selectedhrPayslipPageId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "hrInsurancePage",
+      "modelType": "page",
+      "name": {
+        "vi": "Bảo hiểm",
+        "en": "Insurance"
+      },
+      "schema": {
+        "key": "hrInsurancePage",
+        "modelType": "page",
+        "name": {
+          "vi": "Bảo hiểm",
+          "en": "Insurance"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "hrInsurancePageHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Bảo hiểm",
+              "en": "Insurance"
+            }
+          },
+          {
+            "id": "hrInsurancePageTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Bảo hiểm",
+              "en": "Insurance"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrInsurancePageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrInsurancePageHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "hr_insurance_declaration",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Mã",
+                    "en": "Code"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "employeeCode",
+                  "label": {
+                    "vi": "Nhân viên",
+                    "en": "Employee"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "kind",
+                  "label": {
+                    "vi": "Loại",
+                    "en": "Kind"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "period",
+                  "label": {
+                    "vi": "Kỳ",
+                    "en": "Period"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "employeeContribution",
+                  "label": {
+                    "vi": "NLĐ đóng",
+                    "en": "Employee"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                },
+                {
+                  "name": "employerContribution",
+                  "label": {
+                    "vi": "DN đóng",
+                    "en": "Employer"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                }
+              ],
+              "searchFields": [
+                "code",
+                "employeeCode"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedhrInsurancePageId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "hrInsurancePageDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết",
+              "en": "Detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "hr_insurance_declaration",
+              "recordIdVariable": "selectedhrInsurancePageId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "code",
+                  "readOnly": true
+                },
+                {
+                  "name": "employee"
+                },
+                {
+                  "name": "employeeCode"
+                },
+                {
+                  "name": "orgUnit"
+                },
+                {
+                  "name": "kind"
+                },
+                {
+                  "name": "period"
+                },
+                {
+                  "name": "insuranceSalary"
+                },
+                {
+                  "name": "rateEmployee"
+                },
+                {
+                  "name": "rateEmployer"
+                },
+                {
+                  "name": "employeeContribution",
+                  "readOnly": true
+                },
+                {
+                  "name": "employerContribution",
+                  "readOnly": true
+                }
+              ]
+            }
+          },
+          {
+            "id": "hrInsurancePageAction0",
+            "type": "actionButton",
+            "label": {
+              "vi": "Gửi khai báo mẫu",
+              "en": "Submit"
+            },
+            "actionKey": "hr_submit_insurance",
+            "variant": "primary",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "hr_insurance_declaration",
+              "recordIdVariable": "selectedhrInsurancePageId"
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrInsurancePageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrInsurancePageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrInsurancePageHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "hrInsurancePageChart",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "Bảo hiểm theo kỳ",
+              "en": "Insurance by period"
+            },
+            "reportKey": "hr_insurance_by_period",
+            "span": 6,
+            "recordBinding": {
+              "typeKey": "hr_insurance_declaration"
+            }
+          },
+          {
+            "id": "hrInsurancePageHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "hr_insurance_declaration",
+              "recordIdVariable": "selectedhrInsurancePageId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "hrTaxPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Thuế thu nhập",
+        "en": "Income tax"
+      },
+      "schema": {
+        "key": "hrTaxPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Thuế thu nhập",
+          "en": "Income tax"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "hrTaxPageHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Thuế thu nhập",
+              "en": "Income tax"
+            }
+          },
+          {
+            "id": "hrTaxPageTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Thuế thu nhập",
+              "en": "Income tax"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrTaxPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrTaxPageHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "hr_tax_withholding",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Mã",
+                    "en": "Code"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "employeeCode",
+                  "label": {
+                    "vi": "Nhân viên",
+                    "en": "Employee"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "period",
+                  "label": {
+                    "vi": "Kỳ",
+                    "en": "Period"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "taxWithheld",
+                  "label": {
+                    "vi": "Thuế khấu trừ",
+                    "en": "Tax"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                }
+              ],
+              "searchFields": [
+                "code",
+                "employeeCode"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedhrTaxPageId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "hrTaxPageDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết",
+              "en": "Detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "hr_tax_withholding",
+              "recordIdVariable": "selectedhrTaxPageId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "code",
+                  "readOnly": true
+                },
+                {
+                  "name": "employee"
+                },
+                {
+                  "name": "employeeCode"
+                },
+                {
+                  "name": "orgUnit"
+                },
+                {
+                  "name": "period"
+                },
+                {
+                  "name": "taxableIncome"
+                },
+                {
+                  "name": "dependents"
+                },
+                {
+                  "name": "deductionAmount"
+                },
+                {
+                  "name": "taxWithheld"
+                }
+              ]
+            }
+          },
+          {
+            "id": "hrTaxPageAction0",
+            "type": "actionButton",
+            "label": {
+              "vi": "Xác nhận",
+              "en": "Confirm"
+            },
+            "actionKey": "hr_confirm_tax",
+            "variant": "primary",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "hr_tax_withholding",
+              "recordIdVariable": "selectedhrTaxPageId"
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrTaxPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrTaxPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrTaxPageHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "hrTaxPageChart",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "Thuế theo kỳ",
+              "en": "Tax by period"
+            },
+            "reportKey": "hr_tax_by_period",
+            "span": 6,
+            "recordBinding": {
+              "typeKey": "hr_tax_withholding"
+            }
+          },
+          {
+            "id": "hrTaxPageHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "hr_tax_withholding",
+              "recordIdVariable": "selectedhrTaxPageId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "hrPostingPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Bút toán lương",
+        "en": "Payroll postings"
+      },
+      "schema": {
+        "key": "hrPostingPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Bút toán lương",
+          "en": "Payroll postings"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "hrPostingPageHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Bút toán lương",
+              "en": "Payroll postings"
+            }
+          },
+          {
+            "id": "hrPostingPageTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Bút toán lương",
+              "en": "Payroll postings"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrPostingPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "hrPostingPageHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "hr_payroll_posting",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Số bút toán",
+                    "en": "No."
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "period",
+                  "label": {
+                    "vi": "Kỳ",
+                    "en": "Period"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "orgUnit",
+                  "label": {
+                    "vi": "Đơn vị",
+                    "en": "Unit"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "amount",
+                  "label": {
+                    "vi": "Số tiền",
+                    "en": "Amount"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                }
+              ],
+              "searchFields": [
+                "code",
+                "period"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedhrPostingPageId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "hrPostingPageDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết",
+              "en": "Detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "hr_payroll_posting",
+              "recordIdVariable": "selectedhrPostingPageId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "code",
+                  "readOnly": true
+                },
+                {
+                  "name": "period"
+                },
+                {
+                  "name": "orgUnit"
+                },
+                {
+                  "name": "debitAccount"
+                },
+                {
+                  "name": "creditAccount"
+                },
+                {
+                  "name": "amount"
+                },
+                {
+                  "name": "referenceCode"
+                }
+              ]
+            }
+          },
+          {
+            "id": "hrPostingPageHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "hr_payroll_posting",
+              "recordIdVariable": "selectedhrPostingPageId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "hrEmployeeForm",
+      "modelType": "form",
+      "name": {
+        "vi": "Hồ sơ nhân viên",
+        "en": "Employee"
+      },
+      "schema": {
+        "key": "hrEmployeeForm",
+        "modelType": "form",
+        "name": {
+          "vi": "Hồ sơ nhân viên",
+          "en": "Employee"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "recordId",
+            "type": "hidden",
+            "label": {
+              "vi": "Bản ghi",
+              "en": "Record"
+            },
+            "variable": "recordId"
+          },
+          {
+            "id": "hrEmployeeForm_code",
+            "type": "text",
+            "label": {
+              "vi": "Mã nhân viên",
+              "en": "Code"
+            },
+            "variable": "code",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "hr_employee",
+              "recordIdVariable": "recordId",
+              "field": "code"
+            },
+            "required": true
+          },
+          {
+            "id": "hrEmployeeForm_name",
+            "type": "text",
+            "label": {
+              "vi": "Họ tên",
+              "en": "Name"
+            },
+            "variable": "name",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "hr_employee",
+              "recordIdVariable": "recordId",
+              "field": "name"
+            },
+            "required": true
+          },
+          {
+            "id": "hrEmployeeForm_orgUnit",
+            "type": "lookup",
+            "label": {
+              "vi": "Đơn vị",
+              "en": "Unit"
+            },
+            "variable": "orgUnit",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "hr_employee",
+              "recordIdVariable": "recordId",
+              "field": "orgUnit"
+            },
+            "lookup": {
+              "minChars": 0,
+              "allowClear": true
+            },
+            "datasource": {
+              "type": "record",
+              "typeKey": "hr_org_unit",
+              "labelField": "name",
+              "valueField": "code",
+              "searchFields": [
+                "code",
+                "name"
+              ],
+              "limit": 20
+            }
+          },
+          {
+            "id": "hrEmployeeForm_positionCode",
+            "type": "lookup",
+            "label": {
+              "vi": "Vị trí",
+              "en": "Position"
+            },
+            "variable": "positionCode",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "hr_employee",
+              "recordIdVariable": "recordId",
+              "field": "positionCode"
+            },
+            "lookup": {
+              "minChars": 0,
+              "allowClear": true
+            },
+            "datasource": {
+              "type": "record",
+              "typeKey": "hr_position",
+              "labelField": "title",
+              "valueField": "code",
+              "searchFields": [
+                "code",
+                "title"
+              ],
+              "limit": 20
+            }
+          },
+          {
+            "id": "hrEmployeeForm_baseSalary",
+            "type": "currency",
+            "label": {
+              "vi": "Lương cơ bản",
+              "en": "Base salary"
+            },
+            "variable": "baseSalary",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "hr_employee",
+              "recordIdVariable": "recordId",
+              "field": "baseSalary"
+            }
+          },
+          {
+            "id": "hrEmployeeForm_insuranceSalary",
+            "type": "currency",
+            "label": {
+              "vi": "Lương đóng bảo hiểm",
+              "en": "Insurance salary"
+            },
+            "variable": "insuranceSalary",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "hr_employee",
+              "recordIdVariable": "recordId",
+              "field": "insuranceSalary"
+            }
+          },
+          {
+            "id": "hrEmployeeForm_startDate",
+            "type": "date",
+            "label": {
+              "vi": "Ngày vào làm",
+              "en": "Start date"
+            },
+            "variable": "startDate",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "hr_employee",
+              "recordIdVariable": "recordId",
+              "field": "startDate"
+            }
+          },
+          {
+            "id": "hrEmployeeFormHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "hr_employee",
+              "recordIdVariable": "recordId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "hrRequestForm",
+      "modelType": "form",
+      "name": {
+        "vi": "Đơn từ",
+        "en": "Request"
+      },
+      "schema": {
+        "key": "hrRequestForm",
+        "modelType": "form",
+        "name": {
+          "vi": "Đơn từ",
+          "en": "Request"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "recordId",
+            "type": "hidden",
+            "label": {
+              "vi": "Bản ghi",
+              "en": "Record"
+            },
+            "variable": "recordId"
+          },
+          {
+            "id": "hrRequestForm_code",
+            "type": "text",
+            "label": {
+              "vi": "Số đơn",
+              "en": "No."
+            },
+            "variable": "code",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "hr_request",
+              "recordIdVariable": "recordId",
+              "field": "code"
+            },
+            "required": true
+          },
+          {
+            "id": "hrRequestForm_employeeCode",
+            "type": "text",
+            "label": {
+              "vi": "Mã nhân viên",
+              "en": "Employee code"
+            },
+            "variable": "employeeCode",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "hr_request",
+              "recordIdVariable": "recordId",
+              "field": "employeeCode"
+            },
+            "required": true
+          },
+          {
+            "id": "hrRequestForm_orgUnit",
+            "type": "text",
+            "label": {
+              "vi": "Đơn vị",
+              "en": "Unit"
+            },
+            "variable": "orgUnit",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "hr_request",
+              "recordIdVariable": "recordId",
+              "field": "orgUnit"
+            },
+            "required": true
+          },
+          {
+            "id": "hrRequestForm_kind",
+            "type": "select",
+            "label": {
+              "vi": "Loại đơn",
+              "en": "Kind"
+            },
+            "variable": "kind",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "hr_request",
+              "recordIdVariable": "recordId",
+              "field": "kind"
+            },
+            "datasource": {
+              "type": "static",
+              "options": [
+                {
+                  "label": {
+                    "vi": "Nghỉ phép",
+                    "en": "Leave"
+                  },
+                  "value": "LEAVE"
+                },
+                {
+                  "label": {
+                    "vi": "Tăng ca",
+                    "en": "Overtime"
+                  },
+                  "value": "OVERTIME"
+                },
+                {
+                  "label": {
+                    "vi": "Ứng lương",
+                    "en": "Advance"
+                  },
+                  "value": "ADVANCE"
+                },
+                {
+                  "label": {
+                    "vi": "Công tác",
+                    "en": "Business trip"
+                  },
+                  "value": "BUSINESS_TRIP"
+                }
+              ]
+            }
+          },
+          {
+            "id": "hrRequestForm_days",
+            "type": "number",
+            "label": {
+              "vi": "Số ngày",
+              "en": "Days"
+            },
+            "variable": "days",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "hr_request",
+              "recordIdVariable": "recordId",
+              "field": "days"
+            }
+          },
+          {
+            "id": "hrRequestForm_amount",
+            "type": "currency",
+            "label": {
+              "vi": "Số tiền",
+              "en": "Amount"
+            },
+            "variable": "amount",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "hr_request",
+              "recordIdVariable": "recordId",
+              "field": "amount"
+            }
+          },
+          {
+            "id": "hrRequestForm_fromDate",
+            "type": "date",
+            "label": {
+              "vi": "Từ ngày",
+              "en": "From"
+            },
+            "variable": "fromDate",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "hr_request",
+              "recordIdVariable": "recordId",
+              "field": "fromDate"
+            }
+          },
+          {
+            "id": "hrRequestForm_toDate",
+            "type": "date",
+            "label": {
+              "vi": "Đến ngày",
+              "en": "To"
+            },
+            "variable": "toDate",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "hr_request",
+              "recordIdVariable": "recordId",
+              "field": "toDate"
+            }
+          },
+          {
+            "id": "hrRequestForm_reason",
+            "type": "textarea",
+            "label": {
+              "vi": "Lý do",
+              "en": "Reason"
+            },
+            "variable": "reason",
+            "span": 12,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "hr_request",
+              "recordIdVariable": "recordId",
+              "field": "reason"
+            }
+          },
+          {
+            "id": "hrRequestFormAction",
+            "type": "work-action",
+            "label": {
+              "vi": "Duyệt",
+              "en": "Approve"
+            },
+            "actionKey": "hr_approve_request",
+            "variant": "primary",
+            "recordBinding": {
+              "typeKey": "hr_request",
+              "recordIdVariable": "recordId"
+            }
+          },
+          {
+            "id": "hrRequestFormHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "hr_request",
+              "recordIdVariable": "recordId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "hrPayslipForm",
+      "modelType": "form",
+      "name": {
+        "vi": "Phiếu lương",
+        "en": "Payslip"
+      },
+      "schema": {
+        "key": "hrPayslipForm",
+        "modelType": "form",
+        "name": {
+          "vi": "Phiếu lương",
+          "en": "Payslip"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "recordId",
+            "type": "hidden",
+            "label": {
+              "vi": "Bản ghi",
+              "en": "Record"
+            },
+            "variable": "recordId"
+          },
+          {
+            "id": "hrPayslipForm_code",
+            "type": "text",
+            "label": {
+              "vi": "Mã phiếu",
+              "en": "Code"
+            },
+            "variable": "code",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "hr_payslip",
+              "recordIdVariable": "recordId",
+              "field": "code"
+            },
+            "required": true
+          },
+          {
+            "id": "hrPayslipForm_employeeCode",
+            "type": "text",
+            "label": {
+              "vi": "Mã nhân viên",
+              "en": "Employee code"
+            },
+            "variable": "employeeCode",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "hr_payslip",
+              "recordIdVariable": "recordId",
+              "field": "employeeCode"
+            },
+            "required": true
+          },
+          {
+            "id": "hrPayslipForm_period",
+            "type": "text",
+            "label": {
+              "vi": "Kỳ lương",
+              "en": "Period"
+            },
+            "variable": "period",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "hr_payslip",
+              "recordIdVariable": "recordId",
+              "field": "period"
+            },
+            "required": true
+          },
+          {
+            "id": "hrPayslipForm_baseSalary",
+            "type": "currency",
+            "label": {
+              "vi": "Lương cơ bản",
+              "en": "Base salary"
+            },
+            "variable": "baseSalary",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "hr_payslip",
+              "recordIdVariable": "recordId",
+              "field": "baseSalary"
+            }
+          },
+          {
+            "id": "hrPayslipForm_overtimePay",
+            "type": "currency",
+            "label": {
+              "vi": "Tiền tăng ca",
+              "en": "Overtime pay"
+            },
+            "variable": "overtimePay",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "hr_payslip",
+              "recordIdVariable": "recordId",
+              "field": "overtimePay"
+            }
+          },
+          {
+            "id": "hrPayslipForm_allowance",
+            "type": "currency",
+            "label": {
+              "vi": "Phụ cấp",
+              "en": "Allowance"
+            },
+            "variable": "allowance",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "hr_payslip",
+              "recordIdVariable": "recordId",
+              "field": "allowance"
+            }
+          },
+          {
+            "id": "hrPayslipForm_insuranceEmployee",
+            "type": "currency",
+            "label": {
+              "vi": "Bảo hiểm NLĐ",
+              "en": "Insurance"
+            },
+            "variable": "insuranceEmployee",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "hr_payslip",
+              "recordIdVariable": "recordId",
+              "field": "insuranceEmployee"
+            }
+          },
+          {
+            "id": "hrPayslipForm_taxWithheld",
+            "type": "currency",
+            "label": {
+              "vi": "Thuế khấu trừ",
+              "en": "Tax"
+            },
+            "variable": "taxWithheld",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "hr_payslip",
+              "recordIdVariable": "recordId",
+              "field": "taxWithheld"
+            }
+          },
+          {
+            "id": "hrPayslipForm_netPay",
+            "type": "currency",
+            "label": {
+              "vi": "Thực lĩnh",
+              "en": "Net pay"
+            },
+            "variable": "netPay",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "hr_payslip",
+              "recordIdVariable": "recordId",
+              "field": "netPay"
+            },
+            "disabled": true
+          },
+          {
+            "id": "hrPayslipFormHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "hr_payslip",
+              "recordIdVariable": "recordId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

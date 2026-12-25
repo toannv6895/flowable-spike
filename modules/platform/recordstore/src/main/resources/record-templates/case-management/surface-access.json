@@ -1,0 +1,98 @@
+[
+  {
+    "group": "requester",
+    "labels": {
+      "vi": "Hồ sơ — người yêu cầu",
+      "en": "Cases — requester"
+    },
+    "permissions": [
+      "work:task:view",
+      "work:task:update",
+      "work:case:view",
+      "work:document:view",
+      "data:record:view",
+      "dashboard:dashboard:view",
+      "identity:org:view",
+      "data:record:create"
+    ]
+  },
+  {
+    "group": "agent",
+    "labels": {
+      "vi": "Hồ sơ — xử lý",
+      "en": "Cases — agent"
+    },
+    "permissions": [
+      "work:task:view",
+      "work:task:update",
+      "work:case:view",
+      "work:document:view",
+      "data:record:view",
+      "dashboard:dashboard:view",
+      "identity:org:view",
+      "work:task:complete",
+      "work:case:update",
+      "data:record:create",
+      "data:record:update",
+      "data:record:export"
+    ]
+  },
+  {
+    "group": "teamlead",
+    "labels": {
+      "vi": "Hồ sơ — trưởng nhóm",
+      "en": "Cases — team lead"
+    },
+    "permissions": [
+      "work:task:view",
+      "work:task:update",
+      "work:case:view",
+      "work:document:view",
+      "data:record:view",
+      "dashboard:dashboard:view",
+      "identity:org:view",
+      "work:task:complete",
+      "work:case:update",
+      "data:record:create",
+      "data:record:update",
+      "data:record:export",
+      "identity:user:view"
+    ]
+  },
+  {
+    "group": "slaadmin",
+    "labels": {
+      "vi": "Hồ sơ — quản trị SLA",
+      "en": "Cases — SLA admin"
+    },
+    "permissions": [
+      "work:task:view",
+      "work:task:update",
+      "work:case:view",
+      "work:document:view",
+      "data:record:view",
+      "dashboard:dashboard:view",
+      "identity:org:view",
+      "data:record:create",
+      "data:record:update",
+      "data:record:export"
+    ]
+  },
+  {
+    "group": "auditor",
+    "labels": {
+      "vi": "Hồ sơ — kiểm toán",
+      "en": "Cases — auditor"
+    },
+    "permissions": [
+      "work:task:view",
+      "work:task:update",
+      "work:case:view",
+      "work:document:view",
+      "data:record:view",
+      "dashboard:dashboard:view",
+      "identity:org:view",
+      "data:record:export"
+    ]
+  }
+]

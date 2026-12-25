@@ -1,0 +1,24 @@
+[
+  {
+    "key": "caseops_case_print",
+    "labels": {
+      "vi": "In hồ sơ",
+      "en": "Print case"
+    },
+    "definition": {
+      "typeKey": "caseops_case",
+      "titleField": "code",
+      "fields": [
+        "code",
+        "title",
+        "requester",
+        "category",
+        "priority",
+        "team",
+        "assigneeCode",
+        "resolveDueDate",
+        "resolutionCode"
+      ]
+    }
+  }
+]

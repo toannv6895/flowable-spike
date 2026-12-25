@@ -1,0 +1,43 @@
+[
+  {
+    "bindingKey": "appr_manager_approval",
+    "labels": {
+      "vi": "Duyệt đề xuất — quản lý",
+      "en": "Manager approval"
+    },
+    "typeKey": "appr_request",
+    "pendingStatuses": [
+      "PENDING_MANAGER"
+    ],
+    "approverGroups": [
+      "manager"
+    ],
+    "scopeField": "orgUnit",
+    "approveActionKey": "appr_approve_manager",
+    "rejectTransition": "reject",
+    "cancelTransition": "cancel",
+    "approvedStatuses": [
+      "PENDING_FINANCE",
+      "APPROVED"
+    ],
+    "rejectedStatuses": [
+      "REJECTED"
+    ],
+    "cancelledStatuses": [
+      "CANCELLED"
+    ],
+    "dueHours": 48,
+    "atRiskHours": 4,
+    "titleField": "code",
+    "detailFields": [
+      "code",
+      "title",
+      "requesterCode",
+      "orgUnit",
+      "category",
+      "amount",
+      "approvalLevel",
+      "status"
+    ]
+  }
+]

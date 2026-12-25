@@ -1,0 +1,430 @@
+[
+  {
+    "actionKey": "hr_hire_candidate",
+    "labels": {
+      "vi": "Trúng tuyển, tạo hồ sơ",
+      "en": "Hire and create employee"
+    },
+    "callerGroups": [
+      "hr"
+    ],
+    "targetTypeKey": "hr_candidate",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "assert",
+        "stepId": "check_score",
+        "expression": "$record.score == null || $record.score >= 0",
+        "message": "Điểm không hợp lệ"
+      },
+      {
+        "kind": "create",
+        "stepId": "employee_doc",
+        "typeKey": "hr_employee",
+        "fieldValues": {
+          "code": {
+            "kind": "expression",
+            "expression": "'NV-' + $record.code"
+          },
+          "name": {
+            "kind": "expression",
+            "expression": "$record.name"
+          },
+          "orgUnit": {
+            "kind": "expression",
+            "expression": "$record.orgUnit"
+          },
+          "positionCode": {
+            "kind": "expression",
+            "expression": "$record.positionCode"
+          },
+          "baseSalary": {
+            "kind": "expression",
+            "expression": "$record.expectedSalary"
+          }
+        }
+      },
+      {
+        "kind": "transition",
+        "stepId": "hire",
+        "transitionName": "hire"
+      }
+    ],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    }
+  },
+  {
+    "actionKey": "hr_activate_contract",
+    "labels": {
+      "vi": "Kích hoạt hợp đồng",
+      "en": "Activate contract"
+    },
+    "callerGroups": [
+      "hr",
+      "manager"
+    ],
+    "targetTypeKey": "hr_contract",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "assert",
+        "stepId": "check_salary",
+        "expression": "$record.baseSalary == null || $record.baseSalary > 0",
+        "message": "Lương cơ bản phải lớn hơn 0"
+      },
+      {
+        "kind": "transition",
+        "stepId": "activate",
+        "transitionName": "activate"
+      }
+    ],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    }
+  },
+  {
+    "actionKey": "hr_grant_leave",
+    "labels": {
+      "vi": "Cấp phép",
+      "en": "Grant leave"
+    },
+    "callerGroups": [
+      "hr"
+    ],
+    "targetTypeKey": "hr_employee",
+    "inputs": [
+      {
+        "name": "days",
+        "required": true
+      }
+    ],
+    "steps": [
+      {
+        "kind": "appendMovement",
+        "stepId": "grant",
+        "targetKind": "self",
+        "deltas": {
+          "leaveBalance": {
+            "kind": "expression",
+            "expression": "$input.days"
+          }
+        },
+        "reason": {
+          "kind": "literal",
+          "value": "Cấp phép"
+        },
+        "guardOverride": false
+      }
+    ]
+  },
+  {
+    "actionKey": "hr_approve_request",
+    "labels": {
+      "vi": "Duyệt đơn",
+      "en": "Approve request"
+    },
+    "callerGroups": [
+      "manager"
+    ],
+    "targetTypeKey": "hr_request",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "assert",
+        "stepId": "check_leave",
+        "expression": "$record.kind != 'LEAVE' || $record.days > 0",
+        "message": "Đơn phép phải có số ngày lớn hơn 0"
+      },
+      {
+        "kind": "assert",
+        "stepId": "check_advance",
+        "expression": "$record.kind != 'ADVANCE' || $record.amount > 0",
+        "message": "Đơn ứng lương phải có số tiền lớn hơn 0"
+      },
+      {
+        "kind": "appendMovement",
+        "stepId": "deduct_leave",
+        "targetKind": "reference",
+        "deltas": {
+          "leaveBalance": {
+            "kind": "expression",
+            "expression": "-$record.days"
+          }
+        },
+        "reason": {
+          "kind": "literal",
+          "value": "Trừ phép theo đơn đã duyệt"
+        },
+        "guardOverride": false,
+        "typeKey": "hr_employee",
+        "referenceField": "employee",
+        "when": "$record.kind == 'LEAVE'"
+      },
+      {
+        "kind": "appendMovement",
+        "stepId": "record_advance",
+        "targetKind": "reference",
+        "deltas": {
+          "advanceOutstanding": {
+            "kind": "expression",
+            "expression": "$record.amount"
+          }
+        },
+        "reason": {
+          "kind": "literal",
+          "value": "Ghi nhận ứng lương đã duyệt"
+        },
+        "guardOverride": false,
+        "typeKey": "hr_employee",
+        "referenceField": "employee",
+        "when": "$record.kind == 'ADVANCE'"
+      },
+      {
+        "kind": "transition",
+        "stepId": "approve",
+        "transitionName": "approve"
+      }
+    ],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    }
+  },
+  {
+    "actionKey": "hr_cancel_request",
+    "labels": {
+      "vi": "Huỷ đơn",
+      "en": "Cancel request"
+    },
+    "callerGroups": [
+      "manager",
+      "hr"
+    ],
+    "targetTypeKey": "hr_request",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "reverseMovementsOf",
+        "stepId": "restore",
+        "allowEmpty": true,
+        "reason": {
+          "kind": "literal",
+          "value": "Hoàn số dư do huỷ đơn"
+        },
+        "guardOverride": false
+      },
+      {
+        "kind": "transition",
+        "stepId": "cancel",
+        "transitionName": "cancel"
+      }
+    ]
+  },
+  {
+    "actionKey": "hr_lock_attendance",
+    "labels": {
+      "vi": "Khoá bảng công",
+      "en": "Lock attendance"
+    },
+    "callerGroups": [
+      "hr",
+      "payroll"
+    ],
+    "targetTypeKey": "hr_attendance",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "assert",
+        "stepId": "check_days",
+        "expression": "$record.workDays != null && $record.workDays >= 0",
+        "message": "Bảng công chưa có ngày công"
+      },
+      {
+        "kind": "transition",
+        "stepId": "lock",
+        "transitionName": "lock"
+      }
+    ]
+  },
+  {
+    "actionKey": "hr_calculate_payroll",
+    "labels": {
+      "vi": "Tính kỳ lương",
+      "en": "Calculate payroll"
+    },
+    "callerGroups": [
+      "payroll"
+    ],
+    "targetTypeKey": "hr_payroll_period",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "assert",
+        "stepId": "check_total",
+        "expression": "$record.totalNet > 0",
+        "message": "Kỳ lương chưa có phiếu lương hoặc tổng thực lĩnh bằng 0"
+      },
+      {
+        "kind": "transition",
+        "stepId": "calculate",
+        "transitionName": "calculate"
+      }
+    ]
+  },
+  {
+    "actionKey": "hr_approve_payroll",
+    "labels": {
+      "vi": "Duyệt kỳ lương",
+      "en": "Approve payroll"
+    },
+    "callerGroups": [
+      "manager",
+      "accountant"
+    ],
+    "targetTypeKey": "hr_payroll_period",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "assert",
+        "stepId": "check_total",
+        "expression": "$record.totalNet > 0",
+        "message": "Tổng thực lĩnh phải lớn hơn 0"
+      },
+      {
+        "kind": "transition",
+        "stepId": "approve",
+        "transitionName": "approve"
+      }
+    ],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    }
+  },
+  {
+    "actionKey": "hr_post_payroll",
+    "labels": {
+      "vi": "Ghi sổ lương sang kế toán",
+      "en": "Post payroll to accounting"
+    },
+    "callerGroups": [
+      "accountant",
+      "payroll"
+    ],
+    "targetTypeKey": "hr_payroll_period",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "create",
+        "stepId": "posting_doc",
+        "typeKey": "hr_payroll_posting",
+        "fieldValues": {
+          "code": {
+            "kind": "expression",
+            "expression": "$record.code + '-BT'"
+          },
+          "period": {
+            "kind": "expression",
+            "expression": "$record.period"
+          },
+          "orgUnit": {
+            "kind": "expression",
+            "expression": "$record.orgUnit"
+          },
+          "amount": {
+            "kind": "expression",
+            "expression": "$record.totalNet"
+          },
+          "referenceCode": {
+            "kind": "expression",
+            "expression": "$record.code"
+          }
+        }
+      },
+      {
+        "kind": "transition",
+        "stepId": "post",
+        "transitionName": "post"
+      }
+    ],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    }
+  },
+  {
+    "actionKey": "hr_lock_payroll",
+    "labels": {
+      "vi": "Khoá kỳ lương",
+      "en": "Lock payroll period"
+    },
+    "callerGroups": [
+      "payroll",
+      "accountant"
+    ],
+    "targetTypeKey": "hr_payroll_period",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "transition",
+        "stepId": "lock",
+        "transitionName": "lock"
+      }
+    ]
+  },
+  {
+    "actionKey": "hr_submit_insurance",
+    "labels": {
+      "vi": "Gửi khai báo bảo hiểm mẫu",
+      "en": "Submit insurance declaration"
+    },
+    "callerGroups": [
+      "payroll",
+      "hr"
+    ],
+    "targetTypeKey": "hr_insurance_declaration",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "assert",
+        "stepId": "check_salary",
+        "expression": "$record.insuranceSalary > 0",
+        "message": "Lương đóng bảo hiểm phải lớn hơn 0"
+      },
+      {
+        "kind": "transition",
+        "stepId": "submit",
+        "transitionName": "submit"
+      }
+    ]
+  },
+  {
+    "actionKey": "hr_confirm_tax",
+    "labels": {
+      "vi": "Xác nhận khấu trừ thuế",
+      "en": "Confirm tax withholding"
+    },
+    "callerGroups": [
+      "payroll",
+      "accountant"
+    ],
+    "targetTypeKey": "hr_tax_withholding",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "assert",
+        "stepId": "check_tax",
+        "expression": "$record.taxWithheld >= 0",
+        "message": "Thuế khấu trừ không hợp lệ"
+      },
+      {
+        "kind": "transition",
+        "stepId": "confirm",
+        "transitionName": "confirm"
+      }
+    ]
+  }
+]

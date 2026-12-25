@@ -1,0 +1,30 @@
+{
+  "templateKey": "case-management",
+  "version": 1,
+  "labels": {
+    "vi": "Quản lý hồ sơ",
+    "en": "Case management"
+  },
+  "descriptions": {
+    "vi": "Tiếp nhận, phân loại theo ảnh hưởng × mức khẩn, định tuyến, SLA phản hồi/xử lý, escalation, việc con, đóng/mở lại có đếm số lần, CSAT và kiến thức. Mẫu chưa nối intake email/chat thật, chưa đóng gói model CMMN/DMN/SLA engine vào gói; quy tắc định tuyến và chính sách SLA là bản ghi cấu hình, liên kết quy trình ghi mã quy trình/biểu mẫu/báo cáo.",
+    "en": "Intake, impact x urgency triage, routing, response/resolve SLA, escalation, case tasks, close/reopen with counter, CSAT and knowledge. Sample does not connect real email/chat intake and does not package CMMN/DMN/SLA-engine models; routing rules and SLA policies are configuration records, process links store process/form/report keys."
+  },
+  "domainLabels": {
+    "vi": "Dịch vụ",
+    "en": "Service"
+  },
+  "workspace": {
+    "key": "caseOps",
+    "labels": {
+      "vi": "Quản lý hồ sơ",
+      "en": "Case management"
+    }
+  },
+  "app": {
+    "key": "caseOpsApp",
+    "labels": {
+      "vi": "Quản lý hồ sơ",
+      "en": "Case management"
+    }
+  }
+}
