@@ -34,7 +34,7 @@ export function createEmptyReport(key: string, name: string): ReportDefinition {
       { key: "detail", type: "DETAIL", height: mm(12), elements: [] },
       { key: "summary", type: "SUMMARY", height: mm(12), elements: [
         { key: "summaryText", type: "TEXT", text: "Tổng cộng",
-          x: mm(110), y: mm(1), width: mm(40), height: mm(8) },
+          x: mm(126), y: mm(1), width: mm(60), height: mm(8) },
       ] },
       {
         key: "pageFooter",
@@ -94,6 +94,32 @@ export function defaultElement(
     }
     case "LINE":
       return { ...base, width: mm(width), height: mm(1) };
+    case "CHART": {
+      const category = def.dataset.fields[0]?.key ?? "";
+      const numeric = def.dataset.fields.find(
+        (f) => f.type === "MONEY" || f.type === "NUMBER")?.key ?? category;
+      return {
+        ...base, width: mm(Math.min(160, width)), height: mm(70),
+        chart: {
+          chartType: "BAR", title: "Biểu đồ",
+          categoryExpression: { kind: "FIELD", ref: category },
+          valueExpression: { kind: "FIELD", ref: numeric },
+        },
+      };
+    }
+    case "BARCODE":
+      return { ...base, width: mm(60), height: mm(15),
+        expression: { kind: "FIELD", ref: firstFieldKey ?? "" } };
+    case "QR_CODE":
+      return { ...base, width: mm(30), height: mm(30),
+        expression: { kind: "FIELD", ref: firstFieldKey ?? "" } };
+    case "IMAGE":
+      return { ...base, width: mm(50), height: mm(30),
+        expression: { kind: "FIELD", ref: firstFieldKey ?? "" } };
+    case "SIGNATURE":
+      return { ...base, width: mm(60), height: mm(20), text: "Ký tên" };
+    case "SHAPE":
+      return { ...base, width: mm(60), height: mm(20) };
     case "PAGE_NUMBER":
       return { ...base, x: mm(width - 36), width: mm(36), height: mm(6) };
     default:

@@ -40,6 +40,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
   const [saving, setSaving] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
   const [dataSources, setDataSources] =
     useState<{ key: string; label: string }[]>([]);
   const previewUrlRef = useRef<string | null>(null);
@@ -119,6 +120,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
 
   const preview = useCallback(async (def: ReportDefinition) => {
     setPreviewLoading(true);
+    setPreviewError(null);
     try {
       const blob = await renderReport(identity, "preview", def);
       if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
@@ -126,7 +128,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
       previewUrlRef.current = url;
       setPreviewUrl(url);
     } catch (e) {
-      toastError(e instanceof Error ? e.message : "Không tạo được bản xem trước");
+      setPreviewError(e instanceof Error ? e.message : "Không tạo được bản xem trước");
     } finally {
       setPreviewLoading(false);
     }
@@ -190,6 +192,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
       onExport={(def, format) => void exportReport(def, format)}
       previewUrl={previewUrl}
       previewLoading={previewLoading}
+      previewError={previewError}
       dataSources={dataSources}
       onDataSourceChange={(key) => void onDataSourceChange(key)}
     />

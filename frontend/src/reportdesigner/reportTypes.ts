@@ -42,6 +42,12 @@ export type ReportElement = {
   format?: string;
   styleKey?: string;
   table?: { columns: TableColumn[]; repeatHeader: boolean };
+  chart?: {
+    chartType: "BAR" | "LINE" | "PIE";
+    title?: string;
+    categoryExpression: Expression;
+    valueExpression: Expression;
+  };
 };
 
 export type ReportBand = {

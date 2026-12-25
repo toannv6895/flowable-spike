@@ -8,6 +8,7 @@ import {
   DeleteOutlined, DownloadOutlined, EyeOutlined, FontSizeOutlined,
   HolderOutlined, LockOutlined, MinusOutlined, NumberOutlined,
   PrinterOutlined,
+  BarChartOutlined, BarcodeOutlined, PictureOutlined, QrcodeOutlined,
   RedoOutlined, SaveOutlined, SearchOutlined, TableOutlined,
   UndoOutlined, WarningOutlined, ZoomInOutlined, ZoomOutOutlined,
 } from "@ant-design/icons";
@@ -48,6 +49,11 @@ const PALETTE: { type: ElementType; label: string; icon: React.ReactNode }[] = [
   { type: "TABLE", label: "Bảng", icon: <TableOutlined aria-hidden /> },
   { type: "LINE", label: "Đường kẻ", icon: <MinusOutlined aria-hidden /> },
   { type: "PAGE_NUMBER", label: "Số trang", icon: <NumberOutlined aria-hidden /> },
+  { type: "CHART", label: "Biểu đồ", icon: <BarChartOutlined aria-hidden /> },
+  { type: "BARCODE", label: "Mã vạch", icon: <BarcodeOutlined aria-hidden /> },
+  { type: "QR_CODE", label: "Mã QR", icon: <QrcodeOutlined aria-hidden /> },
+  { type: "IMAGE", label: "Ảnh", icon: <PictureOutlined aria-hidden /> },
+  { type: "SHAPE", label: "Khung", icon: <BorderOutlined aria-hidden /> },
 ];
 
 const FIELD_TYPE_LABEL: Record<string, string> = {
@@ -77,6 +83,7 @@ export type ReportDesignerProps = {
   readOnly?: boolean;
   previewUrl?: string | null;
   previewLoading?: boolean;
+  previewError?: string | null;
   dataSources?: { key: string; label: string }[];
   onDataSourceChange?: (sourceKey: string) => void;
 };
@@ -88,7 +95,7 @@ type PropTab = "content" | "layout" | "format";
 export default function ReportDesigner({
   value, onChange, onPreview, onPrint, onExport, onSave,
   dirty = false, saving = false, readOnly = false,
-  previewUrl = null, previewLoading = false,
+  previewUrl = null, previewLoading = false, previewError = null,
   dataSources = [], onDataSourceChange,
 }: ReportDesignerProps) {
   const [mode, setMode] = useState<Mode>("design");
@@ -216,7 +223,25 @@ export default function ReportDesigner({
     if (element.type === "TABLE") return "Bảng dữ liệu";
     if (element.type === "PAGE_NUMBER") return "Số trang";
     if (element.type === "LINE") return "Đường kẻ";
+    if (element.type === "CHART") return element.chart?.title ?? "Biểu đồ";
+    if (element.type === "BARCODE") return "Mã vạch";
+    if (element.type === "QR_CODE") return "Mã QR";
+    if (element.type === "IMAGE") return "Ảnh";
+    if (element.type === "SHAPE") return "Khung";
+    if (element.type === "SIGNATURE") return element.text ?? "Ký tên";
     return element.type;
+  };
+
+  const sampleValue = (fieldKey: string, seed = 1): string => {
+    const field = value.dataset.fields.find((f) => f.key === fieldKey);
+    switch (field?.type) {
+      case "MONEY": return seed === 1 ? "1.250.000" : "2.480.000";
+      case "NUMBER": return seed === 1 ? "12" : "8";
+      case "DATE": return "31/12/2026";
+      case "DATETIME": return "31/12/2026 14:30";
+      case "BOOLEAN": return "Có";
+      default: return seed === 1 ? "Mẫu một" : "Mẫu hai";
+    }
   };
 
   const renderElementBody = (element: ReportElement) => {
@@ -247,11 +272,33 @@ export default function ReportDesigner({
               {element.table!.columns.map((c) => (
                 <span key={c.key}
                   style={{ width: `${(c.width.value / total) * 100}%` }}>
-                  {row === 0 ? "…" : ""}
+                  {row === 0 ? sampleValue(c.key) : sampleValue(c.key, 2)}
                 </span>
               ))}
             </span>
           ))}
+        </span>
+      );
+    }
+    if (element.type === "CHART") {
+      return (
+        <span className="rd-chart" aria-hidden>
+          {[45, 70, 55, 90, 65].map((h, i) => (
+            <span key={i} style={{ height: `${h}%` }} />
+          ))}
+        </span>
+      );
+    }
+    if (element.type === "BARCODE") {
+      return <span className="rd-barcode" aria-hidden />;
+    }
+    if (element.type === "QR_CODE") {
+      return <span className="rd-qr" aria-hidden><QrcodeOutlined /></span>;
+    }
+    if (element.type === "IMAGE") {
+      return (
+        <span className="rd-image" aria-hidden>
+          <PictureOutlined /> Ảnh
         </span>
       );
     }
@@ -440,6 +487,15 @@ export default function ReportDesigner({
             <div className="rd-preview">
               {previewLoading ? (
                 <div className="rd-preview-skeleton" aria-label="Đang tạo bản xem trước" />
+              ) : previewError ? (
+                <div className="rd-empty rd-preview-empty" role="alert">
+                  <WarningOutlined aria-hidden />
+                  <span>{previewError}</span>
+                  <Button size="small" type="primary"
+                    onClick={() => onPreview?.(value)}>
+                    Thử lại
+                  </Button>
+                </div>
               ) : previewUrl ? (
                 <iframe title="Xem trước báo cáo" src={previewUrl}
                   className="rd-preview-frame" />
@@ -771,6 +827,15 @@ export default function ReportDesigner({
                   <>
                     {propTab === "content" && (
                       <>
+                        <div className="rd-summary">
+                          <span>Nguồn dữ liệu</span>
+                          <strong>{value.dataset.sourceKey || "Chưa chọn"}</strong>
+                          <span>{value.bands.length} dải · {value.bands.reduce(
+                            (n, b) => n + b.elements.length, 0)} phần tử · {value.dataset.fields.length} trường</span>
+                          <span>{issues.length === 0
+                            ? "Không có lỗi kiểm tra"
+                            : `${issues.length} lỗi cần sửa`}</span>
+                        </div>
                         <label className="rd-row">
                           <span>Khổ giấy</span>
                           <Select size="small" value={value.page.size}
@@ -803,6 +868,7 @@ export default function ReportDesigner({
                           <span>Tối đa dòng</span>
                           <InputNumber size="small" min={1} max={100000}
                             value={value.dataset.maxRows}
+                            formatter={(v) => `${v}`.replace(/\B(?=(\d{3})+(?!\d))/g, ".")}
                             onChange={(v) => emit({
                               ...value,
                               dataset: {
