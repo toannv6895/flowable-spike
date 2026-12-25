@@ -93,7 +93,7 @@
 .rd-palette-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .rd-tile {
   display: flex; flex-direction: column; align-items: center;
-  justify-content: center; gap: 6px; height: 62px; padding: 4px;
+  justify-content: center; gap: 4px; height: 52px; padding: 4px;
   border: 1px solid var(--ds-border-subtle);
   border-radius: var(--ds-radius);
   background: var(--ds-surface); color: var(--ds-text);
@@ -439,7 +439,7 @@
 
 /* Expression builder + wizard */
 .rd-expr { display: flex; flex-direction: column; gap: 14px; }
-.rd-expr-body { display: flex; gap: 16px; min-height: 260px; }
+.rd-expr-body { display: flex; gap: 16px; }
 .rd-expr-catalog {
   display: flex; flex-direction: column; gap: 8px;
   width: 300px; flex: none;
@@ -583,4 +583,35 @@
   width: 100%; height: 100%; color: var(--ds-text-muted);
   border: 1px dashed var(--ds-border-mid);
   border-radius: var(--ds-radius-sm); background: var(--ds-surface-2);
+}
+
+/* Integrator UI fixes 2026-12-25: detail fill, empty state,
+   preview summary anchored to panel bottom. */
+.rd-detail-ghost {
+  -webkit-mask-image: linear-gradient(to bottom, #000 72%, transparent);
+  mask-image: linear-gradient(to bottom, #000 72%, transparent);
+}
+.rd-detail-empty {
+  position: absolute; inset: 16px;
+  display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 10px;
+  border: 1px dashed var(--ds-border-mid);
+  border-radius: var(--ds-radius);
+  color: var(--ds-text-muted); font-size: 13px;
+}
+.rd-detail-empty .anticon { font-size: 26px; }
+.rd-prop-body { display: flex; flex-direction: column; }
+.rd-preview-summary { margin-top: auto; }
+.rd-summary-list {
+  display: flex; flex-direction: column; gap: 6px; margin: 0;
+  padding: 10px 12px; background: var(--ds-surface-2);
+  border-radius: var(--ds-radius); font-size: 12px;
+}
+.rd-summary-list div {
+  display: flex; justify-content: space-between; gap: 12px;
+}
+.rd-summary-list dt { color: var(--ds-text-muted); }
+.rd-summary-list dd {
+  margin: 0; font-weight: 600; text-align: right;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
