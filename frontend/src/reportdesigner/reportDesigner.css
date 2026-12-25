@@ -705,3 +705,27 @@
   display: flex; flex-direction: column; gap: 12px; padding-top: 4px;
 }
 .rd-export-warn { color: var(--ds-warning); margin: 0; font-size: 12px; }
+
+.rd-sample-box {
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 10px; border: 1px dashed var(--ds-border-mid);
+  border-radius: var(--ds-radius);
+}
+.rd-sample-tag {
+  padding: 1px 7px; border-radius: 999px; font-size: 11px;
+  font-weight: 700; color: var(--ds-warning);
+  border: 1px solid var(--ds-warning);
+}
+.rd-sample-textarea { font-family: ui-monospace, monospace; font-size: 12px; }
+.rd-upload-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 24px; padding: 0 8px; cursor: pointer; font-size: 12px;
+  border: 1px solid var(--ds-border-mid);
+  border-radius: var(--ds-radius); color: var(--ds-text);
+}
+.rd-upload-btn:hover { color: var(--ds-primary); border-color: var(--ds-primary); }
+.rd-bind-field {
+  width: 100%; border: 0; background: transparent; font: inherit;
+  color: var(--ds-text); text-align: left; cursor: pointer;
+}
+.rd-bind-field:disabled { opacity: .5; cursor: default; }
