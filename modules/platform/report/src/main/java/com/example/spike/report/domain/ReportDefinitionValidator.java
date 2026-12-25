@@ -332,20 +332,93 @@ public final class ReportDefinitionValidator {
             if (Boolean.TRUE.equals(field.get("sensitive"))) {
                 ctx.sensitiveFields.add(str(field.get("key")));
             }
+            validateFieldSource(ctx, field, "$.dataset.fields");
         }
         if (ctx.fields.isEmpty()) {
             ctx.error("REPORT_DATASET_FIELDS", "$.dataset.fields", "Nguồn dữ liệu chưa khai trường nào");
         }
+        validateDetail(ctx, dataset);
         Object maxRows = dataset.get("maxRows");
         if (maxRows instanceof Number n && (n.intValue() < 1 || n.intValue() > MAX_ROWS_LIMIT)) {
             ctx.error("REPORT_DATASET_MAX_ROWS", "$.dataset.maxRows",
                     "Giới hạn dòng phải từ 1 đến " + MAX_ROWS_LIMIT);
         }
+        Set<String> headerKeys = new HashSet<>();
+        for (Map<String, Object> field : ctx.datasetFields) {
+            headerKeys.add(str(field.get("key")));
+        }
         for (Map<String, Object> sort : list(dataset.get("sort"))) {
-            if (!ctx.fields.contains(str(sort.get("field")))) {
+            // Sap xep chi tren truong dau chung tu: sap xep theo
+            // dong con pha nhom master-detail.
+            if (!headerKeys.contains(str(sort.get("field")))) {
                 ctx.error("REPORT_SORT_FIELD", "$.dataset.sort",
-                        "Trường sắp xếp không tồn tại trong nguồn dữ liệu");
+                        "Trường sắp xếp phải là trường đầu chứng từ trong nguồn dữ liệu");
             }
+        }
+    }
+
+    private void validateFieldSource(Ctx ctx,
+                                     Map<String, Object> field,
+                                     String path) {
+        String source = str(field.get("source"));
+        if (source != null && !KEY.matcher(source).matches()) {
+            ctx.error("REPORT_FIELD_SOURCE", path,
+                    "Trường nguồn không hợp lệ: " + source);
+        }
+    }
+
+    /**
+     * Master-detail: dataset.detail{childField, fields[]} — khoa
+     * ra cua dong con gop vao tap truong dataset (bieu thuc/cot/
+     * placeholder dung chung), trung khoa voi dau chung tu la loi.
+     */
+    private void validateDetail(Ctx ctx,
+                                Map<String, Object> dataset) {
+        Object raw = dataset.get("detail");
+        if (raw == null) {
+            return;
+        }
+        Map<String, Object> detail = map(raw);
+        if (detail == null) {
+            ctx.error("REPORT_DETAIL", "$.dataset.detail",
+                    "Khai báo dòng con không hợp lệ");
+            return;
+        }
+        for (String prop : detail.keySet()) {
+            if (!Set.of("childField", "fields").contains(prop)) {
+                ctx.error("REPORT_DETAIL", "$.dataset.detail." + prop,
+                        "Thuộc tính dòng con không thuộc danh sách cho phép: " + prop);
+            }
+        }
+        String childField = str(detail.get("childField"));
+        if (childField == null || !KEY.matcher(childField).matches()) {
+            ctx.error("REPORT_DETAIL", "$.dataset.detail.childField",
+                    "Trường dòng con không hợp lệ");
+        }
+        List<Map<String, Object>> detailFields =
+                list(detail.get("fields"));
+        if (detailFields.isEmpty() || detailFields.size() > 200) {
+            ctx.error("REPORT_DETAIL", "$.dataset.detail.fields",
+                    "Dòng con phải khai từ 1 đến 200 trường");
+            return;
+        }
+        for (Map<String, Object> field : detailFields) {
+            String key = str(field.get("key"));
+            if (key == null || !KEY.matcher(key).matches()) {
+                ctx.error("REPORT_DETAIL", "$.dataset.detail.fields",
+                        "Khoá trường dòng con không hợp lệ: " + key);
+                continue;
+            }
+            if (!ctx.fields.add(key)) {
+                ctx.error("REPORT_DETAIL", "$.dataset.detail.fields",
+                        "Khoá trường trùng giữa đầu chứng từ và dòng con: " + key);
+                continue;
+            }
+            ctx.fieldTypes.put(key, str(field.get("type")));
+            if (Boolean.TRUE.equals(field.get("sensitive"))) {
+                ctx.sensitiveFields.add(key);
+            }
+            validateFieldSource(ctx, field, "$.dataset.detail.fields");
         }
     }
 
@@ -733,6 +806,25 @@ public final class ReportDefinitionValidator {
         if (!(text instanceof String s) || s.length() > 5000) {
             ctx.error("REPORT_ELEMENT_PROPS", path + ".text",
                     "Nội dung chữ phải là chuỗi tối đa 5000 ký tự");
+            return;
+        }
+        // Placeholder {{field}} chi o TEXT (validateTextProp
+        // required=true la RICH_TEXT: gia tri du lieu chen vao
+        // markup la injection, chan tuong minh).
+        if (ReportPlaceholder.malformed(s)) {
+            ctx.error("REPORT_PLACEHOLDER", path + ".text",
+                    "Placeholder phải dạng {{tênTrường}} với trường đã khai trong nguồn dữ liệu");
+        }
+        List<String> refs = ReportPlaceholder.fields(s);
+        if (!refs.isEmpty() && required) {
+            ctx.error("REPORT_PLACEHOLDER", path + ".text",
+                    "Văn bản định dạng không nhận placeholder; hãy dùng phần tử Chữ");
+        }
+        for (String ref : refs) {
+            if (!ctx.fields.contains(ref)) {
+                ctx.error("REPORT_PLACEHOLDER_FIELD", path + ".text",
+                        "Placeholder trỏ tới trường chưa khai trong nguồn dữ liệu: " + ref);
+            }
         }
     }
 

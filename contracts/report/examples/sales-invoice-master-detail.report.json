@@ -1,0 +1,741 @@
+{
+  "schemaVersion": 1,
+  "key": "hoa-don-ban-hang-master-detail",
+  "name": "Hoá đơn bán hàng",
+  "locale": "vi-VN",
+  "page": {
+    "size": "A4",
+    "orientation": "PORTRAIT",
+    "margins": {
+      "top": {
+        "value": 12,
+        "unit": "mm"
+      },
+      "right": {
+        "value": 12,
+        "unit": "mm"
+      },
+      "bottom": {
+        "value": 12,
+        "unit": "mm"
+      },
+      "left": {
+        "value": 12,
+        "unit": "mm"
+      }
+    }
+  },
+  "dataset": {
+    "sourceType": "RECORD_TYPE",
+    "sourceKey": "erp_sales_invoice",
+    "maxRows": 10000,
+    "sort": [
+      {
+        "field": "code",
+        "direction": "ASC"
+      }
+    ],
+    "fields": [
+      {
+        "key": "code",
+        "label": "Số chứng từ",
+        "type": "STRING"
+      },
+      {
+        "key": "customerName",
+        "label": "Khách hàng",
+        "type": "STRING",
+        "source": "partner"
+      },
+      {
+        "key": "issueDate",
+        "label": "Ngày",
+        "type": "DATE"
+      },
+      {
+        "key": "subtotal",
+        "label": "Tiền hàng",
+        "type": "MONEY"
+      },
+      {
+        "key": "vatTotal",
+        "label": "Thuế VAT",
+        "type": "MONEY"
+      },
+      {
+        "key": "totalAmount",
+        "label": "Tổng thanh toán",
+        "type": "MONEY"
+      },
+      {
+        "key": "note",
+        "label": "Ghi chú",
+        "type": "STRING"
+      }
+    ],
+    "detail": {
+      "childField": "lines",
+      "fields": [
+        {
+          "key": "itemName",
+          "label": "Tên hàng",
+          "type": "STRING",
+          "source": "item"
+        },
+        {
+          "key": "itemCode",
+          "label": "Mã hàng",
+          "type": "STRING"
+        },
+        {
+          "key": "qty",
+          "label": "Số lượng",
+          "type": "NUMBER"
+        },
+        {
+          "key": "unitPrice",
+          "label": "Đơn giá",
+          "type": "MONEY"
+        },
+        {
+          "key": "discountRate",
+          "label": "Chiết khấu %",
+          "type": "NUMBER"
+        },
+        {
+          "key": "vatRate",
+          "label": "VAT %",
+          "type": "NUMBER"
+        },
+        {
+          "key": "amount",
+          "label": "Thành tiền",
+          "type": "MONEY"
+        },
+        {
+          "key": "vatAmount",
+          "label": "Tiền VAT",
+          "type": "MONEY"
+        },
+        {
+          "key": "totalWithVat",
+          "label": "Tổng dòng",
+          "type": "MONEY"
+        },
+        {
+          "key": "lineNote",
+          "label": "Ghi chú dòng",
+          "type": "STRING",
+          "source": "note"
+        }
+      ]
+    }
+  },
+  "groups": [
+    {
+      "key": "byDoc",
+      "field": "code",
+      "repeatHeader": true
+    }
+  ],
+  "variables": [
+    {
+      "key": "groupAmount",
+      "calculation": "SUM",
+      "resetScope": "GROUP",
+      "evaluationTime": "GROUP",
+      "expression": {
+        "kind": "FIELD",
+        "ref": "amount"
+      },
+      "resetGroup": "byDoc"
+    },
+    {
+      "key": "groupVat",
+      "calculation": "SUM",
+      "resetScope": "GROUP",
+      "evaluationTime": "GROUP",
+      "expression": {
+        "kind": "FIELD",
+        "ref": "vatAmount"
+      },
+      "resetGroup": "byDoc"
+    },
+    {
+      "key": "groupTotal",
+      "calculation": "SUM",
+      "resetScope": "GROUP",
+      "evaluationTime": "GROUP",
+      "expression": {
+        "kind": "FIELD",
+        "ref": "totalWithVat"
+      },
+      "resetGroup": "byDoc"
+    },
+    {
+      "key": "grandAmount",
+      "calculation": "SUM",
+      "resetScope": "REPORT",
+      "evaluationTime": "REPORT",
+      "expression": {
+        "kind": "FIELD",
+        "ref": "amount"
+      }
+    },
+    {
+      "key": "grandVat",
+      "calculation": "SUM",
+      "resetScope": "REPORT",
+      "evaluationTime": "REPORT",
+      "expression": {
+        "kind": "FIELD",
+        "ref": "vatAmount"
+      }
+    },
+    {
+      "key": "grandTotal",
+      "calculation": "SUM",
+      "resetScope": "REPORT",
+      "evaluationTime": "REPORT",
+      "expression": {
+        "kind": "FIELD",
+        "ref": "totalWithVat"
+      }
+    }
+  ],
+  "bands": [
+    {
+      "key": "title",
+      "type": "TITLE",
+      "height": {
+        "value": 14,
+        "unit": "mm"
+      },
+      "elements": [
+        {
+          "key": "titleText",
+          "type": "TEXT",
+          "text": "HOÁ ĐƠN BÁN HÀNG",
+          "x": {
+            "value": 0,
+            "unit": "mm"
+          },
+          "y": {
+            "value": 0,
+            "unit": "mm"
+          },
+          "width": {
+            "value": 186,
+            "unit": "mm"
+          },
+          "height": {
+            "value": 10,
+            "unit": "mm"
+          }
+        }
+      ]
+    },
+    {
+      "key": "pageHeader",
+      "type": "PAGE_HEADER",
+      "height": {
+        "value": 7,
+        "unit": "mm"
+      },
+      "elements": [
+        {
+          "key": "phText",
+          "type": "TEXT",
+          "text": "Hoá đơn bán hàng — {{code}}",
+          "x": {
+            "value": 0,
+            "unit": "mm"
+          },
+          "y": {
+            "value": 0,
+            "unit": "mm"
+          },
+          "width": {
+            "value": 186,
+            "unit": "mm"
+          },
+          "height": {
+            "value": 6,
+            "unit": "mm"
+          }
+        }
+      ]
+    },
+    {
+      "key": "groupHeader",
+      "type": "GROUP_HEADER",
+      "groupKey": "byDoc",
+      "height": {
+        "value": 14,
+        "unit": "mm"
+      },
+      "elements": [
+        {
+          "key": "partnerText",
+          "type": "TEXT",
+          "text": "Khách hàng: {{customerName}}",
+          "x": {
+            "value": 0,
+            "unit": "mm"
+          },
+          "y": {
+            "value": 0,
+            "unit": "mm"
+          },
+          "width": {
+            "value": 130,
+            "unit": "mm"
+          },
+          "height": {
+            "value": 6,
+            "unit": "mm"
+          }
+        },
+        {
+          "key": "codeText",
+          "type": "TEXT",
+          "text": "Số: {{code}}",
+          "x": {
+            "value": 130,
+            "unit": "mm"
+          },
+          "y": {
+            "value": 0,
+            "unit": "mm"
+          },
+          "width": {
+            "value": 56,
+            "unit": "mm"
+          },
+          "height": {
+            "value": 6,
+            "unit": "mm"
+          }
+        },
+        {
+          "key": "issueDateField",
+          "type": "FIELD",
+          "x": {
+            "value": 0,
+            "unit": "mm"
+          },
+          "y": {
+            "value": 7,
+            "unit": "mm"
+          },
+          "width": {
+            "value": 60,
+            "unit": "mm"
+          },
+          "height": {
+            "value": 6,
+            "unit": "mm"
+          },
+          "expression": {
+            "kind": "FIELD",
+            "ref": "issueDate"
+          },
+          "format": "dd/MM/yyyy"
+        }
+      ]
+    },
+    {
+      "key": "detail",
+      "type": "DETAIL",
+      "height": {
+        "value": 6,
+        "unit": "mm"
+      },
+      "elements": [
+        {
+          "key": "lines",
+          "type": "TABLE",
+          "x": {
+            "value": 0,
+            "unit": "mm"
+          },
+          "y": {
+            "value": 0,
+            "unit": "mm"
+          },
+          "width": {
+            "value": 186,
+            "unit": "mm"
+          },
+          "height": {
+            "value": 6,
+            "unit": "mm"
+          },
+          "table": {
+            "repeatHeader": true,
+            "columns": [
+              {
+                "key": "itemName",
+                "label": "Tên hàng",
+                "width": {
+                  "value": 62,
+                  "unit": "mm"
+                },
+                "expression": {
+                  "kind": "FIELD",
+                  "ref": "itemName"
+                }
+              },
+              {
+                "key": "qty",
+                "label": "Số lượng",
+                "width": {
+                  "value": 18,
+                  "unit": "mm"
+                },
+                "expression": {
+                  "kind": "FIELD",
+                  "ref": "qty"
+                },
+                "format": "#,##0.##",
+                "align": "RIGHT"
+              },
+              {
+                "key": "unitPrice",
+                "label": "Đơn giá",
+                "width": {
+                  "value": 28,
+                  "unit": "mm"
+                },
+                "expression": {
+                  "kind": "FIELD",
+                  "ref": "unitPrice"
+                },
+                "format": "#,##0",
+                "align": "RIGHT"
+              },
+              {
+                "key": "amount",
+                "label": "Thành tiền",
+                "width": {
+                  "value": 30,
+                  "unit": "mm"
+                },
+                "expression": {
+                  "kind": "FIELD",
+                  "ref": "amount"
+                },
+                "format": "#,##0",
+                "align": "RIGHT",
+                "footerExpression": {
+                  "kind": "VARIABLE",
+                  "ref": "grandAmount"
+                }
+              },
+              {
+                "key": "vatAmount",
+                "label": "Tiền VAT",
+                "width": {
+                  "value": 24,
+                  "unit": "mm"
+                },
+                "expression": {
+                  "kind": "FIELD",
+                  "ref": "vatAmount"
+                },
+                "format": "#,##0",
+                "align": "RIGHT",
+                "footerExpression": {
+                  "kind": "VARIABLE",
+                  "ref": "grandVat"
+                }
+              },
+              {
+                "key": "totalWithVat",
+                "label": "Tổng dòng",
+                "width": {
+                  "value": 24,
+                  "unit": "mm"
+                },
+                "expression": {
+                  "kind": "FIELD",
+                  "ref": "totalWithVat"
+                },
+                "format": "#,##0",
+                "align": "RIGHT",
+                "footerExpression": {
+                  "kind": "VARIABLE",
+                  "ref": "grandTotal"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "groupFooter",
+      "type": "GROUP_FOOTER",
+      "groupKey": "byDoc",
+      "height": {
+        "value": 14,
+        "unit": "mm"
+      },
+      "elements": [
+        {
+          "key": "gfLabel",
+          "type": "TEXT",
+          "text": "Cộng chứng từ {{code}}",
+          "x": {
+            "value": 0,
+            "unit": "mm"
+          },
+          "y": {
+            "value": 0,
+            "unit": "mm"
+          },
+          "width": {
+            "value": 108,
+            "unit": "mm"
+          },
+          "height": {
+            "value": 6,
+            "unit": "mm"
+          }
+        },
+        {
+          "key": "gfAmount",
+          "type": "FIELD",
+          "x": {
+            "value": 108,
+            "unit": "mm"
+          },
+          "y": {
+            "value": 0,
+            "unit": "mm"
+          },
+          "width": {
+            "value": 30,
+            "unit": "mm"
+          },
+          "height": {
+            "value": 6,
+            "unit": "mm"
+          },
+          "expression": {
+            "kind": "VARIABLE",
+            "ref": "groupAmount"
+          },
+          "format": "#,##0"
+        },
+        {
+          "key": "gfVat",
+          "type": "FIELD",
+          "x": {
+            "value": 138,
+            "unit": "mm"
+          },
+          "y": {
+            "value": 0,
+            "unit": "mm"
+          },
+          "width": {
+            "value": 24,
+            "unit": "mm"
+          },
+          "height": {
+            "value": 6,
+            "unit": "mm"
+          },
+          "expression": {
+            "kind": "VARIABLE",
+            "ref": "groupVat"
+          },
+          "format": "#,##0"
+        },
+        {
+          "key": "gfTotal",
+          "type": "FIELD",
+          "x": {
+            "value": 162,
+            "unit": "mm"
+          },
+          "y": {
+            "value": 0,
+            "unit": "mm"
+          },
+          "width": {
+            "value": 24,
+            "unit": "mm"
+          },
+          "height": {
+            "value": 6,
+            "unit": "mm"
+          },
+          "expression": {
+            "kind": "VARIABLE",
+            "ref": "groupTotal"
+          },
+          "format": "#,##0"
+        },
+        {
+          "key": "gfNote",
+          "type": "TEXT",
+          "text": "Ghi chú: {{note}}",
+          "x": {
+            "value": 0,
+            "unit": "mm"
+          },
+          "y": {
+            "value": 7,
+            "unit": "mm"
+          },
+          "width": {
+            "value": 186,
+            "unit": "mm"
+          },
+          "height": {
+            "value": 6,
+            "unit": "mm"
+          }
+        }
+      ]
+    },
+    {
+      "key": "summary",
+      "type": "SUMMARY",
+      "height": {
+        "value": 8,
+        "unit": "mm"
+      },
+      "elements": [
+        {
+          "key": "sumLabel",
+          "type": "TEXT",
+          "text": "TỔNG CỘNG",
+          "x": {
+            "value": 0,
+            "unit": "mm"
+          },
+          "y": {
+            "value": 0,
+            "unit": "mm"
+          },
+          "width": {
+            "value": 108,
+            "unit": "mm"
+          },
+          "height": {
+            "value": 6,
+            "unit": "mm"
+          }
+        },
+        {
+          "key": "sumAmount",
+          "type": "FIELD",
+          "x": {
+            "value": 108,
+            "unit": "mm"
+          },
+          "y": {
+            "value": 0,
+            "unit": "mm"
+          },
+          "width": {
+            "value": 30,
+            "unit": "mm"
+          },
+          "height": {
+            "value": 6,
+            "unit": "mm"
+          },
+          "expression": {
+            "kind": "VARIABLE",
+            "ref": "grandAmount"
+          },
+          "format": "#,##0"
+        },
+        {
+          "key": "sumVat",
+          "type": "FIELD",
+          "x": {
+            "value": 138,
+            "unit": "mm"
+          },
+          "y": {
+            "value": 0,
+            "unit": "mm"
+          },
+          "width": {
+            "value": 24,
+            "unit": "mm"
+          },
+          "height": {
+            "value": 6,
+            "unit": "mm"
+          },
+          "expression": {
+            "kind": "VARIABLE",
+            "ref": "grandVat"
+          },
+          "format": "#,##0"
+        },
+        {
+          "key": "sumTotal",
+          "type": "FIELD",
+          "x": {
+            "value": 162,
+            "unit": "mm"
+          },
+          "y": {
+            "value": 0,
+            "unit": "mm"
+          },
+          "width": {
+            "value": 24,
+            "unit": "mm"
+          },
+          "height": {
+            "value": 6,
+            "unit": "mm"
+          },
+          "expression": {
+            "kind": "VARIABLE",
+            "ref": "grandTotal"
+          },
+          "format": "#,##0"
+        }
+      ]
+    },
+    {
+      "key": "pageFooter",
+      "type": "PAGE_FOOTER",
+      "height": {
+        "value": 8,
+        "unit": "mm"
+      },
+      "elements": [
+        {
+          "key": "pn",
+          "type": "PAGE_NUMBER",
+          "x": {
+            "value": 150,
+            "unit": "mm"
+          },
+          "y": {
+            "value": 0,
+            "unit": "mm"
+          },
+          "width": {
+            "value": 36,
+            "unit": "mm"
+          },
+          "height": {
+            "value": 6,
+            "unit": "mm"
+          }
+        }
+      ]
+    }
+  ]
+}

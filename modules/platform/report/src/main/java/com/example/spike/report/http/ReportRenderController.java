@@ -325,6 +325,28 @@ public class ReportRenderController {
                                         "type", field.type(),
                                         "sensitive", field.sensitive(),
                                         "masked", field.masked()))
+                                .toList(),
+                        "details", catalog.details().stream()
+                                .map(detail -> Map.of(
+                                        "childField",
+                                        detail.childField(),
+                                        "label", detail.label(),
+                                        "childTypeKey",
+                                        detail.childTypeKey(),
+                                        "fields",
+                                        detail.fields().stream()
+                                                .map(field -> Map.of(
+                                                        "key",
+                                                        field.key(),
+                                                        "label",
+                                                        field.label(),
+                                                        "type",
+                                                        field.type(),
+                                                        "sensitive",
+                                                        field.sensitive(),
+                                                        "masked",
+                                                        field.masked()))
+                                                .toList()))
                                 .toList()));
     }
 

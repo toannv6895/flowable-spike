@@ -5,7 +5,10 @@ import {
   ArrowDownOutlined, ArrowUpOutlined, BarcodeOutlined,
   PictureOutlined, QrcodeOutlined, SearchOutlined,
 } from "@ant-design/icons";
-import { derivePagelessSections, sampleValue } from "./designerModel";
+import {
+  allDatasetFields, derivePagelessSections, fillPlaceholders,
+  sampleValue,
+} from "./designerModel";
 import {
   computePagelessWindow, filterSampleRows, formatPagelessCell,
   formatPagelessTotal, pagelessFooterValue,
@@ -232,7 +235,7 @@ export default function PagelessViewer({ value, parameters = {},
   const sv = (field: DatasetField | undefined, row = 0) =>
     field ? sampleValue(field, row) : "—";
   const fieldOf = (key?: string) =>
-    value.dataset.fields.find((f) => f.key === key);
+    allDatasetFields(value).find((f) => f.key === key);
   /** Cell text: real feed value (masked -> bullets) or sample. */
   const cellText = (field: DatasetField | undefined,
     rowIndex: number) => {
@@ -347,7 +350,14 @@ export default function PagelessViewer({ value, parameters = {},
   const renderElement = (element: ReportElement, row = 0) => {
     switch (element.type) {
       case "TEXT":
-        return <div className="rd-pl-text">{element.text ?? ""}</div>;
+        return (
+          <div className="rd-pl-text">
+            {real
+              ? fillPlaceholders(element.text ?? "",
+                feedState.rows[0] ?? {})
+              : element.text ?? ""}
+          </div>
+        );
       case "RICH_TEXT":
         return <div className="rd-pl-rich">{richNodes(element.text)}</div>;
       case "SIGNATURE":
@@ -368,6 +378,21 @@ export default function PagelessViewer({ value, parameters = {},
           : <div className="rd-pl-text">{element.text ?? ""}</div>;
       }
       case "FIELD": {
+        if (element.expression?.kind === "VARIABLE") {
+          const variable = (value.variables ?? [])
+            .find((v) => v.key === element.expression?.ref);
+          const totalKey = variable?.expression?.ref;
+          return (
+            <div className="rd-pl-field">
+              <span>{variable?.label ?? "Tổng"}</span>
+              <strong>
+                {real && totalKey && feedState.totals[totalKey] != null
+                  ? formatPagelessTotal(feedState.totals[totalKey])
+                  : "—"}
+              </strong>
+            </div>
+          );
+        }
         const field = fieldOf(element.expression?.ref);
         const raw = exprRaw(element, row);
         return (
@@ -626,7 +651,7 @@ export default function PagelessViewer({ value, parameters = {},
     const style = tableStyleOf(table);
     const showStt = table?.rowNumber?.enabled ?? false;
     const expanded = table?.columns?.length
-      ? expandColumns(table.columns, value.dataset.fields).columns
+      ? expandColumns(table.columns, allDatasetFields(value)).columns
           .filter((c) => c.visible !== false)
       : [];
     const columns = expanded.length
@@ -762,7 +787,7 @@ export default function PagelessViewer({ value, parameters = {},
                       ? real
                         ? formatPagelessTotal(
                           feedState.totals[c.key])
-                        : pagelessFooterValue(value.dataset.fields,
+                        : pagelessFooterValue(allDatasetFields(value),
                           c.footerExpression, sampleRows,
                           (f, row) => sampleValue(f, row))
                       : i === 0 ? "Tổng cộng" : ""}

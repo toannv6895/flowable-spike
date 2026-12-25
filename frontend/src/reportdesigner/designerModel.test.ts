@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   addElement,
   addTotal,
+  allDatasetFields,
+  fillPlaceholders,
+  placeholderFields,
   applyTableWizard,
   applyTemplate,
   createEmptyReport,
@@ -38,6 +41,46 @@ function invoice(): ReportDefinition {
   };
   return def;
 }
+
+describe("master-detail binding", () => {
+  it("gop truong dong con va thay placeholder dau chung tu", () => {
+    const def = invoice();
+    def.dataset.fields = [
+      { key: "code", label: "Số", type: "STRING" },
+      { key: "customerName", label: "Khách hàng", type: "STRING",
+        source: "partner" },
+    ];
+    def.dataset.detail = {
+      childField: "lines",
+      fields: [
+        { key: "itemName", label: "Tên hàng", type: "STRING",
+          source: "item" },
+        { key: "amount", label: "Thành tiền", type: "MONEY" },
+      ],
+    };
+    expect(allDatasetFields(def).map((f) => f.key)).toEqual(
+      ["code", "customerName", "itemName", "amount"]);
+    expect(placeholderFields("Khách: {{customerName}} {{code}}"))
+      .toEqual(["customerName", "code"]);
+    expect(fillPlaceholders("Khách: {{customerName}} — {{code}}",
+      { customerName: "Công ty Minh Anh", code: "HD-001" }))
+      .toBe("Khách: Công ty Minh Anh — HD-001");
+    expect(fillPlaceholders("{{customerName}}{{note}}", {}))
+      .toBe("");
+    expect(validateLocal(def).map((i) => i.code))
+      .not.toContain("PLACEHOLDER_FIELD");
+  });
+
+  it("bao placeholder la va khoa trung dong con", () => {
+    const def = invoice();
+    def.bands[0].elements.push({
+      key: "bad", type: "TEXT", text: "{{unknownField}}",
+      x: mm(0), y: mm(0), width: mm(50), height: mm(6),
+    });
+    expect(validateLocal(def).map((i) => i.code))
+      .toContain("PLACEHOLDER_FIELD");
+  });
+});
 
 describe("designerModel", () => {
   it("creates a report with exactly one detail band and page number", () => {
