@@ -1,0 +1,176 @@
+import { describe, expect, it } from 'vitest';
+import {
+  filterShellNavigation, firstShellNavTarget, parseWorkspaceShell,
+  pruneShellNavigation, resolveShellDestination,
+  shellNavNodeContainsRoute, visibleShellHeaderItems,
+} from './WorkspaceAppWork';
+
+// Runtime shell kéo-thả (layout.shell v1): parser fail-closed, đích
+// page/form mở hash như cũ, action an toàn, đích chưa nối = partial.
+
+const pages = [
+  { pageKey: 'donHang', urlSegment: 'don-hang' },
+  { pageKey: 'tongQuan', urlSegment: 'tong-quan' },
+];
+
+describe('parseWorkspaceShell', () => {
+  it('không có shell / version lạ -> null (giữ hành vi cũ)', () => {
+    expect(parseWorkspaceShell(undefined)).toBeNull();
+    expect(parseWorkspaceShell({ preset: 'left' })).toBeNull();
+    expect(parseWorkspaceShell({
+      shell: { version: 2, header: [], navigation: [] },
+    })).toBeNull();
+    expect(parseWorkspaceShell({ shell: { version: 1 } })).toBeNull();
+    // Shell rỗng cả header+navigation = chưa cấu hình, giữ menu cũ.
+    expect(parseWorkspaceShell({
+      shell: { version: 1, header: [], navigation: [] },
+    })).toBeNull();
+  });
+
+  it('đọc header/navigation theo thứ tự, bỏ type lạ, giữ hidden/badge', () => {
+    const shell = parseWorkspaceShell({
+      preset: 'left',
+      shell: {
+        version: 1,
+        header: [
+          { type: 'logo', icon: 'bank' },
+          { type: 'title', label: { vi: 'ERP', en: 'ERP' } },
+          { type: 'spacer' },
+          { type: 'search', label: 'Tìm' },
+          { type: 'iconButton', icon: 'bell', badge: 3, action: 'inbox' },
+          { type: 'user' },
+          { type: 'khong-co' },
+          { type: 'button', label: 'Ẩn', hidden: true },
+        ],
+        navigation: [
+          {
+            type: 'submenu', label: 'Bán hàng', icon: 'shoppingCart',
+            children: [
+              {
+                type: 'item', label: 'Đơn hàng', targetKind: 'page',
+                targetKey: 'donHang', badge: '2',
+              },
+              { type: 'divider' },
+              {
+                type: 'item', label: 'Báo cáo', targetKind: 'report',
+                targetKey: 'salesReport',
+              },
+            ],
+          },
+          { type: 'item', label: 'Ẩn', hidden: true, targetKind: 'page', path: 'tong-quan' },
+        ],
+      },
+    });
+    expect(shell?.header.map((item) => item.type)).toEqual([
+      'logo', 'title', 'spacer', 'search', 'iconButton', 'user', 'button',
+    ]);
+    expect(shell?.header[4].badge).toBe(3);
+    expect(visibleShellHeaderItems(shell?.header ?? [])
+      .map((item) => item.type)).not.toContain('button');
+    const nav = pruneShellNavigation(shell?.navigation ?? []);
+    expect(nav).toHaveLength(1);
+    expect(nav[0].children?.map((node) => node.type))
+      .toEqual(['item', 'divider', 'item']);
+  });
+
+  it('toolbar con ẩn hết thì bỏ; nhóm rỗng không đích thì bỏ', () => {
+    expect(visibleShellHeaderItems([
+      { type: 'toolbar', children: [{ type: 'button', hidden: true }] },
+      { type: 'toolbar' },
+    ]).map((item) => item.type)).toEqual(['toolbar']);
+    expect(pruneShellNavigation([
+      { type: 'divider' },
+      { type: 'menu', label: 'Rỗng', children: [{ type: 'item', hidden: true }] },
+      { type: 'divider' },
+      { type: 'item', label: 'Trang', targetKind: 'page', path: 'tong-quan' },
+      { type: 'divider' },
+    ]).map((node) => node.type)).toEqual(['item']);
+  });
+});
+
+describe('resolveShellDestination', () => {
+  const base = { appUrl: 'erp', label: 'Đơn hàng', pages };
+
+  it('page/form mở #/app/page như cũ (path, targetKey=pageKey, #/app/page)', () => {
+    expect(resolveShellDestination({
+      ...base, targetKind: 'page', path: 'don-hang',
+    })).toMatchObject({ kind: 'page', hash: '#/erp/don-hang' });
+    expect(resolveShellDestination({
+      ...base, targetKind: 'form', targetKey: 'donHang',
+    })).toMatchObject({ kind: 'page', hash: '#/erp/don-hang' });
+    expect(resolveShellDestination({
+      ...base, targetKind: 'page', path: '#/erp/tong-quan',
+    })).toMatchObject({ kind: 'page', hash: '#/erp/tong-quan' });
+    expect(resolveShellDestination({
+      ...base, action: 'navigate', path: 'crm/khach-hang',
+    })).toMatchObject({ kind: 'page', hash: '#/crm/khach-hang' });
+  });
+
+  it('action inbox/favorites/createCase xử lý an toàn', () => {
+    expect(resolveShellDestination({ ...base, action: 'inbox' }))
+      .toMatchObject({ kind: 'inbox', hash: '#/work' });
+    expect(resolveShellDestination({ ...base, action: 'favorites' }))
+      .toMatchObject({ kind: 'favorites' });
+    expect(resolveShellDestination({ ...base, action: 'createCase' }))
+      .toMatchObject({ kind: 'createCase' });
+    expect(resolveShellDestination({
+      ...base, targetKind: 'action', action: 'inbox',
+    })).toMatchObject({ kind: 'inbox', hash: '#/work' });
+  });
+
+  it('report/dashboard/caseList/action chưa nối -> partial, không giả dữ liệu', () => {
+    for (const targetKind of ['report', 'dashboard', 'caseList', 'action']) {
+      expect(resolveShellDestination({
+        ...base, targetKind, targetKey: 'x',
+      })).toMatchObject({ kind: 'partial', reason: 'target-not-connected' });
+    }
+  });
+
+  it('path ngoài / action lạ / đích mất -> partial, không mở tuỳ tiện', () => {
+    expect(resolveShellDestination({
+      ...base, action: 'navigate', path: 'https://example.com/x',
+    })).toMatchObject({ kind: 'partial', reason: 'unsafe-path' });
+    expect(resolveShellDestination({
+      ...base, action: 'navigate', path: 'javascript:alert(1)',
+    })).toMatchObject({ kind: 'partial', reason: 'unsafe-path' });
+    expect(resolveShellDestination({ ...base, action: 'deleteAll' }))
+      .toMatchObject({ kind: 'partial', reason: 'unknown-action' });
+    expect(resolveShellDestination({
+      ...base, targetKind: 'page', targetKey: 'khong-con',
+    })).toMatchObject({ kind: 'partial', reason: 'target-not-found' });
+    expect(resolveShellDestination({ ...base }))
+      .toMatchObject({ kind: 'partial', reason: 'missing-target' });
+  });
+});
+
+describe('filter + active của navigation shell', () => {
+  const nav = pruneShellNavigation([
+    {
+      type: 'submenu', label: 'Bán hàng',
+      children: [
+        { type: 'item', label: 'Đơn hàng', targetKind: 'page', targetKey: 'donHang' },
+        { type: 'item', label: 'Khách hàng', targetKind: 'page', path: 'khach-hang' },
+      ],
+    },
+    { type: 'item', label: 'Tổng quan', targetKind: 'page', path: 'tong-quan' },
+  ]);
+
+  it('tìm kiếm không dấu giữ tổ tiên của mục khớp', () => {
+    const filtered = filterShellNavigation(nav, 'don hang', 'vi');
+    expect(filtered).toHaveLength(1);
+    expect(filtered[0].children?.map((node) => node.label))
+      .toEqual(['Đơn hàng']);
+    expect(firstShellNavTarget(filtered)?.label).toBe('Đơn hàng');
+    expect(filterShellNavigation(nav, 'khong-khop', 'vi')).toEqual([]);
+    expect(filterShellNavigation(nav, '', 'vi')).toHaveLength(2);
+  });
+
+  it('submenu chứa route hiện tại thì active/mở mặc định', () => {
+    expect(shellNavNodeContainsRoute(nav[0], 'erp', 'don-hang', pages))
+      .toBe(true);
+    expect(shellNavNodeContainsRoute(nav[0], 'erp', 'tong-quan', pages))
+      .toBe(false);
+    expect(shellNavNodeContainsRoute(nav[1], 'erp', 'tong-quan', pages))
+      .toBe(true);
+  });
+});
