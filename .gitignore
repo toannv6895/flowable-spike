@@ -4,3 +4,4 @@ frontend/dist/
 *.log
 .env
 data/
+__pycache__/
