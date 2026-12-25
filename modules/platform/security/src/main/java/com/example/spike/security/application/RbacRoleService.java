@@ -290,6 +290,82 @@ public class RbacRoleService implements RbacAccess {
                 .toList();
     }
 
+    /**
+     * Grant hiệu lực của một persona mô phỏng (P1): gán thật của
+     * user/group giả định (không giao canonical — persona là giả
+     * định admin-only, đã audit ở tầng gọi) cộng grant của các
+     * role nêu tên (chỉ bản published) thu hẹp theo scope
+     * persona. Không dùng cho enforce thật.
+     */
+    private List<EffectiveGrant> personaGrants(String tenantId,
+                                               String userId,
+                                               Set<String> groups,
+                                               List<String> roleKeys,
+                                               Scope personaScope) {
+        List<EffectiveGrant> grants = new ArrayList<>(
+                effectiveGrants(tenantId, userId, groups, null, null,
+                        false));
+        if (roleKeys == null || roleKeys.isEmpty()) {
+            return grants;
+        }
+        Map<String, RoleDefinition> published = new TreeMap<>();
+        for (RoleRow row : store.listRoles(tenantId)) {
+            if (RbacModels.STATUS_PUBLISHED.equals(row.status())) {
+                published.put(row.roleKey(), row.definition());
+            }
+        }
+        Scope assignmentScope = personaScope == null
+                ? Scope.tenant() : personaScope;
+        for (String roleKey : roleKeys) {
+            RoleDefinition definition = published.get(roleKey);
+            if (definition == null || definition.grants() == null) {
+                continue;
+            }
+            for (Grant grant : definition.grants()) {
+                grants.add(new EffectiveGrant(grant, roleKey,
+                        "persona", roleKey, assignmentScope));
+            }
+        }
+        return grants;
+    }
+
+    /** Permission hiệu lực của persona trên đường scope cho trước. */
+    @Transactional(readOnly = true)
+    public List<String> personaEffectivePermissions(
+            String tenantId, String userId, Set<String> groups,
+            List<String> roleKeys, Scope personaScope,
+            List<Scope> scopePath) {
+        List<EffectiveGrant> grants = personaGrants(tenantId, userId,
+                groups, roleKeys, personaScope);
+        return registry.permissions().stream()
+                .map(PermissionDef::key)
+                .filter(key -> engine.decide(grants, key, scopePath)
+                        .allowed())
+                .toList();
+    }
+
+    /** Quyết định mô phỏng cho persona, cùng engine enforce. */
+    @Transactional(readOnly = true)
+    public Decision personaDecide(String tenantId, String userId,
+                                  Set<String> groups,
+                                  List<String> roleKeys,
+                                  Scope personaScope,
+                                  String permission,
+                                  List<Scope> scopePath) {
+        if (!registry.isRegistered(permission)) {
+            return deny(permission, "unknown-permission");
+        }
+        return engine.decide(personaGrants(tenantId, userId, groups,
+                roleKeys, personaScope), permission, scopePath);
+    }
+
+    /** Role nêu tên có bản published trong tenant hay không. */
+    @Transactional(readOnly = true)
+    public boolean hasPublishedRole(String tenantId, String roleKey) {
+        return store.findByStatus(tenantId, roleKey,
+                RbacModels.STATUS_PUBLISHED).isPresent();
+    }
+
     @Override
     public ShadowResult shadowCompare(String tenantId, String userId,
                                       Set<String> groups,

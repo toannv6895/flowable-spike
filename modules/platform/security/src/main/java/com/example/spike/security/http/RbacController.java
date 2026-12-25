@@ -892,7 +892,7 @@ public class RbacController {
                 "message", e.getMessage() == null ? "" : e.getMessage()));
     }
 
-    private HeaderIdentity requireReader(String user, String tenant,
+    HeaderIdentity requireReader(String user, String tenant,
                                          String groups) {
         return requireAccess(user, tenant, groups, false);
     }
@@ -904,7 +904,7 @@ public class RbacController {
         }
     }
 
-    private HeaderIdentity requireAdmin(String user, String tenant,
+    HeaderIdentity requireAdmin(String user, String tenant,
                                         String groups) {
         return requireAccess(user, tenant, groups, true);
     }

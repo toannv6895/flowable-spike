@@ -2,7 +2,7 @@ import { t as tr } from '../../i18n';
 import { ReactNode, useState } from 'react';
 import { Segmented } from 'antd';
 import {
-  KeyOutlined, LockOutlined, TeamOutlined,
+  KeyOutlined, LockOutlined, TeamOutlined, UserOutlined,
 } from '@ant-design/icons';
 import { Identity } from '../../api/types';
 import {
@@ -10,12 +10,13 @@ import {
 } from '../../api/rbacPermissions';
 import { OAuthClientsPanel } from './OAuthClientsPanel';
 import { RolesPanel } from './RolesPanel';
+import { PersonaPanel } from './PersonaPanel';
 import { SecretsPanel } from './SecretsPanel';
 
 // Section Bảo mật: Vai trò (RBAC) + OAuth client + Bí mật.
 // Reader không thấy section; fine-grained chỉ thấy panel mình có quyền.
 
-type SecurityTab = 'roles' | 'oauth' | 'secrets';
+type SecurityTab = 'roles' | 'personas' | 'oauth' | 'secrets';
 
 export function SecurityPanel({ identity }: { identity: Identity }) {
   const { permissions } = usePermissions(identity);
@@ -25,6 +26,7 @@ export function SecurityPanel({ identity }: { identity: Identity }) {
   const showSecrets = tabs.includes('secret');
   const visible: SecurityTab[] = [
     ...(showRoles ? ['roles' as const] : []),
+    ...(showRoles ? ['personas' as const] : []),
     ...(showOAuth ? ['oauth' as const] : []),
     ...(showSecrets ? ['secrets' as const] : []),
   ];
@@ -43,6 +45,11 @@ export function SecurityPanel({ identity }: { identity: Identity }) {
       value: 'roles',
       label: label(<TeamOutlined aria-hidden />,
         tr('hub.securityRoles')),
+    }] : []),
+    ...(showRoles ? [{
+      value: 'personas',
+      label: label(<UserOutlined aria-hidden />,
+        tr('hub.securityPersonas')),
     }] : []),
     ...(showOAuth ? [{
       value: 'oauth',
@@ -67,6 +74,10 @@ export function SecurityPanel({ identity }: { identity: Identity }) {
       )}
       {active === 'roles' && showRoles && (
         <RolesPanel identity={identity}
+          canWrite={canWriteSecurityTab(permissions, 'roles')} />
+      )}
+      {active === 'personas' && showRoles && (
+        <PersonaPanel identity={identity}
           canWrite={canWriteSecurityTab(permissions, 'roles')} />
       )}
       {active === 'oauth' && showOAuth && (

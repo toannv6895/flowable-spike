@@ -45,6 +45,16 @@ public final class ApiPaths {
     public static final String PUBLISH_APPROVAL_REJECT =
             "/publish-approvals/{approvalId}/reject";
 
+    public static final String PERSONAS = "/personas";
+    public static final String PERSONA = "/personas/{personaKey}";
+    public static final String PERSONA_VERSIONS =
+            "/personas/{personaKey}/versions";
+    public static final String PERSONA_PREVIEW =
+            "/personas/{personaKey}/preview";
+    public static final String PERSONA_TEST_AS_USER =
+            "/personas/{personaKey}/test-as-user";
+    public static final String PERSONA_DIFF = "/personas/diff";
+
     private ApiPaths() {
     }
 }
