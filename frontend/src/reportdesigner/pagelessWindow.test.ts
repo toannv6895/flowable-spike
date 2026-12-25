@@ -125,7 +125,7 @@ describe("pageless CSS wrap/sticky", () => {
 
   it("header sticky, vùng cuộn focus được, rowindex cho window", () => {
     expect(css).toContain("position: sticky; top: 0; z-index: 3");
-    expect(viewer).toContain('aria-label="Nội dung báo cáo cuộn dài"');
+    expect(viewer).toContain("reportPanels.pagelessRegionLabel");
     expect(viewer).toContain("aria-rowcount={totalRows}");
     expect(viewer).toContain("aria-rowindex={win.start + i + 1}");
     expect(viewer).toContain("data-spacer");
@@ -160,8 +160,8 @@ describe("pageless server feed format", () => {
   it("viewer noi feed that + fallback mau co nhan", () => {
     const viewer = readFileSync(
       "src/reportdesigner/PagelessViewer.tsx", "utf8");
-    expect(viewer).toContain("Dữ liệu thật");
-    expect(viewer).toContain("Dữ liệu mẫu");
+    expect(viewer).toContain("reportPanels.pagelessRealData");
+    expect(viewer).toContain("reportPanels.pagelessSampleData");
     expect(viewer).toContain("includeTotals: true");
     expect(viewer).toContain("nextCursor");
   });

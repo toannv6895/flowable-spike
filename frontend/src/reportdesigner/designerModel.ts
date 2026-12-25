@@ -20,9 +20,10 @@ import {
 } from "./reportTypes";
 import { formatNumber, intlLocale } from "../i18n";
 import { solveTableLayout } from "./columnLayout";
+import { modelMessages } from "./messages/modelMessages";
 import {
-  liveArray, liveRecord, modelMessages, modelT, type ModelMessageKey,
-} from "./messages/modelMessages";
+  liveArray, liveRecord, modelT, type ModelMessageKey,
+} from "./messages/modelT";
 
 /** Pure designer state operations. Every edit returns a new definition so
  * the component stays a thin view and undo/history can layer on top.

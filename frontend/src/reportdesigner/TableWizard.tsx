@@ -109,27 +109,27 @@ export function TableWizard({ open, def, onCancel, onOk }: {
         <HolderOutlined aria-hidden className="rd-grip" />
         <span className="rd-field-name">{field.label}</span>
         {field.sensitive && (
-          <LockOutlined aria-label={t('reportDesigner.panels.table.sensitiveField' as never)} className="rd-sensitive" />
+          <LockOutlined aria-label={t('reportPanels.tableSensitiveField')} className="rd-sensitive" />
         )}
         <span className="rd-field-type">
           {FIELD_TYPE_LABEL[field.type] ?? field.type}
         </span>
         {index != null && (
           <>
-            <Tooltip title={t('reportDesigner.panels.table.moveUpTip' as never)}>
-              <Button type="text" size="small" aria-label={t('reportDesigner.panels.table.moveUp' as never)}
+            <Tooltip title={t('reportPanels.tableMoveUpTip')}>
+              <Button type="text" size="small" aria-label={t('reportPanels.tableMoveUp')}
                 icon={<ArrowUpOutlined aria-hidden />}
                 disabled={index === 0}
                 onClick={() => moveColumn(index, -1)} />
             </Tooltip>
-            <Tooltip title={t('reportDesigner.panels.table.moveDownTip' as never)}>
-              <Button type="text" size="small" aria-label={t('reportDesigner.panels.table.moveDown' as never)}
+            <Tooltip title={t('reportPanels.tableMoveDownTip')}>
+              <Button type="text" size="small" aria-label={t('reportPanels.tableMoveDown')}
                 icon={<ArrowDownOutlined aria-hidden />}
                 disabled={index === columns.length - 1}
                 onClick={() => moveColumn(index, 1)} />
             </Tooltip>
-            <Tooltip title={t('reportDesigner.panels.table.removeColumn' as never)}>
-              <Button type="text" size="small" danger aria-label={t('reportDesigner.panels.table.removeColumn' as never)}
+            <Tooltip title={t('reportPanels.tableRemoveColumn')}>
+              <Button type="text" size="small" danger aria-label={t('reportPanels.tableRemoveColumn')}
                 icon={<DeleteOutlined aria-hidden />}
                 onClick={() => setColumns(
                   columns.filter((k) => k !== fieldKey))} />
@@ -141,39 +141,39 @@ export function TableWizard({ open, def, onCancel, onOk }: {
   };
 
   return (
-    <Modal open={open} title={t('reportDesigner.panels.table.title' as never)} width={720} destroyOnHidden
+    <Modal open={open} title={t('reportPanels.tableTitle')} width={720} destroyOnHidden
       onCancel={onCancel}
       footer={[
-        <Button key="cancel" onClick={onCancel}>{t('reportDesigner.panels.common.cancel' as never)}</Button>,
+        <Button key="cancel" onClick={onCancel}>{t('reportPanels.commonCancel')}</Button>,
         step > 0 && (
           <Button key="back" onClick={() => setStep(step - 1)}>
-            {t('reportDesigner.panels.table.back' as never)}
+            {t('reportPanels.tableBack')}
           </Button>
         ),
         step < 2 ? (
           <Button key="next" type="primary" disabled={columns.length === 0}
             onClick={() => setStep(step + 1)}>
-            {t('reportDesigner.panels.table.next' as never)}
+            {t('reportPanels.tableNext')}
           </Button>
         ) : (
           <Button key="ok" type="primary" disabled={columns.length === 0}
             onClick={finish}>
-            {t('reportDesigner.panels.table.create' as never)}
+            {t('reportPanels.tableCreate')}
           </Button>
         ),
       ]}>
       <Steps size="small" current={step} className="rd-wizard-steps"
         items={[
-          { title: t('reportDesigner.panels.table.stepColumns' as never) }, { title: t('reportDesigner.panels.table.stepGroupSort' as never) },
-          { title: t('reportDesigner.panels.table.stepTotals' as never) },
+          { title: t('reportPanels.tableStepColumns') }, { title: t('reportPanels.tableStepGroupSort') },
+          { title: t('reportPanels.tableStepTotals') },
         ]} />
       {step === 0 && (
         <div className="rd-wizard">
           <div className="rd-wizard-col">
-            <div className="rd-wizard-head">{t('reportDesigner.panels.table.dataFields' as never)}</div>
+            <div className="rd-wizard-head">{t('reportPanels.tableDataFields')}</div>
             <div className="rd-wizard-list">
               {def.dataset.fields.length === 0 && (
-                <p className="rd-muted">{t('reportDesigner.panels.table.noSource' as never)}</p>
+                <p className="rd-muted">{t('reportPanels.tableNoSource')}</p>
               )}
               {def.dataset.fields.map((field) => (
                 <label key={field.key} className="rd-wizard-check">
@@ -184,7 +184,7 @@ export function TableWizard({ open, def, onCancel, onOk }: {
                       : columns.filter((k) => k !== field.key))} />
                   <span className="rd-field-name">{field.label}</span>
                   {field.sensitive && (
-                    <LockOutlined aria-label={t('reportDesigner.panels.table.sensitiveField' as never)}
+                    <LockOutlined aria-label={t('reportPanels.tableSensitiveField')}
                       className="rd-sensitive" />
                   )}
                   <span className="rd-field-type">
@@ -196,16 +196,16 @@ export function TableWizard({ open, def, onCancel, onOk }: {
           </div>
           <div className="rd-wizard-col">
             <div className="rd-wizard-head">
-              {t('reportDesigner.panels.table.columnsInTable' as never, [columns.length])}
+              {t('reportPanels.tableColumnsInTable', [columns.length])}
             </div>
             <div className="rd-wizard-list">
               {columns.length === 0
-                ? <p className="rd-muted">{t('reportDesigner.panels.table.selectAtLeastOne' as never)}</p>
+                ? <p className="rd-muted">{t('reportPanels.tableSelectAtLeastOne')}</p>
                 : columns.map((key, i) => fieldRow(key, i))}
             </div>
             <label className="rd-switch-row">
-              <span>{t('reportDesigner.panels.table.repeatHeader' as never)}</span>
-              <Switch size="small" checked={repeatHeader} aria-label={t('reportDesigner.panels.table.repeatHeader' as never)}
+              <span>{t('reportPanels.tableRepeatHeader')}</span>
+              <Switch size="small" checked={repeatHeader} aria-label={t('reportPanels.tableRepeatHeader')}
                 onChange={setRepeatHeader} />
             </label>
           </div>
@@ -215,10 +215,10 @@ export function TableWizard({ open, def, onCancel, onOk }: {
         <div className="rd-wizard-single">
           {[0, 1].map((level) => (
             <label key={level} className="rd-row">
-              <span>{t('reportDesigner.panels.table.groupLevel' as never, [level + 1])}</span>
+              <span>{t('reportPanels.tableGroupLevel', [level + 1])}</span>
               <Select size="small" allowClear showSearch
-                aria-label={t('reportDesigner.panels.table.groupLevel' as never, [level + 1])}
-                placeholder={t('reportDesigner.panels.table.noGroup' as never)}
+                aria-label={t('reportPanels.tableGroupLevel', [level + 1])}
+                placeholder={t('reportPanels.tableNoGroup')}
                 value={groups[level]}
                 options={def.dataset.fields
                   .filter((f) => !groups.includes(f.key)
@@ -233,10 +233,10 @@ export function TableWizard({ open, def, onCancel, onOk }: {
             </label>
           ))}
           <label className="rd-row">
-            <span>{t('reportDesigner.panels.table.sortBy' as never)}</span>
+            <span>{t('reportPanels.tableSortBy')}</span>
             <span className="rd-inline">
               <Select size="small" allowClear showSearch
-                aria-label={t('reportDesigner.panels.table.sortBy' as never)} placeholder={t('reportDesigner.panels.table.originalOrder' as never)}
+                aria-label={t('reportPanels.tableSortBy')} placeholder={t('reportPanels.tableOriginalOrder')}
                 className="rd-grow" value={sortField}
                 options={def.dataset.fields
                   .filter((f) => !groups.includes(f.key))
@@ -245,20 +245,20 @@ export function TableWizard({ open, def, onCancel, onOk }: {
               <Segmented size="small" value={sortDir}
                 onChange={(v) => setSortDir(v as "ASC" | "DESC")}
                 options={[
-                  { value: "ASC", label: t('reportDesigner.panels.table.asc' as never) },
-                  { value: "DESC", label: t('reportDesigner.panels.table.desc' as never) },
+                  { value: "ASC", label: t('reportPanels.tableAsc') },
+                  { value: "DESC", label: t('reportPanels.tableDesc') },
                 ]} />
             </span>
           </label>
           {groups.length > 0 && (
-            <p className="rd-muted">{t('reportDesigner.panels.table.groupSortNote' as never, [groups.map((g) => fieldLabel(def, g)).join(t('reportDesigner.panels.table.groupJoiner' as never))])}</p>
+            <p className="rd-muted">{t('reportPanels.tableGroupSortNote', [groups.map((g) => fieldLabel(def, g)).join(t('reportPanels.tableGroupJoiner'))])}</p>
           )}
         </div>
       )}
       {step === 2 && (
         <div className="rd-wizard-single">
           {numericColumns.length === 0 && (
-            <p className="rd-muted">{t('reportDesigner.panels.table.noNumeric' as never)}</p>
+            <p className="rd-muted">{t('reportPanels.tableNoNumeric')}</p>
           )}
           {numericColumns.map((fieldKey) => (
             <div key={fieldKey} className="rd-total-row">
@@ -272,10 +272,10 @@ export function TableWizard({ open, def, onCancel, onOk }: {
                 const disabled = scope === "GROUP" && groups.length === 0;
                 return (
                   <label key={scope} className="rd-total-scope">
-                    <span>{scope === "GROUP" ? t('reportDesigner.panels.table.groupTotal' as never) : t('reportDesigner.panels.table.grandTotal' as never)}</span>
+                    <span>{scope === "GROUP" ? t('reportPanels.tableGroupTotal') : t('reportPanels.tableGrandTotal')}</span>
                     <Select size="small" allowClear disabled={disabled}
-                      aria-label={t('reportDesigner.panels.table.totalForField' as never, [scope === "GROUP" ? t('reportDesigner.panels.table.groupTotal' as never) : t('reportDesigner.panels.table.grandTotal' as never), fieldLabel(def, fieldKey)])}
-                      placeholder={disabled ? t('reportDesigner.panels.table.notGrouped' as never) : t('reportDesigner.panels.table.noTotal' as never)}
+                      aria-label={t('reportPanels.tableTotalForField', [scope === "GROUP" ? t('reportPanels.tableGroupTotal') : t('reportPanels.tableGrandTotal'), fieldLabel(def, fieldKey)])}
+                      placeholder={disabled ? t('reportPanels.tableNotGrouped') : t('reportPanels.tableNoTotal')}
                       value={current?.aggregate}
                       options={AGGREGATES.map((a) => ({
                         value: a, label: AGGREGATE_LABEL[a],
@@ -288,7 +288,7 @@ export function TableWizard({ open, def, onCancel, onOk }: {
             </div>
           ))}
           <p className="rd-muted">
-            <PlusOutlined aria-hidden /> {t('reportDesigner.panels.table.addTotalLater' as never)}
+            <PlusOutlined aria-hidden /> {t('reportPanels.tableAddTotalLater')}
           </p>
         </div>
       )}

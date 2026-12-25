@@ -1,5 +1,3 @@
-import { getLocale, t } from "../../i18n";
-
 /**
  * Message fragment for the report designer model/logic layer
  * (designerModel, designerUi, reportTypes, elementCatalog,
@@ -169,7 +167,7 @@ export const modelMessages = {
     "reportDesigner.columnHidden": "{0} cột đang ẩn, không chiếm chiều rộng",
     "reportDesigner.columnNoneVisible": "Bảng không còn cột nào hiển thị",
     "reportDesigner.columnMinGtPreferred": "Chiều rộng tối thiểu lớn hơn chiều rộng ưu tiên",
-    "reportDesigner.columnOverflow": "Tổng cột vượt chiều rộng dùng được; sửa thiết kế hoặc chọn cách xử lý tràn",
+    "reportDesigner.columnOverflowIssue": "Tổng cột vượt chiều rộng dùng được; sửa thiết kế hoặc chọn cách xử lý tràn",
     "reportDesigner.columnOverflowMin": "Thu hẹp tới chiều rộng tối thiểu vẫn vượt trang; không cắt cột",
     "reportDesigner.columnOverflowLandscape": "Xoay ngang trang vẫn không đủ chỗ cho các cột",
     "reportDesigner.columnOverflowColumn": "Một cột rộng hơn trang và không thu hẹp được; không cắt cột",
@@ -380,7 +378,7 @@ export const modelMessages = {
     "reportDesigner.columnHidden": "{0} columns are hidden and take no width",
     "reportDesigner.columnNoneVisible": "The table has no visible columns left",
     "reportDesigner.columnMinGtPreferred": "The minimum width is greater than the preferred width",
-    "reportDesigner.columnOverflow": "The columns exceed the usable width; fix the design or choose an overflow handling option",
+    "reportDesigner.columnOverflowIssue": "The columns exceed the usable width; fix the design or choose an overflow handling option",
     "reportDesigner.columnOverflowMin": "Shrinking to the minimum width still exceeds the page; columns are not cut",
     "reportDesigner.columnOverflowLandscape": "Turning the page landscape still does not leave enough room for the columns",
     "reportDesigner.columnOverflowColumn": "A column is wider than the page and cannot shrink; columns are not cut",
@@ -436,80 +434,3 @@ export const modelMessages = {
   },
 } as const;
 
-export type ModelMessageKey = keyof typeof modelMessages.vi;
-
-/**
- * Resolve a model-layer message in the current locale.
- *
- * Goes through the central `t()` once the integrator has spread
- * `modelMessages` into messages.ts. Until then `t()` falls back to
- * the key itself, so fall back to this fragment (same source text)
- * to keep this branch usable and testable on its own. After the
- * spread the central dictionary wins and the fallback never fires
- * for a present key.
- */
-export function modelT(
-  key: ModelMessageKey,
-  params?: readonly unknown[],
-): string {
-  const central = t(key as never, params);
-  if (central !== key) return central;
-  const template = modelMessages[getLocale()][key]
-    ?? modelMessages.en[key] ?? key;
-  if (!params?.length) return template;
-  return template.replace(/\{(\d+)\}/g, (match, index: string) => {
-    const value = params[Number(index)];
-    return value === undefined ? match : String(value);
-  });
-}
-
-/**
- * Live label record: `record[key]` resolves through `labelOf` at
- * read time, so a module-level constant never freezes the locale
- * that was active at import. `Object.keys/entries`, spread and
- * `in` behave like a plain record with the given keys. Prefer the
- * getter functions (bandLabel, elementLabel, ...) in new code;
- * these records keep existing direct readers working unchanged.
- */
-export function liveRecord<K extends string>(
-  keys: readonly K[],
-  labelOf: (key: K) => string,
-): Record<K, string> {
-  const keySet = new Set<string>(keys);
-  return new Proxy({} as Record<K, string>, {
-    get: (_target, prop) =>
-      typeof prop === "string" && keySet.has(prop)
-        ? labelOf(prop as K)
-        : undefined,
-    has: (_target, prop) =>
-      typeof prop === "string" && keySet.has(prop),
-    ownKeys: () => [...keys],
-    getOwnPropertyDescriptor: (_target, prop) =>
-      typeof prop === "string" && keySet.has(prop)
-        ? {
-          enumerable: true, configurable: true,
-          value: labelOf(prop as K),
-        }
-        : undefined,
-  });
-}
-
-/**
- * Live label array: every read rebuilds through `build`, so labels
- * follow the current locale. map/filter/find/length/spread/iterate
- * behave like the freshly built array. Prefer the getter functions
- * (functionCatalog, elementGroups, ...) in new code.
- */
-export function liveArray<T>(build: () => T[]): T[] {
-  return new Proxy([] as T[], {
-    get: (_target, prop) => {
-      const arr = build();
-      const value = Reflect.get(arr, prop, arr);
-      return typeof value === "function" ? value.bind(arr) : value;
-    },
-    has: (_target, prop) => Reflect.has(build(), prop),
-    ownKeys: () => Reflect.ownKeys(build()),
-    getOwnPropertyDescriptor: (_target, prop) =>
-      Reflect.getOwnPropertyDescriptor(build(), prop),
-  });
-}

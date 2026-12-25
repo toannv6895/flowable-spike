@@ -1,6 +1,6 @@
 import {
   liveArray, modelT, type ModelMessageKey,
-} from "./messages/modelMessages";
+} from "./messages/modelT";
 import type { ElementType } from "./reportTypes";
 
 /** Palette catalog: the frozen 23 element types in 5 groups

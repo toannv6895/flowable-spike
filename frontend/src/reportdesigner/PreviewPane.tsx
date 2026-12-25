@@ -88,9 +88,9 @@ export default function PreviewPane({ url, loading, error, onRetry }: {
   if (loading) {
     return (
       <div className="rd-preview">
-        <div className="rd-preview-skeleton" aria-label={t('reportDesigner.panels.preview.creating' as never)}>
+        <div className="rd-preview-skeleton" aria-label={t('reportPanels.previewCreating')}>
           <Spin size="large" />
-          <span>{t('reportDesigner.panels.preview.creating' as never)}</span>
+          <span>{t('reportPanels.previewCreating')}</span>
         </div>
       </div>
     );
@@ -100,10 +100,10 @@ export default function PreviewPane({ url, loading, error, onRetry }: {
       <div className="rd-preview">
         <div className="rd-empty rd-preview-empty" role="alert">
           <WarningOutlined aria-hidden />
-          <span>{error ?? t('reportDesigner.panels.preview.openFailed' as never)}</span>
+          <span>{error ?? t('reportPanels.previewOpenFailed')}</span>
           <Button size="small" type="primary"
             icon={<ReloadOutlined aria-hidden />} onClick={onRetry}>
-            {t('reportDesigner.panels.preview.retry' as never)}
+            {t('reportPanels.previewRetry')}
           </Button>
         </div>
       </div>
@@ -114,9 +114,9 @@ export default function PreviewPane({ url, loading, error, onRetry }: {
       <div className="rd-preview">
         <div className="rd-empty rd-preview-empty">
           <EyeOutlined aria-hidden />
-          <span>{t('reportDesigner.panels.preview.none' as never)}</span>
+          <span>{t('reportPanels.previewNone')}</span>
           <Button size="small" type="primary" onClick={onRetry}>
-            {t('reportDesigner.panels.preview.action' as never)}
+            {t('reportPanels.previewAction')}
           </Button>
         </div>
       </div>
@@ -135,37 +135,37 @@ export default function PreviewPane({ url, loading, error, onRetry }: {
   return (
     <div className="rd-preview-wrap">
       <div className="rd-preview-bar">
-        {iconBtn(t('reportDesigner.panels.preview.prevPage' as never), <LeftOutlined aria-hidden />,
+        {iconBtn(t('reportPanels.previewPrevPage'), <LeftOutlined aria-hidden />,
           () => setPage((p) => Math.max(1, p - 1)), page <= 1)}
         <span className="rd-preview-page" aria-live="polite">
           {numPages ? `${page} / ${numPages}` : "…"}
         </span>
-        {iconBtn(t('reportDesigner.panels.preview.nextPage' as never), <RightOutlined aria-hidden />,
+        {iconBtn(t('reportPanels.previewNextPage'), <RightOutlined aria-hidden />,
           () => setPage((p) => Math.min(numPages, p + 1)),
           page >= numPages)}
         <span className="rd-divider" aria-hidden />
-        {iconBtn(t('reportDesigner.panels.preview.zoomOut' as never), <ZoomOutOutlined aria-hidden />,
+        {iconBtn(t('reportPanels.previewZoomOut'), <ZoomOutOutlined aria-hidden />,
           () => setZoomIndex((i) => Math.max(0, i - 1)), zoomIndex === 0)}
-        <button type="button" className="rd-zoom" title={t('reportDesigner.panels.preview.fitWidth' as never)}
+        <button type="button" className="rd-zoom" title={t('reportPanels.previewFitWidth')}
           onClick={() => setZoomIndex(2)}>
           {Math.round(zoom * 100)}%
         </button>
-        {iconBtn(t('reportDesigner.panels.preview.zoomIn' as never), <ZoomInOutlined aria-hidden />,
+        {iconBtn(t('reportPanels.previewZoomIn'), <ZoomInOutlined aria-hidden />,
           () => setZoomIndex((i) => Math.min(ZOOMS.length - 1, i + 1)),
           zoomIndex === ZOOMS.length - 1)}
         <span className="rd-divider" aria-hidden />
         <Input size="small" allowClear className="rd-preview-search"
           prefix={<SearchOutlined aria-hidden />}
-          placeholder={t('reportDesigner.panels.preview.search' as never)} aria-label={t('reportDesigner.panels.preview.search' as never)}
+          placeholder={t('reportPanels.previewSearch')} aria-label={t('reportPanels.previewSearch')}
           value={query} onChange={(e) => void search(e.target.value)} />
         {query.trim().length >= 2 && (
           <span className="rd-preview-matches" aria-live="polite">
-            {matches.length ? t('reportDesigner.panels.preview.matchPages' as never, [matches.length])
-              : t('reportDesigner.panels.preview.noMatch' as never)}
+            {matches.length ? t('reportPanels.previewMatchPages', [matches.length])
+              : t('reportPanels.previewNoMatch')}
           </span>
         )}
         <span className="rd-grow" />
-        {iconBtn(t('reportDesigner.panels.preview.reload' as never), <ReloadOutlined aria-hidden />,
+        {iconBtn(t('reportPanels.previewReload'), <ReloadOutlined aria-hidden />,
           onRetry)}
       </div>
       <Document file={url} suspense={false}
@@ -174,7 +174,7 @@ export default function PreviewPane({ url, loading, error, onRetry }: {
           <div className="rd-preview">
             <div className="rd-empty rd-preview-empty" role="alert">
               <WarningOutlined aria-hidden />
-              <span>{t('reportDesigner.panels.preview.openFailed' as never)}</span>
+              <span>{t('reportPanels.previewOpenFailed')}</span>
             </div>
           </div>
         )}
@@ -186,11 +186,11 @@ export default function PreviewPane({ url, loading, error, onRetry }: {
         onLoadError={() => setFailed(true)}>
         <div className="rd-preview-body">
           {numPages > 1 && (
-            <div className="rd-thumbs" aria-label={t('reportDesigner.panels.preview.pages' as never)}>
+            <div className="rd-thumbs" aria-label={t('reportPanels.previewPages')}>
               {Array.from({ length: numPages }, (_, i) => i + 1).map((n) => (
                 <button key={n} type="button"
                   className={`rd-thumb${n === page ? " active" : ""}`}
-                  aria-label={t('reportDesigner.panels.preview.pageN' as never, [n])} aria-current={n === page}
+                  aria-label={t('reportPanels.previewPageN', [n])} aria-current={n === page}
                   onClick={() => setPage(n)}>
                   <Page pageNumber={n} width={92} suspense={false}
                     renderAnnotationLayer={false} renderTextLayer={false} />

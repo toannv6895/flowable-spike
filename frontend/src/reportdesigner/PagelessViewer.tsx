@@ -126,9 +126,9 @@ export default function PagelessViewer({ value, parameters = {},
       const status = (error as { status?: number })?.status;
       const message = error instanceof Error ? error.message : "";
       setFeedState({ ...SAMPLE_STATE, notice: status === 403
-        ? { key: "pageless.noExportPermission" }
+        ? { key: "pagelessNoExportPermission" }
         : message ? { text: message }
-          : { key: "pageless.noRealData" } });
+          : { key: "pagelessNoRealData" } });
     });
     // value identity changes on every edit; signature gates refetch.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -168,7 +168,7 @@ export default function PagelessViewer({ value, parameters = {},
     }).catch(() => {
       if (requestToken.current !== token) return;
       setFeedState((prev) => ({ ...prev, nextCursor: null,
-        notice: { key: "pageless.loadMoreFailed" } }));
+        notice: { key: "pagelessLoadMoreFailed" } }));
     }).finally(() => {
       loadingMoreRef.current = false;
       setLoadingMore(false);
@@ -248,7 +248,7 @@ export default function PagelessViewer({ value, parameters = {},
         const field = fieldOf(element.expression?.ref);
         return (
           <div className="rd-pl-field">
-            <span>{field?.label ?? t('reportDesigner.panels.pageless.fieldFallback' as never)}</span>
+            <span>{field?.label ?? t('reportPanels.pagelessFieldFallback')}</span>
             <strong>{cellText(field, row)}</strong>
           </div>
         );
@@ -258,11 +258,11 @@ export default function PagelessViewer({ value, parameters = {},
       case "SHAPE":
         return <div className="rd-pl-shape" aria-hidden />;
       case "PAGE_NUMBER":
-        return <div className="rd-pl-muted">{t('reportDesigner.panels.pageless.noPagination' as never)}</div>;
+        return <div className="rd-pl-muted">{t('reportPanels.pagelessNoPagination')}</div>;
       case "CHART":
         return (
           <div className="rd-pl-chart" role="img"
-            aria-label={element.chart?.title ?? t('reportDesigner.panels.pageless.chart' as never)}>
+            aria-label={element.chart?.title ?? t('reportPanels.pagelessChart')}>
             {[45, 70, 55, 90, 65, 80].map((h, i) => (
               <span key={i} style={{ height: `${h}%` }} />
             ))}
@@ -270,30 +270,30 @@ export default function PagelessViewer({ value, parameters = {},
         );
       case "BARCODE":
         return (
-          <div className="rd-pl-code" aria-label={t('reportDesigner.panels.pageless.barcode' as never)}>
+          <div className="rd-pl-code" aria-label={t('reportPanels.pagelessBarcode')}>
             <BarcodeOutlined aria-hidden />
             <span className="rd-barcode" aria-hidden />
           </div>
         );
       case "QR_CODE":
         return (
-          <div className="rd-pl-code rd-pl-qr" aria-label={t('reportDesigner.panels.pageless.qrCode' as never)}>
+          <div className="rd-pl-code rd-pl-qr" aria-label={t('reportPanels.pagelessQrCode')}>
             <QrcodeOutlined aria-hidden />
           </div>
         );
       case "IMAGE":
         return (
           <div className="rd-pl-image">
-            <PictureOutlined aria-hidden /> {t('reportDesigner.panels.pageless.image' as never)}
+            <PictureOutlined aria-hidden /> {t('reportPanels.pagelessImage')}
           </div>
         );
       case "DATE_TIME":
-        return <div className="rd-pl-muted">{t('reportDesigner.panels.pageless.sampleDateTime' as never)}</div>;
+        return <div className="rd-pl-muted">{t('reportPanels.pagelessSampleDateTime')}</div>;
       case "CHECKBOX":
         return (
           <div className="rd-pl-field">
-            <span>{element.checkbox?.label ?? t('reportDesigner.panels.pageless.checkboxFallback' as never)}</span>
-            <strong>{row % 2 ? t('reportDesigner.panels.pageless.no' as never) : t('reportDesigner.panels.pageless.yes' as never)}</strong>
+            <span>{element.checkbox?.label ?? t('reportPanels.pagelessCheckboxFallback')}</span>
+            <strong>{row % 2 ? t('reportPanels.pagelessNo') : t('reportPanels.pagelessYes')}</strong>
           </div>
         );
       case "TABLE":
@@ -336,7 +336,7 @@ export default function PagelessViewer({ value, parameters = {},
       (sum, c) => sum + (c.widthMm ?? 0), 0);
     const hasFooter = columns.some((c) => c.footerExpression);
     if (!columns.length) {
-      return <div className="rd-pl-muted">{t('reportDesigner.panels.pageless.noFields' as never)}</div>;
+      return <div className="rd-pl-muted">{t('reportPanels.pagelessNoFields')}</div>;
     }
     const visibleIndices = real
       ? Array.from({ length: win.end - win.start },
@@ -368,7 +368,7 @@ export default function PagelessViewer({ value, parameters = {},
                   background: style.headerBackgroundColor,
                   color: style.headerColor,
                   fontWeight: style.headerBold ? 700 : 400,
-                }}>{table?.rowNumber?.label ?? t('reportDesigner.panels.pageless.rowNumber' as never)}</th>
+                }}>{table?.rowNumber?.label ?? t('reportPanels.pagelessRowNumber')}</th>
               )}
               {columns.map((c) => (
                 <th key={c.key}
@@ -384,7 +384,7 @@ export default function PagelessViewer({ value, parameters = {},
                   }}>
                   {real && c.field ? (
                     <button type="button" className="rd-pl-sort"
-                      aria-label={t('reportDesigner.panels.pageless.sortByField' as never, [c.label])}
+                      aria-label={t('reportPanels.pagelessSortByField', [c.label])}
                       onClick={() => toggleSort(c.field!.key)}>
                       {c.label}
                       {sort?.field === c.field.key && (
@@ -419,7 +419,7 @@ export default function PagelessViewer({ value, parameters = {},
                       className={c.align === "RIGHT" ? "num" : undefined}>
                       {loaded
                         ? cellText(c.field, row)
-                        : colIndex === 0 ? t('reportDesigner.panels.pageless.loadingRows' as never) : ""}
+                        : colIndex === 0 ? t('reportPanels.pagelessLoadingRows') : ""}
                     </td>
                   ))}
                 </tr>
@@ -434,7 +434,7 @@ export default function PagelessViewer({ value, parameters = {},
             {totalRows === 0 && (
               <tr>
                 <td colSpan={columns.length + (showStt ? 1 : 0)} className="rd-pl-empty-cell">
-                  {t('reportDesigner.panels.pageless.noMatchingRows' as never)}
+                  {t('reportPanels.pagelessNoMatchingRows')}
                 </td>
               </tr>
             )}
@@ -453,7 +453,7 @@ export default function PagelessViewer({ value, parameters = {},
                         : pagelessFooterValue(value.dataset.fields,
                           c.footerExpression, sampleRows,
                           (f, row) => sampleValue(f, row))
-                      : i === 0 ? t('reportDesigner.panels.pageless.grandTotal' as never) : ""}
+                      : i === 0 ? t('reportPanels.pagelessGrandTotal') : ""}
                   </td>
                 ))}
               </tr>
@@ -466,40 +466,40 @@ export default function PagelessViewer({ value, parameters = {},
 
   const num = (n: number) => n.toLocaleString(intlLocale(locale));
   const countLabel = !value.dataset.fields.length
-    ? t('reportDesigner.panels.pageless.noFields' as never)
+    ? t('reportPanels.pagelessNoFields')
     : feedState.status === "loading"
-      ? t('reportDesigner.panels.pageless.loadingReal' as never)
+      ? t('reportPanels.pagelessLoadingReal')
       : real
-        ? t('reportDesigner.panels.pageless.realCount' as never, [num(totalRows)])
+        ? t('reportPanels.pagelessRealCount', [num(totalRows)])
           + (feedState.rows.length < totalRows
-            ? t('reportDesigner.panels.pageless.loadedCount' as never, [num(feedState.rows.length)]) : "")
+            ? t('reportPanels.pagelessLoadedCount', [num(feedState.rows.length)]) : "")
           + (feedState.totalsTruncated
-            ? t('reportDesigner.panels.pageless.totalsTruncated' as never) : "")
-        : t('reportDesigner.panels.pageless.sampleCount' as never, [num(sampleRows.length), num(rowCount)]);
+            ? t('reportPanels.pagelessTotalsTruncated') : "")
+        : t('reportPanels.pagelessSampleCount', [num(sampleRows.length), num(rowCount)]);
 
   return (
     <div className="rd-pageless" data-region="report.pageless">
       <div className="rd-pl-toolbar">
         <Input size="small" allowClear className="rd-pl-search"
           prefix={<SearchOutlined aria-hidden />}
-          placeholder={canReal ? t('reportDesigner.panels.pageless.filterReal' as never) : t('reportDesigner.panels.pageless.filterSample' as never)}
-          aria-label={canReal ? t('reportDesigner.panels.pageless.filterReal' as never) : t('reportDesigner.panels.pageless.filterSample' as never)}
+          placeholder={canReal ? t('reportPanels.pagelessFilterReal') : t('reportPanels.pagelessFilterSample')}
+          aria-label={canReal ? t('reportPanels.pagelessFilterReal') : t('reportPanels.pagelessFilterSample')}
           value={query} onChange={(e) => setQuery(e.target.value)} />
         <span className={`rd-pl-badge${real ? " real" : ""}`}>
-          {real ? t('reportDesigner.panels.pageless.realData' as never) : t('reportDesigner.panels.pageless.sampleData' as never)}
+          {real ? t('reportPanels.pagelessRealData') : t('reportPanels.pagelessSampleData')}
         </span>
         <span className="rd-pl-count">{countLabel}</span>
         {feedState.notice && (
           <span className="rd-pl-notice" role="status">
             {"key" in feedState.notice
-              ? t(`reportDesigner.panels.${feedState.notice.key}` as never)
+              ? t(`reportPanels.${feedState.notice.key}` as never)
               : feedState.notice.text}
           </span>
         )}
       </div>
       <div className="rd-pl-scroll" ref={scrollRef} onScroll={onScroll}
         tabIndex={0} role="region"
-        aria-label={t('reportDesigner.panels.pageless.regionLabel' as never)}>
+        aria-label={t('reportPanels.pagelessRegionLabel')}>
         <div className="rd-pl-sheet">
           {sections.filter((s) => !s.hidden).map((section) => (
             <section key={section.key} className="rd-pl-section"

@@ -1,6 +1,6 @@
 import {
   liveArray, liveRecord, modelT, type ModelMessageKey,
-} from "./messages/modelMessages";
+} from "./messages/modelT";
 import type { BandType, ElementType } from "./reportTypes";
 
 /** Shared labels/presets for the report designer surfaces. Visible

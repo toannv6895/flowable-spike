@@ -548,7 +548,7 @@ export default function ReportDesigner({
     if (editing?.elementKey === element.key) {
       return (
         <Input size="small" autoFocus className="rd-inline-edit"
-          aria-label={t('reportDesigner.editContent' as never)} value={editing.text}
+          aria-label={t('reportDesigner.editContent')} value={editing.text}
           onChange={(e) => setEditing({ ...editing, text: e.target.value })}
           onBlur={() => {
             emit(updateElement(value, editing.bandKey, editing.elementKey,
@@ -564,11 +564,11 @@ export default function ReportDesigner({
     }
     switch (element.type) {
       case "LINE": return <span className="rd-line" />;
-      case "PAGE_NUMBER": return <span>{element.pageNumber?.mode === "CURRENT_TOTAL" ? t('reportDesigner.pageNumberSampleTotal' as never) : t('reportDesigner.pageNumberSample' as never)}</span>;
+      case "PAGE_NUMBER": return <span>{element.pageNumber?.mode === "CURRENT_TOTAL" ? t('reportDesigner.pageNumberSampleTotal') : t('reportDesigner.pageNumberSample')}</span>;
       case "IMAGE":
         return (
           <span className="rd-placeholder">
-            <PictureOutlined aria-hidden /> {t('reportDesigner.imagePlaceholder' as never)}
+            <PictureOutlined aria-hidden /> {t('reportDesigner.imagePlaceholder')}
           </span>
         );
       case "CHART":
@@ -586,7 +586,7 @@ export default function ReportDesigner({
         return (
           <span className="rd-signature">
             <span className="rd-signature-line" />
-            {element.text ?? t('reportDesigner.signerPlaceholder' as never)}
+            {element.text ?? t('reportDesigner.signerPlaceholder')}
           </span>
         );
       case "FIELD": {
@@ -653,7 +653,7 @@ export default function ReportDesigner({
               {showStt && (
                 <span style={{ width: pct(sttMm), textAlign: "center",
                   ...headStyle }}>
-                  {element.table?.rowNumber?.label ?? t('reportDesigner.rowNumberDefaultLabel' as never)}
+                  {element.table?.rowNumber?.label ?? t('reportDesigner.rowNumberDefaultLabel')}
                 </span>
               )}
               {leaves.map((leaf) => (
@@ -715,7 +715,7 @@ export default function ReportDesigner({
                     }}>
                     {leaf.column.footerExpression
                       ? footerSample(value, leaf.column)
-                      : i === 0 ? t('reportDesigner.grandTotalLabel' as never) : ""}
+                      : i === 0 ? t('reportDesigner.grandTotalLabel') : ""}
                   </span>
                 ))}
               </span>
@@ -725,7 +725,7 @@ export default function ReportDesigner({
       }
       case "RICH_TEXT":
         return <span className="rd-mock-rich">{element.text
-          ?? t('reportDesigner.richTextPlaceholder' as never)}</span>;
+          ?? t('reportDesigner.richTextPlaceholder')}</span>;
       case "MATRIX":
         return (
           <span className="rd-mock-matrix" aria-hidden>
@@ -755,21 +755,21 @@ export default function ReportDesigner({
       case "MAP":
         return (
           <span className="rd-placeholder">
-            <EnvironmentOutlined aria-hidden /> {t('reportDesigner.mapPlaceholder' as never)}
+            <EnvironmentOutlined aria-hidden /> {t('reportDesigner.mapPlaceholder')}
           </span>
         );
       case "CHECKBOX":
         return (
           <span className="rd-mock-checkbox">
             <CheckSquareOutlined aria-hidden />
-            {element.checkbox?.label ?? t('reportDesigner.checkboxPlaceholder' as never)}
+            {element.checkbox?.label ?? t('reportDesigner.checkboxPlaceholder')}
           </span>
         );
       case "HYPERLINK":
         return (
           <span className="rd-mock-link">
             <LinkOutlined aria-hidden />
-            {element.text ?? t('reportDesigner.linkPlaceholder' as never)}
+            {element.text ?? t('reportDesigner.linkPlaceholder')}
           </span>
         );
       case "DATE_TIME": {
@@ -777,7 +777,7 @@ export default function ReportDesigner({
         return (
           <span className="rd-mock-datetime">
             <CalendarOutlined aria-hidden />
-            {preview.error ? t('reportDesigner.dateTimePlaceholder' as never) : preview.text}
+            {preview.error ? t('reportDesigner.dateTimePlaceholder') : preview.text}
           </span>
         );
       }
@@ -788,22 +788,22 @@ export default function ReportDesigner({
       case "TOC":
         return (
           <span className="rd-mock-toc" aria-hidden>
-            <span>{t('reportDesigner.tocItem' as never, [1])}</span><span>{t('reportDesigner.tocItem' as never, [2])}</span><span>{t('reportDesigner.tocItem' as never, [3])}</span>
+            <span>{t('reportDesigner.tocItem', [1])}</span><span>{t('reportDesigner.tocItem', [2])}</span><span>{t('reportDesigner.tocItem', [3])}</span>
           </span>
         );
       case "SUBREPORT":
         return (
           <span className="rd-placeholder">
             <SnippetsOutlined aria-hidden />
-            {element.subreport?.reportKey || t('reportDesigner.subreport' as never)}
+            {element.subreport?.reportKey || t('reportDesigner.subreport')}
           </span>
         );
       case "CONTAINER":
         return (
           <span className="rd-mock-container">
             {element.container?.children?.length
-              ? t('reportDesigner.elementCount' as never, [element.container.children.length])
-              : t('reportDesigner.containerPlaceholder' as never)}
+              ? t('reportDesigner.elementCount', [element.container.children.length])
+              : t('reportDesigner.containerPlaceholder')}
           </span>
         );
       default:
@@ -868,46 +868,46 @@ export default function ReportDesigner({
         <strong title={value.name}>{value.name}</strong>
         <span className={`rd-save-state${dirty ? " dirty" : ""}`}>
           <span className="rd-dot" aria-hidden />
-          {permissionDenied ? t('reportDesigner.noPermission' as never)
-            : readOnly ? t('reportDesigner.readOnly' as never)
-              : saving ? t('reportDesigner.saving' as never) : dirty ? t('reportDesigner.unsaved' as never) : t('reportDesigner.saved' as never)}
+          {permissionDenied ? t('reportDesigner.noPermission')
+            : readOnly ? t('reportDesigner.readOnly')
+              : saving ? t('reportDesigner.saving') : dirty ? t('reportDesigner.unsaved') : t('reportDesigner.saved')}
         </span>
       </div>
       {!permissionDenied && (<div className="rd-toolbar-group rd-toolbar-context">
         <Segmented size="small" value={mode}
           onChange={(v) => switchMode(v as Mode)}
           options={[
-            { value: "design", label: t('reportDesigner.modeDesign' as never) },
-            { value: "pageless", label: t('reportDesigner.modePageless' as never) },
-            { value: "preview", label: t('reportDesigner.modePreview' as never) },
+            { value: "design", label: t('reportDesigner.modeDesign') },
+            { value: "pageless", label: t('reportDesigner.modePageless') },
+            { value: "preview", label: t('reportDesigner.modePreview') },
           ]} />
         {mode === "design" && (
           <>
             <span className="rd-divider" aria-hidden />
-            {iconBtn(t('reportDesigner.undoShortcut' as never), <UndoOutlined aria-hidden />,
+            {iconBtn(t('reportDesigner.undoShortcut'), <UndoOutlined aria-hidden />,
               undo, { disabled: undoStack.length === 0 || locked })}
-            {iconBtn(t('reportDesigner.redoShortcut' as never), <RedoOutlined aria-hidden />,
+            {iconBtn(t('reportDesigner.redoShortcut'), <RedoOutlined aria-hidden />,
               redo, { disabled: redoStack.length === 0 || locked })}
             {selection.length > 0 && (
               <>
                 <span className="rd-divider" aria-hidden />
-                {iconBtn(t('reportDesigner.duplicateShortcut' as never), <CopyOutlined aria-hidden />,
+                {iconBtn(t('reportDesigner.duplicateShortcut'), <CopyOutlined aria-hidden />,
                   duplicateSelection, { disabled: locked })}
-                {iconBtn(t('reportDesigner.cutShortcut' as never), <ScissorOutlined aria-hidden />,
+                {iconBtn(t('reportDesigner.cutShortcut'), <ScissorOutlined aria-hidden />,
                   () => copySelection(true), { disabled: locked })}
-                {iconBtn(t('reportDesigner.pasteShortcut' as never), <SnippetsOutlined aria-hidden />,
+                {iconBtn(t('reportDesigner.pasteShortcut'), <SnippetsOutlined aria-hidden />,
                   pasteClipboard, { disabled: locked })}
-                {iconBtn(t('reportDesigner.deleteShortcut' as never), <DeleteOutlined aria-hidden />,
+                {iconBtn(t('reportDesigner.deleteShortcut'), <DeleteOutlined aria-hidden />,
                   deleteSelection, { disabled: locked, danger: true })}
               </>
             )}
             {primary && primary.type !== "TABLE" && (
               <>
                 <span className="rd-divider" aria-hidden />
-                {iconBtn(t('reportDesigner.bold' as never), <BoldOutlined aria-hidden />,
+                {iconBtn(t('reportDesigner.bold'), <BoldOutlined aria-hidden />,
                   () => patchStyle({ bold: !primaryStyle?.bold }),
                   { disabled: locked, active: primaryStyle?.bold })}
-                {iconBtn(t('reportDesigner.italic' as never), <ItalicOutlined aria-hidden />,
+                {iconBtn(t('reportDesigner.italic'), <ItalicOutlined aria-hidden />,
                   () => patchStyle({ italic: !primaryStyle?.italic }),
                   { disabled: locked, active: primaryStyle?.italic })}
               </>
@@ -915,13 +915,13 @@ export default function ReportDesigner({
             {selection.length > 0 && (
               <>
                 <span className="rd-divider" aria-hidden />
-                {iconBtn(t('reportDesigner.alignLeft' as never), <AlignLeftOutlined aria-hidden />,
+                {iconBtn(t('reportDesigner.alignLeft'), <AlignLeftOutlined aria-hidden />,
                   () => alignSelection("left"), { disabled: locked })}
-                {iconBtn(t('reportDesigner.alignCenter' as never), <AlignCenterOutlined aria-hidden />,
+                {iconBtn(t('reportDesigner.alignCenter'), <AlignCenterOutlined aria-hidden />,
                   () => alignSelection("center"), { disabled: locked })}
-                {iconBtn(t('reportDesigner.alignRight' as never), <AlignRightOutlined aria-hidden />,
+                {iconBtn(t('reportDesigner.alignRight'), <AlignRightOutlined aria-hidden />,
                   () => alignSelection("right"), { disabled: locked })}
-                {selection.length >= 3 && iconBtn(t('reportDesigner.distributeHorizontally' as never),
+                {selection.length >= 3 && iconBtn(t('reportDesigner.distributeHorizontally'),
                   <HolderOutlined aria-hidden />, distributeSelection,
                   { disabled: locked })}
               </>
@@ -932,21 +932,21 @@ export default function ReportDesigner({
                 <Button size="small" disabled={locked}
                   icon={<TableOutlined aria-hidden />}
                   onClick={() => setWizardOpen(true)}>
-                  {t('reportDesigner.columnsAndGroups' as never)}
+                  {t('reportDesigner.columnsAndGroups')}
                 </Button>
                 <Button size="small" disabled={locked}
                   icon={<CalculatorOutlined aria-hidden />}
                   onClick={() => setTotalOpen(true)}>
-                  {t('reportDesigner.addTotal' as never)}
+                  {t('reportDesigner.addTotal')}
                 </Button>
               </>
             )}
             <span className="rd-divider" aria-hidden />
-            {iconBtn(t('reportDesigner.grid5mm' as never), <BorderOutlined aria-hidden />,
+            {iconBtn(t('reportDesigner.grid5mm'), <BorderOutlined aria-hidden />,
               () => setGrid((v) => !v), { active: grid })}
-            {iconBtn(t('reportDesigner.snap' as never), <HolderOutlined aria-hidden />,
+            {iconBtn(t('reportDesigner.snap'), <HolderOutlined aria-hidden />,
               () => setSnap((v) => !v), { active: snap })}
-            {iconBtn(t('reportDesigner.rulers' as never), <LayoutOutlined aria-hidden />,
+            {iconBtn(t('reportDesigner.rulers'), <LayoutOutlined aria-hidden />,
               () => setRulers((v) => !v), { active: rulers })}
           </>
         )}
@@ -954,7 +954,7 @@ export default function ReportDesigner({
       {!permissionDenied && (<div className="rd-toolbar-group">
         {issues.length > 0 && (
           <button type="button" className="rd-issue-badge"
-            title={t('reportDesigner.openErrorList' as never)}
+            title={t('reportDesigner.openErrorList')}
             onClick={() => setShowErrors((v) => !v)}>
             {errorCount > 0
               ? <CloseCircleOutlined aria-hidden />
@@ -964,14 +964,14 @@ export default function ReportDesigner({
         )}
         {mode === "design" && (
           <>
-            {iconBtn(t('reportDesigner.zoomOut' as never), <ZoomOutOutlined aria-hidden />,
+            {iconBtn(t('reportDesigner.zoomOut'), <ZoomOutOutlined aria-hidden />,
               () => setZoom((z) =>
                 Math.max(0.5, Math.round((z - 0.1) * 10) / 10)))}
-            <button type="button" className="rd-zoom" title={t('reportDesigner.fitPage' as never)}
+            <button type="button" className="rd-zoom" title={t('reportDesigner.fitPage')}
               onClick={fitZoom}>
               {Math.round(zoom * 100)}%
             </button>
-            {iconBtn(t('reportDesigner.zoomIn' as never), <ZoomInOutlined aria-hidden />,
+            {iconBtn(t('reportDesigner.zoomIn'), <ZoomInOutlined aria-hidden />,
               () => setZoom((z) =>
                 Math.min(1.6, Math.round((z + 0.1) * 10) / 10)))}
           </>
@@ -980,13 +980,13 @@ export default function ReportDesigner({
           <Button size="small" icon={<PrinterOutlined aria-hidden />}
             disabled={permissionDenied}
             onClick={() => onPrint(value, paramValues)}>
-            {t('reportDesigner.print' as never)}
+            {t('reportDesigner.print')}
           </Button>
         )}
         <Button size="small" icon={<DownloadOutlined aria-hidden />}
           disabled={permissionDenied}
           onClick={() => setExportOpen(true)}>
-          {t('reportDesigner.export' as never)}
+          {t('reportDesigner.export')}
         </Button>
         {onSave && (
           <Button size="small" type="primary" loading={saving}
@@ -994,7 +994,7 @@ export default function ReportDesigner({
             icon={dirty ? <SaveOutlined aria-hidden />
               : <CheckOutlined aria-hidden />}
             onClick={() => onSave(value)}>
-            {t('reportDesigner.save' as never)}
+            {t('reportDesigner.save')}
           </Button>
         )}
       </div>)}
@@ -1002,12 +1002,12 @@ export default function ReportDesigner({
   );
 
   const leftRail = (
-    <div className="rd-rail" role="tablist" aria-label={t('reportDesigner.leftPanel' as never)}>
+    <div className="rd-rail" role="tablist" aria-label={t('reportDesigner.leftPanel')}>
       {([
-        ["add", t('reportDesigner.elementsTab' as never), <AppstoreOutlined aria-hidden />],
-        ["data", t('reportDesigner.data' as never), <DatabaseOutlined aria-hidden />],
-        ["structure", t('reportDesigner.structure' as never), <ApartmentOutlined aria-hidden />],
-        ["templates", t('reportDesigner.templatesTab' as never), <LayoutOutlined aria-hidden />],
+        ["add", t('reportDesigner.elementsTab'), <AppstoreOutlined aria-hidden />],
+        ["data", t('reportDesigner.data'), <DatabaseOutlined aria-hidden />],
+        ["structure", t('reportDesigner.structure'), <ApartmentOutlined aria-hidden />],
+        ["templates", t('reportDesigner.templatesTab'), <LayoutOutlined aria-hidden />],
       ] as [LeftTab, string, React.ReactNode][]).map(([key, label, icon]) => (
         <button key={key} type="button" role="tab"
           aria-selected={leftTab === key} title={label}
@@ -1025,7 +1025,7 @@ export default function ReportDesigner({
       <div className="rd-palette-search">
         <Input size="small" allowClear
           prefix={<SearchOutlined aria-hidden />}
-          placeholder={t('reportDesigner.searchPlaceholder' as never)} aria-label={t('reportDesigner.searchElements' as never)}
+          placeholder={t('reportDesigner.searchPlaceholder')} aria-label={t('reportDesigner.searchElements')}
           value={addQuery} onChange={(e) => setAddQuery(e.target.value)} />
         <Dropdown disabled={locked} menu={{
           items: BAND_ADDABLE
@@ -1039,7 +1039,7 @@ export default function ReportDesigner({
         }}>
           <Button size="small" disabled={locked}
             icon={<PlusOutlined aria-hidden />}>
-            {t('reportDesigner.band' as never)}
+            {t('reportDesigner.band')}
           </Button>
         </Dropdown>
       </div>
@@ -1072,8 +1072,8 @@ export default function ReportDesigner({
                     draggable={!locked} disabled={locked}
                     className="rd-tile"
                     title={entry.type === "TABLE"
-                      ? t('reportDesigner.createTableWizard' as never)
-                      : t('reportDesigner.addElementToBand' as never, [ELEMENT_LABEL[entry.type].toLowerCase()])}
+                      ? t('reportDesigner.createTableWizard')
+                      : t('reportDesigner.addElementToBand', [ELEMENT_LABEL[entry.type].toLowerCase()])}
                     onDragStart={(e) => e.dataTransfer.setData(
                       "text/report-element", entry.type)}
                     onClick={() => activeBandKey
@@ -1096,10 +1096,10 @@ export default function ReportDesigner({
 
   const dataPanel = (
     <div className="rd-panel-body">
-      <div className="rd-group-title">{t('reportDesigner.realSourceRecordType' as never)}</div>
+      <div className="rd-group-title">{t('reportDesigner.realSourceRecordType')}</div>
       {dataSources.length > 0 ? (
         <Select size="small" showSearch className="rd-full"
-          aria-label={t('reportDesigner.dataSource' as never)} placeholder={t('reportDesigner.chooseDataSource' as never)}
+          aria-label={t('reportDesigner.dataSource')} placeholder={t('reportDesigner.chooseDataSource')}
           disabled={locked}
           value={value.dataset.sourceKey || undefined}
           options={dataSources.map((s) => ({ value: s.key, label: s.label }))}
@@ -1112,16 +1112,16 @@ export default function ReportDesigner({
           title={value.dataset.sourceKey || undefined}>
           <DatabaseOutlined aria-hidden />
           <span>{value.dataset.sourceKey
-            ? t('reportDesigner.sourceSelected' as never) : t('reportDesigner.noSourceSelectedShort' as never)}</span>
+            ? t('reportDesigner.sourceSelected') : t('reportDesigner.noSourceSelectedShort')}</span>
         </div>
       )}
       <div className="rd-group-title rd-group-title-row">
-        <span>{t('reportDesigner.fieldsCount' as never, [value.dataset.fields.length])}</span>
+        <span>{t('reportDesigner.fieldsCount', [value.dataset.fields.length])}</span>
       </div>
       {value.dataset.fields.length > 6 && (
         <Input size="small" allowClear
           prefix={<SearchOutlined aria-hidden />}
-          placeholder={t('reportDesigner.searchFields' as never)} aria-label={t('reportDesigner.searchFields' as never)}
+          placeholder={t('reportDesigner.searchFields')} aria-label={t('reportDesigner.searchFields')}
           value={fieldQuery}
           onChange={(e) => setFieldQuery(e.target.value)} />
       )}
@@ -1130,11 +1130,11 @@ export default function ReportDesigner({
           <div className="rd-empty">
             <DatabaseOutlined aria-hidden />
             <span>{value.dataset.fields.length === 0
-              ? t('reportDesigner.noDataFields' as never) : t('reportDesigner.noMatchingFields' as never)}</span>
+              ? t('reportDesigner.noDataFields') : t('reportDesigner.noMatchingFields')}</span>
           </div>
         ) : fields.map((field) => (
           <div key={field.key} className="rd-field"
-            draggable={!locked} title={t('reportDesigner.dragFieldHint' as never)}
+            draggable={!locked} title={t('reportDesigner.dragFieldHint')}
             onDragStart={(e) => e.dataTransfer.setData(
               "text/report-field", field.key)}
             onDoubleClick={() => activeBandKey
@@ -1147,7 +1147,7 @@ export default function ReportDesigner({
               {field.label}
             </span>
             {field.sensitive && (
-              <LockOutlined aria-label={t('reportDesigner.sensitiveField' as never)}
+              <LockOutlined aria-label={t('reportDesigner.sensitiveField')}
                 className="rd-sensitive" />
             )}
             <span className="rd-field-type">
@@ -1158,12 +1158,12 @@ export default function ReportDesigner({
       </div>
       <div className="rd-sample-box">
         <div className="rd-group-title rd-group-title-row">
-          <span>{t('reportDesigner.sampleData' as never)}</span>
-          <span className="rd-sample-tag">{t('reportDesigner.sampleTag' as never)}</span>
+          <span>{t('reportDesigner.sampleData')}</span>
+          <span className="rd-sample-tag">{t('reportDesigner.sampleTag')}</span>
         </div>
         <Input.TextArea size="small" rows={4} disabled={locked}
           className="rd-sample-textarea"
-          aria-label={t('reportDesigner.sampleJson' as never)}
+          aria-label={t('reportDesigner.sampleJson')}
           placeholder='[{"ten": "An", "so_tien": 1250000}]'
           value={sampleText}
           onChange={(e) => setSampleText(e.target.value)} />
@@ -1173,8 +1173,8 @@ export default function ReportDesigner({
         {sampleRows && (
           <p className="rd-muted">
             {value.dataset.sourceKey
-              ? t('reportDesigner.usingSampleRowsKeepSource' as never, [sampleRows.length])
-              : t('reportDesigner.usingSampleRows' as never, [sampleRows.length])}
+              ? t('reportDesigner.usingSampleRowsKeepSource', [sampleRows.length])
+              : t('reportDesigner.usingSampleRows', [sampleRows.length])}
           </p>
         )}
         <div className="rd-inline rd-prop-actions">
@@ -1194,10 +1194,10 @@ export default function ReportDesigner({
                 });
               }
             }}>
-            {t('reportDesigner.applySample' as never)}
+            {t('reportDesigner.applySample')}
           </Button>
           <label className="rd-upload-btn">
-            <UploadOutlined aria-hidden /> {t('reportDesigner.uploadJson' as never)}
+            <UploadOutlined aria-hidden /> {t('reportDesigner.uploadJson')}
             <input type="file" accept=".json,application/json" hidden
               disabled={locked}
               onChange={(e) => {
@@ -1218,27 +1218,27 @@ export default function ReportDesigner({
                     ...value,
                     page: {
                       ...value.page,
-                      watermark: value.page.watermark ?? t('reportDesigner.sampleWatermark' as never),
+                      watermark: value.page.watermark ?? t('reportDesigner.sampleWatermark'),
                     },
                   }, sampleRows);
                 }}>
-                {t('reportDesigner.previewSample' as never)}
+                {t('reportDesigner.previewSample')}
               </Button>
               <Button size="small" disabled={locked}
                 onClick={() => {
                   setSampleRows(null);
                   setSampleError(null);
                 }}>
-                {t('reportDesigner.clearSample' as never)}
+                {t('reportDesigner.clearSample')}
               </Button>
             </>
           )}
         </div>
       </div>
       <div className="rd-group-title rd-group-title-row">
-        <span>{t('reportDesigner.parametersCount' as never, [(value.parameters ?? []).length])}</span>
-        <Tooltip title={t('reportDesigner.addParameter' as never)}>
-          <Button type="text" size="small" aria-label={t('reportDesigner.addParameter' as never)}
+        <span>{t('reportDesigner.parametersCount', [(value.parameters ?? []).length])}</span>
+        <Tooltip title={t('reportDesigner.addParameter')}>
+          <Button type="text" size="small" aria-label={t('reportDesigner.addParameter')}
             icon={<PlusOutlined aria-hidden />} disabled={locked}
             onClick={() => setParamDraft({
               key: `tham_so_${(value.parameters ?? []).length + 1}`,
@@ -1247,7 +1247,7 @@ export default function ReportDesigner({
         </Tooltip>
       </div>
       {(value.parameters ?? []).length === 0 ? (
-        <p className="rd-muted">{t('reportDesigner.noParameters' as never)}</p>
+        <p className="rd-muted">{t('reportDesigner.noParameters')}</p>
       ) : (value.parameters ?? []).map((param) => (
         <div key={param.key} className="rd-field rd-param-row">
           <span className="rd-field-name" title={param.label}>
@@ -1256,14 +1256,14 @@ export default function ReportDesigner({
           <span className="rd-field-type">
             {PARAM_TYPE_LABEL[param.type] ?? param.type}
           </span>
-          <Tooltip title={t('reportDesigner.editParameter' as never)}>
-            <Button type="text" size="small" aria-label={t('reportDesigner.editParameter' as never)}
+          <Tooltip title={t('reportDesigner.editParameter')}>
+            <Button type="text" size="small" aria-label={t('reportDesigner.editParameter')}
               icon={<EditOutlined aria-hidden />} disabled={locked}
               onClick={() => setParamDraft({ ...param })} />
           </Tooltip>
-          <Tooltip title={t('reportDesigner.deleteParameter' as never)}>
+          <Tooltip title={t('reportDesigner.deleteParameter')}>
             <Button type="text" size="small" danger
-              aria-label={t('reportDesigner.deleteParameter' as never)}
+              aria-label={t('reportDesigner.deleteParameter')}
               icon={<DeleteOutlined aria-hidden />} disabled={locked}
               onClick={() => emit({
                 ...value,
@@ -1275,7 +1275,7 @@ export default function ReportDesigner({
       ))}
       {(value.variables ?? []).length > 0 && (
         <>
-          <div className="rd-group-title">{t('reportDesigner.totalVariables' as never)}</div>
+          <div className="rd-group-title">{t('reportDesigner.totalVariables')}</div>
           {(value.variables ?? []).map((variable) => (
             <div key={variable.key} className="rd-field"
               title={expressionLabel(value,
@@ -1295,10 +1295,10 @@ export default function ReportDesigner({
   const structurePanel = (
     <div className="rd-panel-body">
       <Input size="small" allowClear prefix={<SearchOutlined aria-hidden />}
-        placeholder={t('reportDesigner.searchBandsOrElements' as never)} aria-label={t('reportDesigner.searchStructure' as never)}
+        placeholder={t('reportDesigner.searchBandsOrElements')} aria-label={t('reportDesigner.searchStructure')}
         value={structureQuery}
         onChange={(e) => setStructureQuery(e.target.value)} />
-      <div className="rd-tree" role="tree" aria-label={t('reportDesigner.reportStructure' as never)}>
+      <div className="rd-tree" role="tree" aria-label={t('reportDesigner.reportStructure')}>
         {value.bands.map((band) => {
           const bandIssues = issues.filter((i) => i.bandKey === band.key);
           const elements = band.elements.filter((el) => !structureQuery
@@ -1355,7 +1355,7 @@ export default function ReportDesigner({
         <button key={key} type="button" className="rd-template"
           disabled={locked || value.dataset.fields.length === 0}
           title={value.dataset.fields.length === 0
-            ? t('reportDesigner.chooseDataSourceFirst' as never) : t('reportDesigner.applyTemplateNamed' as never, [TEMPLATE_LABEL[key]])}
+            ? t('reportDesigner.chooseDataSourceFirst') : t('reportDesigner.applyTemplateNamed', [TEMPLATE_LABEL[key]])}
           onClick={() => setTemplatePending(key)}>
           <span className="rd-template-thumb" aria-hidden>
             <span className="rd-thumb-title" />
@@ -1368,18 +1368,18 @@ export default function ReportDesigner({
         </button>
       ))}
       {value.dataset.fields.length === 0 && (
-        <p className="rd-muted">{t('reportDesigner.chooseDataSourceInDataPanel' as never)}</p>
+        <p className="rd-muted">{t('reportDesigner.chooseDataSourceInDataPanel')}</p>
       )}
     </div>
   );
 
   const leftPanel = mode === "design" && !permissionDenied && (
-    <aside className="rd-left" aria-label={t('reportDesigner.designPanel' as never)}>
+    <aside className="rd-left" aria-label={t('reportDesigner.designPanel')}>
       {leftRail}
       <div className="rd-panel rd-left-panel">
         <div className="rd-panel-head">
-          {{ add: t('reportDesigner.elementsTab' as never), data: t('reportDesigner.data' as never), structure: t('reportDesigner.structure' as never),
-            templates: t('reportDesigner.templatesTab' as never) }[leftTab]}
+          {{ add: t('reportDesigner.elementsTab'), data: t('reportDesigner.data'), structure: t('reportDesigner.structure'),
+            templates: t('reportDesigner.templatesTab') }[leftTab]}
         </div>
         {{ add: addPanel, data: dataPanel, structure: structurePanel,
           templates: templatesPanel }[leftTab]}
@@ -1468,7 +1468,7 @@ export default function ReportDesigner({
   };
 
   const canvas = (
-    <section className="rd-canvas" aria-label={t('reportDesigner.reportPage' as never)} ref={canvasRef}
+    <section className="rd-canvas" aria-label={t('reportDesigner.reportPage')} ref={canvasRef}
       data-ui-gate-dead-area="canvas" data-ui-gate-bottom-inset="28"
      
       onPointerDown={(e) => {
@@ -1480,7 +1480,7 @@ export default function ReportDesigner({
       {permissionDenied ? (
         <div className="rd-empty rd-canvas-empty" role="alert">
           <LockOutlined aria-hidden />
-          <span>{t('reportDesigner.noPermissionViewReport' as never)}</span>
+          <span>{t('reportDesigner.noPermissionViewReport')}</span>
         </div>
       ) : (
         <div className="rd-sheet-wrap"
@@ -1656,8 +1656,8 @@ export default function ReportDesigner({
                       <button type="button"
                         className={`rd-band-pill${isBandSelected ? " selected" : ""}`}
                         draggable={!locked}
-                        aria-label={t('reportDesigner.bandNamed' as never, [BAND_LABEL[band.type]])}
-                        title={isCollapsed ? t('reportDesigner.bandPillTitleExpand' as never, [BAND_LABEL[band.type], band.height.value]) : t('reportDesigner.bandPillTitleCollapse' as never, [BAND_LABEL[band.type], band.height.value])}
+                        aria-label={t('reportDesigner.bandNamed', [BAND_LABEL[band.type]])}
+                        title={isCollapsed ? t('reportDesigner.bandPillTitleExpand', [BAND_LABEL[band.type], band.height.value]) : t('reportDesigner.bandPillTitleCollapse', [BAND_LABEL[band.type], band.height.value])}
                         onDragStart={(e) => {
                           e.dataTransfer.setData(
                             "text/report-band", band.key);
@@ -1686,7 +1686,7 @@ export default function ReportDesigner({
                         <HolderOutlined aria-hidden />
                         <span>{BAND_LABEL[band.type]}</span>
                         {bandIssues.length > 0 && (
-                          <WarningOutlined aria-label={t('reportDesigner.bandHasErrors' as never)}
+                          <WarningOutlined aria-label={t('reportDesigner.bandHasErrors')}
                             className="rd-band-warn" />
                         )}
                         <small>
@@ -1700,24 +1700,24 @@ export default function ReportDesigner({
                       {!isCollapsed && band.elements.length === 0
                         && band.type !== "DETAIL" && (
                         <span className="rd-band-empty" aria-hidden>
-                          {t('reportDesigner.dragElementsHere' as never)}
+                          {t('reportDesigner.dragElementsHere')}
                         </span>
                       )}
                       {!isCollapsed && band.elements.length === 0
                         && band.type === "DETAIL" && (
                         <div className="rd-detail-empty">
                           <TableOutlined aria-hidden />
-                          <span>{t('reportDesigner.emptyDetailBand' as never)}</span>
+                          <span>{t('reportDesigner.emptyDetailBand')}</span>
                           {!locked && (
                             <span className="rd-inline">
                               <Button size="small"
                                 onClick={() => setWizardOpen(true)}>
-                                {t('reportDesigner.addTable' as never)}
+                                {t('reportDesigner.addTable')}
                               </Button>
                               {!value.dataset.sourceKey && (
                                 <Button size="small"
                                   onClick={() => setLeftTab("data")}>
-                                  {t('reportDesigner.chooseDataSource' as never)}
+                                  {t('reportDesigner.chooseDataSource')}
                                 </Button>
                               )}
                             </span>
@@ -1776,7 +1776,7 @@ export default function ReportDesigner({
                                 setWizardOpen(true);
                               } else if (element.type === "FIELD") {
                                 setExprTarget({
-                                  title: t('reportDesigner.fieldExpression' as never),
+                                  title: t('reportDesigner.fieldExpression'),
                                   initial: element.expression,
                                   apply: (expr) => emit(updateElement(
                                     value, band.key, element.key,
@@ -1872,7 +1872,7 @@ export default function ReportDesigner({
                       })()}
                       {!locked && !isCollapsed && (
                         <span className="rd-band-resize" aria-hidden
-                          title={t('reportDesigner.dragBandHeight' as never)}
+                          title={t('reportDesigner.dragBandHeight')}
                           onPointerDown={(e) => {
                             e.stopPropagation();
                             dragRef.current = {
@@ -1951,7 +1951,7 @@ export default function ReportDesigner({
   );
 
   const resetButton = (label: string, onReset: () => void,
-    short = t('reportDesigner.reset' as never)) => (
+    short = t('reportDesigner.reset')) => (
     <Button type="text" size="small" className="rd-prop-reset"
       aria-label={label} title={label} data-ui-gate-prop-reset=""
       disabled={locked} onClick={onReset}>
@@ -1969,20 +1969,20 @@ export default function ReportDesigner({
     </span>
   ), (
     <>
-      {fxButton(t('reportDesigner.editExpressionFor' as never, [label.toLowerCase()]), expr, apply,
+      {fxButton(t('reportDesigner.editExpressionFor', [label.toLowerCase()]), expr, apply,
         allowAggregate)}
-      {expr && resetButton(t('reportDesigner.unbindFor' as never, [label.toLowerCase()]),
-        () => apply(undefined), t('reportDesigner.unbind' as never))}
+      {expr && resetButton(t('reportDesigner.unbindFor', [label.toLowerCase()]),
+        () => apply(undefined), t('reportDesigner.unbind'))}
     </>
   ), { id: `data.expr-${label}`, expression: !!expr });
 
   const groupSortEditor = (
     <div className="rd-prop-section" data-ui-gate-prop-section="data">
       <div className="rd-group-title"
-        data-ui-gate-prop-section-heading="">{t('reportDesigner.groupAndSort' as never)}</div>
-      {[0, 1].map((level) => propRow(t('reportDesigner.groupLevel' as never, [level + 1]), (
+        data-ui-gate-prop-section-heading="">{t('reportDesigner.groupAndSort')}</div>
+      {[0, 1].map((level) => propRow(t('reportDesigner.groupLevel', [level + 1]), (
         <Select size="small" allowClear showSearch className="rd-grow"
-          aria-label={t('reportDesigner.groupLevel' as never, [level + 1])} placeholder={t('reportDesigner.noGrouping' as never)}
+          aria-label={t('reportDesigner.groupLevel', [level + 1])} placeholder={t('reportDesigner.noGrouping')}
           disabled={locked}
           value={(value.groups ?? [])[level]?.field}
           options={value.dataset.fields
@@ -1999,18 +1999,18 @@ export default function ReportDesigner({
               sort?.field, sort?.direction ?? "ASC"));
           }} />
       ), (value.groups ?? [])[level]
-        ? resetButton(t('reportDesigner.removeGroupLevel' as never, [level + 1]), () => {
+        ? resetButton(t('reportDesigner.removeGroupLevel', [level + 1]), () => {
             const fields = (value.groups ?? [])
               .map((g) => g.field).filter((_, i) => i !== level);
             emit(setGroups(value, fields, undefined, "ASC"));
-          }, t('reportDesigner.ungroup' as never))
+          }, t('reportDesigner.ungroup'))
         : undefined,
       { id: `data.group-${level + 1}`,
         changed: !!(value.groups ?? [])[level] }))}
-      {propRow(t('reportDesigner.sortBy' as never), (
+      {propRow(t('reportDesigner.sortBy'), (
         <>
           <Select size="small" allowClear showSearch className="rd-grow rd-sort-field"
-            aria-label={t('reportDesigner.sortBy' as never)} placeholder={t('reportDesigner.originalOrder' as never)}
+            aria-label={t('reportDesigner.sortBy')} placeholder={t('reportDesigner.originalOrder')}
             disabled={locked}
             value={(value.dataset.sort ?? []).find(
               (s) => !(value.groups ?? [])
@@ -2035,15 +2035,15 @@ export default function ReportDesigner({
                 dir as "ASC" | "DESC"));
             }}
             options={[
-              { value: "ASC", label: t('reportDesigner.ascending' as never) },
-              { value: "DESC", label: t('reportDesigner.descending' as never) },
+              { value: "ASC", label: t('reportDesigner.ascending') },
+              { value: "DESC", label: t('reportDesigner.descending') },
             ]} />
         </>
       ), (value.dataset.sort ?? []).some(
           (s) => !(value.groups ?? []).some((g) => g.field === s.field))
-        ? resetButton(t('reportDesigner.clearSort' as never), () => emit(setGroups(value,
+        ? resetButton(t('reportDesigner.clearSort'), () => emit(setGroups(value,
             (value.groups ?? []).map((g) => g.field), undefined, "ASC")),
-            t('reportDesigner.clearSortShort' as never))
+            t('reportDesigner.clearSortShort'))
         : undefined,
       { id: "data.sort", changed: (value.dataset.sort ?? []).some(
           (s) => !(value.groups ?? []).some((g) => g.field === s.field)) })}
@@ -2055,7 +2055,7 @@ export default function ReportDesigner({
               groups: (value.groups ?? []).map((g) => g.key === group.key
                 ? { ...g, repeatHeader: e.target.checked } : g),
             })}>
-            {t('reportDesigner.repeatGroupHeader' as never, [fieldLabel(value, group.field)])}
+            {t('reportDesigner.repeatGroupHeader', [fieldLabel(value, group.field)])}
           </Checkbox>
           <Checkbox disabled={locked} checked={group.startNewPage ?? false}
             onChange={(e) => emit({
@@ -2063,7 +2063,7 @@ export default function ReportDesigner({
               groups: (value.groups ?? []).map((g) => g.key === group.key
                 ? { ...g, startNewPage: e.target.checked } : g),
             })}>
-            {t('reportDesigner.newPage' as never)}
+            {t('reportDesigner.newPage')}
           </Checkbox>
         </div>
       ))}
@@ -2089,7 +2089,7 @@ export default function ReportDesigner({
       <code>{valueHex.toUpperCase()}</code>
     </span>
   ), defaultHex && valueHex.toLowerCase() !== defaultHex.toLowerCase()
-    ? resetButton(t('reportDesigner.resetFor' as never, [label.toLowerCase()]),
+    ? resetButton(t('reportDesigner.resetFor', [label.toLowerCase()]),
         () => onChange(defaultHex))
     : undefined,
   { id: `appearance.${label}`,
@@ -2104,15 +2104,15 @@ export default function ReportDesigner({
               primary.type === "FIELD" ? "data" : "content"}>
             <div className="rd-group-title"
               data-ui-gate-prop-section-heading="">
-              {primary.type === "FIELD" ? t('reportDesigner.dataSource' as never) : t('reportDesigner.content' as never)}
+              {primary.type === "FIELD" ? t('reportDesigner.dataSource') : t('reportDesigner.content')}
             </div>
             {(primary.type === "TEXT" || primary.type === "SIGNATURE")
               && (
                 <label className="rd-row rd-row-col">
-                  <span>{t('reportDesigner.content' as never)}</span>
+                  <span>{t('reportDesigner.content')}</span>
                   <Input.TextArea size="small" className="rd-full"
                     disabled={locked} rows={2} value={primary.text ?? ""}
-                    placeholder={t('reportDesigner.enterContent' as never)} aria-label={t('reportDesigner.content' as never)}
+                    placeholder={t('reportDesigner.enterContent')} aria-label={t('reportDesigner.content')}
                     onChange={(e) =>
                       patchPrimary({ text: e.target.value })} />
                 </label>
@@ -2130,8 +2130,8 @@ export default function ReportDesigner({
                   : undefined}>
                 <div className="rd-binding-main">
                   <Select size="small" className="rd-grow" showSearch
-                    disabled={locked} aria-label={t('reportDesigner.boundField' as never)}
-                    placeholder={t('reportDesigner.chooseField' as never)}
+                    disabled={locked} aria-label={t('reportDesigner.boundField')}
+                    placeholder={t('reportDesigner.chooseField')}
                     value={boundField?.key}
                     options={value.dataset.fields.map((fld) => ({
                       value: fld.key,
@@ -2141,11 +2141,11 @@ export default function ReportDesigner({
                     onChange={(key) => patchPrimary({
                       expression: { kind: "FIELD", ref: key },
                     })} />
-                  {fxButton(t('reportDesigner.editDataExpression' as never), primary.expression,
+                  {fxButton(t('reportDesigner.editDataExpression'), primary.expression,
                     (expr) => patchPrimary({ expression: expr }))}
-                  {primary.expression && resetButton(t('reportDesigner.unbindData' as never),
+                  {primary.expression && resetButton(t('reportDesigner.unbindData'),
                     () => patchPrimary({ expression: undefined }),
-                    t('reportDesigner.unbind' as never))}
+                    t('reportDesigner.unbind'))}
                 </div>
                 {primary.expression
                   && primary.expression.kind !== "FIELD" && (
@@ -2158,16 +2158,16 @@ export default function ReportDesigner({
                 <div className={`rd-binding-meta${
                   primary.expression ? "" : " warn"}`}>
                   <span>
-                    {!primary.expression ? t('reportDesigner.noFieldBound' as never)
-                      : boundField?.sensitive ? t('reportDesigner.masked' as never)
-                      : primary.expression.kind !== "FIELD" ? t('reportDesigner.expression' as never)
-                      : value.dataset.sourceKey ? t('reportDesigner.realSource' as never)
-                      : sampleRows ? t('reportDesigner.sampleData' as never) : t('reportDesigner.noSource' as never)}
+                    {!primary.expression ? t('reportDesigner.noFieldBound')
+                      : boundField?.sensitive ? t('reportDesigner.masked')
+                      : primary.expression.kind !== "FIELD" ? t('reportDesigner.expression')
+                      : value.dataset.sourceKey ? t('reportDesigner.realSource')
+                      : sampleRows ? t('reportDesigner.sampleData') : t('reportDesigner.noSource')}
                   </span>
                   {(!boundField || boundField.sensitive) && (
                     <span>
-                      {value.dataset.sourceKey ? t('reportDesigner.realSource' as never)
-                        : sampleRows ? t('reportDesigner.sampleData' as never) : t('reportDesigner.noSource' as never)}
+                      {value.dataset.sourceKey ? t('reportDesigner.realSource')
+                        : sampleRows ? t('reportDesigner.sampleData') : t('reportDesigner.noSource')}
                     </span>
                   )}
                 </div>
@@ -2182,21 +2182,21 @@ export default function ReportDesigner({
               return (
               <>
                 <div className="rd-prop-subhead rd-group-title-row">
-                  <span>{t('reportDesigner.tableStyle' as never)}</span>
+                  <span>{t('reportDesigner.tableStyle')}</span>
                   {primary.table.style
                     && Object.keys(primary.table.style).length > 0 && (
                     <span data-ui-gate-prop-section-reset="">
-                      {resetButton(t('reportDesigner.resetTableStyle' as never),
+                      {resetButton(t('reportDesigner.resetTableStyle'),
                         () => patchTable({ style: undefined }),
-                        t('reportDesigner.resetAll' as never))}
+                        t('reportDesigner.resetAll'))}
                     </span>
                   )}
                 </div>
                 <div className="rd-border-presets" role="radiogroup"
-                  aria-label={t('reportDesigner.tableBorderStyle' as never)}>
+                  aria-label={t('reportDesigner.tableBorderStyle')}>
                   {([
-                    ["GRID", t('reportDesigner.borderGrid' as never)], ["HORIZONTAL", t('reportDesigner.borderHorizontal' as never)],
-                    ["OUTER", t('reportDesigner.borderOuter' as never)], ["NONE", t('reportDesigner.borderNone' as never)],
+                    ["GRID", t('reportDesigner.borderGrid')], ["HORIZONTAL", t('reportDesigner.borderHorizontal')],
+                    ["OUTER", t('reportDesigner.borderOuter')], ["NONE", t('reportDesigner.borderNone')],
                   ] as [TableBorderPreset, string][]).map(([preset, label]) => (
                     <button key={preset} type="button" role="radio"
                       aria-checked={tStyle.borderPreset === preset}
@@ -2211,9 +2211,9 @@ export default function ReportDesigner({
                     </button>
                   ))}
                 </div>
-                {colorRow(t('reportDesigner.headerColor' as never), tStyle.headerBackgroundColor,
+                {colorRow(t('reportDesigner.headerColor'), tStyle.headerBackgroundColor,
                   (hex) => patchTableStyle({ headerBackgroundColor: hex }), "#eef4f7")}
-                {colorRow(t('reportDesigner.headerTextColor' as never), tStyle.headerColor,
+                {colorRow(t('reportDesigner.headerTextColor'), tStyle.headerColor,
                   (hex) => patchTableStyle({ headerColor: hex }), "#1f2937")}
                 <label className="rd-switch-line"
                   data-ui-gate-prop="appearance.zebra"
@@ -2223,60 +2223,60 @@ export default function ReportDesigner({
                       <i className="rd-prop-marker" aria-hidden
                         data-ui-gate-prop-marker="" />
                     )}
-                    {t('reportDesigner.zebraRows' as never)}
+                    {t('reportDesigner.zebraRows')}
                   </span>
                   <span className="rd-inline"
                     data-ui-gate-prop-control="">
                     <Switch size="small" disabled={locked}
-                      aria-label={t('reportDesigner.zebraRowsAria' as never)} title={t('reportDesigner.evenOddRows' as never)}
+                      aria-label={t('reportDesigner.zebraRowsAria')} title={t('reportDesigner.evenOddRows')}
                       checked={tStyle.zebra}
                       onChange={(zebra) => patchTableStyle({ zebra })} />
-                    {tStyle.zebra && resetButton(t('reportDesigner.turnOffZebra' as never),
+                    {tStyle.zebra && resetButton(t('reportDesigner.turnOffZebra'),
                       () => patchTableStyle({ zebra: false }))}
                   </span>
                 </label>
                 {tStyle.zebra && (<>
-                  {colorRow(t('reportDesigner.oddRow' as never), tStyle.oddRowColor,
+                  {colorRow(t('reportDesigner.oddRow'), tStyle.oddRowColor,
                     (hex) => patchTableStyle({ oddRowColor: hex }), "#ffffff")}
-                  {colorRow(t('reportDesigner.evenRow' as never), tStyle.evenRowColor,
+                  {colorRow(t('reportDesigner.evenRow'), tStyle.evenRowColor,
                     (hex) => patchTableStyle({ evenRowColor: hex }), "#f6f9fb")}
                 </>)}
                 <details className="rd-advanced">
-                  <summary>{t('reportDesigner.borderDetails' as never)}</summary>
-                  {propRow(t('reportDesigner.lineStyle' as never), (
+                  <summary>{t('reportDesigner.borderDetails')}</summary>
+                  {propRow(t('reportDesigner.lineStyle'), (
                     <Select size="small" className="rd-grow" disabled={locked}
-                      aria-label={t('reportDesigner.borderLineStyle' as never)} value={tStyle.borderStyle}
+                      aria-label={t('reportDesigner.borderLineStyle')} value={tStyle.borderStyle}
                       options={[
-                        { value: "SOLID", label: t('reportDesigner.lineSolid' as never) },
-                        { value: "DASHED", label: t('reportDesigner.lineDashed' as never) },
-                        { value: "DOTTED", label: t('reportDesigner.lineDotted' as never) },
-                        { value: "DOUBLE", label: t('reportDesigner.lineDouble' as never) },
+                        { value: "SOLID", label: t('reportDesigner.lineSolid') },
+                        { value: "DASHED", label: t('reportDesigner.lineDashed') },
+                        { value: "DOTTED", label: t('reportDesigner.lineDotted') },
+                        { value: "DOUBLE", label: t('reportDesigner.lineDouble') },
                       ]}
                       onChange={(borderStyle) =>
                         patchTableStyle({ borderStyle })} />
                   ))}
-                  {propRow(t('reportDesigner.thickness' as never), (
+                  {propRow(t('reportDesigner.thickness'), (
                     <InputNumber size="small" className="rd-grow"
                       min={0.25} max={3} step={0.25} disabled={locked}
-                      aria-label={t('reportDesigner.borderThicknessPt' as never)}
+                      aria-label={t('reportDesigner.borderThicknessPt')}
                       value={tStyle.borderWidthPt} addonAfter="pt"
                       onChange={(v) => patchTableStyle({
                         borderWidthPt: v ?? 0.5 })} />
                   ))}
-                  {colorRow(t('reportDesigner.borderColor' as never), tStyle.borderColor,
+                  {colorRow(t('reportDesigner.borderColor'), tStyle.borderColor,
                     (hex) => patchTableStyle({ borderColor: hex }), "#cbd5e1")}
                 </details>
 
-                <div className="rd-prop-subhead">{t('reportDesigner.structure' as never)}</div>
-                {propRow(t('reportDesigner.columnHeader' as never), (
+                <div className="rd-prop-subhead">{t('reportDesigner.structure')}</div>
+                {propRow(t('reportDesigner.columnHeader'), (
                   <Select size="small" className="rd-grow" disabled={locked}
-                    aria-label={t('reportDesigner.columnHeader' as never)}
+                    aria-label={t('reportDesigner.columnHeader')}
                     value={primary.table.headerMode
                       ?? (primary.table.repeatHeader ? "REPEAT" : "FIRST")}
                     options={[
-                      { value: "REPEAT", label: t('reportDesigner.repeatEveryPage' as never) },
-                      { value: "FIRST", label: t('reportDesigner.firstPageOnly' as never) },
-                      { value: "NONE", label: t('reportDesigner.hidden' as never) },
+                      { value: "REPEAT", label: t('reportDesigner.repeatEveryPage') },
+                      { value: "FIRST", label: t('reportDesigner.firstPageOnly') },
+                      { value: "NONE", label: t('reportDesigner.hidden') },
                     ]}
                     onChange={(headerMode) => patchTable({
                       headerMode,
@@ -2285,19 +2285,19 @@ export default function ReportDesigner({
                 ))}
                 <label className="rd-switch-line"
                   data-ui-gate-prop="content.row-number">
-                  <span data-ui-gate-prop-label="">{t('reportDesigner.rowNumberColumn' as never)}</span>
+                  <span data-ui-gate-prop-label="">{t('reportDesigner.rowNumberColumn')}</span>
                   <span data-ui-gate-prop-control="">
                   <Switch size="small" disabled={locked}
-                    aria-label={t('reportDesigner.showRowNumberColumn' as never)} title={t('reportDesigner.rowNumberColumn' as never)}
+                    aria-label={t('reportDesigner.showRowNumberColumn')} title={t('reportDesigner.rowNumberColumn')}
                     checked={primary.table.rowNumber?.enabled ?? false}
                     onChange={(enabled) => patchTable({ rowNumber: {
-                      scope: "REPORT", label: t('reportDesigner.rowNumberDefaultLabel' as never), widthMm: 12,
+                      scope: "REPORT", label: t('reportDesigner.rowNumberDefaultLabel'), widthMm: 12,
                       ...primary.table!.rowNumber, enabled,
                     } })} />
                   </span>
                 </label>
                 {primary.table.rowNumber?.enabled && (<>
-                  {propRow(t('reportDesigner.countBy' as never), (
+                  {propRow(t('reportDesigner.countBy'), (
                     <Segmented size="small" block disabled={locked}
                       value={primary.table.rowNumber.scope ?? "REPORT"}
                       onChange={(scope) => patchTable({ rowNumber: {
@@ -2305,35 +2305,35 @@ export default function ReportDesigner({
                         scope: scope as "REPORT" | "GROUP",
                       } })}
                       options={[
-                        { value: "REPORT", label: t('reportDesigner.wholeTable' as never) },
-                        { value: "GROUP", label: t('reportDesigner.eachGroup' as never) },
+                        { value: "REPORT", label: t('reportDesigner.wholeTable') },
+                        { value: "GROUP", label: t('reportDesigner.eachGroup') },
                       ]} />
                   ))}
-                  {propRow(t('reportDesigner.rowNumberLabel' as never), (
+                  {propRow(t('reportDesigner.rowNumberLabel'), (
                     <Input size="small" className="rd-grow" disabled={locked}
-                      aria-label={t('reportDesigner.rowNumberColumnLabel' as never)} maxLength={50}
-                      value={primary.table.rowNumber.label ?? t('reportDesigner.rowNumberDefaultLabel' as never)}
+                      aria-label={t('reportDesigner.rowNumberColumnLabel')} maxLength={50}
+                      value={primary.table.rowNumber.label ?? t('reportDesigner.rowNumberDefaultLabel')}
                       onChange={(e) => patchTable({ rowNumber: {
                         ...primary.table!.rowNumber!, enabled: true,
                         label: e.target.value,
                       } })} />
                   ))}
                 </>)}
-                {propRow(t('reportDesigner.footerSpacing' as never), (
+                {propRow(t('reportDesigner.footerSpacing'), (
                   <InputNumber size="small" className="rd-grow"
                     min={0} max={20} step={1} disabled={locked}
-                    aria-label={t('reportDesigner.footerSpacingAria' as never)}
+                    aria-label={t('reportDesigner.footerSpacingAria')}
                     value={tStyle.footerSpacingMm} addonAfter="mm"
                     onChange={(v) => patchTableStyle({
                       footerSpacingMm: v ?? 0 })} />
                 ))}
-                {colorRow(t('reportDesigner.tableFooterColor' as never), tStyle.footerBackgroundColor,
+                {colorRow(t('reportDesigner.tableFooterColor'), tStyle.footerBackgroundColor,
                   (hex) => patchTableStyle({ footerBackgroundColor: hex }), "#e6f4f7")}
 
-                {(!propQuery || normalizeSearch(t('reportDesigner.column' as never))
+                {(!propQuery || normalizeSearch(t('reportDesigner.column'))
                   .includes(normalizeSearch(propQuery))) && (<>
                 <div className="rd-prop-subhead">
-                  {t('reportDesigner.columnsCount' as never, [primary.table.columns.length])}
+                  {t('reportDesigner.columnsCount', [primary.table.columns.length])}
                 </div>
                 <div className="rd-columns">
                   {primary.table.columns.map((col, i) => (
@@ -2341,25 +2341,25 @@ export default function ReportDesigner({
                       <div className="rd-column-head">
                         <span className="rd-column-index">{i + 1}</span>
                         <Input size="small" value={col.label} disabled={locked}
-                          aria-label={t('reportDesigner.columnName' as never, [i + 1])}
+                          aria-label={t('reportDesigner.columnName', [i + 1])}
                           title={fieldLabel(value, col.expression.ref)}
                           onChange={(e) =>
                             patchColumn(i, { label: e.target.value })} />
-                        {fxButton(t('reportDesigner.columnExpression' as never, [col.label]),
+                        {fxButton(t('reportDesigner.columnExpression', [col.label]),
                           col.expression,
                           (expr) => expr && patchColumn(i, { expression: expr }))}
                       </div>
                       <div className="rd-column-meta">
                         <span title={fieldLabel(value, col.expression.ref)}>
-                          {fieldLabel(value, col.expression.ref) || t('reportDesigner.expression' as never)}
+                          {fieldLabel(value, col.expression.ref) || t('reportDesigner.expression')}
                         </span>
                         <InputNumber size="small" min={5} disabled={locked}
                           value={col.width.value}
-                          aria-label={t('reportDesigner.columnWidth' as never, [i + 1])} addonAfter="mm"
+                          aria-label={t('reportDesigner.columnWidth', [i + 1])} addonAfter="mm"
                           onChange={(v) =>
                             patchColumn(i, { width: mm(v ?? 5) })} />
                         <Segmented size="small" disabled={locked}
-                          aria-label={t('reportDesigner.columnAlign' as never, [i + 1])}
+                          aria-label={t('reportDesigner.columnAlign', [i + 1])}
                           value={col.align ?? "LEFT"}
                           onChange={(align) => patchColumn(i, {
                             align: align as "LEFT" | "CENTER" | "RIGHT",
@@ -2374,25 +2374,25 @@ export default function ReportDesigner({
                           ]} />
                       </div>
                       <details className="rd-advanced rd-column-advanced">
-                        <summary>{t('reportDesigner.advanced' as never)}</summary>
+                        <summary>{t('reportDesigner.advanced')}</summary>
                         <div className="rd-column-sizing">
                           <Checkbox disabled={locked}
                             checked={col.visible !== false}
                             onChange={(e) => patchColumn(i, {
-                              visible: e.target.checked })}>{t('reportDesigner.show' as never)}</Checkbox>
+                              visible: e.target.checked })}>{t('reportDesigner.show')}</Checkbox>
                           <Checkbox disabled={locked}
                             checked={col.fixed ?? false}
                             onChange={(e) => patchColumn(i, {
-                              fixed: e.target.checked })}>{t('reportDesigner.fixed' as never)}</Checkbox>
+                              fixed: e.target.checked })}>{t('reportDesigner.fixed')}</Checkbox>
                           <InputNumber size="small" min={1} disabled={locked}
-                            value={col.minWidth?.value} placeholder={t('reportDesigner.minWidthPlaceholder' as never)}
-                            aria-label={t('reportDesigner.columnMinWidth' as never, [i + 1])}
+                            value={col.minWidth?.value} placeholder={t('reportDesigner.minWidthPlaceholder')}
+                            aria-label={t('reportDesigner.columnMinWidth', [i + 1])}
                             onChange={(v) => patchColumn(i, {
                               minWidth: v ? mm(v) : undefined })} />
                           <InputNumber size="small" min={0} max={100}
                             disabled={locked} value={col.flexWeight}
-                            placeholder={t('reportDesigner.flexPlaceholder' as never)}
-                            aria-label={t('reportDesigner.columnFlexWeight' as never, [i + 1])}
+                            placeholder={t('reportDesigner.flexPlaceholder')}
+                            aria-label={t('reportDesigner.columnFlexWeight', [i + 1])}
                             onChange={(v) => patchColumn(i, {
                               flexWeight: v ?? undefined })} />
                         </div>
@@ -2401,9 +2401,9 @@ export default function ReportDesigner({
                   ))}
                 </div>
                 </>)}
-                {propRow(t('reportDesigner.columnOverflow' as never), (
+                {propRow(t('reportDesigner.columnOverflow'), (
                   <Select size="small" className="rd-grow" disabled={locked}
-                    aria-label={t('reportDesigner.columnOverflowAria' as never)}
+                    aria-label={t('reportDesigner.columnOverflowAria')}
                     value={primary.table.overflowPolicy ?? "DESIGN_ERROR"}
                     options={OVERFLOW_POLICIES}
                     onChange={(overflowPolicy) =>
@@ -2413,12 +2413,12 @@ export default function ReportDesigner({
                   <Button size="small" disabled={locked}
                     icon={<TableOutlined aria-hidden />}
                     onClick={() => setWizardOpen(true)}>
-                    {t('reportDesigner.columnsAndGroups' as never)}
+                    {t('reportDesigner.columnsAndGroups')}
                   </Button>
                   <Button size="small" disabled={locked}
                     icon={<CalculatorOutlined aria-hidden />}
                     onClick={() => setTotalOpen(true)}>
-                    {t('reportDesigner.addTotal' as never)}
+                    {t('reportDesigner.addTotal')}
                   </Button>
                 </div>
               </>
@@ -2427,15 +2427,15 @@ export default function ReportDesigner({
             {(primary.type === "RICH_TEXT" || primary.type === "HYPERLINK")
               && (
                 <label className="rd-row rd-row-col">
-                  <span>{t('reportDesigner.content' as never)}</span>
+                  <span>{t('reportDesigner.content')}</span>
                   <Input.TextArea size="small" className="rd-full"
                     disabled={locked} rows={3} value={primary.text ?? ""}
-                    placeholder={t('reportDesigner.enterContent' as never)} aria-label={t('reportDesigner.content' as never)}
+                    placeholder={t('reportDesigner.enterContent')} aria-label={t('reportDesigner.content')}
                     onChange={(e) =>
                       patchPrimary({ text: e.target.value })} />
                 </label>
               )}
-            {primary.type === "HYPERLINK" && propRow(t('reportDesigner.address' as never), (
+            {primary.type === "HYPERLINK" && propRow(t('reportDesigner.address'), (
               <Input size="small" className="rd-grow" disabled={locked}
                 value={primary.hyperlink?.url ?? ""}
                 placeholder="https://…"
@@ -2446,11 +2446,11 @@ export default function ReportDesigner({
             {(primary.type === "IMAGE" || primary.type === "DATE_TIME"
               || primary.type === "BARCODE" || primary.type === "QR_CODE"
               || primary.type === "GAUGE" || primary.type === "CHECKBOX")
-              && expressionRow(t('reportDesigner.data' as never), primary.expression,
+              && expressionRow(t('reportDesigner.data'), primary.expression,
                 (expr) => patchPrimary({ expression: expr }))}
             {primary.type === "BARCODE" && (
               <>
-                {propRow(t('reportDesigner.barcodeSymbology' as never), (
+                {propRow(t('reportDesigner.barcodeSymbology'), (
                   <Select size="small" className="rd-grow" disabled={locked}
                     value={primary.barcode?.symbology ?? "CODE128"}
                     options={BARCODE_SYMBOLOGIES.map((x) => ({
@@ -2464,8 +2464,8 @@ export default function ReportDesigner({
                     })} />
                 ))}
                 <label className="rd-switch-row">
-                  <span>{t('reportDesigner.showTextUnderBarcode' as never)}</span>
-                  <Switch size="small" disabled={locked} aria-label={t('reportDesigner.showTextUnderBarcode' as never)} title={t('reportDesigner.showTextUnderBarcode' as never)}
+                  <span>{t('reportDesigner.showTextUnderBarcode')}</span>
+                  <Switch size="small" disabled={locked} aria-label={t('reportDesigner.showTextUnderBarcode')} title={t('reportDesigner.showTextUnderBarcode')}
                     checked={primary.barcode?.showText ?? true}
                     onChange={(showText) => patchPrimary({
                       barcode: {
@@ -2476,7 +2476,7 @@ export default function ReportDesigner({
                 </label>
               </>
             )}
-            {primary.type === "CHECKBOX" && propRow(t('reportDesigner.label' as never), (
+            {primary.type === "CHECKBOX" && propRow(t('reportDesigner.label'), (
               <Input size="small" className="rd-grow" disabled={locked}
                 value={primary.checkbox?.label ?? ""}
                 onChange={(e) => patchPrimary({
@@ -2485,14 +2485,14 @@ export default function ReportDesigner({
             ))}
             {primary.type === "GAUGE" && (
               <>
-                {propRow(t('reportDesigner.minimum' as never), (
+                {propRow(t('reportDesigner.minimum'), (
                   <InputNumber size="small" className="rd-grow"
                     disabled={locked} value={primary.gauge?.min ?? 0}
                     onChange={(v) => patchPrimary({
                       gauge: { min: v ?? 0, max: primary.gauge?.max ?? 100 },
                     })} />
                 ))}
-                {propRow(t('reportDesigner.maximum' as never), (
+                {propRow(t('reportDesigner.maximum'), (
                   <InputNumber size="small" className="rd-grow"
                     disabled={locked} value={primary.gauge?.max ?? 100}
                     onChange={(v) => patchPrimary({
@@ -2503,7 +2503,7 @@ export default function ReportDesigner({
             )}
             {primary.type === "CHART" && (
               <>
-                {propRow(t('reportDesigner.chartType' as never), (
+                {propRow(t('reportDesigner.chartType'), (
                   <Select size="small" className="rd-grow" disabled={locked}
                     value={primary.chart?.chartType ?? "COLUMN"}
                     options={CHART_TYPES.map((x) => ({
@@ -2513,7 +2513,7 @@ export default function ReportDesigner({
                       chart: { ...primary.chart, chartType },
                     })} />
                 ))}
-                {propRow(t('reportDesigner.title' as never), (
+                {propRow(t('reportDesigner.title'), (
                   <Input size="small" className="rd-grow" disabled={locked}
                     value={primary.chart?.title ?? ""}
                     onChange={(e) => patchPrimary({
@@ -2523,7 +2523,7 @@ export default function ReportDesigner({
                       },
                     })} />
                 ))}
-                {expressionRow(t('reportDesigner.groupBy' as never),
+                {expressionRow(t('reportDesigner.groupBy'),
                   primary.chart?.categoryExpression,
                   (expr) => patchPrimary({
                     chart: {
@@ -2531,7 +2531,7 @@ export default function ReportDesigner({
                       ...primary.chart, categoryExpression: expr,
                     },
                   }))}
-                {expressionRow(t('reportDesigner.value' as never),
+                {expressionRow(t('reportDesigner.value'),
                   primary.chart?.valueExpression,
                   (expr) => patchPrimary({
                     chart: {
@@ -2543,13 +2543,13 @@ export default function ReportDesigner({
             )}
             {primary.type === "SPARKLINE" && (
               <>
-                {expressionRow(t('reportDesigner.groupBy' as never),
+                {expressionRow(t('reportDesigner.groupBy'),
                   primary.sparkline?.categoryExpression,
                   (expr) => patchPrimary({
                     sparkline: { ...primary.sparkline,
                       categoryExpression: expr },
                   }))}
-                {expressionRow(t('reportDesigner.value' as never),
+                {expressionRow(t('reportDesigner.value'),
                   primary.sparkline?.valueExpression,
                   (expr) => patchPrimary({
                     sparkline: { ...primary.sparkline,
@@ -2559,11 +2559,11 @@ export default function ReportDesigner({
             )}
             {primary.type === "MATRIX" && (
               <>
-                {propRow(t('reportDesigner.rowField' as never), (
+                {propRow(t('reportDesigner.rowField'), (
                   <Select size="small" className="rd-grow" showSearch
                     disabled={locked}
                     value={primary.matrix?.rowField || undefined}
-                    placeholder={t('reportDesigner.chooseField' as never)}
+                    placeholder={t('reportDesigner.chooseField')}
                     options={value.dataset.fields.map((f) => ({
                       value: f.key, label: f.label,
                     }))}
@@ -2575,11 +2575,11 @@ export default function ReportDesigner({
                       },
                     })} />
                 ))}
-                {propRow(t('reportDesigner.columnField' as never), (
+                {propRow(t('reportDesigner.columnField'), (
                   <Select size="small" className="rd-grow" showSearch
                     disabled={locked}
                     value={primary.matrix?.colField || undefined}
-                    placeholder={t('reportDesigner.chooseField' as never)}
+                    placeholder={t('reportDesigner.chooseField')}
                     options={value.dataset.fields.map((f) => ({
                       value: f.key, label: f.label,
                     }))}
@@ -2592,7 +2592,7 @@ export default function ReportDesigner({
                       },
                     })} />
                 ))}
-                {propRow(t('reportDesigner.aggregation' as never), (
+                {propRow(t('reportDesigner.aggregation'), (
                   <Select size="small" className="rd-grow" disabled={locked}
                     value={primary.matrix?.aggregation ?? "SUM"}
                     options={MATRIX_AGGREGATIONS.map((x) => ({
@@ -2607,7 +2607,7 @@ export default function ReportDesigner({
                       },
                     })} />
                 ))}
-                {expressionRow(t('reportDesigner.value' as never),
+                {expressionRow(t('reportDesigner.value'),
                   primary.matrix?.valueExpression,
                   (expr) => patchPrimary({
                     matrix: {
@@ -2621,11 +2621,11 @@ export default function ReportDesigner({
             )}
             {primary.type === "MAP" && (
               <>
-                {propRow(t('reportDesigner.latitude' as never), (
+                {propRow(t('reportDesigner.latitude'), (
                   <Select size="small" className="rd-grow" showSearch
                     disabled={locked}
                     value={primary.map?.latitudeField || undefined}
-                    placeholder={t('reportDesigner.chooseField' as never)}
+                    placeholder={t('reportDesigner.chooseField')}
                     options={value.dataset.fields.map((f) => ({
                       value: f.key, label: f.label,
                     }))}
@@ -2637,11 +2637,11 @@ export default function ReportDesigner({
                       },
                     })} />
                 ))}
-                {propRow(t('reportDesigner.longitude' as never), (
+                {propRow(t('reportDesigner.longitude'), (
                   <Select size="small" className="rd-grow" showSearch
                     disabled={locked}
                     value={primary.map?.longitudeField || undefined}
-                    placeholder={t('reportDesigner.chooseField' as never)}
+                    placeholder={t('reportDesigner.chooseField')}
                     options={value.dataset.fields.map((f) => ({
                       value: f.key, label: f.label,
                     }))}
@@ -2653,11 +2653,11 @@ export default function ReportDesigner({
                       },
                     })} />
                 ))}
-                {propRow(t('reportDesigner.pointLabel' as never), (
+                {propRow(t('reportDesigner.pointLabel'), (
                   <Select size="small" className="rd-grow" showSearch
                     allowClear disabled={locked}
                     value={primary.map?.labelField || undefined}
-                    placeholder={t('reportDesigner.noLabel' as never)}
+                    placeholder={t('reportDesigner.noLabel')}
                     options={value.dataset.fields.map((f) => ({
                       value: f.key, label: f.label,
                     }))}
@@ -2671,17 +2671,17 @@ export default function ReportDesigner({
                 ))}
               </>
             )}
-            {primary.type === "TOC" && propRow(t('reportDesigner.maxLevel' as never), (
+            {primary.type === "TOC" && propRow(t('reportDesigner.maxLevel'), (
               <InputNumber size="small" className="rd-grow" min={1} max={3}
                 disabled={locked} value={primary.toc?.maxLevel ?? 3}
                 onChange={(v) => patchPrimary({
                   toc: { maxLevel: v ?? 3 },
                 })} />
             ))}
-            {primary.type === "SUBREPORT" && propRow(t('reportDesigner.subreport' as never), (
+            {primary.type === "SUBREPORT" && propRow(t('reportDesigner.subreport'), (
               <Input size="small" className="rd-grow" disabled={locked}
                 value={primary.subreport?.reportKey ?? ""}
-                placeholder={t('reportDesigner.reportCode' as never)}
+                placeholder={t('reportDesigner.reportCode')}
                 onChange={(e) => patchPrimary({
                   subreport: {
                     reportKey: e.target.value,
@@ -2691,19 +2691,19 @@ export default function ReportDesigner({
             ))}
             {primary.type === "CONTAINER" && (
               <p className="rd-muted">
-                {t('reportDesigner.childElementCount' as never, [primary.container?.children?.length ?? 0])}
+                {t('reportDesigner.childElementCount', [primary.container?.children?.length ?? 0])}
               </p>
             )}
-            {primary.type === "PAGE_NUMBER" && propRow(t('reportDesigner.pageNumber' as never), (
+            {primary.type === "PAGE_NUMBER" && propRow(t('reportDesigner.pageNumber'), (
               <Segmented size="small" block disabled={locked}
-                aria-label={t('reportDesigner.pageNumberStyle' as never)}
+                aria-label={t('reportDesigner.pageNumberStyle')}
                 value={primary.pageNumber?.mode ?? "CURRENT"}
                 onChange={(mode) => patchPrimary({ pageNumber: {
                   mode: mode as "CURRENT" | "CURRENT_TOTAL",
                 } })}
                 options={[
-                  { value: "CURRENT", label: t('reportDesigner.currentPage' as never) },
-                  { value: "CURRENT_TOTAL", label: t('reportDesigner.pageOfTotal' as never) },
+                  { value: "CURRENT", label: t('reportDesigner.currentPage') },
+                  { value: "CURRENT_TOTAL", label: t('reportDesigner.pageOfTotal') },
                 ]} />
             ))}
             {(primary.type === "LINE" || primary.type === "SHAPE"
@@ -2716,28 +2716,28 @@ export default function ReportDesigner({
             data-ui-gate-prop-section={primary.type === "FIELD" || primary.type === "DATE_TIME" ? "value-format" : "appearance"}>
             <div className="rd-group-title rd-group-title-row"
               data-ui-gate-prop-section-heading="">
-              <span>{leafText ? t('reportDesigner.display' as never) : t('reportDesigner.format' as never)}</span>
+              <span>{leafText ? t('reportDesigner.display') : t('reportDesigner.format')}</span>
               {(primary.styleKey || primary.format) && (
                 <span data-ui-gate-prop-section-reset="">
-                  {resetButton(t('reportDesigner.resetAllFormatting' as never), () => {
+                  {resetButton(t('reportDesigner.resetAllFormatting'), () => {
                     emit(resetElementStyle(value, primaryRef.bandKey,
                       primaryRef.elementKey));
                     patchPrimary({ format: undefined });
-                  }, t('reportDesigner.resetAll' as never))}
+                  }, t('reportDesigner.resetAll'))}
                 </span>
               )}
             </div>
             {(primary.type === "FIELD" || primary.type === "DATE_TIME")
               && formatOptions.length > 1
-              && propRow(t('reportDesigner.format' as never), (
+              && propRow(t('reportDesigner.format'), (
               <Select size="small" className="rd-grow" disabled={locked}
-                aria-label={t('reportDesigner.valueFormat' as never)}
+                aria-label={t('reportDesigner.valueFormat')}
                 value={primary.format ?? ""} options={formatOptions}
                 onChange={(format) => patchPrimary({
                   format: format || undefined,
                 })} />
             ), primary.format
-              ? resetButton(t('reportDesigner.resetFormat' as never),
+              ? resetButton(t('reportDesigner.resetFormat'),
                   () => patchPrimary({ format: undefined }))
               : undefined,
             { id: "value-format.format", changed: !!primary.format,
@@ -2756,25 +2756,25 @@ export default function ReportDesigner({
               && formatOptions.length > 1 && (
               <div className="rd-format-preview" aria-live="polite"
                 data-ui-gate-prop-format-preview="">
-                <span>{t('reportDesigner.example' as never)}</span>
+                <span>{t('reportDesigner.example')}</span>
                 <strong>{formatPreview}</strong>
               </div>
             )}
-            {propRow(t('reportDesigner.fontSize' as never), (
+            {propRow(t('reportDesigner.fontSize'), (
               <InputNumber size="small" min={7} max={36} disabled={locked}
                 className="rd-grow"
-                aria-label={t('reportDesigner.fontSizePt' as never)} addonAfter="pt"
+                aria-label={t('reportDesigner.fontSizePt')} addonAfter="pt"
                 value={primaryStyle?.fontSizePt ?? 11}
                 onChange={(v) => patchStyle({ fontSizePt: v ?? 11 })} />
             ), (primaryStyle?.fontSizePt ?? 11) !== 11
-              ? resetButton(t('reportDesigner.resetFontSize' as never),
+              ? resetButton(t('reportDesigner.resetFontSize'),
                   () => patchStyle({ fontSizePt: 11 }))
               : undefined,
             { id: "text.font-size",
               changed: (primaryStyle?.fontSizePt ?? 11) !== 11 })}
-            {propRow(t('reportDesigner.textAlign' as never), (
+            {propRow(t('reportDesigner.textAlign'), (
               <Segmented size="small" block disabled={locked}
-                aria-label={t('reportDesigner.textAlign' as never)}
+                aria-label={t('reportDesigner.textAlign')}
                 value={primaryStyle?.align ?? "LEFT"}
                 onChange={(align) => patchStyle({
                   align: align as "LEFT" | "CENTER" | "RIGHT",
@@ -2785,14 +2785,14 @@ export default function ReportDesigner({
                   { value: "RIGHT", icon: <AlignRightOutlined aria-hidden /> },
                 ]} />
             ), (primaryStyle?.align ?? "LEFT") !== "LEFT"
-              ? resetButton(t('reportDesigner.resetTextAlign' as never),
+              ? resetButton(t('reportDesigner.resetTextAlign'),
                   () => patchStyle({ align: "LEFT" }))
               : undefined,
             { id: "text.align",
               changed: (primaryStyle?.align ?? "LEFT") !== "LEFT" })}
-            {colorRow(t('reportDesigner.textColor' as never), primaryStyle?.color ?? "#1f2937",
+            {colorRow(t('reportDesigner.textColor'), primaryStyle?.color ?? "#1f2937",
               (hex) => patchStyle({ color: hex }), "#1f2937")}
-            {colorRow(t('reportDesigner.backgroundColor' as never),
+            {colorRow(t('reportDesigner.backgroundColor'),
               primaryStyle?.backgroundColor ?? "#ffffff",
               (hex) => patchStyle({ backgroundColor: hex }), "#ffffff")}
             {primary.type !== "TABLE" && (
@@ -2805,15 +2805,15 @@ export default function ReportDesigner({
                     <i className="rd-prop-marker" aria-hidden
                       data-ui-gate-prop-marker="" />
                   )}
-                  {t('reportDesigner.outlineBorder' as never)}
+                  {t('reportDesigner.outlineBorder')}
                 </span>
                 <span className="rd-inline"
                   data-ui-gate-prop-control="">
                   <Switch size="small" disabled={locked}
-                    aria-label={t('reportDesigner.outlineBorder' as never)} title={t('reportDesigner.outlineBorder' as never)}
+                    aria-label={t('reportDesigner.outlineBorder')} title={t('reportDesigner.outlineBorder')}
                     checked={primaryStyle?.border ?? false}
                     onChange={(border) => patchStyle({ border })} />
-                  {primaryStyle?.border && resetButton(t('reportDesigner.turnOffOutlineBorder' as never),
+                  {primaryStyle?.border && resetButton(t('reportDesigner.turnOffOutlineBorder'),
                     () => patchStyle({ border: false }))}
                 </span>
               </label>
@@ -2825,7 +2825,7 @@ export default function ReportDesigner({
             data-ui-gate-prop-section="layout">
             <div className="rd-group-title"
               data-ui-gate-prop-section-heading="">
-              {leafText ? t('reportDesigner.positionAndSize' as never) : t('reportDesigner.layout' as never)}
+              {leafText ? t('reportDesigner.positionAndSize') : t('reportDesigner.layout')}
             </div>
             <div className="rd-grid2">
               {([
@@ -2833,9 +2833,9 @@ export default function ReportDesigner({
                   (v: number) => patchPrimary({ x: mm(v) })],
                 ["Y (mm)", primary.y.value,
                   (v: number) => patchPrimary({ y: mm(v) })],
-                [t('reportDesigner.widthMm' as never), primary.width.value,
+                [t('reportDesigner.widthMm'), primary.width.value,
                   (v: number) => patchPrimary({ width: mm(v) })],
-                [t('reportDesigner.heightMm' as never), primary.height.value,
+                [t('reportDesigner.heightMm'), primary.height.value,
                   (v: number) => patchPrimary({ height: mm(v) })],
               ] as [string, number, (v: number) => void][])
                 .map(([label, val, set]) => (
@@ -2848,21 +2848,21 @@ export default function ReportDesigner({
                   </label>
                 ))}
             </div>
-            {propRow(t('reportDesigner.alignInBand' as never), (
+            {propRow(t('reportDesigner.alignInBand'), (
               <span className="rd-align-band" role="group"
-                aria-label={t('reportDesigner.alignInBand' as never)}>
-                {iconBtn(t('reportDesigner.alignTop' as never), <VerticalAlignTopOutlined aria-hidden />,
+                aria-label={t('reportDesigner.alignInBand')}>
+                {iconBtn(t('reportDesigner.alignTop'), <VerticalAlignTopOutlined aria-hidden />,
                   () => alignSelection("top"),
                   { disabled: locked,
                     active: primary.y.value <= 0.1 })}
-                {iconBtn(t('reportDesigner.alignMiddle' as never),
+                {iconBtn(t('reportDesigner.alignMiddle'),
                   <VerticalAlignMiddleOutlined aria-hidden />,
                   () => alignSelection("middle"),
                   { disabled: locked, active: !!primaryBand
                     && Math.abs(primary.y.value
                       - (primaryBand.height.value
                         - primary.height.value) / 2) <= 0.1 })}
-                {iconBtn(t('reportDesigner.alignBottom' as never),
+                {iconBtn(t('reportDesigner.alignBottom'),
                   <VerticalAlignBottomOutlined aria-hidden />,
                   () => alignSelection("bottom"),
                   { disabled: locked, active: !!primaryBand
@@ -2875,18 +2875,18 @@ export default function ReportDesigner({
       {leafText ? (
         <details className="rd-prop-section rd-advanced rd-leaf-advanced"
           data-ui-gate-prop-section="advanced">
-          <summary data-ui-gate-prop-section-heading="">{t('reportDesigner.advanced' as never)}</summary>
-          {expressionRow(t('reportDesigner.printWhen' as never), primary.printWhen,
+          <summary data-ui-gate-prop-section-heading="">{t('reportDesigner.advanced')}</summary>
+          {expressionRow(t('reportDesigner.printWhen'), primary.printWhen,
             (expr) => patchPrimary({ printWhen: expr }))}
-          {propRow(t('reportDesigner.layerOrder' as never), (
+          {propRow(t('reportDesigner.layerOrder'), (
             <>
               <Button size="small" disabled={locked}
                 onClick={() => zOrder(true)}>
-                {t('reportDesigner.bringForward' as never)}
+                {t('reportDesigner.bringForward')}
               </Button>
               <Button size="small" disabled={locked}
                 onClick={() => zOrder(false)}>
-                {t('reportDesigner.sendBackward' as never)}
+                {t('reportDesigner.sendBackward')}
               </Button>
             </>
           ))}
@@ -2897,22 +2897,22 @@ export default function ReportDesigner({
           <div className="rd-prop-section"
             data-ui-gate-prop-section="visibility">
             <div className="rd-group-title"
-              data-ui-gate-prop-section-heading="">{t('reportDesigner.printVisibility' as never)}</div>
-            {expressionRow(t('reportDesigner.printWhen' as never), primary.printWhen,
+              data-ui-gate-prop-section-heading="">{t('reportDesigner.printVisibility')}</div>
+            {expressionRow(t('reportDesigner.printWhen'), primary.printWhen,
               (expr) => patchPrimary({ printWhen: expr }))}
           </div>
           <div className="rd-prop-section"
             data-ui-gate-prop-section="advanced">
             <div className="rd-group-title"
-              data-ui-gate-prop-section-heading="">{t('reportDesigner.layerOrder' as never)}</div>
+              data-ui-gate-prop-section-heading="">{t('reportDesigner.layerOrder')}</div>
             <div className="rd-inline">
               <Button size="small" disabled={locked}
                 onClick={() => zOrder(true)}>
-                {t('reportDesigner.bringToFront' as never)}
+                {t('reportDesigner.bringToFront')}
               </Button>
               <Button size="small" disabled={locked}
                 onClick={() => zOrder(false)}>
-                {t('reportDesigner.sendToBack' as never)}
+                {t('reportDesigner.sendToBack')}
               </Button>
             </div>
           </div>
@@ -2923,24 +2923,24 @@ export default function ReportDesigner({
           data-ui-gate-prop-section="data">
           <div className="rd-group-title rd-group-title-row"
             data-ui-gate-prop-section-heading="">
-            <span>{t('reportDesigner.bindData' as never)}</span>
+            <span>{t('reportDesigner.bindData')}</span>
             {sampleRows && !value.dataset.sourceKey && (
-              <span className="rd-sample-tag">{t('reportDesigner.sampleTag' as never)}</span>
+              <span className="rd-sample-tag">{t('reportDesigner.sampleTag')}</span>
             )}
           </div>
           <p className="rd-muted">
             {value.dataset.sourceKey
-              ? t('reportDesigner.realSourceRecordType' as never)
+              ? t('reportDesigner.realSourceRecordType')
               : sampleRows
-                ? t('reportDesigner.sampleDataRows' as never, [sampleRows.length])
-                : t('reportDesigner.noDataSourceSelected' as never)}
+                ? t('reportDesigner.sampleDataRows', [sampleRows.length])
+                : t('reportDesigner.noDataSourceSelected')}
           </p>
           {primary.type === "FIELD" && (
             <label className="rd-row rd-row-col">
-              <span>{t('reportDesigner.field' as never)}</span>
+              <span>{t('reportDesigner.field')}</span>
               <Select size="small" className="rd-full" showSearch
-                disabled={locked} aria-label={t('reportDesigner.boundField' as never)}
-                placeholder={t('reportDesigner.chooseField' as never)}
+                disabled={locked} aria-label={t('reportDesigner.boundField')}
+                placeholder={t('reportDesigner.chooseField')}
                 value={primary.expression?.ref}
                 options={value.dataset.fields.map((fld) => ({
                   value: fld.key, label: fld.label,
@@ -2970,32 +2970,32 @@ export default function ReportDesigner({
               <Button size="small" disabled={locked}
                 icon={<TableOutlined aria-hidden />}
                 onClick={() => setWizardOpen(true)}>
-                {t('reportDesigner.columnsAndGroups' as never)}
+                {t('reportDesigner.columnsAndGroups')}
               </Button>
             </>
           )}
           {(primary.type === "CHART" || primary.type === "SPARKLINE") && (
             <p className="rd-muted">
-              {t('reportDesigner.groupValueSummary' as never, [fieldLabel(value, (primary.chart ?? primary.sparkline)?.categoryExpression?.ref) || "—", fieldLabel(value, (primary.chart ?? primary.sparkline)?.valueExpression?.ref) || "—"])}
+              {t('reportDesigner.groupValueSummary', [fieldLabel(value, (primary.chart ?? primary.sparkline)?.categoryExpression?.ref) || "—", fieldLabel(value, (primary.chart ?? primary.sparkline)?.valueExpression?.ref) || "—"])}
             </p>
           )}
           {primary.type === "MATRIX" && primary.matrix && (
             <p className="rd-muted">
-              {t('reportDesigner.rowColumnSummary' as never, [fieldLabel(value, primary.matrix.rowField), fieldLabel(value, primary.matrix.colField)])}
+              {t('reportDesigner.rowColumnSummary', [fieldLabel(value, primary.matrix.rowField), fieldLabel(value, primary.matrix.colField)])}
             </p>
           )}
           {primary.type !== "FIELD" && primary.type !== "TABLE"
             && primary.type !== "CHART" && primary.type !== "SPARKLINE"
             && primary.type !== "MATRIX" && (
             <p className="rd-muted">
-              {t('reportDesigner.elementNotBound' as never)}
+              {t('reportDesigner.elementNotBound')}
             </p>
           )}
           {value.dataset.fields.length > 0 && (
             <>
               <div className="rd-group-title">
                 {primary.type === "FIELD"
-                  ? t('reportDesigner.changeField' as never) : t('reportDesigner.addFieldToBand' as never)}
+                  ? t('reportDesigner.changeField') : t('reportDesigner.addFieldToBand')}
               </div>
               <div className="rd-fields">
                 {value.dataset.fields.map((fld) => (
@@ -3003,7 +3003,7 @@ export default function ReportDesigner({
                     className="rd-field rd-bind-field"
                     disabled={locked}
                     title={primary.type === "FIELD"
-                      ? t('reportDesigner.bindFieldNamed' as never, [fld.label]) : t('reportDesigner.addFieldNamed' as never, [fld.label])}
+                      ? t('reportDesigner.bindFieldNamed', [fld.label]) : t('reportDesigner.addFieldNamed', [fld.label])}
                     onClick={() => {
                       if (primary.type === "FIELD") {
                         patchPrimary({
@@ -3033,8 +3033,8 @@ export default function ReportDesigner({
     <>
       <div className="rd-prop-section" data-ui-gate-prop-section="layout">
         <div className="rd-group-title"
-          data-ui-gate-prop-section-heading="">{t('reportDesigner.band' as never)}</div>
-        {propRow(t('reportDesigner.height' as never), (
+          data-ui-gate-prop-section-heading="">{t('reportDesigner.band')}</div>
+        {propRow(t('reportDesigner.height'), (
           <InputNumber size="small" min={4} step={1} disabled={locked}
             className="rd-grow" value={selectedBand.height.value}
             addonAfter="mm"
@@ -3045,12 +3045,12 @@ export default function ReportDesigner({
           <Button size="small" disabled={locked}
             icon={<PlusOutlined aria-hidden />}
             onClick={() => addToBand(selectedBand.key, "TEXT")}>
-            {t('reportDesigner.addLabel' as never)}
+            {t('reportDesigner.addLabel')}
           </Button>
           <Button size="small" disabled={locked}
             icon={<TableOutlined aria-hidden />}
             onClick={() => setWizardOpen(true)}>
-            {t('reportDesigner.table' as never)}
+            {t('reportDesigner.table')}
           </Button>
           {selectedBand.type !== "DETAIL" && (
             <Button size="small" danger disabled={locked}
@@ -3059,7 +3059,7 @@ export default function ReportDesigner({
                 emit(removeBand(value, selectedBand.key));
                 setBandKey(null);
               }}>
-              {t('reportDesigner.deleteBand' as never)}
+              {t('reportDesigner.deleteBand')}
             </Button>
           )}
         </div>
@@ -3068,14 +3068,14 @@ export default function ReportDesigner({
         <div className="rd-prop-section"
           data-ui-gate-prop-section="visibility">
           <div className="rd-group-title"
-            data-ui-gate-prop-section-heading="">{t('reportDesigner.printing' as never)}</div>
-          {propRow(t('reportDesigner.bandSplit' as never), (
+            data-ui-gate-prop-section-heading="">{t('reportDesigner.printing')}</div>
+          {propRow(t('reportDesigner.bandSplit'), (
             <Select size="small" className="rd-grow" disabled={locked}
               value={selectedBand.splitType ?? "STRETCH"}
               options={[
-                { value: "STRETCH", label: t('reportDesigner.splitStretch' as never) },
-                { value: "PREVENT", label: t('reportDesigner.splitPrevent' as never) },
-                { value: "IMMEDIATE", label: t('reportDesigner.splitImmediate' as never) },
+                { value: "STRETCH", label: t('reportDesigner.splitStretch') },
+                { value: "PREVENT", label: t('reportDesigner.splitPrevent') },
+                { value: "IMMEDIATE", label: t('reportDesigner.splitImmediate') },
               ]}
               onChange={(splitType) => emit(updateBand(
                 value, selectedBand.key, { splitType }))} />
@@ -3085,35 +3085,35 @@ export default function ReportDesigner({
               checked={selectedBand.repeatOnNewPage ?? false}
               onChange={(e) => emit(updateBand(value, selectedBand.key,
                 { repeatOnNewPage: e.target.checked }))}>
-              {t('reportDesigner.repeatAtTopOfPage' as never)}
+              {t('reportDesigner.repeatAtTopOfPage')}
             </Checkbox>
             <Checkbox disabled={locked}
               checked={selectedBand.keepTogether ?? false}
               onChange={(e) => emit(updateBand(value, selectedBand.key,
                 { keepTogether: e.target.checked }))}>
-              {t('reportDesigner.keepOnSamePage' as never)}
+              {t('reportDesigner.keepOnSamePage')}
             </Checkbox>
             <Checkbox disabled={locked}
               checked={selectedBand.breakBefore ?? false}
               onChange={(e) => emit(updateBand(value, selectedBand.key,
                 { breakBefore: e.target.checked }))}>
-              {t('reportDesigner.pageBreakBeforeBand' as never)}
+              {t('reportDesigner.pageBreakBeforeBand')}
             </Checkbox>
             <Checkbox disabled={locked}
               checked={selectedBand.breakAfter ?? false}
               onChange={(e) => emit(updateBand(value, selectedBand.key,
                 { breakAfter: e.target.checked }))}>
-              {t('reportDesigner.pageBreakAfterBand' as never)}
+              {t('reportDesigner.pageBreakAfterBand')}
             </Checkbox>
           </div>
-          {expressionRow(t('reportDesigner.printWhen' as never), selectedBand.printWhen,
+          {expressionRow(t('reportDesigner.printWhen'), selectedBand.printWhen,
             (expr) => emit(updateBand(value, selectedBand.key,
               { printWhen: expr })))}
         </div>
       )}
       {selectedBand.elements.length > 0 && (
         <div className="rd-prop-section">
-          <div className="rd-group-title">{t('reportDesigner.elementsInBand' as never)}</div>
+          <div className="rd-group-title">{t('reportDesigner.elementsInBand')}</div>
           <div className="rd-tree">
             {selectedBand.elements.map((element) => (
               <button key={element.key} type="button"
@@ -3159,41 +3159,41 @@ export default function ReportDesigner({
     <>
       <div className="rd-prop-section" data-ui-gate-prop-section="content">
         <div className="rd-group-title"
-          data-ui-gate-prop-section-heading="">{t('reportDesigner.report' as never)}</div>
-        {propRow(t('reportDesigner.language' as never), (
+          data-ui-gate-prop-section-heading="">{t('reportDesigner.report')}</div>
+        {propRow(t('reportDesigner.language'), (
           <Select size="small" className="rd-grow" disabled={locked}
-            aria-label={t('reportDesigner.reportLanguage' as never)}
+            aria-label={t('reportDesigner.reportLanguage')}
             value={value.locale}
             options={[
-              { value: "vi-VN", label: t('reportDesigner.languageVietnamese' as never) },
-              { value: "en-US", label: t('reportDesigner.languageEnglish' as never) },
+              { value: "vi-VN", label: t('reportDesigner.languageVietnamese') },
+              { value: "en-US", label: t('reportDesigner.languageEnglish') },
             ]}
             onChange={(locale) => emit({ ...value, locale })} />
         ), value.locale !== "vi-VN"
-          ? resetButton(t('reportDesigner.resetLanguage' as never),
+          ? resetButton(t('reportDesigner.resetLanguage'),
               () => emit({ ...value, locale: "vi-VN" }))
           : undefined,
         { id: "content.locale", changed: value.locale !== "vi-VN" })}
-        {propRow(t('reportDesigner.description' as never), (
+        {propRow(t('reportDesigner.description'), (
           <Input size="small" className="rd-grow" disabled={locked}
-            aria-label={t('reportDesigner.reportDescription' as never)}
-            placeholder={t('reportDesigner.nonePlaceholder' as never)} value={value.description ?? ""}
+            aria-label={t('reportDesigner.reportDescription')}
+            placeholder={t('reportDesigner.nonePlaceholder')} value={value.description ?? ""}
             onChange={(e) => emit({
               ...value, description: e.target.value || undefined,
             }, false)} />
         ), value.description
-          ? resetButton(t('reportDesigner.clearDescription' as never),
-              () => emit({ ...value, description: undefined }), t('reportDesigner.delete' as never))
+          ? resetButton(t('reportDesigner.clearDescription'),
+              () => emit({ ...value, description: undefined }), t('reportDesigner.delete'))
           : undefined,
         { id: "content.description", changed: !!value.description })}
       </div>
       {groupSortEditor}
       <div className="rd-prop-section" data-ui-gate-prop-section="layout">
         <div className="rd-group-title"
-          data-ui-gate-prop-section-heading="">{t('reportDesigner.page' as never)}</div>
-        {propRow(t('reportDesigner.paperSize' as never), (
+          data-ui-gate-prop-section-heading="">{t('reportDesigner.page')}</div>
+        {propRow(t('reportDesigner.paperSize'), (
           <Select size="small" className="rd-grow" disabled={locked}
-            aria-label={t('reportDesigner.paperSize' as never)}
+            aria-label={t('reportDesigner.paperSize')}
             value={value.page.size}
             options={["A4", "A5", "LETTER"].map((s) => ({
               value: s, label: s === "LETTER" ? "Letter" : s,
@@ -3202,13 +3202,13 @@ export default function ReportDesigner({
               ...value, page: { ...value.page, size },
             })} />
         ), value.page.size !== "A4"
-          ? resetButton(t('reportDesigner.resetPaperSizeA4' as never), () => emit({
+          ? resetButton(t('reportDesigner.resetPaperSizeA4'), () => emit({
               ...value, page: { ...value.page, size: "A4" } }))
           : undefined,
         { id: "layout.page-size", changed: value.page.size !== "A4" })}
-        {propRow(t('reportDesigner.orientation' as never), (
+        {propRow(t('reportDesigner.orientation'), (
           <Segmented size="small" block disabled={locked}
-            aria-label={t('reportDesigner.pageOrientation' as never)}
+            aria-label={t('reportDesigner.pageOrientation')}
             value={value.page.orientation}
             onChange={(orientation) => emit({
               ...value,
@@ -3218,25 +3218,25 @@ export default function ReportDesigner({
               },
             })}
             options={[
-              { value: "PORTRAIT", label: t('reportDesigner.portrait' as never) },
-              { value: "LANDSCAPE", label: t('reportDesigner.landscape' as never) },
+              { value: "PORTRAIT", label: t('reportDesigner.portrait') },
+              { value: "LANDSCAPE", label: t('reportDesigner.landscape') },
             ]} />
         ), value.page.orientation !== "PORTRAIT"
-          ? resetButton(t('reportDesigner.resetPortrait' as never), () => emit({
+          ? resetButton(t('reportDesigner.resetPortrait'), () => emit({
               ...value,
               page: { ...value.page, orientation: "PORTRAIT" } }))
           : undefined,
         { id: "layout.orientation",
           changed: value.page.orientation !== "PORTRAIT" })}
-        <div className="rd-prop-subhead">{t('reportDesigner.marginsMm' as never)}</div>
+        <div className="rd-prop-subhead">{t('reportDesigner.marginsMm')}</div>
         <Segmented size="small" block disabled={locked}
-          aria-label={t('reportDesigner.marginPreset' as never)} value={marginPreset}
+          aria-label={t('reportDesigner.marginPreset')} value={marginPreset}
           onChange={(preset) => setMarginPreset(String(preset))}
           options={[
-            { value: "NARROW", label: t('reportDesigner.marginNarrow' as never) },
-            { value: "NORMAL", label: t('reportDesigner.marginNormal' as never) },
-            { value: "WIDE", label: t('reportDesigner.marginWide' as never) },
-            { value: "CUSTOM", label: t('reportDesigner.marginCustom' as never), disabled: true },
+            { value: "NARROW", label: t('reportDesigner.marginNarrow') },
+            { value: "NORMAL", label: t('reportDesigner.marginNormal') },
+            { value: "WIDE", label: t('reportDesigner.marginWide') },
+            { value: "CUSTOM", label: t('reportDesigner.marginCustom'), disabled: true },
           ]} />
         <div className="rd-grid2 rd-margin-grid"
           data-ui-gate-prop="layout.margins"
@@ -3245,13 +3245,13 @@ export default function ReportDesigner({
           {(["top", "bottom", "left", "right"] as const).map((side) => (
             <label key={side} className="rd-row rd-row-col">
               <span>
-                {{ top: t('reportDesigner.marginTop' as never), bottom: t('reportDesigner.marginBottom' as never),
-                  left: t('reportDesigner.marginLeft' as never), right: t('reportDesigner.marginRight' as never) }[side]}
+                {{ top: t('reportDesigner.marginTop'), bottom: t('reportDesigner.marginBottom'),
+                  left: t('reportDesigner.marginLeft'), right: t('reportDesigner.marginRight') }[side]}
               </span>
               <InputNumber size="small" min={0} max={50} disabled={locked}
-                aria-label={{ top: t('reportDesigner.marginTopAria' as never),
-                  bottom: t('reportDesigner.marginBottomAria' as never), left: t('reportDesigner.marginLeftAria' as never),
-                  right: t('reportDesigner.marginRightAria' as never) }[side]}
+                aria-label={{ top: t('reportDesigner.marginTopAria'),
+                  bottom: t('reportDesigner.marginBottomAria'), left: t('reportDesigner.marginLeftAria'),
+                  right: t('reportDesigner.marginRightAria') }[side]}
                 value={value.page.margins[side].value}
                 onChange={(v) => emit({
                   ...value,
@@ -3266,15 +3266,15 @@ export default function ReportDesigner({
             <span className="rd-margin-reset">
               <i className="rd-prop-marker" aria-hidden
                 data-ui-gate-prop-marker="" />
-              {resetButton(t('reportDesigner.resetNormalMargins' as never),
+              {resetButton(t('reportDesigner.resetNormalMargins'),
                 () => setMarginPreset("NORMAL"))}
             </span>
           )}
         </div>
-        {propRow(t('reportDesigner.watermark' as never), (
+        {propRow(t('reportDesigner.watermark'), (
           <Input size="small" className="rd-grow" disabled={locked}
-            aria-label={t('reportDesigner.watermark' as never)}
-            placeholder={t('reportDesigner.nonePlaceholder' as never)} value={value.page.watermark ?? ""}
+            aria-label={t('reportDesigner.watermark')}
+            placeholder={t('reportDesigner.nonePlaceholder')} value={value.page.watermark ?? ""}
             onChange={(e) => emit({
               ...value,
               page: {
@@ -3283,21 +3283,21 @@ export default function ReportDesigner({
               },
             }, false)} />
         ), value.page.watermark
-          ? resetButton(t('reportDesigner.clearWatermark' as never), () => emit({
+          ? resetButton(t('reportDesigner.clearWatermark'), () => emit({
               ...value,
-              page: { ...value.page, watermark: undefined } }), t('reportDesigner.delete' as never))
+              page: { ...value.page, watermark: undefined } }), t('reportDesigner.delete'))
           : undefined,
         { id: "layout.watermark", changed: !!value.page.watermark })}
         <p className="rd-muted rd-prop-note">
-          {t('reportDesigner.fieldsPrintableNote' as never, [value.dataset.fields.length, Math.round(printable)])}
+          {t('reportDesigner.fieldsPrintableNote', [value.dataset.fields.length, Math.round(printable)])}
         </p>
       </div>
       <details className="rd-prop-section rd-advanced"
         data-ui-gate-prop-section="advanced">
-        <summary data-ui-gate-prop-section-heading="">{t('reportDesigner.advanced' as never)}</summary>
-        {propRow(t('reportDesigner.maxRows' as never), (
+        <summary data-ui-gate-prop-section-heading="">{t('reportDesigner.advanced')}</summary>
+        {propRow(t('reportDesigner.maxRows'), (
           <InputNumber size="small" min={1} max={100000} disabled={locked}
-            aria-label={t('reportDesigner.maxRows' as never)}
+            aria-label={t('reportDesigner.maxRows')}
             className="rd-grow" value={value.dataset.maxRows}
             formatter={(v) => `${v ?? ""}`.replace(
               /\B(?=(\d{3})+(?!\d))/g, ".")}
@@ -3307,7 +3307,7 @@ export default function ReportDesigner({
               dataset: { ...value.dataset, maxRows: v ?? 10000 },
             })} />
         ), value.dataset.maxRows !== 10000
-          ? resetButton(t('reportDesigner.resetMaxRows' as never), () => emit({
+          ? resetButton(t('reportDesigner.resetMaxRows'), () => emit({
               ...value,
               dataset: { ...value.dataset, maxRows: 10000 } }))
           : undefined,
@@ -3315,14 +3315,14 @@ export default function ReportDesigner({
           changed: value.dataset.maxRows !== 10000 })}
       </details>
       <div className="rd-prop-section">
-        <div className="rd-group-title">{t('reportDesigner.bandsInPage' as never)}</div>
+        <div className="rd-group-title">{t('reportDesigner.bandsInPage')}</div>
         <div className="rd-tree">
           {value.bands.map((band) => (
             <button key={band.key} type="button"
               className="rd-tree-row"
               onClick={() => { setSelection([]); setBandKey(band.key); }}>
               <span className="rd-field-name">{BAND_LABEL[band.type]}</span>
-              <small>{t('reportDesigner.bandElementCount' as never, [band.elements.length, band.height.value])}</small>
+              <small>{t('reportDesigner.bandElementCount', [band.elements.length, band.height.value])}</small>
             </button>
           ))}
         </div>
@@ -3334,28 +3334,28 @@ export default function ReportDesigner({
     <div className="rd-prop-section" data-ui-gate-prop-section="action">
       <div className="rd-group-title"
         data-ui-gate-prop-section-heading="">
-        {t('reportDesigner.selectedElementCount' as never, [selection.length])}
+        {t('reportDesigner.selectedElementCount', [selection.length])}
       </div>
       <div className="rd-inline rd-prop-actions">
         <Button size="small" disabled={locked}
-          onClick={() => alignSelection("left")}>{t('reportDesigner.alignLeft' as never)}</Button>
+          onClick={() => alignSelection("left")}>{t('reportDesigner.alignLeft')}</Button>
         <Button size="small" disabled={locked}
-          onClick={() => alignSelection("center")}>{t('reportDesigner.alignCenter' as never)}</Button>
+          onClick={() => alignSelection("center")}>{t('reportDesigner.alignCenter')}</Button>
         <Button size="small" disabled={locked}
-          onClick={() => alignSelection("right")}>{t('reportDesigner.alignRight' as never)}</Button>
+          onClick={() => alignSelection("right")}>{t('reportDesigner.alignRight')}</Button>
         {selection.length >= 3 && (
           <Button size="small" disabled={locked}
-            onClick={distributeSelection}>{t('reportDesigner.distribute' as never)}</Button>
+            onClick={distributeSelection}>{t('reportDesigner.distribute')}</Button>
         )}
         <Button size="small" disabled={locked}
           icon={<CopyOutlined aria-hidden />}
-          onClick={duplicateSelection}>{t('reportDesigner.duplicate' as never)}</Button>
+          onClick={duplicateSelection}>{t('reportDesigner.duplicate')}</Button>
         <Button size="small" danger disabled={locked}
           icon={<DeleteOutlined aria-hidden />}
-          onClick={deleteSelection}>{t('reportDesigner.delete' as never)}</Button>
+          onClick={deleteSelection}>{t('reportDesigner.delete')}</Button>
       </div>
       <p className="rd-muted">
-        {t('reportDesigner.arrowKeyHint' as never)}
+        {t('reportDesigner.arrowKeyHint')}
       </p>
     </div>
   );
@@ -3365,17 +3365,17 @@ export default function ReportDesigner({
       || paramValues[p.key] == null));
 
   const previewPanel = (
-    <aside className="rd-panel rd-properties" aria-label={t('reportDesigner.previewParameters' as never)}>
+    <aside className="rd-panel rd-properties" aria-label={t('reportDesigner.previewParameters')}>
       <div className="rd-panel-head">
-        {t('reportDesigner.modePreview' as never)}
+        {t('reportDesigner.modePreview')}
         {previewMode === "sample" && (
-          <span className="rd-sample-tag">{t('reportDesigner.sampleData' as never)}</span>
+          <span className="rd-sample-tag">{t('reportDesigner.sampleData')}</span>
         )}
       </div>
       <div className="rd-prop-body">
         {(value.parameters ?? []).length > 0 && (
           <div className="rd-prop-section">
-            <div className="rd-group-title">{t('reportDesigner.parameters' as never)}</div>
+            <div className="rd-group-title">{t('reportDesigner.parameters')}</div>
             {(value.parameters ?? []).map((param) => (
               <label key={param.key} className="rd-row rd-row-col">
                 <span>{param.label}{param.required ? " *" : ""}</span>
@@ -3391,7 +3391,7 @@ export default function ReportDesigner({
                 ) : param.type === "DATE" || param.type === "DATETIME" ? (
                   <DatePicker size="small" className="rd-full"
                     placeholder={param.type === "DATE"
-                      ? t('reportDesigner.chooseDate' as never) : t('reportDesigner.chooseDateTime' as never)}
+                      ? t('reportDesigner.chooseDate') : t('reportDesigner.chooseDateTime')}
                     aria-label={param.label}
                     format={param.type === "DATE"
                       ? "DD/MM/YYYY" : "DD/MM/YYYY HH:mm"}
@@ -3421,14 +3421,14 @@ export default function ReportDesigner({
             ))}
             {missingParams.length > 0 && (
               <p className="rd-param-missing" role="alert">
-                {t('reportDesigner.missingParams' as never, [missingParams.map((p) => p.label).join(", ")])}
+                {t('reportDesigner.missingParams', [missingParams.map((p) => p.label).join(", ")])}
               </p>
             )}
             <Button type="primary" block loading={previewLoading}
               disabled={missingParams.length > 0}
               icon={<EyeOutlined aria-hidden />}
               onClick={() => onPreview?.(value, paramValues)}>
-              {t('reportDesigner.apply' as never)}
+              {t('reportDesigner.apply')}
             </Button>
           </div>
         )}
@@ -3437,12 +3437,12 @@ export default function ReportDesigner({
   );
 
   const pagelessPanel = (
-    <aside className="rd-panel rd-properties" aria-label={t('reportDesigner.modePageless' as never)}
+    <aside className="rd-panel rd-properties" aria-label={t('reportDesigner.modePageless')}
       data-ui-gate-properties="" data-ui-gate-prop-fill="">
       <div className="rd-panel-head" data-ui-gate-prop-identity="">
-        {t('reportDesigner.modePageless' as never)}
-        <Tooltip title={t('reportDesigner.pagelessAbout' as never)}>
-          <QuestionCircleOutlined aria-label={t('reportDesigner.pagelessIntro' as never)}
+        {t('reportDesigner.modePageless')}
+        <Tooltip title={t('reportDesigner.pagelessAbout')}>
+          <QuestionCircleOutlined aria-label={t('reportDesigner.pagelessIntro')}
             className="rd-prop-help" />
         </Tooltip>
       </div>
@@ -3451,10 +3451,10 @@ export default function ReportDesigner({
           data-ui-gate-prop-section="content">
           <label className="rd-switch-line"
             data-ui-gate-prop="visibility.pageless">
-            <span data-ui-gate-prop-label="">{t('reportDesigner.enablePageless' as never)}</span>
+            <span data-ui-gate-prop-label="">{t('reportDesigner.enablePageless')}</span>
             <span data-ui-gate-prop-control="">
             <Switch size="small" disabled={locked}
-              aria-label={t('reportDesigner.enablePagelessView' as never)} title={t('reportDesigner.enablePagelessView' as never)}
+              aria-label={t('reportDesigner.enablePagelessView')} title={t('reportDesigner.enablePagelessView')}
               checked={value.views?.pageless?.enabled ?? false}
               onChange={(checked) =>
                 emit(setPagelessEnabled(value, checked))} />
@@ -3464,7 +3464,7 @@ export default function ReportDesigner({
         <div className="rd-prop-section"
           data-ui-gate-prop-section="visibility">
           <div className="rd-group-title"
-            data-ui-gate-prop-section-heading="">{t('reportDesigner.visibleSections' as never)}</div>
+            data-ui-gate-prop-section-heading="">{t('reportDesigner.visibleSections')}</div>
           {(value.views?.pageless?.sections ?? []).map((section) => (
             <label key={section.key} className="rd-switch-line"
               data-ui-gate-prop={`visibility.section-${section.key}`}>
@@ -3474,8 +3474,8 @@ export default function ReportDesigner({
                 ?? "DETAIL"]}</span>
               <span data-ui-gate-prop-control="">
               <Switch size="small" disabled={locked}
-                aria-label={t('reportDesigner.showSection' as never, [section.title ?? ""]).trim()}
-                title={t('reportDesigner.showSection' as never, [section.title ?? ""]).trim()}
+                aria-label={t('reportDesigner.showSection', [section.title ?? ""]).trim()}
+                title={t('reportDesigner.showSection', [section.title ?? ""]).trim()}
                 checked={!section.hidden}
                 onChange={(checked) => {
                   const view = value.views?.pageless;
@@ -3502,7 +3502,7 @@ export default function ReportDesigner({
     : mode === "preview"
       ? ((value.parameters ?? []).length > 0 ? previewPanel : null)
     : mode === "pageless" ? pagelessPanel : (
-    <aside className="rd-panel rd-properties" aria-label={t('reportDesigner.properties' as never)}
+    <aside className="rd-panel rd-properties" aria-label={t('reportDesigner.properties')}
       data-ui-gate-properties="" data-ui-gate-prop-fill="">
       <div className="rd-panel-head rd-prop-head">
         {primary && selection.length === 1 && (
@@ -3513,11 +3513,11 @@ export default function ReportDesigner({
         <span className="rd-prop-object" data-ui-gate-prop-identity="">
           <strong title={primary ? elementDisplayName(value, primary)
             : selectedBand ? BAND_LABEL[selectedBand.type]
-              : t('reportDesigner.reportPage' as never)}>
-            {selection.length > 1 ? t('reportDesigner.elementCount' as never, [selection.length])
+              : t('reportDesigner.reportPage')}>
+            {selection.length > 1 ? t('reportDesigner.elementCount', [selection.length])
               : primary ? elementDisplayName(value, primary)
                 : selectedBand ? BAND_LABEL[selectedBand.type]
-                  : t('reportDesigner.reportPage' as never)}
+                  : t('reportDesigner.reportPage')}
           </strong>
           {primary && selection.length === 1 && (
             <small>{ELEMENT_LABEL[primary.type]}</small>
@@ -3527,9 +3527,9 @@ export default function ReportDesigner({
           <Dropdown trigger={["click"]} menu={{
             items: [
               { key: "duplicate", icon: <CopyOutlined aria-hidden />,
-                label: t('reportDesigner.duplicate' as never), disabled: locked },
+                label: t('reportDesigner.duplicate'), disabled: locked },
               { key: "delete", icon: <DeleteOutlined aria-hidden />,
-                label: t('reportDesigner.delete' as never), danger: true, disabled: locked },
+                label: t('reportDesigner.delete'), danger: true, disabled: locked },
             ],
             onClick: ({ key }) => {
               if (key === "duplicate") duplicateSelection();
@@ -3537,7 +3537,7 @@ export default function ReportDesigner({
             },
           }}>
             <Button type="text" size="small" className="rd-icon-btn"
-              aria-label={t('reportDesigner.elementActions' as never)} title={t('reportDesigner.elementActions' as never)}
+              aria-label={t('reportDesigner.elementActions')} title={t('reportDesigner.elementActions')}
               icon={<MoreOutlined aria-hidden />} />
           </Dropdown>
         )}
@@ -3547,21 +3547,21 @@ export default function ReportDesigner({
           <Segmented block size="small" value={propTab}
             onChange={(v) => setPropTab(v as PropTab)}
             options={[
-              { value: "content", label: t('reportDesigner.content' as never) },
-              { value: "data", label: t('reportDesigner.data' as never) },
-              { value: "layout", label: t('reportDesigner.layout' as never) },
-              { value: "format", label: t('reportDesigner.format' as never) },
+              { value: "content", label: t('reportDesigner.content') },
+              { value: "data", label: t('reportDesigner.data') },
+              { value: "layout", label: t('reportDesigner.layout') },
+              { value: "format", label: t('reportDesigner.format') },
             ]} />
           <span data-ui-gate-prop-search="">
           <Input size="small"
             prefix={<SearchOutlined aria-hidden />}
             suffix={propQuery ? (
               <Button type="text" size="small" className="rd-search-clear"
-                aria-label={t('reportDesigner.clearSearch' as never)} title={t('reportDesigner.clearSearch' as never)}
+                aria-label={t('reportDesigner.clearSearch')} title={t('reportDesigner.clearSearch')}
                 icon={<CloseCircleOutlined aria-hidden />}
                 onClick={() => setPropQuery("")} />
             ) : undefined}
-            placeholder={t('reportDesigner.searchProperties' as never)} aria-label={t('reportDesigner.searchProperties' as never)}
+            placeholder={t('reportDesigner.searchProperties')} aria-label={t('reportDesigner.searchProperties')}
             value={propQuery}
             onChange={(e) => setPropQuery(e.target.value)} />
           </span>
@@ -3579,16 +3579,16 @@ export default function ReportDesigner({
   );
 
   const errorList = showErrors && issues.length > 0 && (
-    <div className="rd-errors" role="region" aria-label={t('reportDesigner.errorList' as never)}>
+    <div className="rd-errors" role="region" aria-label={t('reportDesigner.errorList')}>
       <div className="rd-errors-head">
         <strong>
-          {errorCount > 0 ? t('reportDesigner.errorCount' as never, [errorCount]) : t('reportDesigner.warnings' as never)}
+          {errorCount > 0 ? t(errorCount === 1 ? 'reportDesigner.errorCountOne' : 'reportDesigner.errorCount', [errorCount]) : t('reportDesigner.warnings')}
           {issues.length > errorCount
-            ? t('reportDesigner.warningCountSuffix' as never, [issues.length - errorCount]) : ""}
+            ? t('reportDesigner.warningCountSuffix', [issues.length - errorCount]) : ""}
         </strong>
-        <Button type="text" size="small" aria-label={t('reportDesigner.closeErrorList' as never)}
+        <Button type="text" size="small" aria-label={t('reportDesigner.closeErrorList')}
           onClick={() => setShowErrors(false)}>
-          {t('reportDesigner.close' as never)}
+          {t('reportDesigner.close')}
         </Button>
       </div>
       <div className="rd-errors-list">
@@ -3599,7 +3599,7 @@ export default function ReportDesigner({
               ? <CloseCircleOutlined aria-hidden className="rd-error-icon" />
               : <WarningOutlined aria-hidden className="rd-warn-icon" />}
             <span className="rd-field-name">{issue.message}</span>
-            <small>{t('reportDesigner.goToFix' as never)}</small>
+            <small>{t('reportDesigner.goToFix')}</small>
           </button>
         ))}
       </div>
@@ -3608,13 +3608,13 @@ export default function ReportDesigner({
 
   const statusBar = permissionDenied ? (
     <div className="rd-status">
-      <span className="rd-status-left">{t('reportDesigner.noPermission' as never)}</span>
+      <span className="rd-status-left">{t('reportDesigner.noPermission')}</span>
     </div>
   ) : (
     <div className="rd-status">
       <span className="rd-status-left">
         {primaryBand ? BAND_LABEL[primaryBand.type]
-          : selectedBand ? BAND_LABEL[selectedBand.type] : t('reportDesigner.page' as never)}
+          : selectedBand ? BAND_LABEL[selectedBand.type] : t('reportDesigner.page')}
         {primary ? ` › ${elementDisplayName(value, primary)}` : ""}
         {selection.length > 1 ? ` (+${selection.length - 1})` : ""}
       </span>
@@ -3626,14 +3626,14 @@ export default function ReportDesigner({
         {issues.length > 0 && (
           <button type="button" className="rd-issues"
             onClick={() => setShowErrors((v) => !v)}>
-            <WarningOutlined aria-hidden /> {t('reportDesigner.issueCount' as never, [issues.length])}
+            <WarningOutlined aria-hidden /> {t(issues.length === 1 ? 'reportDesigner.issueCountOne' : 'reportDesigner.issueCount', [issues.length])}
           </button>
         )}
       </span>
       <span className="rd-status-right">
         {value.page.size === "LETTER" ? "Letter" : value.page.size}{" "}
-        {value.page.orientation === "PORTRAIT" ? t('reportDesigner.portraitStatus' as never) : t('reportDesigner.landscapeStatus' as never)}
-        {" · "}{t('reportDesigner.printableArea' as never, [Math.round(printable)])}
+        {value.page.orientation === "PORTRAIT" ? t('reportDesigner.portraitStatus') : t('reportDesigner.landscapeStatus')}
+        {" · "}{t('reportDesigner.printableArea', [Math.round(printable)])}
         {" · "}{Math.round(zoom * 100)}%
       </span>
     </div>
@@ -3651,13 +3651,13 @@ export default function ReportDesigner({
     }))),
     ...value.dataset.fields.map((field) => ({
       key: `field-${field.key}`,
-      label: t('reportDesigner.addFieldJump' as never, [field.label]),
-      hint: t('reportDesigner.data' as never),
+      label: t('reportDesigner.addFieldJump', [field.label]),
+      hint: t('reportDesigner.data'),
       run: () => activeBandKey && addToBand(activeBandKey, "FIELD", field.key),
     })),
-    { key: "wizard", label: t('reportDesigner.createDataTable' as never), hint: t('reportDesigner.table' as never),
+    { key: "wizard", label: t('reportDesigner.createDataTable'), hint: t('reportDesigner.table'),
       run: () => setWizardOpen(true) },
-    { key: "preview", label: t('reportDesigner.previewPdf' as never), hint: t('reportDesigner.modePreview' as never),
+    { key: "preview", label: t('reportDesigner.previewPdf'), hint: t('reportDesigner.modePreview'),
       run: () => switchMode("preview") },
   ].filter((item) => !jumpQuery
     || normalizeSearch(`${item.label} ${item.hint}`)
@@ -3673,13 +3673,13 @@ export default function ReportDesigner({
         {leftPanel}
         {mode === "pageless" ? (
           <section className="rd-canvas rd-canvas-pageless" data-ui-gate-dead-area="canvas" data-ui-gate-bottom-inset="28"
-            aria-label={t('reportDesigner.pagelessView' as never)}>
+            aria-label={t('reportDesigner.pagelessView')}>
             <PagelessViewer value={value} parameters={paramValues}
               feed={pagelessFeed} />
           </section>
         ) : mode === "preview" ? (
           <section className="rd-canvas rd-canvas-preview" data-ui-gate-dead-area="preview" data-ui-gate-bottom-inset="28"
-            aria-label={t('reportDesigner.previewReport' as never)}>
+            aria-label={t('reportDesigner.previewReport')}>
             <Suspense fallback={(
               <div className="rd-preview">
                 <div className="rd-preview-skeleton" />
@@ -3707,7 +3707,7 @@ export default function ReportDesigner({
           }
         }} />
       <ExpressionBuilder open={exprTarget != null} def={value}
-        title={exprTarget?.title ?? t('reportDesigner.expression' as never)}
+        title={exprTarget?.title ?? t('reportDesigner.expression')}
         initial={exprTarget?.initial}
         allowAggregate={exprTarget?.allowAggregate}
         onCancel={() => setExprTarget(null)}
@@ -3730,11 +3730,11 @@ export default function ReportDesigner({
               primaryRef.elementKey, fieldKey, scope));
           }
         }} />
-      <Modal centered width={420} open={exportOpen} title={t('reportDesigner.exportReport' as never)}
+      <Modal centered width={420} open={exportOpen} title={t('reportDesigner.exportReport')}
         onCancel={() => setExportOpen(false)}
         footer={[
           <Button key="cancel" onClick={() => setExportOpen(false)}>
-            {t('reportDesigner.cancel' as never)}
+            {t('reportDesigner.cancel')}
           </Button>,
           <Button key="export" type="primary"
             icon={<DownloadOutlined aria-hidden />}
@@ -3743,14 +3743,14 @@ export default function ReportDesigner({
               setExportOpen(false);
               onExport?.(value, exportFormat, paramValues);
             }}>
-            {t('reportDesigner.export' as never)}
+            {t('reportDesigner.export')}
           </Button>,
         ]}>
         <div className="rd-export-dialog">
           <label className="rd-row">
-            <span>{t('reportDesigner.format' as never)}</span>
+            <span>{t('reportDesigner.format')}</span>
             <Select value={exportFormat} className="rd-full"
-              aria-label={t('reportDesigner.exportFormat' as never)}
+              aria-label={t('reportDesigner.exportFormat')}
               onChange={(v: ReportExportFormat) => setExportFormat(v)}
               options={[
                 { value: "PDF", label: EXPORT_LABEL.PDF },
@@ -3760,13 +3760,13 @@ export default function ReportDesigner({
           </label>
           {missingParams.length > 0 && (
             <p className="rd-export-warn" role="alert">
-              <WarningOutlined aria-hidden /> {t('reportDesigner.missingRequiredParams' as never, [missingParams.map((p) => p.label).join(", ")])}
+              <WarningOutlined aria-hidden /> {t('reportDesigner.missingRequiredParams', [missingParams.map((p) => p.label).join(", ")])}
             </p>
           )}
         </div>
       </Modal>
-      <Modal open={templatePending != null} title={t('reportDesigner.applyTemplate' as never)}
-        okText={t('reportDesigner.apply' as never)} cancelText={t('reportDesigner.cancel' as never)}
+      <Modal open={templatePending != null} title={t('reportDesigner.applyTemplate')}
+        okText={t('reportDesigner.apply')} cancelText={t('reportDesigner.cancel')}
         onCancel={() => setTemplatePending(null)}
         onOk={() => {
           if (templatePending) {
@@ -3776,14 +3776,14 @@ export default function ReportDesigner({
           setTemplatePending(null);
         }}>
         <p>
-          {t('reportDesigner.applyTemplateConfirm' as never, [templatePending ? TEMPLATE_LABEL[templatePending] : ""])}
+          {t('reportDesigner.applyTemplateConfirm', [templatePending ? TEMPLATE_LABEL[templatePending] : ""])}
         </p>
       </Modal>
       <Modal open={paramDraft != null}
         title={paramDraft && (value.parameters ?? [])
           .some((p) => p.key === paramDraft.key)
-          ? t('reportDesigner.editParameter' as never) : t('reportDesigner.addParameter' as never)}
-        okText={t('reportDesigner.saveParameter' as never)} cancelText={t('reportDesigner.cancel' as never)}
+          ? t('reportDesigner.editParameter') : t('reportDesigner.addParameter')}
+        okText={t('reportDesigner.saveParameter')} cancelText={t('reportDesigner.cancel')}
         okButtonProps={{ disabled: !paramDraft?.label.trim() }}
         onCancel={() => setParamDraft(null)}
         onOk={() => {
@@ -3802,22 +3802,22 @@ export default function ReportDesigner({
         {paramDraft && (
           <div className="rd-wizard-single">
             <label className="rd-row">
-              <span>{t('reportDesigner.label' as never)}</span>
+              <span>{t('reportDesigner.label')}</span>
               <Input size="small" value={paramDraft.label}
-                placeholder={t('reportDesigner.parameterLabelExample' as never)}
+                placeholder={t('reportDesigner.parameterLabelExample')}
                 onChange={(e) => setParamDraft({
                   ...paramDraft, label: e.target.value,
                 })} />
             </label>
             <label className="rd-row">
-              <span>{t('reportDesigner.type' as never)}</span>
+              <span>{t('reportDesigner.type')}</span>
               <Select size="small" value={paramDraft.type}
                 options={Object.entries(PARAM_TYPE_LABEL)
                   .map(([v, label]) => ({ value: v, label }))}
                 onChange={(type) => setParamDraft({ ...paramDraft, type })} />
             </label>
             <label className="rd-row">
-              <span>{t('reportDesigner.defaultValue' as never)}</span>
+              <span>{t('reportDesigner.defaultValue')}</span>
               <Input size="small"
                 value={paramDraft.defaultValue == null
                   ? "" : String(paramDraft.defaultValue)}
@@ -3830,17 +3830,17 @@ export default function ReportDesigner({
               onChange={(e) => setParamDraft({
                 ...paramDraft, required: e.target.checked,
               })}>
-              {t('reportDesigner.requiredForPreview' as never)}
+              {t('reportDesigner.requiredForPreview')}
             </Checkbox>
           </div>
         )}
       </Modal>
-      <Modal open={jumpOpen} title={t('reportDesigner.quickFind' as never)} footer={null}
+      <Modal open={jumpOpen} title={t('reportDesigner.quickFind')} footer={null}
         onCancel={() => setJumpOpen(false)}>
         <Input autoFocus allowClear
           prefix={<SearchOutlined aria-hidden />}
-          placeholder={t('reportDesigner.quickFindPlaceholder' as never)}
-          aria-label={t('reportDesigner.quickFind' as never)} value={jumpQuery}
+          placeholder={t('reportDesigner.quickFindPlaceholder')}
+          aria-label={t('reportDesigner.quickFind')} value={jumpQuery}
           onChange={(e) => setJumpQuery(e.target.value)} />
         <div className="rd-jump-list">
           {jumpItems.slice(0, 12).map((item) => (
@@ -3855,25 +3855,25 @@ export default function ReportDesigner({
             </button>
           ))}
           {jumpItems.length === 0 && (
-            <p className="rd-muted">{t('reportDesigner.noMatchingResults' as never)}</p>
+            <p className="rd-muted">{t('reportDesigner.noMatchingResults')}</p>
           )}
         </div>
       </Modal>
-      <Modal open={shortcutsOpen} title={t('reportDesigner.shortcuts' as never)} footer={null}
+      <Modal open={shortcutsOpen} title={t('reportDesigner.shortcuts')} footer={null}
         onCancel={() => setShortcutsOpen(false)}>
         <div className="rd-shortcuts">
           {[
-            ["Ctrl+K", t('reportDesigner.quickFind' as never)], ["Ctrl+S", t('reportDesigner.save' as never)],
-            ["Ctrl+Z / Ctrl+Y", t('reportDesigner.undoRedoShortcutLabel' as never)],
-            ["Ctrl+C / X / V", t('reportDesigner.copyCutPaste' as never)],
-            ["Ctrl+D", t('reportDesigner.duplicate' as never)], ["Ctrl+A", t('reportDesigner.selectWholeBand' as never)],
-            ["Delete", t('reportDesigner.delete' as never)], ["F2", t('reportDesigner.editContentInline' as never)],
-            ["Tab / Shift+Tab", t('reportDesigner.browseElements' as never)],
-            [t('reportDesigner.arrowKeys' as never), t('reportDesigner.move1mm' as never)],
-            [t('reportDesigner.shiftArrowKeys' as never), t('reportDesigner.resize' as never)],
-            [t('reportDesigner.altArrowKeys' as never), t('reportDesigner.move01mm' as never)],
-            ["Esc", t('reportDesigner.clearSelection' as never)], ["Ctrl+P", t('reportDesigner.modePreview' as never)],
-            ["Ctrl+0", t('reportDesigner.fitPage' as never)], ["Ctrl + / −", t('reportDesigner.zoomInOut' as never)],
+            ["Ctrl+K", t('reportDesigner.quickFind')], ["Ctrl+S", t('reportDesigner.save')],
+            ["Ctrl+Z / Ctrl+Y", t('reportDesigner.undoRedoShortcutLabel')],
+            ["Ctrl+C / X / V", t('reportDesigner.copyCutPaste')],
+            ["Ctrl+D", t('reportDesigner.duplicate')], ["Ctrl+A", t('reportDesigner.selectWholeBand')],
+            ["Delete", t('reportDesigner.delete')], ["F2", t('reportDesigner.editContentInline')],
+            ["Tab / Shift+Tab", t('reportDesigner.browseElements')],
+            [t('reportDesigner.arrowKeys'), t('reportDesigner.move1mm')],
+            [t('reportDesigner.shiftArrowKeys'), t('reportDesigner.resize')],
+            [t('reportDesigner.altArrowKeys'), t('reportDesigner.move01mm')],
+            ["Esc", t('reportDesigner.clearSelection')], ["Ctrl+P", t('reportDesigner.modePreview')],
+            ["Ctrl+0", t('reportDesigner.fitPage')], ["Ctrl + / −", t('reportDesigner.zoomInOut')],
           ].map(([key, label]) => (
             <div key={key} className="rd-shortcut-row">
               <kbd>{key}</kbd><span>{label}</span>
@@ -3917,7 +3917,7 @@ function AddTotalModal({ open, def, bandKey, tableKey, onCancel,
     if (column.footerExpression?.function) {
       rows.push({
         fieldKey: column.key, scope: "GRAND",
-        label: t('reportDesigner.grandTotalRow' as never, [AGGREGATE_LABEL[column.footerExpression.function], column.label]),
+        label: t('reportDesigner.grandTotalRow', [AGGREGATE_LABEL[column.footerExpression.function], column.label]),
       });
     }
     for (const variable of def.variables ?? []) {
@@ -3925,14 +3925,14 @@ function AddTotalModal({ open, def, bandKey, tableKey, onCancel,
         && variable.expression?.ref === column.key) {
         rows.push({
           fieldKey: column.key, scope: "GROUP",
-          label: t('reportDesigner.groupTotalRow' as never, [AGGREGATE_LABEL[variable.calculation], column.label]),
+          label: t('reportDesigner.groupTotalRow', [AGGREGATE_LABEL[variable.calculation], column.label]),
         });
       }
     }
     return rows;
   });
   return (
-    <Modal open={open} title={t('reportDesigner.addTotal' as never)} okText={t('reportDesigner.add' as never)} cancelText={t('reportDesigner.close' as never)}
+    <Modal open={open} title={t('reportDesigner.addTotal')} okText={t('reportDesigner.add')} cancelText={t('reportDesigner.close')}
       okButtonProps={{ disabled: !fieldKey
         || (scope === "GROUP" && (def.groups ?? []).length === 0) }}
       onCancel={onCancel}
@@ -3942,41 +3942,41 @@ function AddTotalModal({ open, def, bandKey, tableKey, onCancel,
       }}>
       <div className="rd-wizard-single">
         {numeric.length === 0 && (
-          <p className="rd-muted">{t('reportDesigner.noNumericColumns' as never)}</p>
+          <p className="rd-muted">{t('reportDesigner.noNumericColumns')}</p>
         )}
         <label className="rd-row">
-          <span>{t('reportDesigner.column' as never)}</span>
-          <Select size="small" value={fieldKey} aria-label={t('reportDesigner.totalColumn' as never)}
+          <span>{t('reportDesigner.column')}</span>
+          <Select size="small" value={fieldKey} aria-label={t('reportDesigner.totalColumn')}
             options={numeric.map((c) => ({ value: c.key, label: c.label }))}
             onChange={setFieldKey} />
         </label>
         <label className="rd-row">
-          <span>{t('reportDesigner.scope' as never)}</span>
+          <span>{t('reportDesigner.scope')}</span>
           <Segmented size="small" value={scope}
             onChange={(v) => setScope(v as "GROUP" | "GRAND")}
             options={[
-              { value: "GROUP", label: t('reportDesigner.groupSubtotal' as never),
+              { value: "GROUP", label: t('reportDesigner.groupSubtotal'),
                 disabled: (def.groups ?? []).length === 0 },
-              { value: "GRAND", label: t('reportDesigner.grandTotalScope' as never) },
+              { value: "GRAND", label: t('reportDesigner.grandTotalScope') },
             ]} />
         </label>
         <label className="rd-row">
-          <span>{t('reportDesigner.calculation' as never)}</span>
-          <Select size="small" value={aggregate} aria-label={t('reportDesigner.calculation' as never)}
+          <span>{t('reportDesigner.calculation')}</span>
+          <Select size="small" value={aggregate} aria-label={t('reportDesigner.calculation')}
             options={Object.entries(AGGREGATE_LABEL)
               .map(([v, label]) => ({ value: v, label }))}
             onChange={(v) => setAggregate(v as Aggregate)} />
         </label>
         {existing.length > 0 && (
           <>
-            <div className="rd-group-title">{t('reportDesigner.existingTotals' as never)}</div>
+            <div className="rd-group-title">{t('reportDesigner.existingTotals')}</div>
             {existing.map((row, i) => (
               <div key={i} className="rd-field">
                 <CalculatorOutlined aria-hidden />
                 <span className="rd-field-name">{row.label}</span>
-                <Tooltip title={t('reportDesigner.removeThisTotal' as never)}>
+                <Tooltip title={t('reportDesigner.removeThisTotal')}>
                   <Button type="text" size="small" danger
-                    aria-label={t('reportDesigner.removeThisTotal' as never)}
+                    aria-label={t('reportDesigner.removeThisTotal')}
                     icon={<DeleteOutlined aria-hidden />}
                     onClick={() => onRemove(row.fieldKey, row.scope)} />
                 </Tooltip>

@@ -102,7 +102,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
         identity, model, JSON.stringify(definition), version);
       setVersion(saved.version);
       setSavedJson(JSON.stringify(definition));
-      toastSuccess(t('reportDesigner.panels.model.saved' as never));
+      toastSuccess(t('reportPanels.modelSaved'));
     } catch (e) {
       toastApiError(e);
       throw e;
@@ -151,7 +151,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
       setPreviewUrl(url);
     } catch (e) {
       const message = e instanceof Error
-        ? e.message : t('reportDesigner.panels.model.previewFailed' as never);
+        ? e.message : t('reportPanels.modelPreviewFailed');
       setPreviewError(message);
       toastError(message);
     } finally {
@@ -168,7 +168,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
       const result = await renderReportWithMeta(
         identity, "preview/sample",
         { ...def, page: { ...def.page,
-          watermark: def.page.watermark ?? t('reportDesigner.panels.model.sampleWatermark' as never) } },
+          watermark: def.page.watermark ?? t('reportPanels.modelSampleWatermark') } },
         "PDF", {}, rows);
       setPreviewMode("sample");
       if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
@@ -177,7 +177,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
       setPreviewUrl(url);
     } catch (e) {
       const message = e instanceof Error
-        ? e.message : t('reportDesigner.panels.model.samplePreviewFailed' as never);
+        ? e.message : t('reportPanels.modelSamplePreviewFailed');
       setPreviewError(message);
       toastError(message);
     } finally {
@@ -194,7 +194,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
         identity, "export", def, format, parameters);
       downloadBlob(blob, `${def.key}.${format.toLowerCase()}`);
     } catch (e) {
-      toastError(e instanceof Error ? e.message : t('reportDesigner.panels.model.exportFailed' as never));
+      toastError(e instanceof Error ? e.message : t('reportPanels.modelExportFailed'));
     }
   }, [identity]);
 
@@ -207,7 +207,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
         identity, "print", def, "PDF", parameters);
       printBlob(blob);
     } catch (e) {
-      toastError(e instanceof Error ? e.message : t('reportDesigner.panels.model.printFailed' as never));
+      toastError(e instanceof Error ? e.message : t('reportPanels.modelPrintFailed'));
     }
   }, [identity]);
 

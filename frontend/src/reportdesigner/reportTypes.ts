@@ -1,6 +1,6 @@
 import {
   liveArray, liveRecord, modelT, type ModelMessageKey,
-} from "./messages/modelMessages";
+} from "./messages/modelT";
 
 /** Canonical report schema v1 (contracts/report/report-definition.schema.json).
  * The designer edits this shape only; JRXML is a server-side compile output. */

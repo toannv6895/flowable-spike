@@ -33,15 +33,15 @@ export function SampleDataPanel(props: {
       props.onContract?.(result, result.rowsPath);
     } catch (e) {
       setInference(null);
-      setError(e instanceof Error ? e.message : t('reportDesigner.panels.sample.invalidJson' as never));
+      setError(e instanceof Error ? e.message : t('reportPanels.sampleInvalidJson'));
     }
   };
 
   return (
-    <section aria-label={t('reportDesigner.panels.sample.title' as never)}>
-      <p>{t('reportDesigner.panels.sample.intro' as never)}</p>
+    <section aria-label={t('reportPanels.sampleTitle')}>
+      <p>{t('reportPanels.sampleIntro')}</p>
       <label>
-        {t('reportDesigner.panels.sample.rowsPath' as never)}
+        {t('reportPanels.sampleRowsPath')}
         <input
           value={rowsPath}
           onChange={(e) => setRowsPath(e.target.value)}
@@ -49,29 +49,29 @@ export function SampleDataPanel(props: {
         />
       </label>
       <textarea
-        aria-label={t('reportDesigner.panels.sample.jsonLabel' as never)}
+        aria-label={t('reportPanels.sampleJsonLabel')}
         value={text}
         onChange={(e) => setText(e.target.value)}
         rows={10}
         spellCheck={false}
-        placeholder={t('reportDesigner.panels.sample.jsonPlaceholder' as never)}
+        placeholder={t('reportPanels.sampleJsonPlaceholder')}
       />
       <button type="button" disabled={!canInfer} onClick={runInfer}>
-        {t('reportDesigner.panels.sample.infer' as never)}
+        {t('reportPanels.sampleInfer')}
       </button>
       {error ? <p role="alert">{error}</p> : null}
       {inference ? (
         <>
-          <p>{t('reportDesigner.panels.sample.summary' as never, [inference.rowCount, inference.fields.length])}</p>
+          <p>{t('reportPanels.sampleSummary', [inference.rowCount, inference.fields.length])}</p>
           {inference.problems.map((problem) => (
             <p key={problem} role="alert">{problem}</p>
           ))}
           <table>
             <thead>
               <tr>
-                <th>{t('reportDesigner.panels.sample.colField' as never)}</th>
-                <th>{t('reportDesigner.panels.sample.colType' as never)}</th>
-                <th>{t('reportDesigner.panels.sample.colStatus' as never)}</th>
+                <th>{t('reportPanels.sampleColField')}</th>
+                <th>{t('reportPanels.sampleColType')}</th>
+                <th>{t('reportPanels.sampleColStatus')}</th>
               </tr>
             </thead>
             <tbody>
@@ -81,12 +81,12 @@ export function SampleDataPanel(props: {
                   <td>{field.type}</td>
                   <td>
                     {field.conflict
-                      ? t('reportDesigner.panels.sample.statusConflict' as never)
+                      ? t('reportPanels.sampleStatusConflict')
                       : field.sensitiveHint
-                        ? t('reportDesigner.panels.sample.statusSensitive' as never)
+                        ? t('reportPanels.sampleStatusSensitive')
                         : field.nullable
-                          ? t('reportDesigner.panels.sample.statusNullable' as never)
-                          : t('reportDesigner.panels.sample.statusOk' as never)}
+                          ? t('reportPanels.sampleStatusNullable')
+                          : t('reportPanels.sampleStatusOk')}
                   </td>
                 </tr>
               ))}

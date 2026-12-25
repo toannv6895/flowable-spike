@@ -22,13 +22,13 @@ type Mode = "field" | "parameter" | "variable" | "function" | "binary"
   | "conditional" | "literal";
 
 const MODES: { value: Mode; labelKey: string }[] = [
-  { value: "field", labelKey: "expr.modeField" },
-  { value: "parameter", labelKey: "expr.modeParameter" },
-  { value: "variable", labelKey: "expr.modeVariable" },
-  { value: "function", labelKey: "expr.modeFunction" },
-  { value: "binary", labelKey: "expr.modeBinary" },
-  { value: "conditional", labelKey: "expr.modeConditional" },
-  { value: "literal", labelKey: "expr.modeLiteral" },
+  { value: "field", labelKey: "exprModeField" },
+  { value: "parameter", labelKey: "exprModeParameter" },
+  { value: "variable", labelKey: "exprModeVariable" },
+  { value: "function", labelKey: "exprModeFunction" },
+  { value: "binary", labelKey: "exprModeBinary" },
+  { value: "conditional", labelKey: "exprModeConditional" },
+  { value: "literal", labelKey: "exprModeLiteral" },
 ];
 
 function modeOf(expr?: Expression | null): Mode {
@@ -76,13 +76,13 @@ function OperandPicker({ def, value, onChange, label, allowAggregateField }: {
           }
         }}
         options={[
-          { value: "FIELD", label: t('reportDesigner.panels.common.field' as never) },
-          { value: "PARAMETER", label: t('reportDesigner.panels.common.parameter' as never) },
-          ...(allowAggregateField ? [] : [{ value: "VARIABLE", label: t('reportDesigner.panels.expr.operandVariable' as never) }]),
-          { value: "LITERAL", label: t('reportDesigner.panels.expr.operandLiteral' as never) },
+          { value: "FIELD", label: t('reportPanels.commonField') },
+          { value: "PARAMETER", label: t('reportPanels.commonParameter') },
+          ...(allowAggregateField ? [] : [{ value: "VARIABLE", label: t('reportPanels.exprOperandVariable') }]),
+          { value: "LITERAL", label: t('reportPanels.exprOperandLiteral') },
         ]} />
       {kind === "LITERAL" ? (
-        <Input size="small" aria-label={label} placeholder={t('reportDesigner.panels.expr.enterValue' as never)}
+        <Input size="small" aria-label={label} placeholder={t('reportPanels.exprEnterValue')}
           value={value?.value == null ? "" : String(value.value)}
           onChange={(e) => {
             const raw = e.target.value;
@@ -95,7 +95,7 @@ function OperandPicker({ def, value, onChange, label, allowAggregateField }: {
           }} />
       ) : (
         <Select size="small" showSearch className="rd-expr-select"
-          aria-label={label} placeholder={t('reportDesigner.panels.common.select' as never)}
+          aria-label={label} placeholder={t('reportPanels.commonSelect')}
           value={value?.ref || undefined} options={options}
           onChange={(ref) => onChange({ kind, ref })} />
       )}
@@ -158,8 +158,8 @@ export function ExpressionBuilder({ open, def, initial, title,
           args: [
             { kind: "BINARY", operator: "GT",
               args: [firstField, { kind: "LITERAL", value: 0 }] },
-            { kind: "LITERAL", value: t('reportDesigner.panels.expr.defaultPass' as never) },
-            { kind: "LITERAL", value: t('reportDesigner.panels.expr.defaultFail' as never) },
+            { kind: "LITERAL", value: t('reportPanels.exprDefaultPass') },
+            { kind: "LITERAL", value: t('reportPanels.exprDefaultFail') },
           ],
         });
         break;
@@ -177,11 +177,11 @@ export function ExpressionBuilder({ open, def, initial, title,
   const catalog = (
     <div className="rd-expr-catalog">
       <Input size="small" allowClear prefix={<SearchOutlined aria-hidden />}
-        placeholder={t('reportDesigner.panels.expr.searchFunction' as never)} aria-label={t('reportDesigner.panels.expr.searchFunction' as never)}
+        placeholder={t('reportPanels.exprSearchFunction')} aria-label={t('reportPanels.exprSearchFunction')}
         value={query} onChange={(e) => setQuery(e.target.value)} />
-      <div className="rd-expr-catalog-list" role="listbox" aria-label={t('reportDesigner.panels.expr.functionList' as never)}>
+      <div className="rd-expr-catalog-list" role="listbox" aria-label={t('reportPanels.exprFunctionList')}>
         {functions.length === 0 && (
-          <p className="rd-muted">{t('reportDesigner.panels.expr.noFunction' as never)}</p>
+          <p className="rd-muted">{t('reportPanels.exprNoFunction')}</p>
         )}
         {functions.map((fn) => (
           <button key={fn.key} type="button" role="option"
@@ -208,16 +208,16 @@ export function ExpressionBuilder({ open, def, initial, title,
     <Modal open={open} title={title} width={760} destroyOnHidden
       onCancel={onCancel}
       footer={[
-        <Tooltip key="clear" title={t('reportDesigner.panels.expr.clearBindingTip' as never)}>
+        <Tooltip key="clear" title={t('reportPanels.exprClearBindingTip')}>
           <Button icon={<DeleteOutlined aria-hidden />}
             onClick={() => onOk(undefined)}>
-            {t('reportDesigner.panels.expr.clearBinding' as never)}
+            {t('reportPanels.exprClearBinding')}
           </Button>
         </Tooltip>,
-        <Button key="cancel" onClick={onCancel}>{t('reportDesigner.panels.common.cancel' as never)}</Button>,
+        <Button key="cancel" onClick={onCancel}>{t('reportPanels.commonCancel')}</Button>,
         <Button key="ok" type="primary" disabled={!valid}
           onClick={() => onOk(draft)}>
-          {t('reportDesigner.panels.expr.apply' as never)}
+          {t('reportPanels.exprApply')}
         </Button>,
       ]}>
       <div className="rd-expr">
@@ -226,37 +226,37 @@ export function ExpressionBuilder({ open, def, initial, title,
           options={MODES.filter((m) =>
             m.value !== "variable" || (def.variables ?? []).length > 0)
             .map((m) => ({ value: m.value,
-              label: t(`reportDesigner.panels.${m.labelKey}` as never) }))} />
+              label: t(`reportPanels.${m.labelKey}` as never) }))} />
         <div className="rd-expr-body">
           {mode === "function" && catalog}
           <div className="rd-expr-main">
             {mode === "field" && (
-              <OperandPicker def={def} label={t('reportDesigner.panels.expr.dataField' as never)} value={draft}
+              <OperandPicker def={def} label={t('reportPanels.exprDataField')} value={draft}
                 onChange={setDraft} />
             )}
             {mode === "parameter" && (
               (def.parameters ?? []).length === 0
-                ? <p className="rd-muted">{t('reportDesigner.panels.expr.noParameters' as never)}</p>
-                : <OperandPicker def={def} label={t('reportDesigner.panels.common.parameter' as never)} value={draft}
+                ? <p className="rd-muted">{t('reportPanels.exprNoParameters')}</p>
+                : <OperandPicker def={def} label={t('reportPanels.commonParameter')} value={draft}
                   onChange={setDraft} />
             )}
             {mode === "variable" && (
-              <OperandPicker def={def} label={t('reportDesigner.panels.expr.modeVariable' as never)} value={draft}
+              <OperandPicker def={def} label={t('reportPanels.exprModeVariable')} value={draft}
                 onChange={setDraft} />
             )}
             {mode === "literal" && (
-              <OperandPicker def={def} label={t('reportDesigner.panels.expr.modeLiteral' as never)} value={draft}
+              <OperandPicker def={def} label={t('reportPanels.exprModeLiteral')} value={draft}
                 onChange={setDraft} />
             )}
             {mode === "function" && (
               <>
-                <OperandPicker def={def} label={t('reportDesigner.panels.expr.argument' as never)}
+                <OperandPicker def={def} label={t('reportPanels.exprArgument')}
                   value={draft.args?.[0]}
                   allowAggregateField={AGGREGATES.includes(
                     draft.function as typeof AGGREGATES[number])}
                   onChange={(arg) => setDraft({ ...draft, args: [arg] })} />
                 {draft.function === "COALESCE" && (
-                  <OperandPicker def={def} label={t('reportDesigner.panels.expr.fallbackValue' as never)}
+                  <OperandPicker def={def} label={t('reportPanels.exprFallbackValue')}
                     value={draft.args?.[1]}
                     onChange={(arg) => setDraft({
                       ...draft,
@@ -268,16 +268,16 @@ export function ExpressionBuilder({ open, def, initial, title,
             )}
             {mode === "binary" && (
               <>
-                <OperandPicker def={def} label={t('reportDesigner.panels.expr.leftOperand' as never)}
+                <OperandPicker def={def} label={t('reportPanels.exprLeftOperand')}
                   value={draft.args?.[0]}
                   onChange={(arg) => setDraft({
                     ...draft,
                     args: [arg, draft.args?.[1] ?? { kind: "LITERAL", value: 0 }],
                   })} />
                 <label className="rd-row">
-                  <span>{t('reportDesigner.panels.expr.operator' as never)}</span>
+                  <span>{t('reportPanels.exprOperator')}</span>
                   <Select size="small" value={draft.operator ?? "ADD"}
-                    aria-label={t('reportDesigner.panels.expr.operator' as never)}
+                    aria-label={t('reportPanels.exprOperator')}
                     options={OPERATOR_CATALOG.map((o) => ({
                       value: o.key, label: `${o.symbol}  ${o.label}`,
                     }))}
@@ -290,7 +290,7 @@ export function ExpressionBuilder({ open, def, initial, title,
                     })} />
                 </label>
                 {draft.operator !== "NOT" && (
-                  <OperandPicker def={def} label={t('reportDesigner.panels.expr.rightOperand' as never)}
+                  <OperandPicker def={def} label={t('reportPanels.exprRightOperand')}
                     value={draft.args?.[1]}
                     onChange={(arg) => setDraft({
                       ...draft,
@@ -302,7 +302,7 @@ export function ExpressionBuilder({ open, def, initial, title,
             )}
             {mode === "conditional" && (
               <>
-                <OperandPicker def={def} label={t('reportDesigner.panels.expr.ifField' as never)}
+                <OperandPicker def={def} label={t('reportPanels.exprIfField')}
                   value={draft.args?.[0]?.args?.[0]}
                   onChange={(arg) => {
                     const cond = draft.args?.[0];
@@ -318,8 +318,8 @@ export function ExpressionBuilder({ open, def, initial, title,
                     });
                   }} />
                 <label className="rd-row">
-                  <span>{t('reportDesigner.panels.expr.compare' as never)}</span>
-                  <Select size="small" aria-label={t('reportDesigner.panels.expr.compare' as never)}
+                  <span>{t('reportPanels.exprCompare')}</span>
+                  <Select size="small" aria-label={t('reportPanels.exprCompare')}
                     value={draft.args?.[0]?.operator ?? "GT"}
                     options={OPERATOR_CATALOG
                       .filter((o) => ["EQ", "NE", "GT", "GTE", "LT", "LTE"]
@@ -340,7 +340,7 @@ export function ExpressionBuilder({ open, def, initial, title,
                       });
                     }} />
                 </label>
-                <OperandPicker def={def} label={t('reportDesigner.panels.expr.withValue' as never)}
+                <OperandPicker def={def} label={t('reportPanels.exprWithValue')}
                   value={draft.args?.[0]?.args?.[1]}
                   onChange={(arg) => {
                     const cond = draft.args?.[0];
@@ -355,14 +355,14 @@ export function ExpressionBuilder({ open, def, initial, title,
                       ],
                     });
                   }} />
-                <OperandPicker def={def} label={t('reportDesigner.panels.expr.thenShow' as never)}
+                <OperandPicker def={def} label={t('reportPanels.exprThenShow')}
                   value={draft.args?.[1]}
                   onChange={(arg) => setDraft({
                     ...draft,
                     args: [draft.args?.[0] ?? { kind: "LITERAL", value: true },
                       arg, draft.args?.[2] ?? { kind: "LITERAL", value: "" }],
                   })} />
-                <OperandPicker def={def} label={t('reportDesigner.panels.expr.elseShow' as never)}
+                <OperandPicker def={def} label={t('reportPanels.exprElseShow')}
                   value={draft.args?.[2]}
                   onChange={(arg) => setDraft({
                     ...draft,
@@ -379,7 +379,7 @@ export function ExpressionBuilder({ open, def, initial, title,
                     : <DatabaseOutlined aria-hidden />}
                 {expressionLabel(def, draft)}
               </span>
-              <strong>{preview.error ?? t('reportDesigner.panels.expr.samplePreview' as never, [preview.text])}</strong>
+              <strong>{preview.error ?? t('reportPanels.exprSamplePreview', [preview.text])}</strong>
             </div>
           </div>
         </div>

@@ -5,7 +5,7 @@
  * the server re-validates everything before a sample render.
  */
 
-import { modelT } from "./messages/modelMessages";
+import { modelT } from "./messages/modelT";
 
 export type SampleFieldType =
   | "STRING" | "NUMBER" | "MONEY" | "BOOLEAN" | "DATE" | "DATETIME";

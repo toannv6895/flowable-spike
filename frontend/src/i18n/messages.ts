@@ -2,8 +2,15 @@
 // Mọi chuỗi UI đi qua t() trong ./index; thiếu key bị chặn bởi i18n.test.
 // Tên model/dữ liệu người dùng không nằm ở đây.
 
+import { designerMessages } from '../reportdesigner/messages/designerMessages';
+import { panelsMessages } from '../reportdesigner/messages/panelsMessages';
+import { modelMessages } from '../reportdesigner/messages/modelMessages';
+
 export const messages = {
   vi: {
+    ...designerMessages.vi,
+    ...panelsMessages.vi,
+    ...modelMessages.vi,
     'api.dashboardComponent': "Thành phần tổng quan",
     'api.report': "Báo cáo",
     'api.dataDictionary': "Từ điển dữ liệu",
@@ -5146,6 +5153,9 @@ export const messages = {
     "workspaceApp.dVariantPrimary": "Chính",
   },
   en: {
+    ...designerMessages.en,
+    ...panelsMessages.en,
+    ...modelMessages.en,
     'api.dashboardComponent': "Dashboard Component",
     'api.report': "Report",
     'api.dataDictionary': "Data Dictionary",

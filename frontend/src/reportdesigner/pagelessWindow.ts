@@ -1,5 +1,5 @@
 import { formatNumber, intlLocale } from "../i18n";
-import { liveArray, modelT } from "./messages/modelMessages";
+import { liveArray, modelT } from "./messages/modelT";
 import type { DatasetField, Expression } from "./reportTypes";
 
 /** Pure windowing/filter/footer math for the pageless (continuous scroll)

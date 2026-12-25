@@ -37,9 +37,9 @@ describe("report designer panel fill", () => {
     // top 100px khi thiếu centered).
     expect(tsx).toContain(
       "<Modal centered width={420} open={exportOpen} "
-      + "title={t('reportDesigner.exportReport' as never)}");
+      + "title={t('reportDesigner.exportReport')}");
     expect(tsx).toContain(
-      "aria-label={t('reportDesigner.exportFormat' as never)}");
+      "aria-label={t('reportDesigner.exportFormat')}");
     // Combobox lấy nhãn từ EXPORT_LABEL: PDF / Excel / Word.
     const ui = readFileSync("src/reportdesigner/designerUi.ts", "utf8");
     expect(ui).toContain('PDF: "PDF", XLSX: "Excel", DOCX: "Word"');

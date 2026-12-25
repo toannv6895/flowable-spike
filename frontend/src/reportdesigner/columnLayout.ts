@@ -1,4 +1,4 @@
-import { modelT } from "./messages/modelMessages";
+import { modelT } from "./messages/modelT";
 import type {
   ColumnGroup, DatasetField, OverflowPolicy, ReportElement, TableColumn,
 } from "./reportTypes";
@@ -161,7 +161,7 @@ export function solveTableLayout(
   if (sum(width) > usable + EPS) {
     if (policy === "DESIGN_ERROR") {
       diagnostics.push({ code: "OVERFLOW", error: true,
-        message: modelT("reportDesigner.columnOverflow") });
+        message: modelT("reportDesigner.columnOverflowIssue") });
       ok = false;
     } else if (policy === "SHRINK_PROPORTIONAL"
         || policy === "HEADER_WRAP") {
