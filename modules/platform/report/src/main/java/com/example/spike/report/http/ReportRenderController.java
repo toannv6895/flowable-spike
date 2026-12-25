@@ -196,6 +196,12 @@ public class ReportRenderController {
                 : definition(body);
         String reportKey = storedKey
                 ? body.path("reportKey").asText() : null;
+        if (body.has("parameters")
+                && !body.path("parameters").isObject()
+                && !body.path("parameters").isNull()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Tham số báo cáo không hợp lệ");
+        }
         Map<String, Object> parameters =
                 body.path("parameters").isObject()
                         ? objectMapper.convertValue(
@@ -220,9 +226,16 @@ public class ReportRenderController {
                         HttpStatus.BAD_REQUEST,
                         "Dữ liệu mẫu phải là danh sách dòng");
             }
-            sampleRows = objectMapper.convertValue(body.path("rows"),
-                    new TypeReference<
-                            List<Map<String, Object>>>() { });
+            try {
+                sampleRows = objectMapper.convertValue(
+                        body.path("rows"),
+                        new TypeReference<
+                                List<Map<String, Object>>>() { });
+            } catch (RuntimeException e) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "Dữ liệu mẫu phải là danh sách dòng");
+            }
         } else if (sampleAction) {
             sampleRows = List.of();
         }

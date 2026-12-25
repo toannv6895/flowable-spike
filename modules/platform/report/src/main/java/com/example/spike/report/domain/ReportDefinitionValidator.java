@@ -27,6 +27,13 @@ public final class ReportDefinitionValidator {
     public static final int MAX_EXPRESSION_DEPTH = 32;
     public static final int MAX_EXPRESSION_NODES = 500;
     public static final int MAX_ROWS_LIMIT = 100_000;
+    /** Total elements across bands/containers (schema: 500/band). */
+    public static final int MAX_ELEMENTS = 1_000;
+    /** Geometry ceiling: page sizes are A4/A5/LETTER, so anything
+     * near metres is a layout/compile bomb, not a report. */
+    public static final double MAX_GEOMETRY_MM = 2_000;
+    private static final Pattern HEX_COLOR =
+            Pattern.compile("^#[0-9A-Fa-f]{6}$");
 
     private static final Pattern KEY = Pattern.compile("^[A-Za-z][A-Za-z0-9_]{0,63}$");
     private static final Set<String> SOURCE_TYPES =
@@ -110,6 +117,7 @@ public final class ReportDefinitionValidator {
         final Map<String, String> parameterTypes = new java.util.HashMap<>();
         final Set<String> elementKeys = new HashSet<>();
         int expressionNodes;
+        int elements;
         boolean draftSample;
         String definitionKey;
         int subreports;
@@ -154,6 +162,7 @@ public final class ReportDefinitionValidator {
             ctx.parameterTypes.put(str(parameter.get("key")), str(parameter.get("type")));
         }
         collectKeys(ctx, list(definition.get("styles")), "$.styles", ctx.styles);
+        validateStyles(ctx, list(definition.get("styles")));
         validateDataset(ctx, map(definition.get("dataset")));
         validateParameters(ctx, list(definition.get("parameters")));
         List<Map<String, Object>> groups = list(definition.get("groups"));
@@ -227,6 +236,37 @@ public final class ReportDefinitionValidator {
                             "Liên kết lọc của tham số phải trỏ tới "
                                     + "trường đã khai với toán tử "
                                     + "cho phép");
+                }
+            }
+        }
+    }
+
+    /** Schema parity: font 6..72pt, colours #rrggbb. The renderer
+     * feeds these to Color.decode/Jasper unchecked otherwise. */
+    private void validateStyles(Ctx ctx,
+                                List<Map<String, Object>> styles) {
+        if (styles.size() > 100) {
+            ctx.error("REPORT_STYLE_LIMIT", "$.styles",
+                    "Báo cáo khai quá nhiều kiểu trình bày");
+        }
+        for (Map<String, Object> style : styles) {
+            String path = "$.styles." + str(style.get("key"));
+            Object fontSize = style.get("fontSizePt");
+            if (fontSize != null
+                    && (!(fontSize instanceof Number n)
+                            || !Double.isFinite(n.doubleValue())
+                            || n.doubleValue() < 6
+                            || n.doubleValue() > 72)) {
+                ctx.error("REPORT_STYLE_FONT", path + ".fontSizePt",
+                        "Cỡ chữ phải từ 6 đến 72pt");
+            }
+            for (String prop : List.of("color", "backgroundColor")) {
+                Object colour = style.get(prop);
+                if (colour != null
+                        && !(colour instanceof String text
+                                && HEX_COLOR.matcher(text).matches())) {
+                    ctx.error("REPORT_STYLE_COLOR", path + "." + prop,
+                            "Màu phải dạng #rrggbb");
                 }
             }
         }
@@ -386,6 +426,10 @@ public final class ReportDefinitionValidator {
             if (!in(GROUP_BANDS, type) && groupKey != null) {
                 ctx.error("REPORT_BAND_GROUP", path, "Dải này không được khai nhóm");
             }
+            if (lengthMm(map(band.get("height"))) > MAX_GEOMETRY_MM) {
+                ctx.error("REPORT_BAND_HEIGHT", path + ".height",
+                        "Chiều cao dải vượt giới hạn");
+            }
             if (band.get("printWhen") != null) {
                 validateExpression(ctx, map(band.get("printWhen")),
                         path + ".printWhen", false, false, 0);
@@ -411,6 +455,10 @@ public final class ReportDefinitionValidator {
         String key = str(element.get("key"));
         String type = str(element.get("type"));
         String path = bandPath + ".elements." + key;
+        if (++ctx.elements == MAX_ELEMENTS + 1) {
+            ctx.error("REPORT_ELEMENT_LIMIT", "$.bands",
+                    "Báo cáo vượt quá " + MAX_ELEMENTS + " phần tử");
+        }
         if (key == null || !KEY.matcher(key).matches()) {
             ctx.error("REPORT_KEY", path, "Khoá phần tử không hợp lệ: " + key);
         } else if (!ctx.elementKeys.add(key)) {
@@ -437,6 +485,12 @@ public final class ReportDefinitionValidator {
         }
         if (width <= 0 || height <= 0 || x < 0 || y < 0) {
             ctx.error("REPORT_ELEMENT_SIZE", path, "Kích thước phần tử phải lớn hơn 0");
+        }
+        if (x > MAX_GEOMETRY_MM || y > MAX_GEOMETRY_MM
+                || width > MAX_GEOMETRY_MM
+                || height > MAX_GEOMETRY_MM) {
+            ctx.error("REPORT_ELEMENT_SIZE", path,
+                    "Kích thước phần tử vượt giới hạn");
         }
         if (!inContainer && printableMm > 0 && x + width > printableMm + EPSILON_MM) {
             ctx.error("REPORT_ELEMENT_OVERFLOW", path,
@@ -1012,10 +1066,18 @@ public final class ReportDefinitionValidator {
                 "REPORT_HYPERLINK_PROPS");
         String url = str(hyperlink.get("url"));
         if (url == null || !HTTPS_URL.matcher(url).matches()
-                || url.contains("@")) {
+                || url.contains("@") || !validPort(url)) {
             ctx.error("REPORT_HYPERLINK_URL", path + ".hyperlink.url",
                     "Liên kết chỉ nhận URL https:// cố định, không chứa thông tin đăng nhập");
         }
+    }
+
+    private static boolean validPort(String url) {
+        java.util.regex.Matcher matcher = Pattern
+                .compile("^https://[^/:]+:([0-9]{1,5})(?:/|$)")
+                .matcher(url);
+        return !matcher.find()
+                || Integer.parseInt(matcher.group(1)) <= 65_535;
     }
 
     private Map<String, Object> requireProps(Ctx ctx, Map<String, Object> element,
@@ -1093,6 +1155,23 @@ public final class ReportDefinitionValidator {
                 if (value instanceof String text && text.length() > 500) {
                     ctx.error("REPORT_EXPRESSION_LITERAL", path,
                             "Giá trị cố định tối đa 500 ký tự");
+                }
+                if (value instanceof Number number) {
+                    // Same bounds as parameters: an unbounded literal
+                    // (1E+1000000) is a format/arithmetic bomb.
+                    try {
+                        java.math.BigDecimal decimal =
+                                new java.math.BigDecimal(number.toString());
+                        if (decimal.precision() > 38
+                                || decimal.scale() > 20
+                                || decimal.scale() < -20) {
+                            ctx.error("REPORT_EXPRESSION_LITERAL", path,
+                                    "Giá trị số cố định vượt giới hạn");
+                        }
+                    } catch (NumberFormatException e) {
+                        ctx.error("REPORT_EXPRESSION_LITERAL", path,
+                                "Giá trị số cố định không hợp lệ");
+                    }
                 }
             }
             case "FIELD" -> requireRef(ctx, ctx.fields, expr, path, "Trường dữ liệu không tồn tại");

@@ -437,17 +437,13 @@ public final class JasperReportRenderer {
 
     private String compileCacheKey(Map<String, Object> definition,
                                    Format format) {
-        try {
-            byte[] digest = java.security.MessageDigest
-                    .getInstance("SHA-256")
-                    .digest(String.valueOf(definition).getBytes(
-                            java.nio.charset.StandardCharsets.UTF_8));
-            return java.util.HexFormat.of().formatHex(digest)
-                    + ":" + effectiveMaxPages(format)
-                    + ":" + limits.timeoutMillis();
-        } catch (java.security.NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
+        // Canonical content hash: Map.toString collides for crafted
+        // string values ({x="1, y=2"} vs {x="1", y="2"}), which
+        // would serve another definition's compiled report.
+        return com.example.spike.report.domain.ReportContentHash
+                .of(definition)
+                + ":" + effectiveMaxPages(format)
+                + ":" + limits.timeoutMillis();
     }
 
     private void applyGovernors(JasperDesign design,
