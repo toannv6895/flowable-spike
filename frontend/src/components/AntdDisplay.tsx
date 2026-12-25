@@ -13,6 +13,7 @@ import enUS from 'antd/locale/en_US';
 import { ProTable } from '@ant-design/pro-components';
 import type { ActionType, ProColumns } from '@ant-design/pro-components';
 import { Identity } from '../api/types';
+import { queryDataSource } from '../api/dataSources';
 import { DS_ANTD_THEME, DS_TOKENS } from '../designSystem';
 import { documentsApi, downloadFile, identityHeaders, requestJson, workApi } from '../formspike/api';
 import {
@@ -1312,6 +1313,14 @@ async function fetchDatasourceRows(
       label: resolveLabel(o.label, locale), value: o.value,
     }));
     return { rows, total: rows.length };
+  }
+  if (ds.type === 'registry') {
+    const result = await queryDataSource(identity, ds.sourceId, {
+      fields: ds.fields?.length ? ds.fields : undefined,
+      page: { offset: 0, limit: 200 },
+      parameters: ds.parameters,
+    });
+    return { rows: result.rows as Row[], total: result.total };
   }
   const url = ds.type === 'masterData'
     ? masterDataDatasourceUrl(ds.collectionKey)

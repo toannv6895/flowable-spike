@@ -23,6 +23,7 @@ import {
   SwapOutlined,
 } from '@ant-design/icons';
 import { Drawer } from 'antd';
+import { DataSourcePicker } from './datasource/DataSourcePicker';
 import {
   QueryBuilderPropertyEditor, RichTextPropertyEditor, WizardPropertyEditor,
 } from './elements/P0ePropertyEditors';
@@ -1400,7 +1401,8 @@ function WorkActionProps({ identity, component, onPatch }: {
 }
 
 /** Datasource page hợp nhất: type + key + parameters bind {{...}} + cột. */
-function PageDatasourceEditor({ component, onPatch }: {
+function PageDatasourceEditor({ identity, component, onPatch }: {
+  identity: Identity;
   component: FormComponent;
   onPatch: (patch: Partial<FormComponent>) => void;
 }) {
@@ -1420,8 +1422,11 @@ function PageDatasourceEditor({ component, onPatch }: {
         <SelectField aria-label={tr('formBuilder.pageDatasourceType')} value={ds.type}
           onChange={(event) => patchDs({ type: event.target.value })}>
           {['tasks', 'cases', 'processes', 'slaDefinitions', 'masterData',
-            'dataObject', 'serviceRegistry', 'query', 'static', 'queryModel'].map((type) => (
-            <option key={type} value={type}>{type}</option>
+            'dataObject', 'serviceRegistry', 'query', 'static', 'queryModel',
+            'registry'].map((type) => (
+            <option key={type} value={type}>
+              {type === 'registry' ? tr('dataSource.registry') : type}
+            </option>
           ))}
         </SelectField>
       </div>
@@ -1450,6 +1455,16 @@ function PageDatasourceEditor({ component, onPatch }: {
               <option value="work-instances">{tr('formBuilder.workInstances')}</option>
             </SelectField></div>
         </div>
+      )}
+      {ds.type === 'registry' && (
+        <DataSourcePicker identity={identity}
+          value={{
+            sourceId: 'sourceId' in ds ? ds.sourceId : '',
+            fields: 'fields' in ds ? ds.fields ?? [] : [],
+          }}
+          onChange={(next) => patchDs({
+            sourceId: next.sourceId, fields: next.fields,
+          })} />
       )}
       {ds.type === 'serviceRegistry' && (
         <div className="grid-2">
@@ -3103,9 +3118,11 @@ function PropertyPanel({ identity, locale, component, components, variables, onP
             component={component} onPatch={onPatch} />
         )}
         {component.type !== 'record' && (hasPageDatasource ? (
-          <PageDatasourceEditor component={component} onPatch={onPatch} />
+          <PageDatasourceEditor identity={identity} component={component}
+            onPatch={onPatch} />
         ) : hasDatasource ? (
-          <DatasourceEditor component={component} onPatch={onPatch} />
+          <DatasourceEditor identity={identity} component={component}
+            onPatch={onPatch} />
         ) : !supportsRecordBinding(component.type)
           && component.type !== 'kanban'
           && component.type !== 'calendar' ? (
@@ -4625,7 +4642,8 @@ function P0GridPropertyEditor({ component, onPatch }: {
   );
 }
 
-function DatasourceEditor({ component, onPatch }: {
+function DatasourceEditor({ identity, component, onPatch }: {
+  identity: Identity;
   component: FormComponent;
   onPatch: (patch: Partial<FormComponent>) => void;
 }) {
@@ -4652,6 +4670,8 @@ function DatasourceEditor({ component, onPatch }: {
             setDatasource({ type: 'dictionary', dictionaryKey: '', typeName: '' });
           } else if (next === 'record') {
             setDatasource({ type: 'record', typeKey: '' });
+          } else if (next === 'registry') {
+            setDatasource({ type: 'registry', sourceId: '', fields: [] });
           } else {
             setDatasource({ type: 'serviceRegistry', serviceKey: '', operationKey: '' });
           }
@@ -4661,6 +4681,7 @@ function DatasourceEditor({ component, onPatch }: {
         <option value="masterData">{tr('common.masterData')}</option>
         <option value="dataObject">{tr('common.dataObject')}</option>
         <option value="serviceRegistry">{tr('common.service')}</option>
+        <option value="registry">{tr('dataSource.registry')}</option>
       </SelectField>
       {datasource?.type === 'static' && (
         <div style={{ marginTop: 8 }}>
@@ -4760,6 +4781,20 @@ function DatasourceEditor({ component, onPatch }: {
           <DatasourceFieldMapping datasource={datasource} setDatasource={setDatasource} />
         </div>
       )}
+      {datasource?.type === 'registry' && (
+        <div style={{ marginTop: 8 }}>
+          <DataSourcePicker identity={identity}
+            value={{
+              sourceId: datasource.sourceId,
+              fields: datasource.fields ?? [],
+            }}
+            onChange={(next) => setDatasource({
+              ...datasource, sourceId: next.sourceId, fields: next.fields,
+            })} />
+          <DatasourceFieldMapping datasource={datasource}
+            setDatasource={setDatasource} />
+        </div>
+      )}
       {datasource?.type === 'serviceRegistry' && (
         <div style={{ marginTop: 8 }}>
           <div className="field">
@@ -4787,7 +4822,7 @@ function DatasourceEditor({ component, onPatch }: {
 function DatasourceFieldMapping({ datasource, setDatasource }: {
   datasource: Extract<Datasource,
     { type: 'masterData' | 'serviceRegistry' | 'dataObject'
-      | 'dictionary' | 'record' }>;
+      | 'dictionary' | 'record' | 'registry' }>;
   setDatasource: (next: Datasource) => void;
 }) {
   return (

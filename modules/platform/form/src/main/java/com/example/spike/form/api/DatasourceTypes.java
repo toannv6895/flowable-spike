@@ -24,6 +24,8 @@ public final class DatasourceTypes {
     public static final String DICTIONARY = "dictionary";
     /** Core-generic record type catalog: {type:"record", typeKey}. */
     public static final String RECORD = "record";
+    /** Registry contract (ADR-0013): {type:"registry", sourceId, fields?}. */
+    public static final String REGISTRY = "registry";
     /** Page datatable datasource: rows are the tenant's SLA definitions. */
     public static final String SLA_DEFINITIONS = "slaDefinitions";
     public static final String QUERY = "query";
@@ -35,11 +37,11 @@ public final class DatasourceTypes {
     public static final String QUERY_MODEL = "queryModel";
 
     public static final Set<String> VALUES = Set.of(STATIC, MASTER_DATA, SERVICE_REGISTRY,
-            DATA_OBJECT, DICTIONARY, RECORD);
+            DATA_OBJECT, DICTIONARY, RECORD, REGISTRY);
     /** Datasource types a page datatable may use (form components use VALUES). */
     public static final Set<String> PAGE_VALUES = Set.of(STATIC, MASTER_DATA, SERVICE_REGISTRY,
             SLA_DEFINITIONS, DATA_OBJECT, DICTIONARY, RECORD, QUERY, TASKS, CASES,
-            PROCESSES, QUERY_MODEL);
+            PROCESSES, QUERY_MODEL, REGISTRY);
 
     private DatasourceTypes() {
     }

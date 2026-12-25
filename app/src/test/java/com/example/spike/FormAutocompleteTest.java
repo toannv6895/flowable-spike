@@ -71,7 +71,8 @@ class FormAutocompleteTest {
         return new FormDatasourceService(master, null, null,
                 new CurrentUserContext(), null,
                 beans.getBeanProvider(DataDictionaryService.class),
-                beans.getBeanProvider(RecordStore.class));
+                beans.getBeanProvider(RecordStore.class),
+                beans.getBeanProvider(com.example.spike.datasource.api.DataSourceRegistry.class));
     }
 
     @Test

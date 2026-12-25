@@ -109,8 +109,9 @@ public class DataSourceRegistryService implements DataSourceRegistry {
                 .toList();
         return new QueryResult(result.sourceId(), masked,
                 projection.stream().map(FieldDescriptor::key).toList(),
-                projection.stream().filter(FieldDescriptor::sensitive)
-                        .map(FieldDescriptor::key).toList(),
+                unmask ? List.of()
+                        : projection.stream().filter(FieldDescriptor::sensitive)
+                                .map(FieldDescriptor::key).toList(),
                 result.total(), result.offset(), limit, result.hasMore(),
                 result.nextCursor());
     }

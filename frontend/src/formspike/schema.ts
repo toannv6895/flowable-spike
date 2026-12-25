@@ -411,7 +411,9 @@ export type Datasource =
   | ({ type: 'dataObject'; definitionKey: string } & AutocompleteFields)
   | ({ type: 'dictionary'; dictionaryKey: string; typeName: string }
       & AutocompleteFields)
-  | ({ type: 'record'; typeKey: string } & AutocompleteFields);
+  | ({ type: 'record'; typeKey: string } & AutocompleteFields)
+  | ({ type: 'registry'; sourceId: string; fields?: string[] }
+      & AutocompleteFields);
 
 /** Định dạng cũ ({kind: ...}) còn trong definition đã deploy trước đây. */
 export type LegacyDatasource =
@@ -1666,7 +1668,8 @@ export type PageDatasource =
       url?: string;
     }
   | { type: 'static'; items: Record<string, unknown>[]; url?: string; parameters?: Record<string, unknown> }
-  | { type: 'queryModel'; queryKey: string; sourceIndex?: string; url?: string; parameters?: Record<string, unknown> };
+  | { type: 'queryModel'; queryKey: string; sourceIndex?: string; url?: string; parameters?: Record<string, unknown> }
+  | { type: 'registry'; sourceId: string; fields?: string[]; url?: string; parameters?: Record<string, unknown> };
 
 export type PageDatasourceType = PageDatasource['type'];
 

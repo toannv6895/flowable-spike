@@ -28,6 +28,7 @@ import com.example.spike.datasource.api.SortKey;
 import com.example.spike.recordmodel.api.FieldDef;
 import com.example.spike.recordmodel.api.FieldKind;
 import com.example.spike.recordmodel.api.RecordDefinitionService;
+import com.example.spike.recordmodel.api.RecordModelException;
 import com.example.spike.recordmodel.api.RecordTypeDefinition;
 import com.example.spike.recordstore.api.ActorContext;
 import com.example.spike.recordstore.api.AggregateQuery;
@@ -61,10 +62,20 @@ public class RecordDataSourceProvider implements DataSourceProvider {
 
     @Override
     public List<DataSourceDescriptor> list(DataSourceActor actor) {
-        return definitions.listCurrent(actor.tenantId()).stream()
+        try {
+            return definitions.listCurrent(actor.tenantId()).stream()
                 .filter(def -> def.status()
                         == RecordTypeDefinition.DefinitionStatus.PUBLISHED)
-                .map(this::descriptor).toList();
+                    .map(this::descriptor).toList();
+        } catch (RecordModelException e) {
+            // Record definitions need PostgreSQL; on the H2 dev profile
+            // the catalog simply has no record sources instead of
+            // failing every other source with it.
+            if (com.example.spike.recordmodel.api.ErrorCodes.REQUIRES_POSTGRES.equals(e.errorCode())) {
+                return List.of();
+            }
+            throw e;
+        }
     }
 
     @Override
@@ -74,8 +85,15 @@ public class RecordDataSourceProvider implements DataSourceProvider {
         if (typeKey == null) {
             return Optional.empty();
         }
-        return definitions.published(actor.tenantId(), typeKey)
-                .map(this::descriptor);
+        try {
+            return definitions.published(actor.tenantId(), typeKey)
+                    .map(this::descriptor);
+        } catch (RecordModelException e) {
+            if (com.example.spike.recordmodel.api.ErrorCodes.REQUIRES_POSTGRES.equals(e.errorCode())) {
+                return Optional.empty();
+            }
+            throw e;
+        }
     }
 
     @Override

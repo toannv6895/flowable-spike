@@ -3,6 +3,7 @@ package com.example.spike.form.application;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.List;
 import java.util.Map;
@@ -11,6 +12,16 @@ import java.util.Set;
 import com.example.spike.dataobject.api.DataObjectInstanceService;
 import com.example.spike.datadictionary.api.DataDictionaryException;
 import com.example.spike.datadictionary.api.DataDictionaryService;
+import com.example.spike.datasource.api.DataSourceActor;
+import com.example.spike.datasource.api.DataSourceDescriptor;
+import com.example.spike.datasource.api.DataSourceException;
+import com.example.spike.datasource.api.DataSourceRegistry;
+import com.example.spike.datasource.api.FieldDescriptor;
+import com.example.spike.datasource.api.FilterNode;
+import com.example.spike.datasource.api.FilterOp;
+import com.example.spike.datasource.api.PageRequest;
+import com.example.spike.datasource.api.QueryRequest;
+import com.example.spike.datasource.api.QueryResult;
 import com.example.spike.form.api.DatasourceTypes;
 import com.example.spike.form.api.FormFields;
 import com.example.spike.recordstore.api.ActorContext;
@@ -54,6 +65,7 @@ public class FormDatasourceService implements FormDatasources {
     private final FormQueryTableService queryTableService;
     private final ObjectProvider<DataDictionaryService> dictionaryService;
     private final ObjectProvider<RecordStore> recordStore;
+    private final ObjectProvider<DataSourceRegistry> dataSourceRegistry;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public FormDatasourceService(MasterDataService masterDataService,
@@ -62,7 +74,8 @@ public class FormDatasourceService implements FormDatasources {
                                  CurrentUserContext userContext,
                                  FormQueryTableService queryTableService,
                                  ObjectProvider<DataDictionaryService> dictionaryService,
-                                 ObjectProvider<RecordStore> recordStore) {
+                                 ObjectProvider<RecordStore> recordStore,
+                                 ObjectProvider<DataSourceRegistry> dataSourceRegistry) {
         this.masterDataService = masterDataService;
         this.dataObjectInstanceService = dataObjectInstanceService;
         this.serviceExecutionService = serviceExecutionService;
@@ -70,6 +83,7 @@ public class FormDatasourceService implements FormDatasources {
         this.queryTableService = queryTableService;
         this.dictionaryService = dictionaryService;
         this.recordStore = recordStore;
+        this.dataSourceRegistry = dataSourceRegistry;
     }
 
     /**
@@ -118,15 +132,117 @@ public class FormDatasourceService implements FormDatasources {
             case DatasourceTypes.DICTIONARY -> dictionaryItems(tenantId, ds);
             case DatasourceTypes.RECORD -> recordItems(userId, tenantId, groups, ds,
                     parameters, query, searchFields, labelField, valueField, limit);
+            case DatasourceTypes.REGISTRY -> registryItems(userId, tenantId, groups,
+                    ds, parameters, query, labelField, valueField, limit);
             default -> throw new FormException(ErrorCodes.DATASOURCE_INVALID, 400,
                     "unsupported datasource type");
         };
-        // Record search already pushed query+limit into the store query.
-        if (DatasourceTypes.RECORD.equals(type)) {
+        // Record/registry search already pushed query+limit server-side.
+        if (DatasourceTypes.RECORD.equals(type)
+                || DatasourceTypes.REGISTRY.equals(type)) {
             return result;
         }
         return Map.of("items", filterItems(result.get("items"), query,
                 searchFields, limit));
+    }
+
+    /**
+     * Registry source ({@code {type:"registry", sourceId, fields?}}):
+     * catalog/query contract of ADR-0013, so permission and masking are
+     * enforced by the registry before rows reach the picker. Dependent
+     * parameters naming a declared field become equality filters; the
+     * rest bind provider definition parameters (API operation inputs).
+     * Items keep raw row fields for sibling fill, label/value normalised.
+     */
+    public Map<String, Object> registryItems(String userId, String tenantId,
+            Set<String> groups, JsonNode ds, JsonNode parameters, String query,
+            String labelField, String valueField, int limit) {
+        String sourceId = textOf(ds, FormFields.SOURCE_ID);
+        if (isBlank(sourceId)) {
+            throw new FormException(ErrorCodes.DATASOURCE_INVALID, 400,
+                    "sourceId is required");
+        }
+        DataSourceRegistry registry = dataSourceRegistry.getIfAvailable();
+        if (registry == null) {
+            throw new FormException(ErrorCodes.DATASOURCE_NOT_FOUND, 404,
+                    "data source not found");
+        }
+        DataSourceActor actor = new DataSourceActor(tenantId, userId,
+                groups == null ? Set.of() : groups);
+        try {
+            DataSourceDescriptor descriptor = registry.describe(actor, sourceId);
+            Set<String> declared = new LinkedHashSet<>();
+            for (FieldDescriptor field : descriptor.fields()) {
+                declared.add(field.key());
+            }
+            String label = firstDeclared(labelField, declared,
+                    "label", "name", "title", "id");
+            String value = firstDeclared(valueField, declared,
+                    "value", "id", "key");
+            Set<String> fields = new LinkedHashSet<>();
+            JsonNode declaredFields = ds.get(FormFields.FIELDS);
+            if (declaredFields != null && declaredFields.isArray()) {
+                declaredFields.forEach(node -> {
+                    if (node.isString() && !node.asString().isBlank()) {
+                        fields.add(node.asString());
+                    }
+                });
+            }
+            if (label != null) {
+                fields.add(label);
+            }
+            if (value != null) {
+                fields.add(value);
+            }
+            List<FilterNode> filters = new ArrayList<>();
+            Map<String, Object> providerParameters = new LinkedHashMap<>();
+            parameterFilters(parameters).forEach((key, bound) -> {
+                if (declared.contains(key)) {
+                    filters.add(new FilterNode.Comparison(key, FilterOp.EQ, bound));
+                } else {
+                    providerParameters.put(key, bound);
+                }
+            });
+            FilterNode filter = filters.isEmpty() ? null
+                    : filters.size() == 1 ? filters.get(0)
+                    : new FilterNode.And(filters);
+            QueryResult result = registry.query(actor, sourceId, new QueryRequest(
+                    List.copyOf(fields), filter, List.of(),
+                    PageRequest.of(0, limit),
+                    query == null || query.isBlank() ? null : query,
+                    providerParameters));
+            ArrayNode items = objectMapper.createArrayNode();
+            for (Map<String, Object> row : result.rows()) {
+                ObjectNode item = objectMapper.valueToTree(row);
+                Object labelValue = label == null ? null : row.get(label);
+                item.put("label", labelValue == null ? ""
+                        : String.valueOf(labelValue));
+                item.set("value", objectMapper.valueToTree(
+                        value == null ? null : row.get(value)));
+                items.add(item);
+            }
+            Map<String, Object> view = new LinkedHashMap<>();
+            view.put("items", items);
+            view.put("total", result.total());
+            return view;
+        } catch (DataSourceException e) {
+            throw new FormException(e.getStatus() == 404
+                    ? ErrorCodes.DATASOURCE_NOT_FOUND
+                    : ErrorCodes.DATASOURCE_INVALID, e.getStatus(), e.getMessage());
+        }
+    }
+
+    private String firstDeclared(String configured, Set<String> declared,
+                                 String... fallbacks) {
+        if (configured != null) {
+            return configured;
+        }
+        for (String fallback : fallbacks) {
+            if (declared.contains(fallback)) {
+                return fallback;
+            }
+        }
+        return declared.isEmpty() ? null : declared.iterator().next();
     }
 
     private Map<String, Object> serviceAutocomplete(String userId, String tenantId,
