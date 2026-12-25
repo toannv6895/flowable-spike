@@ -21,8 +21,9 @@ import java.util.Set;
  * while the denominator is the true final total.
  *
  * <p>Aggregation mirrors Jasper variable semantics: null row values are
- * skipped, SUM/COUNT start at zero, AVERAGE divides by the non-null
- * count, MIN/MAX are null when no value exists. A variable whose
+ * skipped, SUM/COUNT start at zero, COUNT counts every non-null value
+ * (text codes included, not only numbers), AVERAGE divides by the
+ * non-null numeric count, MIN/MAX are null when no value exists.
  * expression reads a masked field yields null here; the DAG taint gate
  * already masks every display path that reads such a variable, so no
  * masked total can be inferred from the parameter.
@@ -96,7 +97,18 @@ public final class ReportFinalTotals {
                                         Map.of(), masked, Set.of()));
                 if (value.state()
                         != ReportExpressionEvaluator.ValueState.VALUE
-                        || !(value.value() instanceof Number number)) {
+                        || value.value() == null) {
+                    continue;
+                }
+                if ("COUNT".equals(
+                        str(variable.get("calculation")))) {
+                    // Jasper COUNT counts non-null expressions of
+                    // any type; requiring Number made COUNT(code)
+                    // denominators silently zero (QA pagination).
+                    count++;
+                    continue;
+                }
+                if (!(value.value() instanceof Number number)) {
                     continue;
                 }
                 BigDecimal decimal = new BigDecimal(number.toString());

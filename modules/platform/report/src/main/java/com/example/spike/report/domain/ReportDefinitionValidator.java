@@ -52,6 +52,13 @@ public final class ReportDefinitionValidator {
     private static final Set<String> SOURCE_TYPES =
             Set.of("RECORD_TYPE", "GRID_VIEW", "SAVED_QUERY", "DATA_OBJECT",
                     "SAMPLE");
+    /** Dataset field types (contracts/report schema enum). An unknown
+     * type must fail validation here: the compiler maps unknown types
+     * to String, so a DECIMAL field carrying BigDecimal rows crashed
+     * at fill with a raw ClassCastException (QA pagination). */
+    private static final Set<String> FIELD_TYPES =
+            Set.of("STRING", "NUMBER", "MONEY", "BOOLEAN", "DATE",
+                    "DATETIME", "IMAGE_REF");
     private static final Set<String> BAND_TYPES = Set.of("TITLE", "PAGE_HEADER",
             "GROUP_HEADER", "DETAIL", "GROUP_FOOTER", "SUMMARY", "PAGE_FOOTER", "NO_DATA");
     private static final Set<String> GROUP_BANDS = Set.of("GROUP_HEADER", "GROUP_FOOTER");
@@ -329,6 +336,12 @@ public final class ReportDefinitionValidator {
         ctx.datasetFields = list(dataset.get("fields"));
         for (Map<String, Object> field : ctx.datasetFields) {
             ctx.fieldTypes.put(str(field.get("key")), str(field.get("type")));
+            if (!in(FIELD_TYPES, str(field.get("type")))) {
+                ctx.error("REPORT_FIELD_TYPE",
+                        "$.dataset.fields." + str(field.get("key"))
+                                + ".type",
+                        "Kiểu trường không thuộc danh sách cho phép");
+            }
             if (Boolean.TRUE.equals(field.get("sensitive"))) {
                 ctx.sensitiveFields.add(str(field.get("key")));
             }

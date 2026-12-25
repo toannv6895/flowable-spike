@@ -759,7 +759,12 @@ public final class JasperReportRenderer {
                         text.getFullText(), frc).getWidth();
                 double available = text.getWidth() - 2.0;
                 if (textWidth > available && available > 0) {
-                    float shrunk = (float) Math.max(3.5,
+                    // Floor 2pt, not 3.5pt: a 30-digit amount in a
+                    // 24mm column still overflowed at 3.5pt and lost
+                    // its tail in PDF (QA pagination torture). A
+                    // tiny but complete number beats a clipped one;
+                    // XLSX keeps the full numeric cell either way.
+                    float shrunk = (float) Math.max(2.0,
                             size * available / textWidth);
                     if (shrunk < size) {
                         // JRTemplatePrintText is immutable (setFontSize is
