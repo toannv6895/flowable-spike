@@ -3163,7 +3163,7 @@ export default function ReportDesigner({
               primaryRef.elementKey, fieldKey, scope));
           }
         }} />
-      <Modal open={exportOpen} title="Xuất báo cáo"
+      <Modal centered open={exportOpen} title="Xuất báo cáo"
         onCancel={() => setExportOpen(false)}
         footer={[
           <Button key="cancel" onClick={() => setExportOpen(false)}>
