@@ -1,83 +1,171 @@
+import {
+  liveArray, liveRecord, modelT, type ModelMessageKey,
+} from "./messages/modelMessages";
 import type { BandType, ElementType } from "./reportTypes";
 
-/** Shared labels/presets for the report designer surfaces. Visible text
- * is Vietnamese business language; raw keys never reach the UI. */
+/** Shared labels/presets for the report designer surfaces. Visible
+ * text resolves through the i18n dictionary at call/read time
+ * (getter functions below; the legacy records are live proxies, so
+ * they never freeze the import-time locale). Raw keys never reach
+ * the UI. */
 
-export const BAND_LABEL: Record<BandType, string> = {
-  TITLE: "Tiêu đề",
-  PAGE_HEADER: "Đầu trang",
-  GROUP_HEADER: "Đầu nhóm",
-  DETAIL: "Chi tiết",
-  GROUP_FOOTER: "Cuối nhóm",
-  SUMMARY: "Tổng kết",
-  PAGE_FOOTER: "Chân trang",
-  NO_DATA: "Không có dữ liệu",
+const BAND_KEYS: Record<BandType, ModelMessageKey> = {
+  TITLE: "reportDesigner.bandTitle",
+  PAGE_HEADER: "reportDesigner.bandPageHeader",
+  GROUP_HEADER: "reportDesigner.bandGroupHeader",
+  DETAIL: "reportDesigner.bandDetail",
+  GROUP_FOOTER: "reportDesigner.bandGroupFooter",
+  SUMMARY: "reportDesigner.bandSummary",
+  PAGE_FOOTER: "reportDesigner.bandPageFooter",
+  NO_DATA: "reportDesigner.bandNoData",
 };
+
+export function bandLabel(type: BandType): string {
+  return modelT(BAND_KEYS[type]);
+}
+
+/** @deprecated Prefer bandLabel(type); kept live for direct readers. */
+export const BAND_LABEL: Record<BandType, string> = liveRecord(
+  Object.keys(BAND_KEYS) as BandType[], bandLabel);
 
 export const BAND_ADDABLE: BandType[] = [
   "TITLE", "PAGE_HEADER", "GROUP_HEADER", "GROUP_FOOTER",
   "SUMMARY", "PAGE_FOOTER", "NO_DATA",
 ];
 
-export const ELEMENT_LABEL: Record<ElementType, string> = {
-  TEXT: "Nhãn chữ",
-  RICH_TEXT: "Đoạn văn",
-  FIELD: "Trường",
-  IMAGE: "Hình ảnh",
-  LINE: "Đường kẻ",
-  SHAPE: "Khung",
-  CONTAINER: "Khung chứa",
-  TABLE: "Bảng",
-  MATRIX: "Ma trận",
-  CROSSTAB: "Bảng chéo",
-  CHART: "Biểu đồ",
-  SPARKLINE: "Xu hướng",
-  GAUGE: "Mức đo",
-  MAP: "Bản đồ",
-  BARCODE: "Mã vạch",
-  QR_CODE: "Mã QR",
-  CHECKBOX: "Ô chọn",
-  SIGNATURE: "Chữ ký",
-  HYPERLINK: "Liên kết",
-  DATE_TIME: "Ngày giờ",
-  PAGE_NUMBER: "Số trang",
-  PAGE_BREAK: "Ngắt trang",
-  TOC: "Mục lục",
-  SUBREPORT: "Báo cáo con",
+const ELEMENT_KEYS: Record<ElementType, ModelMessageKey> = {
+  TEXT: "reportDesigner.elementText",
+  RICH_TEXT: "reportDesigner.elementRichText",
+  FIELD: "reportDesigner.elementField",
+  IMAGE: "reportDesigner.elementImage",
+  LINE: "reportDesigner.elementLine",
+  SHAPE: "reportDesigner.elementShape",
+  CONTAINER: "reportDesigner.elementContainer",
+  TABLE: "reportDesigner.elementTable",
+  MATRIX: "reportDesigner.elementMatrix",
+  CROSSTAB: "reportDesigner.elementCrosstab",
+  CHART: "reportDesigner.elementChart",
+  SPARKLINE: "reportDesigner.elementSparkline",
+  GAUGE: "reportDesigner.elementGauge",
+  MAP: "reportDesigner.elementMap",
+  BARCODE: "reportDesigner.elementBarcode",
+  QR_CODE: "reportDesigner.elementQrCode",
+  CHECKBOX: "reportDesigner.elementCheckbox",
+  SIGNATURE: "reportDesigner.elementSignature",
+  HYPERLINK: "reportDesigner.elementHyperlink",
+  DATE_TIME: "reportDesigner.elementDateTime",
+  PAGE_NUMBER: "reportDesigner.elementPageNumber",
+  PAGE_BREAK: "reportDesigner.elementPageBreak",
+  TOC: "reportDesigner.elementToc",
+  SUBREPORT: "reportDesigner.elementSubreport",
 };
 
-export const CHART_TYPE_LABEL: Record<string, string> = {
-  COLUMN: "Cột", BAR: "Thanh ngang", LINE: "Đường",
-  AREA: "Vùng", PIE: "Tròn", DONUT: "Vành khuyên",
+export function elementLabel(type: ElementType): string {
+  return modelT(ELEMENT_KEYS[type]);
+}
+
+/** @deprecated Prefer elementLabel(type); kept live for direct readers. */
+export const ELEMENT_LABEL: Record<ElementType, string> = liveRecord(
+  Object.keys(ELEMENT_KEYS) as ElementType[], elementLabel);
+
+const CHART_TYPE_KEYS: Record<string, ModelMessageKey> = {
+  COLUMN: "reportDesigner.chartColumn",
+  BAR: "reportDesigner.chartBar",
+  LINE: "reportDesigner.chartLine",
+  AREA: "reportDesigner.chartArea",
+  PIE: "reportDesigner.chartPie",
+  DONUT: "reportDesigner.chartDonut",
 };
 
-export const AGGREGATION_LABEL: Record<string, string> = {
-  SUM: "Tổng", COUNT: "Đếm", AVERAGE: "Trung bình",
-  MIN: "Nhỏ nhất", MAX: "Lớn nhất",
+export function chartTypeLabel(type: string): string | undefined {
+  const key = CHART_TYPE_KEYS[type];
+  return key ? modelT(key) : undefined;
+}
+
+/** @deprecated Prefer chartTypeLabel(type); kept live for direct readers. */
+export const CHART_TYPE_LABEL: Record<string, string> = liveRecord(
+  Object.keys(CHART_TYPE_KEYS),
+  (type) => chartTypeLabel(type) ?? type);
+
+const AGGREGATION_KEYS: Record<string, ModelMessageKey> = {
+  SUM: "reportDesigner.aggregateSum",
+  COUNT: "reportDesigner.aggregateCount",
+  AVERAGE: "reportDesigner.aggregateAverage",
+  MIN: "reportDesigner.aggregateMin",
+  MAX: "reportDesigner.aggregateMax",
 };
 
-export const FIELD_TYPE_LABEL: Record<string, string> = {
-  STRING: "Chữ", NUMBER: "Số", MONEY: "Tiền", BOOLEAN: "Đúng/Sai",
-  DATE: "Ngày", DATETIME: "Ngày giờ", IMAGE_REF: "Ảnh",
+export function aggregationLabel(type: string): string | undefined {
+  const key = AGGREGATION_KEYS[type];
+  return key ? modelT(key) : undefined;
+}
+
+/** @deprecated Prefer aggregationLabel(type); kept live for readers. */
+export const AGGREGATION_LABEL: Record<string, string> = liveRecord(
+  Object.keys(AGGREGATION_KEYS),
+  (type) => aggregationLabel(type) ?? type);
+
+const FIELD_TYPE_KEYS: Record<string, ModelMessageKey> = {
+  STRING: "reportDesigner.fieldTypeString",
+  NUMBER: "reportDesigner.fieldTypeNumber",
+  MONEY: "reportDesigner.fieldTypeMoney",
+  BOOLEAN: "reportDesigner.fieldTypeBoolean",
+  DATE: "reportDesigner.fieldTypeDate",
+  DATETIME: "reportDesigner.fieldTypeDateTime",
+  IMAGE_REF: "reportDesigner.fieldTypeImageRef",
 };
 
-export const FORMAT_PRESETS = [
-  { value: "", label: "Mặc định" },
-  { value: "#,##0", label: "1.234.567" },
-  { value: "#,##0.00", label: "1.234.567,00" },
-  { value: "#,##0 ₫", label: "1.234.567 ₫" },
-  { value: "0.0%", label: "12,5%" },
-  { value: "dd/MM/yyyy", label: "31/12/2026" },
-  { value: "dd/MM/yyyy HH:mm", label: "31/12/2026 14:30" },
-];
+export function fieldTypeLabel(type: string): string | undefined {
+  const key = FIELD_TYPE_KEYS[type];
+  return key ? modelT(key) : undefined;
+}
 
-export const PARAM_TYPE_LABEL: Record<string, string> = {
-  STRING: "Chữ", NUMBER: "Số", MONEY: "Tiền", BOOLEAN: "Đúng/Sai",
-  DATE: "Ngày", DATETIME: "Ngày giờ", SELECT: "Chọn một",
+/** @deprecated Prefer fieldTypeLabel(type); kept live for readers. */
+export const FIELD_TYPE_LABEL: Record<string, string> = liveRecord(
+  Object.keys(FIELD_TYPE_KEYS),
+  (type) => fieldTypeLabel(type) ?? type);
+
+export function formatPresets(): { value: string; label: string }[] {
+  return [
+    { value: "", label: modelT("reportDesigner.formatDefault") },
+    { value: "#,##0", label: modelT("reportDesigner.formatExampleInteger") },
+    { value: "#,##0.00", label: modelT("reportDesigner.formatExampleDecimal") },
+    { value: "#,##0 ₫", label: modelT("reportDesigner.formatExampleMoney") },
+    { value: "0.0%", label: modelT("reportDesigner.formatExamplePercent") },
+    { value: "dd/MM/yyyy", label: "31/12/2026" },
+    { value: "dd/MM/yyyy HH:mm", label: "31/12/2026 14:30" },
+  ];
+}
+
+/** @deprecated Prefer formatPresets(); kept live for direct readers. */
+export const FORMAT_PRESETS = liveArray(formatPresets);
+
+const PARAM_TYPE_KEYS: Record<string, ModelMessageKey> = {
+  STRING: "reportDesigner.fieldTypeString",
+  NUMBER: "reportDesigner.fieldTypeNumber",
+  MONEY: "reportDesigner.fieldTypeMoney",
+  BOOLEAN: "reportDesigner.fieldTypeBoolean",
+  DATE: "reportDesigner.fieldTypeDate",
+  DATETIME: "reportDesigner.fieldTypeDateTime",
+  SELECT: "reportDesigner.paramTypeSelect",
 };
+
+export function paramTypeLabel(type: string): string | undefined {
+  const key = PARAM_TYPE_KEYS[type];
+  return key ? modelT(key) : undefined;
+}
+
+/** @deprecated Prefer paramTypeLabel(type); kept live for readers. */
+export const PARAM_TYPE_LABEL: Record<string, string> = liveRecord(
+  Object.keys(PARAM_TYPE_KEYS),
+  (type) => paramTypeLabel(type) ?? type);
 
 export type ReportExportFormat = "PDF" | "XLSX" | "DOCX";
 
-export const EXPORT_LABEL: Record<ReportExportFormat, string> = {
-  PDF: "PDF", XLSX: "Excel", DOCX: "Word",
-};
+export function exportLabel(format: ReportExportFormat): string {
+  return { PDF: "PDF", XLSX: "Excel", DOCX: "Word" }[format];
+}
+
+/** @deprecated Prefer exportLabel(format); kept live for readers. */
+export const EXPORT_LABEL: Record<ReportExportFormat, string> =
+  liveRecord(["PDF", "XLSX", "DOCX"], exportLabel);
