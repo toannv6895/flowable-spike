@@ -11,8 +11,10 @@ import { useSaveAllRegistration } from "../components/saveAll";
 import ReportDesigner, { type ReportExportFormat } from "./ReportDesigner";
 import { createEmptyReport } from "./designerModel";
 import {
-  downloadBlob, parseReportDefinition, printBlob, renderReport,
+  downloadBlob, fetchReportDataset, parseReportDefinition,
+  printBlob, renderReport,
 } from "./reportApi";
+import { sampleValue } from "./designerModel";
 import type { DatasetField, ReportDefinition } from "./reportTypes";
 
 /**
@@ -118,43 +120,88 @@ export function ReportModelEditor({ identity, model, saveTabId,
     return () => window.removeEventListener("keydown", onKey);
   }, [dirty, saving, save]);
 
-  const preview = useCallback(async (def: ReportDefinition) => {
+  const preview = useCallback(async (
+    def: ReportDefinition, parameters: Record<string, unknown> = {},
+  ) => {
     setPreviewLoading(true);
     setPreviewError(null);
     try {
-      const blob = await renderReport(identity, "preview", def);
+      // Chua chon nguon/truong: preview mau (quyen update, rows mau
+      // sinh tu truong da khai). Co nguon that: preview du lieu
+      // that (quyen view), server resolve + masking.
+      const useSample = !def.dataset.sourceKey
+        || def.dataset.fields.length === 0;
+      const sampleRows = useSample
+        ? [0, 1, 2].map((row) => Object.fromEntries(
+          def.dataset.fields.map((f) => [f.key, sampleValue(f, row)])))
+        : undefined;
+      const blob = await renderReport(
+        identity, useSample ? "preview/sample" : "preview",
+        def, "PDF", parameters, sampleRows);
       if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
       const url = URL.createObjectURL(blob);
       previewUrlRef.current = url;
       setPreviewUrl(url);
     } catch (e) {
-      setPreviewError(e instanceof Error ? e.message : "Không tạo được bản xem trước");
+      const message = e instanceof Error
+        ? e.message : "Không tạo được bản xem trước";
+      setPreviewError(message);
+      toastError(message);
     } finally {
       setPreviewLoading(false);
     }
   }, [identity]);
 
-  const printReport = useCallback(async (def: ReportDefinition) => {
-    try {
-      printBlob(await renderReport(identity, "print", def));
-    } catch (e) {
-      toastError(e instanceof Error ? e.message : "Không in được báo cáo");
-    }
-  }, [identity]);
-
   const exportReport = useCallback(async (
     def: ReportDefinition, format: ReportExportFormat,
+    parameters: Record<string, unknown> = {},
   ) => {
     try {
-      const blob = await renderReport(identity, "export", def, format);
+      const blob = await renderReport(
+        identity, "export", def, format, parameters);
       downloadBlob(blob, `${def.key}.${format.toLowerCase()}`);
     } catch (e) {
       toastError(e instanceof Error ? e.message : "Không xuất được báo cáo");
     }
   }, [identity]);
 
+  const printReport = useCallback(async (
+    def: ReportDefinition,
+    parameters: Record<string, unknown> = {},
+  ) => {
+    try {
+      const blob = await renderReport(
+        identity, "print", def, "PDF", parameters);
+      printBlob(blob);
+    } catch (e) {
+      toastError(e instanceof Error ? e.message : "Không in được báo cáo");
+    }
+  }, [identity]);
+
   const onDataSourceChange = useCallback(async (sourceKey: string) => {
     try {
+      // Catalog server: sensitive/masked suy tu record type + RBAC,
+      // khong tin khai bao client. Loi thi fallback record builder.
+      const catalog = await fetchReportDataset(identity, sourceKey)
+        .catch(() => null);
+      if (catalog && catalog.length > 0) {
+        setDefinition((current) => current ? {
+          ...current,
+          dataset: {
+            ...current.dataset,
+            sourceType: "RECORD_TYPE",
+            sourceKey,
+            fields: catalog.map((f) => ({
+              key: f.key,
+              label: f.label,
+              type: (FIELD_TYPE[f.type.toLowerCase()]
+                ?? f.type) as DatasetField["type"],
+              sensitive: f.sensitive || undefined,
+            })),
+          },
+        } : current);
+        return;
+      }
       const def = await recordBuilderApi.getType(identity, sourceKey);
       setDefinition((current) => current ? {
         ...current,
@@ -187,9 +234,10 @@ export function ReportModelEditor({ identity, model, saveTabId,
       onSave={() => void save().catch(() => undefined)}
       dirty={dirty}
       saving={saving}
-      onPreview={(def) => void preview(def)}
-      onPrint={(def) => void printReport(def)}
-      onExport={(def, format) => void exportReport(def, format)}
+      onPreview={(def, parameters) => void preview(def, parameters)}
+      onExport={(def, format, parameters) =>
+        void exportReport(def, format, parameters)}
+      onPrint={(def, parameters) => void printReport(def, parameters)}
       previewUrl={previewUrl}
       previewLoading={previewLoading}
       previewError={previewError}

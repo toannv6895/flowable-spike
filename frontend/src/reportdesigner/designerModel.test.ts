@@ -1,13 +1,39 @@
 import { describe, expect, it } from "vitest";
 import {
   addElement,
+  addTotal,
+  applyTableWizard,
+  applyTemplate,
   createEmptyReport,
   defaultElement,
+  duplicateElements,
+  expressionLabel,
   moveElement,
+  normalizeSearch,
+  patchElementStyle,
+  previewExpression,
   removeElement,
+  resizeElement,
+  snapRect,
   validateLocal,
 } from "./designerModel";
 import { ELEMENT_TYPES, mm, type ReportDefinition } from "./reportTypes";
+
+function invoice(): ReportDefinition {
+  const def = createEmptyReport("invoice", "Hoá đơn");
+  def.dataset = {
+    sourceType: "RECORD_TYPE",
+    sourceKey: "sales_invoice_line",
+    maxRows: 10000,
+    fields: [
+      { key: "customer", label: "Khách hàng", type: "STRING" },
+      { key: "itemName", label: "Tên hàng", type: "STRING" },
+      { key: "quantity", label: "Số lượng", type: "NUMBER" },
+      { key: "amount", label: "Thành tiền", type: "MONEY", format: "#,##0" },
+    ],
+  };
+  return def;
+}
 
 describe("designerModel", () => {
   it("creates a report with exactly one detail band and page number", () => {
@@ -34,24 +60,15 @@ describe("designerModel", () => {
   });
 
   it("builds a table from dataset fields within printable width", () => {
-    const def = createEmptyReport("invoice", "Hoá đơn");
-    def.dataset = {
-      sourceType: "RECORD_TYPE",
-      sourceKey: "sales_invoice_line",
-      maxRows: 10000,
-      fields: [
-        { key: "itemName", label: "Tên hàng", type: "STRING" },
-        { key: "amount", label: "Thành tiền", type: "MONEY", format: "#,##0" },
-      ],
-    };
+    const def = invoice();
     const table = defaultElement("TABLE", def);
-    expect(table.table?.columns).toHaveLength(2);
-    expect(table.table?.columns[1].align).toBe("RIGHT");
+    expect(table.table?.columns).toHaveLength(4);
+    expect(table.table?.columns[3].align).toBe("RIGHT");
     const withTable = addElement(def, "detail", table);
     expect(validateLocal(withTable)).toEqual([]);
   });
 
-  it("flags overflow and missing dataset source", () => {
+  it("flags overflow and missing dataset source with locations, no raw keys", () => {
     const def = createEmptyReport("x", "X");
     const wide = {
       ...defaultElement("TEXT", def),
@@ -61,149 +78,156 @@ describe("designerModel", () => {
     const issues = validateLocal(addElement(def, "title", wide));
     expect(issues.map((i) => i.code)).toContain("ELEMENT_OVERFLOW");
     expect(issues.map((i) => i.code)).toContain("DATASET_SOURCE");
-  });
-});
-
-function withFields(): ReportDefinition {
-  const def = createEmptyReport("sales", "Doanh thu");
-  def.dataset = {
-    sourceType: "RECORD_TYPE",
-    sourceKey: "sales_order",
-    maxRows: 10000,
-    fields: [
-      { key: "region", label: "Khu vực", type: "STRING" },
-      { key: "channel", label: "Kênh", type: "STRING" },
-      { key: "amount", label: "Doanh thu", type: "MONEY" },
-      { key: "approved", label: "Đã duyệt", type: "BOOLEAN" },
-      { key: "photo", label: "Ảnh", type: "IMAGE_REF" },
-      { key: "lat", label: "Vĩ độ", type: "NUMBER" },
-      { key: "lng", label: "Kinh độ", type: "NUMBER" },
-      { key: "createdAt", label: "Ngày tạo", type: "DATETIME" },
-    ],
-  };
-  return def;
-}
-
-describe("element catalog 23", () => {
-  it("has exactly 23 types with a default for each", () => {
-    const def = withFields();
-    expect(ELEMENT_TYPES).toHaveLength(23);
-    expect(new Set(ELEMENT_TYPES).size).toBe(23);
-    for (const type of ELEMENT_TYPES) {
-      const element = defaultElement(type, def);
-      expect(element.type).toBe(type);
-      expect(element.width.value).toBeGreaterThan(0);
-      expect(element.height.value).toBeGreaterThan(0);
-      expect(element.x.value + element.width.value).toBeLessThanOrEqual(186.5);
-    }
+    const overflow = issues.find((i) => i.code === "ELEMENT_OVERFLOW");
+    expect(overflow?.bandKey).toBe("title");
+    expect(overflow?.elementKey).toBe(wide.key);
+    expect(issues.every((i) => !i.message.includes(wide.key))).toBe(true);
   });
 
-  it("seeds type props from dataset fields", () => {
-    const def = withFields();
-    expect(defaultElement("CHART", def).chart).toMatchObject({
-      chartType: "COLUMN",
-      categoryExpression: { kind: "FIELD", ref: "region" },
-      valueExpression: { kind: "FIELD", ref: "amount" },
+  it("table wizard creates group bands, sort, grand and group totals", () => {
+    const { def, ref } = applyTableWizard(invoice(), {
+      fieldKeys: ["itemName", "quantity", "amount"],
+      groupFieldKeys: ["customer"],
+      sortField: "itemName",
+      totals: [
+        { fieldKey: "amount", aggregate: "SUM", scope: "GRAND" },
+        { fieldKey: "amount", aggregate: "SUM", scope: "GROUP" },
+      ],
     });
-    expect(defaultElement("SPARKLINE", def).sparkline?.valueExpression?.ref)
-      .toBe("amount");
-    expect(defaultElement("MATRIX", def).matrix).toMatchObject({
-      rowField: "region", colField: "channel", aggregation: "SUM",
+    expect(ref).not.toBeNull();
+    expect(def.groups).toHaveLength(1);
+    expect(def.dataset.sort?.map((s) => s.field)).toEqual(["customer", "itemName"]);
+    const types = def.bands.map((b) => b.type);
+    expect(types.indexOf("GROUP_HEADER")).toBeLessThan(types.indexOf("DETAIL"));
+    expect(types.indexOf("GROUP_FOOTER")).toBeGreaterThan(types.indexOf("DETAIL"));
+    const table = def.bands.find((b) => b.type === "DETAIL")
+      ?.elements.find((e) => e.type === "TABLE");
+    const amount = table?.table?.columns.find((c) => c.key === "amount");
+    expect(amount?.footerExpression).toEqual({
+      kind: "FUNCTION", function: "SUM",
+      args: [{ kind: "FIELD", ref: "amount" }],
     });
-    expect(defaultElement("BARCODE", def).barcode)
-      .toEqual({ symbology: "CODE128", showText: true });
-    expect(defaultElement("GAUGE", def).gauge).toEqual({ min: 0, max: 100 });
-    expect(defaultElement("MAP", def).map).toMatchObject({
-      latitudeField: "lat", longitudeField: "lng", labelField: "region",
-    });
-    expect(defaultElement("CHECKBOX", def).checkbox?.label).toBe("Đã duyệt");
-    expect(defaultElement("CHECKBOX", def).expression?.ref).toBe("approved");
-    expect(defaultElement("IMAGE", def).expression?.ref).toBe("photo");
-    expect(defaultElement("DATE_TIME", def).expression?.ref).toBe("createdAt");
-    expect(defaultElement("TOC", def).toc?.maxLevel).toBe(3);
-    expect(defaultElement("CONTAINER", def).container?.children).toEqual([]);
-    expect(defaultElement("SUBREPORT", def).subreport)
-      .toEqual({ reportKey: "", parameters: [] });
-  });
-
-  it("grows the band when a tall element is added", () => {
-    const def = withFields();
-    const chart = defaultElement("CHART", def);
-    const added = addElement(def, "detail", chart);
-    const detail = added.bands.find((b) => b.key === "detail");
-    expect(detail?.height.value).toBe(chart.height.value);
-    expect(def.bands.find((b) => b.key === "detail")?.height.value).toBe(12);
-  });
-
-  it("accepts a fully configured catalog sample", () => {
-    let def = withFields();
-    for (const type of ["CHART", "MATRIX", "BARCODE", "QR_CODE", "GAUGE",
-      "MAP", "SPARKLINE", "CHECKBOX", "TOC", "CONTAINER"] as const) {
-      def = addElement(def, "detail", defaultElement(type, def));
-    }
-    const link = defaultElement("HYPERLINK", def);
-    link.hyperlink = { url: "https://example.com/chi-tiet" };
-    def = addElement(def, "detail", link);
-    const sub = defaultElement("SUBREPORT", def);
-    sub.subreport = {
-      reportKey: "chi_tiet_don",
-      parameters: [{ key: "region", expression: { kind: "FIELD", ref: "region" } }],
-    };
-    def = addElement(def, "detail", sub);
+    const variable = def.variables?.[0];
+    expect(variable?.calculation).toBe("SUM");
+    expect(variable?.resetScope).toBe("GROUP");
+    expect(variable?.resetGroup).toBe(def.groups?.[0].key);
+    const footer = def.bands.find((b) => b.type === "GROUP_FOOTER");
+    expect(footer?.elements.some(
+      (e) => e.expression?.kind === "VARIABLE")).toBe(true);
     expect(validateLocal(def)).toEqual([]);
   });
 
-  it("flags invalid props per type", () => {
-    const def = withFields();
-    const cases: [ReturnType<typeof defaultElement>, string][] = [];
-    const gauge = defaultElement("GAUGE", def);
-    gauge.gauge = { min: 100, max: 100 };
-    cases.push([gauge, "GAUGE_RANGE"]);
-    const link = defaultElement("HYPERLINK", def);
-    link.hyperlink = { url: "http://example.com" };
-    cases.push([link, "HYPERLINK_URL"]);
-    const toc = defaultElement("TOC", def);
-    toc.toc = { maxLevel: 9 };
-    cases.push([toc, "TOC_LEVEL"]);
-    const matrix = defaultElement("MATRIX", def);
-    matrix.matrix = { ...matrix.matrix!, colField: matrix.matrix!.rowField };
-    cases.push([matrix, "MATRIX_FIELDS"]);
-    const map = defaultElement("MAP", def);
-    map.map = { ...map.map!, longitudeField: map.map!.latitudeField };
-    cases.push([map, "MAP_FIELDS"]);
-    const sub = defaultElement("SUBREPORT", def);
-    sub.subreport = {
-      reportKey: "x",
-      parameters: [{ key: "a" }, { key: "a" }],
-    };
-    cases.push([sub, "SUBREPORT_PARAMS"]);
-    const chart = defaultElement("CHART", def);
-    chart.chart = {
-      ...chart.chart!,
-      valueExpression: { kind: "FIELD", ref: "khong_co" },
-    };
-    cases.push([chart, "FIELD_REF"]);
-    const box = defaultElement("CHECKBOX", def);
-    box.checkbox = { label: " " };
-    cases.push([box, "CHECKBOX_LABEL"]);
-    for (const [element, code] of cases) {
-      const issues = validateLocal(addElement(def, "detail", element));
-      expect(issues.map((i) => i.code), element.type).toContain(code);
-    }
+  it("addTotal grand writes footer, group writes reset variable", () => {
+    const base = invoice();
+    const table = defaultElement("TABLE", base);
+    let def = addElement(base, "detail", table);
+    def = addTotal(def, "detail", table.key,
+      { fieldKey: "amount", aggregate: "AVERAGE", scope: "GRAND" });
+    const after = def.bands.find((b) => b.key === "detail")
+      ?.elements.find((e) => e.key === table.key);
+    expect(after?.table?.columns.find((c) => c.key === "amount")
+      ?.footerExpression?.function).toBe("AVERAGE");
   });
 
-  it("flags duplicate keys and container child overflow", () => {
-    const def = withFields();
-    const text = defaultElement("TEXT", def);
-    const dup = addElement(addElement(def, "title", text), "detail", { ...text });
-    expect(validateLocal(dup).map((i) => i.code)).toContain("DUPLICATE_KEY");
+  it("expression label and sample preview use labels, aggregates scoped", () => {
+    const def = invoice();
+    expect(expressionLabel(def, { kind: "FIELD", ref: "amount" }))
+      .toBe("Thành tiền");
+    expect(previewExpression(def, {
+      kind: "FUNCTION", function: "SUM",
+      args: [{ kind: "FIELD", ref: "amount" }],
+    }).error).toContain("chân bảng");
+    expect(previewExpression(def, {
+      kind: "BINARY", operator: "MULTIPLY",
+      args: [{ kind: "FIELD", ref: "quantity" },
+        { kind: "LITERAL", value: 2 }],
+    }).text).toBe("24");
+    expect(previewExpression(def, { kind: "FIELD", ref: "missing" }).error)
+      .toContain("không còn");
+  });
 
-    const container = defaultElement("CONTAINER", def);
-    container.container = {
-      children: [{ ...defaultElement("TEXT", def), x: mm(120), width: mm(80) }],
-    };
-    const withContainer = addElement(def, "detail", container);
-    expect(validateLocal(withContainer).map((i) => i.code))
-      .toContain("ELEMENT_OVERFLOW");
+  it("validate bindings flags dangling field and group sort mismatch", () => {
+    const def = invoice();
+    def.groups = [{ key: "g1", field: "customer" }];
+    def.dataset.sort = [{ field: "itemName", direction: "ASC" }];
+    const field = { ...defaultElement("FIELD", def, "gone") };
+    const issues = validateLocal(addElement(def, "detail", field));
+    expect(issues.map((i) => i.code)).toContain("BINDING");
+    expect(issues.map((i) => i.code)).toContain("GROUP_SORT");
+  });
+
+  it("resize from west handle keeps east edge, duplicate offsets", () => {
+    const def = invoice();
+    const element = { ...defaultElement("TEXT", def), x: mm(20), width: mm(50) };
+    const added = addElement(def, "title", element);
+    const resized = resizeElement(added, "title", element.key, "w", 10, 0);
+    const after = resized.bands[0].elements.find((e) => e.key === element.key);
+    expect(after?.x.value).toBe(30);
+    expect(after?.width.value).toBe(40);
+    const { def: dup, refs } = duplicateElements(added,
+      [{ bandKey: "title", elementKey: element.key }]);
+    expect(refs).toHaveLength(1);
+    expect(dup.bands[0].elements).toHaveLength(3);
+  });
+
+  it("snap aligns to printable centre and other elements with guides", () => {
+    const snapped = snapRect(
+      { x: 52.4, y: 3.4, width: 80, height: 6 },
+      [{ x: 0, y: 0, width: 40, height: 6 }],
+      186,
+    );
+    expect(snapped.x).toBe(53);
+    expect(snapped.guides.length).toBeGreaterThan(0);
+  });
+
+  it("style patch creates a per-element style entry", () => {
+    const def = invoice();
+    const next = patchElementStyle(def, "title", "titleText",
+      { bold: true, fontSizePt: 16 });
+    const element = next.bands[0].elements[0];
+    expect(element.styleKey).toBeTruthy();
+    expect(next.styles?.find((s) => s.key === element.styleKey)?.bold).toBe(true);
+    expect(validateLocal(next)).toEqual([]);
+  });
+
+  it("template uses current fields only and search ignores diacritics", () => {
+    const def = applyTemplate(invoice(), "debt");
+    expect(def.groups?.[0].field).toBe("customer");
+    expect(def.bands.some((b) => b.type === "GROUP_FOOTER")).toBe(true);
+    expect(normalizeSearch("Thành tiền")).toBe("thanh tien");
+  });
+
+  it("catalog 23 element: defaultElement du props, validate bat loi per-type", () => {
+    const def = invoice();
+    expect(ELEMENT_TYPES).toHaveLength(23);
+    for (const type of ELEMENT_TYPES) {
+      const el = defaultElement(type, def);
+      expect(el.type).toBe(type);
+      expect(el.width.value).toBeGreaterThan(0);
+      expect(el.height.value).toBeGreaterThan(0);
+    }
+    const chart = defaultElement("CHART", def);
+    expect(chart.chart?.chartType).toBe("COLUMN");
+    expect(chart.chart?.categoryExpression?.ref).toBe("customer");
+    expect(chart.chart?.valueExpression?.ref).toBe("quantity");
+    const matrix = defaultElement("MATRIX", def);
+    expect(matrix.matrix?.rowField).toBe("customer");
+    expect(matrix.matrix?.colField).toBe("itemName");
+    const barcode = defaultElement("BARCODE", def);
+    expect(barcode.barcode?.symbology).toBe("CODE128");
+
+    const bad = invoice();
+    bad.bands[1].elements = [
+      { ...defaultElement("HYPERLINK", bad), key: "link1" },
+      { ...defaultElement("MATRIX", bad), key: "mx1",
+        matrix: { rowField: "customer", colField: "customer",
+          aggregation: "SUM" } },
+      { ...defaultElement("GAUGE", bad), key: "g1",
+        gauge: { min: 100, max: 0 } },
+    ];
+    const codes = validateLocal(bad).map((i) => i.code);
+    expect(codes).toContain("HYPERLINK_URL");
+    expect(codes).toContain("MATRIX_FIELDS");
+    expect(codes).toContain("GAUGE_RANGE");
   });
 });

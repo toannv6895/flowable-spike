@@ -138,6 +138,7 @@ export type ReportElement = {
   expression?: Expression;
   format?: string;
   styleKey?: string;
+  printWhen?: Expression;
   table?: { columns: TableColumn[]; repeatHeader: boolean };
   chart?: ChartProps;
   barcode?: BarcodeProps;
@@ -158,6 +159,12 @@ export type ReportBand = {
   groupKey?: string;
   height: Length;
   elements: ReportElement[];
+  splitType?: "STRETCH" | "PREVENT" | "IMMEDIATE";
+  printWhen?: Expression;
+  repeatOnNewPage?: boolean;
+  keepTogether?: boolean;
+  breakBefore?: boolean;
+  breakAfter?: boolean;
 };
 
 export type DatasetField = {
@@ -168,15 +175,54 @@ export type DatasetField = {
   sensitive?: boolean;
 };
 
+export type ReportParameter = {
+  key: string;
+  label: string;
+  type: string;
+  required: boolean;
+  defaultValue?: string | number | boolean | null;
+  options?: { value: string | number | boolean; label: string }[];
+};
+
+export type ReportGroup = {
+  key: string;
+  field: string;
+  label?: string;
+  repeatHeader?: boolean;
+  startNewPage?: boolean;
+};
+
+export type ReportVariable = {
+  key: string;
+  calculation: string;
+  resetScope: string;
+  resetGroup?: string;
+  evaluationTime: string;
+  expression: Expression;
+};
+
+export type ReportStyle = {
+  key: string;
+  fontSizePt?: number;
+  bold?: boolean;
+  italic?: boolean;
+  color?: string;
+  backgroundColor?: string;
+  align?: "LEFT" | "CENTER" | "RIGHT" | "JUSTIFY";
+  border?: boolean;
+};
+
 export type ReportDefinition = {
   schemaVersion: 1;
   key: string;
   name: string;
+  description?: string;
   locale: string;
   page: {
     size: "A4" | "A5" | "LETTER";
     orientation: "PORTRAIT" | "LANDSCAPE";
     margins: { top: Length; right: Length; bottom: Length; left: Length };
+    watermark?: string;
   };
   dataset: {
     sourceType: "RECORD_TYPE" | "GRID_VIEW" | "SAVED_QUERY" | "DATA_OBJECT";
@@ -185,17 +231,10 @@ export type ReportDefinition = {
     fields: DatasetField[];
     sort?: { field: string; direction: "ASC" | "DESC" }[];
   };
-  parameters?: { key: string; label: string; type: string; required: boolean }[];
-  groups?: { key: string; field: string; repeatHeader?: boolean; startNewPage?: boolean }[];
-  variables?: {
-    key: string;
-    calculation: string;
-    resetScope: string;
-    resetGroup?: string;
-    evaluationTime: string;
-    expression: Expression;
-  }[];
-  styles?: { key: string; fontSizePt?: number; bold?: boolean; italic?: boolean }[];
+  parameters?: ReportParameter[];
+  groups?: ReportGroup[];
+  variables?: ReportVariable[];
+  styles?: ReportStyle[];
   bands: ReportBand[];
 };
 
@@ -207,8 +246,17 @@ export const PAGE_MM: Record<string, [number, number]> = {
   LETTER: [216, 279],
 };
 
-export function printableWidthMm(def: ReportDefinition): number {
+export function pageSizeMm(def: ReportDefinition): [number, number] {
   const [w, h] = PAGE_MM[def.page.size] ?? PAGE_MM.A4;
-  const pageWidth = def.page.orientation === "LANDSCAPE" ? h : w;
+  return def.page.orientation === "LANDSCAPE" ? [h, w] : [w, h];
+}
+
+export function printableWidthMm(def: ReportDefinition): number {
+  const [pageWidth] = pageSizeMm(def);
   return pageWidth - def.page.margins.left.value - def.page.margins.right.value;
+}
+
+export function printableHeightMm(def: ReportDefinition): number {
+  const [, pageHeight] = pageSizeMm(def);
+  return pageHeight - def.page.margins.top.value - def.page.margins.bottom.value;
 }

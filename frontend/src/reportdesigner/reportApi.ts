@@ -5,31 +5,33 @@ import type { ReportDefinition } from "./reportTypes";
 import type { ReportExportFormat } from "./ReportDesigner";
 
 /**
- * Render client: POST /api/design/reports/preview|export with the
- * definition only. Rows are resolved server-side under the caller's
- * tenant/RBAC/ABAC; the client never sends data rows.
+ * Render client tren prefix rieng /api/report-templates (RBAC
+ * report:report:view/update/export o server):
+ * - preview: du lieu that, quyen view, client khong gui rows.
+ * - preview/sample: rows mau khi chua chon nguon, quyen update;
+ *   print/export tu choi sample o server.
+ * - print/export: quyen export + grant EXPORT tren nguon du lieu.
+ * - validate: quyen update; datasets: quyen view, field server suy
+ *   sensitive/masked tu record type.
  */
 
-export async function renderReport(
+export type ReportRenderAction =
+  | "preview" | "preview/sample" | "print" | "export";
+
+async function reportFetch(
   identity: Identity,
-  action: "preview" | "print" | "export",
-  definition: ReportDefinition,
-  format: ReportExportFormat = "PDF",
-): Promise<Blob> {
+  path: string,
+  init: RequestInit,
+): Promise<Response> {
   let response: Response;
   try {
-    response = await fetch(`/api/design/reports/${action}`, {
-      method: "POST",
+    response = await fetch(`/api/report-templates${path}`, {
       credentials: "same-origin",
       headers: {
         ...identityHeaders(identity),
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({
-        definition,
-        parameters: {},
-        ...(action === "export" ? { format } : {}),
-      }),
+      ...init,
     });
   } catch {
     throw new Error(sanitizeApiErrorMessage("", 0));
@@ -47,7 +49,69 @@ export async function renderReport(
     }
     throw new Error(safe);
   }
+  return response;
+}
+
+export async function renderReport(
+  identity: Identity,
+  action: ReportRenderAction,
+  definition: ReportDefinition,
+  format: ReportExportFormat = "PDF",
+  parameters: Record<string, unknown> = {},
+  sampleRows?: Record<string, unknown>[],
+): Promise<Blob> {
+  const response = await reportFetch(identity, `/${action}`, {
+    method: "POST",
+    body: JSON.stringify({
+      definition,
+      parameters,
+      ...(action === "export" ? { format } : {}),
+      ...(action === "preview/sample"
+        ? { rows: sampleRows ?? [] } : {}),
+    }),
+  });
   return response.blob();
+}
+
+export type ReportValidationIssue = {
+  code: string;
+  path: string;
+  message: string;
+};
+
+export async function validateReport(
+  identity: Identity,
+  definition: ReportDefinition,
+): Promise<{ valid: boolean; errors: ReportValidationIssue[] }> {
+  const response = await reportFetch(identity, "/validate", {
+    method: "POST",
+    body: JSON.stringify({ definition }),
+  });
+  return response.json() as Promise<{
+    valid: boolean; errors: ReportValidationIssue[];
+  }>;
+}
+
+export type ReportDatasetField = {
+  key: string;
+  label: string;
+  type: string;
+  sensitive: boolean;
+  masked: boolean;
+};
+
+export async function fetchReportDataset(
+  identity: Identity,
+  sourceKey: string,
+): Promise<ReportDatasetField[]> {
+  const response = await reportFetch(
+    identity,
+    `/datasets/${encodeURIComponent(sourceKey)}`,
+    { method: "GET" });
+  const body = await response.json() as {
+    fields?: ReportDatasetField[];
+  };
+  return body.fields ?? [];
 }
 
 export function parseReportDefinition(

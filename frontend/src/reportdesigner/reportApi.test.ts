@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createEmptyReport } from "./designerModel";
-import { parseReportDefinition, renderReport } from "./reportApi";
+import {
+  fetchReportDataset, parseReportDefinition, renderReport,
+  validateReport,
+} from "./reportApi";
 
-// Integrator 2026-12-25: test tu nhanh FE, contract designer
-// /api/design/reports/*, client khong gui rows (server resolve).
+// Integrator 2026-12-25: contract /api/report-templates/*, preview
+// that khong gui rows, sample chi o preview/sample.
 const identity = { tenant: "default", user: "user-a", groups: "access-design" };
 
 afterEach(() => vi.restoreAllMocks());
@@ -18,7 +21,7 @@ describe("reportApi", () => {
     const blob = await renderReport(identity, "preview", def);
     expect(blob.type).toContain("pdf");
     expect(String(fetchMock.mock.calls[0][0]))
-      .toBe("/api/design/reports/preview");
+      .toBe("/api/report-templates/preview");
     const body = JSON.parse(String(
       (fetchMock.mock.calls[0][1] as RequestInit).body));
     expect(body.definition.key).toBe("invoice");
@@ -26,7 +29,7 @@ describe("reportApi", () => {
     expect(body.rows).toBeUndefined();
     await renderReport(identity, "print", def);
     expect(String(fetchMock.mock.calls[1][0]))
-      .toBe("/api/design/reports/print");
+      .toBe("/api/report-templates/print");
   });
 
   it("export kem format XLSX", async () => {
@@ -36,10 +39,41 @@ describe("reportApi", () => {
     await renderReport(identity, "export",
       createEmptyReport("r", "R"), "XLSX");
     expect(String(fetchMock.mock.calls[0][0]))
-      .toBe("/api/design/reports/export");
+      .toBe("/api/report-templates/export");
     const body = JSON.parse(String(
       (fetchMock.mock.calls[0][1] as RequestInit).body));
     expect(body.format).toBe("XLSX");
+  });
+
+  it("sample gui rows, validate/datasets dung duong", async () => {
+    const fetchMock = vi.fn(async (url: string, _init?: RequestInit) =>
+      String(url).includes("/validate")
+        ? new Response(JSON.stringify({ valid: true, errors: [] }),
+          { status: 200, headers: { "Content-Type": "application/json" } })
+        : String(url).includes("/datasets/")
+          ? new Response(JSON.stringify({ fields: [
+            { key: "customer", label: "Khach", type: "STRING",
+              sensitive: false, masked: false }] }),
+            { status: 200,
+              headers: { "Content-Type": "application/json" } })
+          : new Response(new Blob(["%PDF"]), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const def = createEmptyReport("invoice", "Hoa don");
+    await renderReport(identity, "preview/sample", def, "PDF", {},
+      [{ customer: "A" }]);
+    expect(String(fetchMock.mock.calls[0][0]))
+      .toBe("/api/report-templates/preview/sample");
+    const body = JSON.parse(String(
+      (fetchMock.mock.calls[0][1] as RequestInit).body));
+    expect(body.rows).toEqual([{ customer: "A" }]);
+    const checked = await validateReport(identity, def);
+    expect(checked.valid).toBe(true);
+    expect(String(fetchMock.mock.calls[1][0]))
+      .toBe("/api/report-templates/validate");
+    const fields = await fetchReportDataset(identity, "invoice");
+    expect(fields[0].key).toBe("customer");
+    expect(String(fetchMock.mock.calls[2][0]))
+      .toBe("/api/report-templates/datasets/invoice");
   });
 
   it("parse definition hop le / hong", () => {
