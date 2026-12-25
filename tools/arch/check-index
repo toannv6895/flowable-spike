@@ -92,6 +92,7 @@ GROUPS = {
     "recordmodel": "Dữ liệu, nội dung & truy vấn",
     "report": "Trình bày & biểu mẫu",
     "recordstore": "Dữ liệu, nội dung & truy vấn",
+    "ledger": "Dữ liệu, nội dung & truy vấn",
 }
 
 
@@ -202,7 +203,7 @@ def main():
     names = [n for n, _, _ in modules]
     if len(names) != len(set(names)):
         errors.append("tên module trùng trong root pom")
-    if len(modules) != 42:
+    if len(modules) != 43:
         errors.append(f"root pom có {len(modules)} module (kỳ vọng 42; "
                       f"thêm/bớt module phải cập nhật cả kỳ vọng này, "
                       f"taxonomy GROUPS và index)")

@@ -53,6 +53,7 @@
         <module>modules/platform/form</module>
         <module>modules/platform/history</module>
         <module>modules/platform/identity</module>
+        <module>modules/platform/ledger</module>
         <module>modules/platform/masterdata</module>
         <module>modules/platform/notification</module>
         <module>modules/platform/org</module>
@@ -198,6 +199,11 @@
             <dependency>
                 <groupId>com.example</groupId>
                 <artifactId>spike-kernel</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.example</groupId>
+                <artifactId>spike-ledger</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
