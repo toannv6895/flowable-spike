@@ -4,12 +4,58 @@ import { LocalizedText } from '../../formspike/schema';
 
 // Workspace App client: Design config + Work runtime mounting of pages.
 
+
+// Hợp đồng Quyền truy cập dùng chung app (appAccess) và page/menu
+// (page.access). mode inherit = theo cấp trên; restricted = chỉ
+// subjects/scopes/rowAccess khai tại đây. Server enforce + đồng bộ
+// sang Permissions; client chỉ soạn thảo.
+export type AccessMode = 'inherit' | 'restricted';
+export type AccessSubjectType = 'user' | 'group' | 'role';
+export type AccessScopeType = 'tenant' | 'app' | 'menu' | 'page' | 'org';
+export type AccessRowOperation = 'read' | 'search' | 'export';
+export type AccessCmpOp =
+  | 'eq' | 'ne' | 'in' | 'startsWith' | 'contains' | 'endsWith'
+  | 'like' | 'matches' | 'isNull' | 'isNotNull';
+
+export interface AccessSubject { type: AccessSubjectType; id: string }
+export interface AccessScope { type: AccessScopeType; key: string }
+
+export interface AccessCmp {
+  op: 'cmp';
+  field: string;
+  cmp: AccessCmpOp;
+  /** `in` = mảng; isNull/isNotNull = null; còn lại chuỗi. */
+  value: string | string[] | null;
+}
+
+export interface AccessGroup {
+  op: 'and' | 'or';
+  args: AccessNode[];
+}
+
+export type AccessNode = AccessCmp | AccessGroup;
+
+export interface AccessRowRule {
+  typeKey: string;
+  operations: AccessRowOperation[];
+  predicate: AccessGroup;
+}
+
+export interface AccessPolicy {
+  mode: AccessMode;
+  subjects: AccessSubject[];
+  scopes: AccessScope[];
+  rowAccess: AccessRowRule[];
+}
+
 export interface WorkspaceAppPageMount {
   pageKey: string;
   urlSegment: string;
   label: LocalizedText;
   order: number;
   accessPermissions: string[];
+  /** Quyền page/menu; vắng mặt = dữ liệu cũ, suy từ accessPermissions. */
+  access?: AccessPolicy;
   icon?: string;
   menuGroup?: LocalizedText | null;
   hidden?: boolean;
@@ -59,6 +105,8 @@ export interface WorkspaceAppConfig {
   order: number;
   usersAccess: string[];
   groupsAccess: string[];
+  /** Quyền cấp app; vắng mặt = dữ liệu cũ, suy từ users/groupsAccess. */
+  appAccess?: AccessPolicy;
   pages: WorkspaceAppPageMount[];
   version: number;
   expectedVersion?: number;

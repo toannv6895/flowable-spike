@@ -9,9 +9,14 @@ import { describeError } from '../../formspike/api';
 import { resolveLabel } from '../../formspike/schema';
 import { EditorLoading, IconBtn, toastError, toastSuccess } from '../ui';
 import {
-  workspaceAppApi, WorkspaceAppConfig, WorkspaceAppKind,
+  workspaceAppApi, AccessPolicy, WorkspaceAppConfig, WorkspaceAppKind,
   WorkspaceAppLayout, WorkspaceAppLayoutPreset, WorkspaceAppPageMount,
 } from './api';
+import { AccessEditor } from './AccessEditor';
+import {
+  accessFromLegacy, legacyFromAccess, normalizeAccess, serializeAccess,
+  validateAccess,
+} from './accessLogic';
 import {
   applyAppKindPreset, normalizePageMount, normalizeWorkspaceLayout,
   slugify, sortPages, WORKSPACE_APP_ICONS, WORKSPACE_THEMES, workspaceTheme,
@@ -62,6 +67,8 @@ export function WorkspaceAppSettings(props: {
   const [groupsAccess, setGroupsAccess] = useState('');
   const [addKey, setAddKey] = useState('');
   const [saving, setSaving] = useState(false);
+  // Ảnh chụp lần tải/lưu gần nhất: khác nhau = chưa đồng bộ Permissions.
+  const [syncedJson, setSyncedJson] = useState('');
 
   useEffect(() => {
     if (!open || !appKey) {
@@ -71,11 +78,21 @@ export function WorkspaceAppSettings(props: {
     workspaceAppApi.getConfig(identity, appKey)
       .then((loaded) => {
         if (cancelled) return;
-        setConfig({
+        const next = {
           ...loaded,
           layout: normalizeWorkspaceLayout(loaded.layout),
-          pages: sortPages(loaded.pages).map(normalizePageMount),
-        });
+          appAccess: loaded.appAccess
+            ? normalizeAccess(loaded.appAccess)
+            : accessFromLegacy(loaded.usersAccess, loaded.groupsAccess),
+          pages: sortPages(loaded.pages).map((page) => ({
+            ...normalizePageMount(page),
+            access: page.access
+              ? normalizeAccess(page.access)
+              : accessFromLegacy([], page.accessPermissions),
+          })),
+        };
+        setConfig(next);
+        setSyncedJson(JSON.stringify(next));
         setUsersAccess(csv(loaded.usersAccess));
         setGroupsAccess(csv(loaded.groupsAccess));
       })
@@ -151,6 +168,7 @@ export function WorkspaceAppSettings(props: {
         label: { vi: model.name, en: model.name },
         order: (config.pages.length + 1) * 10,
         accessPermissions: [],
+        access: accessFromLegacy([], []),
         icon: 'layout',
         menuGroup: null,
         hidden: false,
@@ -161,20 +179,54 @@ export function WorkspaceAppSettings(props: {
 
   const save = async () => {
     if (!config || saving) return;
+    const policies = [
+      config.appAccess ?? accessFromLegacy([], []),
+      ...config.pages.map(
+        (page) => page.access ?? accessFromLegacy([], [])),
+    ];
+    if (policies.some((policy) => validateAccess(policy).length)) {
+      toastError(tr('workspaceApp.accessInvalid'));
+      return;
+    }
     setSaving(true);
     try {
+      const appAccess = serializeAccess(policies[0]);
+      const legacy = legacyFromAccess(appAccess);
       const saved = await workspaceAppApi.saveConfig(identity, appKey, {
         ...config,
         expectedVersion: config.version,
-        usersAccess: parseCsv(usersAccess),
-        groupsAccess: parseCsv(groupsAccess),
-        pages: sortPages(config.pages).map(normalizePageMount),
+        appAccess,
+        // Trường cũ đi theo subject để backend cũ vẫn enforce;
+        // ô nhập cũ chỉ còn là đường tương thích khi chưa chạm editor.
+        usersAccess: legacy.users.length || appAccess.mode === 'restricted'
+          ? legacy.users : parseCsv(usersAccess),
+        groupsAccess: legacy.groups.length || appAccess.mode === 'restricted'
+          ? legacy.groups : parseCsv(groupsAccess),
+        pages: sortPages(config.pages).map((page) => {
+          const access = serializeAccess(
+            page.access ?? accessFromLegacy([], []));
+          return {
+            ...normalizePageMount(page),
+            access,
+            accessPermissions: legacyFromAccess(access).groups,
+          };
+        }),
       });
-      setConfig({
+      const next = {
         ...saved,
         layout: normalizeWorkspaceLayout(saved.layout),
-        pages: sortPages(saved.pages).map(normalizePageMount),
-      });
+        appAccess: saved.appAccess
+          ? normalizeAccess(saved.appAccess) : appAccess,
+        pages: sortPages(saved.pages).map((page) => ({
+          ...normalizePageMount(page),
+          access: page.access ? normalizeAccess(page.access)
+            : accessFromLegacy([], page.accessPermissions),
+        })),
+      };
+      setConfig(next);
+      setSyncedJson(JSON.stringify(next));
+      setUsersAccess(csv(next.usersAccess));
+      setGroupsAccess(csv(next.groupsAccess));
       toastSuccess(tr('workspaceApp.workspaceApp'));
     } catch (error) {
       toastError(describeError(error));
@@ -182,6 +234,20 @@ export function WorkspaceAppSettings(props: {
       setSaving(false);
     }
   };
+
+  const synced = config !== null
+    && JSON.stringify(config) === syncedJson;
+  const patchAppAccess = (appAccess: AccessPolicy) => {
+    patch({ appAccess });
+    const legacy = legacyFromAccess(appAccess);
+    setUsersAccess(csv(legacy.users));
+    setGroupsAccess(csv(legacy.groups));
+  };
+  const patchPageAccess = (index: number, access: AccessPolicy) =>
+    patchPage(index, {
+      access,
+      accessPermissions: legacyFromAccess(access).groups,
+    });
 
   const layout = config?.layout;
   const toggle = (
@@ -313,6 +379,16 @@ export function WorkspaceAppSettings(props: {
             </div>
           </section>
 
+          <section className="wa-settings-section" aria-label={tr('workspaceApp.access')}>
+            <h3>{tr('workspaceApp.access')}</h3>
+            <AccessEditor
+              value={config.appAccess ?? accessFromLegacy([], [])}
+              onChange={patchAppAccess}
+              synced={synced}
+              showSync
+            />
+          </section>
+
           <section className="wa-settings-section" aria-label={tr('workspaceApp.sectionHeader')}>
             <h3>{tr('workspaceApp.sectionHeader')}</h3>
             <div className="props-grid">
@@ -431,6 +507,23 @@ export function WorkspaceAppSettings(props: {
                     <span>{tr('workspaceApp.hiddenPage')}</span>
                   </span>
                 </div>
+                <details className="wa-page-access"
+                  open={validateAccess(
+                    page.access ?? accessFromLegacy([], [])).length > 0
+                    || undefined}>
+                  <summary>
+                    {tr('workspaceApp.access')}
+                    {' · '}
+                    {tr((page.access?.mode ?? 'inherit') === 'restricted'
+                      ? 'workspaceApp.accessRestricted'
+                      : 'workspaceApp.accessInherit')}
+                  </summary>
+                  <AccessEditor
+                    value={page.access ?? accessFromLegacy([], [])}
+                    onChange={(access) => patchPageAccess(index, access)}
+                    synced={synced}
+                  />
+                </details>
               </div>
             ))}
             {available.length > 0 && (
