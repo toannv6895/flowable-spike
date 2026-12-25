@@ -44,6 +44,7 @@ export function DataGraphPanel({ identity }: { identity: Identity }) {
   const [consumerRef, setConsumerRef] = useState('LSX-001');
   const [snapshots, setSnapshots] = useState<DataGraphSnapshot[]>(
     []);
+  const [whereUsedNode, setWhereUsedNode] = useState<string>('');
 
   const loadGraphs = useCallback(async () => {
     setLoading(true);
@@ -75,6 +76,9 @@ export function DataGraphPanel({ identity }: { identity: Identity }) {
         ]);
       setNodes(nodeList);
       setVersions(versionList);
+      setWhereUsedNode((prev) => (nodeList.some(
+        (n) => n.nodeKey === prev)
+        ? prev : nodeList[0]?.nodeKey ?? ''));
       setSnapshots(snapshotList);
       setRoot((prev) => (nodeList.some((n) => n.nodeKey === prev)
         ? prev : nodeList[0]?.nodeKey ?? ''));
@@ -96,8 +100,8 @@ export function DataGraphPanel({ identity }: { identity: Identity }) {
         dataGraphApi.explode(identity, graphKey, root,
           asOf || undefined,
           Number(quantity) > 0 ? Number(quantity) : 1),
-        dataGraphApi.whereUsed(identity, graphKey, root,
-          asOf || undefined),
+        dataGraphApi.whereUsed(identity, graphKey,
+          whereUsedNode || root, asOf || undefined),
       ]);
       setExplosion(exp);
       setWhereUsed(used.lines);
@@ -107,7 +111,7 @@ export function DataGraphPanel({ identity }: { identity: Identity }) {
     } finally {
       setLoading(false);
     }
-  }, [identity, graphKey, root, asOf, quantity]);
+  }, [identity, graphKey, root, asOf, quantity, whereUsedNode]);
 
   useEffect(() => { void runExplosion(); }, [runExplosion]);
 
@@ -244,6 +248,7 @@ export function DataGraphPanel({ identity }: { identity: Identity }) {
           onChange={(e) => setAsOf(e.target.value)} />
         <TextField
           aria-label={tr('dataGraph.quantity')}
+          placeholder={tr('dataGraph.quantity')}
           type="number" min="0" value={quantity}
           onChange={(e) => setQuantity(e.target.value)}
           style={{ width: 90 }} />
@@ -319,9 +324,24 @@ export function DataGraphPanel({ identity }: { identity: Identity }) {
           )}
         </div>
         <div style={{ minHeight: 0, overflow: 'auto' }}>
-          <h3 style={{ marginTop: 0 }}>
-            {tr('dataGraph.whereUsed')}
-          </h3>
+          <div style={{
+            display: 'flex', alignItems: 'center', gap: 8,
+          }}>
+            <h3 style={{ marginTop: 0 }}>
+              {tr('dataGraph.whereUsed')}
+            </h3>
+            <SelectField
+              aria-label={tr('dataGraph.whereUsed')}
+              value={whereUsedNode}
+              onChange={(e) => setWhereUsedNode(e.target.value)}
+              style={{ minWidth: 160, marginBottom: 8 }}>
+              {nodes.map((n) => (
+                <option key={n.nodeKey} value={n.nodeKey}>
+                  {n.label}
+                </option>
+              ))}
+            </SelectField>
+          </div>
           {whereUsed.length === 0 && !loading ? (
             <Empty description={tr('dataGraph.empty')} />
           ) : (
@@ -393,8 +413,14 @@ export function DataGraphPanel({ identity }: { identity: Identity }) {
                     {Object.entries(r.explosion.totals)
                       .filter(([k]) => k !== r.rootNodeKey
                         && !k.startsWith(`${r.rootNodeKey}|`))
-                      .map(([k, v]) =>
-                        `${k.replace('|', ' ')}: ${fmtQty(v)}`)
+                      .map(([k, v]) => {
+                        const [nodeKey, unit] = k.split('|');
+                        const label = nodes.find(
+                          (n) => n.nodeKey === nodeKey)?.label
+                          ?? nodeKey;
+                        return `${label}: ${fmtQty(v)}`
+                          + (unit ? ` ${unit}` : '');
+                      })
                       .join(' · ')}
                   </span>) },
               { title: 'Hash', dataIndex: 'contentHash',
