@@ -122,8 +122,11 @@ public class GridBatchEditService {
                 GridRowValues.text(detail, "parentField"), "parentField");
         return withContext(userId, tenantId, groups, () -> {
             List<DataObjectInstance> masters = listAll(masterKey);
+            boolean masterChanged = master.get("changes") != null
+                    && master.get("changes").isObject()
+                    && !master.get("changes").isEmpty();
             PlannedEdit masterEdit = planEdits(masterKey, masters,
-                    singleEditArray(master)).get(0);
+                    singleEditArray(master), !masterChanged).get(0);
             String masterIdText = String.valueOf(masterEdit.current().id());
 
             List<DataObjectInstance> details = listAll(detailKey);
@@ -150,16 +153,21 @@ public class GridBatchEditService {
                             "detail row does not belong to the master row");
                 }
             }
+            // parentField giu khoa nghiep vu cua master (id text) neu
+            // co, de truy van con theo khoa do van khop sau khi luu.
+            String parentValue = idText(masterEdit.current()) != null
+                    ? idText(masterEdit.current()) : masterIdText;
             List<ObjectNode> detailCreates = planCreates(detail.get("creates"));
-            detailCreates.forEach(data -> data.put(parentField,
-                    masterEdit.current().id()));
+            detailCreates.forEach(data -> data.put(parentField, parentValue));
 
-            DataObjectInstance savedMaster = instances.update(masterKey,
-                    masterEdit.current().id(), masterEdit.mergedData());
+            DataObjectInstance savedMaster = masterChanged
+                    ? instances.update(masterKey,
+                            masterEdit.current().id(), masterEdit.mergedData())
+                    : masterEdit.current();
             ArrayNode updatedDetails = GridRowValues.MAPPER.createArrayNode();
             for (PlannedEdit edit : detailEdits) {
                 ObjectNode merged = edit.mergedData();
-                merged.put(parentField, masterEdit.current().id());
+                merged.put(parentField, parentValue);
                 updatedDetails.add(rowView(instances.update(detailKey,
                         edit.current().id(), merged)));
             }
@@ -202,6 +210,13 @@ public class GridBatchEditService {
     private List<PlannedEdit> planEdits(String definitionKey,
                                         List<DataObjectInstance> existing,
                                         JsonNode editsNode) {
+        return planEdits(definitionKey, existing, editsNode, false);
+    }
+
+    private List<PlannedEdit> planEdits(String definitionKey,
+                                        List<DataObjectInstance> existing,
+                                        JsonNode editsNode,
+                                        boolean allowEmptyChanges) {
         List<PlannedEdit> planned = new ArrayList<>();
         if (editsNode == null || editsNode.isNull()) {
             return planned;
@@ -217,7 +232,8 @@ public class GridBatchEditService {
                 continue;
             }
             JsonNode changes = edit.get("changes");
-            if (changes == null || !changes.isObject() || changes.isEmpty()) {
+            if (changes == null || !changes.isObject()
+                    || (changes.isEmpty() && !allowEmptyChanges)) {
                 throw GridRowValues.invalid("each edit requires non-empty changes");
             }
             // previous (gia tri client da thay) phai khop hien tai:
@@ -254,8 +270,10 @@ public class GridBatchEditService {
                 }
             }
             ObjectNode merged = dataOf(current);
-            changes.properties().forEach(e -> merged.set(e.getKey(),
-                    e.getValue().deepCopy()));
+            if (changes.isObject()) {
+                changes.properties().forEach(e -> merged.set(e.getKey(),
+                        e.getValue().deepCopy()));
+            }
             planned.add(new PlannedEdit(current, merged));
         }
         throwIfConflicts(conflicts);

@@ -1225,8 +1225,8 @@ export function GridDataField(props: {
                   });
                 return parseHeaderValues(payload);
               } : undefined}
-              onPivotServer={serverEnabled ? async () => {
-                const body = pivotRequestBody(viewBody(), analysisContract);
+              onPivotServer={serverEnabled ? async (contract) => {
+                const body = pivotRequestBody(viewBody(), contract);
                 if (!body) return null;
                 const payload = await requestJson<unknown>(
                   props.identity, GRID_PIVOT_URL, {

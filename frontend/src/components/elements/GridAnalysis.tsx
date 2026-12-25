@@ -93,7 +93,9 @@ export interface GridAnalysisProps {
     values: { value: string; count: number }[]; truncated: boolean;
   } | null>;
   /** Pivot máy chủ toàn tập; null = tính client trên dữ liệu đã cấp. */
-  onPivotServer?: () => Promise<ServerPivot | null>;
+  onPivotServer?: (
+    contract: AnalysisServerContract,
+  ) => Promise<ServerPivot | null>;
   /** Export đúng view phía máy chủ; false = fallback CSV client. */
   onExportServer?: (
     format: 'csv' | 'xlsx',
@@ -557,7 +559,10 @@ export function GridAnalysis(props: GridAnalysisProps) {
       return;
     }
     let alive = true;
-    void props.onPivotServer().then((result) => {
+    void props.onPivotServer(analysisServerContract({
+      groupBy: state.groupBy, sumKeys: numericKeys,
+      pivot: state.pivot, checklist: state.checklist, filterTree,
+    })).then((result) => {
       if (alive) setServerPivot(result);
     }).catch(() => { if (alive) setServerPivot(null); });
     return () => { alive = false; };

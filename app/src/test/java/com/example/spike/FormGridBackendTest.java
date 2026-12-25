@@ -393,6 +393,41 @@ class FormGridBackendTest {
     }
 
     @Test
+    void masterDetailDetailOnlyKeepsParentKey() throws Exception {
+        JsonNode master = query("""
+                {"source":"dataObject","definitionKey":"gridOrder",
+                 "filters":[{"field":"id","operator":"eq","value":"O-1"}]}
+                """);
+        int version = master.get("items").get(0).get("version").asInt();
+        String lineId = "L-only-" + System.nanoTime();
+        JsonNode created = call("/api/forms/grid/master-detail", """
+                {"master":{"definitionKey":"gridOrder","id":"O-1","version":%d,
+                           "changes":{}},
+                 "detail":{"definitionKey":"gridLine","parentField":"orderId",
+                           "creates":[{"id":"%s","qty":7}]}}
+                """.formatted(version, lineId));
+        assertThat(created.get("detailCreated").get(0)
+                .get("orderId").asString()).isEqualTo("O-1");
+        JsonNode line = query("""
+                {"source":"dataObject","definitionKey":"gridLine",
+                 "filters":[{"field":"id","operator":"eq","value":"%s"}]}
+                """.formatted(lineId));
+        int lineVersion = line.get("items").get(0).get("version").asInt();
+        JsonNode updated = call("/api/forms/grid/master-detail", """
+                {"master":{"definitionKey":"gridOrder","id":"O-1","version":%d,
+                           "changes":{}},
+                 "detail":{"definitionKey":"gridLine","parentField":"orderId",
+                           "updates":[{"id":"%s","version":%d,
+                                       "changes":{"qty":9},
+                                       "previous":{"qty":7}}]}}
+                """.formatted(version, lineId, lineVersion));
+        assertThat(updated.get("detailUpdated").get(0).get("qty").asInt())
+                .isEqualTo(9);
+        assertThat(updated.get("detailUpdated").get(0)
+                .get("orderId").asString()).isEqualTo("O-1");
+    }
+
+    @Test
     void presenceListAllAndPreviousValueConflict() throws Exception {
         call("/api/forms/grid/presence", """
                 {"definitionKey":"gridOrder","rowId":"O-2","mode":"editing"}
