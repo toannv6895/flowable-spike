@@ -37,7 +37,7 @@ public record DataGrant(SubjectKind subjectKind, String subjectKey,
                         String typeKey, Set<Operation> operations,
                         String rowPredicate, FieldAccess fieldDefault,
                         Map<String, FieldAccess> fieldOverrides,
-                        Set<String> actions) {
+                        Set<String> actions, String source) {
 
     public enum SubjectKind { GROUP, USER, TENANT_ROLE, AUTOMATION, AGENT }
 
@@ -49,6 +49,22 @@ public record DataGrant(SubjectKind subjectKind, String subjectKey,
         actions = actions == null ? Set.of() : Set.copyOf(actions);
         rowPredicate = rowPredicate == null || rowPredicate.isBlank()
                 ? null : rowPredicate.trim();
+        // Dấu managed additive: null = grant admin tự tạo; khác null
+        // là grant do cấu hình ngoài đồng bộ (ví dụ
+        // workspace-app:<appKey>:<pageKey>) và chỉ nguồn đó mới
+        // thay/gỡ được. Không tham gia quyết định cổng dữ liệu.
+        source = source == null || source.isBlank() ? null
+                : source.trim();
+    }
+
+    /** Constructor cũ: grant không mang dấu managed. */
+    public DataGrant(SubjectKind subjectKind, String subjectKey,
+                     String typeKey, Set<Operation> operations,
+                     String rowPredicate, FieldAccess fieldDefault,
+                     Map<String, FieldAccess> fieldOverrides,
+                     Set<String> actions) {
+        this(subjectKind, subjectKey, typeKey, operations, rowPredicate,
+                fieldDefault, fieldOverrides, actions, null);
     }
 
     /** Quyền trường của grant này cho một trường (override thắng mặc định). */

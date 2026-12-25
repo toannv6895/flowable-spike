@@ -200,9 +200,12 @@ public final class DataGrantJson {
                 actions.add(action.asText().trim());
             }
         }
+        String source = text(grant, "source");
         return new DataGrant(subjectKind, subjectKey.trim(),
                 typeKey.trim(), operations, predicate, fieldDefault,
-                overrides, actions);
+                overrides, actions,
+                source == null || source.isBlank() ? null
+                        : source.trim());
     }
 
     /** Canonical -> hình dạng HTTP cho builder đọc lại. */
@@ -233,6 +236,11 @@ public final class DataGrantJson {
                             .toLowerCase(Locale.ROOT)));
             ArrayNode actions = node.putArray("actions");
             grant.actions().stream().sorted().forEach(actions::add);
+            if (grant.source() == null) {
+                node.putNull("source");
+            } else {
+                node.put("source", grant.source());
+            }
         }
         return out;
     }
