@@ -6,7 +6,7 @@ import com.example.spike.report.domain.ReportDefinitionValidator;
 import net.sf.jasperreports.engine.JRElement;
 import net.sf.jasperreports.engine.design.JRDesignBand;
 import net.sf.jasperreports.engine.design.JRDesignSection;
-import net.sf.jasperreports.engine.design.JRDesignStaticText;
+import net.sf.jasperreports.engine.design.JRDesignTextField;
 import net.sf.jasperreports.engine.design.JasperDesign;
 import org.junit.jupiter.api.Test;
 
@@ -309,8 +309,10 @@ class ReportColumnLayoutTest {
         JRDesignBand header = (JRDesignBand) design.getPageHeader();
         List<String> headerTexts = new ArrayList<>();
         for (JRElement element : header.getElements()) {
-            if (element instanceof JRDesignStaticText text) {
-                headerTexts.add(text.getText());
+            if (element instanceof JRDesignTextField text
+                    && text.getExpression() != null) {
+                headerTexts.add(text.getExpression().getText()
+                        .replace("\"", ""));
             }
         }
         assertTrue(headerTexts.containsAll(
@@ -382,8 +384,10 @@ class ReportColumnLayoutTest {
         JRDesignBand header = (JRDesignBand) design.getPageHeader();
         List<String> texts = new ArrayList<>();
         for (JRElement element : header.getElements()) {
-            if (element instanceof JRDesignStaticText text) {
-                texts.add(text.getText());
+            if (element instanceof JRDesignTextField text
+                    && text.getExpression() != null) {
+                texts.add(text.getExpression().getText()
+                        .replace("\"", ""));
             }
         }
         // customer explicit; dynamic adds region + amount, never salary.

@@ -498,9 +498,6 @@ public final class JasperDesignCompiler {
             // page header which repeats on every page.
             design.setTitle(tableHeaderBand(ctx, table));
         }
-        if (table != null && !repeatHeader && !hasTitle) {
-            design.setTitle(tableHeaderBand(table));
-        }
         for (Map<String, Object> band : bands) {
             JRDesignBand jr = band(ctx, band);
             switch (str(band.get("type"))) {
@@ -1499,44 +1496,38 @@ public final class JasperDesignCompiler {
         int sttWidth = pt(rowNumberWidthMm(tableElement));
         var leaves = parsed.result().leaves();
         if (sttWidth > 0) {
-            JRDesignStaticText label = new JRDesignStaticText();
             String text = str(map(map(tableElement.get("table"))
                     .get("rowNumber")).get("label"));
-            label.setText(text == null || text.isBlank() ? "STT" : text);
-            label.setX(originX);
-            label.setY(groupRows * rowHeight);
-            label.setWidth(sttWidth);
-            label.setHeight(headerLines * rowHeight);
-            label.setStyleNameReference("base");
-            label.setHorizontalTextAlign(HorizontalTextAlignEnum.CENTER);
+            JRDesignTextField label = stretchText(
+                    text == null || text.isBlank() ? "STT" : text,
+                    originX, groupRows * rowHeight, sttWidth,
+                    headerLines * rowHeight, "base", "CENTER", null,
+                    style.headerBold());
             applyTableCell(label, style, CellRole.HEADER, true,
                     leaves.isEmpty());
             band.addElement(label);
         }
         for (ReportColumnLayout.Span span : parsed.result().spans()) {
-            JRDesignStaticText label = new JRDesignStaticText();
-            label.setText(span.label() == null ? "" : span.label());
-            label.setX(originX + sttWidth + pt(span.xMm() * scale));
-            label.setY(span.depth() * rowHeight);
-            label.setWidth(Math.max(1, pt(span.widthMm() * scale)));
-            label.setHeight(rowHeight);
-            label.setStyleNameReference("base");
-            label.setHorizontalTextAlign(HorizontalTextAlignEnum.CENTER);
+            JRDesignTextField label = stretchText(
+                    span.label() == null ? "" : span.label(),
+                    originX + sttWidth + pt(span.xMm() * scale),
+                    span.depth() * rowHeight,
+                    Math.max(1, pt(span.widthMm() * scale)), rowHeight,
+                    "base", "CENTER", null, style.headerBold());
             applyTableCell(label, style, CellRole.HEADER, false, false);
             band.addElement(label);
         }
         for (int i = 0; i < leaves.size(); i++) {
             ReportColumnLayout.Leaf leaf = leaves.get(i);
             Map<String, Object> column = byKey.get(leaf.key());
-            JRDesignStaticText label = new JRDesignStaticText();
-            label.setText(str(column.get("label")) == null
-                    ? "" : str(column.get("label")));
-            label.setX(originX + sttWidth + pt(leaf.xMm() * scale));
-            label.setY(groupRows * rowHeight);
-            label.setWidth(Math.max(1, pt(leaf.widthMm() * scale)));
-            label.setHeight(headerLines * rowHeight);
-            label.setStyleNameReference("base");
-            label.setHorizontalTextAlign(align(str(column.get("align"))));
+            JRDesignTextField label = stretchText(
+                    str(column.get("label")) == null
+                            ? "" : str(column.get("label")),
+                    originX + sttWidth + pt(leaf.xMm() * scale),
+                    groupRows * rowHeight,
+                    Math.max(1, pt(leaf.widthMm() * scale)),
+                    headerLines * rowHeight, "base",
+                    str(column.get("align")), null, style.headerBold());
             applyTableCell(label, style, CellRole.HEADER,
                     i == 0 && sttWidth == 0, i == leaves.size() - 1);
             band.addElement(label);

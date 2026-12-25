@@ -9,7 +9,7 @@ import net.sf.jasperreports.engine.JRPrintText;
 import net.sf.jasperreports.engine.JasperPrint;
 import net.sf.jasperreports.engine.design.JRDesignBand;
 import net.sf.jasperreports.engine.design.JRDesignSection;
-import net.sf.jasperreports.engine.design.JRDesignStaticText;
+import net.sf.jasperreports.engine.design.JRDesignTextField;
 import net.sf.jasperreports.engine.design.JRDesignTextElement;
 import net.sf.jasperreports.engine.design.JasperDesign;
 import org.junit.jupiter.api.Test;
@@ -124,10 +124,13 @@ class ReportTableStyleRegressionTest {
 
         JasperDesign design = new JasperDesignCompiler().compile(def);
         JRDesignBand header = (JRDesignBand) design.getPageHeader();
-        JRDesignStaticText sttHeader = null;
+        // Header labels are stretch text fields (literal expression) so
+        // long labels in narrow columns wrap instead of clipping.
+        JRDesignTextField sttHeader = null;
         for (JRElement e : header.getElements()) {
-            if (e instanceof JRDesignStaticText t
-                    && "STT".equals(t.getText())) {
+            if (e instanceof JRDesignTextField t
+                    && t.getExpression() != null
+                    && t.getExpression().getText().contains("STT")) {
                 sttHeader = t;
             }
         }
