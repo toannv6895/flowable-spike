@@ -158,6 +158,40 @@ class AuditHashChainH2Test {
         assertThat(result.firstBadSeq()).isEqualTo(2);
     }
 
+    /**
+     * Regression (2026-12-25): several audit writes for a brand-new
+     * tenant inside ONE caller transaction (process start writes
+     * process + task scoped rows) must all chain. The H2
+     * insert-if-absent guard does not see the head row inserted
+     * earlier in the same transaction, so the second insert hit
+     * the primary key; the caught exception marked the caller
+     * transaction rollback-only and the business action rolled
+     * back with UnexpectedRollbackException.
+     */
+    @Test
+    void multipleWritesInOneTransactionChainGaplessly() {
+        Long[] ids = harness.tx(() -> new Long[] {
+                harness.audit.recordScoped(AuditTrail.scopedBuilder()
+                        .tenantId("tenant-new").scopeType("bpmn")
+                        .scopeId("inst-1").type("process")
+                        .content("started")),
+                harness.audit.recordScoped(AuditTrail.scopedBuilder()
+                        .tenantId("tenant-new").scopeType("bpmn")
+                        .scopeId("inst-1").subScopeId("task-1")
+                        .type("task").content("created")),
+                harness.audit.record(AuditTrail.AuditEvent.user(
+                        "tenant-new", AuditDefaults.CONFIG,
+                        "thing.update", "alice", "thing", "1",
+                        AuditDefaults.SUCCESS, "detail"))});
+        assertThat(ids).doesNotContainNull();
+        var head = harness.tx(() -> harness.chain.head("tenant-new"));
+        assertThat(head.lastSeq()).isEqualTo(3);
+        var verify = harness.tx(
+                () -> harness.chain.verify("tenant-new"));
+        assertThat(verify.ok()).isTrue();
+        assertThat(verify.checked()).isEqualTo(3);
+    }
+
     @Test
     void retentionPurgeAnchorsCheckpointAndChainStillVerifies() {
         record("tenant-a", AuditDefaults.CONFIG, "thing.create",

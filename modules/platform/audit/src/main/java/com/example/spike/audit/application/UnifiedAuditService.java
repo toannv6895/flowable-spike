@@ -1,6 +1,10 @@
 package com.example.spike.audit.application;
 
 import com.example.spike.audit.api.AuditDefaults;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
+import java.sql.Savepoint;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -117,6 +121,16 @@ public class UnifiedAuditService
     /** Cap for the stored payload JSON; larger payloads are marked. */
     static final int MAX_PAYLOAD_JSON = 32768;
     static final int MAX_CONTENT = 2000;
+    private static final int HEAD_INSERT_ATTEMPTS = 5;
+    private static final String SQL_STATE_UNIQUE_VIOLATION =
+            "23505";
+    private static final String INSERT_HEAD_IF_ABSENT =
+            "insert into audit_chain_head"
+                    + " (tenant_id, last_seq, last_hash,"
+                    + " updated_at)"
+                    + " select ?, 0, null, ?"
+                    + " where not exists (select 1 from"
+                    + " audit_chain_head where tenant_id = ?)";
 
     private final UnifiedAuditRepository repository;
     private final AuditOutboxRepository outboxRepository;
@@ -499,19 +513,7 @@ public class UnifiedAuditService
                     .setParameter(2, java.sql.Timestamp.from(now))
                     .executeUpdate();
         } else {
-            // H2 dev spelling (no ON CONFLICT): insert-if-absent.
-            // First-write race can still hit the PK on H2; dev
-            // only, PostgreSQL above is the production path.
-            entityManager.createNativeQuery(
-                    "insert into audit_chain_head"
-                            + " (tenant_id, last_seq, last_hash,"
-                            + " updated_at)"
-                            + " select ?1, 0, null, ?2"
-                            + " where not exists (select 1 from"
-                            + " audit_chain_head where tenant_id = ?1)")
-                    .setParameter(1, tenant)
-                    .setParameter(2, java.sql.Timestamp.from(now))
-                    .executeUpdate();
+            insertHeadIfAbsent(tenant, now);
         }
         Object[] head = (Object[]) entityManager.createNativeQuery(
                 "select last_seq, last_hash from audit_chain_head"
@@ -526,6 +528,93 @@ public class UnifiedAuditService
         row.setCreatedAt(now.truncatedTo(
                 java.time.temporal.ChronoUnit.MICROS));
         row.setEntryHash(AuditChainHash.entryHash(chainRow(row)));
+    }
+
+    /**
+     * H2 spelling of insert-if-absent (no ON CONFLICT), guarded by
+     * a savepoint: on H2 the NOT EXISTS guard does not see a head
+     * row inserted earlier in the same transaction, and a
+     * concurrent first write for the same tenant races the same
+     * way, so the second insert hits the primary key. Without the
+     * savepoint that exception marks the caller transaction
+     * rollback-only even though it is caught and logged, silently
+     * rolling back the business action the audit row describes
+     * (process/case start of a new tenant, 2026-12-25). Rolling
+     * back to the savepoint keeps the caller transaction usable;
+     * the head row is then read under lock below. Lock-timeout /
+     * deadlock outcomes retry a bounded number of times, mirroring
+     * AtomicSeedInserter in the content module.
+     */
+    private void insertHeadIfAbsent(String tenant, Instant now) {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                insertHeadOnce(tenant, now);
+                return;
+            } catch (HeadInsertRace race) {
+                if (attempt >= HEAD_INSERT_ATTEMPTS) {
+                    throw new IllegalStateException(
+                            "Audit chain head insert kept losing"
+                                    + " lock races", race);
+                }
+                backoff(attempt);
+            }
+        }
+    }
+
+    private void insertHeadOnce(String tenant, Instant now) {
+        entityManager.unwrap(org.hibernate.Session.class)
+                .doWork(connection -> {
+                    Savepoint savepoint =
+                            connection.setSavepoint();
+                    try (PreparedStatement statement = connection
+                            .prepareStatement(
+                                    INSERT_HEAD_IF_ABSENT)) {
+                        statement.setString(1, tenant);
+                        statement.setTimestamp(2,
+                                Timestamp.from(now));
+                        statement.setString(3, tenant);
+                        statement.executeUpdate();
+                        connection.releaseSavepoint(savepoint);
+                    } catch (SQLException e) {
+                        connection.rollback(savepoint);
+                        if (SQL_STATE_UNIQUE_VIOLATION
+                                .equals(e.getSQLState())) {
+                            // Head already exists (earlier write
+                            // in this transaction or a concurrent
+                            // first write); read it under lock.
+                            return;
+                        }
+                        if (isLockRace(e)) {
+                            throw new HeadInsertRace(e);
+                        }
+                        throw e;
+                    }
+                });
+    }
+
+    private static boolean isLockRace(SQLException e) {
+        String state = e.getSQLState();
+        // H2 lock timeout 50200 / deadlock 40001; PostgreSQL
+        // deadlock 40P01 / lock-not-available 55P03.
+        return "50200".equals(state) || "40001".equals(state)
+                || "40P01".equals(state) || "55P03".equals(state);
+    }
+
+    private static void backoff(int attempt) {
+        try {
+            Thread.sleep(50L * attempt);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(
+                    "Audit chain head insert interrupted", e);
+        }
+    }
+
+    private static final class HeadInsertRace
+            extends RuntimeException {
+        HeadInsertRace(SQLException cause) {
+            super(cause);
+        }
     }
 
     /** Advance the head after the row insert, same transaction. */
