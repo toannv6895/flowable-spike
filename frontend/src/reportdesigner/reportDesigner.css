@@ -1227,3 +1227,13 @@
 .rd-properties .rd-sort-field { flex: 1 1 96px; }
 .rd-properties .rd-sort-field { flex: 0 1 84px; min-width: 84px; }
 .rd-properties .rd-sort-dir .ant-segmented-item-label { padding: 0 4px; }
+
+/* UI Gate report 2026-12-25: denied workspace, readonly reset,
+   searching section orphan, band pill, scroll cue left panel. */
+.rd-workspace.denied { grid-template-columns: minmax(0, 1fr); }
+.rd-prop-reset.ant-btn:disabled { color: var(--ds-text-muted); opacity: .55; }
+.rd-prop-body.searching .rd-prop-section:not(:has(.rd-row, .rd-binding-card, .rd-table-presets, .rd-columns, .rd-checks, .rd-switch-line)) { display: none; }
+.rd-band-pill { top: 4px; }
+.rd-panel-body { scrollbar-width: thin; scrollbar-color: var(--ds-border-mid) transparent; scrollbar-gutter: stable; }
+.rd-panel-body::-webkit-scrollbar { width: 8px; }
+.rd-panel-body::-webkit-scrollbar-thumb { background: var(--ds-border-mid); border-radius: 999px; border: 2px solid var(--ds-surface); }

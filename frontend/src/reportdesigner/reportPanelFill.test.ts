@@ -36,10 +36,24 @@ describe("report designer panel fill", () => {
     // Dialog Xuất căn giữa desktop, không lệch trên (antd mặc định
     // top 100px khi thiếu centered).
     expect(tsx).toContain(
-      '<Modal centered open={exportOpen} title="Xuất báo cáo"');
+      '<Modal centered width={420} open={exportOpen} title="Xuất báo cáo"');
     expect(tsx).toContain('aria-label="Định dạng xuất"');
     // Combobox lấy nhãn từ EXPORT_LABEL: PDF / Excel / Word.
     const ui = readFileSync("src/reportdesigner/designerUi.ts", "utf8");
     expect(ui).toContain('PDF: "PDF", XLSX: "Excel", DOCX: "Word"');
+  });
+});
+
+describe("report designer UI Gate 2026-12-25", () => {
+  it("không có quyền: ẩn panel trái/phải và metadata", () => {
+    expect(tsx).toContain("mode === \"design\" && !permissionDenied");
+    expect(tsx).toContain("const rightPanel = permissionDenied ? null");
+  });
+  it("một cột thuộc tính trừ bảng (tab không còn giả)", () => {
+    expect(tsx).toContain(
+      "const leafText = !primary || primary.type !== \"TABLE\"");
+  });
+  it("preview không tham số thì không panel phải trống", () => {
+    expect(tsx).toContain("(value.parameters ?? []).length > 0 ? previewPanel : null");
   });
 });

@@ -830,9 +830,11 @@ export default function ReportDesigner({
   );
 
   const primaryStyle = primary ? elementStyle(value, primary) : undefined;
-  const leafText = !!primary && ["TEXT", "RICH_TEXT", "FIELD",
-    "HYPERLINK", "DATE_TIME", "SIGNATURE", "PAGE_NUMBER"]
-    .includes(primary.type);
+  // One scrolling column for report/band/every element except TABLE:
+  // tabs+search only earn their place on the long table panel. Other
+  // objects rendered every section regardless of tab (fake tabs) and
+  // left a large dead void under a handful of rows.
+  const leafText = !primary || primary.type !== "TABLE";
   const boundField = primary?.expression?.kind === "FIELD"
     ? value.dataset.fields.find((f) => f.key === primary.expression?.ref)
     : undefined;
@@ -869,7 +871,7 @@ export default function ReportDesigner({
               : saving ? "Đang lưu" : dirty ? "Chưa lưu" : "Đã lưu"}
         </span>
       </div>
-      <div className="rd-toolbar-group rd-toolbar-context">
+      {!permissionDenied && (<div className="rd-toolbar-group rd-toolbar-context">
         <Segmented size="small" value={mode}
           onChange={(v) => switchMode(v as Mode)}
           options={[
@@ -946,8 +948,8 @@ export default function ReportDesigner({
               () => setRulers((v) => !v), { active: rulers })}
           </>
         )}
-      </div>
-      <div className="rd-toolbar-group">
+      </div>)}
+      {!permissionDenied && (<div className="rd-toolbar-group">
         {issues.length > 0 && (
           <button type="button" className="rd-issue-badge"
             title="Mở danh sách lỗi"
@@ -993,7 +995,7 @@ export default function ReportDesigner({
             Lưu
           </Button>
         )}
-      </div>
+      </div>)}
     </div>
   );
 
@@ -1342,20 +1344,6 @@ export default function ReportDesigner({
           );
         })}
       </div>
-      <div className="rd-prop-section rd-prop-summary">
-        <div className="rd-group-title">Tóm tắt</div>
-        <dl className="rd-summary-list">
-          <div><dt>Dải</dt><dd>{value.bands.length}</dd></div>
-          <div><dt>Phần tử</dt><dd>
-            {value.bands.reduce((sum, b) => sum + b.elements.length, 0)}
-          </dd></div>
-          <div><dt>Vấn đề</dt><dd>
-            {issues.length === 0 ? "Không có"
-              : errorCount + " lỗi · "
-                + (issues.length - errorCount) + " cảnh báo"}
-          </dd></div>
-        </dl>
-      </div>
     </div>
   );
 
@@ -1383,7 +1371,7 @@ export default function ReportDesigner({
     </div>
   );
 
-  const leftPanel = mode === "design" && (
+  const leftPanel = mode === "design" && !permissionDenied && (
     <aside className="rd-left" aria-label="Panel thiết kế">
       {leftRail}
       <div className="rd-panel rd-left-panel">
@@ -1479,6 +1467,8 @@ export default function ReportDesigner({
 
   const canvas = (
     <section className="rd-canvas" aria-label="Trang báo cáo" ref={canvasRef}
+      data-ui-gate-dead-area="canvas" data-ui-gate-bottom-inset="28"
+     
       onPointerDown={(e) => {
         if (e.target === e.currentTarget) {
           setSelection([]);
@@ -2338,6 +2328,8 @@ export default function ReportDesigner({
                 {colorRow("Màu chân bảng", tStyle.footerBackgroundColor,
                   (hex) => patchTableStyle({ footerBackgroundColor: hex }), "#e6f4f7")}
 
+                {(!propQuery || normalizeSearch("Cột")
+                  .includes(normalizeSearch(propQuery))) && (<>
                 <div className="rd-prop-subhead">
                   Cột ({primary.table.columns.length})
                 </div>
@@ -2406,6 +2398,7 @@ export default function ReportDesigner({
                     </div>
                   ))}
                 </div>
+                </>)}
                 {propRow("Khi tràn cột", (
                   <Select size="small" className="rd-grow" disabled={locked}
                     aria-label="Cách xử lý tràn cột"
@@ -2718,7 +2711,7 @@ export default function ReportDesigner({
       )}
       {(leafText || propTab === "format") && (
           <div className="rd-prop-section"
-            data-ui-gate-prop-section="value-format">
+            data-ui-gate-prop-section={primary.type === "FIELD" || primary.type === "DATE_TIME" ? "value-format" : "appearance"}>
             <div className="rd-group-title rd-group-title-row"
               data-ui-gate-prop-section-heading="">
               <span>{leafText ? "Hiển thị" : "Định dạng"}</span>
@@ -2732,7 +2725,8 @@ export default function ReportDesigner({
                 </span>
               )}
             </div>
-            {primary.type !== "TABLE" && formatOptions.length > 1
+            {(primary.type === "FIELD" || primary.type === "DATE_TIME")
+              && formatOptions.length > 1
               && propRow("Định dạng", (
               <Select size="small" className="rd-grow" disabled={locked}
                 aria-label="Định dạng giá trị"
@@ -3443,42 +3437,6 @@ export default function ReportDesigner({
             </Button>
           </div>
         )}
-        <div className="rd-prop-section">
-          {onPrint && (
-            <Button block disabled={missingParams.length > 0}
-              icon={<PrinterOutlined aria-hidden />}
-              onClick={() => onPrint(value, paramValues)}>
-              In báo cáo
-            </Button>
-          )}
-          <Button block icon={<EyeOutlined aria-hidden />}
-            onClick={() => switchMode("design")}>
-            Quay lại thiết kế
-          </Button>
-        </div>
-        <div className="rd-prop-section rd-preview-summary">
-          <div className="rd-group-title">Tóm tắt</div>
-          <dl className="rd-summary-list">
-            <div><dt>Nguồn dữ liệu</dt><dd>
-              {previewMode === "sample" ? "Dữ liệu mẫu"
-                : value.dataset.sourceKey
-                ? (dataSources.find(
-                    (d) => d.key === value.dataset.sourceKey)?.label
-                  ?? "Loại bản ghi")
-                : "Chưa chọn — xem trước mẫu"}
-            </dd></div>
-            <div><dt>Trường</dt>
-              <dd>{value.dataset.fields.length}</dd></div>
-            <div><dt>Khổ giấy</dt><dd>
-              {value.page.size} · {value.page.orientation === "LANDSCAPE"
-                ? "Ngang" : "Dọc"}
-            </dd></div>
-            <div><dt>Vấn đề</dt><dd>
-              {issues.length === 0 ? "Không có"
-                : `${errorCount} lỗi · ${issues.length - errorCount} cảnh báo`}
-            </dd></div>
-          </dl>
-        </div>
       </div>
     </aside>
   );
@@ -3541,31 +3499,13 @@ export default function ReportDesigner({
             </label>
           ))}
         </div>
-        <Button block onClick={() => switchMode("design")}>
-          Quay lại thiết kế
-        </Button>
-        <div className="rd-prop-section rd-prop-summary">
-          <div className="rd-group-title">Tóm tắt</div>
-          <dl className="rd-summary-list">
-            <div><dt>Mục hiển thị</dt><dd>
-              {(value.views?.pageless?.sections ?? [])
-                .filter((s) => !s.hidden).length}
-              /{(value.views?.pageless?.sections ?? []).length}
-            </dd></div>
-            <div><dt>Dải</dt><dd>{value.bands.length}</dd></div>
-            <div><dt>Trường</dt>
-              <dd>{value.dataset.fields.length}</dd></div>
-            <div><dt>Khổ giấy khi in</dt><dd>
-              {value.page.size} · {value.page.orientation === "LANDSCAPE"
-                ? "Ngang" : "Dọc"}
-            </dd></div>
-          </dl>
-        </div>
       </div>
     </aside>
   );
 
-  const rightPanel = mode === "preview" ? previewPanel
+  const rightPanel = permissionDenied ? null
+    : mode === "preview"
+      ? ((value.parameters ?? []).length > 0 ? previewPanel : null)
     : mode === "pageless" ? pagelessPanel : (
     <aside className="rd-panel rd-properties" aria-label="Thuộc tính"
       data-ui-gate-properties="" data-ui-gate-prop-fill="">
@@ -3632,7 +3572,8 @@ export default function ReportDesigner({
           </span>
         </div>
       )}
-      <div className={`rd-prop-body${leafText ? " leaf" : ""}${
+      <div
+        className={`rd-prop-body${leafText ? " leaf" : ""}${
         !leafText && propQuery ? " searching" : ""}`}>
         {multiProps}
         {elementProps}
@@ -3670,7 +3611,11 @@ export default function ReportDesigner({
     </div>
   );
 
-  const statusBar = (
+  const statusBar = permissionDenied ? (
+    <div className="rd-status">
+      <span className="rd-status-left">Không có quyền</span>
+    </div>
+  ) : (
     <div className="rd-status">
       <span className="rd-status-left">
         {primaryBand ? BAND_LABEL[primaryBand.type]
@@ -3726,16 +3671,19 @@ export default function ReportDesigner({
   return (
     <div className="rd-root" data-region="report.designer">
       {toolbar}
-      <div className={`rd-workspace${mode !== "design" ? " preview" : ""}`}>
+      <div className={`rd-workspace${permissionDenied
+          || (mode === "preview"
+            && (value.parameters ?? []).length === 0)
+          ? " denied" : mode !== "design" ? " preview" : ""}`}>
         {leftPanel}
         {mode === "pageless" ? (
-          <section className="rd-canvas rd-canvas-pageless"
+          <section className="rd-canvas rd-canvas-pageless" data-ui-gate-dead-area="canvas" data-ui-gate-bottom-inset="28"
             aria-label="Bản cuộn dài">
             <PagelessViewer value={value} parameters={paramValues}
               feed={pagelessFeed} />
           </section>
         ) : mode === "preview" ? (
-          <section className="rd-canvas rd-canvas-preview"
+          <section className="rd-canvas rd-canvas-preview" data-ui-gate-dead-area="preview" data-ui-gate-bottom-inset="28"
             aria-label="Xem trước báo cáo">
             <Suspense fallback={(
               <div className="rd-preview">
@@ -3787,7 +3735,7 @@ export default function ReportDesigner({
               primaryRef.elementKey, fieldKey, scope));
           }
         }} />
-      <Modal centered open={exportOpen} title="Xuất báo cáo"
+      <Modal centered width={420} open={exportOpen} title="Xuất báo cáo"
         onCancel={() => setExportOpen(false)}
         footer={[
           <Button key="cancel" onClick={() => setExportOpen(false)}>

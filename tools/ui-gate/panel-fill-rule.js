@@ -33,7 +33,7 @@
     '.inspect-side',
     '.design-model-scroll', '.design-home-panel',
     '.workspace-app-menu', '[data-testid="p1s-side-panel"]',
-    '.rd-panel', '.rd-root',
+    '.rd-panel', '.rd-canvas',
   ];
   var EMPTY_SELECTORS = [
     '.empty-state', '.hub-empty-state', '.work-empty-state',
