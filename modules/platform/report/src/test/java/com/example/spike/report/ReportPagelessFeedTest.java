@@ -480,6 +480,32 @@ class ReportPagelessFeedTest {
         assertTrue(!xlsxText.contains("777000"));
     }
 
+    @Test
+    void exportBeyondOneStorePageIsNotSilentlyCut() throws Exception {
+        List<RecordView> many = new ArrayList<>();
+        for (int i = 1; i <= 250; i++) {
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("customer", "Khách " + i);
+            data.put("amount", "1000");
+            data.put("salary", "777000");
+            many.add(new RecordView(UUID.randomUUID(), "tenant-a",
+                    "invoice", 1, null, null, "HD-" + i, null,
+                    "APPROVED", data, 1, Instant.now(), "user-a",
+                    Instant.now(), "user-a", null));
+        }
+        var service = new ReportRenderService(
+                store(many, new ArrayList<>(), -1),
+                ReportTestSupport.audit(new ArrayList<>()),
+                ReportTestSupport.gate(
+                        Set.of("customer", "amount", "salary"),
+                        Set.of(), new AtomicReference<>()));
+        var xlsx = service.render("tenant-a", "user-a", Set.of(),
+                definition(), Map.of(),
+                JasperReportRenderer.Format.XLSX, "export");
+        assertEquals(250, xlsx.rowCount());
+        assertTrue(unzipText(xlsx.bytes()).contains("HD-250"));
+    }
+
     private static String unzipText(byte[] bytes) throws Exception {
         StringBuilder out = new StringBuilder();
         try (ZipInputStream zip = new ZipInputStream(

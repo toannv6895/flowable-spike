@@ -264,22 +264,38 @@ public final class ReportDatasetResolver {
             throw new Refused("Giới hạn dòng không hợp lệ");
         }
         int effectiveCap = Math.min(cap, definitionMaxRows);
-        RecordPage page;
+        // Recordstore kep moi query toi da 200 dong: lap cursor
+        // toi effectiveCap thay vi xin mot lan roi bi cat lang
+        // (export >200 dong truoc day thieu dong ma truncated
+        // van false khi tong duoi cap).
+        List<RecordView> views = new ArrayList<>();
+        long totalCount = 0;
+        String cursor = null;
         try {
-            page = recordStore.query(actor, sourceKey,
-                    new RecordQuery(filter, sort, null,
-                            effectiveCap, 0));
+            while (views.size() < effectiveCap) {
+                int limit = Math.min(MAX_PAGE_SIZE,
+                        effectiveCap - views.size());
+                RecordPage page = recordStore.query(actor,
+                        sourceKey, new RecordQuery(filter, sort,
+                                cursor, limit, null));
+                totalCount = page.totalCount();
+                views.addAll(page.items());
+                cursor = page.nextCursor();
+                if (cursor == null || page.items().isEmpty()) {
+                    break;
+                }
+            }
         } catch (RecordStoreException e) {
             throw new Refused("Không đọc được nguồn dữ liệu báo cáo",
                     403);
         }
-        boolean truncated = page.totalCount() > effectiveCap;
+        boolean truncated = totalCount > effectiveCap;
         if (truncated && !allowTruncate) {
             throw new Refused("Dữ liệu vượt giới hạn " + effectiveCap
                     + " dòng của báo cáo; hãy thu hẹp bộ lọc");
         }
         List<Map<String, Object>> rows = new ArrayList<>();
-        for (RecordView view : page.items()) {
+        for (RecordView view : views) {
             Map<String, Object> row = new LinkedHashMap<>();
             for (DatasetField field : fields) {
                 if (masked.contains(field.key())) {
@@ -294,7 +310,7 @@ public final class ReportDatasetResolver {
         if (rows.isEmpty()) {
             rows.add(blankRow(fields));
         }
-        return new Resolved(rows, page.totalCount(), truncated,
+        return new Resolved(rows, totalCount, truncated,
                 List.copyOf(masked),
                 fields.stream().map(DatasetField::key).toList(),
                 "real");
