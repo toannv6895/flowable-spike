@@ -32,7 +32,6 @@ import com.example.spike.recordstore.api.ErrorCodes;
 import com.example.spike.recordstore.api.RecordApprovalBindings;
 import com.example.spike.recordstore.api.RecordApprovals;
 import com.example.spike.recordstore.api.RecordCommands;
-import com.example.spike.recordstore.api.RecordPage;
 import com.example.spike.recordstore.api.RecordQuery;
 import com.example.spike.recordstore.api.RecordStore;
 import com.example.spike.recordstore.api.RecordStoreException;
@@ -172,7 +171,7 @@ public class RecordApprovalWorkService implements InitializingBean {
                 Set<String> seenIds = new LinkedHashSet<>();
                 String cursor = null;
                 for (int page = 0; page < SYNC_PAGE_GUARD; page++) {
-                    RecordPage result = store.query(system,
+                    var result = store.query(system,
                             binding.typeKey(), new RecordQuery(
                                     new RecordQuery.FilterNode
                                             .Comparison("status",
