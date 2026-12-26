@@ -149,14 +149,13 @@ describe("validateGroupDisplay (fail-closed)", () => {
     }
   });
 
-  it("merge level must be the single innermost group", () => {
+  it("merge level may be outer with a master inner level", () => {
     const def = defWith([
       { key: "g1", field: "itemName", displayMode: "MERGE_ROWS",
         mergeColumnKeys: ["itemName"] },
       { key: "g2", field: "qty" },
     ]);
-    expect(validateGroupDisplay(def).map((i) => i.code))
-      .toContain("GROUP_MERGE_POSITION");
+    expect(validateGroupDisplay(def)).toEqual([]);
   });
 });
 

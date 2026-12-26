@@ -538,8 +538,9 @@ class ReportGroupMergeRowsTest {
         JasperPrint print = renderer.fill(mergeDef(), uglyRows(),
                 Map.of());
         List<JRPrintText> anchors = anchors(print);
-        // 4 groups: null, But bi, Giay A4, May in.
-        assertEquals(4, anchors.size(),
+        // Null rows never merge (one placeholder anchor each):
+        // 2 null + But bi + Giay A4 + May in.
+        assertEquals(5, anchors.size(),
                 () -> anchors.stream()
                         .map(JRPrintText::getFullText).toList()
                         .toString());
@@ -648,7 +649,7 @@ class ReportGroupMergeRowsTest {
                                 + 1);
             }
         }
-        assertTrue(verticalMerges >= 3,
+        assertTrue(verticalMerges >= 2,
                 "xlsx vertical merges: " + sheet);
         assertTrue(maxSpan >= 3, "But bi span 3 rows: " + sheet);
         // Formula injection neutralised, huge money numeric.

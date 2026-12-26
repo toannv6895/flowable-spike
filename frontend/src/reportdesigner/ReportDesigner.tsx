@@ -48,7 +48,9 @@ import { ExpressionBuilder } from "./ExpressionBuilder";
 import { useModalFocusTrap } from "./modalFocusTrap";
 import { TableWizard } from "./TableWizard";
 import PagelessViewer from "./PagelessViewer";
-import { displayModeOf, mergeCellPlan } from "./groupDisplay";
+import {
+  buildGroupRowPlan, displayModeOf,
+} from "./groupDisplay";
 import { parseRichText } from "./elementRender";
 import type { PagelessFeedFn } from "./pagelessWindow";
 import {
@@ -747,28 +749,32 @@ export default function ReportDesigner({
           color: tStyle.headerColor,
           fontWeight: tStyle.headerBold ? 700 : 400,
         } as React.CSSProperties;
-        // Grouped sample: rows 0-1 are one group, row 2 the next.
-        // MERGE_ROWS shows the rowspan + subtotal + note closing the
-        // first group inside the table; MASTER_DETAIL keeps its
-        // header/footer in the group bands around the detail band.
+        // Grouped sample from the shared multilevel plan:
+        // innermost run = 2 rows, each outer level twice that,
+        // capped at 4 detail rows so nested segments,
+        // continuations and inner-before-outer subtotal/note
+        // closing rows are visible without clipping the footer.
+        // MASTER_DETAIL keeps its outermost header in the group
+        // band around the detail band; deeper master headers
+        // render inside the table where they break segments.
         const canvasGroups = value.groups ?? [];
         const innermost = canvasGroups[canvasGroups.length - 1];
-        const mergeMode = !!innermost
-          && displayModeOf(innermost) === "MERGE_ROWS";
-        const mergeKeys = mergeMode
-          ? (innermost.mergeColumnKeys ?? []).filter((key) =>
-              leaves.some((leaf) => leaf.key === key))
-          : [];
-        const samplePlan = mergeCellPlan(
-          [0, 1, 2].map((row) => Object.fromEntries(
-            mergeKeys.map((key) => [key, row < 2 ? "g1" : "g2"]))),
-          mergeKeys);
-        const groupFieldKeys = new Set(
-          canvasGroups.map((g) => g.field));
-        const noteText = (() => {
-          if (!mergeMode || !innermost) return "";
+        const mergeMode = canvasGroups.some(
+          (g) => displayModeOf(g) === "MERGE_ROWS");
+        const sampleDetailRows = mergeMode
+          ? (canvasGroups.length > 1 ? [0, 1, 2, 3] : [0, 1, 2])
+          : (hasFooter ? [0, 1] : [0, 1, 2]);
+        const samplePeriod = (level: number) =>
+          2 * 2 ** Math.max(0, canvasGroups.length - 1 - level);
+        const sampleGroupValue = (row: number, field: string) => {
+          const level = canvasGroups.findIndex(
+            (g) => g.field === field);
+          return level < 0 ? `${field}:${row}`
+            : `${field}:${Math.floor(row / samplePeriod(level))}`;
+        };
+        const noteTextOf = (groupKey: string) => {
           const footer = value.bands.find((b) =>
-            b.type === "GROUP_FOOTER" && b.groupKey === innermost.key);
+            b.type === "GROUP_FOOTER" && b.groupKey === groupKey);
           const subtotalText = element.table?.groupFooterLabel?.text
             ?? t('reportDesigner.groupSubtotal');
           const text = (footer?.elements ?? [])
@@ -782,16 +788,68 @@ export default function ReportDesigner({
                 (x) => x.key === key);
               return f ? sampleValue(f, 0) : "";
             });
-        })();
+        };
+        const canvasPlan = mergeMode
+          ? buildGroupRowPlan(
+              canvasGroups.map((g) =>
+                displayModeOf(g) === "MERGE_ROWS"
+                  ? { ...g, mergeColumnKeys:
+                      (g.mergeColumnKeys ?? []).filter((key) =>
+                        leaves.some((leaf) => leaf.key === key)) }
+                  : g),
+              sampleDetailRows,
+              (row, field) => sampleGroupValue(row, field), {
+                hasNote: (level, group, runRows) =>
+                  level === canvasGroups.length - 1
+                  && runRows[0] === 0 && !!noteTextOf(group.key),
+              })
+          : [];
+        const planDetail = new Map(canvasPlan
+          .filter((r) => r.kind === "DETAIL")
+          .map((r) => [r.detailIndex!, r]));
+        const insertsBefore = new Map<number, typeof canvasPlan>();
+        const insertsAfter = new Map<number, typeof canvasPlan>();
+        {
+          let lastDetail: number | undefined;
+          for (const row of canvasPlan) {
+            if (row.kind === "DETAIL") {
+              lastDetail = row.detailIndex;
+              continue;
+            }
+            if (row.kind === "MASTER_HEADER" && row.level === 0) {
+              continue;
+            }
+            const target = row.kind === "MASTER_HEADER"
+              ? insertsBefore : insertsAfter;
+            const at = row.kind === "MASTER_HEADER"
+              ? (row.rowIndices[0] ?? 0) : lastDetail;
+            if (at === undefined) continue;
+            target.set(at, [...(target.get(at) ?? []), row]);
+          }
+        }
+        const mergeKeys = canvasGroups
+          .filter((g) => displayModeOf(g) === "MERGE_ROWS")
+          .flatMap((g) => g.mergeColumnKeys ?? []);
         const groupFooterSpan = Math.max(1, Math.min(leaves.length,
           element.table?.groupFooterLabel?.colSpan ?? 1));
         return (
           <span data-display-mode={innermost
               ? displayModeOf(innermost) : undefined}
+            data-group-modes={canvasGroups.map(
+              (g) => displayModeOf(g)).join(",")}
             className={`rd-table border-${tStyle.borderPreset.toLowerCase()}`}
             style={{
               ["--rd-border" as string]:
                 `${tStyle.borderWidthPt}px ${tStyle.borderStyle.toLowerCase()} ${tStyle.borderColor}`,
+              // Multilevel sample has more closing rows; compact
+              // row geometry keeps header, segments, subtotal/note
+              // and the grand footer inside the authored element
+              // height instead of clipping the outer subtotal.
+              ...(mergeMode && canvasGroups.length > 1 ? {
+                ["--rd-row-min-height" as string]: "12px",
+                ["--rd-row-pad-y" as string]: "0px",
+                ["--rd-row-line-height" as string]: "1.1",
+              } : {}),
             }}>
             {Array.from({ length: groupRows }, (_, depth) => {
               let rowEndMm = 0;
@@ -853,8 +911,25 @@ export default function ReportDesigner({
                 </span>
               ))}
             </span>
-            {(hasFooter && !mergeMode ? [0, 1] : [0, 1, 2])
-              .flatMap((row) => [
+            {sampleDetailRows.flatMap((row) => [
+              ...(insertsBefore.get(row) ?? []).map((insert) => (
+                <span key={`gh-${insert.groupKey}-${row}`}
+                  data-group-header={insert.groupKey}
+                  data-group-level={insert.level}
+                  className="rd-table-row rd-table-group-note">
+                  <span className="rd-cell-ellipsis"
+                    style={{ width: "100%", fontWeight: 600 }}>
+                    {(() => {
+                      const group = canvasGroups[insert.level];
+                      const field = value.dataset.fields.find(
+                        (f) => f.key === group?.field);
+                      return `${field?.label ?? group?.field ?? ""}: `
+                        + (field ? sampleValue(field,
+                            insert.runPath[insert.level] ?? 0) : "");
+                    })()}
+                  </span>
+                </span>
+              )),
               <span key={row} className="rd-table-row rd-table-sample"
                 style={{
                   minHeight: element.table?.rows?.detail?.minHeightMm
@@ -874,15 +949,26 @@ export default function ReportDesigner({
                   const c = leaf.column;
                   const field = value.dataset.fields.find(
                     (f) => f.key === c.expression.ref);
+                  const groupLevel = c.expression.ref
+                    ? canvasGroups.findIndex(
+                        (g) => g.field === c.expression.ref) : -1;
                   const groupedCell = mergeKeys.includes(leaf.key)
-                    || (!!c.expression.ref
-                      && groupFieldKeys.has(c.expression.ref));
-                  const text = field
+                    || groupLevel >= 0;
+                  const runIndex = groupLevel >= 0
+                    ? (planDetail.get(row)?.runPath[groupLevel]
+                      ?? Math.floor(row / samplePeriod(groupLevel)))
+                    : row;
+                  const baseText = field
                     ? sampleValue(field,
                         groupedCell && canvasGroups.length
-                          ? (row < 2 ? 0 : 2) : row)
+                          ? runIndex : row)
                     : previewExpression(value, c.expression).text;
-                  const mergeCell = samplePlan[row]?.[leaf.key];
+                  const mergeCell = planDetail.get(row)
+                    ?.merge[leaf.key];
+                  const text = mergeCell?.continuation
+                    ? baseText
+                      + t('reportPanels.pagelessGroupContinuation')
+                    : baseText;
                   if (mergeCell?.hidden) {
                     return (
                       <span key={leaf.key} data-col-key={leaf.key}
@@ -895,6 +981,10 @@ export default function ReportDesigner({
                     <span key={leaf.key} data-col-key={leaf.key}
                       data-merge-rowspan={mergeCell && mergeCell.span > 1
                         ? mergeCell.span : undefined}
+                      data-merge-level={mergeCell
+                        ? mergeCell.level : undefined}
+                      data-merge-continuation={mergeCell?.continuation
+                        ? "" : undefined}
                       title={text}
                       className={(leaf.numeric ? "rd-cell-num"
                         : leaf.wrap ? "rd-cell-wrap"
@@ -912,42 +1002,58 @@ export default function ReportDesigner({
                   );
                 })}
               </span>,
-              ...(mergeMode && row === 1 ? [
-                <span key="group-subtotal"
-                  data-group-subtotal={innermost?.key}
-                  className="rd-table-row rd-table-foot"
-                  style={{ background: tStyle.footerBackgroundColor,
-                    fontWeight: tStyle.footerBold ? 700 : 400 }}>
-                  <span data-col-key="__group_footer_label"
-                    className="rd-cell-ellipsis"
-                    style={{ width: pct(layout.rowNumberMm + leaves
-                      .slice(0, groupFooterSpan)
-                      .reduce((sum, leaf) => sum + leaf.widthMm, 0)) }}>
-                    {element.table?.groupFooterLabel?.text
-                      ?? t('reportDesigner.groupSubtotal')}
-                  </span>
-                  {leaves.slice(groupFooterSpan).map((leaf) => (
-                    <span key={leaf.key} data-col-key={leaf.key}
-                      className={leaf.numeric ? "rd-cell-num"
-                        : "rd-cell-ellipsis"}
-                      style={{ width: pct(leaf.widthMm),
-                        textAlign: leaf.align.toLowerCase() as
-                          "left" | "center" | "right" | "justify" }}>
-                      {leaf.column.groupFooterExpression
-                        || leaf.column.footerExpression
-                        ? footerSample(value, leaf.column) : ""}
+              ...(insertsAfter.get(row) ?? []).flatMap((insert) => {
+                const group = canvasGroups[insert.level];
+                if (insert.kind === "NOTE") {
+                  return [(
+                    <span key={`gn-${insert.groupKey}-${row}`}
+                      data-group-note={insert.groupKey}
+                      data-group-level={insert.level}
+                      className="rd-table-row rd-table-group-note">
+                      <span className="rd-cell-wrap"
+                        style={{ width: "100%" }}>
+                        {noteTextOf(insert.groupKey)}
+                      </span>
                     </span>
-                  ))}
-                </span>,
-                ...(noteText ? [
-                  <span key="group-note"
-                    data-group-note={innermost?.key}
-                    className="rd-table-row rd-table-group-note">
-                    <span className="rd-cell-wrap"
-                      style={{ width: "100%" }}>{noteText}</span>
-                  </span>,
-                ] : []),
-              ] : []),
+                  )];
+                }
+                const groupField = value.dataset.fields.find(
+                  (f) => f.key === group?.field);
+                const label = (element.table?.groupFooterLabel?.text
+                    ?? t('reportDesigner.groupSubtotal'))
+                  + (canvasGroups.length > 1 && groupField
+                    ? ` ${sampleValue(groupField,
+                        insert.runPath[insert.level] ?? 0)}` : "");
+                return [(
+                  <span key={`gs-${insert.groupKey}-${row}`}
+                    data-group-subtotal={insert.groupKey}
+                    data-group-level={insert.level}
+                    className="rd-table-row rd-table-foot"
+                    style={{ background: tStyle.footerBackgroundColor,
+                      fontWeight: tStyle.footerBold ? 700 : 400 }}>
+                    <span data-col-key="__group_footer_label"
+                      className="rd-cell-ellipsis"
+                      style={{ width: pct(layout.rowNumberMm + leaves
+                        .slice(0, groupFooterSpan)
+                        .reduce((sum, leaf) => sum + leaf.widthMm, 0)) }}>
+                      {label}
+                    </span>
+                    {leaves.slice(groupFooterSpan).map((leaf) => (
+                      <span key={leaf.key} data-col-key={leaf.key}
+                        className={leaf.numeric ? "rd-cell-num"
+                          : "rd-cell-ellipsis"}
+                        style={{ width: pct(leaf.widthMm),
+                          textAlign: leaf.align.toLowerCase() as
+                            "left" | "center" | "right"
+                            | "justify" }}>
+                        {leaf.column.groupFooterExpression
+                          || leaf.column.footerExpression
+                          ? footerSample(value, leaf.column) : ""}
+                      </span>
+                    ))}
+                  </span>
+                )];
+              }),
               ])}
             {hasFooter && (
               <span className="rd-table-row rd-table-foot"
@@ -2277,6 +2383,10 @@ export default function ReportDesigner({
                         const table = band.elements.find(
                           (e) => e.type === "TABLE" && e.table);
                         if (!table?.table) return null;
+                        if ((value.groups ?? []).some((g) =>
+                            displayModeOf(g) === "MERGE_ROWS")) {
+                          return null;
+                        }
                         const ghostLayout = solveTableLayout(table,
                           value.dataset.fields, printable, 0,
                           sampleRows ? contentProfileFromRows(table,
@@ -2300,7 +2410,11 @@ export default function ReportDesigner({
                                     sum + b.height.value, 0)
                                 - table.y.value - table.height.value)
                                 / 6))) },
-                              (_, i) => i + 3).map((row) => (
+                              (_, i) => i + ((value.groups ?? [])
+                                .some((g) => displayModeOf(g)
+                                  === "MERGE_ROWS")
+                                && (value.groups ?? []).length > 1
+                                ? 4 : 3)).map((row) => (
                               <span key={row}
                                 className="rd-table-row rd-table-sample">
                                 {ghostLayout.rowNumberMm > 0 && (
@@ -2313,6 +2427,37 @@ export default function ReportDesigner({
                                   const field = value.dataset.fields
                                     .find((f) => f.key
                                       === leaf.column.expression.ref);
+                                  // Ghost rows keep the grouped
+                                  // shape: group values repeat per
+                                  // segment and merged columns stay
+                                  // blank inside a segment instead
+                                  // of inventing a new group per row.
+                                  const groups = value.groups ?? [];
+                                  const level = groups.findIndex(
+                                    (g) => g.field
+                                      === leaf.column.expression.ref);
+                                  const period = level < 0 ? 1
+                                    : 2 * 2 ** Math.max(0,
+                                        groups.length - 1 - level);
+                                  const mergeGroup = level >= 0
+                                    && displayModeOf(groups[level])
+                                      === "MERGE_ROWS"
+                                    && (groups[level]
+                                        .mergeColumnKeys ?? [])
+                                      .includes(leaf.key);
+                                  const segmentStart = level < 0
+                                    || row % 2 === 0;
+                                  const text = !field ? ""
+                                    : mergeGroup && !segmentStart
+                                      ? ""
+                                      : sampleValue(field,
+                                          level >= 0
+                                            ? Math.floor(row / period)
+                                            : row, value.locale)
+                                        + (mergeGroup && segmentStart
+                                            && row > 0
+                                          ? t('reportPanels.pagelessGroupContinuation')
+                                          : "");
                                   return (
                                     <span key={leaf.key}
                                       data-col-key={leaf.key}
@@ -2326,7 +2471,7 @@ export default function ReportDesigner({
                                         textAlign: leaf.align
                                           .toLowerCase() as "left",
                                       }}>
-                                      {field ? sampleValue(field, row, value.locale) : ""}
+                                      {text}
                                     </span>
                                   );
                                 })}
@@ -2542,6 +2687,11 @@ export default function ReportDesigner({
                 .filter((c) => c.visible !== false && !c.dynamic
                   && c.expression?.kind === "FIELD"
                   && c.expression.ref === group.field
+                  && !(value.groups ?? []).some((other) =>
+                    other.key !== group.key
+                    && displayModeOf(other) === "MERGE_ROWS"
+                    && (other.mergeColumnKeys ?? [])
+                      .includes(c.key))
                   && !value.dataset.fields.find(
                     (f) => f.key === c.expression.ref)?.sensitive)
                 .map((c) => ({ value: c.key, label: c.label }))}
