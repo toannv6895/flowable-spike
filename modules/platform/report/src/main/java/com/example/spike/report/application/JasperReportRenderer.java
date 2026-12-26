@@ -118,11 +118,34 @@ public final class JasperReportRenderer {
     private static final int MAX_SUBREPORT_DEPTH = 2;
 
     /** Output vuot cap byte. */
-    public static final class OutputTooLarge extends RuntimeException {
+    public static class OutputTooLarge extends RuntimeException {
         public OutputTooLarge(int cap) {
             super("Báo cáo quá lớn cho một lần xuất. Hãy lọc hẹp "
                     + "hơn hoặc chia theo kỳ, hoặc xuất Excel để "
                     + "lấy đủ dữ liệu.");
+        }
+
+        protected OutputTooLarge(String message) {
+            super(message);
+        }
+    }
+
+    /** Excel hard cell limit: 32.767 characters per cell. */
+    public static final int XLSX_MAX_CELL_CHARS = 32_767;
+
+    /**
+     * One XLSX cell exceeds the Excel 32.767-character limit.
+     * Refused explicitly (413 via the service OutputTooLarge
+     * mapping) instead of writing a file Excel must repair by
+     * truncating the value.
+     */
+    public static final class XlsxCellTooLong
+            extends OutputTooLarge {
+        public XlsxCellTooLong(int length) {
+            super("Một ô dữ liệu dài " + length + " ký tự, vượt "
+                    + "giới hạn 32.767 ký tự của một ô Excel. "
+                    + "Hãy xuất PDF/Word hoặc rút ngắn nội dung "
+                    + "ô đó.");
         }
     }
 
@@ -440,11 +463,34 @@ public final class JasperReportRenderer {
      * the page element lists, frames included.
      */
     private static void guardPrintTextForXlsx(JasperPrint print) {
+        // Excel cell cap gate: with ignore-pagination fill each
+        // logical cell is one print text, so an over-limit cell
+        // is visible here before the exporter writes a file
+        // Excel would repair by truncation.
+        for (JRPrintPage page : print.getPages()) {
+            assertCellLengths(page.getElements());
+        }
         for (JRPrintPage page : print.getPages()) {
             List<net.sf.jasperreports.engine.JRPrintElement> elements =
                     new ArrayList<>(page.getElements());
             if (guardElements(print, elements)) {
                 page.setElements(elements);
+            }
+        }
+    }
+
+    private static void assertCellLengths(
+            List<net.sf.jasperreports.engine.JRPrintElement> elements) {
+        for (var element : elements) {
+            if (element instanceof net.sf.jasperreports.engine
+                    .JRPrintFrame frame) {
+                assertCellLengths(frame.getElements());
+            } else if (element instanceof JRPrintText text
+                    && text.getFullText() != null
+                    && text.getFullText().length()
+                            > XLSX_MAX_CELL_CHARS) {
+                throw new XlsxCellTooLong(
+                        text.getFullText().length());
             }
         }
     }
@@ -729,6 +775,18 @@ public final class JasperReportRenderer {
                 Locale.forLanguageTag(locale));
         params.put(JRParameter.REPORT_TIME_ZONE,
                 TimeZone.getTimeZone("Asia/Ho_Chi_Minh"));
+        if (format == Format.XLSX) {
+            // XLSX is a data export, not a paginated document:
+            // filling with page breaks splits a wrapped long
+            // cell across print pages and the XLSX exporter
+            // then keeps only the first page chunk, silently
+            // truncating the value (retest 2026-12-25: a
+            // 40.000-char note in a 30mm column exported
+            // 1.952 chars). One continuous page keeps every
+            // cell whole; the 32.767-char Excel cell cap is
+            // refused explicitly at the XLSX print gate.
+            params.put(JRParameter.IS_IGNORE_PAGINATION, true);
+        }
         JRSwapFileVirtualizer virtualizer = null;
         if (rows != null
                 && rows.size() > limits.virtualizerThresholdRows()) {
