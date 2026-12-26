@@ -89,11 +89,25 @@ class BffResponseStatusExceptionHttpTest {
 
         @GetMapping("/headers")
         public void throwWithHeaders() {
-            ResponseStatusException e = new ResponseStatusException(
+            ChallengedException e = new ChallengedException(
                     HttpStatus.BAD_REQUEST, "bad");
             e.getHeaders().set(HttpHeaders.RETRY_AFTER, "7");
             e.getHeaders().set(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
             throw e;
+        }
+    }
+
+    /** Spring's own exception keeps its headers read-only and empty. */
+    static final class ChallengedException extends ResponseStatusException {
+        private final HttpHeaders headers = new HttpHeaders();
+
+        ChallengedException(HttpStatus status, String reason) {
+            super(status, reason);
+        }
+
+        @Override
+        public HttpHeaders getHeaders() {
+            return headers;
         }
     }
 
