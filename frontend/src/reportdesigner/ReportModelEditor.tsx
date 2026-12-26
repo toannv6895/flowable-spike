@@ -17,8 +17,8 @@ import {
 } from "./designerModel";
 import {
   downloadBlob, fetchPagelessRows, fetchReportDataset,
-  parseReportDefinition, printBlob, renderReport,
-  renderReportWithMeta,
+  parseReportDefinition, printBlob, publishReport, renderReport,
+  renderReportWithMeta, saveReportDraft,
 } from "./reportApi";
 import { sampleValue } from "./designerModel";
 import type { DatasetField, ReportDefinition } from "./reportTypes";
@@ -132,6 +132,9 @@ export function ReportModelEditor({ identity, model, saveTabId,
     try {
       const saved = await designApi.saveModelContent(
         identity, model, JSON.stringify(definition), version);
+      // Keep the report-store draft in sync: render-by-key and
+      // subreports resolve from there, not the design model.
+      await saveReportDraft(identity, definition);
       setVersion(saved.version);
       setSavedJson(JSON.stringify(definition));
       toastSuccess(t('reportPanels.modelSaved'));
@@ -144,6 +147,26 @@ export function ReportModelEditor({ identity, model, saveTabId,
   }, [definition, identity, model, version]);
 
   useSaveAllRegistration(saveTabId, model.name, dirty, save);
+
+  const publish = useCallback(async () => {
+    if (!definition) return;
+    setSaving(true);
+    try {
+      if (dirty) {
+        const saved = await designApi.saveModelContent(
+          identity, model, JSON.stringify(definition), version);
+        setVersion(saved.version);
+        setSavedJson(JSON.stringify(definition));
+      }
+      await saveReportDraft(identity, definition);
+      await publishReport(identity, definition.key);
+      toastSuccess(t('reportPanels.modelPublished'));
+    } catch (e) {
+      toastApiError(e);
+    } finally {
+      setSaving(false);
+    }
+  }, [definition, dirty, identity, model, version]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -305,6 +328,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
       value={definition}
       onChange={setDefinition}
       onSave={() => void save().catch(() => undefined)}
+      onPublish={() => void publish()}
       dirty={dirty}
       saving={saving}
       onPreview={(def, parameters) => void preview(def, parameters)}

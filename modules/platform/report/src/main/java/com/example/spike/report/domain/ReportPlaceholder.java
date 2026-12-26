@@ -57,6 +57,15 @@ public final class ReportPlaceholder {
      * truong (null -> ""). Gia tri khong qua eval/markup.
      */
     public static String jasperExpression(String text) {
+        return jasperExpression(text, java.util.Set.of(), "");
+    }
+
+    /** Group-field placeholders print an explicit empty label
+     *  instead of a blank master header ("Tên hàng: " with no
+     *  value looks like lost data). */
+    public static String jasperExpression(
+            String text, java.util.Set<String> emptyLabelFields,
+            String emptyLabel) {
         StringBuilder out = new StringBuilder();
         Matcher matcher = PLACEHOLDER.matcher(
                 text == null ? "" : text);
@@ -71,9 +80,21 @@ public final class ReportPlaceholder {
                 out.append(quoted(literal));
                 first = false;
             }
-            out.append(" + ($F{").append(matcher.group(1))
-                    .append("} == null ? \"\" : String.valueOf($F{")
-                    .append(matcher.group(1)).append("}))");
+            String field = matcher.group(1);
+            if (emptyLabelFields != null
+                    && emptyLabelFields.contains(field)) {
+                out.append(" + ($F{").append(field)
+                        .append("} == null || String.valueOf($F{")
+                        .append(field).append("}).isBlank() ? ")
+                        .append(quoted(emptyLabel == null
+                                ? "" : emptyLabel))
+                        .append(" : String.valueOf($F{")
+                        .append(field).append("}))");
+            } else {
+                out.append(" + ($F{").append(field)
+                        .append("} == null ? \"\" : String.valueOf($F{")
+                        .append(field).append("}))");
+            }
             pos = matcher.end();
         }
         String tail = text == null ? "" : text.substring(pos);

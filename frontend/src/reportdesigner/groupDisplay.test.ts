@@ -4,7 +4,7 @@ import {
   mergeCellPlan, sanitizeDisplayText, validateGroupDisplay,
 } from "./groupDisplay";
 import { mm, type ReportDefinition } from "./reportTypes";
-import { setGroups, validateLocal } from "./designerModel";
+import { setGroupDisplayMode, setGroups, validateLocal } from "./designerModel";
 
 describe("group equality (NFC, no trim, case-sensitive)", () => {
   it("NFC and NFD spellings are one group; case/space differ", () => {
@@ -170,6 +170,20 @@ describe("designer integration", () => {
     expect(issues).toHaveLength(1);
     expect(issues[0].property).toBe("groups");
     expect(issues[0].severity).toBe("error");
+  });
+
+  it("switching to MERGE_ROWS drops the group header band", () => {
+    const def = defWith([{ key: "g", field: "itemName" }]);
+    const merged = setGroupDisplayMode(def, "g", "MERGE_ROWS");
+    expect(merged.groups?.[0].mergeColumnKeys).toEqual(["itemName"]);
+    expect(merged.bands.some((b) => b.type === "GROUP_HEADER"))
+      .toBe(false);
+    expect(validateLocal(merged).filter(
+      (i) => i.code.startsWith("GROUP_"))).toEqual([]);
+    const master = setGroupDisplayMode(merged, "g", "MASTER_DETAIL");
+    expect(master.bands.some((b) => b.type === "GROUP_HEADER"))
+      .toBe(true);
+    expect(master.groups?.[0].mergeColumnKeys).toBeUndefined();
   });
 
   it("setGroups keeps display mode when the level field changes", () => {

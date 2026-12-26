@@ -251,7 +251,7 @@ public class ReportDefinitionService implements ReportDefinitionPort {
         Object key = definition == null ? null
                 : definition.get("key");
         if (!(key instanceof String text)
-                || !text.matches("[a-z][a-z0-9_-]{1,63}")) {
+                || !text.matches("[A-Za-z][A-Za-z0-9_-]{1,63}")) {
             throw new DefinitionRefused(
                     "Định nghĩa báo cáo thiếu khoá hợp lệ", false);
         }

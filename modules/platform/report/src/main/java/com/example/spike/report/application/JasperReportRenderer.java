@@ -874,6 +874,29 @@ public final class JasperReportRenderer {
         // these renderer-owned names.
         params.putAll(ReportFinalTotals.compute(definition, rows, bound,
                 maskedFieldKeys));
+        // Distinct outermost group count: a one-group subtotal
+        // beside a grand total duplicates the same money, so the
+        // compiler hides that subtotal row (see tableFooterBand).
+        java.util.List<java.util.Map<String, Object>> groupDefs =
+                definition.get("groups") instanceof java.util.List<?> raw
+                        ? raw.stream()
+                                .filter(java.util.Map.class::isInstance)
+                                .map(m -> (java.util.Map<String, Object>) m)
+                                .toList()
+                        : java.util.List.of();
+        if (!groupDefs.isEmpty()) {
+            String groupKey = String.valueOf(
+                    groupDefs.get(0).get("key"));
+            String groupField = String.valueOf(
+                    groupDefs.get(0).get("field"));
+            long distinct = rows == null ? 0 : rows.stream()
+                    .map(row -> row.get(groupField))
+                    .distinct().count();
+            params.put(com.example.spike.report.domain
+                    .JasperDesignCompiler
+                    .groupCountParameter(groupKey),
+                    (int) Math.min(Integer.MAX_VALUE, distinct));
+        }
         @SuppressWarnings("unchecked")
         Collection<Map<String, ?>> data =
                 (Collection<Map<String, ?>>) (Collection<?>) rows;

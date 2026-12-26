@@ -490,6 +490,34 @@ class ReportGroupMergeRowsTest {
     }
 
     @Test
+    void oneGroupSubtotalDoesNotDuplicateGrandTotal()
+            throws Exception {
+        List<Map<String, Object>> rows = List.of(
+                Map.of("itemName", "Bút bi", "itemCode", "BB-01",
+                        "quantity", new BigDecimal(10),
+                        "unitPrice", new BigDecimal(5000),
+                        "amount", new BigDecimal(50000)),
+                Map.of("itemName", "Bút bi", "itemCode", "BB-02",
+                        "quantity", new BigDecimal(20),
+                        "unitPrice", new BigDecimal(5000),
+                        "amount", new BigDecimal(100000)));
+        for (JasperReportRenderer.Format format : List.of(
+                JasperReportRenderer.Format.PDF,
+                JasperReportRenderer.Format.XLSX,
+                JasperReportRenderer.Format.DOCX)) {
+            byte[] bytes = renderer.render(mergeDef(), rows,
+                    Map.of(), format);
+            String text = format == JasperReportRenderer.Format.PDF
+                    ? pdfText(bytes)
+                    : String.join(" ", zipXml(bytes).values());
+            assertTrue(text.contains("150.000")
+                    || text.contains("150000"), format + " total");
+            assertFalse(text.contains("Cộng Bút bi"),
+                    format + " one-group subtotal duplicates grand");
+        }
+    }
+
+    @Test
     void stableGroupFirstSortCoalescesNonContiguous() {
         List<Map<String, Object>> sorted = ReportGroupMerge
                 .sortedRows(mergeDef(), uglyRows());
@@ -539,6 +567,33 @@ class ReportGroupMergeRowsTest {
         assertTrue(all.contains("987.653.334.121.679"), all);
         assertTrue(all.contains("CÔNG TY TNHH"), all);
         assertTrue(all.contains("Tên hàng"), "column header");
+        assertTrue(all.contains("(Không có giá trị)"),
+                "null merge group prints an explicit placeholder");
+        assertTrue(all.contains("Cộng Bút bi Thiên Long"),
+                "generic subtotal label carries its group scope");
+        // Header row invariant: every leaf header cell shares one
+        // top, height and bottom even when "Số lượng" wraps, and
+        // the first detail row starts exactly at that bottom.
+        List<JRPrintText> headers = texts(print).stream()
+                .filter(t -> t.getKey() != null
+                        && t.getKey().startsWith("thead:"))
+                .toList();
+        assertTrue(headers.size() >= 5, headers.toString());
+        int headerY = headers.get(0).getY();
+        int headerHeight = headers.get(0).getHeight();
+        for (JRPrintText header : headers) {
+            assertEquals(headerY, header.getY(),
+                    header.getKey() + " header top");
+            assertEquals(headerHeight, header.getHeight(),
+                    header.getKey() + " header height");
+        }
+        int firstDetailY = texts(print).stream()
+                .filter(t -> t.getKey() != null
+                        && (t.getKey().startsWith("detail:")
+                                || t.getKey().startsWith("merge:")))
+                .mapToInt(JRPrintText::getY).min().orElse(-1);
+        assertEquals(headerY + headerHeight, firstDetailY,
+                "detail starts at the shared header bottom");
         assertFalse(all.contains("khong-duoc-in"),
                 "sensitive field never prints");
     }
@@ -559,11 +614,15 @@ class ReportGroupMergeRowsTest {
         evidence("merge-rows.docx", docx);
 
         String pdfText = pdfText(pdf);
-        assertEquals(1, count(pdfText, "Bút bi Thiên Long"),
+        // Merge cell once + scoped subtotal label once.
+        assertEquals(2, count(pdfText, "Bút bi Thiên Long"),
                 pdfText);
-        assertEquals(1, count(pdfText, "Giấy A4 Double A"), pdfText);
+        assertEquals(2, count(pdfText, "Giấy A4 Double A"), pdfText);
+        assertTrue(pdfText.contains("(Không có giá trị)"), pdfText);
         assertTrue(pdfText.contains("300.000"), pdfText);
         assertTrue(pdfText.contains("TỔNG CỘNG"), pdfText);
+        assertTrue(pdfText.contains("Số lượng"),
+                "header must not clip to its first word: " + pdfText);
         assertFalse(pdfText.contains("khong-duoc-in"));
 
         Map<String, String> xlsxXml = zipXml(xlsx);
@@ -572,8 +631,8 @@ class ReportGroupMergeRowsTest {
         String sheet = xlsxXml.entrySet().stream()
                 .filter(e -> e.getKey().startsWith("xl/worksheets/"))
                 .map(Map.Entry::getValue).findFirst().orElse("");
-        assertEquals(1, count(shared, "Bút bi Thiên Long"), shared);
-        assertEquals(1, count(shared, "Giấy A4 Double A"), shared);
+        assertEquals(2, count(shared, "Bút bi Thiên Long"), shared);
+        assertEquals(2, count(shared, "Giấy A4 Double A"), shared);
         // True vertical merged cells for multi-row groups.
         Matcher merges = Pattern.compile(
                 "<mergeCell ref=\"([A-Z]+)(\\d+):([A-Z]+)(\\d+)\"/>")
@@ -616,7 +675,7 @@ class ReportGroupMergeRowsTest {
 
         String docxXml = zipXml(docx).getOrDefault(
                 "word/document.xml", "");
-        assertEquals(1, count(docxXml, "Bút bi Thiên Long"));
+        assertEquals(2, count(docxXml, "Bút bi Thiên Long"));
         assertTrue(docxXml.contains("vMerge"),
                 "docx vertical merge");
         assertTrue(count(docxXml, "vMerge") >= 4, docxXml.length()
@@ -749,6 +808,8 @@ class ReportGroupMergeRowsTest {
                     .map(JRPrintText::getFullText)
                     .reduce("", (a, b) -> a + "\n" + b);
             assertTrue(joined.contains("Tên hàng: Bút bi"), joined);
+        assertTrue(joined.contains(
+                "Tên hàng: (Không có giá trị)"), joined);
             assertTrue(joined.contains("300.000"), joined);
             byte[] masterPdf = renderer.render(def, uglyRows(),
                     Map.of(), JasperReportRenderer.Format.PDF);

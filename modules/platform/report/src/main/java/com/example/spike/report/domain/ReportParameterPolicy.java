@@ -52,7 +52,7 @@ public final class ReportParameterPolicy {
 
     public static final Set<String> TYPES = Set.of(
             "STRING", "NUMBER", "BOOLEAN", "DATE", "DATETIME",
-            "ENUM", "RECORD_REF");
+            "ENUM", "RECORD_REF", "IMAGE_REF");
 
     public static final Set<String> FILTER_OPS = Set.of(
             "EQ", "NE", "LT", "LTE", "GT", "GTE",
@@ -188,6 +188,19 @@ public final class ReportParameterPolicy {
         // renderer ever sees it (QA security 2026-12-25), and an
         // unbounded STRING feeds a megabyte CONTAINS predicate.
         String rawText = String.valueOf(raw).trim();
+        if ("IMAGE_REF".equals(type)) {
+            // Static logo: inline data URI only (PNG/JPEG/GIF,
+            // ~5MB decoded), never a URL/path the renderer would
+            // fetch. ReportImageSource re-checks bytes/dimensions.
+            if (rawText.length() > 7_000_000
+                    || !rawText.matches(
+                            "data:image/(png|jpeg|gif);base64,"
+                                    + "[A-Za-z0-9+/=\\s]+")) {
+                throw new InvalidParameter(
+                        "Tham số ảnh không hợp lệ: " + key);
+            }
+            return rawText;
+        }
         if (rawText.length() > 2_000) {
             throw new InvalidParameter(
                     "Giá trị tham số quá dài: " + key);

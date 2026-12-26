@@ -194,6 +194,11 @@ export function validateGroupDisplay(
       issues.push({ code: "GROUP_MASKED", groupIndex });
     }
     const mergeKeys = group.mergeColumnKeys ?? [];
+    if (displayModeOf(group) === "MERGE_ROWS"
+        && def.bands.some((b) => b.type === "GROUP_HEADER"
+          && b.groupKey === group.key)) {
+      issues.push({ code: "GROUP_MERGE_COLUMN", groupIndex });
+    }
     if (displayModeOf(group) !== "MERGE_ROWS") {
       if (mergeKeys.length > 0) {
         issues.push({ code: "GROUP_MERGE_STALE", groupIndex });
@@ -218,6 +223,7 @@ export function validateGroupDisplay(
       const invalid = seen.has(key) || !column
         || column.visible === false || column.dynamic === true
         || column.expression?.kind !== "FIELD" || !field
+        || column.expression.ref !== group.field
         || field.sensitive === true;
       if (invalid) {
         issues.push({

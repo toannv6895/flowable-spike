@@ -213,6 +213,8 @@ describe("integrator mirror (slice D/E/A)", () => {
       .toBe("Cộng HD-001");
     expect(subtotalLabelText("Cộng", "2026-12", true))
       .toBe("Cộng 2026-12");
+    expect(subtotalLabelText("Cộng", "Bút bi", false))
+      .toBe("Cộng Bút bi");
     expect(subtotalLabelText("Cộng chứng từ", "HD-001", false))
       .toBe("Cộng chứng từ");
   });

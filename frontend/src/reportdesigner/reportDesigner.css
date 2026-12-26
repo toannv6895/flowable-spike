@@ -1525,3 +1525,5 @@ button.rd-field:disabled { cursor: default; opacity: .65; }
 .rd-preview-params .rd-group-title { display: none; }
 .rd-preview-params .rd-row-col { min-width: 160px; }
 .rd-preview-params .ant-btn { width: auto; }
+
+.rd-logo-preview { max-width: 100%; max-height: 100%; object-fit: contain; }

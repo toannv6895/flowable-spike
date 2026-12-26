@@ -160,6 +160,31 @@ export type ReportValidationIssue = {
   message: string;
 };
 
+/** Draft/publish lifecycle in the report store: designer save
+ *  syncs the draft here so render-by-key/subreport see the same
+ *  definition the designer saved; publish stamps a version. */
+export async function saveReportDraft(
+  identity: Identity, definition: ReportDefinition,
+): Promise<{ version?: number; status?: string }> {
+  const response = await reportFetch(identity,
+    `/definitions/${encodeURIComponent(definition.key)}/draft`, {
+      method: "PUT", body: JSON.stringify({ definition }),
+    });
+  return response.json() as Promise<{
+    version?: number; status?: string }>;
+}
+
+export async function publishReport(
+  identity: Identity, key: string,
+): Promise<{ version?: number; status?: string }> {
+  const response = await reportFetch(identity,
+    `/definitions/${encodeURIComponent(key)}/publish`, {
+      method: "POST", body: "{}",
+    });
+  return response.json() as Promise<{
+    version?: number; status?: string }>;
+}
+
 export async function validateReport(
   identity: Identity,
   definition: ReportDefinition,

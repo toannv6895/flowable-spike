@@ -32,7 +32,7 @@ import {
   ensurePagelessView, moveBand, normalizeSearch, patchElementStyle,
   parseSampleJson, previewExpression, removeBand, setPagelessEnabled,
   removeElements, removeTotal, resetElementStyle, resizeElement,
-  effectiveGroupPageBreakPolicy, sampleValue, setGroups, snapRect,
+  effectiveGroupPageBreakPolicy, sampleValue, setGroupDisplayMode, setGroups, setStaticImage, snapRect,
   updateBand, updateElement,
   validateLocal, type Aggregate, type ElementRef, type Guide,
   type LocalIssue, type ResizeHandle, type TemplateKey,
@@ -107,6 +107,7 @@ export type ReportDesignerProps = {
   onPrint?: (def: ReportDefinition,
     parameters: Record<string, unknown>) => void;
   onSave?: (def: ReportDefinition) => void;
+  onPublish?: (def: ReportDefinition) => void;
   dirty?: boolean;
   saving?: boolean;
   readOnly?: boolean;
@@ -179,6 +180,7 @@ function footerSample(def: ReportDefinition, column: {
 
 export default function ReportDesigner({
   value, onChange, onPreview, onSamplePreview, onExport, onPrint, onSave,
+  onPublish,
   dirty = false, saving = false, readOnly = false,
   permissionDenied = false,
   previewUrl = null, previewLoading = false, previewError = null,
@@ -649,12 +651,23 @@ export default function ReportDesigner({
         return <span aria-hidden className={"rd-mock-shape shape-"
           + (element.shapeKind ?? "RECTANGLE").toLowerCase()} />;
       case "PAGE_NUMBER": return <span>{element.pageNumber?.mode === "CURRENT_TOTAL" ? t('reportDesigner.pageNumberSampleTotal') : t('reportDesigner.pageNumberSample')}</span>;
-      case "IMAGE":
-        return (
+      case "IMAGE": {
+        const param = element.expression?.kind === "PARAMETER"
+          ? (value.parameters ?? []).find(
+              (p) => p.key === element.expression?.ref)
+          : undefined;
+        const src = typeof param?.defaultValue === "string"
+            && param.defaultValue.startsWith("data:image/")
+          ? param.defaultValue : undefined;
+        return src ? (
+          <img className="rd-logo-preview" src={src}
+            alt={t('reportDesigner.imagePlaceholder')} />
+        ) : (
           <span className="rd-placeholder">
             <PictureOutlined aria-hidden /> {t('reportDesigner.imagePlaceholder')}
           </span>
         );
+      }
       case "CHART": {
         const chartType = element.chart?.chartType ?? "COLUMN";
         if (chartType === "PIE" || chartType === "DOUGHNUT") {
@@ -783,7 +796,11 @@ export default function ReportDesigner({
             {Array.from({ length: groupRows }, (_, depth) => {
               let rowEndMm = 0;
               return (
-              <span key={depth} className="rd-table-row rd-table-head">
+              <span key={depth} className="rd-table-row rd-table-head"
+                style={{ minHeight: element.table?.rows?.groupHeader
+                    ?.minHeightMm
+                  ? `${element.table.rows.groupHeader.minHeightMm}mm`
+                  : undefined }}>
                 {layout.spans.filter((span) => span.depth === depth)
                   .map((span) => {
                     const offsetMm = Math.max(0, span.xMm - rowEndMm);
@@ -803,7 +820,11 @@ export default function ReportDesigner({
               </span>
               );
             })}
-            <span className="rd-table-row rd-table-head">
+            <span className="rd-table-row rd-table-head"
+              style={{ minHeight: element.table?.rows?.header
+                  ?.minHeightMm
+                ? `${element.table.rows.header.minHeightMm}mm`
+                : undefined }}>
               {showStt && (
                 <span style={{ width: `${percents.rowNumberPct}%`,
                   textAlign: "center", ...headStyle }}>
@@ -821,6 +842,10 @@ export default function ReportDesigner({
                       "left" | "center" | "right" | "justify",
                     verticalAlign: leaf.verticalAlign.toLowerCase() as
                       "top" | "middle" | "bottom",
+                    alignItems: leaf.verticalAlign === "TOP"
+                      ? "flex-start"
+                      : leaf.verticalAlign === "BOTTOM"
+                        ? "flex-end" : "center",
                     ...headStyle,
                     ...tableCellCss(leaf.column, "headerCell"),
                   }}>
@@ -1290,6 +1315,12 @@ export default function ReportDesigner({
           onClick={() => setExportOpen(true)}>
           {t('reportDesigner.export')}
         </Button>
+        {onPublish && (
+          <Button size="small" disabled={locked || saving}
+            onClick={() => onPublish(value)}>
+            {t('reportDesigner.publish')}
+          </Button>
+        )}
         {onSave && (
           <Button size="small" type="primary" loading={saving}
             disabled={!dirty || locked}
@@ -1901,6 +1932,12 @@ export default function ReportDesigner({
                 data-grid={grid || undefined}
                 onPointerDown={(e) => {
                   if (locked) return;
+                  // Real controls inside the canvas (empty-detail
+                  // add-table / data-source buttons) must receive
+                  // their click: marquee pointer capture here stole
+                  // it and the table wizard never opened by mouse.
+                  if ((e.target as HTMLElement).closest(
+                    "button, input, select, textarea, a")) return;
                   const rect = (e.currentTarget as HTMLElement)
                     .getBoundingClientRect();
                   dragRef.current = {
@@ -2408,7 +2445,7 @@ export default function ReportDesigner({
     <div className="rd-prop-section" data-ui-gate-prop-section="data">
       <div className="rd-group-title"
         data-ui-gate-prop-section-heading="">{t('reportDesigner.groupAndSort')}</div>
-      {[0, 1].map((level) => propRow(t('reportDesigner.groupLevel', [level + 1]), (
+      {[0, 1, 2].map((level) => propRow(t('reportDesigner.groupLevel', [level + 1]), (
         <Select size="small" allowClear showSearch className="rd-grow"
           aria-label={t('reportDesigner.groupLevel', [level + 1])} placeholder={t('reportDesigner.noGrouping')}
           disabled={locked}
@@ -2490,32 +2527,9 @@ export default function ReportDesigner({
               { value: "MERGE_ROWS",
                 label: t('reportDesigner.groupDisplayMergeRows') },
             ]}
-            onChange={(displayMode) => {
-              const columns = (value.bands
-                .find((b) => b.type === "DETAIL")?.elements
-                .find((e) => e.type === "TABLE")?.table?.columns ?? [])
-                .filter((c) => c.visible !== false && !c.dynamic
-                  && c.expression?.kind === "FIELD"
-                  && !value.dataset.fields.find(
-                    (f) => f.key === c.expression.ref)?.sensitive);
-              const fallback = columns.find(
-                (c) => c.expression.ref === group.field)?.key
-                ?? columns[0]?.key;
-              emit({
-                ...value,
-                groups: (value.groups ?? []).map((g) =>
-                  g.key === group.key ? {
-                    ...g,
-                    displayMode: displayMode as
-                      "MASTER_DETAIL" | "MERGE_ROWS",
-                    mergeColumnKeys: displayMode === "MERGE_ROWS"
-                      ? (g.mergeColumnKeys?.length
-                          ? g.mergeColumnKeys
-                          : fallback ? [fallback] : [])
-                      : undefined,
-                  } : g),
-              });
-            }} />
+            onChange={(displayMode) => emit(setGroupDisplayMode(
+              value, group.key,
+              displayMode as "MASTER_DETAIL" | "MERGE_ROWS"))} />
           {displayModeOf(group) === "MERGE_ROWS" && (
             <Select size="small" mode="multiple" disabled={locked}
               aria-label={t('reportDesigner.groupMergeColumns')}
@@ -2527,6 +2541,7 @@ export default function ReportDesigner({
                 .find((e) => e.type === "TABLE")?.table?.columns ?? [])
                 .filter((c) => c.visible !== false && !c.dynamic
                   && c.expression?.kind === "FIELD"
+                  && c.expression.ref === group.field
                   && !value.dataset.fields.find(
                     (f) => f.key === c.expression.ref)?.sensitive)
                 .map((c) => ({ value: c.key, label: c.label }))}
@@ -3317,7 +3332,7 @@ export default function ReportDesigner({
                   <InputNumber size="small" className="rd-grow"
                     min={1} max={Math.max(1, columns.length)} step={1}
                     disabled={locked}
-                    aria-label={t("reportTable.groupFooterLabel")}
+                    aria-label={t("reportTable.footerLabelSpan")}
                     value={primary.table.groupFooterLabel.colSpan ?? 1}
                     onChange={(v) => patchTable({
                       groupFooterLabel: {
@@ -3325,6 +3340,46 @@ export default function ReportDesigner({
                         colSpan: v ?? 1,
                       } })} />
                 )))}
+                {([
+                  ["header", "reportTable.headerMinHeight"],
+                  ["groupHeader", "reportTable.groupHeaderMinHeight"],
+                  ["groupFooter", "reportTable.groupFooterMinHeight"],
+                  ["footer", "reportTable.footerMinHeight"],
+                ] as const).map(([rowKey, labelKey]) => propRow(
+                  t(labelKey), (
+                  <InputNumber size="small" className="rd-grow"
+                    min={3} max={60} step={1} disabled={locked}
+                    aria-label={t(labelKey)}
+                    value={primary.table!.rows?.[rowKey]?.minHeightMm}
+                    placeholder={t("reportTable.auto")} addonAfter="mm"
+                    onChange={(v) => patchTable({ rows: {
+                      ...primary.table!.rows,
+                      [rowKey]: {
+                        ...primary.table!.rows?.[rowKey],
+                        minHeightMm: v ?? undefined },
+                    } })} />
+                )))}
+                {([
+                  ["footerLabel", "reportTable.footerLabelAlign"],
+                  ["groupFooterLabel",
+                    "reportTable.groupFooterLabelAlign"],
+                ] as const).map(([labelKey, textKey]) =>
+                  primary.table![labelKey]?.text ? propRow(t(textKey), (
+                  <Select size="small" className="rd-grow"
+                    disabled={locked} aria-label={t(textKey)}
+                    value={primary.table![labelKey]?.align ?? "LEFT"}
+                    options={[
+                      { value: "LEFT", label: t("reportTable.alignLeft") },
+                      { value: "CENTER",
+                        label: t("reportTable.alignCenter") },
+                      { value: "RIGHT",
+                        label: t("reportTable.alignRight") },
+                    ]}
+                    onChange={(align) => patchTable({
+                      [labelKey]: {
+                        ...primary.table![labelKey]!, align },
+                    })} />
+                )) : null)}
                 {propRow(t("reportTable.emptyDetail"), (
                   <Select size="small" className="rd-grow"
                     disabled={locked}
@@ -3423,6 +3478,34 @@ export default function ReportDesigner({
               || primary.type === "GAUGE" || primary.type === "CHECKBOX")
               && expressionRow(t('reportDesigner.data'), primary.expression,
                 (expr) => patchPrimary({ expression: expr }))}
+            {primary.type === "IMAGE" && (
+              <label className="rd-row">
+                <span>{t('reportDesigner.uploadLogo')}</span>
+                <input type="file" disabled={locked}
+                  aria-label={t('reportDesigner.uploadLogo')}
+                  accept="image/png,image/jpeg,image/gif"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    if (file.size > 150 * 1024
+                        || !["image/png", "image/jpeg",
+                          "image/gif"].includes(file.type)) {
+                      window.alert(t('reportDesigner.logoTooLarge'));
+                      return;
+                    }
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                      if (typeof reader.result === "string"
+                          && primaryRef) {
+                        emit(setStaticImage(value,
+                          primaryRef.bandKey, primary.key,
+                          reader.result));
+                      }
+                    };
+                    reader.readAsDataURL(file);
+                  }} />
+              </label>
+            )}
             {primary.type === "BARCODE" && (
               <>
                 {propRow(t('reportDesigner.barcodeSymbology'), (

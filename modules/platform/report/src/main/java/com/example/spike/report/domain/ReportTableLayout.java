@@ -389,7 +389,9 @@ public final class ReportTableLayout {
                 leaf.sensitive(), leaf.maxMm(), leaf.explicitMin(),
                 content == null ? 0 : content.desiredMm(),
                 content == null ? 0 : content.floorMm(),
-                shrinkPriority);
+                shrinkPriority,
+                content == null ? 0 : content.headerMm(),
+                content == null ? 0 : content.headerFloorMm());
     }
 
     private static ReportColumnLayout.Column spec(
@@ -428,7 +430,9 @@ public final class ReportTableLayout {
                 max, explicitMin,
                 content == null ? 0 : content.desiredMm(),
                 content == null ? 0 : content.floorMm(),
-                shrinkPriority(column, boundField));
+                shrinkPriority(column, boundField),
+                content == null ? 0 : content.headerMm(),
+                content == null ? 0 : content.headerFloorMm());
     }
 
     /** Total horizontal cell padding (mm) from table style; the

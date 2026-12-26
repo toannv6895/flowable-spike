@@ -582,8 +582,8 @@ class ReportGroupItemNameMatrixTest {
             }
             assertFalse(all.contains("khong-duoc-in"), mode);
             if (merge) {
-                assertEquals(1, count(all, "Bút bi Thiên Long"),
-                        mode + " merged once\n" + all);
+                assertEquals(2, count(all, "Bút bi Thiên Long"),
+                        mode + " merge cell + scoped subtotal\n" + all);
             } else {
                 assertTrue(all.contains("Tên hàng: Bút bi"), all);
                 assertTrue(all.indexOf("Cộng") >= 0
@@ -606,9 +606,11 @@ class ReportGroupItemNameMatrixTest {
             assertTrue(pdfText.contains("BẢN GỐC"),
                     mode + " watermark pdf");
             assertTrue(pdfText.contains("300.000"), mode);
+            assertTrue(pdfText.contains("Số lượng"), mode + pdfText);
+            assertTrue(pdfText.contains("Tính toán"), mode + pdfText);
             assertFalse(pdfText.contains("khong-duoc-in"), mode);
             if (merge) {
-                assertEquals(1, count(pdfText,
+                assertEquals(2, count(pdfText,
                         "Bút bi Thiên Long"), pdfText);
             }
 
@@ -628,11 +630,23 @@ class ReportGroupItemNameMatrixTest {
                     mode + " xlsx media logo/chart/barcode: "
                             + xlsxParts.xml().keySet());
             if (merge) {
-                assertEquals(1, count(shared,
+                assertEquals(2, count(shared,
                         "Bút bi Thiên Long"), shared);
-                assertTrue(Pattern.compile(
-                        "<mergeCell ref=\"([A-Z]+)(\\d+):\\1(\\d+)\"/>")
-                        .matcher(sheet).find(),
+                // A merged group cell may span several XLSX grid
+                // columns as well as rows (B23:J25); the contract
+                // is a merge covering more than one row.
+                var mergeMatcher = Pattern.compile(
+                        "<mergeCell ref=\"[A-Z]+(\\d+):[A-Z]+(\\d+)\"/>")
+                        .matcher(sheet);
+                boolean verticalMerge = false;
+                while (mergeMatcher.find()) {
+                    if (Integer.parseInt(mergeMatcher.group(2))
+                            > Integer.parseInt(mergeMatcher.group(1))) {
+                        verticalMerge = true;
+                        break;
+                    }
+                }
+                assertTrue(verticalMerge,
                         mode + " xlsx vertical merge " + sheet);
             }
 
@@ -646,7 +660,7 @@ class ReportGroupItemNameMatrixTest {
             assertFalse(docxParts.media().isEmpty(),
                     mode + " docx media");
             if (merge) {
-                assertEquals(1, count(docxXml,
+                assertEquals(2, count(docxXml,
                         "Bút bi Thiên Long"), mode);
                 assertTrue(docxXml.contains("vMerge"), mode);
             } else {

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  contentProfileFromRows, formatCellValue, layoutPercents,
-  solveTableLayout,
+  contentProfileFromRows, formatCellValue, headerLines,
+  layoutPercents, solveTableLayout,
 } from "./columnLayout";
 import { Input } from "antd";
 import {
@@ -857,6 +857,21 @@ export default function PagelessViewer({ value, parameters = {},
       ?? (table?.repeatHeader === false ? "FIRST" : "REPEAT");
     const groupDepths = layout.spans.length
       ? Math.max(...layout.spans.map((span) => span.depth)) + 1 : 0;
+    // Sticky offsets follow the solved header geometry: a wrapped
+    // group-span label or an authored minHeight makes its row
+    // taller than the one-line 33px the old constant assumed, and
+    // the leaf header then stuck underneath it.
+    const groupRowHeights = Array.from({ length: groupDepths },
+      (_, depth) => {
+        const lines = Math.max(1, ...layout.spans
+          .filter((span) => span.depth === depth)
+          .map((span) => headerLines(span.label, span.widthMm)));
+        const minPx = (table?.rows?.groupHeader?.minHeightMm ?? 0)
+          * 96 / 25.4;
+        return Math.max(33, 14 + lines * 19, minPx);
+      });
+    const groupRowTop = (depth: number) => groupRowHeights
+      .slice(0, depth).reduce((sum, h) => sum + h, 0);
     if (!leaves.length) {
       return <div className="rd-pl-muted rd-pl-empty-centre">
         {t('reportPanels.pagelessNoFields')}</div>;
@@ -1001,7 +1016,11 @@ export default function PagelessViewer({ value, parameters = {},
           if (cell?.hidden) return null;
           const field = fieldOf(
             leaf.column.expression.ref ?? leaf.key);
-          const text = cellText(field, rowIndex, leaf.column.format);
+          const rawText = cellText(field, rowIndex,
+            leaf.column.format);
+          const text = cell
+              && (rawText === "" || rawText === "—")
+            ? t('reportPanels.pagelessGroupEmptyValue') : rawText;
           return (
             <td key={leaf.key} data-col-key={leaf.key}
               rowSpan={cell && cell.span > 1 ? cell.span : undefined}
@@ -1122,8 +1141,15 @@ export default function PagelessViewer({ value, parameters = {},
           run.rows.forEach((rowIndex) =>
             out.push(detailRow(rowIndex)));
         }
-        // Cộng strictly before Ghi chú, both modes.
-        const subtotal = subtotalRow(group, run.rows, runIncomplete);
+        // Cộng strictly before Ghi chú, both modes. A single
+        // outermost group beside a grand total duplicates the
+        // same money: show only the grand total then. While more
+        // pages may still load, keep the subtotal (the group
+        // count is not final yet).
+        const duplicateGrand = level === 0 && runs.length <= 1
+          && hasFooter && !(real && feedState.nextCursor);
+        const subtotal = duplicateGrand ? null
+          : subtotalRow(group, run.rows, runIncomplete);
         if (subtotal) out.push(subtotal);
         const note = groupNoteText(group, run.rows);
         if (note) {
@@ -1177,7 +1203,8 @@ export default function PagelessViewer({ value, parameters = {},
                       className="center" title={span.label}
                       data-col-group={span.key}
                       style={{ ...headStyle,
-                        top: depth * 33 }}>
+                        top: groupRowTop(depth),
+                        height: groupRowHeights[depth] }}>
                       {span.label}
                     </th>
                   ))}
@@ -1204,7 +1231,7 @@ export default function PagelessViewer({ value, parameters = {},
                     : undefined}
                   style={{ ...headStyle,
                     ...tableCellCss(leaf.column, "headerCell"),
-                    top: groupDepths * 33,
+                    top: groupRowTop(groupDepths),
                     textAlign: leaf.headerAlign.toLowerCase() as
                       "left" | "center" | "right" | "justify",
                     verticalAlign: leaf.verticalAlign.toLowerCase() as

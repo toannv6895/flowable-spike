@@ -246,6 +246,7 @@ const QUICK_CREATE: { type: ModelType; label: string }[] = [
   { type: 'form', get label() { return tr('common.form'); } },
   { type: 'page', get label() { return tr('common.page'); } },
   { type: 'service', get label() { return tr('common.service'); } },
+  { type: 'report', get label() { return tr('api.report'); } },
 ];
 
 function describe(e: unknown): string {

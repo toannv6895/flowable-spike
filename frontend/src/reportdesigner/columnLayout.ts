@@ -149,7 +149,7 @@ const plainText = (text: string) =>
 export function headerLines(label: string, widthMm: number,
   cellPaddingMm = DEFAULT_CELL_PADDING_MM): number {
   if (!(label ?? "").trim()) return 1;
-  const available = Math.max(1, widthMm - cellPaddingMm);
+  const available = Math.max(1, widthMm - cellPaddingMm - 0.8);
   let lines = 0;
   for (const paragraph of label.split("\n")) {
     const plain = plainText(paragraph).trim();
@@ -432,6 +432,8 @@ export type ColumnContent = {
   desiredMm: number;
   floorMm: number;
   numeric: boolean;
+  headerMm?: number;
+  headerFloorMm?: number;
 };
 
 export function shrinkPriorityOf(
@@ -489,14 +491,20 @@ export function contentProfileFromRows(
           measureTextMm(segment, false) + paddingMm);
       }
     }
+    // Border pens + pt rounding safety, mirror of the server
+    // HEADER_SAFETY_MM: exact-fit headers wrap in print.
     const headerFull = measureTextMm(column.label ?? "", true)
-      + paddingMm;
+      + paddingMm + 0.8;
     const headerMm = headerFull <= 45 ? headerFull
       : Math.max(...(column.label ?? "").split(/\s+/)
           .map((w) => measureTextMm(w, true) + paddingMm), 5);
+    const headerFloor = Math.max(0,
+      ...intrinsicSegments(column.label ?? "")
+        .map((seg) => measureTextMm(seg, true) + paddingMm + 0.8));
     if (widths.length === 0) {
       const floor = Math.max(5, Math.min(headerMm, 45));
-      out.set(column.key, { desiredMm: floor, floorMm: floor, numeric });
+      out.set(column.key, { desiredMm: floor, floorMm: floor, numeric,
+        headerMm, headerFloorMm: headerFloor });
       continue;
     }
     widths.sort((a, b) => a - b);
@@ -510,17 +518,16 @@ export function contentProfileFromRows(
           true) + paddingMm);
     }
     desired = Math.max(desired, Math.min(headerMm, 45));
-    const headerFloor = Math.max(0,
-      ...intrinsicSegments(column.label ?? "")
-        .map((seg) => measureTextMm(seg, true) + paddingMm));
     const floorMm = numeric
-      ? Math.max(10, desired * 0.45)
+      ? Math.max(10, desired * 0.45, headerFloor)
       : Math.max(5, Math.min(28,
           Math.min(Math.max(longestWord, headerFloor), desired)));
     out.set(column.key, {
       desiredMm: Math.round(desired * 10) / 10,
       floorMm: Math.round(floorMm * 10) / 10,
       numeric,
+      headerMm: Math.round(headerMm * 10) / 10,
+      headerFloorMm: Math.round(headerFloor * 10) / 10,
     });
   }
   return out;
@@ -630,12 +637,14 @@ export function solveTableLayout(
       const max = spec.column.maxWidth?.value ?? 0;
       if (max > 0) cap = Math.min(cap, max);
       const floorBound = Math.max(
-        Math.min(content.floorMm, cap),
+        Math.min(Math.max(content.floorMm,
+          content.headerFloorMm ?? 0), cap),
         Math.min(authoredWidth * 0.6, cap));
       target[i] = Math.max(floorBound,
         Math.min(content.desiredMm, cap));
       spec.min = Math.min(target[i], Math.max(
-        Math.min(content.floorMm, cap),
+        Math.min(Math.max(content.floorMm,
+          content.headerFloorMm ?? 0), cap),
         spec.column.minWidth !== undefined
           ? Math.min(spec.column.minWidth.value, cap) : 0));
       spec.base = target[i];
@@ -643,6 +652,25 @@ export function solveTableLayout(
     });
     let pool = usableLeaves
       - width.reduce((a, b) => a + b, 0);
+    // Fund one-line headers before extreme content tails (server
+    // mirror): "Số lượng" must not wrap because a money maximum
+    // claimed the surplus first.
+    if (pool > EPS) {
+      const headerTarget = specs.map((spec, i) => Math.min(
+        target[i], contentProfile.get(spec.column.key)?.headerMm ?? 0));
+      const headerNeed = headerTarget.reduce((total, value, i) =>
+        value > width[i] ? total + value - width[i] : total, 0);
+      if (headerNeed > EPS) {
+        const grant = Math.min(pool, headerNeed);
+        specs.forEach((_spec, i) => {
+          if (headerTarget[i] > width[i]) {
+            width[i] += grant * (headerTarget[i] - width[i])
+              / headerNeed;
+          }
+        });
+        pool -= grant;
+      }
+    }
     for (let tier = 0; tier <= 2 && pool > EPS; tier++) {
       const needTotal = specs.reduce((total, spec, i) =>
         spec.priority === tier && target[i] > width[i]

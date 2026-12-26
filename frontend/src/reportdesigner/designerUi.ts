@@ -149,6 +149,7 @@ const PARAM_TYPE_KEYS: Record<string, ModelMessageKey> = {
   DATE: "reportDesigner.fieldTypeDate",
   DATETIME: "reportDesigner.fieldTypeDateTime",
   SELECT: "reportDesigner.paramTypeSelect",
+  IMAGE_REF: "reportDesigner.paramTypeImage",
 };
 
 export function paramTypeLabel(type: string): string | undefined {

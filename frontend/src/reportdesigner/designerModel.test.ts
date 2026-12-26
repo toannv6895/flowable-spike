@@ -207,17 +207,16 @@ describe("designerModel", () => {
       kind: "FUNCTION", function: "SUM",
       args: [{ kind: "FIELD", ref: "amount" }],
     });
-    const variable = def.variables?.[0];
-    expect(variable?.calculation).toBe("SUM");
-    expect(variable?.resetScope).toBe("GROUP");
-    expect(variable?.resetGroup).toBe(def.groups?.[0].key);
-    const footer = def.bands.find((b) => b.type === "GROUP_FOOTER");
-    expect(footer?.elements.some(
-      (e) => e.expression?.kind === "VARIABLE")).toBe(true);
+    const wizardTable = def.bands.find((b) => b.type === "DETAIL")
+      ?.elements.find((e) => e.type === "TABLE");
+    expect(wizardTable?.table?.columns.find(
+      (c) => c.key === "amount")?.groupFooterExpression?.function)
+      .toBe("SUM");
+    expect(wizardTable?.table?.groupFooterLabel?.text).toBeTruthy();
     expect(validateLocal(def)).toEqual([]);
   });
 
-  it("addTotal grand writes footer, group writes reset variable", () => {
+  it("addTotal grand writes footer, group writes column expression", () => {
     const base = invoice();
     const table = defaultElement("TABLE", base);
     let def = addElement(base, "detail", table);

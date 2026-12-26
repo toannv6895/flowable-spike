@@ -215,7 +215,7 @@ export function TableWizard({ open, def, onCancel, onOk }: {
       )}
       {step === 1 && (
         <div className="rd-wizard-single">
-          {[0, 1].map((level) => (
+          {[0, 1, 2].map((level) => (
             <label key={level} className="rd-row">
               <span>{t('reportPanels.tableGroupLevel', [level + 1])}</span>
               <Select size="small" allowClear showSearch
@@ -230,7 +230,7 @@ export function TableWizard({ open, def, onCancel, onOk }: {
                   const next = [...groups];
                   if (fieldKey) next[level] = fieldKey;
                   else next.splice(level, 1);
-                  setGroups(next.filter(Boolean).slice(0, 2));
+                  setGroups(next.filter(Boolean).slice(0, 3));
                 }} />
             </label>
           ))}

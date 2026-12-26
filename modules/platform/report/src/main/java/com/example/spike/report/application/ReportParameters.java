@@ -30,7 +30,7 @@ public final class ReportParameters {
             Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$");
     private static final Set<String> TYPES = Set.of(
             "STRING", "NUMBER", "BOOLEAN", "DATE", "DATETIME",
-            "ENUM", "RECORD_REF");
+            "ENUM", "RECORD_REF", "IMAGE_REF");
     private static final Set<String> SYSTEM_KEYS = Set.of(
             "REPORT_PARAMETERS_MAP", "JASPER_REPORTS_CONTEXT",
             "JASPER_REPORT", "REPORT_CONNECTION", "REPORT_MAX_COUNT",
@@ -115,6 +115,7 @@ public final class ReportParameters {
         try {
             return switch (type) {
                 case "STRING" -> stringValue(key, value);
+                case "IMAGE_REF" -> imageValue(key, value);
                 case "RECORD_REF" -> {
                     String text = stringValue(key, value);
                     if (!RECORD_REF.matcher(text).matches()) {
@@ -148,6 +149,18 @@ public final class ReportParameters {
         } catch (RuntimeException e) {
             throw new Refused("Giá trị tham số không hợp lệ: " + key);
         }
+    }
+
+    static String imageValue(String key, Object value) {
+        if (value instanceof Map<?, ?> || value instanceof List<?>) {
+            throw new Refused("Giá trị tham số không hợp lệ: " + key);
+        }
+        String text = String.valueOf(value).trim();
+        if (text.length() > 7_000_000 || !text.matches(
+                "data:image/(png|jpeg|gif);base64,[A-Za-z0-9+/=\\s]+")) {
+            throw new Refused("Tham số ảnh không hợp lệ: " + key);
+        }
+        return text;
     }
 
     static String stringValue(String key, Object value) {

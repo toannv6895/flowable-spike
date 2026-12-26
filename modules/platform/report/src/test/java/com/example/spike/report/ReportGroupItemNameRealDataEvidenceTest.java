@@ -417,9 +417,9 @@ class ReportGroupItemNameRealDataEvidenceTest {
         evidence("realdata-merge-rows.docx", docx);
 
         String pdfText = pdfText(pdf);
-        assertEquals(1, count(pdfText, "Bút bi Thiên Long"),
+        assertEquals(2, count(pdfText, "Bút bi Thiên Long"),
                 pdfText);
-        assertEquals(1, count(pdfText, "Giấy A4 Double A"), pdfText);
+        assertEquals(2, count(pdfText, "Giấy A4 Double A"), pdfText);
         assertTrue(pdfText.contains("300.000"), pdfText);
         assertTrue(pdfText.contains("455.000"), pdfText);
         assertTrue(pdfText.contains("755.000"), pdfText);
@@ -433,14 +433,14 @@ class ReportGroupItemNameRealDataEvidenceTest {
         String sheet = xlsxXml.entrySet().stream()
                 .filter(e -> e.getKey().startsWith("xl/worksheets/"))
                 .map(Map.Entry::getValue).findFirst().orElse("");
-        assertEquals(1, count(shared, "Bút bi Thiên Long"), shared);
+        assertEquals(2, count(shared, "Bút bi Thiên Long"), shared);
         assertTrue(sheet.contains("<mergeCell"), sheet);
         assertFalse(sheet.contains("<f>"), sheet);
         assertFalse(shared.contains("987654321"), shared);
 
         String docxXml = zipXml(docx).getOrDefault(
                 "word/document.xml", "");
-        assertEquals(1, count(docxXml, "Bút bi Thiên Long"));
+        assertEquals(2, count(docxXml, "Bút bi Thiên Long"));
         assertTrue(docxXml.contains("vMerge"), "docx vMerge");
         assertTrue(docxXml.contains("755.000")
                 || docxXml.contains("755000"), "docx grand total");

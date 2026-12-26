@@ -1171,9 +1171,8 @@ public final class ReportDefinitionValidator {
         String ref = str(expression.get("ref"));
         String refType = "FIELD".equals(kind)
                 ? ctx.fieldTypes.get(ref) : ctx.parameterTypes.get(ref);
-        boolean typeOk = "FIELD".equals(kind)
-                ? ("IMAGE_REF".equals(refType) || "STRING".equals(refType))
-                : "STRING".equals(refType);
+        boolean typeOk = "IMAGE_REF".equals(refType)
+                || "STRING".equals(refType);
         if (refType != null && !typeOk) {
             ctx.error("REPORT_IMAGE_SOURCE", path + ".expression",
                     "Trường/tham số ảnh phải có kiểu IMAGE_REF hoặc STRING");

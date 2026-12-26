@@ -17,7 +17,6 @@ import {
   type PagelessSection,
   type ReportGroup,
   type ReportStyle,
-  type ReportVariable,
   type TableColumn,
 } from "./reportTypes";
 import { intlLocale } from "../i18n";
@@ -208,12 +207,20 @@ export function defaultElement(
         map: { latitudeField: lat, longitudeField: lng, labelField: textField || undefined },
       };
     }
-    case "BARCODE":
+    case "BARCODE": {
+      // CODE128 cannot encode Vietnamese text: default to a
+      // code-like field (itemCode/sku/ma...) instead of the first
+      // text field, which made export fail on real data.
+      const codeField = def.dataset.fields.find((f) =>
+        /code|sku|barcode|maHang|ma_hang/i.test(f.key))?.key
+        ?? def.dataset.fields.find((f) => f.type === "STRING")?.key
+        ?? anyField;
       return {
         ...base, width: w(64), height: mm(22),
-        expression: fieldExpr(anyField),
+        expression: fieldExpr(codeField),
         barcode: { symbology: "CODE128", showText: true },
       };
+    }
     case "QR_CODE":
       return {
         ...base, width: w(32), height: mm(32),
@@ -275,14 +282,37 @@ export function addElement(
   bandKey: string,
   element: ReportElement,
 ): ReportDefinition {
-  return mapBand(def, bandKey, (b) => ({
-    ...b,
-    // Grow the band to contain the new element: a 72mm chart dropped
-    // in a 12mm summary band must not spill over the page footer.
-    height: mm(Math.max(b.height.value,
-      element.y.value + element.height.value)),
-    elements: [...b.elements, element],
-  }));
+  return mapBand(def, bandKey, (b) => {
+    // Place below anything the new element would overlap: palette
+    // clicks author at (0,0), so adding chart/barcode/QR to a band
+    // that already has content stacked them all at the origin and
+    // the flow validator refused the whole report as overlapping.
+    let y = element.y.value;
+    let moved = true;
+    while (moved) {
+      moved = false;
+      for (const other of b.elements) {
+        const overlapX = element.x.value < other.x.value + other.width.value
+          && other.x.value < element.x.value + element.width.value;
+        const overlapY = y < other.y.value + other.height.value
+          && other.y.value < y + element.height.value;
+        if (overlapX && overlapY) {
+          y = round1(other.y.value + other.height.value + 1);
+          moved = true;
+        }
+      }
+    }
+    const placed = y === element.y.value ? element
+      : { ...element, y: mm(y) };
+    return {
+      ...b,
+      // Grow the band to contain the new element: a 72mm chart dropped
+      // in a 12mm summary band must not spill over the page footer.
+      height: mm(Math.max(b.height.value,
+        placed.y.value + placed.height.value)),
+      elements: [...b.elements, placed],
+    };
+  });
 }
 
 export function removeElement(
@@ -1169,12 +1199,22 @@ function ensureGroupBands(
   groups: ReportGroup[],
   table?: ReportElement,
 ): ReportDefinition {
-  let bands = def.bands.filter((b) =>
-    (b.type !== "GROUP_HEADER" && b.type !== "GROUP_FOOTER")
-    || groups.some((g) => g.key === b.groupKey));
+  let bands = def.bands.filter((b) => {
+    if (b.type !== "GROUP_HEADER" && b.type !== "GROUP_FOOTER") {
+      return true;
+    }
+    const group = groups.find((g) => g.key === b.groupKey);
+    if (!group) return false;
+    // MERGE_ROWS has no master header band: the server validator
+    // rejects GROUP_HEADER on a merge group, so switching mode in
+    // the designer must remove it, not leave a broken definition.
+    return !(b.type === "GROUP_HEADER"
+      && group.displayMode === "MERGE_ROWS");
+  });
   for (const group of groups) {
     const field = def.dataset.fields.find((f) => f.key === group.field);
-    if (!bands.some((b) => b.type === "GROUP_HEADER" && b.groupKey === group.key)) {
+    if (group.displayMode !== "MERGE_ROWS"
+        && !bands.some((b) => b.type === "GROUP_HEADER" && b.groupKey === group.key)) {
       bands = [...bands, {
         key: nextKey("groupheader"), type: "GROUP_HEADER", groupKey: group.key,
         height: mm(8),
@@ -1261,73 +1301,64 @@ export function setGroups(
   return ensureGroupBands(withSort, groups);
 }
 
-function columnX(table: ReportElement, fieldKey: string): { x: number; width: number } {
-  let x = table.x.value;
-  for (const column of table.table?.columns ?? []) {
-    if (column.key === fieldKey) return { x, width: column.width.value };
-    x += column.width.value;
-  }
-  return { x: table.x.value, width: 40 };
-}
-
-function upsertGroupTotal(
-  def: ReportDefinition,
-  table: ReportElement,
-  total: TotalSpec,
+/** Static logo/image from the designer: the uploaded image is
+ *  stored as an IMAGE_REF parameter default (data URI, PNG/JPEG/
+ *  GIF only, server gate re-checks format/size) and the IMAGE
+ *  element binds to that parameter. No URL is ever stored. */
+export function setStaticImage(
+  def: ReportDefinition, bandKey: string, elementKey: string,
+  dataUri: string,
 ): ReportDefinition {
-  const group = (def.groups ?? []).find((g) => g.key === total.groupKey)
-    ?? def.groups?.[0];
-  if (!group) return def;
-  const variableKey = `total_${total.aggregate.toLowerCase()}_`
-    + `${total.fieldKey.replace(/[^A-Za-z0-9_]/g, "_")}_${group.key}`.slice(0, 64);
-  const variable: ReportVariable = {
-    key: variableKey, calculation: total.aggregate,
-    resetScope: "GROUP", resetGroup: group.key, evaluationTime: "NOW",
-    expression: { kind: "FIELD", ref: total.fieldKey },
-  };
-  const variables = [
-    ...(def.variables ?? []).filter((v) => v.key !== variableKey), variable,
+  if (!/^data:image\/(png|jpeg|gif);base64,/.test(dataUri)) {
+    return def;
+  }
+  const paramKey = `logo_${elementKey.replace(/[^A-Za-z0-9_]/g, "_")}`
+    .slice(0, 64);
+  const parameters = [
+    ...(def.parameters ?? []).filter((p) => p.key !== paramKey),
+    { key: paramKey, label: modelT("reportDesigner.paramTypeImage"),
+      type: "IMAGE_REF", required: false, defaultValue: dataUri },
   ];
-  let next: ReportDefinition = { ...def, variables };
-  next = ensureGroupBands(next, next.groups ?? [], table);
-  const footer = next.bands.find(
-    (b) => b.type === "GROUP_FOOTER" && b.groupKey === group.key);
-  if (!footer) return next;
-  const pos = columnX(table, total.fieldKey);
-  const existing = footer.elements.find(
-    (e) => e.expression?.kind === "VARIABLE" && e.expression.ref === variableKey);
-  const element: ReportElement = {
-    key: existing?.key ?? nextKey("field"), type: "FIELD",
-    expression: { kind: "VARIABLE", ref: variableKey },
-    format: def.dataset.fields.find((f) => f.key === total.fieldKey)?.format
-      ?? "#,##0",
-    x: mm(round1(pos.x)), y: mm(1), width: mm(round1(pos.width)), height: mm(6),
-  };
-  // The seed label is report content written in the locale active
-  // when it was created; recognise every locale's seed so switching
-  // language never duplicates it.
-  const groupTotalSeeds = Object.values(modelMessages)
-    .map((table) => table["reportDesigner.seedGroupTotal"]);
-  const labelExists = footer.elements.some(
-    (e) => e.type === "TEXT"
-      && groupTotalSeeds.some((seed) => (e.text ?? "").startsWith(seed)));
-  const elements = [
-    ...footer.elements.filter((e) => e.key !== element.key),
-    ...(labelExists ? [] : [{
-      key: nextKey("text"), type: "TEXT" as const,
-      text: modelT("reportDesigner.seedGroupTotal"),
-      x: mm(0), y: mm(1), width: mm(36), height: mm(6),
-    }]),
-    element,
-  ];
-  return updateBand(next, footer.key, {
-    height: mm(Math.max(footer.height.value, 8)), elements,
+  const withParam = { ...def, parameters };
+  return updateElement(withParam, bandKey, elementKey, {
+    expression: { kind: "PARAMETER", ref: paramKey },
   });
 }
 
-/** Add Total by scope: GRAND writes the table footer expression (summary
- * band server-side); GROUP writes a reset-by-group variable into the
- * group footer at the column's x position. */
+/** Switch one group's display mode the way the server contract
+ *  requires: MERGE_ROWS drops the GROUP_HEADER band and merges
+ *  only columns bound directly to the group field; MASTER_DETAIL
+ *  recreates the master header band. */
+export function setGroupDisplayMode(
+  def: ReportDefinition, groupKey: string,
+  displayMode: "MASTER_DETAIL" | "MERGE_ROWS",
+): ReportDefinition {
+  const group = (def.groups ?? []).find((g) => g.key === groupKey);
+  if (!group) return def;
+  const detail = def.bands.find((b) => b.type === "DETAIL");
+  const columns = detail?.elements.find((e) => e.type === "TABLE")
+    ?.table?.columns ?? [];
+  const mergeable = columns.filter((c) => c.visible !== false
+    && !c.dynamic && c.expression?.kind === "FIELD"
+    && c.expression.ref === group.field
+    && !def.dataset.fields.find((f) => f.key === group.field)
+      ?.sensitive);
+  const kept = (group.mergeColumnKeys ?? []).filter((key) =>
+    mergeable.some((c) => c.key === key));
+  const groups = (def.groups ?? []).map((g) => g.key === groupKey
+    ? { ...g, displayMode,
+        mergeColumnKeys: displayMode === "MERGE_ROWS"
+          ? (kept.length ? kept
+              : mergeable[0] ? [mergeable[0].key] : [])
+          : undefined }
+    : g);
+  return ensureGroupBands({ ...def, groups }, groups);
+}
+
+/** Add Total by scope: GRAND writes the table footer expression;
+ * GROUP writes the column groupFooterExpression so the Cộng row
+ * shares the table geometry (header/detail/footer one grid) in
+ * canvas, Pageless and PDF/XLSX/DOCX. */
 export function addTotal(
   def: ReportDefinition,
   bandKey: string,
@@ -1337,19 +1368,40 @@ export function addTotal(
   const table = def.bands.find((b) => b.key === bandKey)
     ?.elements.find((e) => e.key === tableKey);
   if (!table?.table) return def;
-  if (total.scope === "GRAND") {
-    const columns = table.table.columns.map((column) =>
-      column.key === total.fieldKey ? {
-        ...column,
+  const columns = table.table.columns.map((column) =>
+    column.key === total.fieldKey ? {
+      ...column,
+      ...(total.scope === "GRAND" ? {
         footerExpression: {
           kind: "FUNCTION" as const, function: total.aggregate,
           args: [{ kind: "FIELD" as const, ref: total.fieldKey }],
         },
-      } : column);
-    return updateElement(def, bandKey, tableKey,
-      { table: { ...table.table, columns } });
-  }
-  return upsertGroupTotal(def, table, total);
+      } : {
+        groupFooterExpression: {
+          kind: "FUNCTION" as const, function: total.aggregate,
+          args: [{ kind: "FIELD" as const, ref: total.fieldKey }],
+        },
+      }),
+    } : column);
+  const firstTotal = columns.findIndex((c) =>
+    c.groupFooterExpression || c.footerExpression);
+  return updateElement(def, bandKey, tableKey, {
+    table: { ...table.table, columns,
+      ...(total.scope === "GROUP"
+          && !table.table.groupFooterLabel?.text ? {
+        groupFooterLabel: {
+          text: modelT("reportDesigner.seedGroupTotal"),
+          colSpan: Math.max(1, firstTotal),
+        },
+      } : {}),
+      ...(total.scope === "GRAND"
+          && !table.table.footerLabel?.text ? {
+        footerLabel: {
+          text: modelT("reportDesigner.seedGrandTotal"),
+          colSpan: Math.max(1, firstTotal),
+        },
+      } : {}) },
+  });
 }
 
 export function removeTotal(
@@ -1370,13 +1422,20 @@ export function removeTotal(
     return updateElement(def, bandKey, tableKey,
       { table: { ...table.table, columns } });
   }
+  const cleared = updateElement(def, bandKey, tableKey, {
+    table: { ...table.table,
+      columns: table.table.columns.map((column) =>
+        column.key === fieldKey
+          ? { ...column, groupFooterExpression: undefined }
+          : column) },
+  });
   const variableKeys = new Set((def.variables ?? [])
     .filter((v) => v.resetScope === "GROUP"
       && (!groupKey || v.resetGroup === groupKey)
       && v.expression?.ref === fieldKey)
     .map((v) => v.key));
   return {
-    ...def,
+    ...cleared,
     variables: (def.variables ?? []).filter((v) => !variableKeys.has(v.key)),
     bands: def.bands.map((b) => ({
       ...b,
@@ -1474,7 +1533,9 @@ export function applyTableWizard(
       ...detail.elements.filter((e) => e.type !== "TABLE"), table,
     ],
   });
-  for (const total of groupTotals) next = upsertGroupTotal(next, table, total);
+  for (const total of groupTotals) {
+    next = addTotal(next, detail.key, table.key, total);
+  }
   return { def: orderBands(next), ref: { bandKey: detail.key, elementKey: table.key } };
 }
 
@@ -1706,11 +1767,11 @@ export function migrateFlowLayout(
   return next;
 }
 
-/** Subtotal label text (mirror of server slice A): an authored
- *  {group} placeholder is substituted with the group value, and
- *  with more than one group level the value is appended so
- *  period/customer/region subtotals are distinguishable. A
- *  single-group label is left exactly as authored. */
+/** Subtotal label text (mirror of server): an authored {group}
+ *  placeholder is substituted; a bare generic label (generic /
+ *  "Subtotal") carries the group value so sequential group
+ *  subtotals are distinguishable from the grand total; a specific
+ *  authored label is left exactly as authored. */
 export function subtotalLabelText(
   label: string | undefined, groupValue: unknown,
   multiLevel: boolean,
@@ -1720,7 +1781,15 @@ export function subtotalLabelText(
   if (label.includes("{group}")) {
     return label.split("{group}").join(value);
   }
-  return multiLevel && value ? `${label} ${value}` : label;
+  const genericLabels = new Set([
+    modelMessages.vi["reportDesigner.genericGroupSubtotal"],
+    modelMessages.vi["reportDesigner.genericGroupTotal"],
+    modelMessages.en["reportDesigner.genericGroupSubtotal"],
+    modelMessages.en["reportDesigner.genericGroupTotal"],
+  ].map((v) => v.toLowerCase()));
+  const generic = genericLabels.has(label.trim().toLowerCase());
+  return (generic || multiLevel) && value
+    ? `${label} ${value}` : label;
 }
 
 /* ------------------------------------------------------------------ */

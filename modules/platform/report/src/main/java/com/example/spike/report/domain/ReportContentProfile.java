@@ -77,7 +77,12 @@ public final class ReportContentProfile {
     /** Measured content for one column, all widths in mm and
      *  already including cell padding. */
     public record ColumnContent(double desiredMm, double floorMm,
-                                boolean numeric) {
+                                boolean numeric, double headerMm,
+                                double headerFloorMm) {
+        public ColumnContent(double desiredMm, double floorMm,
+                             boolean numeric) {
+            this(desiredMm, floorMm, numeric, 0, 0);
+        }
     }
 
     private ReportContentProfile() {
@@ -426,7 +431,8 @@ public final class ReportContentProfile {
             double floor = Math.max(5,
                     Math.min(intrinsic.desiredMm(), 45));
             return new ColumnContent(round1(floor), round1(floor),
-                    numeric);
+                    numeric, intrinsic.headerMm(),
+                    intrinsic.headerFloorMm());
         }
         double desired = intrinsic.desiredMm();
         // Footer/group totals print bold in the same column: the
@@ -472,10 +478,14 @@ public final class ReportContentProfile {
                 // to 45% of its measured width (about 4pt at the
                 // 9pt cell default) before its tail could clip.
                 // Extreme money therefore scales, never truncates.
-                ? Math.max(10, desired * 0.45)
+                // The header's longest word still floors the
+                // column: scaling data must not crush its label.
+                ? Math.max(Math.max(10, desired * 0.45),
+                        intrinsic.headerFloorMm())
                 : Math.min(intrinsic.floorMm(), desired);
         return new ColumnContent(round1(desired), round1(floor),
-                numeric || dated);
+                numeric || dated, intrinsic.headerMm(),
+                intrinsic.headerFloorMm());
     }
 
     /** Contiguous runs per group level: Jasper breaks a group

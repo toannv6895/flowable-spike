@@ -48,6 +48,8 @@ public final class ReportIntrinsicSizing {
     public static final double NUMERIC_FLOOR_RATIO = 0.45;
     /** Absolute floor for a numeric column, mm. */
     public static final double MIN_NUMERIC_FLOOR_MM = 10.0;
+    /** Border pens + pt rounding Jasper subtracts from a cell. */
+    public static final double HEADER_SAFETY_MM = 0.8;
 
     /** Characters after which print may break a text run. The
      *  separator stays with the segment before it, matching how
@@ -71,7 +73,16 @@ public final class ReportIntrinsicSizing {
                                   double p95Mm,
                                   double floorMm,
                                   double desiredMm,
-                                  boolean oneLine) {
+                                  boolean oneLine,
+                                  double headerMm,
+                                  double headerFloorMm) {
+        public ColumnIntrinsic(double minContentMm,
+                               double maxContentMm, double p95Mm,
+                               double floorMm, double desiredMm,
+                               boolean oneLine) {
+            this(minContentMm, maxContentMm, p95Mm, floorMm,
+                    desiredMm, oneLine, 0, 0);
+        }
     }
 
     /**
@@ -189,20 +200,34 @@ public final class ReportIntrinsicSizing {
                 : maxWidths.get(Math.min(maxWidths.size() - 1,
                         (int) Math.ceil(maxWidths.size() * 0.95)
                                 - 1));
-        double headerDesired = Math.min(header.maxContentMm(),
-                MAX_HEADER_DESIRED_MM);
+        // Exact-fit headers wrap in Jasper once border pens and
+        // pt rounding are subtracted ("Số lượng" solved at its
+        // measured width, printed as "Số" under CUT_TEXT). Carry
+        // a small safety margin so a funded one-line header
+        // really prints on one line.
+        double headerDesired = Math.min(header.maxContentMm()
+                + HEADER_SAFETY_MM, MAX_HEADER_DESIRED_MM);
         double desired = oneLine
                 ? Math.max(maxContent, headerDesired)
                 : Math.max(p95, headerDesired);
+        // Header min-content is a hard floor even for numeric
+        // columns: the scale-font ratio may shrink a long amount,
+        // but it must never crush "Số lượng" below its longest
+        // word. Header max-content is carried separately so the
+        // solver can fund a one-line header before funding an
+        // extreme numeric tail.
         double floor = oneLine
-                ? Math.max(MIN_NUMERIC_FLOOR_MM,
-                        desired * NUMERIC_FLOOR_RATIO)
+                ? Math.max(Math.max(MIN_NUMERIC_FLOOR_MM,
+                        desired * NUMERIC_FLOOR_RATIO),
+                        header.minContentMm())
                 : Math.max(MIN_FLOOR_MM,
                         Math.min(MAX_FLOOR_MM,
                                 Math.min(minContent, desired)));
         return new ColumnIntrinsic(round1(minContent),
                 round1(maxContent), round1(p95), round1(floor),
-                round1(desired), oneLine);
+                round1(desired), oneLine,
+                round1(headerDesired),
+                round1(header.minContentMm() + HEADER_SAFETY_MM));
     }
 
     /** Sum of column floors: when this exceeds the usable width

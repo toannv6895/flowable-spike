@@ -57,7 +57,20 @@ public final class ReportColumnLayout {
                          boolean sensitive, double maxMm,
                          boolean explicitMin,
                          double contentMm, double contentFloorMm,
-                         int shrinkPriority) {
+                         int shrinkPriority, double headerMm,
+                         double headerFloorMm) {
+        public Column(String key, String label, double minMm,
+                      double preferredMm, boolean fixed,
+                      double flexWeight, boolean allowWrap,
+                      boolean allowShrink, boolean visible,
+                      boolean sensitive, double maxMm,
+                      boolean explicitMin, double contentMm,
+                      double contentFloorMm, int shrinkPriority) {
+            this(key, label, minMm, preferredMm, fixed, flexWeight,
+                    allowWrap, allowShrink, visible, sensitive, maxMm,
+                    explicitMin, contentMm, contentFloorMm,
+                    shrinkPriority, 0, 0);
+        }
         public Column(String key, String label, double minMm,
                       double preferredMm, boolean fixed,
                       double flexWeight, boolean allowWrap,
@@ -372,12 +385,14 @@ public final class ReportColumnLayout {
                     cap = Math.min(cap, column.maxMm());
                 }
                 double floorBound = Math.max(
-                        Math.min(column.contentFloorMm(), cap),
+                        Math.min(Math.max(column.contentFloorMm(),
+                                column.headerFloorMm()), cap),
                         Math.min(authoredWidth * 0.6, cap));
                 target[i] = Math.max(floorBound,
                         Math.min(column.contentMm(), cap));
                 min[i] = Math.min(target[i], Math.max(
-                        Math.min(column.contentFloorMm(), cap),
+                        Math.min(Math.max(column.contentFloorMm(),
+                                column.headerFloorMm()), cap),
                         column.explicitMin()
                                 ? Math.min(column.minMm(), cap) : 0));
                 if (target[i] < authoredWidth) {
@@ -387,6 +402,35 @@ public final class ReportColumnLayout {
                 }
             }
             double pool = usableMm - sum(base);
+            // Fund one-line headers before extreme content tails:
+            // a short label such as "Số lượng" / "Tính toán" must
+            // not wrap merely because a money column's maximum
+            // value claimed the whole surplus first. When the pool
+            // cannot fund every header, headers wrap and the
+            // compiler equalises the header row height instead.
+            if (pool > EPS) {
+                double headerNeed = 0;
+                for (int i = 0; i < n; i++) {
+                    double headerTarget = Math.min(target[i],
+                            visible.get(i).headerMm());
+                    if (headerTarget > base[i]) {
+                        headerNeed += headerTarget - base[i];
+                    }
+                }
+                if (headerNeed > EPS) {
+                    double grant = Math.min(pool, headerNeed);
+                    for (int i = 0; i < n; i++) {
+                        double headerTarget = Math.min(target[i],
+                                visible.get(i).headerMm());
+                        if (headerTarget > base[i]) {
+                            base[i] += grant
+                                    * (headerTarget - base[i])
+                                    / headerNeed;
+                        }
+                    }
+                    pool -= grant;
+                }
+            }
             if (pool > EPS) {
                 for (int tier = 0; tier <= 2 && pool > EPS; tier++) {
                     double needTotal = 0;
@@ -904,7 +948,11 @@ public final class ReportColumnLayout {
         if (label == null || label.isBlank()) {
             return 1;
         }
-        double available = Math.max(1, widthMm - cellPaddingMm);
+        // Border pens + pt rounding: an exact-fit label wraps in
+        // print, so line estimation keeps the same safety margin
+        // the intrinsic sizer funds.
+        double available = Math.max(1, widthMm - cellPaddingMm
+                - ReportIntrinsicSizing.HEADER_SAFETY_MM);
         int lines = 0;
         for (String paragraph : Normalizer.normalize(label,
                 Normalizer.Form.NFC).split("\\n", -1)) {

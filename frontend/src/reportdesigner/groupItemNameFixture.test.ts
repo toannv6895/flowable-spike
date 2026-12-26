@@ -125,12 +125,15 @@ function groupItemNameFixture(
             { expression: field("docDate"),
               format: "dd/MM/yyyy" }),
         ] },
-      { key: "groupHeader", type: "GROUP_HEADER", groupKey: "gItem",
-        height: mm(10), elements: [
-          el("ghLabel", "TEXT", 0, 1, 30, 6, { text: "Tên hàng:" }),
-          el("ghValue", "FIELD", 32, 1, 154, 6,
-            { expression: field("itemName") }),
-        ] },
+      ...(displayMode === "MASTER_DETAIL" ? [
+        { key: "groupHeader", type: "GROUP_HEADER" as const,
+          groupKey: "gItem", height: mm(10), elements: [
+            el("ghLabel", "TEXT", 0, 1, 30, 6,
+              { text: "Tên hàng:" }),
+            el("ghValue", "FIELD", 32, 1, 154, 6,
+              { expression: field("itemName") }),
+          ] },
+      ] : []),
       { key: "detail", type: "DETAIL", height: mm(56), elements: [
         el("lines", "TABLE", 0, 0, 186, 50, {
           table: {

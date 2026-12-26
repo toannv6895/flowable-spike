@@ -1119,8 +1119,17 @@ public final class JasperDesignCompiler {
                 String text = str(element.get("text")) == null ? ""
                         : str(element.get("text"));
                 if (ReportPlaceholder.hasPlaceholder(text)) {
+                    java.util.Set<String> groupFields = list(
+                            ctx.definition().get("groups")).stream()
+                            .map(g -> str(g.get("field")))
+                            .filter(java.util.Objects::nonNull)
+                            .collect(java.util.stream.Collectors
+                                    .toSet());
                     JRDesignTextField field = textField(
-                            ReportPlaceholder.jasperExpression(text),
+                            ReportPlaceholder.jasperExpression(text,
+                                    groupFields,
+                                    emptyGroupLabel(
+                                            ctx.definition())),
                             x, y, width, height, style, null,
                             str(element.get("align")), element);
                     group.accept(field);
@@ -1998,9 +2007,13 @@ public final class JasperDesignCompiler {
         if (role == CellRole.DETAIL) {
             // Border/background of every cell in a row stretches to
             // the tallest (wrapped) cell: no half-height grid boxes
-            // beside a multiline name. Header group spans keep their
-            // own row height, so headers do not stretch.
+            // beside a multiline name.
             cell.setStretchType(StretchTypeEnum.CONTAINER_HEIGHT);
+        } else if (role == CellRole.HEADER) {
+            // Header height is solved as one row (group-span rows
+            // plus tallest leaf row). No element may stretch into
+            // the next header row or shrink below the shared row.
+            cell.setStretchType(StretchTypeEnum.NO_STRETCH);
         } else if (role == CellRole.FOOTER) {
             // A footer row can share its band with a free note row
             // below it (group footer): container-height stretch
@@ -2286,6 +2299,19 @@ public final class JasperDesignCompiler {
                     i == 0 && sttWidth == 0, i == leaves.size() - 1,
                     str(column.get("verticalAlign")), column);
             String mergeGroup = mergeColumns.get(leaf.key());
+            if (mergeGroup != null && !masked) {
+                // A null/blank group value is a real group, not a
+                // rendering hole: print an explicit placeholder so
+                // the first merged cell never looks like lost data.
+                String empty = emptyGroupLabel(ctx.definition());
+                field.setExpression(expression(
+                        "(" + expressionText + " == null || String"
+                                + ".valueOf(" + expressionText
+                                + ").isBlank() ? "
+                                + literal(empty) + " : String.valueOf("
+                                + expressionText + "))"));
+                field.setPattern(null);
+            }
             if (mergeGroup != null) {
                 // MERGE_ROWS anchor: value prints once per group,
                 // no top/bottom pen inside the span; the print
@@ -2348,6 +2374,13 @@ public final class JasperDesignCompiler {
                     headerLines * rowHeight, "base", "CENTER", null,
                     style.headerBold());
             label.setKey("thead:__stt");
+            // Solved header row height is the row contract: a
+            // one-line STT/short label must keep the full row
+            // height beside a wrapped long header, not shrink to
+            // its own text and leave a half-height background.
+            label.setTextAdjust(
+                    net.sf.jasperreports.engine.type.TextAdjustEnum
+                            .CUT_TEXT);
             applyTableCell(label, style, CellRole.HEADER, true,
                     leaves.isEmpty());
             band.addElement(label);
@@ -2362,6 +2395,9 @@ public final class JasperDesignCompiler {
                             * groupRowHeight,
                     "base", "CENTER", null, style.headerBold());
             label.setKey("thead:__span");
+            label.setTextAdjust(
+                    net.sf.jasperreports.engine.type.TextAdjustEnum
+                            .CUT_TEXT);
             applyTableCell(label, style, CellRole.HEADER,
                     span.xMm() <= 0 && sttWidth == 0,
                     span.xMm() + span.widthMm() >= totalMm - 0.01);
@@ -2384,14 +2420,19 @@ public final class JasperDesignCompiler {
                     headerLines * rowHeight, "base", headerAlign, null,
                     style.headerBold());
             String wrap = ReportTableLayout.wrapMode(column);
-            if ("CLIP".equals(wrap) || "ELLIPSIS".equals(wrap)) {
-                label.setTextAdjust(
-                        net.sf.jasperreports.engine.type.TextAdjustEnum
-                                .CUT_TEXT);
-            } else if ("SCALE_FONT".equals(wrap)) {
+            if ("SCALE_FONT".equals(wrap)) {
                 label.setTextAdjust(
                         net.sf.jasperreports.engine.type.TextAdjustEnum
                                 .SCALE_FONT);
+            } else {
+                // WRAP/CLIP/ELLIPSIS headers already carry the
+                // solver's row height (tallest leaf label). CUT_TEXT
+                // keeps every header cell at that one height with
+                // shared top/bottom/border; STRETCH_HEIGHT shrank
+                // short labels to one line and broke the row.
+                label.setTextAdjust(
+                        net.sf.jasperreports.engine.type.TextAdjustEnum
+                                .CUT_TEXT);
             }
             label.setKey("thead:" + leaf.key());
             applyTableCell(label, style, CellRole.HEADER,
@@ -2428,17 +2469,16 @@ public final class JasperDesignCompiler {
                 && footerLabel.get("colSpan") instanceof Number n
                 ? Math.min(n.intValue(), leaves.size()) : 0;
         int height = rowHeight;
-        // Subtotal label semantics (Slice A, 2026-12-26): with
-        // several group levels every level printed the same bare
-        // "Cộng", so period/customer/region subtotals were
-        // indistinguishable. The label now carries the group
-        // value: an authored {group} placeholder is substituted,
-        // and with more than one group level the value is
-        // appended. A single-group label ("Cộng chứng từ") is
-        // left exactly as authored.
+        // Subtotal label semantics: a bare generic label
+        // ("Cộng" / "Subtotal") is indistinguishable from the
+        // grand total when several groups print in sequence, so
+        // it carries the group value. An authored {group}
+        // placeholder is substituted; a specific authored label
+        // ("Cộng chứng từ") is left exactly as authored.
         String labelText = footerLabel == null ? null
                 : str(footerLabel.get("text"));
         String labelExpression = null;
+        String labelGroupField = null;
         if (groupFooter && resetGroupKey != null
                 && labelSpan > 0 && labelText != null) {
             Map<String, Object> groupDef = list(
@@ -2447,13 +2487,21 @@ public final class JasperDesignCompiler {
                             str(g.get("key"))))
                     .findFirst().orElse(Map.of());
             String groupField = str(groupDef.get("field"));
+            labelGroupField = groupField;
+            boolean generic = labelText.isBlank()
+                    || java.util.Set.of("cộng", "subtotal", "tổng nhóm")
+                            .contains(labelText.trim()
+                                    .toLowerCase(java.util.Locale.ROOT));
             boolean multiLevel = list(ctx.definition()
                     .get("groups")).size() > 1;
             if (groupField != null
                     && (labelText.contains("{group}")
-                            || multiLevel)) {
+                            || generic || multiLevel)) {
                 String value = "($F{" + groupField + "} == null"
-                        + " ? \"\" : String.valueOf($F{"
+                        + " || String.valueOf($F{" + groupField
+                        + "}).isBlank() ? "
+                        + literal(emptyGroupLabel(ctx.definition()))
+                        + " : String.valueOf($F{"
                         + groupField + "}))";
                 if (labelText.contains("{group}")) {
                     String[] parts = labelText.split(
@@ -2487,16 +2535,63 @@ public final class JasperDesignCompiler {
             String estimateText = labelExpression == null
                     ? labelText
                     : (labelText == null ? "" : labelText)
-                            + " 123456789012";
+                            + " 12345678901234567890";
             int labelLines = ReportColumnLayout.headerLines(
                     estimateText, labelWidthMm,
                     parsed.cellPaddingMm());
+            if (labelExpression != null && labelGroupField != null) {
+                // The scoped label carries the real group value:
+                // size the row from the measured widest group
+                // value in the content profile, not a fixed
+                // 20-char guess that left the total cell half
+                // height beside a wrapped long label.
+                var profile = ctx.contentProfile().getOrDefault(
+                        str(tableElement.get("key")), Map.of());
+                double groupMm = 0;
+                for (Map<String, Object> column : byKey.values()) {
+                    Map<String, Object> expr = map(
+                            column.get("expression"));
+                    if (labelGroupField.equals(str(expr.get("ref")))) {
+                        var content = profile.get(
+                                str(column.get("key")));
+                        if (content != null) {
+                            groupMm = Math.max(groupMm,
+                                    content.desiredMm());
+                        }
+                    }
+                }
+                if (groupMm > 0 && labelWidthMm > 0) {
+                    double labelMm = ReportColumnLayout.textWidthMm(
+                            (labelText == null ? "" : labelText) + " ",
+                            true);
+                    int profileLines = (int) Math.ceil(
+                            (labelMm + groupMm) / labelWidthMm);
+                    labelLines = Math.max(labelLines, profileLines);
+                }
+            }
             height = Math.max(rowHeight, labelLines * rowHeight);
         }
         JRDesignBand band = new JRDesignBand();
         band.setSplitType(rowSplitType(tableElement,
                 groupFooter ? "groupFooter" : "footer"));
         band.setHeight(spacing + height);
+        if (groupFooter && resetGroupKey != null
+                && isOutermostGroup(ctx, resetGroupKey)
+                && hasFooter(tableElement, "footerExpression")
+                && !"NONE".equals(footerMode(tableElement))) {
+            // One outermost group + a grand total would print the
+            // same money twice ("Cộng X" then "TỔNG CỘNG"). The
+            // renderer supplies the distinct outermost group
+            // count; the subtotal row only prints when it adds
+            // information (more than one group). Authored note
+            // bands merged below keep their own elements visible
+            // via removeLineWhenBlank on the subtotal cells.
+            band.setPrintWhenExpression(expression(
+                    "$P{" + groupCountParameter(resetGroupKey)
+                    + "} == null || $P{"
+                    + groupCountParameter(resetGroupKey)
+                    + "}.intValue() > 1"));
+        }
         int firstLeaf = 0;
         if (labelSpan > 0) {
             double coveredMm = leaves.subList(0, labelSpan).stream()
@@ -2802,14 +2897,43 @@ public final class JasperDesignCompiler {
                                           Map<String, Object> table,
                                           String groupKey) {
         if (table == null || !hasFooter(table, "groupFooterExpression")) {
+            if (existing.getElements() == null
+                    || existing.getElements().length == 0) {
+                existing.setHeight(1);
+            }
             return existing;
+        }
+        if (existing.getElements() == null
+                || existing.getElements().length == 0) {
+            // Designer seeds an empty GROUP_FOOTER band (8mm) for
+            // every group; merging it under the subtotal printed a
+            // blank gap between groups, breaking the table.
+            return tableFooterBand(ctx, table, true, groupKey);
         }
         // The Cộng subtotal row belongs to the table geometry and
         // sits immediately under the detail rows; the authored
         // group footer (Ghi chú) follows below it, never above.
-        JRDesignBand merged = mergeBelow(
-                tableFooterBand(ctx, table, true, groupKey), existing);
+        JRDesignBand subtotal = tableFooterBand(ctx, table, true,
+                groupKey);
+        JRDesignBand merged = mergeBelow(subtotal, existing);
         merged.setSplitType(existing.getSplitType());
+        if (subtotal.getPrintWhenExpression() != null) {
+            // The authored note below must survive suppression of
+            // a duplicate one-group subtotal: move the condition
+            // onto the subtotal cells and let the note float up.
+            merged.setPrintWhenExpression(null);
+            for (Object element : merged.getElements()) {
+                JRDesignElement jr = (JRDesignElement) element;
+                if (jr.getKey() != null
+                        && jr.getKey().startsWith("gsubtotal:")) {
+                    jr.setPrintWhenExpression(
+                            subtotal.getPrintWhenExpression());
+                    jr.setRemoveLineWhenBlank(true);
+                } else {
+                    jr.setPositionType(PositionTypeEnum.FLOAT);
+                }
+            }
+        }
         return merged;
     }
 
@@ -3094,6 +3218,27 @@ public final class JasperDesignCompiler {
         return cell;
     }
 
+    public static String groupCountParameter(String groupKey) {
+        return "__group_count_"
+                + String.valueOf(groupKey)
+                        .replaceAll("[^A-Za-z0-9_]", "_");
+    }
+
+    private boolean isOutermostGroup(Ctx ctx, String groupKey) {
+        List<Map<String, Object>> groups =
+                list(ctx.definition().get("groups"));
+        return !groups.isEmpty()
+                && groupKey.equals(str(groups.get(0).get("key")));
+    }
+
+    static String emptyGroupLabel(Map<String, Object> definition) {
+        String locale = definition == null ? ""
+                : String.valueOf(definition.getOrDefault(
+                        "locale", "vi-VN"));
+        return locale.startsWith("en")
+                ? "(No value)" : "(Không có giá trị)";
+    }
+
     /** Declares renderer-filled hidden parameters for catalog elements. */
     private void addHiddenParameters(JasperDesign design,
                                      Map<String, Object> definition)
@@ -3101,6 +3246,13 @@ public final class JasperDesignCompiler {
         for (String key : finalVariables) {
             addHidden(design, ReportFinalTotals.parameterName(key),
                     java.math.BigDecimal.class);
+        }
+        List<Map<String, Object>> groups =
+                list(definition.get("groups"));
+        if (!groups.isEmpty()) {
+            addHidden(design,
+                    groupCountParameter(str(groups.get(0).get("key"))),
+                    Integer.class);
         }
         for (Map<String, Object> element : allElements(definition)) {
             String type = str(element.get("type"));
