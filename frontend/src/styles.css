@@ -6520,7 +6520,7 @@ body .ant-picker .ant-picker-clear{
   color:var(--ds-primary-hover)}
 .inspect-row.active{background:var(--ds-primary-tint-solid)}
 .inspect-row:hover:not(.active){background:var(--ds-surface-2)}
-.inspect-side-head strong,.inspect-diagram-card>h3{font-size:15px}
+.inspect-side-head strong,.inspect-diagram-card>h3{font-size:16px}
 .inspect-var-empty{font-size:13px}
 /* ===== Approve button variant 2026-12-24 =====
    Disabled primary không được trắng/xám như nút phụ: giữ tint
@@ -6815,7 +6815,7 @@ html[data-a11y-focus="strong"] :focus-visible {
    full viewport desktop, panel fill, it text. */
 .wa-designer{position:fixed;inset:0;z-index:1200;display:flex;flex-direction:column;background:var(--bg,var(--ds-surface));color:var(--text);height:100dvh;box-sizing:border-box}
 .wa-designer-bar{display:flex;align-items:center;gap:16px;padding:8px 14px;border-bottom:1px solid var(--border,var(--ds-border-subtle));background:var(--surface,var(--ds-surface));flex:0 0 auto}
-.wa-designer-title{display:inline-flex;align-items:center;gap:8px;font-size:15px;min-width:0}
+.wa-designer-title{display:inline-flex;align-items:center;gap:8px;font-size:16px;min-width:0}
 .wa-designer-title strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wa-designer-dot{width:8px;height:8px;border-radius:50%;background:var(--ds-warning,#d46b08);flex:0 0 auto}
 .wa-designer-presets{display:inline-flex;gap:4px;margin-left:auto}
@@ -6874,7 +6874,7 @@ html[data-a11y-focus="strong"] :focus-visible {
 .wa-drop-line.vertical{display:inline-block;width:4px;height:34px;margin:0 1px;vertical-align:middle}
 .wa-drop-line.on{background:var(--wa-accent,var(--ds-primary))}
 .wa-preview-content{flex:1 1 auto;min-width:0;padding:22px}
-.wa-preview-content-title{font-size:20px;font-weight:650;margin-bottom:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wa-preview-content-title{font-size:20px;font-weight:600;margin-bottom:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wa-skeleton{height:14px;border-radius:7px;background:var(--surface-2,#eee);margin-bottom:12px;width:72%}
 .wa-skeleton.wide{width:92%}
 .wa-skeleton.narrow{width:48%}
@@ -6984,7 +6984,7 @@ html[data-a11y-focus="strong"] :focus-visible {
 .schedule-preview{margin:0;padding-left:18px}
 
 /* Application treeButtons: cây cha-con trái, lưới nút chức năng phải. */
-.wa-tree-parent{font-weight:650;margin-top:8px}
+.wa-tree-parent{font-weight:600;margin-top:8px}
 .wa-tree-buttons{min-height:calc(100dvh - 176px);box-sizing:border-box;padding:22px}
 .wa-tree-buttons-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:18px}
 .wa-tree-buttons-head h2{margin:0;font-size:22px;line-height:1.25}
@@ -6998,7 +6998,7 @@ html[data-a11y-focus="strong"] :focus-visible {
 .wa-tree-button:focus-visible{outline:2px solid var(--wa-accent);outline-offset:2px}
 .wa-tree-button-icon{display:inline-flex;align-items:center;justify-content:center;width:42px;height:42px;border-radius:10px;background:var(--wa-active-bg);color:var(--wa-accent);font-size:22px}
 .wa-tree-button-icon .workspace-app-item-icon{width:auto;height:auto;font-size:22px}
-.wa-tree-button-label{font-weight:650;line-height:1.35;overflow-wrap:anywhere}
+.wa-tree-button-label{font-weight:600;line-height:1.35;overflow-wrap:anywhere}
 .wa-tree-button-kind{font-size:12px;color:var(--wa-muted)}
 .wa-tree-button>*:last-child:not(.wa-tree-button-kind){position:absolute;top:12px;right:12px}
 .wa-tree-buttons-empty{display:flex;align-items:center;justify-content:center;min-height:220px;text-align:center}

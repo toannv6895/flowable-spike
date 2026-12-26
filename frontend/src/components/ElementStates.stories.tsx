@@ -9,8 +9,8 @@ import { AntdFormView } from './AntdFormView';
 /**
  * Element đại diện mỗi kind (field/item/container/display/action)
  * render qua đúng đường runtime AntdFormView với schema fixture giả,
- * không gọi API. Phủ sóng đo ở src/stories/coverage.ts (x/97);
- * phủ đủ 97 element là đợt nối tiếp, không tuyên bố trong đợt này.
+ * không gọi API. Phủ sóng đo ở src/stories/coverage.ts (x/99);
+ * phủ đủ 99 element là đợt nối tiếp, không tuyên bố trong đợt này.
  * Overlay (modal) bắt đầu đóng, mở bằng nút trigger như bài học
  * Sailwind; cổng axe bấm trigger qua tag `overlay-open`.
  */

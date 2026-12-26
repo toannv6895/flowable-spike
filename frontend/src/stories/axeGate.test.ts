@@ -58,9 +58,9 @@ describe('cổng axe: miễn trừ (seeded defect S14)', () => {
 });
 
 describe('phủ sóng story', () => {
-  it('element có story nằm trong PALETTE 97, không trùng', () => {
+  it('element có story nằm trong PALETTE 99, không trùng', () => {
     const paletteTypes = new Set(PALETTE.map((item) => item.type));
-    expect(PALETTE).toHaveLength(97);
+    expect(PALETTE).toHaveLength(99);
     expect(new Set(ELEMENT_STORY_COVERAGE).size)
       .toBe(ELEMENT_STORY_COVERAGE.length);
     for (const type of ELEMENT_STORY_COVERAGE) {
@@ -95,11 +95,14 @@ describe('phủ sóng story', () => {
   });
 
   it('phủ sóng đo theo registry: mẫu số, chưa phủ, state từng element', () => {
-    expect(REGISTRY_PALETTE_TOTAL).toBe(97);
+    // Mẫu số = REGISTRY_PALETTE (97 + allocationPanel + ledgerHistory).
+    // Hai element mới render qua panel gọi API nên chưa vào story
+    // không-network này; phủ sóng thật của chúng là đợt nối tiếp.
+    expect(REGISTRY_PALETTE_TOTAL).toBe(99);
     expect(REGISTRY_PALETTE.map((item) => item.type).sort())
       .toEqual(PALETTE.map((item) => item.type).sort());
     expect(ELEMENT_STORY_COVERAGE).toHaveLength(18);
-    expect(UNCOVERED_ELEMENT_TYPES).toHaveLength(97 - 18);
+    expect(UNCOVERED_ELEMENT_TYPES).toHaveLength(99 - 18);
     for (const type of ELEMENT_STORY_COVERAGE) {
       const states = registryStatesOf(type);
       expect(states.length, type).toBeGreaterThan(0);

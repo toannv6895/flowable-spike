@@ -1,6 +1,6 @@
 # Element catalog (generated)
 
-Registry version: 1.0.0 · Elements: 99
+Registry version: 1.0.0 · Elements: 100
 
 Generated from `frontend/src/element-registry` — do not edit by hand.
 
