@@ -35,6 +35,7 @@ import net.sf.jasperreports.engine.JasperPrint;
 import net.sf.jasperreports.engine.JasperReport;
 import net.sf.jasperreports.engine.JRPrintPage;
 import net.sf.jasperreports.engine.JRPrintText;
+import net.sf.jasperreports.engine.JREmptyDataSource;
 import net.sf.jasperreports.engine.data.JRMapCollectionDataSource;
 import net.sf.jasperreports.engine.design.JasperDesign;
 import net.sf.jasperreports.engine.export.ooxml.JRDocxExporter;
@@ -900,10 +901,36 @@ public final class JasperReportRenderer {
         @SuppressWarnings("unchecked")
         Collection<Map<String, ?>> data =
                 (Collection<Map<String, ?>>) (Collection<?>) rows;
+        // Native table: the authorised rows travel only through
+        // the renderer-owned hidden parameter into the table
+        // subdataset; the main report fills one empty row so free
+        // bands (title/page/summary/chart) print exactly once.
+        // Masked fields are stripped from the copy as defence in
+        // depth behind the compiler taint gate.
+        java.util.Map<String, Object> nativeTable =
+                JasperDesignCompiler.nativeTableElement(definition);
+        if (nativeTable != null) {
+            java.util.List<java.util.Map<String, Object>> nativeRows =
+                    new ArrayList<>();
+            if (rows != null) {
+                for (java.util.Map<String, Object> row : rows) {
+                    java.util.Map<String, Object> copy =
+                            new HashMap<>(row);
+                    if (maskedFieldKeys != null) {
+                        maskedFieldKeys.forEach(copy::remove);
+                    }
+                    nativeRows.add(copy);
+                }
+            }
+            params.put(JasperDesignCompiler
+                    .nativeRowsParameter(nativeTable), nativeRows);
+        }
         try {
             JasperPrint print = JasperFillManager.fillReport(
                     report, params,
-                    new JRMapCollectionDataSource(data));
+                    nativeTable != null
+                            ? new JREmptyDataSource(1)
+                            : new JRMapCollectionDataSource(data));
             // MERGE_ROWS rowspan stretch + continuation repeat;
             // no-op for master-detail prints (no merge anchors).
             ReportGroupMerge.applyToPrint(print);

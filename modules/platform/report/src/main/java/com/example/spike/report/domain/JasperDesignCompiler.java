@@ -23,10 +23,24 @@ import net.sf.jasperreports.crosstabs.design.JRDesignCrosstabDataset;
 import net.sf.jasperreports.crosstabs.design.JRDesignCrosstabMeasure;
 import net.sf.jasperreports.crosstabs.design.JRDesignCrosstabRowGroup;
 import net.sf.jasperreports.crosstabs.type.CrosstabTotalPositionEnum;
+import net.sf.jasperreports.components.table.DesignCell;
+import net.sf.jasperreports.components.table.StandardBaseColumn;
+import net.sf.jasperreports.components.table.StandardColumn;
+import net.sf.jasperreports.components.table.StandardColumnGroup;
+import net.sf.jasperreports.components.table.StandardGroupCell;
+import net.sf.jasperreports.components.table.StandardGroupRow;
+import net.sf.jasperreports.components.table.StandardRow;
+import net.sf.jasperreports.components.table.StandardTable;
+import net.sf.jasperreports.components.table.WhenNoDataTypeTableEnum;
 import net.sf.jasperreports.engine.JRException;
 import net.sf.jasperreports.engine.design.JRDesignBand;
 import net.sf.jasperreports.engine.design.JRDesignBreak;
+import net.sf.jasperreports.engine.design.DesignReturnValue;
+import net.sf.jasperreports.engine.design.JRDesignComponentElement;
 import net.sf.jasperreports.engine.design.JRDesignConditionalStyle;
+import net.sf.jasperreports.engine.design.JRDesignDataset;
+import net.sf.jasperreports.engine.design.JRDesignDatasetParameter;
+import net.sf.jasperreports.engine.design.JRDesignDatasetRun;
 import net.sf.jasperreports.engine.design.JRDesignElement;
 import net.sf.jasperreports.engine.design.JRDesignElementDataset;
 import net.sf.jasperreports.engine.design.JRDesignExpression;
@@ -134,6 +148,17 @@ public final class JasperDesignCompiler {
      * exactly where every merge segment anchor must print
      * (multilevel segment geometry). Null when no merge group. */
     private String mergeSegmentVariable;
+
+    /** Native table adapter state (spike): one native table per
+     *  report, its subdataset and footer variables. One compiler
+     *  instance per compile, like the fields above. */
+    private Map<String, Object> nativeTableElement;
+    private Map<String, Object> nativeDefinition;
+    private JasperDesign nativeDesign;
+    private JRDesignDataset nativeDataset;
+    private String nativeColumnHeaderGroup;
+    private final Map<String, String> nativeFooterVariables =
+            new LinkedHashMap<>();
 
     private record Ctx(JasperDesign design, Map<String, String> fieldTypes,
                        Map<String, Object> definition,
@@ -244,6 +269,14 @@ public final class JasperDesignCompiler {
             }
         }
         finalVariables = ReportFinalTotals.finalVariableKeys(definition);
+        nativeTableElement = nativeTableElement(definition);
+        nativeDefinition = null;
+        nativeDesign = null;
+        nativeDataset = null;
+        nativeColumnHeaderGroup = null;
+        nativeFooterVariables.clear();
+        mergeSegmentVariable = null;
+        columnHeaderGroupName = null;
         JasperDesign design = new JasperDesign();
         design.setName(str(definition.get("key")));
         boolean hasNoData = list(definition.get("bands")).stream()
@@ -277,11 +310,16 @@ public final class JasperDesignCompiler {
         for (Map<String, Object> variable : list(definition.get("variables"))) {
             variablesByKey.put(str(variable.get("key")), variable);
         }
-        applyBands(new Ctx(design, fieldTypes, definition,
+        Ctx ctx = new Ctx(design, fieldTypes, definition,
                 new LinkedHashMap<>(), graph, tainted, variablesByKey,
                 finalVariables, new LinkedHashMap<>(),
-                contentProfile == null ? Map.of() : contentProfile),
-                definition, groups);
+                contentProfile == null ? Map.of() : contentProfile);
+        if (nativeTableElement != null) {
+            addNativeDataset(ctx, definition, graph);
+            applyNativeBands(ctx, definition);
+        } else {
+            applyBands(ctx, definition, groups);
+        }
         return design;
     }
 
@@ -3392,6 +3430,15 @@ public final class JasperDesignCompiler {
                     groupCountParameter(str(groups.get(0).get("key"))),
                     Integer.class);
         }
+        Map<String, Object> nativeTable =
+                nativeTableElement(definition);
+        if (nativeTable != null) {
+            // Renderer-owned authorised rows for the native table
+            // subdataset; template authors cannot set hidden
+            // parameters (allowlist in ReportParameters).
+            addHidden(design, nativeRowsParameter(nativeTable),
+                    java.util.Collection.class);
+        }
         for (Map<String, Object> element : allElements(definition)) {
             String type = str(element.get("type"));
             String key = str(element.get("key"));
@@ -3550,6 +3597,1471 @@ public final class JasperDesignCompiler {
                                             Map<String, Object> variable) {
         return "NONE".equals(str(variable.get("calculation")))
                 && containsFinalRef(map(variable.get("expression")));
+    }
+
+    // ---------------------------------------------------------------
+    // Native Jasper table adapter (spike 2026-12-26).
+    //
+    // The designer IR stays canonical. When table.engine=NATIVE the
+    // table element compiles to JasperReports' own table component
+    // over a subdataset fed only with the authorised rows parameter;
+    // title/page/summary bands stay in the main report (one empty
+    // main row), group header/footer bands become native group rows,
+    // and the content-aware width solver still owns column widths.
+    // Semantics the component cannot express fail closed here
+    // instead of silently falling back to the flatten compiler.
+    // ---------------------------------------------------------------
+
+    public static Map<String, Object> nativeTableElement(
+            Map<String, Object> definition) {
+        Map<String, Object> found = null;
+        for (Map<String, Object> band
+                : list(definition == null ? null
+                        : definition.get("bands"))) {
+            for (Map<String, Object> element
+                    : list(band.get("elements"))) {
+                if (!"TABLE".equals(str(element.get("type")))) {
+                    continue;
+                }
+                if (!"NATIVE".equals(str(map(element.get("table"))
+                        .get("engine")))) {
+                    continue;
+                }
+                if (found != null) {
+                    throw new IllegalArgumentException(
+                            "REPORT_NATIVE_TABLE: chỉ một bảng native"
+                                    + " trong một báo cáo ở lát spike");
+                }
+                found = element;
+            }
+        }
+        return found;
+    }
+
+    public static boolean isNativeTable(
+            Map<String, Object> definition) {
+        return nativeTableElement(definition) != null;
+    }
+
+    public static String nativeRowsParameter(
+            Map<String, Object> tableElement) {
+        return "__native_rows_"
+                + String.valueOf(tableElement.get("key"))
+                        .replaceAll("[^A-Za-z0-9_]", "_");
+    }
+
+    private String nativeDatasetName() {
+        return "__native_table_"
+                + String.valueOf(nativeTableElement.get("key"))
+                        .replaceAll("[^A-Za-z0-9_]", "_");
+    }
+
+    private JRDesignDatasetRun nativeDatasetRun(boolean returnValues) {
+        JRDesignDatasetRun run = new JRDesignDatasetRun();
+        run.setDatasetName(nativeDatasetName());
+        // Security fence: the only data source expression the
+        // adapter ever emits is the renderer-owned authorised-rows
+        // parameter. No connection, query, scriptlet or URL can be
+        // reached from a template definition.
+        run.setDataSourceExpression(expression(
+                "new net.sf.jasperreports.engine.data"
+                        + ".JRMapCollectionDataSource($P{"
+                        + nativeRowsParameter(nativeTableElement)
+                        + "})"));
+        for (net.sf.jasperreports.engine.JRParameter parameter
+                : nativeDataset.getParametersList()) {
+            if (parameter.isSystemDefined()) {
+                continue;
+            }
+            JRDesignDatasetParameter pass =
+                    new JRDesignDatasetParameter();
+            pass.setName(parameter.getName());
+            pass.setExpression(expression(
+                    "$P{" + parameter.getName() + "}"));
+            try {
+                run.addParameter(pass);
+            } catch (JRException e) {
+                throw new IllegalStateException(
+                        "REPORT_NATIVE_TABLE: không truyền được tham số"
+                                + " xuống bảng native", e);
+            }
+        }
+        if (returnValues) {
+            for (Map<String, Object> variable
+                    : list(nativeDefinition.get("variables"))) {
+                String key = str(variable.get("key"));
+                if (key == null
+                        || !nativeDataset.getVariablesMap()
+                                .containsKey(key)
+                        || !nativeDesign.getVariablesMap()
+                                .containsKey(key)) {
+                    continue;
+                }
+                DesignReturnValue back = new DesignReturnValue();
+                back.setFromVariable(key);
+                back.setToVariable(key);
+                back.setCalculation(CalculationEnum.NOTHING);
+                run.addReturnValue(back);
+            }
+        }
+        return run;
+    }
+
+    private void addNativeDataset(Ctx ctx,
+                                  Map<String, Object> definition,
+                                  ReportDependencyGraph graph)
+            throws JRException {
+        nativeDefinition = definition;
+        nativeDesign = ctx.design();
+        JRDesignDataset dataset = new JRDesignDataset(false);
+        dataset.setName(nativeDatasetName());
+        java.util.Set<String> required = graph.requiredFields();
+        java.util.Set<String> groupFields = new java.util.HashSet<>();
+        for (Map<String, Object> group
+                : list(definition.get("groups"))) {
+            groupFields.add(str(group.get("field")));
+        }
+        for (Map<String, Object> field
+                : allDatasetFields(map(definition.get("dataset")))) {
+            String key = str(field.get("key"));
+            if (!required.contains(key)
+                    && !groupFields.contains(key)) {
+                continue;
+            }
+            JRDesignField jr = new JRDesignField();
+            jr.setName(key);
+            jr.setValueClass(valueClass(str(field.get("type"))));
+            dataset.addField(jr);
+        }
+        if (map(definition.get("dataset")).get("detail") instanceof Map
+                && !dataset.getFieldsMap()
+                        .containsKey("__detailEmpty")) {
+            JRDesignField jr = new JRDesignField();
+            jr.setName("__detailEmpty");
+            jr.setValueClass(Boolean.class);
+            dataset.addField(jr);
+        }
+        // Parameters: copy the main design's declared + hidden
+        // parameters (final totals, group count, catalog images) so
+        // table expressions resolve identically; the rows parameter
+        // itself stays main-only.
+        for (net.sf.jasperreports.engine.JRParameter parameter
+                : ctx.design().getParametersList()) {
+            if (parameter.isSystemDefined()
+                    || parameter.getName().equals(
+                            nativeRowsParameter(
+                                    nativeTableElement))) {
+                continue;
+            }
+            JRDesignParameter copy = new JRDesignParameter();
+            copy.setName(parameter.getName());
+            copy.setValueClass(parameter.getValueClass());
+            copy.setForPrompting(false);
+            dataset.addParameter(copy);
+        }
+        addNativeSortFields(dataset, definition);
+        addNativeGroups(dataset, definition);
+        addNativeVariables(dataset, definition, graph);
+        nativeDataset = dataset;
+        ctx.design().addDataset(dataset);
+    }
+
+    private void addNativeSortFields(JRDesignDataset dataset,
+                                     Map<String, Object> definition)
+            throws JRException {
+        java.util.Set<String> emitted = new java.util.HashSet<>();
+        Map<String, Object> datasetDef = map(definition.get("dataset"));
+        if (ReportGroupMerge.hasMergeGroup(definition)) {
+            Map<String, String> declared = new LinkedHashMap<>();
+            for (Map<String, Object> sort
+                    : list(datasetDef.get("sort"))) {
+                declared.putIfAbsent(str(sort.get("field")),
+                        str(sort.get("direction")));
+            }
+            for (Map<String, Object> group
+                    : ReportGroupMerge.groups(definition)) {
+                String field = str(group.get("field"));
+                if (field == null || !emitted.add(field)
+                        || !dataset.getFieldsMap().containsKey(field)) {
+                    continue;
+                }
+                JRDesignSortField jr = new JRDesignSortField();
+                jr.setName(field);
+                jr.setType(SortFieldTypeEnum.FIELD);
+                jr.setOrder("DESC".equals(declared.get(field))
+                        ? SortOrderEnum.DESCENDING
+                        : SortOrderEnum.ASCENDING);
+                dataset.addSortField(jr);
+            }
+        }
+        for (Map<String, Object> sort : list(datasetDef.get("sort"))) {
+            String field = str(sort.get("field"));
+            if (field == null || !emitted.add(field)
+                    || !dataset.getFieldsMap().containsKey(field)) {
+                continue;
+            }
+            JRDesignSortField jr = new JRDesignSortField();
+            jr.setName(field);
+            jr.setType(SortFieldTypeEnum.FIELD);
+            jr.setOrder("DESC".equals(str(sort.get("direction")))
+                    ? SortOrderEnum.DESCENDING
+                    : SortOrderEnum.ASCENDING);
+            dataset.addSortField(jr);
+        }
+    }
+
+    private void addNativeGroups(JRDesignDataset dataset,
+                                 Map<String, Object> definition)
+            throws JRException {
+        List<Map<String, Object>> bands = list(definition.get("bands"));
+        List<Map<String, Object>> groups =
+                list(definition.get("groups"));
+        boolean masterDetail = map(map(definition.get("dataset"))
+                .get("detail")) instanceof Map;
+        for (Map<String, Object> group : groups) {
+            JRDesignGroup jr = new JRDesignGroup();
+            jr.setName(str(group.get("key")));
+            jr.setExpression(expression(
+                    "$F{" + str(group.get("field")) + "}"));
+            String policy = groupPageBreakPolicy(group, definition,
+                    groups);
+            jr.setStartNewPage("NEW_PAGE_PER_GROUP".equals(policy));
+            jr.setKeepTogether("KEEP_TOGETHER".equals(policy));
+            Map<String, Object> headerBand = groupBand(bands,
+                    "GROUP_HEADER", str(group.get("key")));
+            Map<String, Object> footerBand = groupBand(bands,
+                    "GROUP_FOOTER", str(group.get("key")));
+            // Column header repeats through the table component
+            // itself; the authored master/group header repeats only
+            // under the same contract as the flatten compiler.
+            boolean bandRepeat = headerBand != null
+                    && Boolean.TRUE.equals(
+                            headerBand.get("repeatOnNewPage"));
+            jr.setReprintHeaderOnEachPage(
+                    !ReportGroupMerge.isMergeGroup(group)
+                            && (bandRepeat
+                                    || (!masterDetail
+                                            && !Boolean.FALSE.equals(
+                                                    group.get(
+                                                            "repeatHeader")))));
+            jr.setPreventOrphanFooter(footerBand == null
+                    || !Boolean.FALSE.equals(
+                            footerBand.get("keepWithPrevious")));
+            int minHeight = bandHeightPt(headerBand, 0)
+                    + rowHeightPt(nativeTableElement, "detail");
+            if (headerBand != null
+                    && !Boolean.FALSE.equals(
+                            headerBand.get("keepWithNext"))) {
+                jr.setMinHeightToStartNewPage(Math.max(1, minHeight));
+            }
+            dataset.addGroup(jr);
+        }
+        // Column header under the authored master block: the
+        // native component prints columnHeader before groupHeader,
+        // which would put the column header above "Khách hàng"
+        // and never repeat it for the next master. A synthetic
+        // innermost group on the same field carries only the
+        // column header (reprint on each page), mirroring the
+        // flatten compiler's synthetic group; the authored group
+        // keeps its own repeat contract.
+        boolean authoredHeader = bands.stream().anyMatch(b ->
+                "GROUP_HEADER".equals(str(b.get("type"))));
+        if (authoredHeader && !groups.isEmpty()
+                && "REPEAT".equals(headerMode(nativeTableElement))) {
+            Map<String, Object> innermost =
+                    groups.get(groups.size() - 1);
+            String name = "__colhdr_" + str(innermost.get("key"));
+            while (dataset.getGroupsMap().containsKey(name)) {
+                name = name + "_";
+            }
+            JRDesignGroup synthetic = new JRDesignGroup();
+            synthetic.setName(name);
+            synthetic.setExpression(expression(
+                    "$F{" + str(innermost.get("field")) + "}"));
+            synthetic.setReprintHeaderOnEachPage(true);
+            synthetic.setStartNewPage(false);
+            synthetic.setKeepTogether(false);
+            synthetic.setPreventOrphanFooter(false);
+            synthetic.setMinHeightToStartNewPage(
+                    rowHeightPt(nativeTableElement, "header")
+                            + rowHeightPt(nativeTableElement,
+                                    "detail"));
+            dataset.addGroup(synthetic);
+            nativeColumnHeaderGroup = name;
+        }
+    }
+
+    private JRDesignVariable designVariable(
+            Map<String, Object> variable) {
+        JRDesignVariable jr = new JRDesignVariable();
+        jr.setName(str(variable.get("key")));
+        jr.setValueClass(BigDecimal.class);
+        jr.setCalculation(switch (str(variable.get("calculation"))
+                == null ? "NONE" : str(variable.get("calculation"))) {
+            case "SUM" -> CalculationEnum.SUM;
+            case "COUNT" -> CalculationEnum.COUNT;
+            case "AVERAGE" -> CalculationEnum.AVERAGE;
+            case "MIN" -> CalculationEnum.LOWEST;
+            case "MAX" -> CalculationEnum.HIGHEST;
+            default -> CalculationEnum.NOTHING;
+        });
+        jr.setExpression(expression(
+                compileExpr(map(variable.get("expression")))));
+        jr.setInitialValueExpression(
+                expression("java.math.BigDecimal.ZERO"));
+        switch (str(variable.get("resetScope")) == null
+                ? "REPORT" : str(variable.get("resetScope"))) {
+            case "PAGE" -> jr.setResetType(ResetTypeEnum.PAGE);
+            case "GROUP" -> {
+                jr.setResetType(ResetTypeEnum.GROUP);
+                jr.setResetGroup(str(variable.get("resetGroup")));
+            }
+            default -> jr.setResetType(ResetTypeEnum.REPORT);
+        }
+        String increment = str(variable.get("incrementScope"));
+        if (increment != null) {
+            switch (increment) {
+                case "REPORT" ->
+                        jr.setIncrementType(IncrementTypeEnum.REPORT);
+                case "PAGE" ->
+                        jr.setIncrementType(IncrementTypeEnum.PAGE);
+                case "GROUP" -> {
+                    jr.setIncrementType(IncrementTypeEnum.GROUP);
+                    jr.setIncrementGroup(
+                            str(variable.get("incrementGroup")));
+                }
+                default -> jr.setIncrementType(IncrementTypeEnum.NONE);
+            }
+        }
+        return jr;
+    }
+
+    private void addNativeVariables(JRDesignDataset dataset,
+                                    Map<String, Object> definition,
+                                    ReportDependencyGraph graph)
+            throws JRException {
+        java.util.Set<String> required = graph.requiredVariables();
+        Map<String, Map<String, Object>> byKey =
+                new LinkedHashMap<>();
+        for (Map<String, Object> variable
+                : list(definition.get("variables"))) {
+            byKey.putIfAbsent(str(variable.get("key")), variable);
+        }
+        java.util.Set<String> emitted = new java.util.HashSet<>();
+        for (String key : graph.variableEvaluationOrder()) {
+            if (byKey.containsKey(key) && required.contains(key)
+                    && emitted.add(key)) {
+                dataset.addVariable(designVariable(byKey.get(key)));
+            }
+        }
+        for (Map<String, Object> variable : byKey.values()) {
+            if (required.contains(str(variable.get("key")))
+                    && emitted.add(str(variable.get("key")))) {
+                dataset.addVariable(designVariable(variable));
+            }
+        }
+        List<Map<String, Object>> groups =
+                list(definition.get("groups"));
+        if (!groups.isEmpty()
+                && ReportGroupMerge.hasMergeGroup(definition)) {
+            String name = "__mergeSegmentCount";
+            while (dataset.getVariablesMap().containsKey(name)) {
+                name = name + "_";
+            }
+            JRDesignVariable segment = new JRDesignVariable();
+            segment.setName(name);
+            segment.setValueClass(Integer.class);
+            segment.setCalculation(CalculationEnum.COUNT);
+            segment.setExpression(expression("1"));
+            segment.setInitialValueExpression(expression("0"));
+            segment.setResetType(ResetTypeEnum.GROUP);
+            segment.setResetGroup(str(groups.get(
+                    groups.size() - 1).get("key")));
+            dataset.addVariable(segment);
+            mergeSegmentVariable = name;
+        }
+    }
+
+    private record NativeNode(String key, int start, int end,
+                              int widthPt,
+                              StandardBaseColumn column,
+                              ReportColumnLayout.Leaf leaf,
+                              Map<String, Object> columnDef,
+                              ReportColumnLayout.Span span,
+                              List<NativeNode> children) {
+        boolean isLeaf() {
+            return children.isEmpty();
+        }
+    }
+
+    private List<NativeNode> nativeLeafNodes(Ctx ctx,
+                                             Map<String, Object> table,
+                                             ReportTableLayout.Parsed parsed) {
+        Map<String, Map<String, Object>> byKey = columnsByKey(parsed);
+        List<NativeNode> leaves = new ArrayList<>();
+        int sttWidth = pt(parsed.rowNumberMm());
+        if (sttWidth > 0) {
+            StandardColumn column = new StandardColumn();
+            column.setWidth(sttWidth);
+            leaves.add(new NativeNode("__stt", 0, 1, sttWidth,
+                    column, null, null, null, List.of()));
+        }
+        int originX = 0;
+        for (ReportColumnLayout.Leaf leaf : parsed.result().leaves()) {
+            CellGeom geom = geom(originX, sttWidth, leaf.xMm(),
+                    leaf.widthMm());
+            StandardColumn column = new StandardColumn();
+            column.setWidth(geom.width());
+            int index = leaves.size();
+            leaves.add(new NativeNode(leaf.key(), index, index + 1,
+                    geom.width(), column, leaf, byKey.get(leaf.key()),
+                    null, List.of()));
+        }
+        return leaves;
+    }
+
+    private List<NativeNode> nativeRange(List<NativeNode> leaves,
+                                         int start, int end,
+                                         List<ReportColumnLayout.Span> spans,
+                                         int sttOffset) {
+        List<NativeNode> out = new ArrayList<>();
+        int cursor = start;
+        while (cursor < end) {
+            ReportColumnLayout.Span chosen = null;
+            int chosenStart = -1;
+            int chosenEnd = -1;
+            for (ReportColumnLayout.Span span : spans) {
+                int spanStart = sttOffset;
+                int spanEnd = sttOffset;
+                for (int i = sttOffset; i < leaves.size(); i++) {
+                    ReportColumnLayout.Leaf leaf =
+                            leaves.get(i).leaf();
+                    if (leaf.xMm() < span.xMm() - 0.01) {
+                        spanStart = i + 1;
+                    }
+                    if (leaf.xMm() + leaf.widthMm()
+                            <= span.xMm() + span.widthMm() + 0.01) {
+                        spanEnd = i + 1;
+                    }
+                }
+                if (spanStart != cursor || spanEnd <= spanStart
+                        || spanEnd > end) {
+                    continue;
+                }
+                if (chosen == null || spanEnd > chosenEnd) {
+                    chosen = span;
+                    chosenStart = spanStart;
+                    chosenEnd = spanEnd;
+                }
+            }
+            if (chosen == null) {
+                out.add(leaves.get(cursor));
+                cursor++;
+                continue;
+            }
+            List<ReportColumnLayout.Span> rest =
+                    new ArrayList<>(spans);
+            rest.remove(chosen);
+            List<NativeNode> children = nativeRange(leaves,
+                    chosenStart, chosenEnd, rest, sttOffset);
+            int width = children.stream()
+                    .mapToInt(NativeNode::widthPt).sum();
+            StandardColumnGroup group = new StandardColumnGroup();
+            group.setWidth(width);
+            for (NativeNode child : children) {
+                group.addColumn(child.column());
+            }
+            out.add(new NativeNode(chosen.key(), chosenStart,
+                    chosenEnd, width, group, null, null, chosen,
+                    children));
+            cursor = chosenEnd;
+        }
+        return out;
+    }
+
+    private NativeNode nativeWrap(String key,
+                                  List<NativeNode> children) {
+        int width = children.stream()
+                .mapToInt(NativeNode::widthPt).sum();
+        StandardColumnGroup group = new StandardColumnGroup();
+        group.setWidth(width);
+        for (NativeNode child : children) {
+            group.addColumn(child.column());
+        }
+        return new NativeNode(key,
+                children.isEmpty() ? 0 : children.get(0).start(),
+                children.isEmpty() ? 0
+                        : children.get(children.size() - 1).end(),
+                width, group, null, null, null, children);
+    }
+
+    private DesignCell nativeCell(JRDesignElement element, int height) {
+        DesignCell cell = new DesignCell();
+        cell.setHeight(Math.max(1, height));
+        cell.setStyleNameReference("base");
+        if (element != null) {
+            element.setX(0);
+            // Keep authored y: footer spacing offsets the text
+            // inside a taller cell. Inner pens stay: the merge
+            // post-process and XLSX/DOCX border detection read the
+            // print text box, and the cell pens coincide with it.
+            cell.addElement(element);
+            if (element instanceof JRDesignTextElement text) {
+                cell.getLineBox().copyTopPen(
+                        text.getLineBox().getTopPen());
+                cell.getLineBox().copyBottomPen(
+                        text.getLineBox().getBottomPen());
+                cell.getLineBox().copyLeftPen(
+                        text.getLineBox().getLeftPen());
+                cell.getLineBox().copyRightPen(
+                        text.getLineBox().getRightPen());
+            }
+        }
+        return cell;
+    }
+
+    private DesignCell nativeBlankCell(Ctx ctx,
+                                       Map<String, Object> table,
+                                       TableStyle style, CellRole role,
+                                       int width, int height,
+                                       boolean first, boolean last,
+                                       Map<String, Object> column) {
+        JRDesignStaticText blank = new JRDesignStaticText();
+        blank.setText("");
+        blank.setX(0);
+        blank.setY(role == CellRole.FOOTER
+                ? pt(style.footerSpacingMm()) : 0);
+        blank.setWidth(width);
+        blank.setHeight(height);
+        blank.setStyleNameReference("base");
+        applyTableCell(blank, style, role, first, last,
+                column == null ? null
+                        : str(column.get("verticalAlign")), column);
+        return nativeCell(blank, height);
+    }
+
+    private String nativeFooterVariable(Ctx ctx,
+                                        Map<String, Object> aggregate,
+                                        String resetGroupKey) {
+        String function = str(aggregate.get("function"));
+        List<Map<String, Object>> args = list(aggregate.get("args"));
+        String argument = args.isEmpty() ? "null"
+                : compileExpr(args.get(0));
+        String cacheKey = function + "(" + argument + ")@"
+                + (resetGroupKey == null ? "REPORT" : resetGroupKey);
+        String existing = nativeFooterVariables.get(cacheKey);
+        if (existing != null) {
+            return "$V{" + existing + "}";
+        }
+        String base = "footer_"
+                + String.valueOf(function)
+                        .toLowerCase(java.util.Locale.ROOT)
+                + "_" + argument.replaceAll("[^A-Za-z0-9_]", "_");
+        if (base.length() > 56) {
+            base = base.substring(0, 56);
+        }
+        String name = base;
+        int suffix = 2;
+        while (nativeDataset.getVariablesMap().containsKey(name)) {
+            name = base + "_" + suffix;
+            suffix++;
+        }
+        JRDesignVariable variable = new JRDesignVariable();
+        variable.setName(name);
+        variable.setValueClass(BigDecimal.class);
+        variable.setCalculation(switch (function == null
+                ? "SUM" : function) {
+            case "COUNT" -> CalculationEnum.COUNT;
+            case "AVERAGE" -> CalculationEnum.AVERAGE;
+            case "MIN" -> CalculationEnum.LOWEST;
+            case "MAX" -> CalculationEnum.HIGHEST;
+            default -> CalculationEnum.SUM;
+        });
+        variable.setExpression(expression(argument));
+        variable.setInitialValueExpression(
+                expression("java.math.BigDecimal.ZERO"));
+        if (resetGroupKey != null
+                && nativeDataset.getGroupsMap()
+                        .containsKey(resetGroupKey)) {
+            variable.setResetType(ResetTypeEnum.GROUP);
+            variable.setResetGroup(resetGroupKey);
+        } else {
+            variable.setResetType(ResetTypeEnum.REPORT);
+        }
+        try {
+            nativeDataset.addVariable(variable);
+        } catch (JRException e) {
+            throw new IllegalStateException(
+                    "REPORT_NATIVE_TABLE: không tạo được biến tổng"
+                            + " trong subdataset", e);
+        }
+        nativeFooterVariables.put(cacheKey, name);
+        return "$V{" + name + "}";
+    }
+
+    private String nativeRowNumberExpression(Ctx ctx,
+                                             Map<String, Object> table) {
+        Map<String, Object> rowNumber = map(map(table.get("table"))
+                .get("rowNumber"));
+        String group = lastGroupKey(ctx);
+        if (!"GROUP".equals(str(rowNumber.get("scope")))
+                || group == null) {
+            return "$V{REPORT_COUNT}";
+        }
+        String name = "__rownum_"
+                + String.valueOf(table.get("key"))
+                        .replaceAll("[^A-Za-z0-9_]", "_");
+        if (!nativeDataset.getVariablesMap().containsKey(name)) {
+            JRDesignVariable variable = new JRDesignVariable();
+            variable.setName(name);
+            variable.setValueClass(BigDecimal.class);
+            variable.setCalculation(CalculationEnum.COUNT);
+            variable.setExpression(
+                    expression("java.math.BigDecimal.ONE"));
+            variable.setInitialValueExpression(
+                    expression("java.math.BigDecimal.ZERO"));
+            variable.setResetType(ResetTypeEnum.GROUP);
+            variable.setResetGroup(group);
+            try {
+                nativeDataset.addVariable(variable);
+            } catch (JRException e) {
+                throw new IllegalStateException(
+                        "REPORT_NATIVE_TABLE: không tạo được biến"
+                                + " số thứ tự nhóm", e);
+            }
+        }
+        return "$V{" + name + "}";
+    }
+
+    private DesignCell nativeHeaderCell(Ctx ctx,
+                                        Map<String, Object> table,
+                                        TableStyle style,
+                                        NativeNode node,
+                                        int leafCount,
+                                        ReportTableLayout.Parsed parsed) {
+        int rowHeight = rowHeightPt(table, "header");
+        int groupRowHeight = rowHeightPt(table, "groupHeader");
+        int headerLines = parsed.result().leaves().stream()
+                .mapToInt(ReportColumnLayout.Leaf::headerLines).max()
+                .orElse(1);
+        if (node.span() != null) {
+            ReportColumnLayout.Span span = node.span();
+            int height = Math.max(1, span.headerLines())
+                    * groupRowHeight;
+            String text = "ELLIPSIS".equals(span.headerWrapMode())
+                    ? ellipsizeLabel(span.label(), span.widthMm(),
+                            parsed.cellPaddingMm())
+                    : span.label() == null ? "" : span.label();
+            JRDesignTextField label = stretchText(text, 0, 0,
+                    node.widthPt(), height, "base", span.align(),
+                    null, style.headerBold());
+            label.setKey("thead:__span:" + span.key());
+            label.setTextAdjust("SCALE_FONT".equals(
+                    span.headerWrapMode())
+                    ? net.sf.jasperreports.engine.type
+                            .TextAdjustEnum.SCALE_FONT
+                    : net.sf.jasperreports.engine.type
+                            .TextAdjustEnum.CUT_TEXT);
+            applyTableCell(label, style, CellRole.HEADER,
+                    node.start() == 0, node.end() >= leafCount);
+            return nativeCell(label, height);
+        }
+        int height = headerLines * rowHeight;
+        if (node.leaf() == null) {
+            String text = str(map(map(table.get("table"))
+                    .get("rowNumber")).get("label"));
+            JRDesignTextField label = stretchText(
+                    text == null || text.isBlank() ? "STT" : text,
+                    0, 0, node.widthPt(), height, "base", "CENTER",
+                    null, style.headerBold());
+            label.setKey("thead:__stt");
+            label.setTextAdjust(net.sf.jasperreports.engine.type
+                    .TextAdjustEnum.CUT_TEXT);
+            applyTableCell(label, style, CellRole.HEADER, true,
+                    leafCount <= 1);
+            return nativeCell(label, height);
+        }
+        Map<String, Object> column = node.columnDef();
+        String wrap = ReportTableLayout.headerWrapMode(column);
+        if (wrap == null) {
+            throw new IllegalArgumentException(
+                    "REPORT_TABLE_HEADER_WRAP_MODE: "
+                            + column.get("headerWrapMode"));
+        }
+        String headerText = "ELLIPSIS".equals(wrap)
+                ? ellipsizeLabel(str(column.get("label")),
+                        node.leaf().widthMm(),
+                        ReportTableLayout.cellPaddingMm(column,
+                                parsed.cellPaddingMm()))
+                : str(column.get("label")) == null
+                        ? "" : str(column.get("label"));
+        String headerAlign = str(column.get("headerAlign")) == null
+                ? "CENTER" : str(column.get("headerAlign"));
+        JRDesignTextField label = stretchText(headerText, 0, 0,
+                node.widthPt(), height, "base", headerAlign, null,
+                style.headerBold());
+        label.setTextAdjust("SCALE_FONT".equals(wrap)
+                ? net.sf.jasperreports.engine.type
+                        .TextAdjustEnum.SCALE_FONT
+                : net.sf.jasperreports.engine.type
+                        .TextAdjustEnum.CUT_TEXT);
+        label.setKey("thead:" + node.key());
+        applyTableCell(label, style, CellRole.HEADER,
+                node.start() == 0, node.end() >= leafCount,
+                str(column.get("verticalAlign")), column);
+        return nativeCell(label, height);
+    }
+
+    private DesignCell nativeDetailCell(Ctx ctx,
+                                        Map<String, Object> table,
+                                        TableStyle style,
+                                        NativeNode node,
+                                        int leafCount,
+                                        ReportTableLayout.Parsed parsed,
+                                        String detailStyle) {
+        int height = rowHeightPt(table, "detail");
+        if (node.leaf() == null) {
+            JRDesignTextField stt = textField(
+                    nativeRowNumberExpression(ctx, table), 0, 0,
+                    node.widthPt(), height, detailStyle, "#,##0",
+                    "CENTER", table);
+            stt.setKey(ReportGroupMerge.DETAIL_KEY_PREFIX + "__stt");
+            applyTableCell(stt, style, CellRole.DETAIL, true,
+                    leafCount <= 1);
+            return nativeCell(stt, height);
+        }
+        Map<String, Object> column = node.columnDef();
+        boolean masked = ctx.tainted().contains("column:"
+                + str(table.get("key")) + "." + node.key())
+                || ctx.tainted().contains("field:" + node.key());
+        String expressionText = masked ? "\"***\""
+                : compileExpr(map(column.get("expression")));
+        if (!masked && "ELLIPSIS".equals(
+                ReportTableLayout.wrapMode(column))
+                && str(column.get("format")) == null) {
+            int maxChars = ellipsisMaxChars(node.leaf().widthMm()
+                    - ReportTableLayout.cellPaddingMm(column,
+                            parsed.cellPaddingMm()));
+            expressionText = DOMAIN + "ReportMath.ellipsis("
+                    + expressionText + ", " + maxChars + ")";
+        }
+        JRDesignTextField field = textField(expressionText, 0, 0,
+                node.widthPt(), height, detailStyle,
+                masked ? null : str(column.get("format")),
+                str(column.get("align")), table);
+        applyWrapMode(field, column);
+        if (!masked) {
+            applyEvaluationTime(ctx, field,
+                    map(column.get("expression")));
+        }
+        applyTableCell(field, style, CellRole.DETAIL,
+                node.start() == 0, node.end() >= leafCount,
+                str(column.get("verticalAlign")), column);
+        Map<String, String> mergeColumns =
+                ReportGroupMerge.mergeColumnsByKey(ctx.definition());
+        String mergeGroup = mergeColumns.get(node.key());
+        if (mergeGroup != null) {
+            int mergeLevel = -1;
+            List<Map<String, Object>> groupDefs =
+                    list(ctx.definition().get("groups"));
+            for (int i = 0; i < groupDefs.size(); i++) {
+                if (mergeGroup.equals(str(groupDefs.get(i)
+                        .get("key")))) {
+                    mergeLevel = i;
+                }
+            }
+            if (!masked) {
+                String empty = emptyGroupLabel(ctx.definition());
+                field.setExpression(expression(
+                        "(" + expressionText + " == null || String"
+                                + ".valueOf(" + expressionText
+                                + ").isBlank() ? " + literal(empty)
+                                + " : String.valueOf("
+                                + expressionText + "))"));
+                field.setPattern(null);
+            }
+            // Native table has no dynamic rowSpan: repeated-value
+            // suppression plus the existing print post-process is
+            // the measured hybrid; the differential oracle decides
+            // whether that is acceptable or a reject reason.
+            field.setKey(ReportGroupMerge.MERGE_KEY_PREFIX
+                    + node.key() + ":" + mergeGroup + ":"
+                    + mergeLevel);
+            field.setPrintRepeatedValues(true);
+            if (mergeSegmentVariable != null) {
+                String blank = "(" + expressionText + " == null"
+                        + " || String.valueOf(" + expressionText
+                        + ").isBlank())";
+                field.setPrintWhenExpression(expression(
+                        "$V{" + mergeSegmentVariable + "} == null"
+                                + " || $V{" + mergeSegmentVariable
+                                + "}.intValue() <= 1 || " + blank));
+            } else {
+                field.setPrintRepeatedValues(false);
+            }
+            field.getLineBox().getTopPen().setLineWidth(0f);
+            field.getLineBox().getBottomPen().setLineWidth(0f);
+        } else {
+            field.setKey(ReportGroupMerge.DETAIL_KEY_PREFIX
+                    + node.key());
+        }
+        return nativeCell(field, height);
+    }
+
+    private DesignCell nativeFooterCell(Ctx ctx,
+                                        Map<String, Object> table,
+                                        TableStyle style,
+                                        NativeNode node,
+                                        int leafCount,
+                                        boolean groupFooter,
+                                        String resetGroupKey) {
+        int height = rowHeightPt(table,
+                groupFooter ? "groupFooter" : "footer");
+        String prop = groupFooter
+                ? "groupFooterExpression" : "footerExpression";
+        if (node.leaf() == null || node.columnDef() == null
+                || node.columnDef().get(prop) == null) {
+            return nativeBlankCell(ctx, table, style, CellRole.FOOTER,
+                    node.widthPt(),
+                    height + pt(style.footerSpacingMm()),
+                    node.start() == 0,
+                    node.end() >= leafCount, node.columnDef());
+        }
+        Map<String, Object> column = node.columnDef();
+        boolean masked = ctx.tainted().contains(
+                (groupFooter ? "groupsubtotal:" : "subtotal:")
+                        + str(table.get("key")) + "." + node.key());
+        boolean pageCarry = !groupFooter
+                && "PAGE".equals(footerMode(table))
+                && "VARIABLE".equals(str(
+                        map(column.get(prop)).get("kind")));
+        int spacing = pt(style.footerSpacingMm());
+        JRDesignTextField field = textField(
+                masked ? "\"***\""
+                        : coalesceAggregate(ctx, map(column.get(prop)),
+                                pageCarry
+                                        ? expressions.compile(
+                                                map(column.get(prop)))
+                                        : compileExpr(
+                                                map(column.get(prop)),
+                                                aggregate ->
+                                                        nativeFooterVariable(
+                                                                ctx,
+                                                                aggregate,
+                                                                resetGroupKey))),
+                0, spacing, node.widthPt(), height, "base",
+                masked ? null : str(column.get("format")),
+                str(column.get("align")), null);
+        applyWrapMode(field, column);
+        if (!groupFooter && "PAGE".equals(footerMode(table))) {
+            field.setEvaluationTime(EvaluationTimeEnum.PAGE);
+        }
+        String prefix = groupFooter
+                ? "gsubtotal:" + resetGroupKey + ":"
+                        + nativeGroupLevel(ctx, resetGroupKey) + ":"
+                : "tfoot:";
+        field.setKey(prefix + node.key());
+        applyTableCell(field, style, CellRole.FOOTER,
+                node.start() == 0, node.end() >= leafCount,
+                str(column.get("verticalAlign")), column);
+        return nativeCell(field, height + spacing);
+    }
+
+    private DesignCell nativeFooterLabelCell(Ctx ctx,
+                                             Map<String, Object> table,
+                                             TableStyle style,
+                                             NativeNode node,
+                                             int leafCount,
+                                             boolean groupFooter,
+                                             String resetGroupKey) {
+        int height = rowHeightPt(table,
+                groupFooter ? "groupFooter" : "footer");
+        Map<String, Object> footerLabel = map(map(
+                table.get("table")).get(groupFooter
+                        ? "groupFooterLabel" : "footerLabel"));
+        String labelText = footerLabel == null ? null
+                : str(footerLabel.get("text"));
+        String labelExpression = null;
+        if (groupFooter && resetGroupKey != null
+                && labelText != null) {
+            Map<String, Object> groupDef = list(
+                    ctx.definition().get("groups")).stream()
+                    .filter(g -> resetGroupKey.equals(
+                            str(g.get("key"))))
+                    .findFirst().orElse(Map.of());
+            String groupField = str(groupDef.get("field"));
+            boolean generic = labelText.isBlank()
+                    || java.util.Set.of("cộng", "subtotal",
+                                    "tổng nhóm")
+                            .contains(labelText.trim()
+                                    .toLowerCase(
+                                            java.util.Locale.ROOT));
+            boolean multiLevel = list(ctx.definition()
+                    .get("groups")).size() > 1;
+            if (groupField != null
+                    && (labelText.contains("{group}")
+                            || generic || multiLevel)) {
+                String value = "($F{" + groupField + "} == null"
+                        + " || String.valueOf($F{" + groupField
+                        + "}).isBlank() ? "
+                        + literal(emptyGroupLabel(ctx.definition()))
+                        + " : String.valueOf($F{" + groupField
+                        + "}))";
+                if (labelText.contains("{group}")) {
+                    String[] parts = labelText.split(
+                            java.util.regex.Pattern.quote("{group}"),
+                            -1);
+                    StringBuilder expr = new StringBuilder();
+                    for (int i = 0; i < parts.length; i++) {
+                        if (i > 0) {
+                            expr.append(" + ").append(value);
+                        }
+                        if (!parts[i].isEmpty()) {
+                            if (expr.length() > 0) {
+                                expr.append(" + ");
+                            }
+                            expr.append(literal(parts[i]));
+                        }
+                    }
+                    labelExpression = expr.length() == 0
+                            ? value : expr.toString();
+                } else {
+                    labelExpression = labelText.isBlank() ? value
+                            : literal(labelText + " ") + " + "
+                                    + value;
+                }
+            }
+        }
+        String align = footerLabel == null
+                || str(footerLabel.get("align")) == null
+                ? "LEFT" : str(footerLabel.get("align"));
+        int spacing = pt(style.footerSpacingMm());
+        String estimate = (labelText == null ? "" : labelText)
+                + (labelExpression == null ? ""
+                        : " 12345678901234567890");
+        int labelLines = ReportColumnLayout.headerLines(estimate,
+                node.widthPt() * 25.4 / 72.0, 2.8);
+        int labelHeight = Math.max(height, labelLines * height);
+        JRDesignTextField label = labelExpression == null
+                ? stretchText(labelText == null ? "" : labelText,
+                        0, spacing, node.widthPt(), labelHeight,
+                        "base", align, null, style.footerBold())
+                : textField(labelExpression, 0, spacing,
+                        node.widthPt(), labelHeight, "base", null,
+                        align, null);
+        if (labelExpression != null) {
+            label.setBold(style.footerBold());
+        }
+        label.setKey((groupFooter
+                ? "gsubtotal:" + resetGroupKey + ":"
+                        + nativeGroupLevel(ctx, resetGroupKey) + ":"
+                : "tfoot:") + "__label");
+        applyTableCell(label, style, CellRole.FOOTER,
+                node.start() == 0, node.end() >= leafCount);
+        return nativeCell(label, labelHeight + spacing);
+    }
+
+    private DesignCell nativeAuthoredBandCell(Ctx ctx,
+                                              Map<String, Object> table,
+                                              Map<String, Object> band,
+                                              NativeNode node) {
+        if (band.get("printWhen") != null) {
+            throw new IllegalArgumentException(
+                    "REPORT_NATIVE_TABLE: printWhen dải nhóm chưa"
+                            + " map được sang bảng native");
+        }
+        int height = Math.max(1,
+                pt(lengthMm(map(band.get("height")))));
+        DesignCell cell = new DesignCell();
+        cell.setHeight(height);
+        cell.setStyleNameReference("base");
+        double tableXMm = lengthMm(map(table.get("x")));
+        for (Map<String, Object> element
+                : list(band.get("elements"))) {
+            String type = str(element.get("type"));
+            if (!java.util.Set.of("TEXT", "FIELD", "PAGE_NUMBER")
+                    .contains(type)) {
+                throw new IllegalArgumentException(
+                        "REPORT_NATIVE_TABLE: phần tử " + type
+                                + " trong dải nhóm chưa map được"
+                                + " sang bảng native");
+            }
+            Map<String, Object> copy =
+                    new LinkedHashMap<>(element);
+            double xMm = lengthMm(map(element.get("x")))
+                    - tableXMm;
+            copy.put("x", Map.of("value", Math.max(0, xMm),
+                    "unit", "mm"));
+            addElement(ctx, cell::addElement, copy);
+        }
+        return cell;
+    }
+
+    private void nativeAssignHeader(Ctx ctx,
+                                    Map<String, Object> table,
+                                    TableStyle style, NativeNode node,
+                                    int leafCount,
+                                    ReportTableLayout.Parsed parsed,
+                                    String headerMode) {
+        if (node.span() != null || node.isLeaf()) {
+            DesignCell cell = nativeHeaderCell(ctx, table, style,
+                    node, leafCount, parsed);
+            if ("FIRST".equals(headerMode)) {
+                node.column().setTableHeader(cell);
+            } else if (nativeColumnHeaderGroup != null) {
+                node.column().addGroupHeader(new StandardGroupCell(
+                        nativeColumnHeaderGroup, cell));
+            } else {
+                node.column().setColumnHeader(cell);
+            }
+        }
+        for (NativeNode child : node.children()) {
+            nativeAssignHeader(ctx, table, style, child, leafCount,
+                    parsed, headerMode);
+        }
+    }
+
+    private void nativeAssignDetail(Ctx ctx,
+                                    Map<String, Object> table,
+                                    TableStyle style, NativeNode node,
+                                    int leafCount,
+                                    ReportTableLayout.Parsed parsed,
+                                    String detailStyle) {
+        if (node.isLeaf()) {
+            ((StandardColumn) node.column()).setDetailCell(
+                    nativeDetailCell(ctx, table, style, node,
+                            leafCount, parsed, detailStyle));
+            return;
+        }
+        for (NativeNode child : node.children()) {
+            nativeAssignDetail(ctx, table, style, child, leafCount,
+                    parsed, detailStyle);
+        }
+    }
+
+    private void nativeAssignFooter(Ctx ctx,
+                                    Map<String, Object> table,
+                                    TableStyle style, NativeNode node,
+                                    int leafCount, boolean groupFooter,
+                                    String resetGroupKey) {
+        if ("__footer_label".equals(node.key())) {
+            DesignCell cell = nativeFooterLabelCell(ctx, table,
+                    style, node, leafCount, groupFooter,
+                    resetGroupKey);
+            if (groupFooter) {
+                node.column().addGroupFooter(new StandardGroupCell(
+                        resetGroupKey, cell));
+            } else if ("PAGE".equals(footerMode(table))) {
+                node.column().setColumnFooter(cell);
+            } else {
+                node.column().setTableFooter(cell);
+            }
+            return;
+        }
+        if (node.isLeaf()) {
+            DesignCell cell = nativeFooterCell(ctx, table, style,
+                    node, leafCount, groupFooter, resetGroupKey);
+            if (groupFooter) {
+                node.column().addGroupFooter(new StandardGroupCell(
+                        resetGroupKey, cell));
+            } else if ("PAGE".equals(footerMode(table))) {
+                node.column().setColumnFooter(cell);
+            } else {
+                node.column().setTableFooter(cell);
+            }
+            return;
+        }
+        for (NativeNode child : node.children()) {
+            nativeAssignFooter(ctx, table, style, child, leafCount,
+                    groupFooter, resetGroupKey);
+        }
+    }
+
+    private JRDesignComponentElement nativeTableComponent(
+            Ctx ctx, Map<String, Object> definition,
+            Map<String, Object> table) {
+        if (table.get("printWhen") != null) {
+            throw new IllegalArgumentException(
+                    "REPORT_NATIVE_TABLE: printWhen bảng chưa map"
+                            + " được sang bảng native");
+        }
+        for (Map<String, Object> column
+                : list(map(table.get("table")).get("columns"))) {
+            if (Boolean.TRUE.equals(column.get("dynamic"))) {
+                throw new IllegalArgumentException(
+                        "REPORT_NATIVE_TABLE: cột động chưa map"
+                                + " được sang bảng native");
+            }
+            for (String spanProp : List.of("colSpan", "rowSpan")) {
+                if (column.get(spanProp) instanceof Number n
+                        && n.intValue() > 1) {
+                    throw new IllegalArgumentException(
+                            "REPORT_NATIVE_TABLE: ô chi tiết gộp "
+                                    + spanProp
+                                    + " chưa hỗ trợ ở bảng native");
+                }
+            }
+        }
+        ReportTableLayout.Parsed parsed = tableLayout(ctx, table);
+        TableStyle style = tableStyle(table);
+        String detailStyle = detailStyleName(ctx, table, style);
+        List<NativeNode> leaves = nativeLeafNodes(ctx, table, parsed);
+        int leafCount = leaves.size();
+        int sttOffset = pt(parsed.rowNumberMm()) > 0 ? 1 : 0;
+        List<NativeNode> top = nativeRange(leaves, 0, leafCount,
+                parsed.result().spans(), sttOffset);
+        Map<String, Object> tableSpec = map(table.get("table"));
+        int labelSpan = 0;
+        for (String labelKey : List.of("footerLabel",
+                "groupFooterLabel")) {
+            Map<String, Object> label = map(tableSpec.get(labelKey));
+            if (label != null
+                    && label.get("colSpan") instanceof Number n) {
+                labelSpan = Math.max(labelSpan, n.intValue());
+            }
+        }
+        if (labelSpan > 0) {
+            int labelEnd = Math.min(leafCount,
+                    sttOffset + labelSpan);
+            List<NativeNode> inside = new ArrayList<>();
+            List<NativeNode> outside = new ArrayList<>();
+            for (NativeNode node : top) {
+                if (node.end() <= labelEnd) {
+                    inside.add(node);
+                } else if (node.start() >= labelEnd) {
+                    outside.add(node);
+                } else {
+                    throw new IllegalArgumentException(
+                            "REPORT_NATIVE_TABLE: nhãn chân bảng"
+                                    + " cắt ngang nhóm cột");
+                }
+            }
+            if (!inside.isEmpty()) {
+                List<NativeNode> wrapped = new ArrayList<>();
+                wrapped.add(nativeWrap("__footer_label", inside));
+                wrapped.addAll(outside);
+                top = wrapped;
+            }
+        }
+        List<Map<String, Object>> bands = list(definition.get("bands"));
+        boolean authoredGroupBand = bands.stream().anyMatch(b ->
+                java.util.Set.of("GROUP_HEADER", "GROUP_FOOTER")
+                        .contains(str(b.get("type"))));
+        NativeNode root = null;
+        if (authoredGroupBand) {
+            root = nativeWrap("__group_span", top);
+            top = List.of(root);
+        }
+        String headerMode = headerMode(table);
+        for (NativeNode node : top) {
+            if (!"NONE".equals(headerMode)) {
+                nativeAssignHeader(ctx, table, style, node,
+                        leafCount, parsed, headerMode);
+            }
+            nativeAssignDetail(ctx, table, style, node, leafCount,
+                    parsed, detailStyle);
+        }
+        StandardTable nativeTable = new StandardTable();
+        nativeTable.setDatasetRun(nativeDatasetRun(true));
+        nativeTable.setShrinkWidth(false);
+        nativeTable.setWhenNoDataType(
+                WhenNoDataTypeTableEnum.ALL_SECTIONS_NO_DETAIL);
+        nativeTable.setDetail(new StandardRow());
+        ((StandardRow) nativeTable.getDetail()).setSplitType(
+                rowSplitType(table, "detail"));
+        if (map(definition.get("dataset")).get("detail")
+                        instanceof Map
+                && !"SHOW".equals(str(map(table.get("table"))
+                        .get("emptyDetailRow")))) {
+            // Empty master-detail master: hide the synthetic blank
+            // detail row, same contract as the flatten band.
+            ((StandardRow) nativeTable.getDetail()).setPrintWhenExpression(
+                    expression("$F{__detailEmpty} == null"
+                            + " || !Boolean.TRUE.equals("
+                            + "$F{__detailEmpty})"));
+        }
+        if ("REPEAT".equals(headerMode)
+                && nativeColumnHeaderGroup == null) {
+            nativeTable.setColumnHeader(new StandardRow());
+            ((StandardRow) nativeTable.getColumnHeader())
+                    .setSplitType(rowSplitType(table, "header"));
+        } else if ("FIRST".equals(headerMode)) {
+            nativeTable.setTableHeader(new StandardRow());
+            ((StandardRow) nativeTable.getTableHeader()).setSplitType(
+                    rowSplitType(table, "header"));
+        }
+        boolean hasFooter = hasFooter(table, "footerExpression");
+        if (hasFooter && "SUMMARY".equals(footerMode(table))) {
+            nativeTable.setTableFooter(new StandardRow());
+            ((StandardRow) nativeTable.getTableFooter()).setSplitType(
+                    rowSplitType(table, "footer"));
+            for (NativeNode node : top) {
+                nativeAssignFooter(ctx, table, style, node,
+                        leafCount, false, null);
+            }
+        } else if (hasFooter && "PAGE".equals(footerMode(table))) {
+            nativeTable.setColumnFooter(new StandardRow());
+            ((StandardRow) nativeTable.getColumnFooter()).setSplitType(
+                    rowSplitType(table, "footer"));
+            for (NativeNode node : top) {
+                nativeAssignFooter(ctx, table, style, node,
+                        leafCount, false, null);
+            }
+        }
+        for (Map<String, Object> group
+                : list(definition.get("groups"))) {
+            String groupKey = str(group.get("key"));
+            Map<String, Object> headerBand = groupBand(bands,
+                    "GROUP_HEADER", groupKey);
+            Map<String, Object> footerBand = groupBand(bands,
+                    "GROUP_FOOTER", groupKey);
+            if (headerBand != null && root != null) {
+                StandardRow groupHeaderRow = new StandardRow();
+                groupHeaderRow.setSplitType(SplitTypeEnum.PREVENT);
+                nativeTable.addGroupHeader(new StandardGroupRow(
+                        groupKey, groupHeaderRow));
+                root.column().addGroupHeader(new StandardGroupCell(
+                        groupKey, nativeAuthoredBandCell(ctx, table,
+                                headerBand, root)));
+            }
+            boolean subtotal = hasFooter(table,
+                    "groupFooterExpression")
+                    && !"NONE".equals(footerMode(table));
+            if (subtotal || footerBand != null) {
+                StandardRow groupFooterRow = new StandardRow();
+                groupFooterRow.setSplitType(SplitTypeEnum.PREVENT);
+                nativeTable.addGroupFooter(new StandardGroupRow(
+                        groupKey, groupFooterRow));
+                if (subtotal) {
+                    for (NativeNode node : top) {
+                        nativeAssignFooter(ctx, table, style, node,
+                                leafCount, true, groupKey);
+                    }
+                }
+                if (footerBand != null && root != null) {
+                    root.column().addGroupFooter(
+                            new StandardGroupCell(groupKey,
+                                    nativeAuthoredBandCell(ctx, table,
+                                            footerBand, root)));
+                }
+            }
+        }
+        if (nativeColumnHeaderGroup != null) {
+            StandardRow columnHeaderRow = new StandardRow();
+            columnHeaderRow.setSplitType(
+                    rowSplitType(table, "header"));
+            nativeTable.addGroupHeader(new StandardGroupRow(
+                    nativeColumnHeaderGroup, columnHeaderRow));
+        }
+        for (NativeNode node : top) {
+            nativeTable.addColumn(node.column());
+        }
+        int totalWidth = top.stream()
+                .mapToInt(NativeNode::widthPt).sum();
+        JRDesignComponentElement component =
+                new JRDesignComponentElement();
+        component.setComponent(nativeTable);
+        component.setX(pt(lengthMm(map(table.get("x")))));
+        component.setY(0);
+        component.setWidth(totalWidth);
+        component.setHeight(Math.max(1,
+                rowHeightPt(table, "header")
+                        + rowHeightPt(table, "detail")
+                        + rowHeightPt(table, "footer")));
+        component.setStretchType(StretchTypeEnum.CONTAINER_HEIGHT);
+        component.setKey("native-table:" + str(table.get("key")));
+        return component;
+    }
+
+    private void applyNativeBands(Ctx ctx,
+                                  Map<String, Object> definition) {
+        JasperDesign design = ctx.design();
+        List<Map<String, Object>> bands = list(definition.get("bands"));
+        boolean detailSeen = false;
+        for (Map<String, Object> band : bands) {
+            String type = str(band.get("type"));
+            switch (type == null ? "" : type) {
+                case "TITLE" -> design.setTitle(
+                        nativeFreeBand(ctx, band));
+                case "PAGE_HEADER" -> design.setPageHeader(
+                        nativeFreeBand(ctx, band));
+                case "PAGE_FOOTER" -> design.setPageFooter(
+                        nativeFreeBand(ctx, band));
+                case "SUMMARY" -> design.setSummary(
+                        nativeFreeBand(ctx, band));
+                case "NO_DATA" -> design.setNoData(
+                        nativeFreeBand(ctx, band));
+                case "DETAIL" -> {
+                    if (detailSeen) {
+                        throw new IllegalArgumentException(
+                                "REPORT_NATIVE_TABLE: nhiều dải"
+                                        + " chi tiết chưa hỗ trợ");
+                    }
+                    detailSeen = true;
+                    List<Map<String, Object>> elements =
+                            list(band.get("elements"));
+                    if (elements.size() != 1
+                            || elements.get(0)
+                                    != nativeTableElement) {
+                        throw new IllegalArgumentException(
+                                "REPORT_NATIVE_TABLE: dải chi tiết"
+                                        + " chỉ chứa bảng native ở"
+                                        + " lát spike");
+                    }
+                    JRDesignBand jr = new JRDesignBand();
+                    jr.setHeight(Math.max(1,
+                            rowHeightPt(nativeTableElement,
+                                    "header")
+                                    + rowHeightPt(
+                                            nativeTableElement,
+                                            "detail")
+                                    + rowHeightPt(
+                                            nativeTableElement,
+                                            "footer")));
+                    jr.setSplitType(SplitTypeEnum.STRETCH);
+                    jr.addElement(nativeTableComponent(ctx,
+                            definition, nativeTableElement));
+                    ((JRDesignSection) design.getDetailSection())
+                            .addBand(jr);
+                }
+                case "GROUP_HEADER", "GROUP_FOOTER" -> {
+                    // Mapped into native group rows by
+                    // nativeTableComponent.
+                }
+                default -> throw new IllegalArgumentException(
+                        "Loại dải không hỗ trợ: " + band.get("type"));
+            }
+        }
+        if (!detailSeen) {
+            throw new IllegalArgumentException(
+                    "REPORT_NATIVE_TABLE: thiếu dải chi tiết chứa"
+                            + " bảng");
+        }
+    }
+
+    private JRDesignBand nativeFreeBand(Ctx ctx,
+                                        Map<String, Object> band) {
+        if (band.get("printWhen") != null
+                && nativeExpressionHasField(
+                        map(band.get("printWhen")))) {
+            throw new IllegalArgumentException(
+                    "REPORT_NATIVE_TABLE: printWhen theo trường dữ"
+                            + " liệu ngoài bảng native chưa hỗ trợ");
+        }
+        for (Map<String, Object> element
+                : list(band.get("elements"))) {
+            nativeAssertFreeElement(element);
+        }
+        JRDesignBand jr = band(ctx, band);
+        nativeRewireCharts(jr.getElements());
+        return jr;
+    }
+
+    /** Free bands run on the one empty main row: only parameters,
+     *  variables (returned from the table dataset), literals, page
+     *  numbers and charts (rewired to the table subdataset) may
+     *  read data there. A field reference would silently print
+     *  blank, so it fails closed instead. */
+    private void nativeAssertFreeElement(
+            Map<String, Object> element) {
+        String type = str(element.get("type"));
+        if (java.util.Set.of("TABLE", "MATRIX", "CROSSTAB",
+                        "SUBREPORT")
+                .contains(type)) {
+            throw new IllegalArgumentException(
+                    "REPORT_NATIVE_TABLE: phần tử " + type
+                            + " ngoài bảng native chưa hỗ trợ"
+                            + " ở lát spike");
+        }
+        if ("CONTAINER".equals(type)) {
+            List<Map<String, Object>> children =
+                    list(map(element.get("container"))
+                            .get("children"));
+            if (children.isEmpty()) {
+                children = list(map(element.get("container"))
+                        .get("elements"));
+            }
+            for (Map<String, Object> child : children) {
+                nativeAssertFreeElement(child);
+            }
+            return;
+        }
+        if ("CHART".equals(type)) {
+            return;
+        }
+        if (element.get("printWhen") != null
+                && nativeExpressionHasField(
+                        map(element.get("printWhen")))) {
+            throw new IllegalArgumentException(
+                    "REPORT_NATIVE_TABLE: printWhen theo trường dữ"
+                            + " liệu ngoài bảng native chưa hỗ trợ");
+        }
+        if ("TEXT".equals(type)
+                && ReportPlaceholder.hasPlaceholder(
+                        str(element.get("text")))) {
+            throw new IllegalArgumentException(
+                    "REPORT_NATIVE_TABLE: placeholder trường dữ liệu"
+                            + " ngoài bảng/nhóm chưa hỗ trợ");
+        }
+        if (element.get("expression") != null
+                && nativeExpressionHasField(
+                        map(element.get("expression")))) {
+            throw new IllegalArgumentException(
+                    "REPORT_NATIVE_TABLE: phần tử " + type
+                            + " đọc trường dữ liệu ngoài bảng"
+                            + " native chưa hỗ trợ ở lát spike");
+        }
+    }
+
+    private boolean nativeExpressionHasField(
+            Map<String, Object> expr) {
+        if (expr == null || expr.isEmpty()) {
+            return false;
+        }
+        if ("FIELD".equals(str(expr.get("kind")))) {
+            return true;
+        }
+        for (Map<String, Object> arg : list(expr.get("args"))) {
+            if (nativeExpressionHasField(arg)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void nativeRewireCharts(
+            net.sf.jasperreports.engine.JRElement[] elements) {
+        if (elements == null) {
+            return;
+        }
+        for (net.sf.jasperreports.engine.JRElement element
+                : elements) {
+            if (element instanceof JRDesignChart chart
+                    && chart.getDataset()
+                            instanceof JRDesignElementDataset dataset) {
+                // P&L chart + table: the chart reads the same
+                // authorised rows through the table subdataset,
+                // never the empty main row.
+                dataset.setDatasetRun(nativeDatasetRun(false));
+                dataset.setIncrementType(IncrementTypeEnum.NONE);
+                dataset.setResetType(DatasetResetTypeEnum.NONE);
+            } else if (element instanceof JRDesignFrame frame) {
+                nativeRewireCharts(frame.getElements());
+            }
+        }
+    }
+
+    private int nativeGroupLevel(Ctx ctx, String groupKey) {
+        List<Map<String, Object>> groups =
+                list(ctx.definition().get("groups"));
+        for (int i = 0; i < groups.size(); i++) {
+            if (groupKey != null
+                    && groupKey.equals(str(groups.get(i)
+                            .get("key")))) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     private String literal(String value) {

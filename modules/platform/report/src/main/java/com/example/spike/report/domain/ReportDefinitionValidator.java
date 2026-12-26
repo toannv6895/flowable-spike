@@ -1511,7 +1511,7 @@ public final class ReportDefinitionValidator {
                         "overflowPolicy", "columnGroups", "style",
                         "rowNumber", "footerMode", "footerLabel",
                         "groupFooterLabel", "emptyDetailRow", "rows",
-                        "widthMode"),
+                        "widthMode", "engine"),
                 path + ".table", "REPORT_TABLE_PROPS");
         if (table.containsKey("footerMode")
                 && !Set.of("SUMMARY", "PAGE", "NONE")
@@ -1548,6 +1548,12 @@ public final class ReportDefinitionValidator {
                 && ReportTableLayout.policy(table) == null) {
             ctx.error("REPORT_TABLE_PROPS", path + ".table.overflowPolicy",
                     "Cách xử lý tràn cột không thuộc danh sách cho phép");
+        }
+        if (table.containsKey("engine")
+                && !Set.of("FLATTEN", "NATIVE")
+                        .contains(String.valueOf(table.get("engine")))) {
+            ctx.error("REPORT_TABLE_PROPS", path + ".table.engine",
+                    "Bảng chỉ nhận engine flatten hoặc native");
         }
         if (table.containsKey("widthMode")
                 && !Set.of("CONTENT", "AUTHORED")
