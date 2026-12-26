@@ -454,5 +454,8 @@ describe("amountWordsVi (đội C 2026-12-26)", () => {
     expect(amountWordsVi(3000000)).toBe("Ba triệu");
     expect(amountWordsVi(0)).toBe("Không");
     expect(amountWordsVi(Number.NaN)).toBeNull();
+    expect(amountWordsVi(27500000)).toBe(
+      "Hai mươi bảy triệu năm trăm nghìn");
+    expect(amountWordsVi(-500000)).toBe("Âm năm trăm nghìn");
   });
 });

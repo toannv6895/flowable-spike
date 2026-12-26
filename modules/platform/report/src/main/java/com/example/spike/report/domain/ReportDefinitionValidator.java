@@ -900,7 +900,26 @@ public final class ReportDefinitionValidator {
             ctx.error("REPORT_PAGE_SIZE", "$.page.size", "Khổ trang không thuộc danh sách cho phép");
             return 0;
         }
-        double width = "LANDSCAPE".equals(str(page.get("orientation"))) ? size[1] : size[0];
+        // Fail-closed page shape (QA đội E 2026-12-26): khoá lạ,
+        // orientation lạ và watermark 100k ký tự từng qua validator
+        // im lặng (watermark in 42pt mỗi trang, orientation sai bị
+        // coi như PORTRAIT). Mẫu hoá đơn/phiếu thu chỉ cần
+        // size/orientation/margins/watermark.
+        checkUnknownKeys(ctx, page, Set.of("size", "orientation",
+                "margins", "watermark"), "$.page", "REPORT_PAGE_PROPS");
+        String orientation = str(page.get("orientation"));
+        if (orientation != null && !"PORTRAIT".equals(orientation)
+                && !"LANDSCAPE".equals(orientation)) {
+            ctx.error("REPORT_PAGE_ORIENTATION", "$.page.orientation",
+                    "Hướng trang chỉ nhận PORTRAIT hoặc LANDSCAPE");
+        }
+        Object watermark = page.get("watermark");
+        if (watermark != null && (!(watermark instanceof String text)
+                || text.length() > 100)) {
+            ctx.error("REPORT_PAGE_WATERMARK", "$.page.watermark",
+                    "Chữ mờ nền tối đa 100 ký tự");
+        }
+        double width = "LANDSCAPE".equals(orientation) ? size[1] : size[0];
         Map<String, Object> margins = map(page.get("margins"));
         double left = margins == null ? 0 : lengthMm(map(margins.get("left")));
         double right = margins == null ? 0 : lengthMm(map(margins.get("right")));
