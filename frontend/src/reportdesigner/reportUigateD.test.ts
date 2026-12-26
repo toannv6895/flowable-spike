@@ -124,3 +124,12 @@ describe("Integrator carry-over 2026-12-26", () => {
     expect(src).toContain("!SYSTEM_FIELD_KEYS.has(f.key)");
   });
 });
+
+describe("Integrator Pageless group header", () => {
+  it("evaluates COALESCE empty-group label like PDF", () => {
+    const src = readFileSync(
+      new URL("./PagelessViewer.tsx", import.meta.url), "utf8");
+    expect(src).toContain("COALESCE");
+    expect(src).toContain("args?.[1]?.value");
+  });
+});

@@ -1020,14 +1020,23 @@ export default function PagelessViewer({ value, parameters = {},
                 .join(" · "));
           if (filled.trim()) parts.push(filled.trim());
         } else if (el.type === "FIELD"
-          && el.expression?.kind === "FIELD" && el.expression.ref) {
-          const ref = el.expression.ref;
+          && (el.expression?.kind === "FIELD"
+            || (el.expression?.kind === "FUNCTION"
+              && el.expression.function === "COALESCE"
+              && el.expression.args?.[0]?.kind === "FIELD"))) {
+          // COALESCE(field, "(Không có giá trị)") là nhãn nhóm
+          // rỗng designer sinh ra; Pageless phải đọc như PDF.
+          const ref = el.expression.kind === "FIELD"
+            ? el.expression.ref : el.expression.args?.[0]?.ref;
           if (isMaskedField(ref)) { parts.push("•••"); continue; }
           const vals = distinctValues(
             rowIndices.map((i) => rawOf(i, ref)));
           if (vals.length) {
             parts.push(vals.map((v) =>
               sanitizeDisplayText(String(v))).join(" · "));
+          } else if (el.expression?.kind === "FUNCTION"
+              && typeof el.expression.args?.[1]?.value === "string") {
+            parts.push(el.expression.args[1].value);
           }
         } else if (el.type === "RICH_TEXT" && el.text) {
           const text = parseRichText(el.text)
