@@ -214,6 +214,9 @@ export type TableColumn = {
   flexWeight?: number;
   allowWrap?: boolean;
   allowShrink?: boolean;
+  /** Content-solver shrink priority: 0 numbers/dates last,
+   *  1 one-line text, 2 wrapping text first. Derived when absent. */
+  shrinkPriority?: 0 | 1 | 2;
   /** Dynamic template: expression FIELD ref "*", expands over dataset
    *  fields server-side, excluding sensitive/explicit fields. */
   dynamic?: boolean;
@@ -259,7 +262,10 @@ export function tableCellCss(
   role: "cell" | "headerCell" | "footerCell",
 ): Record<string, string | number> {
   const def = column?.[role] ?? (role !== "cell" ? column?.cell : undefined);
-  if (!def) return {};
+  // Invoice-density default, same as the Jasper compiler
+  // (ReportFlowLayout.DEFAULT_TABLE_FONT_PT): canvas, Pageless
+  // and PDF must not drift on cell font size.
+  if (!def) return { fontSize: `${DEFAULT_TABLE_FONT_PT}pt` };
   const css: Record<string, string | number> = {};
   if (def.paddingPt !== undefined || def.paddingVerticalPt !== undefined) {
     css.padding = `${def.paddingVerticalPt ?? 2}pt ${def.paddingPt ?? 4}pt`;
@@ -284,7 +290,8 @@ export type TableBorderPreset = "GRID" | "HORIZONTAL" | "OUTER" | "NONE";
 export type TableBorderStyle = "SOLID" | "DASHED" | "DOTTED" | "DOUBLE";
 
 /** Table-level appearance. Every field optional/additive: a definition
- *  without `style` renders with DEFAULT_TABLE_STYLE (grid + light header),
+ *  without `style` renders with DEFAULT_TABLE_STYLE (grid + teal header,
+ *  the visual-anchor contract shared with the Jasper compiler),
  *  matching the designer canvas instead of printing borderless. */
 export type TableStyleProps = {
   borderPreset?: TableBorderPreset;
@@ -306,20 +313,22 @@ export type TableStyleProps = {
   cellPaddingVerticalPt?: number;
 };
 
+export const DEFAULT_TABLE_FONT_PT = 9;
+
 export const DEFAULT_TABLE_STYLE: Required<TableStyleProps> = {
   borderPreset: "GRID",
   borderStyle: "SOLID",
-  borderColor: "#cbd5e1",
+  borderColor: "#94a3b8",
   borderWidthPt: 0.5,
-  headerBackgroundColor: "#eef4f7",
-  headerColor: "#1f2937",
+  headerBackgroundColor: "#0e7490",
+  headerColor: "#ffffff",
   headerBold: true,
   zebra: false,
   oddRowColor: "#ffffff",
   evenRowColor: "#f6f9fb",
-  footerBackgroundColor: "#e6f4f7",
+  footerBackgroundColor: "#eef6f8",
   footerBold: true,
-  footerSpacingMm: 3,
+  footerSpacingMm: 0,
   cellPaddingPt: 4,
   cellPaddingVerticalPt: 2,
 };
@@ -351,6 +360,9 @@ export type TableFooterLabel = {
 export type TableProps = {
   columns: TableColumn[];
   repeatHeader: boolean;
+  /** CONTENT (default): widths redistribute by measured data;
+   *  AUTHORED: canvas widths print as authored. */
+  widthMode?: "CONTENT" | "AUTHORED";
   headerMode?: TableHeaderMode;
   /** SUMMARY grand total once (default), PAGE repeats the footer
    *  row on every page, NONE leaves totals to authored bands. */
@@ -519,6 +531,9 @@ export type ReportDefinition = {
   variables?: ReportVariable[];
   styles?: ReportStyle[];
   bands: ReportBand[];
+  /** Canonical flow-layout marker (server migration writes it;
+   *  absent = legacy absolute-band definition). */
+  layout?: { version: 2; mode: "FLOW" };
   views?: ReportViews;
 };
 

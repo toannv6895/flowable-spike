@@ -4,6 +4,7 @@ import {
   CROSSTAB_AGGREGATIONS,
   ELEMENT_LABELS,
   MATRIX_AGGREGATIONS,
+  DEFAULT_TABLE_FONT_PT,
   mm,
   printableWidthMm,
   type BandType,
@@ -47,6 +48,7 @@ export function normalizeSearch(text: string): string {
 export function createEmptyReport(key: string, name: string): ReportDefinition {
   return {
     schemaVersion: 1,
+    layout: { version: 2, mode: "FLOW" },
     key,
     name,
     locale: intlLocale(),
@@ -1132,6 +1134,9 @@ export function buildTableElement(
       format: field.format ?? (field.type === "MONEY" ? "#,##0"
         : field.type === "DATE" ? "dd/MM/yyyy" : undefined),
       expression: { kind: "FIELD", ref: field.key },
+      cell: { fontSizePt: DEFAULT_TABLE_FONT_PT },
+      headerCell: { fontSizePt: DEFAULT_TABLE_FONT_PT },
+      footerCell: { fontSizePt: DEFAULT_TABLE_FONT_PT },
       ...(total ? {
         footerExpression: {
           kind: "FUNCTION" as const, function: total.aggregate,
@@ -1145,7 +1150,9 @@ export function buildTableElement(
     width: mm(printableWidthMm(def)), height: mm(30),
     table: {
       repeatHeader, columns,
-      style: { borderPreset: "GRID", zebra: false, footerSpacingMm: 3 },
+      widthMode: "CONTENT",
+      headerMode: repeatHeader ? "REPEAT" : "FIRST",
+      style: { borderPreset: "GRID", zebra: false, footerSpacingMm: 0 },
       rowNumber: { enabled: false, scope: "REPORT",
         label: modelT("reportDesigner.seedRowNumberLabel"), widthMm: 12 },
     },
@@ -1192,7 +1199,7 @@ function ensureGroupBands(
   return orderBands({ ...def, groups, bands });
 }
 
-/** Set/replace the (max 2) report groups; sort must start with group
+/** Set/replace the (max 3) report groups; sort must start with group
  * fields or the server validator rejects the definition. */
 /** Effective policy mirror of the server compiler: declared
  * policy, inner NEW_PAGE cascades outward, legacy startNewPage,
@@ -1221,7 +1228,7 @@ export function setGroups(
   sortField?: string,
   sortDirection: "ASC" | "DESC" = "ASC",
 ): ReportDefinition {
-  const fields = [...new Set(groupFieldKeys)].slice(0, 2)
+  const fields = [...new Set(groupFieldKeys)].slice(0, 3)
     .filter((key) => def.dataset.fields.some((f) => f.key === key));
   const groups: ReportGroup[] = fields.map((fieldKey, i) => {
     const existing = (def.groups ?? []).find((g) => g.field === fieldKey);
@@ -1395,7 +1402,63 @@ export function applyTableWizard(
   const detail = next.bands.find((b) => b.type === "DETAIL");
   if (!detail) return { def, ref: null };
   const existingTable = detail.elements.find((e) => e.type === "TABLE");
-  if (existingTable) table.key = existingTable.key;
+  if (existingTable?.table) {
+    // Re-running the wizard must not silently drop authored policy:
+    // width mode, header mode, overflow, footer, style, row number
+    // and per-column shrink/min/max/flex/wrap survive; only the
+    // column set, order and totals come from the wizard.
+    table.key = existingTable.key;
+    const prev = existingTable.table;
+    const repeat = config.repeatHeader ?? prev.repeatHeader;
+    table.table = {
+      ...prev,
+      ...table.table,
+      widthMode: prev.widthMode ?? table.table!.widthMode,
+      overflowPolicy: prev.overflowPolicy,
+      footerMode: prev.footerMode,
+      footerLabel: prev.footerLabel,
+      groupFooterLabel: prev.groupFooterLabel,
+      emptyDetailRow: prev.emptyDetailRow,
+      columnGroups: prev.columnGroups,
+      style: prev.style ?? table.table!.style,
+      rowNumber: prev.rowNumber ?? table.table!.rowNumber,
+      rows: prev.rows,
+      repeatHeader: repeat,
+      // NONE is a deliberate header policy the boolean toggle
+      // cannot express: keep it while the toggle stays off.
+      headerMode: repeat ? "REPEAT"
+        : prev.headerMode === "NONE" ? "NONE" : "FIRST",
+      columns: table.table!.columns.map((column) => {
+        const old = prev.columns.find((c) => c.key === column.key);
+        if (!old) return column;
+        return {
+          ...old,
+          ...column,
+          label: old.label ?? column.label,
+          width: old.width,
+          preferredWidth: old.preferredWidth,
+          minWidth: old.minWidth,
+          maxWidth: old.maxWidth,
+          flexWeight: old.flexWeight,
+          shrinkPriority: old.shrinkPriority,
+          wrapMode: old.wrapMode,
+          allowWrap: old.allowWrap,
+          allowShrink: old.allowShrink,
+          fixed: old.fixed,
+          visible: old.visible,
+          align: old.align ?? column.align,
+          headerAlign: old.headerAlign,
+          verticalAlign: old.verticalAlign,
+          format: old.format ?? column.format,
+          cell: old.cell ?? column.cell,
+          headerCell: old.headerCell ?? column.headerCell,
+          footerCell: old.footerCell ?? column.footerCell,
+          footerExpression: column.footerExpression,
+          groupFooterExpression: old.groupFooterExpression,
+        };
+      }),
+    };
+  }
   next = updateBand(next, detail.key, {
     height: mm(Math.max(detail.height.value, 32)),
     elements: [
@@ -1494,6 +1557,164 @@ export function snapRect(
 }
 
 /* ------------------------------------------------------------------ */
+/* Canonical flow layout (mirror of server ReportFlowLayout)          */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Flow rows inside one band: authored absolute y is row order, not
+ * print geometry. Elements cluster into rows by vertical overlap,
+ * rows stack with the authored gap clamped to 6mm, background
+ * line/shape keep authored y. Canvas, Pageless and the Jasper
+ * compiler all consume this geometry, so a wrapping master/note
+ * text can never print over the row below it.
+ */
+export function bandFlowRows(band: ReportBand): {
+  yByElementKey: Map<string, number>;
+  heightMm: number;
+  rows: { yMm: number; heightMm: number; elementKeys: string[] }[];
+} {
+  const background = new Set(["LINE", "SHAPE"]);
+  const heightOf = (e: ReportElement) => e.type === "TABLE"
+    ? (DEFAULT_TABLE_FONT_PT * 1.35 + 4) * 25.4 / 72
+    : Math.max(0.5, e.height.value);
+  const flow = band.elements
+    .filter((e) => !background.has(e.type))
+    .slice()
+    .sort((a, b) => a.y.value - b.y.value || a.x.value - b.x.value);
+  const clusters: ReportElement[][] = [];
+  for (const element of flow) {
+    const cluster = clusters[clusters.length - 1];
+    let joins = false;
+    if (cluster) {
+      // X-aware cluster (mirror of server slice D): same row =
+      // vertical overlap, and not starting at/below the bottom
+      // of an x-overlapping member. The old midpoint rule
+      // swallowed a next-row left-column element into a row
+      // whose right column is tall, then migration authored it
+      // over the left element.
+      const y = element.y.value;
+      const bottom = y + heightOf(element);
+      const x = element.x.value;
+      const right = x + element.width.value;
+      let verticalOverlap = false;
+      let belowXOverlap = false;
+      for (const e of cluster) {
+        const eTop = e.y.value;
+        const eBottom = eTop + heightOf(e);
+        if (y < eBottom - 0.5 && eTop < bottom - 0.5) {
+          verticalOverlap = true;
+        }
+        const eRight = e.x.value + e.width.value;
+        const xOverlap = Math.min(right, eRight)
+          - Math.max(x, e.x.value) > 0.5;
+        if (xOverlap && y >= eBottom - 0.5) belowXOverlap = true;
+      }
+      joins = verticalOverlap && !belowXOverlap;
+    }
+    if (joins) cluster.push(element);
+    else clusters.push([element]);
+  }
+  const yByElementKey = new Map<string, number>();
+  const rows: { yMm: number; heightMm: number; elementKeys: string[] }[] = [];
+  let cursor = 0;
+  let previousBottom = -1;
+  clusters.forEach((cluster, i) => {
+    const authoredTop = Math.min(...cluster.map((e) => e.y.value));
+    const rowHeight = Math.max(...cluster.map(heightOf));
+    if (i === 0) {
+      const hasBackground = band.elements.some(
+        (e) => background.has(e.type));
+      cursor = hasBackground ? authoredTop : Math.min(authoredTop, 6);
+    } else {
+      cursor += Math.max(0, Math.min(6, authoredTop - previousBottom));
+    }
+    for (const element of cluster) yByElementKey.set(element.key, cursor);
+    rows.push({ yMm: cursor, heightMm: rowHeight,
+      elementKeys: cluster.map((e) => e.key) });
+    previousBottom = Math.max(
+      ...cluster.map((e) => e.y.value + heightOf(e)));
+    cursor += rowHeight;
+  });
+  const detailTable = band.type === "DETAIL"
+    && band.elements.some((e) => e.type === "TABLE");
+  const heightMm = detailTable ? cursor
+    : Math.max(band.height.value, cursor);
+  for (const element of band.elements) {
+    if (background.has(element.type)) {
+      yByElementKey.set(element.key, Math.max(0, Math.min(
+        element.y.value, Math.max(0, heightMm - heightOf(element)))));
+    }
+  }
+  return { yByElementKey, heightMm, rows };
+}
+
+/** Legacy definition to flow definition (mirror of the server
+ *  migration): explicit layout marker, effective group policies,
+ *  reflowed y, band heights grown to content. Idempotent. */
+export function migrateFlowLayout(
+  def: ReportDefinition,
+): ReportDefinition {
+  const next: ReportDefinition = JSON.parse(JSON.stringify(def));
+  // Fail-closed (mirror of server slice D): an unknown/future
+  // layout reaches the validator as authored and is rejected
+  // there, never silently downgraded to v2 by migration.
+  const declared = (def as { layout?: unknown }).layout as
+    { version?: unknown; mode?: unknown } | undefined;
+  if (declared !== undefined && declared !== null) {
+    const keys = typeof declared === "object"
+      ? Object.keys(declared as object) : [];
+    const supported = typeof declared === "object"
+      && declared.version === 2 && declared.mode === "FLOW"
+      && keys.every((k) => k === "version" || k === "mode");
+    if (!supported) return next;
+  }
+  next.layout = { version: 2, mode: "FLOW" };
+  for (const group of next.groups ?? []) {
+    group.pageBreakPolicy = effectiveGroupPageBreakPolicy(next, group);
+    delete group.startNewPage;
+  }
+  for (const band of next.bands) {
+    for (const element of band.elements) {
+      // Explicit width contract (mirror of server migrateTable):
+      // absent already means CONTENT in the solver; stamping it
+      // makes the stored definition say what prints. AUTHORED
+      // is preserved; shrinkPriority stays absent when
+      // unauthored so the solver derivation is not frozen.
+      if (element.type === "TABLE" && element.table
+          && element.table.widthMode === undefined) {
+        element.table.widthMode = "CONTENT";
+      }
+    }
+    const flow = bandFlowRows(band);
+    for (const element of band.elements) {
+      const y = flow.yByElementKey.get(element.key);
+      if (y !== undefined && element.type !== "TABLE") {
+        element.y = mm(round1(y));
+      }
+    }
+    band.height = mm(round1(Math.max(band.height.value, flow.heightMm)));
+  }
+  return next;
+}
+
+/** Subtotal label text (mirror of server slice A): an authored
+ *  {group} placeholder is substituted with the group value, and
+ *  with more than one group level the value is appended so
+ *  period/customer/region subtotals are distinguishable. A
+ *  single-group label is left exactly as authored. */
+export function subtotalLabelText(
+  label: string | undefined, groupValue: unknown,
+  multiLevel: boolean,
+): string {
+  if (!label) return "";
+  const value = groupValue == null ? "" : String(groupValue);
+  if (label.includes("{group}")) {
+    return label.split("{group}").join(value);
+  }
+  return multiLevel && value ? `${label} ${value}` : label;
+}
+
+/* ------------------------------------------------------------------ */
 /* Local validation with click-to-fix locations                        */
 /* ------------------------------------------------------------------ */
 
@@ -1551,7 +1772,7 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
     }
   }
   const groups = def.groups ?? [];
-  if (groups.length > 2) {
+  if (groups.length > 3) {
     issues.push({ code: "GROUP_LIMIT", severity: "error", property: "groups",
       message: modelT("reportDesigner.validateGroupLimit") });
   }
@@ -1671,6 +1892,25 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
           message: modelT("reportDesigner.validateElementBandOverflow",
             [elementDisplayName(def, element)]) });
       }
+      // Overlap gate, mirror of the server flow-layout validator:
+      // text-bearing elements authored over each other print
+      // unreadable; background line/shape under text is fine.
+      const textBearing = ["TEXT", "FIELD", "RICH_TEXT", "SIGNATURE",
+        "HYPERLINK", "DATE_TIME", "PAGE_NUMBER", "CHECKBOX"];
+      if (textBearing.includes(element.type) && !element.printWhen
+        && band.elements.some((other) => other.key !== element.key
+          && textBearing.includes(other.type) && !other.printWhen
+          && Math.min(element.x.value + element.width.value,
+              other.x.value + other.width.value)
+            - Math.max(element.x.value, other.x.value) > 0.5
+          && Math.min(element.y.value + element.height.value,
+              other.y.value + other.height.value)
+            - Math.max(element.y.value, other.y.value) > 0.5)) {
+        issues.push({ code: "ELEMENT_OVERLAP", severity: "error", ...at,
+          property: "size",
+          message: modelT("reportDesigner.validateElementOverlap",
+            [elementDisplayName(def, element)]) });
+      }
       const exprIssues: string[] = [];
       if (element.expression) {
         collectExpressionIssues(def, element.expression, false, exprIssues);
@@ -1709,6 +1949,10 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
           if (diagnostic.error) {
             issues.push({ code: "TABLE_LAYOUT", severity: "error", ...at,
               property: "table", message: diagnostic.message });
+          } else if (diagnostic.code === "FLOOR_OVERFLOW") {
+            issues.push({ code: "TABLE_FLOOR", severity: "warning",
+              ...at, property: "table",
+              message: diagnostic.message });
           }
         }
         if (element.table?.overflowPolicy === "SPLIT_HORIZONTAL"

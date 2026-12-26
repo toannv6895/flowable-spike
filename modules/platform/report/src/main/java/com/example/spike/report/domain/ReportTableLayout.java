@@ -70,6 +70,23 @@ public final class ReportTableLayout {
                                List<Map<String, Object>> datasetFields,
                                double landscapeUsableMm, double quantumMm,
                                double usableOverrideMm) {
+        return parse(tableElement, datasetFields, landscapeUsableMm,
+                quantumMm, usableOverrideMm, Map.of());
+    }
+
+    /**
+     * Content-aware parse: measured column content (full dataset
+     * at export, sample at preview) drives width redistribution
+     * in the solver. Empty profile = authored-width solving, the
+     * designer/validator path. {@code widthMode: AUTHORED} on the
+     * table opts out even when a profile is supplied.
+     */
+    public static Parsed parse(Map<String, Object> tableElement,
+                               List<Map<String, Object>> datasetFields,
+                               double landscapeUsableMm, double quantumMm,
+                               double usableOverrideMm,
+                               Map<String, ReportContentProfile
+                                       .ColumnContent> content) {
         Map<String, Object> table = map(tableElement.get("table"));
         double usableMm = usableOverrideMm > 0 ? usableOverrideMm
                 : lengthMm(map(tableElement.get("width")));
@@ -136,15 +153,27 @@ public final class ReportTableLayout {
         }
         List<Map<String, Object>> columns = new ArrayList<>();
         List<ReportColumnLayout.Column> specs = new ArrayList<>();
+        // Dynamic template key -> expanded leaf keys, in leaf order.
+        // A column group may name the template key (the only key the
+        // author can see at design time); it expands to the leaves
+        // the template actually produced (Slice A, 2026-12-26:
+        // dynamic-nested column groups were a design error before).
+        Map<String, List<String>> dynamicLeaves =
+                new LinkedHashMap<>();
         for (Map<String, Object> column : authored) {
             checkCellContract(column, diagnostics);
             if (Boolean.TRUE.equals(column.get("dynamic"))) {
                 ReportColumnLayout.Column template =
-                        spec(column, sensitiveFields, cellPaddingMm, true);
+                        spec(column, sensitiveFields, cellPaddingMm, true,
+                                null, null);
                 List<ReportColumnLayout.Column> expanded =
                         ReportColumnLayout.expandDynamic(template,
                                 dynamicFields, explicitFieldKeys,
                                 diagnostics, cellPaddingMm);
+                dynamicLeaves.put(str(column.get("key")), expanded
+                        .stream()
+                        .map(ReportColumnLayout.Column::key)
+                        .toList());
                 for (ReportColumnLayout.Column leaf : expanded) {
                     // A second dynamic template in the same table
                     // must not re-expand fields the first one took.
@@ -181,19 +210,14 @@ public final class ReportTableLayout {
                     columns.add(copy);
                     // Text leaves absorb surplus when the template
                     // declared no flex weight (designer mirror).
-                    if (column.get("flexWeight") == null
+                    double flex = column.get("flexWeight") == null
                             && leafField != null
                             && "STRING".equals(
-                                    str(leafField.get("type")))) {
-                        specs.add(new ReportColumnLayout.Column(
-                                leaf.key(), leaf.label(), leaf.minMm(),
-                                leaf.preferredMm(), leaf.fixed(), 1,
-                                leaf.allowWrap(), leaf.allowShrink(),
-                                leaf.visible(), leaf.sensitive(),
-                                leaf.maxMm()));
-                    } else {
-                        specs.add(leaf);
-                    }
+                                    str(leafField.get("type")))
+                            ? 1 : leaf.flexWeight();
+                    specs.add(withContent(leaf, flex,
+                            content.get(leaf.key()),
+                            shrinkPriority(column, leafField)));
                 }
             } else {
                 if (str(column.get("align")) == null) {
@@ -215,8 +239,12 @@ public final class ReportTableLayout {
                 } else {
                     columns.add(column);
                 }
+                Map<String, Object> boundField = fieldByKey.get(
+                        str(map(column.get("expression")).get("ref")));
                 specs.add(spec(column, sensitiveFields, cellPaddingMm,
-                        false));
+                        false,
+                        content.get(str(column.get("key"))),
+                        boundField));
             }
         }
         if (specs.size() > MAX_COLUMNS) {
@@ -227,12 +255,36 @@ public final class ReportTableLayout {
         }
         List<ReportColumnLayout.Group> groups = new ArrayList<>();
         for (Map<String, Object> group : list(table.get("columnGroups"))) {
-            groups.add(group(group, diagnostics, 0));
+            groups.add(group(group, diagnostics, 0, dynamicLeaves));
         }
         ReportColumnLayout.Result solved = ReportColumnLayout.solve(
                 usableMm,
                 Math.max(0, landscapeUsableMm - rowNumberMm),
                 specs, groups, policy, quantumMm, cellPaddingMm);
+        // Intrinsic floor diagnostic (slice E totalFloorMm, wired
+        // by integrator): when the measured min-content floors
+        // alone exceed the usable width, print must scale/wrap
+        // below min-content. Warning, not error: the declared
+        // overflow policy still governs, but the designer shows
+        // it before render instead of after.
+        if (!content.isEmpty()) {
+            double totalFloor = 0;
+            for (ReportColumnLayout.Column spec : specs) {
+                if (spec.visible()) {
+                    totalFloor += spec.contentFloorMm();
+                }
+            }
+            if (totalFloor > usableMm + 0.05) {
+                diagnostics.add(new ReportColumnLayout.Diagnostic(
+                        "FLOOR_OVERFLOW", -1, false,
+                        "Tổng chiều rộng tối thiểu theo nội dung ("
+                                + Math.round(totalFloor)
+                                + " mm) vượt khổ in ("
+                                + Math.round(usableMm)
+                                + " mm): cân nhắc xoay ngang, tách "
+                                + "bảng hoặc giảm cột"));
+            }
+        }
         if (!diagnostics.isEmpty()) {
             List<ReportColumnLayout.Diagnostic> merged =
                     new ArrayList<>(diagnostics);
@@ -304,9 +356,47 @@ public final class ReportTableLayout {
         return "LEFT";
     }
 
+    /** Shrink priority: formatted numbers/dates give width back
+     *  last (0), one-line text next (1), wrapping text first (2).
+     *  An authored {@code shrinkPriority} always wins. */
+    static int shrinkPriority(Map<String, Object> column,
+                              Map<String, Object> field) {
+        if (column.get("shrinkPriority") instanceof Number n) {
+            return Math.max(0, Math.min(2, n.intValue()));
+        }
+        String format = str(column.get("format"));
+        String type = field == null ? null : str(field.get("type"));
+        boolean numeric = "NUMBER".equals(type)
+                || "MONEY".equals(type)
+                || "DATE".equals(type) || "DATETIME".equals(type)
+                || (format != null && (format.contains("#")
+                        || format.contains("%")
+                        || format.contains("yyyy")));
+        if (numeric) {
+            return 0;
+        }
+        return "WRAP".equals(wrapMode(column)) ? 2 : 1;
+    }
+
+    private static ReportColumnLayout.Column withContent(
+            ReportColumnLayout.Column leaf, double flexWeight,
+            ReportContentProfile.ColumnContent content,
+            int shrinkPriority) {
+        return new ReportColumnLayout.Column(
+                leaf.key(), leaf.label(), leaf.minMm(),
+                leaf.preferredMm(), leaf.fixed(), flexWeight,
+                leaf.allowWrap(), leaf.allowShrink(), leaf.visible(),
+                leaf.sensitive(), leaf.maxMm(), leaf.explicitMin(),
+                content == null ? 0 : content.desiredMm(),
+                content == null ? 0 : content.floorMm(),
+                shrinkPriority);
+    }
+
     private static ReportColumnLayout.Column spec(
             Map<String, Object> column, Set<String> sensitiveFields,
-            double cellPaddingMm, boolean dynamicTemplate) {
+            double cellPaddingMm, boolean dynamicTemplate,
+            ReportContentProfile.ColumnContent content,
+            Map<String, Object> boundField) {
         double width = lengthMm(map(column.get("width")));
         double preferred = column.get("preferredWidth") != null
                 ? lengthMm(map(column.get("preferredWidth"))) : width;
@@ -335,7 +425,10 @@ public final class ReportTableLayout {
                 "WRAP".equals(wrap),
                 !Boolean.FALSE.equals(column.get("allowShrink")),
                 !Boolean.FALSE.equals(column.get("visible")), sensitive,
-                max, explicitMin);
+                max, explicitMin,
+                content == null ? 0 : content.desiredMm(),
+                content == null ? 0 : content.floorMm(),
+                shrinkPriority(column, boundField));
     }
 
     /** Total horizontal cell padding (mm) from table style; the
@@ -362,17 +455,39 @@ public final class ReportTableLayout {
 
     private static ReportColumnLayout.Group group(
             Map<String, Object> group,
-            List<ReportColumnLayout.Diagnostic> diagnostics, int depth) {
+            List<ReportColumnLayout.Diagnostic> diagnostics, int depth,
+            Map<String, List<String>> dynamicLeaves) {
         List<Object> children = new ArrayList<>();
         Object raw = group.get("children");
         if (raw instanceof List<?> list) {
             for (Object child : list) {
                 if (child instanceof String key) {
-                    children.add(key);
+                    List<String> leaves = dynamicLeaves.get(key);
+                    if (leaves == null) {
+                        children.add(key);
+                    } else if (leaves.isEmpty()) {
+                        // The template expanded to nothing (every
+                        // field sensitive or explicitly bound): a
+                        // group header over zero columns must fail
+                        // loudly, never silently vanish.
+                        diagnostics.add(new ReportColumnLayout
+                                .Diagnostic("GROUP_DYNAMIC_EMPTY", -1,
+                                        true,
+                                        "Nhóm cột chứa cột động "
+                                                + "không còn trường "
+                                                + "nào để hiển thị"));
+                    } else {
+                        // Sensitive/explicit fields were already
+                        // excluded by expandDynamic, so expansion
+                        // here can never resurrect them. Contiguity
+                        // and duplicate checks stay in the solver.
+                        children.addAll(leaves);
+                    }
                 } else if (child instanceof Map) {
                     @SuppressWarnings("unchecked")
                     Map<String, Object> nested = (Map<String, Object>) child;
-                    children.add(group(nested, diagnostics, depth + 1));
+                    children.add(group(nested, diagnostics, depth + 1,
+                            dynamicLeaves));
                 } else {
                     diagnostics.add(new ReportColumnLayout.Diagnostic(
                             "GROUP_CHILD", -1, true,
@@ -473,7 +588,7 @@ public final class ReportTableLayout {
     /** Per-field authored format wins; the template format applies
      *  only when it matches the field type family; otherwise a
      *  type default (money/date) or no format. */
-    private static String dynamicFormat(String templateFormat,
+    static String dynamicFormat(String templateFormat,
                                         Map<String, Object> field) {
         if (field == null) {
             return null;

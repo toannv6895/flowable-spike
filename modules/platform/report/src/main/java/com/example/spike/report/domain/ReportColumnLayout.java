@@ -55,7 +55,19 @@ public final class ReportColumnLayout {
                          double flexWeight, boolean allowWrap,
                          boolean allowShrink, boolean visible,
                          boolean sensitive, double maxMm,
-                         boolean explicitMin) {
+                         boolean explicitMin,
+                         double contentMm, double contentFloorMm,
+                         int shrinkPriority) {
+        public Column(String key, String label, double minMm,
+                      double preferredMm, boolean fixed,
+                      double flexWeight, boolean allowWrap,
+                      boolean allowShrink, boolean visible,
+                      boolean sensitive, double maxMm,
+                      boolean explicitMin) {
+            this(key, label, minMm, preferredMm, fixed, flexWeight,
+                    allowWrap, allowShrink, visible, sensitive, maxMm,
+                    explicitMin, 0, 0, allowWrap ? 2 : 0);
+        }
         public Column(String key, String label, double minMm,
                       double preferredMm, boolean fixed,
                       double flexWeight, boolean allowWrap,
@@ -134,7 +146,9 @@ public final class ReportColumnLayout {
     /** Header/body print size the solver measures at, pt. Widths
      *  come from {@link ReportTextMetrics} (real DejaVu metrics),
      *  never a flat mm-per-character estimate. */
-    private static final double FONT_PT = 10;
+    /** Matches the compiler's default table cell font
+     *  (ReportFlowLayout.DEFAULT_TABLE_FONT_PT). */
+    private static final double FONT_PT = 9;
     /** Default cell padding both sides: 4pt + 4pt in mm. The solver
      *  must assume the padding the compiler actually prints. */
     public static final double DEFAULT_CELL_PADDING_MM = 8 * 25.4 / 72.0;
@@ -330,6 +344,73 @@ public final class ReportColumnLayout {
                 }
             }
         }
+        // Content-aware redistribution (flow IR): authored widths
+        // are the design intent; measured content adjusts them at
+        // the margins. Low-content columns (quantity) release
+        // surplus, money/number columns expand toward their
+        // widest formatted value (capped relative to authored, so
+        // one extreme master cannot crush the text column for
+        // every other master: beyond the cap the cell scales its
+        // font, never clips its tail), wrapping text expands
+        // toward its p95. Total is then solved inside the usable
+        // width by shrink priority.
+        boolean contentAware = visible.stream()
+                .anyMatch(c -> c.contentMm() > 0);
+        if (contentAware) {
+            double[] target = base.clone();
+            for (int i = 0; i < n; i++) {
+                Column column = visible.get(i);
+                if (column.fixed() || column.contentMm() <= 0) {
+                    continue;
+                }
+                double authoredWidth = base[i];
+                double cap = Math.min(
+                        authoredWidth * (column.allowWrap()
+                                ? 1.6 : 1.35),
+                        usableMm * (column.allowWrap() ? 0.5 : 0.8));
+                if (column.maxMm() > 0) {
+                    cap = Math.min(cap, column.maxMm());
+                }
+                double floorBound = Math.max(
+                        Math.min(column.contentFloorMm(), cap),
+                        Math.min(authoredWidth * 0.6, cap));
+                target[i] = Math.max(floorBound,
+                        Math.min(column.contentMm(), cap));
+                min[i] = Math.min(target[i], Math.max(
+                        Math.min(column.contentFloorMm(), cap),
+                        column.explicitMin()
+                                ? Math.min(column.minMm(), cap) : 0));
+                if (target[i] < authoredWidth) {
+                    // Release surplus immediately; deficit columns
+                    // are funded from the pool below.
+                    base[i] = target[i];
+                }
+            }
+            double pool = usableMm - sum(base);
+            if (pool > EPS) {
+                for (int tier = 0; tier <= 2 && pool > EPS; tier++) {
+                    double needTotal = 0;
+                    for (int i = 0; i < n; i++) {
+                        if (visible.get(i).shrinkPriority() == tier
+                                && target[i] > base[i]) {
+                            needTotal += target[i] - base[i];
+                        }
+                    }
+                    if (needTotal <= EPS) {
+                        continue;
+                    }
+                    double grant = Math.min(pool, needTotal);
+                    for (int i = 0; i < n; i++) {
+                        if (visible.get(i).shrinkPriority() == tier
+                                && target[i] > base[i]) {
+                            base[i] += grant * (target[i] - base[i])
+                                    / needTotal;
+                        }
+                    }
+                    pool -= grant;
+                }
+            }
+        }
         double baseTotal = sum(base);
         double minTotal = sum(min);
         double[] width = base.clone();
@@ -338,7 +419,23 @@ public final class ReportColumnLayout {
         int[] pageOf = new int[n];
         boolean ok = diagnostics.stream().noneMatch(Diagnostic::error);
 
-        if (baseTotal > usable + EPS) {
+        if (baseTotal > usable + EPS && contentAware
+                && effective != OverflowPolicy.SPLIT_HORIZONTAL
+                && effective != OverflowPolicy.LANDSCAPE) {
+            // Content redistribution outranks the authored
+            // overflow policy: the data, not the canvas, decides
+            // which column gives width back.
+            if (!shrinkByPriority(visible, width, min, usable,
+                    quantum)) {
+                diagnostics.add(new Diagnostic("OVERFLOW_CONTENT", -1,
+                        true,
+                        "Nội dung thật vượt chiều rộng dùng được kể "
+                                + "cả khi thu hẹp theo ưu tiên; không "
+                                + "cắt mất đuôi số, hãy giảm cột hoặc "
+                                + "xoay ngang trang"));
+                ok = false;
+            }
+        } else if (baseTotal > usable + EPS) {
             switch (effective) {
                 case DESIGN_ERROR -> {
                     diagnostics.add(new Diagnostic("OVERFLOW", -1, true,
@@ -380,7 +477,11 @@ public final class ReportColumnLayout {
         if (ok && effective != OverflowPolicy.SPLIT_HORIZONTAL) {
             double total = sum(width);
             if (total < usable - EPS) {
-                distributeSurplus(visible, width, usable, quantum);
+                if (contentAware) {
+                    distributeContentSurplus(visible, width, usable);
+                } else {
+                    distributeSurplus(visible, width, usable, quantum);
+                }
             }
         }
 
@@ -486,6 +587,85 @@ public final class ReportColumnLayout {
         }
         // Min-clamping is the remaining overflow risk.
         return sum(width) <= usable + quantum;
+    }
+
+    /**
+     * Tiered shrink for content-aware solving: wrapping text
+     * (priority 2) gives width back first, one-line text (1)
+     * next, formatted numbers/dates (0) last and never below
+     * their scale-font floor. Within a tier the cut is
+     * proportional to shrink room.
+     */
+    private static boolean shrinkByPriority(List<Column> visible,
+                                            double[] width,
+                                            double[] min,
+                                            double usable,
+                                            double quantum) {
+        for (int tier = 2; tier >= 0; tier--) {
+            double deficit = sum(width) - usable;
+            if (deficit <= EPS) {
+                return true;
+            }
+            double capacity = 0;
+            for (int i = 0; i < width.length; i++) {
+                if (shrinkable(visible.get(i))
+                        && visible.get(i).shrinkPriority() == tier) {
+                    capacity += Math.max(0, width[i] - min[i]);
+                }
+            }
+            if (capacity <= EPS) {
+                continue;
+            }
+            double cutTotal = Math.min(deficit, capacity);
+            for (int i = 0; i < width.length; i++) {
+                if (!shrinkable(visible.get(i))
+                        || visible.get(i).shrinkPriority() != tier) {
+                    continue;
+                }
+                double room = Math.max(0, width[i] - min[i]);
+                double cut = cutTotal * room / capacity;
+                width[i] = Math.max(min[i],
+                        Math.floor((width[i] - cut) / quantum)
+                                * quantum);
+            }
+        }
+        return sum(width) <= usable + quantum;
+    }
+
+    /** Surplus after content solving goes to wrapping text first
+     *  (it converts width into fewer wrapped lines), then to any
+     *  non-fixed column below its ceiling. */
+    private static void distributeContentSurplus(
+            List<Column> visible, double[] width, double usable) {
+        for (int tier = 2; tier >= 0; tier--) {
+            double surplus = usable - sum(width);
+            if (surplus <= EPS) {
+                return;
+            }
+            double weight = 0;
+            for (int i = 0; i < width.length; i++) {
+                Column column = visible.get(i);
+                if (!column.fixed()
+                        && column.shrinkPriority() == tier
+                        && roomToMax(column, width[i]) > EPS) {
+                    weight += Math.max(width[i], 1);
+                }
+            }
+            if (weight <= EPS) {
+                continue;
+            }
+            for (int i = 0; i < width.length; i++) {
+                Column column = visible.get(i);
+                if (column.fixed()
+                        || column.shrinkPriority() != tier) {
+                    continue;
+                }
+                double share = surplus * Math.max(width[i], 1)
+                        / weight;
+                width[i] += Math.min(roomToMax(column, width[i]),
+                        share);
+            }
+        }
     }
 
     private static boolean shrinkable(Column column) {

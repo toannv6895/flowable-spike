@@ -186,8 +186,10 @@ class ReportTableLayoutGoldenTest {
     void measuredMetricsMatchPrintedQuantityHeader() {
         assertTrue(ReportTextMetrics.realFontAvailable(),
                 "DejaVu Sans must be the measured family");
+        // Solver measures at the 9pt default table cell font
+        // (flow-layout anchor), not the old 10pt base style.
         double width = ReportColumnLayout.textWidthMm("Số lượng", true);
-        assertTrue(width > 16 && width < 19,
+        assertTrue(width > 14 && width < 17,
                 "measured bold width: " + width);
         assertEquals(2, ReportColumnLayout.headerLines("Số lượng", 18));
         assertEquals(1, ReportColumnLayout.headerLines("Số lượng", 22));
@@ -198,7 +200,7 @@ class ReportTableLayoutGoldenTest {
         double floor = ReportColumnLayout.contentMinMm(
                 "Thành tiền", 24, "#,##0",
                 ReportColumnLayout.DEFAULT_CELL_PADDING_MM);
-        assertTrue(floor >= 22 && floor <= 24, "money floor " + floor);
+        assertTrue(floor >= 19 && floor <= 22, "money floor " + floor);
     }
 
     @Test
@@ -330,11 +332,15 @@ class ReportTableLayoutGoldenTest {
         assertTrue(new ReportDefinitionValidator().validate(def)
                 .isEmpty());
         JasperDesign design = new JasperDesignCompiler().compile(def);
-        // Master-detail band flow (retest 2026-12-25): the column
-        // header sits under the authored group header (Khach hang),
-        // not in the page header above it.
+        // Master-detail band flow (retest 2026-12-25, split
+        // 2026-12-26): the column header sits under the authored
+        // group header (Khach hang), not in the page header above
+        // it, in a synthetic innermost group so it repeats on
+        // continuation pages without reprinting the customer
+        // block.
         JRDesignBand header = (JRDesignBand) ((JRDesignSection) design
-                .getGroupsMap().get("byDoc").getGroupHeaderSection())
+                .getGroupsMap().get("__colhdr_byDoc")
+                .getGroupHeaderSection())
                 .getBandsList().get(0);
         JRDesignBand detail = (JRDesignBand) ((JRDesignSection) design
                 .getDetailSection()).getBandsList().get(0);

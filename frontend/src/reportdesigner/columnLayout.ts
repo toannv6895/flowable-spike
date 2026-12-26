@@ -114,7 +114,7 @@ function glyphEm(ch: string): number {
 }
 
 export function measureTextMm(text: string, bold = true,
-  sizePt = 10): number {
+  sizePt = 9): number {
   const key = `${bold ? "b" : "r"}${sizePt}:${text}`;
   const cached = measureCache.get(key);
   if (cached !== undefined) return cached;
@@ -134,7 +134,7 @@ export function measureTextMm(text: string, bold = true,
   }
   if (mmValue === null) {
     const em = [...text].reduce((sum, ch) => sum + glyphEm(ch), 0);
-    mmValue = em * (bold ? 1.03 : 1) * sizePt * 25.4 / 72;
+    mmValue = em * (bold ? 1.09 : 1) * sizePt * 25.4 / 72;
   }
   measureCache.set(key, mmValue);
   return mmValue;
@@ -398,11 +398,138 @@ type Spec = {
   field?: DatasetField;
   min: number;
   base: number;
+  priority: number;
 };
+
+/** Intrinsic segments (mirror of server ReportIntrinsicSizing):
+ *  break after - / _ \ : ; , and before ( [ {, never between two
+ *  digits, so SKU HD-2026/001-A floors at its longest segment
+ *  while 987.654.321.000 and 31/12/2026 stay whole. */
+export function intrinsicSegments(text: string): string[] {
+  const out: string[] = [];
+  let current = "";
+  const flush = () => {
+    if (current) { out.push(current); current = ""; }
+  };
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (/\s/.test(c)) { flush(); continue; }
+    if ("([{".includes(c) && current) flush();
+    current += c;
+    const next = text[i + 1];
+    const betweenDigits = i > 0 && /\d/.test(text[i - 1])
+      && next !== undefined && /\d/.test(next);
+    if ("-/_\\:;,".includes(c) && next !== undefined
+        && !/\s/.test(next) && !betweenDigits) flush();
+  }
+  flush();
+  return out;
+}
+
+/** Measured content for one column (mm, padding included),
+ *  mirror of server ReportContentProfile.ColumnContent. */
+export type ColumnContent = {
+  desiredMm: number;
+  floorMm: number;
+  numeric: boolean;
+};
+
+export function shrinkPriorityOf(
+  column: TableColumn, field?: DatasetField,
+): number {
+  if (column.shrinkPriority !== undefined) {
+    return Math.max(0, Math.min(2, column.shrinkPriority));
+  }
+  const format = column.format ?? field?.format;
+  const numeric = isNumericField(field)
+    || field?.type === "DATE" || field?.type === "DATETIME"
+    || (format !== undefined && (format.includes("#")
+      || format.includes("%") || format.includes("yyyy")));
+  if (numeric) return 0;
+  return wrapModeOf(column) === "WRAP" ? 2 : 1;
+}
+
+/**
+ * Content profile from rows that will print (sample rows in the
+ * designer, loaded rows in Pageless; the server profiles the full
+ * dataset at export). Numbers/dates/one-line text use the maximum
+ * formatted width, wrapping text the p95, footer totals included.
+ */
+export function contentProfileFromRows(
+  element: ReportElement, fields: DatasetField[],
+  rows: Record<string, unknown>[],
+): Map<string, ColumnContent> {
+  const out = new Map<string, ColumnContent>();
+  const table = element.table;
+  if (!table || table.widthMode === "AUTHORED" || rows.length === 0) {
+    return out;
+  }
+  const paddingMm = 2
+    * Math.max(0, Math.min(12, table.style?.cellPaddingPt ?? 4))
+    * 25.4 / 72;
+  const expanded = expandColumns(table.columns, fields).columns;
+  for (const column of expanded) {
+    const field = fields.find(
+      (f) => f.key === (column.expression.ref ?? column.key));
+    const numeric = shrinkPriorityOf(column, field) === 0;
+    const oneLine = numeric || wrapModeOf(column) !== "WRAP";
+    const widths: number[] = [];
+    let longestWord = 0;
+    let sum = 0;
+    let hasSum = false;
+    for (const row of rows) {
+      const value = field ? row[field.key] : undefined;
+      if (value == null || value === "") continue;
+      if (typeof value === "number") { sum += value; hasSum = true; }
+      const text = formatCellValue(column.format, field, value);
+      if (!text || text === "—") continue;
+      widths.push(measureTextMm(text, false) + paddingMm);
+      for (const segment of intrinsicSegments(text)) {
+        longestWord = Math.max(longestWord,
+          measureTextMm(segment, false) + paddingMm);
+      }
+    }
+    const headerFull = measureTextMm(column.label ?? "", true)
+      + paddingMm;
+    const headerMm = headerFull <= 45 ? headerFull
+      : Math.max(...(column.label ?? "").split(/\s+/)
+          .map((w) => measureTextMm(w, true) + paddingMm), 5);
+    if (widths.length === 0) {
+      const floor = Math.max(5, Math.min(headerMm, 45));
+      out.set(column.key, { desiredMm: floor, floorMm: floor, numeric });
+      continue;
+    }
+    widths.sort((a, b) => a - b);
+    let desired = oneLine ? widths[widths.length - 1]
+      : widths[Math.min(widths.length - 1,
+          Math.ceil(widths.length * 0.95) - 1)];
+    if (hasSum && (column.footerExpression
+        || column.groupFooterExpression)) {
+      desired = Math.max(desired,
+        measureTextMm(formatCellValue(column.format, field, sum),
+          true) + paddingMm);
+    }
+    desired = Math.max(desired, Math.min(headerMm, 45));
+    const headerFloor = Math.max(0,
+      ...intrinsicSegments(column.label ?? "")
+        .map((seg) => measureTextMm(seg, true) + paddingMm));
+    const floorMm = numeric
+      ? Math.max(10, desired * 0.45)
+      : Math.max(5, Math.min(28,
+          Math.min(Math.max(longestWord, headerFloor), desired)));
+    out.set(column.key, {
+      desiredMm: Math.round(desired * 10) / 10,
+      floorMm: Math.round(floorMm * 10) / 10,
+      numeric,
+    });
+  }
+  return out;
+}
 
 export function solveTableLayout(
   element: ReportElement, fields: DatasetField[],
   landscapeUsableMm: number, usableOverrideMm = 0,
+  contentProfile?: Map<string, ColumnContent>,
 ): ColumnLayout {
   const table = element.table;
   const rowNumberMm = table?.rowNumber?.enabled
@@ -462,7 +589,8 @@ export function solveTableLayout(
     if (max > 0 && base > max + EPS) base = max;
     const min = column.fixed ? base
       : Math.min(base, explicitMin ?? contentMin);
-    return { column, field, min, base };
+    return { column, field, min, base,
+      priority: shrinkPriorityOf(column, field) };
   });
   // Mirror of the server: a derived floor raise must not turn a
   // legacy authored table that fits into a design error.
@@ -483,6 +611,52 @@ export function solveTableLayout(
     }
   }
   const width = specs.map((s) => s.base);
+  // Content-aware redistribution, mirror of the server solver:
+  // low-content columns release surplus, money/text expand toward
+  // measured content capped relative to authored width.
+  const contentAware = contentProfile !== undefined
+    && contentProfile.size > 0 && table?.widthMode !== "AUTHORED";
+  if (contentAware) {
+    const usableLeaves = Math.max(0, usable0 - rowNumberMm);
+    const target = [...width];
+    specs.forEach((spec, i) => {
+      const content = contentProfile.get(spec.column.key);
+      if (!content || spec.column.fixed) return;
+      const authoredWidth = width[i];
+      const wrap = wrapModeOf(spec.column) === "WRAP"
+        && spec.priority === 2;
+      let cap = Math.min(authoredWidth * (wrap ? 1.6 : 1.35),
+        usableLeaves * (wrap ? 0.5 : 0.8));
+      const max = spec.column.maxWidth?.value ?? 0;
+      if (max > 0) cap = Math.min(cap, max);
+      const floorBound = Math.max(
+        Math.min(content.floorMm, cap),
+        Math.min(authoredWidth * 0.6, cap));
+      target[i] = Math.max(floorBound,
+        Math.min(content.desiredMm, cap));
+      spec.min = Math.min(target[i], Math.max(
+        Math.min(content.floorMm, cap),
+        spec.column.minWidth !== undefined
+          ? Math.min(spec.column.minWidth.value, cap) : 0));
+      spec.base = target[i];
+      if (target[i] < authoredWidth) width[i] = target[i];
+    });
+    let pool = usableLeaves
+      - width.reduce((a, b) => a + b, 0);
+    for (let tier = 0; tier <= 2 && pool > EPS; tier++) {
+      const needTotal = specs.reduce((total, spec, i) =>
+        spec.priority === tier && target[i] > width[i]
+          ? total + target[i] - width[i] : total, 0);
+      if (needTotal <= EPS) continue;
+      const grant = Math.min(pool, needTotal);
+      specs.forEach((spec, i) => {
+        if (spec.priority === tier && target[i] > width[i]) {
+          width[i] += grant * (target[i] - width[i]) / needTotal;
+        }
+      });
+      pool -= grant;
+    }
+  }
   const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
   const shrinkable = (i: number) =>
     !specs[i].column.fixed && specs[i].column.allowShrink !== false;
@@ -520,11 +694,47 @@ export function solveTableLayout(
     return sum(width) <= usable + 0.01;
   };
 
-  let usable = usable0;
+  // Leaves solve inside usable minus STT (server mirror).
+  let usable = Math.max(0, usable0 - rowNumberMm);
+  // Intrinsic floor diagnostic (mirror of server FLOOR_OVERFLOW):
+  // measured min-content floors alone exceed the usable width.
+  // Warning only; the overflow policy still governs.
+  if (contentProfile && contentProfile.size > 0) {
+    const totalFloor = visible.reduce((total, column) =>
+      total + (contentProfile.get(column.key)?.floorMm ?? 0), 0);
+    if (totalFloor > usable + 0.05) {
+      diagnostics.push({ code: "FLOOR_OVERFLOW", error: false,
+        message: modelT("reportDesigner.columnOverflowMin") });
+    }
+  }
   let landscapeSuggested = false;
   const pageOf = specs.map(() => 0);
   let ok = !diagnostics.some((d) => d.error);
-  if (sum(width) > usable + EPS) {
+  if (sum(width) > usable + EPS && contentAware
+      && policy !== "SPLIT_HORIZONTAL" && policy !== "LANDSCAPE") {
+    // Tiered shrink: wrapping text first, numbers last.
+    for (let tier = 2; tier >= 0; tier--) {
+      const deficit = sum(width) - usable;
+      if (deficit <= EPS) break;
+      const capacity = specs.reduce((total, spec, i) =>
+        shrinkable(i) && spec.priority === tier
+          ? total + Math.max(0, width[i] - spec.min) : total, 0);
+      if (capacity <= EPS) continue;
+      const cutTotal = Math.min(deficit, capacity);
+      specs.forEach((spec, i) => {
+        if (!shrinkable(i) || spec.priority !== tier) return;
+        const room = Math.max(0, width[i] - spec.min);
+        width[i] = Math.max(spec.min,
+          Math.floor((width[i] - cutTotal * room / capacity)
+            * 100) / 100);
+      });
+    }
+    if (sum(width) > usable + 0.01) {
+      diagnostics.push({ code: "OVERFLOW_CONTENT", error: true,
+        message: modelT("reportDesigner.columnOverflowMin") });
+      ok = false;
+    }
+  } else if (sum(width) > usable + EPS) {
     if (policy === "DESIGN_ERROR") {
       diagnostics.push({ code: "OVERFLOW", error: true,
         message: modelT("reportDesigner.columnOverflowIssue") });
@@ -571,6 +781,25 @@ export function solveTableLayout(
         }
         pageOf[i] = page;
         used += width[i];
+      });
+    }
+  }
+  if (ok && contentAware && policy !== "SPLIT_HORIZONTAL"
+      && sum(width) < usable - EPS) {
+    for (let tier = 2; tier >= 0; tier--) {
+      const surplus = usable - sum(width);
+      if (surplus <= EPS) break;
+      const weight = specs.reduce((total, spec, i) =>
+        !spec.column.fixed && spec.priority === tier
+          ? total + Math.max(width[i], 1) : total, 0);
+      if (weight <= EPS) continue;
+      specs.forEach((spec, i) => {
+        if (spec.column.fixed || spec.priority !== tier) return;
+        const max = spec.column.maxWidth?.value ?? 0;
+        const room = max > 0 ? Math.max(0, max - width[i])
+          : Infinity;
+        width[i] += Math.min(room,
+          surplus * Math.max(width[i], 1) / weight);
       });
     }
   }

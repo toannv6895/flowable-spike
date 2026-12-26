@@ -187,11 +187,13 @@ class ReportElementsQaProbeTest {
         assertEquals("#,##0.00", amount.get("format"));
     }
 
-    /** Oracle: grouping the dynamic template (or a hidden/sensitive/
-     * renamed leaf) is a loud design error, never a silently dropped
-     * group header. */
+    /** Oracle (Slice A, 2026-12-26): grouping the dynamic
+     * template expands to the leaves it actually produced
+     * (dynamic-nested column group), with the span covering
+     * exactly those leaves; sensitive and explicitly bound
+     * fields stay excluded, never resurrected by the group. */
     @Test
-    void columnGroupOverDynamicTemplateIsDesignError() {
+    void columnGroupOverDynamicTemplateExpandsToLeaves() {
         Map<String, Object> table = tableElement(List.of(
                 column("customer", "Khách hàng", fieldRef("customer"),
                         60, Map.of()),
@@ -203,13 +205,26 @@ class ReportElementsQaProbeTest {
         Map<String, Object> def = definition(baseFields(),
                 List.of(band("detail", "DETAIL", List.of(table))));
         var errors = new ReportDefinitionValidator().validate(def);
-        assertTrue(errors.stream().anyMatch(e ->
+        assertTrue(errors.stream().noneMatch(e ->
                 e.message().contains("Nhóm cột")), errors.toString());
         var parsed = ReportTableLayout.parse(table, baseFields(), 273,
                 0.01);
-        assertTrue(parsed.result().diagnostics().stream().anyMatch(d ->
-                d.error() && "GROUP_LEAF".equals(d.code())),
+        assertTrue(parsed.result().diagnostics().stream()
+                .noneMatch(d -> d.error()
+                        && "GROUP_LEAF".equals(d.code())),
                 parsed.result().diagnostics().toString());
+        var leaves = parsed.result().leaves();
+        assertEquals(List.of("customer", "region", "amount"),
+                leaves.stream().map(leaf -> leaf.key()).toList(),
+                "sensitive salary / explicit customer resurrected");
+        var span = parsed.result().spans().stream()
+                .filter(s -> "Nhóm động".equals(s.label()))
+                .findFirst().orElseThrow();
+        double leafX = leaves.get(1).xMm();
+        double leafWidth = leaves.get(1).widthMm()
+                + leaves.get(2).widthMm();
+        assertEquals(leafX, span.xMm(), 0.01);
+        assertEquals(leafWidth, span.widthMm(), 0.01);
     }
 
     /** Oracle: schema growth past the column cap is a loud design

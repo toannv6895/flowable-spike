@@ -26,6 +26,7 @@ import {
 } from "@ant-design/icons";
 import {
   AGGREGATE_LABEL, TEMPLATE_LABEL, addBand, addElement, addTotal,
+  bandFlowRows,
   applyTemplate, defaultElement, duplicateElements, elementDisplayName,
   elementStyle, expressionLabel, fieldLabel, moveElements,
   ensurePagelessView, moveBand, normalizeSearch, patchElementStyle,
@@ -62,8 +63,8 @@ import {
   type TableBorderPreset, type TableProps, type TableStyleProps,
 } from "./reportTypes";
 import {
-  effectiveAlign, layoutPercents, setColumnWidth, solveTableLayout,
-  wrapModeOf,
+  contentProfileFromRows, effectiveAlign, layoutPercents,
+  setColumnWidth, solveTableLayout, wrapModeOf,
 } from "./columnLayout";
 import { t, useLocale } from "../i18n";
 import { OVERFLOW_POLICIES } from "./reportTypes";
@@ -708,7 +709,9 @@ export default function ReportDesigner({
       }
       case "TABLE": {
         const layout = solveTableLayout(element, value.dataset.fields,
-          printableWidthMm(value));
+          printableWidthMm(value), 0,
+          sampleRows ? contentProfileFromRows(element,
+            value.dataset.fields, sampleRows) : undefined);
         const leaves = layout.leaves;
         const tStyle = tableStyleOf(element.table);
         const showStt = layout.rowNumberMm > 0;
@@ -1877,9 +1880,10 @@ export default function ReportDesigner({
                   const isBandSelected = bandKey === band.key
                     && selection.length === 0;
                   const isCollapsed = collapsed.has(band.key);
-                  const contentMm = band.elements.reduce(
-                    (max, el) => Math.max(max,
-                      el.y.value + el.height.value), 0);
+                  // Canvas shows flow geometry, same as print:
+                  // authored y is row order (bandFlowRows).
+                  const flow = bandFlowRows(band);
+                  const contentMm = flow.heightMm;
                   const bandH = isCollapsed ? 7 * pxPerMm
                     : Math.max(34, band.height.value * pxPerMm,
                       contentMm * pxPerMm);
@@ -2016,7 +2020,8 @@ export default function ReportDesigner({
                             className={`rd-element type-${element.type.toLowerCase()}${isSelected ? " selected" : ""}${locked ? " locked" : ""}`}
                             style={{
                               left: element.x.value * pxPerMm,
-                              top: element.y.value * pxPerMm,
+                              top: (flow.yByElementKey.get(element.key)
+                                ?? element.y.value) * pxPerMm,
                               width: element.width.value * pxPerMm,
                               height: Math.max(18,
                                 element.height.value * pxPerMm),
@@ -2139,7 +2144,10 @@ export default function ReportDesigner({
                           (e) => e.type === "TABLE" && e.table);
                         if (!table?.table) return null;
                         const ghostLayout = solveTableLayout(table,
-                          value.dataset.fields, printable);
+                          value.dataset.fields, printable, 0,
+                          sampleRows ? contentProfileFromRows(table,
+                            value.dataset.fields, sampleRows)
+                            : undefined);
                         const ghostPct = layoutPercents(ghostLayout);
                         return (
                           <span className="rd-detail-ghost rd-table"
@@ -2610,7 +2618,7 @@ export default function ReportDesigner({
                   {colorRow(t("reportTable.borderColor"),
                     tStyle.borderColor,
                     (hex) => patchTableStyle({ borderColor: hex }),
-                    "#cbd5e1")}
+                    "#94a3b8")}
                 </details>
                 {switchRow(t("reportTable.zebra"), tStyle.zebra,
                   (zebra) => patchTableStyle({ zebra }))}
@@ -2657,6 +2665,19 @@ export default function ReportDesigner({
                     }))}
                     onChange={(overflowPolicy) =>
                       patchTable({ overflowPolicy })} />
+                ))}
+                {propRow(t("reportTable.widthMode"), (
+                  <Select size="small" className="rd-grow" disabled={locked}
+                    aria-label={t("reportTable.widthMode")}
+                    value={primary.table.widthMode ?? "CONTENT"}
+                    options={[
+                      { value: "CONTENT",
+                        label: t("reportTable.widthModeContent") },
+                      { value: "AUTHORED",
+                        label: t("reportTable.widthModeAuthored") },
+                    ]}
+                    onChange={(widthMode) =>
+                      patchTable({ widthMode })} />
                 ))}
                 <div className="rd-prop-subhead">
                   {t("reportTable.row")}
@@ -2858,15 +2879,25 @@ export default function ReportDesigner({
                     onChange={(v) => patchColumn(selectedIndex, {
                       flexWeight: v ?? undefined })} />
                 ))}
-                {propRow(t("reportTable.maxWidth"), (
-                  <InputNumber size="small" className="rd-grow"
-                    min={1} max={Math.max(1, usableMm)} step={1}
-                    disabled={locked} value={selected.maxWidth?.value}
-                    placeholder={t("reportTable.auto")}
-                    aria-label={t("reportTable.maxWidth")}
-                    addonAfter="mm"
+                {propRow(t("reportTable.shrinkPriority"), (
+                  <Select size="small" className="rd-grow"
+                    disabled={locked
+                      || primary.table.widthMode === "AUTHORED"}
+                    aria-label={t("reportTable.shrinkPriority")}
+                    value={selected.shrinkPriority ?? -1}
+                    options={[
+                      { value: -1,
+                        label: t("reportTable.auto") },
+                      { value: 0,
+                        label: t("reportTable.shrinkLast") },
+                      { value: 1,
+                        label: t("reportTable.shrinkMiddle") },
+                      { value: 2,
+                        label: t("reportTable.shrinkFirst") },
+                    ]}
                     onChange={(v) => patchColumn(selectedIndex, {
-                      maxWidth: v ? mm(v) : undefined })} />
+                      shrinkPriority: v < 0 ? undefined
+                        : v as 0 | 1 | 2 })} />
                 ))}
                 {propRow(t("reportTable.wrapMode"), (
                   <Select size="small" className="rd-grow"
@@ -3044,11 +3075,11 @@ export default function ReportDesigner({
                 {colorRow(t("reportTable.headerBackground"),
                   tStyle.headerBackgroundColor,
                   (hex) => patchTableStyle(
-                    { headerBackgroundColor: hex }), "#eef4f7")}
+                    { headerBackgroundColor: hex }), "#0e7490")}
                 {colorRow(t("reportTable.headerColor"),
                   tStyle.headerColor,
                   (hex) => patchTableStyle({ headerColor: hex }),
-                  "#1f2937")}
+                  "#ffffff")}
                 {switchRow(t("reportTable.headerBold"),
                   tStyle.headerBold,
                   (headerBold) => patchTableStyle({ headerBold }))}
@@ -3058,7 +3089,7 @@ export default function ReportDesigner({
                 {colorRow(t("reportTable.footerBackground"),
                   tStyle.footerBackgroundColor,
                   (hex) => patchTableStyle(
-                    { footerBackgroundColor: hex }), "#e6f4f7")}
+                    { footerBackgroundColor: hex }), "#eef6f8")}
                 {switchRow(t("reportTable.footerBold"),
                   tStyle.footerBold,
                   (footerBold) => patchTableStyle({ footerBold }))}

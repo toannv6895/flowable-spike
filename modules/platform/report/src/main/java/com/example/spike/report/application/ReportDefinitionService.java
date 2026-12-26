@@ -15,6 +15,7 @@ import com.example.spike.report.api.ReportDefinitionPort;
 import com.example.spike.report.domain.ReportAclPolicy;
 import com.example.spike.report.domain.ReportContentHash;
 import com.example.spike.report.domain.ReportDefinitionValidator;
+import com.example.spike.report.domain.ReportFlowLayout;
 
 /**
  * Draft/published lifecycle and per-report ACL administration for
@@ -82,6 +83,10 @@ public class ReportDefinitionService implements ReportDefinitionPort {
         content.remove("version");
         content.remove("status");
         content.remove("contentHash");
+        // Stored definitions are flow-layout definitions: migrate
+        // legacy absolute-band authoring on save so canvas,
+        // Pageless and PDF share one geometry.
+        content = ReportFlowLayout.migrate(content);
         validate(content);
         int version = store.findDraft(tenant, key)
                 .map(ReportPolicyStore.StoredDefinition::version)
@@ -106,8 +111,10 @@ public class ReportDefinitionService implements ReportDefinitionPort {
                 .findDraft(tenant, reportKey)
                 .orElseThrow(() -> new DefinitionRefused(
                         "Không tìm thấy bản nháp báo cáo", false));
-        validate(draft.definition());
-        Map<String, Object> stamped = stamp(draft.definition(),
+        Map<String, Object> flowDefinition =
+                ReportFlowLayout.migrate(draft.definition());
+        validate(flowDefinition);
+        Map<String, Object> stamped = stamp(flowDefinition,
                 draft.version(), "published");
         ReportPolicyStore.StoredDefinition published =
                 new ReportPolicyStore.StoredDefinition(
