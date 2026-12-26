@@ -332,11 +332,15 @@ class ReportTableLayoutGoldenTest {
         assertTrue(new ReportDefinitionValidator().validate(def)
                 .isEmpty());
         JasperDesign design = new JasperDesignCompiler().compile(def);
-        // Master-detail band flow (retest 2026-12-25): the column
-        // header sits under the authored group header (Khach hang),
-        // not in the page header above it.
+        // Master-detail band flow (retest 2026-12-25, split
+        // 2026-12-26): the column header sits under the authored
+        // group header (Khach hang), not in the page header above
+        // it, in a synthetic innermost group so it repeats on
+        // continuation pages without reprinting the customer
+        // block.
         JRDesignBand header = (JRDesignBand) ((JRDesignSection) design
-                .getGroupsMap().get("byDoc").getGroupHeaderSection())
+                .getGroupsMap().get("__colhdr_byDoc")
+                .getGroupHeaderSection())
                 .getBandsList().get(0);
         JRDesignBand detail = (JRDesignBand) ((JRDesignSection) design
                 .getDetailSection()).getBandsList().get(0);

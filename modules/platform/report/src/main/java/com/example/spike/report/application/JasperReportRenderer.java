@@ -855,6 +855,19 @@ public final class JasperReportRenderer {
      * a narrow column still loses its tail in PDF. Measure formatted
      * (number/date) text with real font metrics and shrink it to the
      * column width so the whole value prints on one line.
+     *
+     * <p>Slice A (2026-12-26): the available width is the cell inner
+     * width (element width minus left/right padding and border), not
+     * {@code width - 2}: with the default 4pt+4pt cell padding the old
+     * estimate let a 987.653.333.345.679 detail cell and the grand
+     * total overflow their inner box by ~9%, and the PDF exporter
+     * wrapped the last digit onto a second line. The pass also
+     * recurses into frames (crosstab/matrix/container cells live
+     * there, so their huge measures never shrank), treats a newline
+     * inside a formatted value as the wrap artefact it is instead of
+     * skipping the cell, and marks a cell whose first strong
+     * character is RTL as an RTL paragraph so Arabic/Hebrew values
+     * shape in logical order in PDF/DOCX.
      */
     private static void shrinkFormattedTextToFit(JasperPrint print) {
         java.awt.font.FontRenderContext frc =
@@ -863,54 +876,136 @@ public final class JasperReportRenderer {
         for (JRPrintPage page : print.getPages()) {
             List<net.sf.jasperreports.engine.JRPrintElement> elements =
                     new ArrayList<>(page.getElements());
-            boolean changed = false;
-            for (int i = 0; i < elements.size(); i++) {
-                var element = elements.get(i);
-                if (!(element instanceof JRPrintText text)
-                        || text.getPattern() == null
-                        || text.getFullText() == null
-                        || text.getFullText().contains(String.valueOf((char) 10))
-                        || (text.getRotation() != null
-                                && text.getRotation()
-                                        != net.sf.jasperreports.engine.type.RotationEnum.NONE)) {
-                    continue;
+            if (shrinkElements(print, elements, frc, fonts)) {
+                page.setElements(elements);
+            }
+        }
+    }
+
+    private static boolean shrinkElements(JasperPrint print,
+            List<net.sf.jasperreports.engine.JRPrintElement> elements,
+            java.awt.font.FontRenderContext frc,
+            Map<String, java.awt.Font> fonts) {
+        boolean changed = false;
+        for (int i = 0; i < elements.size(); i++) {
+            var element = elements.get(i);
+            if (element instanceof net.sf.jasperreports.engine
+                    .JRPrintFrame frame) {
+                // Frame element list is mutable in place.
+                if (shrinkElements(print, frame.getElements(), frc,
+                        fonts)) {
+                    changed = true;
                 }
-                float size = text.getFontSize();
-                String key = text.getFontName() + "|" + text.isBold()
-                        + "|" + text.isItalic() + "|" + size;
+                continue;
+            }
+            if (!(element instanceof JRPrintText text)
+                    || text.getFullText() == null
+                    || text.getFullText().isBlank()
+                    || (text.getRotation() != null
+                            && text.getRotation()
+                                    != net.sf.jasperreports.engine.type
+                                            .RotationEnum.NONE)) {
+                continue;
+            }
+            boolean rtl = firstStrongIsRtl(text.getFullText())
+                    && text.getRunDirection()
+                            != net.sf.jasperreports.engine.type
+                                    .RunDirectionEnum.RTL;
+            float size = text.getFontSize();
+            float shrunk = size;
+            if (text.getPattern() != null) {
+                // A formatted number/date is one logical line; a
+                // newline in the print text is Jasper's wrap, and
+                // measuring the joined value is what stops the
+                // tail digit wrapping in the exporter.
+                String value = text.getFullText()
+                        .replace("\n", "").replace("\r", "");
+                String key = text.isBold() + "|" + text.isItalic()
+                        + "|" + size;
                 java.awt.Font font = fonts.computeIfAbsent(key, k ->
                         new java.awt.Font(
-                                text.getFontName() == null
-                                        ? JasperDesignCompiler.FONT_FAMILY
-                                        : text.getFontName(),
+                                // "Report Sans" is a Jasper font set
+                                // (DejaVu Sans + Noto Emoji); digits
+                                // and dates always come from DejaVu,
+                                // so measure with that face, never an
+                                // AWT substitute for the set name.
+                                "DejaVu Sans",
                                 (text.isBold() ? java.awt.Font.BOLD : 0)
                                         | (text.isItalic()
                                                 ? java.awt.Font.ITALIC : 0),
                                 Math.round(size)).deriveFont(size));
-                double textWidth = font.getStringBounds(
-                        text.getFullText(), frc).getWidth();
-                double available = text.getWidth() - 2.0;
+                double textWidth = font.getStringBounds(value, frc)
+                        .getWidth();
+                int padLeft = 0;
+                int padRight = 0;
+                if (text.getLineBox() != null) {
+                    if (text.getLineBox().getLeftPadding() != null) {
+                        padLeft = text.getLineBox().getLeftPadding();
+                    }
+                    if (text.getLineBox().getRightPadding() != null) {
+                        padRight = text.getLineBox().getRightPadding();
+                    }
+                }
+                // Inner width minus a 2pt border/rounding guard.
+                double available = text.getWidth() - padLeft
+                        - padRight - 2.0;
                 if (textWidth > available && available > 0) {
                     // Floor 2pt, not 3.5pt: a 30-digit amount in a
                     // 24mm column still overflowed at 3.5pt and lost
                     // its tail in PDF (QA pagination torture). A
                     // tiny but complete number beats a clipped one;
                     // XLSX keeps the full numeric cell either way.
-                    float shrunk = (float) Math.max(2.0,
+                    shrunk = (float) Math.max(2.0,
                             size * available / textWidth);
-                    if (shrunk < size) {
-                        // JRTemplatePrintText is immutable (setFontSize is
-                        // a no-op), so swap in a mutable copy.
-                        elements.set(i, copyWithFontSize(print, text,
-                                shrunk));
-                        changed = true;
-                    }
                 }
             }
-            if (changed) {
-                page.setElements(elements);
+            if (shrunk < size || rtl) {
+                // JRTemplatePrintText is immutable (setFontSize is
+                // a no-op), so swap in a mutable copy.
+                var copy = copyWithFontSize(print, text, shrunk);
+                if (rtl) {
+                    copy.setRunDirection(net.sf.jasperreports.engine
+                            .type.RunDirectionEnum.RTL);
+                }
+                if (shrunk < size) {
+                    // One line now: drop the wrap offsets Jasper
+                    // computed at the larger size.
+                    copy.setLineBreakOffsets(
+                            JRPrintText.ZERO_LINE_BREAK_OFFSETS);
+                    copy.setText(text.getFullText()
+                            .replace("\n", "").replace("\r", ""));
+                }
+                elements.set(i, copy);
+                changed = true;
             }
         }
+        return changed;
+    }
+
+    /** First strong directional character is RTL (Arabic/Hebrew). */
+    private static boolean firstStrongIsRtl(String text) {
+        for (int i = 0; i < text.length();) {
+            int cp = text.codePointAt(i);
+            i += Character.charCount(cp);
+            byte direction = Character.getDirectionality(cp);
+            if (direction == Character.DIRECTIONALITY_RIGHT_TO_LEFT
+                    || direction
+                            == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC
+                    || direction
+                            == Character.DIRECTIONALITY_RIGHT_TO_LEFT_EMBEDDING
+                    || direction
+                            == Character.DIRECTIONALITY_RIGHT_TO_LEFT_OVERRIDE) {
+                return true;
+            }
+            if (direction == Character.DIRECTIONALITY_LEFT_TO_RIGHT
+                    || direction
+                            == Character.DIRECTIONALITY_LEFT_TO_RIGHT_EMBEDDING
+                    || direction
+                            == Character.DIRECTIONALITY_LEFT_TO_RIGHT_OVERRIDE) {
+                return false;
+            }
+        }
+        return false;
     }
 
     /** Mutable copy of a print text element at a smaller font size. */
@@ -943,6 +1038,33 @@ public final class JasperReportRenderer {
             }
         }
         copy.setText(source.getFullText());
+        // JRBasePrintText has no setLineBox, so the reflection copy
+        // above drops cell padding and borders: a shrunk footer
+        // total lost its grid box. Copy the line box by hand.
+        if (source.getLineBox() != null && copy.getLineBox() != null) {
+            var from = source.getLineBox();
+            var to = copy.getLineBox();
+            to.setPadding(from.getOwnPadding());
+            to.setTopPadding(from.getOwnTopPadding());
+            to.setLeftPadding(from.getOwnLeftPadding());
+            to.setBottomPadding(from.getOwnBottomPadding());
+            to.setRightPadding(from.getOwnRightPadding());
+            if (from.getPen() != null) {
+                to.copyPen(from.getPen());
+            }
+            if (from.getTopPen() != null) {
+                to.copyTopPen(from.getTopPen());
+            }
+            if (from.getLeftPen() != null) {
+                to.copyLeftPen(from.getLeftPen());
+            }
+            if (from.getBottomPen() != null) {
+                to.copyBottomPen(from.getBottomPen());
+            }
+            if (from.getRightPen() != null) {
+                to.copyRightPen(from.getRightPen());
+            }
+        }
         for (String name : source.getPropertiesMap().getPropertyNames()) {
             copy.getPropertiesMap().setProperty(name,
                     source.getPropertiesMap().getProperty(name));
@@ -993,17 +1115,52 @@ public final class JasperReportRenderer {
                             + "qua tổng hoặc tỷ lệ")));
         }
         applyGovernors(design, format);
-        // Jasper's class compiler writes a temp .class named from
-        // the report name; concurrent compiles of the same report
-        // with different content geometry collide on that file
-        // ("Error loading byte data"). Serialize the compile step
-        // only; design building and filling stay parallel.
+        // Jasper's class compiler writes a temp .java/.class named
+        // from the report name; concurrent compiles of the same
+        // report with different content geometry collide on that
+        // file ("Error loading byte data" in-process, "error
+        // reading ... .java" across processes sharing /tmp, seen
+        // 2026-12-26 with parallel report slices on one host).
+        // Give every compile its own temp directory and still
+        // serialize the compile step in-process; design building
+        // and filling stay parallel. The directory is removed
+        // after the compile either way.
+        java.nio.file.Path compileTemp = null;
+        try {
+            compileTemp = java.nio.file.Files.createTempDirectory(
+                    "report-compile-");
+            design.getPropertiesMap().setProperty(
+                    "net.sf.jasperreports.compiler.temp.dir",
+                    compileTemp.toString());
+        } catch (java.io.IOException ignored) {
+            // Fall back to the shared temp dir + lock below.
+            compileTemp = null;
+        }
         JasperReport report;
         COMPILE_LOCK.lock();
         try {
             report = JasperCompileManager.compileReport(design);
         } finally {
             COMPILE_LOCK.unlock();
+            if (compileTemp != null) {
+                try (var stream = java.nio.file.Files
+                        .list(compileTemp)) {
+                    stream.forEach(path -> {
+                        try {
+                            java.nio.file.Files.deleteIfExists(path);
+                        } catch (java.io.IOException ignored) {
+                            // Temp cleanup is best-effort.
+                        }
+                    });
+                } catch (java.io.IOException ignored) {
+                    // Temp cleanup is best-effort.
+                }
+                try {
+                    java.nio.file.Files.deleteIfExists(compileTemp);
+                } catch (java.io.IOException ignored) {
+                    // Temp cleanup is best-effort.
+                }
+            }
         }
         int maxPages = effectiveMaxPages(format);
         report.getPropertiesMap().setProperty(

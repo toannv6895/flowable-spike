@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Print font set (Slice A, 2026-12-26): DejaVu Sans carries
+  Vietnamese/Latin/Arabic/Hebrew and basic symbols; Noto Emoji
+  (monochrome, SIL OFL 1.1, see OFL-NotoEmoji.txt) carries the
+  emoji DejaVu lacks: flags, ZWJ sequences, skin tones, newer
+  emoji. Source: google/fonts ofl/notoemoji variable font,
+  SHA-256 de6c18832938afc99caf132b39d6a30a19bac7f2e812e28db2535b4608d27551.
+  Colour emoji (CBDT) cannot embed as PDF outlines, so emoji
+  print as monochrome glyphs; codepoints are preserved in
+  PDF/XLSX/DOCX text. XLSX/DOCX/HTML have no font-set concept,
+  so they export as DejaVu Sans and the viewing application
+  falls back for emoji runs.
+-->
+<fontFamilies>
+  <fontFamily name="Noto Emoji">
+    <normal>fonts/report/NotoEmoji.ttf</normal>
+    <pdfEncoding>Identity-H</pdfEncoding>
+    <pdfEmbedded>true</pdfEmbedded>
+  </fontFamily>
+  <fontSet name="Report Sans">
+    <family familyName="DejaVu Sans"/>
+    <family familyName="Noto Emoji"/>
+    <exportFonts>
+      <export key="net.sf.jasperreports.xlsx">DejaVu Sans</export>
+      <export key="net.sf.jasperreports.docx">DejaVu Sans</export>
+      <export key="net.sf.jasperreports.html">DejaVu Sans</export>
+    </exportFonts>
+  </fontSet>
+</fontFamilies>
