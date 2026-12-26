@@ -411,7 +411,10 @@ export default function App() {
             <Btn variant="ghost" className={`tab${area === 'design' ? ' active' : ''}`}
               aria-haspopup="menu" aria-expanded={designMenuOpen}
               onClick={() => {
-                if (area !== 'design') setArea('design');
+                if (area !== 'design') {
+                  window.history.replaceState(null, '', '#/design');
+                  setArea('design');
+                }
                 setDesignMenuOpen((open) => !open);
               }}>
               <AppstoreOutlined aria-hidden /> {tr('common.design')} <DownOutlined aria-hidden />
@@ -436,6 +439,7 @@ export default function App() {
                     className={designView === view ? 'active' : ''}
                     aria-current={designView === view ? 'page' : undefined}
                     onClick={() => {
+                      window.history.replaceState(null, '', '#/design');
                       setArea('design');
                       setDesignView(view);
                       setDesignMenuOpen(false);
@@ -499,6 +503,7 @@ export default function App() {
             if (!visibleWorkSections(permissionState.permissions)
               .includes('documents')) return;
             setPendingDocument(item);
+            window.history.replaceState(null, '', WORK_HASH);
             setArea('work');
           }} />
       )}
