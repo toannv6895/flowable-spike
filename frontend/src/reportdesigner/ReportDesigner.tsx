@@ -13,9 +13,10 @@ import {
   LinkOutlined, OrderedListOutlined, PrinterOutlined,
   ApartmentOutlined, AppstoreOutlined, BarcodeOutlined, BoldOutlined,
   BorderOutlined, CalculatorOutlined, CalendarOutlined, CheckOutlined,
-  CloseCircleOutlined, CopyOutlined, DownOutlined, RightOutlined, DatabaseOutlined, DeleteOutlined,
+  CloseCircleOutlined, CopyOutlined, DownOutlined, LeftOutlined, RightOutlined, DatabaseOutlined, DeleteOutlined,
   DownloadOutlined, EditOutlined, EyeOutlined, FontSizeOutlined,
-  FunctionOutlined, HolderOutlined, ItalicOutlined, LayoutOutlined,
+  DeleteColumnOutlined, FunctionOutlined, HolderOutlined, InsertRowLeftOutlined,
+  InsertRowRightOutlined, ItalicOutlined, LayoutOutlined,
   LineChartOutlined, LockOutlined, MinusOutlined, MoreOutlined, NumberOutlined,
   PictureOutlined, PlusOutlined, QrcodeOutlined,
   QuestionCircleOutlined, RedoOutlined,
@@ -49,6 +50,10 @@ import { useModalFocusTrap } from "./modalFocusTrap";
 import { TableWizard } from "./TableWizard";
 import PagelessViewer from "./PagelessViewer";
 import { displayModeOf, mergeCellPlan } from "./groupDisplay";
+import {
+  addTableColumn, deleteTableColumn, moveTableColumn, tableOutline,
+  type TableOpResult,
+} from "./tableOps";
 import { parseRichText } from "./elementRender";
 import type { PagelessFeedFn } from "./pagelessWindow";
 import {
@@ -1657,7 +1662,10 @@ export default function ReportDesigner({
           const bandIssues = issues.filter((i) => i.bandKey === band.key);
           const elements = band.elements.filter((el) => !structureQuery
             || normalizeSearch(elementDisplayName(value, el))
-              .includes(normalizeSearch(structureQuery)));
+              .includes(normalizeSearch(structureQuery))
+            || (el.table?.columns ?? []).some((c) =>
+              normalizeSearch(c.label)
+                .includes(normalizeSearch(structureQuery))));
           if (structureQuery && elements.length === 0
             && !normalizeSearch(BAND_LABEL[band.type])
               .includes(normalizeSearch(structureQuery))) return null;
@@ -1682,7 +1690,8 @@ export default function ReportDesigner({
                 const active = selection.some((r) =>
                   r.bandKey === band.key && r.elementKey === element.key);
                 return (
-                  <button key={element.key} type="button" role="treeitem"
+                  <div key={element.key}>
+                  <button type="button" role="treeitem"
                     aria-selected={active}
                     className={`rd-tree-row rd-tree-element${active ? " active" : ""}`}
                     title={elementDisplayName(value, element)}
@@ -1694,6 +1703,42 @@ export default function ReportDesigner({
                     </span>
                     <small>{ELEMENT_LABEL[element.type]}</small>
                   </button>
+                  {element.type === "TABLE" && element.table
+                    && tableOutline(element, {
+                      header: t("reportTable.outlineHeader"),
+                      detail: t("reportTable.outlineDetail"),
+                      groupFooter: t("reportTable.outlineGroupFooter"),
+                      footer: t("reportTable.outlineFooter"),
+                    }).map((node) => (
+                    <button key={node.id} type="button" role="treeitem"
+                      aria-selected={active && node.columnKey != null
+                        && node.columnKey === tableColumnKey}
+                      className={`rd-tree-row rd-tree-table-node${active && node.columnKey != null && node.columnKey === tableColumnKey ? " active" : ""}${node.hidden ? " hidden-col" : ""}`}
+                      style={{ paddingLeft: 36 + node.depth * 14 }}
+                      title={node.label}
+                      onClick={() => {
+                        selectElement(
+                          { bandKey: band.key,
+                            elementKey: element.key }, false);
+                        if (node.columnKey) {
+                          setTableColumnKey(node.columnKey);
+                          setTableLevel("column");
+                        } else if (node.section === "header"
+                            || node.section === "footer"
+                            || node.section === "groupFooter") {
+                          setTableLevel("headerFooter");
+                        } else {
+                          setTableLevel("column");
+                        }
+                        setPropTab("content");
+                      }}>
+                      <span className="rd-field-name">{node.label}</span>
+                      {node.kind === "columnGroup" && (
+                        <small>{t("reportTable.groups")}</small>
+                      )}
+                    </button>
+                  ))}
+                  </div>
                 );
               })}
             </div>
@@ -2701,6 +2746,13 @@ export default function ReportDesigner({
               const usableMm = primary.width.value
                 - (primary.table.rowNumber?.enabled
                   ? (primary.table.rowNumber.widthMm ?? 12) : 0);
+              const runColumnOp = (result: TableOpResult) => {
+                if (!result.ok) return;
+                emit(result.def);
+                if (result.columnKey) {
+                  setTableColumnKey(result.columnKey);
+                }
+              };
               const switchRow = (label: string, checked: boolean,
                 onChange: (next: boolean) => void) => (
                 <label className="rd-switch-line">
@@ -2975,6 +3027,46 @@ export default function ReportDesigner({
                       </span>
                     </button>
                   ))}
+                </div>
+                <div className="rd-column-actions" role="toolbar"
+                  aria-label={t("reportTable.columnActions")}>
+                  {([
+                    ["addColumnBefore", <InsertRowLeftOutlined aria-hidden />,
+                      () => runColumnOp(addTableColumn(value,
+                        primaryRef!.bandKey, primary.key, "before",
+                        selected.key)), false],
+                    ["addColumnAfter", <InsertRowRightOutlined aria-hidden />,
+                      () => runColumnOp(addTableColumn(value,
+                        primaryRef!.bandKey, primary.key, "after",
+                        selected.key)), false],
+                    ["moveColumnLeft", <LeftOutlined aria-hidden />,
+                      () => runColumnOp(moveTableColumn(value,
+                        primaryRef!.bandKey, primary.key, selected.key,
+                        -1)), selectedIndex === 0],
+                    ["moveColumnRight", <RightOutlined aria-hidden />,
+                      () => runColumnOp(moveTableColumn(value,
+                        primaryRef!.bandKey, primary.key, selected.key,
+                        1)), selectedIndex === columns.length - 1],
+                  ] as const).map(([key, icon, onClick, disabled]) => (
+                    <Tooltip key={key}
+                      title={t(`reportTable.${key}`)}>
+                      <Button size="small" type="text" icon={icon}
+                        disabled={locked || disabled}
+                        aria-label={t(`reportTable.${key}`)}
+                        onClick={onClick} />
+                    </Tooltip>
+                  ))}
+                  <Tooltip title={columns.length <= 1
+                    ? t("reportTable.deleteLastColumn")
+                    : t("reportTable.deleteColumn")}>
+                    <Button size="small" type="text" danger
+                      icon={<DeleteColumnOutlined aria-hidden />}
+                      disabled={locked || columns.length <= 1}
+                      aria-label={t("reportTable.deleteColumn")}
+                      onClick={() => runColumnOp(deleteTableColumn(
+                        value, primaryRef!.bandKey, primary.key,
+                        selected.key))} />
+                  </Tooltip>
                 </div>
                 <div className="rd-column-head">
                   <Input size="small" value={selected.label}

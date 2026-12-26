@@ -1527,3 +1527,27 @@ button.rd-field:disabled { cursor: default; opacity: .65; }
 .rd-preview-params .ant-btn { width: auto; }
 
 .rd-logo-preview { max-width: 100%; max-height: 100%; object-fit: contain; }
+
+/* Slice G: table outline nodes, column actions, wizard style presets. */
+.rd-tree-table-node { font-size: 12px; }
+.rd-tree-table-node.hidden-col { opacity: 0.55; }
+.rd-column-actions {
+  display: flex; gap: 2px; align-items: center;
+  padding: 2px 0;
+}
+.rd-wizard-presets {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: 8px;
+}
+.rd-wizard-preset {
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  padding: 10px 6px; border: 1px solid var(--ds-border);
+  border-radius: 8px; background: var(--ds-surface);
+  color: var(--ds-text); cursor: pointer; font-size: 12px;
+}
+.rd-wizard-preset:hover { border-color: var(--ds-border-mid); }
+.rd-wizard-preset.active {
+  border-color: var(--ds-primary);
+  box-shadow: 0 0 0 1px var(--ds-primary);
+}
+.rd-wizard-preset .rd-mini-table { width: 54px; height: 30px; }
