@@ -2,7 +2,7 @@ import {
   Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState,
 } from "react";
 import {
-  Button, Checkbox, DatePicker, Dropdown, Input, InputNumber, Modal, Segmented,
+  Button, Checkbox, DatePicker, Drawer, Dropdown, Input, InputNumber, Modal, Segmented,
   Select, Switch, Tooltip,
 } from "antd";
 import {
@@ -13,7 +13,7 @@ import {
   LinkOutlined, OrderedListOutlined, PrinterOutlined,
   ApartmentOutlined, AppstoreOutlined, BarcodeOutlined, BoldOutlined,
   BorderOutlined, CalculatorOutlined, CalendarOutlined, CheckOutlined,
-  CloseCircleOutlined, CopyOutlined, DownOutlined, RightOutlined, DatabaseOutlined, DeleteOutlined,
+  CloseCircleOutlined, ColumnHeightOutlined, ColumnWidthOutlined, CopyOutlined, DownOutlined, RightOutlined, DatabaseOutlined, DeleteOutlined, HistoryOutlined,
   DownloadOutlined, EditOutlined, EyeOutlined, FontSizeOutlined,
   FunctionOutlined, HolderOutlined, ItalicOutlined, LayoutOutlined,
   LineChartOutlined, LockOutlined, MinusOutlined, MoreOutlined, NumberOutlined,
@@ -45,6 +45,10 @@ import {
 } from "./designerUi";
 import dayjs from "dayjs";
 import { ExpressionBuilder } from "./ExpressionBuilder";
+import {
+  TABLE_STYLE_GALLERY, alignElements, applyTableStyleGallery,
+  datasetTableElement, distributeElements, dropFieldOnElement,
+} from "./designerUx";
 import { useModalFocusTrap } from "./modalFocusTrap";
 import { TableWizard } from "./TableWizard";
 import PagelessViewer from "./PagelessViewer";
@@ -124,6 +128,9 @@ export type ReportDesignerProps = {
    * cursor); khong co thi viewer chi du lieu mau co nhan. */
   pagelessFeed?: PagelessFeedFn;
   subreportOptions?: { key: string; label: string }[];
+  /** Version history from the report store (server RBAC/audit);
+   *  absent hides the history button. Read-only: no restore here. */
+  onLoadVersions?: () => Promise<{ version: number; status: string }[]>;
 };
 
 type Mode = "design" | "pageless" | "preview";
@@ -186,7 +193,7 @@ export default function ReportDesigner({
   previewUrl = null, previewLoading = false, previewError = null,
   previewMode = null,
   dataSources = [], onDataSourceChange, pagelessFeed,
-  subreportOptions = [],
+  subreportOptions = [], onLoadVersions,
 }: ReportDesignerProps) {
   useLocale();
   const locked = readOnly || permissionDenied;
@@ -237,6 +244,12 @@ export default function ReportDesigner({
   const [collapsedGroups, setCollapsedGroups] =
     useState<Set<string>>(new Set());
   const [dropBandKey, setDropBandKey] = useState<string | null>(null);
+  const [dropElementKey, setDropElementKey] = useState<string | null>(null);
+  const [dropStatus, setDropStatus] = useState("");
+  const [versionsOpen, setVersionsOpen] = useState(false);
+  const [versions, setVersions] = useState<
+    { version: number; status: string }[] | null>(null);
+  const [versionsError, setVersionsError] = useState(false);
   const [editing, setEditing] = useState<{
     bandKey: string; elementKey: string; text: string;
   } | null>(null);
@@ -408,59 +421,12 @@ export default function ReportDesigner({
   const alignSelection = (where: "left" | "center" | "right"
     | "top" | "middle" | "bottom") => {
     if (selection.length === 0) return;
-    let next = value;
-    const elements = selection.flatMap((ref) => {
-      const band = value.bands.find((b) => b.key === ref.bandKey);
-      const element = band?.elements.find((e) => e.key === ref.elementKey);
-      return element && band ? [{ ref, band, element }] : [];
-    });
-    const minX = Math.min(...elements.map((e) => e.element.x.value));
-    const maxX = Math.max(
-      ...elements.map((e) => e.element.x.value + e.element.width.value));
-    for (const { ref, band, element } of elements) {
-      const patch: Partial<ReportElement> = {};
-      if (where === "left") patch.x = mm(selection.length > 1 ? minX : 0);
-      if (where === "right") {
-        patch.x = mm((selection.length > 1 ? maxX : printable)
-          - element.width.value);
-      }
-      if (where === "center") {
-        patch.x = mm(((selection.length > 1 ? minX + maxX : printable)
-          - element.width.value) / 2);
-      }
-      if (where === "top") patch.y = mm(0);
-      if (where === "bottom") {
-        patch.y = mm(Math.max(0, band.height.value - element.height.value));
-      }
-      if (where === "middle") {
-        patch.y = mm(Math.max(0,
-          (band.height.value - element.height.value) / 2));
-      }
-      next = updateElement(next, ref.bandKey, ref.elementKey, patch);
-    }
-    emit(next);
+    emit(alignElements(value, selection, where, printable));
   };
 
-  const distributeSelection = () => {
+  const distributeSelection = (axis: "x" | "y" = "x") => {
     if (selection.length < 3) return;
-    const items = selection.flatMap((ref) => {
-      const element = value.bands.find((b) => b.key === ref.bandKey)
-        ?.elements.find((e) => e.key === ref.elementKey);
-      return element ? [{ ref, element }] : [];
-    }).sort((a, b) => a.element.x.value - b.element.x.value);
-    const first = items[0].element;
-    const last = items[items.length - 1].element;
-    const span = last.x.value + last.width.value - first.x.value;
-    const totalWidth = items.reduce((s, i) => s + i.element.width.value, 0);
-    const gap = (span - totalWidth) / (items.length - 1);
-    let next = value;
-    let x = first.x.value;
-    for (const { ref, element } of items) {
-      next = updateElement(next, ref.bandKey, ref.elementKey,
-        { x: mm(Math.round(x * 10) / 10) });
-      x += element.width.value + gap;
-    }
-    emit(next);
+    emit(distributeElements(value, selection, axis));
   };
 
   const zOrder = (front: boolean) => {
@@ -1248,9 +1214,18 @@ export default function ReportDesigner({
                   () => alignSelection("center"), { disabled: locked })}
                 {iconBtn(t('reportDesigner.alignRight'), <AlignRightOutlined aria-hidden />,
                   () => alignSelection("right"), { disabled: locked })}
+                {iconBtn(t('reportDesigner.alignTop'), <VerticalAlignTopOutlined aria-hidden />,
+                  () => alignSelection("top"), { disabled: locked })}
+                {iconBtn(t('reportDesigner.alignMiddle'), <VerticalAlignMiddleOutlined aria-hidden />,
+                  () => alignSelection("middle"), { disabled: locked })}
+                {iconBtn(t('reportDesigner.alignBottom'), <VerticalAlignBottomOutlined aria-hidden />,
+                  () => alignSelection("bottom"), { disabled: locked })}
                 {selection.length >= 3 && iconBtn(t('reportDesigner.distributeHorizontally'),
-                  <HolderOutlined aria-hidden />, distributeSelection,
-                  { disabled: locked })}
+                  <ColumnWidthOutlined aria-hidden />,
+                  () => distributeSelection("x"), { disabled: locked })}
+                {selection.length >= 3 && iconBtn(t('reportDesigner.distributeVertically'),
+                  <ColumnHeightOutlined aria-hidden />,
+                  () => distributeSelection("y"), { disabled: locked })}
               </>
             )}
             {primary?.type === "TABLE" && (
@@ -1315,6 +1290,15 @@ export default function ReportDesigner({
           onClick={() => setExportOpen(true)}>
           {t('reportDesigner.export')}
         </Button>
+        {onLoadVersions && iconBtn(
+          t('reportDesigner.versionHistory'),
+          <HistoryOutlined aria-hidden />, () => {
+            setVersionsOpen(true);
+            setVersions(null);
+            setVersionsError(false);
+            onLoadVersions().then(setVersions)
+              .catch(() => setVersionsError(true));
+          })}
         {onPublish && (
           <Button size="small" disabled={locked || saving}
             onClick={() => onPublish(value)}>
@@ -1458,6 +1442,18 @@ export default function ReportDesigner({
           <span>{value.dataset.sourceKey
             ? t('reportDesigner.sourceSelected') : t('reportDesigner.noSourceSelectedShort')}</span>
         </div>
+      )}
+      {value.dataset.fields.length > 0 && (
+        <button type="button" className="rd-field rd-dataset-drag"
+          draggable={!locked} disabled={locked}
+          title={t('reportDesigner.dragDatasetHint')}
+          onDragStart={(e) => e.dataTransfer.setData(
+            "text/report-dataset", value.dataset.sourceKey || "dataset")}>
+          <TableOutlined aria-hidden />
+          <span className="rd-field-name">
+            {t('reportDesigner.dragDatasetToTable')}
+          </span>
+        </button>
       )}
       <div className="rd-group-title rd-group-title-row">
         <span>{t('reportDesigner.fieldsCount', [value.dataset.fields.length])}</span>
@@ -2033,8 +2029,8 @@ export default function ReportDesigner({
                       }}
                       onDragOver={(e) => {
                         e.preventDefault();
-                        if (e.dataTransfer.types
-                          .includes("text/report-band")) {
+                        if (e.dataTransfer.types.some((type) =>
+                          type.startsWith("text/report-"))) {
                           setDropBandKey(band.key);
                         }
                       }}
@@ -2049,6 +2045,17 @@ export default function ReportDesigner({
                           emit(moveBand(value, draggedBand, bandIndex));
                           setSelection([]);
                           setBandKey(draggedBand);
+                          return;
+                        }
+                        if (e.dataTransfer.getData("text/report-dataset")) {
+                          const table = datasetTableElement(value);
+                          if (table) {
+                            emit(addElement(value, band.key, table));
+                            setSelection([{
+                              bandKey: band.key, elementKey: table.key,
+                            }]);
+                            setBandKey(band.key);
+                          }
                           return;
                         }
                         const fieldKey = e.dataTransfer.getData(
@@ -2151,7 +2158,48 @@ export default function ReportDesigner({
                                 : elementDisplayName(value, element)}
                             aria-pressed={isSelected}
                             title={elementDisplayName(value, element)}
-                            className={`rd-element type-${element.type.toLowerCase()}${isSelected ? " selected" : ""}${locked ? " locked" : ""}`}
+                            className={`rd-element type-${element.type.toLowerCase()}${isSelected ? " selected" : ""}${locked ? " locked" : ""}${dropElementKey === element.key ? " drop-target" : ""}`}
+                            onDragOver={(e) => {
+                              if (locked || !["TABLE", "MATRIX", "CROSSTAB",
+                                "CHART", "SPARKLINE", "GAUGE"]
+                                .includes(element.type)
+                                || !e.dataTransfer.types
+                                  .includes("text/report-field")) return;
+                              e.preventDefault();
+                              e.stopPropagation();
+                              setDropElementKey(element.key);
+                            }}
+                            onDragLeave={() => setDropElementKey((k) =>
+                              k === element.key ? null : k)}
+                            onDrop={(e) => {
+                              const fieldKey = e.dataTransfer.getData(
+                                "text/report-field");
+                              if (!fieldKey) return;
+                              e.preventDefault();
+                              e.stopPropagation();
+                              setDropElementKey(null);
+                              setDropBandKey(null);
+                              if (locked) return;
+                              const result = dropFieldOnElement(value, {
+                                bandKey: band.key,
+                                elementKey: element.key,
+                              }, fieldKey);
+                              if (result.action === "column-duplicate") {
+                                setDropStatus(t(
+                                  'reportDesigner.columnAlreadyExists'));
+                                return;
+                              }
+                              if (result.action === "unsupported"
+                                || result.action === "unknown-field") return;
+                              emit(result.def);
+                              setSelection([{
+                                bandKey: band.key,
+                                elementKey: element.key,
+                              }]);
+                              setBandKey(band.key);
+                              setDropStatus(t(
+                                'reportDesigner.fieldBound'));
+                            }}
                             style={{
                               left: element.x.value * pxPerMm,
                               top: (flow.yByElementKey.get(element.key)
@@ -2737,6 +2785,34 @@ export default function ReportDesigner({
                         t("reportTable.resetAll"))}
                     </span>
                   )}
+                </div>
+                <div className="rd-style-gallery" role="radiogroup"
+                  aria-label={t('reportDesigner.styleGallery')}>
+                  {TABLE_STYLE_GALLERY.map((item) => (
+                    <button key={item.key} type="button" role="radio"
+                      aria-checked={tStyle.headerBackgroundColor
+                        === item.style.headerBackgroundColor
+                        && tStyle.borderPreset === item.style.borderPreset
+                        && tStyle.zebra === item.style.zebra}
+                      disabled={locked}
+                      className="rd-style-gallery-item"
+                      onClick={() => primaryRef && emit(
+                        applyTableStyleGallery(
+                          value, primaryRef, item.key))}>
+                      <span className="rd-style-swatch" aria-hidden
+                        style={{
+                          background: item.style.headerBackgroundColor,
+                          color: item.style.headerColor,
+                        }}>Aa</span>
+                      <span>{item.key === "classic"
+                          ? t('reportDesigner.styleGalleryClassic')
+                          : item.key === "minimal"
+                            ? t('reportDesigner.styleGalleryMinimal')
+                            : item.key === "zebra"
+                              ? t('reportDesigner.styleGalleryZebra')
+                              : t('reportDesigner.styleGalleryContrast')}</span>
+                    </button>
+                  ))}
                 </div>
                 <div className="rd-border-presets" role="radiogroup"
                   aria-label={t("reportTable.borderPreset")}>
@@ -4831,7 +4907,7 @@ export default function ReportDesigner({
           onClick={() => alignSelection("right")}>{t('reportDesigner.alignRight')}</Button>
         {selection.length >= 3 && (
           <Button size="small" disabled={locked}
-            onClick={distributeSelection}>{t('reportDesigner.distribute')}</Button>
+            onClick={() => distributeSelection("x")}>{t('reportDesigner.distribute')}</Button>
         )}
         <Button size="small" disabled={locked}
           icon={<CopyOutlined aria-hidden />}
@@ -5186,6 +5262,40 @@ export default function ReportDesigner({
       {errorList}
       {statusBar}
 
+      <span className="rd-sr-only" role="status" aria-live="polite">
+        {dropStatus}
+      </span>
+      <Drawer open={versionsOpen} width={360}
+        title={t('reportDesigner.versionHistory')}
+        onClose={() => setVersionsOpen(false)}>
+        {versionsError ? (
+          <p className="rd-muted" role="alert">
+            {t('reportDesigner.versionHistoryError')}
+          </p>
+        ) : versions === null ? (
+          <p className="rd-muted">{t('reportDesigner.loading')}</p>
+        ) : versions.length === 0 ? (
+          <p className="rd-muted">
+            {t('reportDesigner.versionHistoryEmpty')}
+          </p>
+        ) : (
+          <ul className="rd-version-list">
+            {[...versions].sort((a, b) => b.version - a.version)
+              .map((v) => (
+                <li key={v.version}>
+                  <strong>
+                    {t('reportDesigner.versionNumber', [v.version])}
+                  </strong>
+                  <span className="rd-field-type">
+                    {v.status === "published"
+                      ? t('reportDesigner.versionPublished')
+                      : t('reportDesigner.versionDraft')}
+                  </span>
+                </li>
+              ))}
+          </ul>
+        )}
+      </Drawer>
       <TableWizard open={wizardOpen} def={value}
         onCancel={() => setWizardOpen(false)}
         onOk={(next, ref) => {

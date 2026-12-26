@@ -16,7 +16,7 @@ import {
   createEmptyReport, migrateFlowLayout,
 } from "./designerModel";
 import {
-  downloadBlob, fetchPagelessRows, fetchReportDataset,
+  downloadBlob, fetchPagelessRows, fetchReportDataset, fetchReportVersions,
   parseReportDefinition, printBlob, publishReport, renderReport,
   renderReportWithMeta, saveReportDraft,
 } from "./reportApi";
@@ -329,6 +329,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
       onChange={setDefinition}
       onSave={() => void save().catch(() => undefined)}
       onPublish={() => void publish()}
+      onLoadVersions={() => fetchReportVersions(identity, definition.key)}
       dirty={dirty}
       saving={saving}
       onPreview={(def, parameters) => void preview(def, parameters)}
