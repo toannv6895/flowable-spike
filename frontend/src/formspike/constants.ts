@@ -96,10 +96,13 @@ export const workUnifiedInstancesUrl = (
     ? `&filter=${encodeURIComponent(filter)}` : '');
 export const workInstancesUrl = (
   kind: 'process' | 'case', start = 0, size = 20, q?: string,
+  definitionKey?: string,
 ): string => `${kind === 'process'
     ? WORK_PROCESS_INSTANCES_URL : WORK_CASE_INSTANCES_URL}`
   + `?start=${start}&size=${size}`
-  + (q?.trim() ? `&q=${encodeURIComponent(q.trim())}` : '');
+  + (q?.trim() ? `&q=${encodeURIComponent(q.trim())}` : '')
+  + (definitionKey?.trim()
+    ? `&definitionKey=${encodeURIComponent(definitionKey.trim())}` : '');
 export const taskDetailUrl = (taskId: string): string =>
   `${WORK_TASKS_URL}/${encodeURIComponent(taskId)}`;
 export const taskActionsUrl = (taskId: string): string =>

@@ -359,9 +359,10 @@ export const workApi = {
 
   listCaseInstances: async (
     identity: Identity, start = 0, size = 100, q?: string,
+    definitionKey?: string,
   ): Promise<{ items: WorkInstance[]; total: number }> => {
     const body = await requestJson<unknown>(
-      identity, workInstancesUrl('case', start, size, q));
+      identity, workInstancesUrl('case', start, size, q, definitionKey));
     const items = normalizeWorkInstances(body, 'case');
     const total = isRecord(body) && typeof body.total === 'number'
       ? body.total : items.length;

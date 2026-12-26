@@ -710,7 +710,7 @@ type PlaceholderState =
   | { status: 'rows'; columns: string[]; rows: string[][]; total: number }
   | { status: 'action'; message: string };
 
-async function loadPlaceholder(
+export async function loadPlaceholder(
   identity: Identity, kind: string, targetKey: string,
   targetVersion?: number,
 ): Promise<PlaceholderState> {
@@ -761,10 +761,11 @@ async function loadPlaceholder(
     };
   }
   if (kind === 'caseList') {
-    const result = await workApi.listCaseInstances(identity, 0, 20);
-    const items = targetKey && targetKey !== 'all'
-      ? result.items.filter((i) => i.definitionKey === targetKey)
-      : result.items;
+    const definitionKey = targetKey && targetKey !== 'all'
+      ? targetKey : undefined;
+    const result = await workApi.listCaseInstances(
+      identity, 0, 20, undefined, definitionKey);
+    const items = result.items;
     return {
       status: 'rows',
       columns: ['Hồ sơ', 'Trạng thái', 'Người tạo'],

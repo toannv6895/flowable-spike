@@ -198,13 +198,16 @@ public class WorkController {
             @RequestParam(required = false, defaultValue = "0") int start,
             @RequestParam(required = false, defaultValue = "20") int size,
             @RequestParam(required = false) String q,
+            @RequestParam(required = false) String filter,
+            @RequestParam(required = false) String definitionKey,
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = requireAccess(user, tenant, groups);
         return instanceService.processInstances(identity.effectiveTenant(),
                 identity.userId(), identity.groups(),
-                start, Math.min(Math.max(size, 1), 100), q);
+                start, Math.min(Math.max(size, 1), 100), q, filter,
+                definitionKey);
     }
 
     @GetMapping(ApiPaths.CASE_INSTANCES)
@@ -213,13 +216,15 @@ public class WorkController {
             @RequestParam(required = false, defaultValue = "20") int size,
             @RequestParam(required = false) String q,
             @RequestParam(required = false) String filter,
+            @RequestParam(required = false) String definitionKey,
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = requireAccess(user, tenant, groups);
         return instanceService.caseInstances(identity.effectiveTenant(),
                 identity.userId(), identity.groups(),
-                start, Math.min(Math.max(size, 1), 100), q, filter);
+                start, Math.min(Math.max(size, 1), 100), q, filter,
+                definitionKey);
     }
 
 
