@@ -4,7 +4,7 @@ import {
   filterWorkspaceApps,
   firstPage, firstVisiblePage, groupPages, homepageHash, isSelected,
   landingPageUrl, normalizePageMount, normalizeWorkspaceLayout, pageHash,
-  pageLabel, parsePageHash, slugify, sortApps, workspaceTheme,
+  pageLabel, parsePageHash, resolveHashArea, slugify, sortApps, workspaceTheme,
 } from './logic';
 import { WorkspaceAppSummary } from './api';
 
@@ -40,6 +40,59 @@ describe('workspace app hash route', () => {
     expect(parsePageHash('#/a/b/c')).toBeNull();
     expect(parsePageHash('#/tasks/mine')).toBeNull();
     expect(parsePageHash('#/tasks/mine/abc')).toBeNull();
+  });
+});
+
+// U7: hash là nguồn sự thật cho khu vực hiển thị. App dùng đúng một hàm
+// phân giải cho tải màn lẫn back/forward, nên mỗi case dưới đây mô tả cả
+// hai đường cùng lúc.
+describe('shell hash -> area (U7)', () => {
+  it('#/work reload stays on Work instead of falling back to Design', () => {
+    expect(resolveHashArea('#/work')).toEqual(
+      { area: 'work', hash: '#/work', badLink: false });
+    expect(resolveHashArea('#/work/')).toEqual(
+      { area: 'work', hash: '#/work', badLink: false });
+  });
+
+  it('#/hub claims Hub for a hub-permitted user', () => {
+    expect(resolveHashArea('#/hub')).toEqual(
+      { area: 'hub', hash: '#/hub', badLink: false });
+    // Section sâu vẫn thuộc Hub; HubShell sửa section không đọc được.
+    expect(resolveHashArea('#/hub/instances')?.area).toBe('hub');
+  });
+
+  it('back/forward over any shell hash re-resolves the area', () => {
+    const history = ['#/tasks/mine/T-1', '#/work', '#/hub', '#/inspect',
+      '#/design/cmmn/loanCase', '#/loan/dashboard'];
+    expect(history.map((h) => resolveHashArea(h)?.area))
+      .toEqual(['work', 'work', 'hub', 'inspect', 'design', 'work']);
+    // Không hash nào bị bỏ rơi về giá trị mặc định của màn trước.
+    expect(history.every((h) => resolveHashArea(h) !== null)).toBe(true);
+  });
+
+  it('design deep links are not swallowed by reserved segments', () => {
+    expect(resolveHashArea('#/design/cmmn/loan%20case')).toEqual({
+      area: 'design', hash: '#/design/cmmn/loan%20case', badLink: false,
+    });
+    // parseDesignHash từ chối bản thiếu key; khu vực vẫn là Design home.
+    expect(resolveHashArea('#/design/cmmn'))
+      .toEqual({ area: 'design', hash: '#/design/cmmn', badLink: false });
+    expect(resolveHashArea('#/design'))
+      .toEqual({ area: 'design', hash: '#/design', badLink: false });
+  });
+
+  it('corrects broken task links and leaves valid urls untouched', () => {
+    expect(resolveHashArea('#/tasks/nope')).toEqual(
+      { area: 'work', hash: '#/tasks/open', badLink: true });
+    expect(resolveHashArea('#/tasks/mine').badLink ?? false).toBe(false);
+    expect(resolveHashArea('#/loan/dashboard')?.hash).toBe('#/loan/dashboard');
+  });
+
+  it('empty or unknown hash is no route so the shell keeps its area', () => {
+    expect(resolveHashArea('')).toBeNull();
+    expect(resolveHashArea('#')).toBeNull();
+    expect(resolveHashArea('#/')).toBeNull();
+    expect(resolveHashArea('#/api/health')).toBeNull();
   });
 });
 
