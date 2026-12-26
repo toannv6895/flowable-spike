@@ -93,3 +93,34 @@ describe("UI Gate D: no duplicate properties (TOC/SUBREPORT)", () => {
     void mm;
   });
 });
+
+describe("Integrator carry-over 2026-12-26", () => {
+  it("group header reads empty group as (Không có giá trị)", async () => {
+    const { applyTableWizard } = await import("./designerModel");
+    const def = createEmptyReport("grp", "Nhóm");
+    def.dataset.sourceKey = "sale";
+    def.dataset.fields = [
+      { key: "customer", label: "Khách hàng", type: "STRING" },
+      { key: "amount", label: "Tiền", type: "MONEY" },
+    ];
+    const { def: next } = applyTableWizard(def, {
+      fieldKeys: ["customer", "amount"],
+      groupFieldKeys: ["customer"],
+      totals: [],
+    });
+    const header = next.bands.find((b) => b.type === "GROUP_HEADER");
+    const field = header?.elements.find((e) => e.type === "FIELD");
+    expect(field?.expression?.function).toBe("COALESCE");
+    expect(field?.expression?.args?.[1]).toEqual({
+      kind: "LITERAL", value: "(Không có giá trị)",
+    });
+  });
+
+  it("table wizard hides system fields by default", () => {
+    const src = readFileSync(
+      new URL("./TableWizard.tsx", import.meta.url), "utf8");
+    expect(src).toContain("SYSTEM_FIELD_KEYS");
+    expect(src).toContain("tableShowSystemFields");
+    expect(src).toContain("!SYSTEM_FIELD_KEYS.has(f.key)");
+  });
+});

@@ -23,6 +23,11 @@ import { t, useLocale } from "../i18n";
  * so undo restores the previous layout in one step.
  */
 
+const SYSTEM_FIELD_KEYS = new Set([
+  "id", "status", "businessKey", "externalId", "createdBy",
+  "updatedBy", "createdAt", "updatedAt", "rowVersion", "lineNo",
+]);
+
 export function TableWizard({ open, def, onCancel, onOk }: {
   open: boolean;
   def: ReportDefinition;
@@ -38,6 +43,7 @@ export function TableWizard({ open, def, onCancel, onOk }: {
   const [sortDir, setSortDir] = useState<"ASC" | "DESC">("ASC");
   const [totals, setTotals] = useState<TotalSpec[]>([]);
   const [repeatHeader, setRepeatHeader] = useState(true);
+  const [showSystem, setShowSystem] = useState(false);
   const [stylePreset, setStylePreset] = useState<
     TableStylePresetKey | "keep">("grid");
 
@@ -46,8 +52,10 @@ export function TableWizard({ open, def, onCancel, onOk }: {
     setStep(0);
     const existing = def.bands.find((b) => b.type === "DETAIL")
       ?.elements.find((e) => e.type === "TABLE");
+    setShowSystem(false);
     setColumns(existing?.table?.columns.map((c) => c.key)
-      ?? def.dataset.fields.filter((f) => !f.sensitive)
+      ?? def.dataset.fields
+        .filter((f) => !f.sensitive && !SYSTEM_FIELD_KEYS.has(f.key))
         .slice(0, 5).map((f) => f.key));
     setGroups((def.groups ?? []).map((g) => g.field));
     const sort = (def.dataset.sort ?? [])
@@ -183,7 +191,11 @@ export function TableWizard({ open, def, onCancel, onOk }: {
               {def.dataset.fields.length === 0 && (
                 <p className="rd-muted">{t('reportPanels.tableNoSource')}</p>
               )}
-              {def.dataset.fields.map((field) => (
+              {def.dataset.fields
+                .filter((field) => showSystem
+                  || !SYSTEM_FIELD_KEYS.has(field.key)
+                  || columns.includes(field.key))
+                .map((field) => (
                 <label key={field.key} className="rd-wizard-check">
                   <Checkbox
                     checked={columns.includes(field.key)}
@@ -211,6 +223,12 @@ export function TableWizard({ open, def, onCancel, onOk }: {
                 ? <p className="rd-muted">{t('reportPanels.tableSelectAtLeastOne')}</p>
                 : columns.map((key, i) => fieldRow(key, i))}
             </div>
+            <label className="rd-switch-row">
+              <span>{t('reportPanels.tableShowSystemFields')}</span>
+              <Switch size="small" checked={showSystem}
+                aria-label={t('reportPanels.tableShowSystemFields')}
+                onChange={setShowSystem} />
+            </label>
             <label className="rd-switch-row">
               <span>{t('reportPanels.tableRepeatHeader')}</span>
               <Switch size="small" checked={repeatHeader} aria-label={t('reportPanels.tableRepeatHeader')}

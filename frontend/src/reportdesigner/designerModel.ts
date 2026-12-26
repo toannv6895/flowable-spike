@@ -1395,7 +1395,15 @@ function ensureGroupBands(
             x: mm(0), y: mm(1),
             width: mm(42), height: mm(6) },
           { key: nextKey("field"), type: "FIELD",
-            expression: { kind: "FIELD", ref: group.field },
+            // Nhóm null/rỗng phải đọc được trên chứng từ thay vì
+            // header trống (UI Gate A 2026-12-26); chỉ field chữ
+            // mới COALESCE với literal chữ, số/ngày giữ nguyên.
+            expression: field?.type === "STRING" ? {
+              kind: "FUNCTION", function: "COALESCE",
+              args: [{ kind: "FIELD", ref: group.field },
+                { kind: "LITERAL",
+                  value: modelT("reportDesigner.seedGroupEmpty") }],
+            } : { kind: "FIELD", ref: group.field },
             x: mm(43), y: mm(1), width: mm(70), height: mm(6) },
         ],
       }];
