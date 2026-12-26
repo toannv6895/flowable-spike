@@ -153,6 +153,13 @@ public final class ReportTableLayout {
         }
         List<Map<String, Object>> columns = new ArrayList<>();
         List<ReportColumnLayout.Column> specs = new ArrayList<>();
+        // Dynamic template key -> expanded leaf keys, in leaf order.
+        // A column group may name the template key (the only key the
+        // author can see at design time); it expands to the leaves
+        // the template actually produced (Slice A, 2026-12-26:
+        // dynamic-nested column groups were a design error before).
+        Map<String, List<String>> dynamicLeaves =
+                new LinkedHashMap<>();
         for (Map<String, Object> column : authored) {
             checkCellContract(column, diagnostics);
             if (Boolean.TRUE.equals(column.get("dynamic"))) {
@@ -163,6 +170,10 @@ public final class ReportTableLayout {
                         ReportColumnLayout.expandDynamic(template,
                                 dynamicFields, explicitFieldKeys,
                                 diagnostics, cellPaddingMm);
+                dynamicLeaves.put(str(column.get("key")), expanded
+                        .stream()
+                        .map(ReportColumnLayout.Column::key)
+                        .toList());
                 for (ReportColumnLayout.Column leaf : expanded) {
                     // A second dynamic template in the same table
                     // must not re-expand fields the first one took.
@@ -244,7 +255,7 @@ public final class ReportTableLayout {
         }
         List<ReportColumnLayout.Group> groups = new ArrayList<>();
         for (Map<String, Object> group : list(table.get("columnGroups"))) {
-            groups.add(group(group, diagnostics, 0));
+            groups.add(group(group, diagnostics, 0, dynamicLeaves));
         }
         ReportColumnLayout.Result solved = ReportColumnLayout.solve(
                 usableMm,
@@ -420,17 +431,39 @@ public final class ReportTableLayout {
 
     private static ReportColumnLayout.Group group(
             Map<String, Object> group,
-            List<ReportColumnLayout.Diagnostic> diagnostics, int depth) {
+            List<ReportColumnLayout.Diagnostic> diagnostics, int depth,
+            Map<String, List<String>> dynamicLeaves) {
         List<Object> children = new ArrayList<>();
         Object raw = group.get("children");
         if (raw instanceof List<?> list) {
             for (Object child : list) {
                 if (child instanceof String key) {
-                    children.add(key);
+                    List<String> leaves = dynamicLeaves.get(key);
+                    if (leaves == null) {
+                        children.add(key);
+                    } else if (leaves.isEmpty()) {
+                        // The template expanded to nothing (every
+                        // field sensitive or explicitly bound): a
+                        // group header over zero columns must fail
+                        // loudly, never silently vanish.
+                        diagnostics.add(new ReportColumnLayout
+                                .Diagnostic("GROUP_DYNAMIC_EMPTY", -1,
+                                        true,
+                                        "Nhóm cột chứa cột động "
+                                                + "không còn trường "
+                                                + "nào để hiển thị"));
+                    } else {
+                        // Sensitive/explicit fields were already
+                        // excluded by expandDynamic, so expansion
+                        // here can never resurrect them. Contiguity
+                        // and duplicate checks stay in the solver.
+                        children.addAll(leaves);
+                    }
                 } else if (child instanceof Map) {
                     @SuppressWarnings("unchecked")
                     Map<String, Object> nested = (Map<String, Object>) child;
-                    children.add(group(nested, diagnostics, depth + 1));
+                    children.add(group(nested, diagnostics, depth + 1,
+                            dynamicLeaves));
                 } else {
                     diagnostics.add(new ReportColumnLayout.Diagnostic(
                             "GROUP_CHILD", -1, true,
@@ -531,7 +564,7 @@ public final class ReportTableLayout {
     /** Per-field authored format wins; the template format applies
      *  only when it matches the field type family; otherwise a
      *  type default (money/date) or no format. */
-    private static String dynamicFormat(String templateFormat,
+    static String dynamicFormat(String templateFormat,
                                         Map<String, Object> field) {
         if (field == null) {
             return null;

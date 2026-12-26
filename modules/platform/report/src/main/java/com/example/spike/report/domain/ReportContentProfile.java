@@ -1,6 +1,7 @@
 package com.example.spike.report.domain;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.time.LocalDate;
@@ -8,6 +9,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -34,16 +36,43 @@ import java.util.Set;
  *       never leak the length of a value the reader cannot see.</li>
  * </ul>
  *
+ * <p>Slice A (2026-12-26) closes three measured gaps:
+ * <ul>
+ *   <li><b>Computed columns</b> ({@code qty * price}) profile by
+ *       evaluating the validated expression AST per row through
+ *       {@link ReportExpressionEvaluator} (allowlisted kinds only,
+ *       masked propagates), not by header label alone;</li>
+ *   <li><b>Group subtotals</b> profile per contiguous group run at
+ *       every group level, so a subtotal larger than the grand
+ *       total (opposite-sign groups cancelling out) still sizes
+ *       its column, and the grand total no longer stands in for
+ *       every level;</li>
+ *   <li><b>Dynamic leaves</b> profile with the expanded field's
+ *       own format/type and the same sensitive/explicit-bound
+ *       exclusion as the layout, never the template format copied
+ *       onto a mixed schema.</li>
+ * </ul>
+ * Crosstab/matrix elements profile under their element key with
+ * {@code __row}/{@code __col}/{@code __measure} entries so the
+ * compiler sizes row headers, column headers and measure cells
+ * from the same measured content instead of fixed fractions.
+ *
  * <p>Profiling is capped: beyond {@link #MAX_PROFILE_ROWS} rows a
  * deterministic stride sample is measured, so a 100k-row export
- * pays a bounded, predictable cost. Widths are measured with the
- * print font at the default table cell size.
+ * pays a bounded, predictable cost. A stride sample can understate
+ * an aggregate; the renderer's shrink pass still guarantees no
+ * wrapped or clipped tail. Widths are measured with the print
+ * font at the default table cell size.
  */
 public final class ReportContentProfile {
 
     public static final int MAX_PROFILE_ROWS = 20_000;
     private static final double FONT_PT =
             ReportFlowLayout.DEFAULT_TABLE_FONT_PT;
+    private static final Set<String> AGGREGATES =
+            Set.of("SUM", "COUNT", "AVERAGE", "MIN", "MAX");
+    private static final ReportExpressionEvaluator EVALUATOR =
+            new ReportExpressionEvaluator();
 
     /** Measured content for one column, all widths in mm and
      *  already including cell padding. */
@@ -55,10 +84,12 @@ public final class ReportContentProfile {
     }
 
     /**
-     * Profiles every table in the definition.
+     * Profiles every table/crosstab/matrix in the definition.
      *
-     * @return table element key to (column key to content);
-     *         dynamic-template leaves are keyed by field key
+     * @return element key to (column key to content); dynamic
+     *         template leaves are keyed by field key, crosstab
+     *         geometry by {@code __row}/{@code __col}/
+     *         {@code __measure}
      */
     public static Map<String, Map<String, ColumnContent>> profile(
             Map<String, Object> definition,
@@ -69,50 +100,235 @@ public final class ReportContentProfile {
         if (rows == null || rows.isEmpty()) {
             return out;
         }
+        Set<String> masked = maskedFieldKeys == null
+                ? Set.of() : maskedFieldKeys;
         List<Map<String, Object>> sample = strideSample(rows);
         Map<String, Map<String, Object>> fieldByKey =
                 new LinkedHashMap<>();
         for (Map<String, Object> field : allFields(definition)) {
             fieldByKey.putIfAbsent(str(field.get("key")), field);
         }
+        List<Map<String, Object>> groups =
+                list(definition.get("groups"));
         for (Map<String, Object> band : list(definition.get("bands"))) {
             for (Map<String, Object> element
                     : list(band.get("elements"))) {
-                if (!"TABLE".equals(str(element.get("type")))) {
-                    continue;
+                String type = str(element.get("type"));
+                if ("TABLE".equals(type)) {
+                    profileTable(definition, element, sample,
+                            fieldByKey, groups, masked, out);
+                } else if ("CROSSTAB".equals(type)
+                        || "MATRIX".equals(type)) {
+                    profileCrosstab(element, sample, fieldByKey,
+                            masked, out);
                 }
-                Map<String, Object> table = map(element.get("table"));
-                if ("AUTHORED".equals(str(table.get("widthMode")))) {
-                    continue;
-                }
-                double paddingMm =
-                        ReportTableLayout.cellPaddingMm(table);
-                Map<String, ColumnContent> byColumn =
-                        new LinkedHashMap<>();
-                for (Map<String, Object> column
-                        : list(table.get("columns"))) {
-                    if (Boolean.TRUE.equals(column.get("dynamic"))) {
-                        for (Map<String, Object> field
-                                : fieldByKey.values()) {
-                            byColumn.put(str(field.get("key")),
-                                    measure(column, field, sample,
-                                            paddingMm,
-                                            maskedFieldKeys));
-                        }
-                    } else {
-                        Map<String, Object> expr =
-                                map(column.get("expression"));
-                        Map<String, Object> field = fieldByKey.get(
-                                str(expr.get("ref")));
-                        byColumn.put(str(column.get("key")),
-                                measure(column, field, sample,
-                                        paddingMm, maskedFieldKeys));
-                    }
-                }
-                out.put(str(element.get("key")), byColumn);
             }
         }
         return out;
+    }
+
+    private static void profileTable(
+            Map<String, Object> definition,
+            Map<String, Object> element,
+            List<Map<String, Object>> sample,
+            Map<String, Map<String, Object>> fieldByKey,
+            List<Map<String, Object>> groups, Set<String> masked,
+            Map<String, Map<String, ColumnContent>> out) {
+        Map<String, Object> table = map(element.get("table"));
+        if ("AUTHORED".equals(str(table.get("widthMode")))) {
+            return;
+        }
+        double paddingMm = ReportTableLayout.cellPaddingMm(table);
+        List<Map<String, Object>> columns =
+                list(table.get("columns"));
+        // Same exclusion contract as ReportTableLayout: every FIELD
+        // ref inside an explicit column (computed included) is
+        // bound, sensitive fields never expand dynamically.
+        Set<String> explicitFieldKeys = new LinkedHashSet<>();
+        for (Map<String, Object> column : columns) {
+            if (!Boolean.TRUE.equals(column.get("dynamic"))) {
+                collectFieldRefs(map(column.get("expression")),
+                        explicitFieldKeys);
+            }
+        }
+        Map<String, Map<String, Object>> variables =
+                new LinkedHashMap<>();
+        for (Map<String, Object> variable
+                : list(definition.get("variables"))) {
+            variables.putIfAbsent(str(variable.get("key")),
+                    variable);
+        }
+        Map<String, ColumnContent> byColumn = new LinkedHashMap<>();
+        Set<String> seenDynamic = new LinkedHashSet<>();
+        for (Map<String, Object> column : columns) {
+            if (Boolean.TRUE.equals(column.get("dynamic"))) {
+                for (Map<String, Object> field : allFields(definition)) {
+                    String key = str(field.get("key"));
+                    if (key == null || key.isBlank()
+                            || !seenDynamic.add(key)
+                            || Boolean.TRUE.equals(
+                                    field.get("sensitive"))
+                            || explicitFieldKeys.contains(key)) {
+                        continue;
+                    }
+                    explicitFieldKeys.add(key);
+                    // Leaf copy mirrors the layout expansion: own
+                    // label, own format by field type, no footer
+                    // aggregate inherited from the template.
+                    Map<String, Object> leaf =
+                            new LinkedHashMap<>(column);
+                    leaf.remove("dynamic");
+                    leaf.remove("footerExpression");
+                    leaf.remove("groupFooterExpression");
+                    leaf.put("key", key);
+                    leaf.put("label", field.get("label"));
+                    String format = ReportTableLayout.dynamicFormat(
+                            str(column.get("format")), field);
+                    if (format == null) {
+                        leaf.remove("format");
+                    } else {
+                        leaf.put("format", format);
+                    }
+                    leaf.put("expression", Map.of("kind", "FIELD",
+                            "ref", key));
+                    byColumn.put(key, measure(leaf, field, sample,
+                            paddingMm, masked, groups, variables));
+                }
+            } else {
+                Map<String, Object> expr =
+                        map(column.get("expression"));
+                Map<String, Object> field = "FIELD".equals(
+                        str(expr.get("kind")))
+                        ? fieldByKey.get(str(expr.get("ref"))) : null;
+                byColumn.put(str(column.get("key")),
+                        measure(column, field, sample, paddingMm,
+                                masked, groups, variables));
+            }
+        }
+        out.put(str(element.get("key")), byColumn);
+    }
+
+    private static void profileCrosstab(
+            Map<String, Object> element,
+            List<Map<String, Object>> sample,
+            Map<String, Map<String, Object>> fieldByKey,
+            Set<String> masked,
+            Map<String, Map<String, ColumnContent>> out) {
+        boolean matrix = "MATRIX".equals(str(element.get("type")));
+        Map<String, Object> spec = map(element.get(
+                matrix ? "matrix" : "crosstab"));
+        String rowField = str(spec.get("rowField"));
+        String colField = str(spec.get(
+                matrix ? "colField" : "columnField"));
+        String format = matrix ? "#,##0.##"
+                : str(spec.get("format")) == null
+                        ? "#,##0" : str(spec.get("format"));
+        String aggregation = str(spec.get("aggregation")) == null
+                ? "SUM" : str(spec.get("aggregation"));
+        Map<String, Object> measureExpr = matrix
+                ? map(spec.get("valueExpression"))
+                : Map.of("kind", "FIELD", "ref",
+                        str(spec.get("measureField")) == null
+                                ? "" : str(spec.get("measureField")));
+        // A masked row/column/measure field refuses at compile via
+        // the dependency graph; profiling must not leak its length
+        // either, so masked geometry collapses to ***.
+        Set<String> refs = new LinkedHashSet<>();
+        collectFieldRefs(measureExpr, refs);
+        boolean tainted = masked.contains(rowField)
+                || masked.contains(colField)
+                || refs.stream().anyMatch(masked::contains);
+        double paddingMm = 2.8;
+        Map<String, ColumnContent> byKey = new LinkedHashMap<>();
+        if (tainted) {
+            double maskedMm = ReportTextMetrics.widthMm("***", false,
+                    FONT_PT) + paddingMm;
+            ColumnContent content =
+                    new ColumnContent(maskedMm, maskedMm, true);
+            byKey.put("__row", content);
+            byKey.put("__col", content);
+            byKey.put("__measure", content);
+            out.put(str(element.get("key")), byKey);
+            return;
+        }
+        byKey.put("__row", labelContent(sample, rowField,
+                str(spec.get("rowLabel")), paddingMm));
+        byKey.put("__col", labelContent(sample, colField, "Tổng",
+                paddingMm));
+        // Measure cells: every row x column aggregate plus row,
+        // column and grand totals, formatted bold like the total
+        // cells print. The widest of them sizes the cell.
+        Map<String, List<BigDecimal>> cells = new LinkedHashMap<>();
+        Map<String, List<BigDecimal>> rowTotals =
+                new LinkedHashMap<>();
+        Map<String, List<BigDecimal>> colTotals =
+                new LinkedHashMap<>();
+        List<BigDecimal> grand = new ArrayList<>();
+        for (Map<String, Object> row : sample) {
+            Object value = evaluate(measureExpr, row, masked);
+            BigDecimal number = value instanceof Number n
+                    ? new BigDecimal(n.toString())
+                    : "COUNT".equals(aggregation) && value != null
+                            ? BigDecimal.ONE : null;
+            if (number == null) {
+                continue;
+            }
+            String rowKey = String.valueOf(row.get(rowField));
+            String colKey = String.valueOf(row.get(colField));
+            cells.computeIfAbsent(rowKey + " " + colKey,
+                    k -> new ArrayList<>()).add(number);
+            rowTotals.computeIfAbsent(rowKey,
+                    k -> new ArrayList<>()).add(number);
+            colTotals.computeIfAbsent(colKey,
+                    k -> new ArrayList<>()).add(number);
+            grand.add(number);
+        }
+        double desired = 10;
+        List<List<BigDecimal>> scopes = new ArrayList<>();
+        scopes.addAll(cells.values());
+        scopes.addAll(rowTotals.values());
+        scopes.addAll(colTotals.values());
+        scopes.add(grand);
+        for (List<BigDecimal> scope : scopes) {
+            BigDecimal aggregate = aggregate(aggregation, scope);
+            String text = formatValue(aggregate, format, "MONEY");
+            if (text != null) {
+                desired = Math.max(desired, ReportTextMetrics
+                        .widthMm(text, true, FONT_PT) + paddingMm);
+            }
+        }
+        byKey.put("__measure", new ColumnContent(round1(desired),
+                round1(Math.max(10, desired * 0.45)), true));
+        out.put(str(element.get("key")), byKey);
+    }
+
+    /** Widest bucket label (max, not p95: a crosstab header cell
+     *  has fixed height, so the longest label drives wrap lines). */
+    private static ColumnContent labelContent(
+            List<Map<String, Object>> rows, String field,
+            String extraLabel, double paddingMm) {
+        // Crosstab headers print at the base 10pt, not the 9pt
+        // table-cell size: measuring at 9pt sized the row header
+        // one line wide on paper and two lines in print.
+        double headerPt = 10;
+        double desired = 10;
+        if (extraLabel != null && !extraLabel.isBlank()) {
+            desired = Math.max(desired, ReportTextMetrics.widthMm(
+                    extraLabel, true, headerPt) + paddingMm);
+        }
+        for (Map<String, Object> row : rows) {
+            Object value = field == null ? null : row.get(field);
+            if (value == null) {
+                continue;
+            }
+            String text = formatValue(value, null, null);
+            if (text != null && !text.isEmpty()) {
+                desired = Math.max(desired, ReportTextMetrics
+                        .widthMm(text, false, headerPt) + paddingMm);
+            }
+        }
+        return new ColumnContent(round1(desired),
+                round1(Math.max(5, Math.min(28, desired))), false);
     }
 
     private static List<Map<String, Object>> strideSample(
@@ -132,8 +348,9 @@ public final class ReportContentProfile {
     private static ColumnContent measure(
             Map<String, Object> column, Map<String, Object> field,
             List<Map<String, Object>> rows, double paddingMm,
-            Set<String> maskedFieldKeys) {
-        String fieldKey = field == null ? null : str(field.get("key"));
+            Set<String> maskedFieldKeys,
+            List<Map<String, Object>> groups,
+            Map<String, Map<String, Object>> variables) {
         String type = field == null ? null : str(field.get("type"));
         String format = str(column.get("format"));
         boolean numeric = "NUMBER".equals(type)
@@ -148,25 +365,40 @@ public final class ReportContentProfile {
                 || !"WRAP".equals(wrapMode);
         double columnPadding = ReportTableLayout.cellPaddingMm(
                 column, paddingMm);
-        if (fieldKey != null && maskedFieldKeys != null
-                && maskedFieldKeys.contains(fieldKey)) {
+        // Masked dependency anywhere in detail/footer expressions:
+        // profile *** only, never the hidden length.
+        Set<String> refs = new LinkedHashSet<>();
+        collectFieldRefs(map(column.get("expression")), refs);
+        collectFieldRefs(map(column.get("footerExpression")), refs);
+        collectFieldRefs(map(column.get("groupFooterExpression")),
+                refs);
+        // Footer aggregates are often VARIABLE refs (grandAmount
+        // = SUM(amount)): expand them so masked checks and sizing
+        // see the real aggregate, not a missing variable.
+        collectVariableRefs(map(column.get("footerExpression")),
+                variables, refs, 0);
+        collectVariableRefs(
+                map(column.get("groupFooterExpression")),
+                variables, refs, 0);
+        if (refs.stream().anyMatch(maskedFieldKeys::contains)) {
             double masked = ReportTextMetrics.widthMm("***", false,
                     FONT_PT) + columnPadding;
             return new ColumnContent(masked, masked, numeric);
         }
+        Map<String, Object> expression =
+                map(column.get("expression"));
         List<Double> widths = new ArrayList<>();
         double longestWordMm = 0;
-        BigDecimal sum = BigDecimal.ZERO;
-        boolean hasSum = false;
+        boolean sawNumber = false;
+        boolean sawDate = false;
         for (Map<String, Object> row : rows) {
-            Object value = fieldKey == null ? null : row.get(fieldKey);
+            Object value = evaluate(expression, row, maskedFieldKeys);
             if (value == null) {
                 continue;
             }
-            if (value instanceof Number number) {
-                sum = sum.add(new BigDecimal(number.toString()));
-                hasSum = true;
-            }
+            sawNumber |= value instanceof Number;
+            sawDate |= value instanceof LocalDate
+                    || value instanceof LocalDateTime;
             String text = formatValue(value, format, type);
             if (text == null || text.isEmpty()) {
                 continue;
@@ -179,6 +411,11 @@ public final class ReportContentProfile {
                                 + columnPadding);
             }
         }
+        // Computed columns have no bound field type: infer the
+        // one-line contract from the values they actually produce.
+        numeric = numeric || sawNumber;
+        dated = dated || sawDate;
+        oneLine = oneLine || sawNumber || sawDate;
         double headerMm = headerWidthMm(str(column.get("label")),
                 columnPadding);
         if (widths.isEmpty()) {
@@ -190,16 +427,38 @@ public final class ReportContentProfile {
                 ? widths.get(widths.size() - 1)
                 : widths.get(Math.min(widths.size() - 1,
                         (int) Math.ceil(widths.size() * 0.95) - 1));
-        // Footer/group total prints bold in the same column: the
-        // column must fit its own total, not only detail values.
-        if (hasSum && (column.get("footerExpression") != null
-                || column.get("groupFooterExpression") != null)) {
-            String total = formatValue(sum, format, type);
-            if (total != null) {
-                desired = Math.max(desired,
-                        ReportTextMetrics.widthMm(total, true, FONT_PT)
-                                + columnPadding);
-            }
+        // Footer/group totals print bold in the same column: the
+        // column must fit its own totals, not only detail values.
+        // Grand scope for footerExpression; every contiguous group
+        // run at every level for groupFooterExpression.
+        if (column.get("footerExpression") != null) {
+            // A GROUP-reset variable printed in the summary holds
+            // the last group subtotal; a REPORT variable holds
+            // the grand total. Profile the scope it prints.
+            List<List<Map<String, Object>>> scopes =
+                    "GROUP".equals(variableResetScope(
+                            map(column.get("footerExpression")),
+                            variables)) && !groups.isEmpty()
+                            ? groupRunScopes(rows, groups)
+                            : List.of(rows);
+            desired = Math.max(desired, aggregateWidth(
+                    map(column.get("footerExpression")), scopes,
+                    format, type, columnPadding, maskedFieldKeys,
+                    variables));
+        }
+        if (column.get("groupFooterExpression") != null) {
+            List<List<Map<String, Object>>> scopes =
+                    "REPORT".equals(variableResetScope(
+                            map(column.get(
+                                    "groupFooterExpression")),
+                            variables))
+                            ? List.of(rows)
+                            : groups.isEmpty() ? List.of(rows)
+                                    : groupRunScopes(rows, groups);
+            desired = Math.max(desired, aggregateWidth(
+                    map(column.get("groupFooterExpression")), scopes,
+                    format, type, columnPadding, maskedFieldKeys,
+                    variables));
         }
         desired = Math.max(desired, Math.min(headerMm, 45));
         double floor = numeric || dated
@@ -216,6 +475,307 @@ public final class ReportContentProfile {
                         Math.min(longestWordMm, desired)));
         return new ColumnContent(round1(desired), round1(floor),
                 numeric || dated);
+    }
+
+    /** Contiguous runs per group level: Jasper breaks a group
+     *  when its field value changes, so an unsorted repeat of the
+     *  same key is a new subtotal scope, not one merged scope. */
+    private static List<List<Map<String, Object>>> groupRunScopes(
+            List<Map<String, Object>> rows,
+            List<Map<String, Object>> groups) {
+        List<List<Map<String, Object>>> scopes = new ArrayList<>();
+        for (Map<String, Object> group : groups) {
+            String field = str(group.get("field"));
+            List<Map<String, Object>> run = new ArrayList<>();
+            Object current = null;
+            boolean started = false;
+            for (Map<String, Object> row : rows) {
+                Object key = field == null ? null : row.get(field);
+                if (started && !java.util.Objects.equals(current,
+                        key)) {
+                    scopes.add(run);
+                    run = new ArrayList<>();
+                }
+                current = key;
+                started = true;
+                run.add(row);
+            }
+            if (!run.isEmpty()) {
+                scopes.add(run);
+            }
+        }
+        return scopes;
+    }
+
+    /** Widest formatted aggregate value over the given scopes. */
+    private static double aggregateWidth(
+            Map<String, Object> expression,
+            List<List<Map<String, Object>>> scopes, String format,
+            String type, double paddingMm, Set<String> masked,
+            Map<String, Map<String, Object>> variables) {
+        double desired = 0;
+        for (List<Map<String, Object>> scope : scopes) {
+            Object value = evaluateAggregate(expression, scope,
+                    masked, variables, 0);
+            String text = formatValue(value, format, type);
+            if (text != null) {
+                desired = Math.max(desired, ReportTextMetrics
+                        .widthMm(text, true, FONT_PT) + paddingMm);
+            }
+        }
+        return desired;
+    }
+
+    /**
+     * Evaluates a footer expression over one scope: aggregate
+     * functions (SUM/COUNT/AVERAGE/MIN/MAX) are computed over the
+     * scope and substituted back, so {@code SUM(amount) * 1.1}
+     * profiles at its printed width. A plain expression profiles
+     * at its widest row value (the footer prints the last row's
+     * value; the maximum is the safe bound).
+     */
+    private static Object evaluateAggregate(
+            Map<String, Object> expression,
+            List<Map<String, Object>> scope, Set<String> masked,
+            Map<String, Map<String, Object>> variables, int depth) {
+        if (expression == null || expression.isEmpty()
+                || depth > 8) {
+            return null;
+        }
+        if ("VARIABLE".equals(str(expression.get("kind")))) {
+            Map<String, Object> variable =
+                    variables.get(str(expression.get("ref")));
+            if (variable == null) {
+                return null;
+            }
+            // Variable contract: calculation SUM over expression
+            // FIELD amount (grandAmount), not a FUNCTION node.
+            String calculation = str(variable.get("calculation"));
+            Map<String, Object> inner =
+                    map(variable.get("expression"));
+            if (calculation != null
+                    && AGGREGATES.contains(calculation)) {
+                List<BigDecimal> values = new ArrayList<>();
+                for (Map<String, Object> row : scope) {
+                    Object value = evaluate(inner, row, masked);
+                    if (value instanceof Number number) {
+                        values.add(new BigDecimal(
+                                number.toString()));
+                    } else if ("COUNT".equals(calculation)
+                            && value != null) {
+                        values.add(BigDecimal.ONE);
+                    }
+                }
+                return aggregate(calculation, values);
+            }
+            return evaluateAggregate(inner, scope, masked,
+                    variables, depth + 1);
+        }
+        if (!containsAggregate(expression, variables, depth)) {
+            Object widest = null;
+            double widestMm = -1;
+            for (Map<String, Object> row : scope) {
+                Object value = evaluate(expression, row, masked);
+                if (value == null) {
+                    continue;
+                }
+                String text = formatValue(value, null, null);
+                double mm = text == null ? 0
+                        : ReportTextMetrics.widthMm(text, true,
+                                FONT_PT);
+                if (mm > widestMm) {
+                    widestMm = mm;
+                    widest = value;
+                }
+            }
+            return widest;
+        }
+        Map<String, Object> substituted =
+                substituteAggregates(expression, scope, masked,
+                        variables, depth);
+        // After substitution only literals remain; evaluate
+        // against an empty row.
+        return evaluate(substituted, Map.of(), masked);
+    }
+
+    private static boolean containsAggregate(
+            Map<String, Object> expression,
+            Map<String, Map<String, Object>> variables, int depth) {
+        if (expression == null || expression.isEmpty()
+                || depth > 8) {
+            return false;
+        }
+        if ("FUNCTION".equals(str(expression.get("kind")))
+                && AGGREGATES.contains(
+                        str(expression.get("function")))) {
+            return true;
+        }
+        if ("VARIABLE".equals(str(expression.get("kind")))) {
+            Map<String, Object> variable =
+                    variables.get(str(expression.get("ref")));
+            return variable != null
+                    && (AGGREGATES.contains(
+                            str(variable.get("calculation")))
+                            || containsAggregate(
+                                    map(variable.get("expression")),
+                                    variables, depth + 1));
+        }
+        for (Map<String, Object> arg : list(expression.get("args"))) {
+            if (containsAggregate(arg, variables, depth)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String variableResetScope(
+            Map<String, Object> expression,
+            Map<String, Map<String, Object>> variables) {
+        if (expression == null
+                || !"VARIABLE".equals(str(expression.get("kind")))) {
+            return null;
+        }
+        Map<String, Object> variable =
+                variables.get(str(expression.get("ref")));
+        return variable == null ? null
+                : str(variable.get("resetScope"));
+    }
+
+    private static void collectVariableRefs(
+            Map<String, Object> expression,
+            Map<String, Map<String, Object>> variables,
+            Set<String> out, int depth) {
+        if (expression == null || expression.isEmpty()
+                || depth > 8) {
+            return;
+        }
+        if ("VARIABLE".equals(str(expression.get("kind")))) {
+            Map<String, Object> variable =
+                    variables.get(str(expression.get("ref")));
+            if (variable != null) {
+                Map<String, Object> inner =
+                        map(variable.get("expression"));
+                collectFieldRefs(inner, out);
+                collectVariableRefs(inner, variables, out,
+                        depth + 1);
+            }
+        }
+        for (Map<String, Object> arg : list(expression.get("args"))) {
+            collectVariableRefs(arg, variables, out, depth);
+        }
+    }
+
+    private static Map<String, Object> substituteAggregates(
+            Map<String, Object> expression,
+            List<Map<String, Object>> scope, Set<String> masked,
+            Map<String, Map<String, Object>> variables, int depth) {
+        if ("VARIABLE".equals(str(expression.get("kind")))
+                && depth <= 8) {
+            Object value = evaluateAggregate(expression, scope,
+                    masked, variables, depth);
+            Map<String, Object> literal = new LinkedHashMap<>();
+            literal.put("kind", "LITERAL");
+            literal.put("value", value);
+            return literal;
+        }
+        if ("FUNCTION".equals(str(expression.get("kind")))
+                && AGGREGATES.contains(
+                        str(expression.get("function")))) {
+            String function = str(expression.get("function"));
+            List<Map<String, Object>> args =
+                    list(expression.get("args"));
+            List<BigDecimal> values = new ArrayList<>();
+            if (!args.isEmpty()) {
+                for (Map<String, Object> row : scope) {
+                    Object value = evaluate(args.get(0), row, masked);
+                    if (value instanceof Number number) {
+                        values.add(new BigDecimal(
+                                number.toString()));
+                    } else if ("COUNT".equals(function)
+                            && value != null) {
+                        values.add(BigDecimal.ONE);
+                    }
+                }
+            }
+            BigDecimal aggregate = aggregate(function, values);
+            Map<String, Object> literal = new LinkedHashMap<>();
+            literal.put("kind", "LITERAL");
+            literal.put("value", aggregate);
+            return literal;
+        }
+        Map<String, Object> copy = new LinkedHashMap<>(expression);
+        List<Map<String, Object>> args = list(expression.get("args"));
+        if (!args.isEmpty()) {
+            List<Map<String, Object>> substituted =
+                    new ArrayList<>();
+            for (Map<String, Object> arg : args) {
+                substituted.add(substituteAggregates(arg, scope,
+                        masked, variables, depth));
+            }
+            copy.put("args", substituted);
+        }
+        return copy;
+    }
+
+    /** Aggregate semantics mirror the compiler variables: SUM and
+     *  COUNT coalesce an empty scope to 0; AVERAGE/MIN/MAX stay
+     *  blank with no observation. */
+    private static BigDecimal aggregate(String function,
+                                        List<BigDecimal> values) {
+        return switch (function == null ? "SUM" : function) {
+            case "COUNT" -> BigDecimal.valueOf(values.size());
+            case "AVERAGE" -> values.isEmpty() ? null
+                    : values.stream().reduce(BigDecimal.ZERO,
+                            BigDecimal::add).divide(
+                                    BigDecimal.valueOf(values.size()),
+                                    10, RoundingMode.HALF_UP);
+            case "MIN" -> values.stream().min(BigDecimal::compareTo)
+                    .orElse(null);
+            case "MAX" -> values.stream().max(BigDecimal::compareTo)
+                    .orElse(null);
+            default -> values.stream().reduce(BigDecimal.ZERO,
+                    BigDecimal::add);
+        };
+    }
+
+    /**
+     * Per-row expression evaluation for profiling only. Masked,
+     * missing, parameter/variable and aggregate inputs yield null
+     * (skip), never a guessed width and never an exception that
+     * would fail the export over a sizing estimate.
+     */
+    private static Object evaluate(Map<String, Object> expression,
+                                   Map<String, Object> row,
+                                   Set<String> masked) {
+        if (expression == null || expression.isEmpty()) {
+            return null;
+        }
+        try {
+            var result = EVALUATOR.evaluateTyped(expression,
+                    ReportExpressionEvaluator.Context.of(row)
+                            .withMasked(masked, Set.of()));
+            return result.state()
+                    == ReportExpressionEvaluator.ValueState.VALUE
+                    ? result.value() : null;
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static void collectFieldRefs(
+            Map<String, Object> expression, Set<String> out) {
+        if (expression == null || expression.isEmpty()) {
+            return;
+        }
+        if ("FIELD".equals(str(expression.get("kind")))) {
+            String ref = str(expression.get("ref"));
+            if (ref != null && !"*".equals(ref)) {
+                out.add(ref);
+            }
+        }
+        for (Map<String, Object> arg : list(expression.get("args"))) {
+            collectFieldRefs(arg, out);
+        }
     }
 
     /** Header desired width: full label when it fits a sane cap,
