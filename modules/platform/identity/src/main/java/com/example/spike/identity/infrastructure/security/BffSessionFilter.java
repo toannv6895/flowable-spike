@@ -149,15 +149,23 @@ public class BffSessionFilter extends OncePerRequestFilter {
                     session.getTenant(), e);
         }
         if (userContext != null) {
-            // Token propagation context (OBO/exchange); cleared below.
+            // Verified session identity; never trust raw client headers.
             userContext.setUserAccessToken(session.getAccessToken());
+            userContext.set(new com.example.spike.kernel.context
+                    .CurrentUserContext.Principal(session.getUser(),
+                    session.getTenant(),
+                    session.getGroups() == null ? java.util.Set.of()
+                            : java.util.Set.copyOf(session.getGroups())));
         }
         try {
             chain.doFilter(JwtIdentityBridgeFilter.wrap(request,
                     session.getUser(), session.getTenant(),
                     session.getGroups()), response);
         } finally {
-            if (userContext != null) userContext.clearUserAccessToken();
+            if (userContext != null) {
+                userContext.clear();
+                userContext.clearUserAccessToken();
+            }
             SecurityContextHolder.clearContext();
         }
     }

@@ -116,50 +116,50 @@ class BffCurrentUserContextHttpTest {
         return cookie.substring(cookie.indexOf('|') + 1);
     }
 
+    /**
+     * The definition store itself is PostgreSQL-only (503 on H2), so the
+     * identity gate is what this proves: a verified caller must not be
+     * refused with RECORD_DEFINITION_FORBIDDEN, whatever follows.
+     */
+    private static boolean identityRefused(HttpResponse<String> response) {
+        return response.statusCode() == 403
+                && response.body().contains("RECORD_DEFINITION_FORBIDDEN");
+    }
+
     @Test
-    void bffSessionReturns200OnRecordDefinitionsNonDevWithSpoofedHeaders()
-            throws Exception {
+    void bffSessionPassesIdentityGateWithSpoofedHeaders() throws Exception {
         String session = cookie("alice", "tenant-a", List.of("admin"));
         HttpResponse<String> response = send("GET", "/api/records/definitions",
                 sessions.cookieName() + "=" + id(session), null, null,
                 "X-User", "attacker", "X-Tenant", "evil-tenant",
                 "X-Groups", "evil");
-        assertEquals(200, response.statusCode(), response.body());
+        assertFalse(identityRefused(response),
+                "verified session was refused by the identity gate: "
+                        + response.body());
+        HttpResponse<String> me = send("GET", "/api/identity/me",
+                sessions.cookieName() + "=" + id(session), null, null,
+                "X-User", "attacker", "X-Tenant", "evil-tenant",
+                "X-Groups", "evil");
+        assertEquals(200, me.statusCode(), me.body());
+        assertTrue(me.body().contains("\"userId\":\"alice\""), me.body());
+        assertTrue(me.body().contains("\"tenantId\":\"tenant-a\""), me.body());
+        assertFalse(me.body().contains("attacker"), me.body());
     }
 
     @Test
-    void bffSessionCanCreateDraftInSessionTenantIgnoringSpoofedHeaders()
-            throws Exception {
-        String session = cookie("alice", "tenant-a", List.of("admin"));
-        String other = cookie("bob", "tenant-b", List.of("admin"));
-        String body = "{\"tenantId\":\"tenant-a\",\"typeKey\":\"m1_rec_bff\","
-                + "\"version\":0,\"status\":\"DRAFT\",\"fields\":[],"
-                + "\"allowedGroups\":[\"access-forms\"],"
-                + "\"initialStatus\":\"ACTIVE\",\"labels\":{}}";
-        HttpResponse<String> created = send("POST", "/api/records/definitions",
-                sessions.cookieName() + "=" + id(session), csrf(session), body,
-                "X-User", "attacker", "X-Tenant", "evil-tenant");
-        assertEquals(201, created.statusCode(), created.body());
-        assertTrue(created.body().contains("\"m1_rec_bff\""), created.body());
-        HttpResponse<String> listed = send("GET", "/api/records/definitions",
-                sessions.cookieName() + "=" + id(session), null, null);
-        assertEquals(200, listed.statusCode(), listed.body());
-        assertTrue(listed.body().contains("m1_rec_bff"), listed.body());
-        HttpResponse<String> otherTenant = send("GET",
-                "/api/records/definitions",
-                sessions.cookieName() + "=" + id(other), null, null);
-        assertEquals(200, otherTenant.statusCode(), otherTenant.body());
-        assertFalse(otherTenant.body().contains("m1_rec_bff"),
-                "tenant-a draft leaked into tenant-b: " + otherTenant.body());
-    }
-
-    @Test
-    void bearerJwtSetsPrincipalNonDevReturns200OnRecordDefinitions()
-            throws Exception {
+    void bearerJwtPassesIdentityGateFromVerifiedClaims() throws Exception {
         String jwt = token("jwt-alice", "tenant-a", List.of("admin"));
         HttpResponse<String> response = send("GET", "/api/records/definitions",
                 null, null, null, "Authorization", "Bearer " + jwt);
-        assertEquals(200, response.statusCode(), response.body());
+        assertFalse(identityRefused(response),
+                "verified Bearer JWT was refused by the identity gate: "
+                        + response.body());
+        HttpResponse<String> me = send("GET", "/api/identity/me", null, null,
+                null, "Authorization", "Bearer " + jwt,
+                "X-User", "attacker", "X-Tenant", "evil-tenant");
+        assertEquals(200, me.statusCode(), me.body());
+        assertTrue(me.body().contains("\"userId\":\"jwt-alice\""), me.body());
+        assertTrue(me.body().contains("\"tenantId\":\"tenant-a\""), me.body());
     }
 
     @Test
