@@ -57,6 +57,8 @@ public final class RbacSystemRoles {
             "directory-reader";
     public static final String ORG_READER = "org-reader";
     public static final String SCHEDULE_MANAGER = "schedule-manager";
+    /** Người xem nghiệp vụ: chỉ bảy quyền {@code :view}. */
+    public static final String VIEWER = "viewer";
 
     /** Một role hệ thống: khoá + định nghĩa published khi seed. */
     public record SystemRole(String roleKey,
@@ -228,7 +230,18 @@ public final class RbacSystemRoles {
                 new SystemRole(ORG_READER,
                         definition("Người đọc tổ chức",
                                 "Chỉ xem cơ cấu tổ chức",
-                                "identity:org:view")));
+                                "identity:org:view")),
+                new SystemRole(VIEWER,
+                        definition("Người xem (chỉ đọc)",
+                                "Chỉ xem nghiệp vụ; không tạo/sửa/xoá"
+                                        + "/hoàn thành/xuất",
+                                "dashboard:dashboard:view",
+                                "data:record:view",
+                                "identity:org:view",
+                                "report:report:view",
+                                "work:case:view",
+                                "work:document:view",
+                                "work:task:view")));
     }
 
     public static List<GroupMapping> groupMappings() {
@@ -302,7 +315,11 @@ public final class RbacSystemRoles {
                 mapping(ORG_READER, "access-hub-readonly",
                         Scope.tenant()),
                 mapping(ORG_READER, "access-slas",
-                        Scope.tenant()));
+                        Scope.tenant()),
+                // Người xem chỉ đọc: group mới, không đụng
+                // access-forms cũ.
+                mapping(VIEWER, "access-viewer", Scope.tenant()),
+                mapping(VIEWER, VIEWER, Scope.tenant()));
     }
 
     private static RoleDefinition definition(String displayName,
