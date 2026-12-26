@@ -92,6 +92,28 @@ public class WorkInstanceService {
                 null, null, "open", true, false);
     }
 
+    /**
+     * Process list with an optional exact {@code definitionKey} filter
+     * pushed into the engine queries, matching the case list: page and
+     * server total both respect it. Unknown filters keep the 400
+     * contract of the unified inbox.
+     */
+    public Map<String, Object> processInstances(String tenantId,
+                                                String userId,
+                                                java.util.Set<String> groups,
+                                                int start, int size,
+                                                String query,
+                                                String filter,
+                                                String definitionKey) {
+        boolean defScoped = definitionKey != null
+                && !definitionKey.isBlank();
+        return instances(tenantId, userId, groups, start, size, query,
+                null, null,
+                filter == null || filter.isBlank() ? "open" : filter,
+                true, false, null,
+                defScoped ? definitionKey : null);
+    }
+
     public Map<String, Object> caseInstances(String tenantId) {
         return caseInstances(tenantId, null, java.util.Set.of(),
                 0, 0, null);
@@ -115,6 +137,24 @@ public class WorkInstanceService {
                                              java.util.Set<String> groups,
                                              int start, int size,
                                              String query, String filter) {
+        return caseInstances(tenantId, userId, groups, start, size, query,
+                filter, null);
+    }
+
+    /**
+     * Case list with an optional exact {@code definitionKey} filter
+     * pushed into the engine queries: the page and the server
+     * total both respect it, so callers never fetch one bounded batch
+     * and filter/count in the client. ABAC paths keep per-row policy
+     * evaluation; the definition filter only narrows the candidate set.
+     */
+    public Map<String, Object> caseInstances(String tenantId, String userId,
+                                             java.util.Set<String> groups,
+                                             int start, int size,
+                                             String query, String filter,
+                                             String definitionKey) {
+        boolean defScoped = definitionKey != null
+                && !definitionKey.isBlank();
         String wanted = filter == null || filter.isBlank()
                 ? "open" : filter.trim();
         switch (wanted) {
@@ -122,11 +162,12 @@ public class WorkInstanceService {
                 return instances(tenantId, userId, groups, start, size,
                         query, null, null,
                         "open".equals(wanted) ? "open" : "mine",
-                        false, true);
+                        false, true, defScoped ? definitionKey : null);
             }
             case "completed", "terminated", "ended" -> {
                 return completedCaseInstances(tenantId, userId, groups,
-                        start, size, query);
+                        start, size, query,
+                        defScoped ? definitionKey : null);
             }
             case "all" -> {
                 // Window fetch: the merged list is open-then-done,
@@ -134,11 +175,12 @@ public class WorkInstanceService {
                 // prefix of each side; totals come from each side's
                 // total, never from loading both sets whole.
                 int limit = size <= 0 ? 0 : Math.max(0, start) + size;
+                String def = defScoped ? definitionKey : null;
                 Map<String, Object> open = instances(tenantId, userId,
                         groups, 0, limit, query, null, null, "open",
-                        false, true);
+                        false, true, def);
                 Map<String, Object> done = completedCaseInstances(tenantId,
-                        userId, groups, 0, limit, query);
+                        userId, groups, 0, limit, query, def);
                 @SuppressWarnings("unchecked")
                 List<Map<String, Object>> merged = new java.util.ArrayList<>(
                         (List<Map<String, Object>>) open.get("items"));
@@ -166,7 +208,7 @@ public class WorkInstanceService {
 
     private Map<String, Object> completedCaseInstances(String tenantId,
             String userId, java.util.Set<String> groups, int start,
-            int size, String query) {
+            int size, String query, String definitionKey) {
         String tenant = effectiveTenant(tenantId);
         java.util.Set<String> effective = effectiveGroups(tenant, userId,
                 groups);
@@ -192,6 +234,9 @@ public class WorkInstanceService {
             for (boolean without : tenantVariants(tenant)) {
                 var q = completedCaseQuery(fresh.get(), tenant,
                         without, needle, query);
+                if (definitionKey != null) {
+                    q.caseDefinitionKey(definitionKey);
+                }
                 total += q.count();
                 page.addAll(q.orderByEndTime().desc()
                         .listPage(0, Math.max(0, start) + size));
@@ -218,8 +263,12 @@ public class WorkInstanceService {
         Map<String, org.flowable.cmmn.api.history.HistoricCaseInstance>
                 byId = new LinkedHashMap<>();
         for (boolean without : tenantVariants(tenant)) {
-            completedCaseQuery(fresh.get(), tenant, without, needle,
-                    query).orderByEndTime().desc().list()
+            var q = completedCaseQuery(fresh.get(), tenant, without,
+                    needle, query);
+            if (definitionKey != null) {
+                q.caseDefinitionKey(definitionKey);
+            }
+            q.orderByEndTime().desc().list()
                     .forEach(i -> byId.putIfAbsent(i.getId(), i));
         }
         List<org.flowable.cmmn.api.history.HistoricCaseInstance>
@@ -397,7 +446,7 @@ public class WorkInstanceService {
             int size, String query) {
         int limit = size <= 0 ? 0 : Math.max(0, start) + size;
         Map<String, Object> cases = completedCaseInstances(tenantId,
-                userId, groups, 0, limit, query);
+                userId, groups, 0, limit, query, null);
         String tenant = effectiveTenant(tenantId);
         String needle = needle(query);
         Map<String, String> definitionNames = new HashMap<>();
@@ -508,6 +557,33 @@ public class WorkInstanceService {
                                           String filter,
                                           boolean includeProcess,
                                           boolean includeCase) {
+        return instances(tenantId, userId, groups, start, size, query,
+                sort, slaFilter, filter, includeProcess, includeCase,
+                null);
+    }
+
+    private Map<String, Object> instances(String tenantId, String userId,
+                                          java.util.Set<String> groups,
+                                          int start, int size, String query,
+                                          String sort, String slaFilter,
+                                          String filter,
+                                          boolean includeProcess,
+                                          boolean includeCase,
+                                          String caseDefinitionKey) {
+        return instances(tenantId, userId, groups, start, size, query,
+                sort, slaFilter, filter, includeProcess, includeCase,
+                caseDefinitionKey, null);
+    }
+
+    private Map<String, Object> instances(String tenantId, String userId,
+                                          java.util.Set<String> groups,
+                                          int start, int size, String query,
+                                          String sort, String slaFilter,
+                                          String filter,
+                                          boolean includeProcess,
+                                          boolean includeCase,
+                                          String caseDefinitionKey,
+                                          String processDefinitionKey) {
         String tenant = effectiveTenant(tenantId);
         Map<String, String> definitionNames = new HashMap<>();
         java.util.Set<String> effective = effectiveGroups(tenant, userId, groups);
@@ -554,7 +630,8 @@ public class WorkInstanceService {
             return instancesEnginePaged(tenant, userId, start, size,
                     !"oldest".equals(sort), mineOnly, mineScopes,
                     includeProcess, includeCase, definitionNames,
-                    needle, query);
+                    needle, query, caseDefinitionKey,
+                    processDefinitionKey);
         }
 
         // ABAC without N+1: bulk variable policy keys + definition
@@ -573,6 +650,11 @@ public class WorkInstanceService {
         List<Ref> refs = new java.util.ArrayList<>();
         if (includeProcess) {
             for (ProcessInstance i : tenantProcessInstances(tenant)) {
+                if (processDefinitionKey != null
+                        && !processDefinitionKey.equals(
+                                i.getProcessDefinitionKey())) {
+                    continue;
+                }
                 java.util.Set<String> keys = new java.util.LinkedHashSet<>(
                         definitionKeysOf.apply("bpmn",
                                 i.getProcessDefinitionKey()));
@@ -591,6 +673,11 @@ public class WorkInstanceService {
         }
         if (includeCase) {
             for (CaseInstance i : tenantCaseInstances(tenant)) {
+                if (caseDefinitionKey != null
+                        && !caseDefinitionKey.equals(
+                                i.getCaseDefinitionKey())) {
+                    continue;
+                }
                 java.util.Set<String> keys = new java.util.LinkedHashSet<>(
                         definitionKeysOf.apply("cmmn",
                                 i.getCaseDefinitionKey()));
@@ -732,7 +819,8 @@ public class WorkInstanceService {
             boolean mineOnly, java.util.Set<String> mineScopes,
             boolean includeProcess, boolean includeCase,
             Map<String, String> definitionNames, String needle,
-            String rawQuery) {
+            String rawQuery, String caseDefinitionKey,
+            String processDefinitionKey) {
         int limit = Math.max(0, start) + size;
         List<Ref> refs = new java.util.ArrayList<>();
         long caseTotal = 0;
@@ -741,6 +829,9 @@ public class WorkInstanceService {
             for (boolean without : tenantVariants(tenant)) {
                 var query = processQuery(tenant, without, mineOnly,
                         userId, mineScopes, needle, rawQuery);
+                if (processDefinitionKey != null) {
+                    query.processDefinitionKey(processDefinitionKey);
+                }
                 processTotal += query.count();
                 query.orderByStartTime();
                 if (desc) query.desc(); else query.asc();
@@ -752,6 +843,9 @@ public class WorkInstanceService {
             for (boolean without : tenantVariants(tenant)) {
                 var query = caseQuery(tenant, without, mineOnly,
                         userId, mineScopes, needle, rawQuery);
+                if (caseDefinitionKey != null) {
+                    query.caseDefinitionKey(caseDefinitionKey);
+                }
                 caseTotal += query.count();
                 query.orderByStartTime();
                 if (desc) query.desc(); else query.asc();

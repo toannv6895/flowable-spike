@@ -42,6 +42,7 @@ import net.sf.jasperreports.engine.design.JRDesignSection;
 import net.sf.jasperreports.engine.design.JRDesignSortField;
 import net.sf.jasperreports.engine.design.JRDesignStaticText;
 import net.sf.jasperreports.engine.design.JRDesignStyle;
+import net.sf.jasperreports.engine.design.JRDesignTextElement;
 import net.sf.jasperreports.engine.design.JRDesignTextField;
 import net.sf.jasperreports.engine.design.JRDesignVariable;
 import net.sf.jasperreports.engine.design.JasperDesign;
@@ -989,8 +990,7 @@ public final class JasperDesignCompiler {
                     jrElement.setX(pt(footerSpan[0]));
                     jrElement.setWidth(Math.max(1,
                             pt(footerSpan[1] - footerSpan[0])));
-                    if (jrElement instanceof net.sf.jasperreports
-                            .engine.design.JRDesignTextElement text) {
+                    if (jrElement instanceof JRDesignTextElement text) {
                         applyTableCell(text, style, CellRole.FOOTER,
                                 lengthMm(map(element.get("x")))
                                         <= pt(lengthMm(map(
@@ -1995,13 +1995,13 @@ public final class JasperDesignCompiler {
     private enum CellRole { HEADER, DETAIL, FOOTER }
 
     private void applyTableCell(
-            net.sf.jasperreports.engine.design.JRDesignTextElement cell,
+            JRDesignTextElement cell,
             TableStyle style, CellRole role, boolean first, boolean last) {
         applyTableCell(cell, style, role, first, last, null);
     }
 
     private void applyTableCell(
-            net.sf.jasperreports.engine.design.JRDesignTextElement cell,
+            JRDesignTextElement cell,
             TableStyle style, CellRole role, boolean first, boolean last,
             String verticalAlign) {
         applyTableCell(cell, style, role, first, last, verticalAlign,
@@ -2009,7 +2009,7 @@ public final class JasperDesignCompiler {
     }
 
     private void applyTableCell(
-            net.sf.jasperreports.engine.design.JRDesignTextElement cell,
+            JRDesignTextElement cell,
             TableStyle style, CellRole role, boolean first, boolean last,
             String verticalAlign, Map<String, Object> column) {
         applyTableCell(cell, style, role, first, last, verticalAlign,
@@ -2017,7 +2017,7 @@ public final class JasperDesignCompiler {
     }
 
     private void applyTableCell(
-            net.sf.jasperreports.engine.design.JRDesignTextElement cell,
+            JRDesignTextElement cell,
             TableStyle style, CellRole role, boolean first, boolean last,
             String verticalAlign, Map<String, Object> column,
             boolean defaultFont) {

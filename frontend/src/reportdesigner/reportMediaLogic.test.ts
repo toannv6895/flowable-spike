@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   barcodeValue, ean13CheckDigit, safeReportImageSrc,
-} from "./reportMedia";
+} from "./reportMediaLogic";
 
 // 1x1 transparent PNG / GIF, minimal JPEG header bytes.
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==";

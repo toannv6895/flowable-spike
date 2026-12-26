@@ -14,6 +14,7 @@ import com.example.spike.identity.application.IdentityProperties;
 import com.example.spike.identity.application.OidcClientService;
 import com.example.spike.identity.domain.ErrorCodes;
 import com.example.spike.identity.domain.IdentityException;
+import com.example.spike.kernel.context.CurrentUserContext;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -61,12 +62,10 @@ public class BffSessionFilter extends OncePerRequestFilter {
     private final IdentityClaimMapper claimMapper;
     private final CanonicalMembershipService membership;
     private final TenantProviderRegistry registry;
-    private com.example.spike.kernel.context
-            .CurrentUserContext userContext;
+    private CurrentUserContext userContext;
     private final AntPathMatcher pathMatcher = new AntPathMatcher();
 
-    void setUserContext(com.example.spike.kernel.context
-            .CurrentUserContext userContext) {
+    void setUserContext(CurrentUserContext userContext) {
         this.userContext = userContext;
     }
 
@@ -149,15 +148,22 @@ public class BffSessionFilter extends OncePerRequestFilter {
                     session.getTenant(), e);
         }
         if (userContext != null) {
-            // Token propagation context (OBO/exchange); cleared below.
+            // Verified session identity; never trust raw client headers.
             userContext.setUserAccessToken(session.getAccessToken());
+            userContext.set(new CurrentUserContext.Principal(session.getUser(),
+                    session.getTenant(),
+                    session.getGroups() == null ? Set.of()
+                            : Set.copyOf(session.getGroups())));
         }
         try {
             chain.doFilter(JwtIdentityBridgeFilter.wrap(request,
                     session.getUser(), session.getTenant(),
                     session.getGroups()), response);
         } finally {
-            if (userContext != null) userContext.clearUserAccessToken();
+            if (userContext != null) {
+                userContext.clear();
+                userContext.clearUserAccessToken();
+            }
             SecurityContextHolder.clearContext();
         }
     }

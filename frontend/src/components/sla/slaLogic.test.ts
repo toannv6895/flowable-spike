@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   compareSlaDue, formatDurationSeconds, matchesSlaFilter, slaChipLabel,
   slaMinutesRemaining, slaStatusOf, slaTargetLabel, slaTooltipLines,
-} from './slaIndicator';
+} from './slaLogic';
 import { normalizeWorkInstances, normalizeWorkSla, normalizeWorkTasks }
   from '../../formspike/normalize';
 

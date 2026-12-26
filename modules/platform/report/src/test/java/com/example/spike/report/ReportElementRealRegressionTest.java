@@ -371,6 +371,7 @@ class ReportElementRealRegressionTest {
                                                 hash))
                                         : Optional.empty();
                             case "aclEntries" -> List.of();
+                            case "findDraft" -> Optional.empty();
                             default -> throw new
                                     UnsupportedOperationException(
                                             method.getName());

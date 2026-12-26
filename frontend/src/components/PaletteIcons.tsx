@@ -2,6 +2,8 @@ import type { ComponentType as ReactComponentType } from 'react';
 import {
   AlignLeftOutlined, ApartmentOutlined, ApiOutlined, AppstoreOutlined, AuditOutlined,
   BellOutlined, CheckSquareFilled, DiffOutlined, HistoryOutlined,
+  AppstoreFilled, BookOutlined, DeploymentUnitOutlined, FundOutlined,
+  GatewayOutlined, NodeIndexOutlined, PicLeftOutlined, SelectOutlined,
   ImportOutlined, SaveOutlined,
   BarChartOutlined, BoldOutlined, BorderOutlined,
   BarcodeOutlined, BarsOutlined, BlockOutlined, BorderInnerOutlined,
@@ -114,7 +116,7 @@ const TYPE_ICONS: Partial<Record<ComponentType, ReactComponentType>> = {
   approvalChecklist: CheckSquareFilled,
   importWizard: ImportOutlined,
   auditDiff: DiffOutlined,
-  ledgerHistory: FileTextOutlined,
+  ledgerHistory: BookOutlined,
   notificationCenter: BellOutlined,
   cardList: AppstoreAddOutlined,
   smartInput: MobileOutlined,
@@ -130,13 +132,16 @@ const TYPE_ICONS: Partial<Record<ComponentType, ReactComponentType>> = {
   // (CarryOut, phân biệt với date=Calendar).
   kanban: ProjectOutlined,
   calendar: CarryOutOutlined,
-  navigationBar: MenuOutlined,
-  recordSummary: ProfileOutlined,
-  mediaViewer: PictureOutlined,
-  operationsPanel: CheckSquareFilled,
-  commandBar: MenuOutlined,
-  sidePanel: LayoutOutlined,
-  allocationPanel: SplitCellsOutlined,
+  // Palette "icon một nghĩa": các type sau mượn icon của type khác
+  // làm vỡ gate modelingShared; mỗi type lấy icon phân biệt được theo
+  // nghĩa (điều hướng / hồ sơ tổng hợp / xem media / bảng thao tác).
+  navigationBar: SelectOutlined,
+  recordSummary: FundOutlined,
+  mediaViewer: PicLeftOutlined,
+  operationsPanel: AppstoreFilled,
+  commandBar: NodeIndexOutlined,
+  sidePanel: DeploymentUnitOutlined,
+  allocationPanel: GatewayOutlined,
   hidden: EyeInvisibleOutlined,
 };
 

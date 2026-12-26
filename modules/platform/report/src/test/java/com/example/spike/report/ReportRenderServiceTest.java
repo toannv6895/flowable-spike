@@ -508,6 +508,102 @@ class ReportRenderServiceTest {
                         JasperReportRenderer.Format.PDF, "preview"));
     }
 
+    /**
+     * The ACL of a stored render is the ACL of the key the server looked
+     * up, never the key written inside the stored JSON body.
+     */
+    @Test
+    void storedRenderEnforcesStoreKeyAclNotInnerDefinitionKey() {
+        var aclStore = new FakePolicyStore();
+        Map<String, Object> body = definition("RECORD_TYPE");
+        body.put("key", "inner-other-key");
+        aclStore.published.put("tenant-a/stored-a",
+                new ReportPolicyStore.StoredDefinition("tenant-a",
+                        "stored-a", 1, "published", body,
+                        ReportContentHash.of(body)));
+        aclStore.aclsByReport.put("stored-a", List.of(
+                new ReportAclPolicy.Entry("group", "ke-toan",
+                        "export", "allow")));
+        var service = new ReportRenderService(
+                new StubRecordStore(oneRow()), auditTrail(), aclStore);
+        var refused = assertThrows(
+                ReportRenderService.RenderRefused.class, () ->
+                        service.renderStored("tenant-a", "user-a",
+                                Set.of("everyone"), "stored-a",
+                                Map.of(),
+                                JasperReportRenderer.Format.PDF,
+                                "export"));
+        assertEquals(ReportRenderService.Kind.DENIED, refused.kind());
+        var pagelessRefused = assertThrows(
+                ReportRenderService.RenderRefused.class, () ->
+                        service.pagelessStored("tenant-a", "user-a",
+                                Set.of("everyone"), "stored-a",
+                                Map.of(), pageRequest()));
+        assertEquals(ReportRenderService.Kind.DENIED,
+                pagelessRefused.kind());
+        var allowed = service.renderStored("tenant-a", "user-b",
+                Set.of("ke-toan"), "stored-a", Map.of(),
+                JasperReportRenderer.Format.PDF, "export");
+        assertEquals(1, allowed.rowCount());
+    }
+
+    /**
+     * Inline JSON claiming a stored report's key must be that report's
+     * content, otherwise a cheap-ACL key is a mask for arbitrary data.
+     * A designer previewing unsaved edits under the same key keeps
+     * working because the draft is legitimately different.
+     */
+    @Test
+    void nonDesignerInlineCannotSpoofStoredReportKeyWithForeignContent() {
+        var aclStore = new FakePolicyStore();
+        Map<String, Object> storedBody = definition("RECORD_TYPE");
+        storedBody.put("key", "report-b");
+        aclStore.published.put("tenant-a/report-b",
+                new ReportPolicyStore.StoredDefinition("tenant-a",
+                        "report-b", 1, "published", storedBody,
+                        ReportContentHash.of(storedBody)));
+        aclStore.aclsByReport.put("report-b", List.of(
+                new ReportAclPolicy.Entry("group", "ke-toan",
+                        "view", "allow"),
+                new ReportAclPolicy.Entry("group", "ke-toan",
+                        "export", "allow"),
+                new ReportAclPolicy.Entry("group", "designer",
+                        "view", "allow")));
+        var service = new ReportRenderService(
+                new StubRecordStore(oneRow()), auditTrail(), aclStore);
+        Map<String, Object> foreign = definition("RECORD_TYPE");
+        foreign.put("key", "report-b");
+        foreign.put("name", "Khác nội dung");
+        var refused = assertThrows(
+                ReportRenderService.RenderRefused.class, () ->
+                        service.render("tenant-a", "user-a",
+                                Set.of("ke-toan"), foreign, Map.of(),
+                                JasperReportRenderer.Format.PDF,
+                                "preview"));
+        assertEquals(ReportRenderService.Kind.DENIED, refused.kind());
+        // Body names report-b through reportKey while the inner key and the
+        // content belong to another report.
+        Map<String, Object> unkeyed = definition("RECORD_TYPE");
+        var paired = assertThrows(
+                ReportRenderService.RenderRefused.class, () ->
+                        service.render("tenant-a", "user-a",
+                                Set.of("ke-toan"), unkeyed, Map.of(),
+                                JasperReportRenderer.Format.PDF,
+                                "preview", false, null, "report-b"));
+        assertEquals(ReportRenderService.Kind.DENIED, paired.kind());
+        var draft = service.render("tenant-a", "user-d",
+                Set.of("designer"), foreign, Map.of(),
+                JasperReportRenderer.Format.PDF, "preview");
+        assertEquals(1, draft.rowCount());
+    }
+
+    private static com.example.spike.report.application
+            .ReportDatasetResolver.PageRequest pageRequest() {
+        return new com.example.spike.report.application
+                .ReportDatasetResolver.PageRequest(null, 10, null,
+                List.of(), null, null, false);
+    }
+
     /** In-memory policy store keyed by tenant. */
     private static final class FakePolicyStore
             implements ReportPolicyStore {
@@ -516,6 +612,8 @@ class ReportRenderServiceTest {
         final Map<String, StoredDefinition> published =
                 new LinkedHashMap<>();
         List<ReportAclPolicy.Entry> acl = List.of();
+        final Map<String, List<ReportAclPolicy.Entry>> aclsByReport =
+                new LinkedHashMap<>();
 
         private static String key(String tenant, String report) {
             return tenant + "/" + report;
@@ -569,7 +667,7 @@ class ReportRenderServiceTest {
 
         @Override public List<ReportAclPolicy.Entry> aclEntries(
                 String tenantId, String reportKey) {
-            return acl;
+            return aclsByReport.getOrDefault(reportKey, acl);
         }
 
         @Override public void replaceAcl(String tenantId,

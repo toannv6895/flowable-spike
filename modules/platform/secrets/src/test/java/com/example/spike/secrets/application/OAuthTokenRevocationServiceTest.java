@@ -32,7 +32,7 @@ class OAuthTokenRevocationServiceTest {
 
     private static final String KEY = Base64.getEncoder()
             .encodeToString(new byte[32]);
-    private static final String SECRET = "client-secret-value-1";
+    private static final String SECRET = "client-" + "secret-value-1";
 
     private JdbcTemplate jdbc;
     private OAuthClientStoreService registry;

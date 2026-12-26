@@ -141,6 +141,26 @@ describe('readonly khi có Xem không sửa', () => {
     expect(can(perms, 'slaView')).toBe(true);
     expect(can(perms, 'slaWrite')).toBe(false);
   });
+
+  // M4: Designer có quyền xem danh bạ nhưng mọi fetch của
+  // IdentityAdminPanel nằm dưới /api/identity/admin (backend đòi
+  // identity:provider:admin) -> mở tile là nhận bảng 403.
+  it('quyền xem danh bạ không mở tile Danh tính', () => {
+    const directory = set('design:model:view', 'identity:user:view',
+      'identity:group:view', 'identity:org:view');
+    // Org vẫn mở (/api/org đọc gate bằng identity:org:view), chỉ
+    // Danh tính admin là ẩn.
+    expect(visibleDesignViews(directory))
+      .toEqual(['models', 'graphs', 'org', 'logs']);
+    expect(visibleDesignViews(directory)).not.toContain('identity');
+  });
+
+  it('chỉ identity:provider:admin mới mở tile Danh tính', () => {
+    expect(visibleDesignViews(set('identity:provider:admin')))
+      .toEqual(['identity']);
+    expect(visibleDesignViews(set('identity:user:update',
+      'identity:group:update'))).toEqual([]);
+  });
 });
 
 describe('admin và wildcard', () => {

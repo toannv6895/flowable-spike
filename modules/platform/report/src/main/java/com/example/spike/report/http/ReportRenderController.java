@@ -176,10 +176,10 @@ public class ReportRenderController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Trang cuộn dài chỉ nhận dữ liệu thật từ máy chủ");
         }
-        boolean storedKey = !body.path("definition").isObject()
-                && body.path("reportKey").isTextual();
-        Map<String, Object> definition = storedKey ? null
-                : definition(body);
+        BodyBinding binding = bindKeys(body);
+        boolean storedKey = binding.storedKey();
+        Map<String, Object> definition = binding.definition();
+        String reportKey = binding.reportKey();
         if (body.has("parameters")
                 && !body.path("parameters").isObject()
                 && !body.path("parameters").isNull()) {
@@ -199,12 +199,11 @@ public class ReportRenderController {
                 ? service.pagelessStored(
                         identity.effectiveTenant(),
                         identity.userId(), identity.groups(),
-                        body.path("reportKey").asText(), parameters,
-                        request)
+                        reportKey, parameters, request)
                 : service.pagelessRows(
                         identity.effectiveTenant(),
                         identity.userId(), identity.groups(),
-                        definition, parameters, request);
+                        definition, parameters, request, reportKey);
         var page = result.page();
         Map<String, Object> payload = new java.util.LinkedHashMap<>();
         payload.put("mode", page.mode());
@@ -364,12 +363,10 @@ public class ReportRenderController {
             JasperReportRenderer.Format format, String action,
             boolean attachment) {
         var identity = identity(user, tenant, groups);
-        boolean storedKey = !body.path("definition").isObject()
-                && body.path("reportKey").isTextual();
-        Map<String, Object> definition = storedKey ? null
-                : definition(body);
-        String reportKey = storedKey
-                ? body.path("reportKey").asText() : null;
+        BodyBinding binding = bindKeys(body);
+        boolean storedKey = binding.storedKey();
+        Map<String, Object> definition = binding.definition();
+        String reportKey = binding.reportKey();
         if (body.has("parameters")
                 && !body.path("parameters").isObject()
                 && !body.path("parameters").isNull()) {
@@ -422,7 +419,7 @@ public class ReportRenderController {
                         identity.effectiveTenant(),
                         identity.userId(), identity.groups(),
                         definition, parameters, format, action,
-                        sample, sampleRows);
+                        sample, sampleRows, reportKey);
         String fileName = sanitizeFileName(storedKey ? reportKey
                 : String.valueOf(definition.getOrDefault("key",
                         "bao-cao")))
@@ -521,6 +518,42 @@ public class ReportRenderController {
         }
         return objectMapper.convertValue(definition,
                 new TypeReference<Map<String, Object>>() { });
+    }
+
+    private record BodyBinding(String reportKey,
+            Map<String, Object> definition, boolean storedKey) {
+    }
+
+    /**
+     * The canonical key of a render body is the server-side reportKey;
+     * reportKey alone means the published definition, and pairing it with an
+     * inline definition that names another key has no honest meaning.
+     */
+    private BodyBinding bindKeys(JsonNode body) {
+        boolean hasDefinition = body.path("definition").isObject();
+        boolean hasReportKey = body.path("reportKey").isTextual()
+                && !body.path("reportKey").asText().isBlank();
+        boolean storedKey = !hasDefinition && hasReportKey;
+        String reportKey = hasReportKey
+                ? body.path("reportKey").asText().trim() : null;
+        if (reportKey != null && reportKey.length() > 128) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "reportKey quá dài");
+        }
+        Map<String, Object> definition = storedKey ? null
+                : definition(body);
+        if (hasReportKey && definition != null) {
+            Object innerKey = definition.get("key");
+            String claimed = innerKey == null ? null
+                    : String.valueOf(innerKey).trim();
+            if (claimed != null && !claimed.isEmpty()
+                    && !claimed.equals(reportKey)) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "reportKey không khớp khoá định nghĩa");
+            }
+        }
+        return new BodyBinding(reportKey, definition, storedKey);
     }
 
     /** Ten file an toan: chi chu/so/._-, khong path traversal. */

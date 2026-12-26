@@ -206,10 +206,15 @@ export const NAV_PERMISSIONS = {
     records: ['data:record:view'],
     graphs: ['datagraph:graph:view', 'design:model:view'],
     org: ['identity:group:view', 'identity:user:view'],
-    // Danh tính là bề mặt quản trị: xem user/nhóm hoặc quản trị
-    // nhà cung cấp mới thấy; role-only đi Hub > Bảo mật.
-    identity: ['identity:user:view', 'identity:group:view',
-      'identity:provider:admin'],
+    // Danh tính là bề mặt quản trị IdP: mọi fetch của panel nằm dưới
+    // /api/identity/admin nên RbacEnforceInterceptor đòi
+    // identity:provider:admin (nhóm admin/access-identity-admin).
+    // Quyền xem danh bạ (identity:user:view, identity:group:view) mở
+    // GET /api/identity/users nhưng KHÔNG đọc được panel này — giữ
+    // chúng ở đây khiến Designer thấy tile rồi rơi vào bảng 403.
+    // Route guard App.tsx đẩy caller không có quyền về view được phép
+    // đầu tiên; ai chỉ xem danh bạ thì dùng Work/Org như trước.
+    identity: ['identity:provider:admin'],
     // Đóng kỳ kế toán: quyền xem sổ/đóng kỳ của module ledger.
     ledger: ['ledger:close:view', 'ledger:book:view',
       'ledger:balance:view'],

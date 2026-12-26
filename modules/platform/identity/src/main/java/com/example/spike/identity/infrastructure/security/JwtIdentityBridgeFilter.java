@@ -14,6 +14,7 @@ import com.example.spike.identity.application.IdentityClaimMapper;
 import com.example.spike.identity.application.IdentityProperties;
 import com.example.spike.identity.api.IdentityDefaults;
 import com.example.spike.identity.domain.IdentityException;
+import com.example.spike.kernel.context.CurrentUserContext;
 import com.example.spike.kernel.http.ApiHeaders;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -58,11 +59,9 @@ public class JwtIdentityBridgeFilter extends OncePerRequestFilter {
         this.membership = membership;
     }
     private final com.example.spike.identity.access.AppAccessService access;
-    private com.example.spike.kernel.context
-            .CurrentUserContext userContext;
+    private CurrentUserContext userContext;
 
-    void setUserContext(com.example.spike.kernel.context
-            .CurrentUserContext userContext) {
+    void setUserContext(CurrentUserContext userContext) {
         this.userContext = userContext;
     }
 
@@ -136,14 +135,22 @@ public class JwtIdentityBridgeFilter extends OncePerRequestFilter {
         request.setAttribute(MAPPED_ATTRIBUTE, identity);
         recordSeen(identity);
         if (userContext != null) {
+            // Verified claim identity; never trust raw client headers.
             userContext.setUserAccessToken(
                     token.getToken().getTokenValue());
+            userContext.set(new CurrentUserContext.Principal(identity.user(),
+                    identity.tenant(),
+                    identity.groups() == null ? Set.of()
+                            : Set.copyOf(identity.groups())));
         }
         try {
             chain.doFilter(wrap(request, identity.user(), identity.tenant(),
                     identity.groups()), response);
         } finally {
-            if (userContext != null) userContext.clearUserAccessToken();
+            if (userContext != null) {
+                userContext.clear();
+                userContext.clearUserAccessToken();
+            }
         }
     }
 

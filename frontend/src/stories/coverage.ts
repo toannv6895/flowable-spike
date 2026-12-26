@@ -3,7 +3,7 @@ import type { ElementState } from '../element-registry';
 import type { ComponentType } from '../formspike/schema';
 
 /**
- * Phủ sóng story+axe theo element (đo x/97, không nói chung chung).
+ * Phủ sóng story+axe theo element (đo x/99, không nói chung chung).
  * Mẫu số và danh sách chưa phủ suy ra từ Element Registry
  * (REGISTRY_PALETTE); danh sách đã phủ là bản đo sự thật của
  * ElementStates.stories.tsx, axeGate.test.ts đối chiếu hai chiều

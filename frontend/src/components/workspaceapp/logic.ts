@@ -1,4 +1,5 @@
 import { Locale, resolveLabel } from '../../formspike/schema';
+import { isTaskFilter } from '../taskLogic';
 import {
   WorkspaceAppKind, WorkspaceAppLayout, WorkspaceAppList,
   WorkspaceAppPageMount, WorkspaceAppRef, WorkspaceAppSummary,
@@ -218,6 +219,51 @@ export function parsePageHash(hash: string): WorkspaceAppRef | null {
     };
   } catch {
     return null;
+  }
+}
+
+/** Shell area a hash names. Mirrors the `Area` union in App.tsx; kept here
+ * so the mapping is unit-testable without mounting the app shell. */
+export type HashArea = 'design' | 'work' | 'hub' | 'inspect';
+
+export interface HashRoute {
+  area: HashArea;
+  /** Hash the address bar must show for what renders. A bare or broken
+   * shell hash is corrected (e.g. #/tasks/whatever -> #/tasks/open) so the
+   * URL never disagrees with the screen. */
+  hash: string;
+  badLink: boolean;
+}
+
+/**
+ * Resolve window.location.hash to the shell area it should render. Single
+ * source of truth for both cold load and hashchange/back-forward: every
+ * shell hash claims its area, including the forms the individual parsers
+ * reject (bare #/design, unknown task filter). An empty or unknown hash
+ * returns null and the caller keeps its current area.
+ */
+export function resolveHashArea(hash: string): HashRoute | null {
+  const h = hash ?? '';
+  if (!h || h === '#' || h === '#/') return null;
+  if (parsePageHash(h)) return { area: 'work', hash: h, badLink: false };
+  if (/^#\/work\/?$/.test(h)) return { area: 'work', hash: WORK_HASH, badLink: false };
+  if (/^#\/tasks(\/|$)/.test(h)) {
+    const filter = /^#\/tasks\/([^/?]+)/.exec(h)?.[1];
+    return filter && isTaskFilter(decodeSafe(filter))
+      ? { area: 'work', hash: h, badLink: false }
+      : { area: 'work', hash: '#/tasks/open', badLink: true };
+  }
+  if (/^#\/hub(\/|$)/.test(h)) return { area: 'hub', hash: h, badLink: false };
+  if (/^#\/inspect(\/|$)/.test(h)) return { area: 'inspect', hash: h, badLink: false };
+  if (/^#\/design(\/|$)/.test(h)) return { area: 'design', hash: h, badLink: false };
+  return null;
+}
+
+function decodeSafe(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
   }
 }
 
