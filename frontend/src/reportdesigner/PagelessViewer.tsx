@@ -672,7 +672,7 @@ export default function PagelessViewer({ value, parameters = {},
         const value = element.expression?.kind === "FIELD"
           && isMaskedField(element.expression.ref)
           ? null : numericOf(exprRaw(element, row));
-        const pct = value == null ? 0
+        const pct = value == null || !(max > min) ? 0
           : Math.max(0, Math.min(100,
             ((value - min) / (max - min)) * 100));
         return (
@@ -731,25 +731,44 @@ export default function PagelessViewer({ value, parameters = {},
             </ul>
           );
         }
-        const points = elementRows.slice(0, 50).map((r) => ({
+        const allPoints = elementRows.map((r) => ({
           lat: numericOf(r[m.latitudeField ?? ""]),
           lng: numericOf(r[m.longitudeField ?? ""]),
           label: m.labelField ? labelOf(r[m.labelField]) : "",
-        })).filter((p) => p.lat != null && p.lng != null);
+        })).filter((p) => p.lat != null && p.lng != null
+          && Math.abs(p.lat) <= 90 && Math.abs(p.lng) <= 180);
+        const points = allPoints.slice(0, 50);
+        const coord = (v: number | null) => v == null ? "—"
+          : new Intl.NumberFormat(intlLocale(locale), {
+              minimumFractionDigits: 4,
+              maximumFractionDigits: 4 }).format(v);
         return (
-          <ul className="rd-pl-map-list">
-            {points.map((p, i) => (
-              <li key={i}><span>{p.label || t('reportPanels.pagelessPoint')}</span>
-                <strong>{p.lat}, {p.lng}</strong></li>
-            ))}
-            {points.length === 0 && <li>{t('reportPanels.pagelessNoCoords')}</li>}
-          </ul>
+          <>
+            <ul className="rd-pl-map-list">
+              {points.map((p, i) => (
+                <li key={i}><span>{p.label || t('reportPanels.pagelessPoint')}</span>
+                  <strong>{coord(p.lat)}, {coord(p.lng)}</strong></li>
+              ))}
+              {points.length === 0 && <li>{t('reportPanels.pagelessNoCoords')}</li>}
+            </ul>
+            {allPoints.length > points.length && (
+              <div className="rd-pl-muted">
+                {t('reportPanels.pagelessMapTruncated',
+                  [points.length, allPoints.length])}</div>)}
+          </>
         );
       }
-      case "TOC":
+      case "TOC": {
+        const maxLevel = element.toc?.maxLevel ?? 3;
+        const entries = (element.toc?.entries ?? [])
+          .filter((entry) => (entry.level ?? 1) <= maxLevel);
+        if (entries.length === 0) {
+          return <div className="rd-pl-muted">
+            {t('reportPanels.pagelessNoData')}</div>;
+        }
         return (
           <ol className="rd-pl-toc">
-            {(element.toc?.entries ?? []).map((entry, i) => (
+            {entries.map((entry, i) => (
               <li key={i} style={{
                 marginLeft: ((entry.level ?? 1) - 1) * 18,
                 fontWeight: (entry.level ?? 1) === 1 ? 600 : 400,
@@ -757,6 +776,7 @@ export default function PagelessViewer({ value, parameters = {},
             ))}
           </ol>
         );
+      }
       case "CONTAINER":
         return (
           <div className="rd-pl-container">

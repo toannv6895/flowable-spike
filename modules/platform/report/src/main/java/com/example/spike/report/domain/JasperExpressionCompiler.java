@@ -63,6 +63,8 @@ public final class JasperExpressionCompiler {
                     + compile(args.get(0), aggregateResolver) + ", "
                     + (args.size() > 1
                             ? compile(args.get(1), aggregateResolver) : "0") + ")";
+            case "AMOUNT_WORDS_VI" -> MATH + ".amountWordsVi("
+                    + compile(args.get(0), aggregateResolver) + ")";
             case "FORMAT_NUMBER" -> MATH + ".formatNumber("
                     + compile(args.get(0), aggregateResolver)
                     + ", \"#,##0\")";

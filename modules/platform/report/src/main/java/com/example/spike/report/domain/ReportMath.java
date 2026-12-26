@@ -279,4 +279,107 @@ public final class ReportMath {
         BigDecimal y = ReportExpressionEvaluator.decimal(b);
         return x == null || y == null ? null : x.compareTo(y);
     }
+
+    private static final String[] DIGITS_VI = {"không", "một", "hai",
+            "ba", "bốn", "năm", "sáu", "bảy", "tám", "chín"};
+    private static final String[] SCALES_VI = {"", " nghìn", " triệu",
+            " tỷ", " nghìn tỷ"};
+
+    /**
+     * Vietnamese amount in words for hoá đơn/phiếu thu/phiếu chi
+     * ("Số tiền viết bằng chữ"): 4016200 -> "Bốn triệu không trăm
+     * mười sáu nghìn hai trăm". Null outside |value| < 10^15 or for
+     * non-numeric input; fraction digits are read after "phẩy".
+     */
+    public static String amountWordsVi(Object a) {
+        BigDecimal x = ReportExpressionEvaluator.decimal(a);
+        if (x == null || !bounded(x)
+                || x.abs().compareTo(new BigDecimal("1000000000000000")) >= 0) {
+            return null;
+        }
+        boolean negative = x.signum() < 0;
+        BigDecimal abs = x.abs();
+        long whole = abs.longValue();
+        String fraction = abs.subtract(BigDecimal.valueOf(whole))
+                .movePointRight(2).setScale(0, RoundingMode.HALF_UP)
+                .toPlainString();
+        if (fraction.equals("100")) {
+            whole += 1;
+            fraction = "0";
+        }
+        String words = whole == 0 ? DIGITS_VI[0] : readGroupsVi(whole);
+        if (!fraction.equals("0")) {
+            StringBuilder digits = new StringBuilder();
+            String frac = fraction.length() == 1
+                    ? "0" + fraction : fraction;
+            frac = frac.replaceAll("0+$", "");
+            for (char ch : frac.toCharArray()) {
+                digits.append(' ').append(DIGITS_VI[ch - '0']);
+            }
+            words += " phẩy" + digits;
+        }
+        words = Character.toUpperCase(words.charAt(0))
+                + words.substring(1);
+        return negative ? "Âm " + words.toLowerCase(java.util.Locale.ROOT)
+                : words;
+    }
+
+    private static String readGroupsVi(long whole) {
+        java.util.List<Integer> groups = new java.util.ArrayList<>();
+        long rest = whole;
+        while (rest > 0) {
+            groups.add((int) (rest % 1000));
+            rest /= 1000;
+        }
+        java.util.List<String> parts = new java.util.ArrayList<>();
+        for (int scale = 0; scale < groups.size(); scale++) {
+            int group = groups.get(scale);
+            if (group == 0) {
+                continue;
+            }
+            boolean higherNonZero = false;
+            for (int i = scale + 1; i < groups.size(); i++) {
+                higherNonZero |= groups.get(i) != 0;
+            }
+            parts.add(0, readGroupVi(group, higherNonZero)
+                    + SCALES_VI[scale]);
+        }
+        return String.join(" ", parts);
+    }
+
+    private static String readGroupVi(int group, boolean full) {
+        int hundreds = group / 100;
+        int tens = (group % 100) / 10;
+        int ones = group % 10;
+        StringBuilder out = new StringBuilder();
+        if (hundreds > 0 || full) {
+            out.append(DIGITS_VI[hundreds]).append(" trăm");
+            if (tens == 0 && ones > 0) {
+                out.append(" linh");
+            }
+        }
+        if (tens > 1) {
+            out.append(out.length() > 0 ? " " : "")
+                    .append(DIGITS_VI[tens]).append(" mươi");
+            if (ones == 1) {
+                out.append(" mốt");
+            } else if (ones == 5) {
+                out.append(" lăm");
+            } else if (ones > 0) {
+                out.append(' ').append(DIGITS_VI[ones]);
+            }
+        } else if (tens == 1) {
+            out.append(out.length() > 0 ? " " : "").append("mười");
+            if (ones == 5) {
+                out.append(" lăm");
+            } else if (ones > 0) {
+                out.append(' ').append(DIGITS_VI[ones]);
+            }
+        } else if (ones > 0 && hundreds == 0 && !full) {
+            out.append(DIGITS_VI[ones]);
+        } else if (ones > 0) {
+            out.append(' ').append(DIGITS_VI[ones]);
+        }
+        return out.toString().trim();
+    }
 }

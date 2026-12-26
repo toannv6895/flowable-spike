@@ -41,6 +41,9 @@ import { modelMessages } from "./messages/modelMessages";
 import {
   liveArray, liveRecord, modelT, type ModelMessageKey,
 } from "./messages/modelT";
+import { amountWordsVi } from "./messages/amountWordsVi";
+
+export { amountWordsVi };
 import {
   flattenSampleRows, inferSample, resolveSampleRows,
 } from "./sampleInference";
@@ -887,6 +890,8 @@ export type FunctionCatalogEntry = {
   aggregate?: boolean;
 };
 
+
+
 export function functionCatalog(): FunctionCatalogEntry[] {
   const number = modelT("reportDesigner.fieldTypeNumber");
   const text = modelT("reportDesigner.fieldTypeString");
@@ -917,6 +922,10 @@ export function functionCatalog(): FunctionCatalogEntry[] {
       label: modelT("reportDesigner.fnFormatNumber"),
       description: modelT("reportDesigner.fnFormatNumberDesc",
         [modelT("reportDesigner.formatExampleInteger")]),
+      type: text },
+    { key: "AMOUNT_WORDS_VI",
+      label: modelT("reportDesigner.fnAmountWordsVi"),
+      description: modelT("reportDesigner.fnAmountWordsViDesc"),
       type: text },
     { key: "FORMAT_DATE", label: modelT("reportDesigner.fnFormatDate"),
       description: modelT("reportDesigner.fnFormatDateDesc"),
@@ -1198,6 +1207,9 @@ function evalSample(
         return null;
       }
       if (expr.function === "FORMAT_NUMBER") return formatSample(Number(inner) || 0, def.locale);
+      if (expr.function === "AMOUNT_WORDS_VI") {
+        return amountWordsVi(Number(inner) || 0);
+      }
       return inner;
     }
     case "BINARY": {
@@ -1717,13 +1729,15 @@ export function applyTableWizard(
   return { def: orderBands(next), ref: { bandKey: detail.key, elementKey: table.key } };
 }
 
-export type TemplateKey = "invoice" | "debt" | "payroll" | "balance";
+export type TemplateKey = "invoice" | "debt" | "payroll" | "balance"
+  | "dashboard";
 
 const TEMPLATE_KEYS: Record<TemplateKey, ModelMessageKey> = {
   invoice: "reportDesigner.templateInvoice",
   debt: "reportDesigner.templateDebt",
   payroll: "reportDesigner.templatePayroll",
   balance: "reportDesigner.templateBalance",
+  dashboard: "reportDesigner.templateDashboard",
 };
 
 export function templateLabel(template: TemplateKey): string {
@@ -1735,6 +1749,52 @@ export function templateLabel(template: TemplateKey): string {
 export const TEMPLATE_LABEL: Record<TemplateKey, string> = liveRecord(
   Object.keys(TEMPLATE_KEYS) as TemplateKey[], templateLabel);
 
+
+/** Dashboard/KPI template (clean-room P&L pattern): KPI cards row
+ * (CONTAINER label+value per money field), one chart, one crosstab —
+ * all generic elements over the current dataset, no invented fields. */
+function applyDashboardTemplate(
+  def: ReportDefinition,
+  fields: DatasetField[],
+): ReportDefinition {
+  const money = fields.filter(
+    (f) => f.type === "MONEY" || f.type === "NUMBER");
+  const detail = def.bands.find((b) => b.type === "DETAIL");
+  if (!detail || money.length === 0) return def;
+  let next = updateBand(def, detail.key, { elements: [] });
+  const printable = printableWidthMm(def);
+  const kpis = money.slice(0, 3);
+  const cardW = Math.floor((printable - (kpis.length - 1) * 4)
+    / kpis.length);
+  kpis.forEach((field, i) => {
+    next = addElement(next, detail.key, {
+      key: nextKey("kpi"), type: "CONTAINER",
+      x: mm(i * (cardW + 4)), y: mm(0),
+      width: mm(cardW), height: mm(24),
+      container: { children: [
+        { key: nextKey("kpiLabel"), type: "TEXT", text: field.label,
+          x: mm(4), y: mm(3), width: mm(cardW - 8), height: mm(6) },
+        { key: nextKey("kpiValue"), type: "FIELD",
+          expression: { kind: "FIELD", ref: field.key },
+          x: mm(4), y: mm(11), width: mm(cardW - 8), height: mm(8) },
+      ] },
+    });
+  });
+  const chart = defaultElement("CHART", next);
+  next = addElement(next, detail.key, { ...chart, y: mm(28) });
+  const crosstab = defaultElement("CROSSTAB", next);
+  next = addElement(next, detail.key,
+    { ...crosstab, y: mm(28 + chart.height.value + 4) });
+  const title = next.bands.find((b) => b.type === "TITLE");
+  if (title) {
+    next = updateBand(next, title.key, {
+      elements: title.elements.map((e) => e.type === "TEXT"
+        ? { ...e, text: TEMPLATE_LABEL.dashboard.toUpperCase() } : e),
+    });
+  }
+  return orderBands(next);
+}
+
 /** Layout templates over the current dataset fields only — a template
  * never invents a data source or fields the user has no rights to. */
 export function applyTemplate(
@@ -1743,6 +1803,7 @@ export function applyTemplate(
 ): ReportDefinition {
   const fields = def.dataset.fields.filter((f) => !f.sensitive);
   if (fields.length === 0) return def;
+  if (template === "dashboard") return applyDashboardTemplate(def, fields);
   const money = fields.filter((f) => f.type === "MONEY" || f.type === "NUMBER");
   const groupField = fields.find((f) => f.type === "STRING");
   const totals: TotalSpec[] = money.slice(0, 2).map((f) => ({

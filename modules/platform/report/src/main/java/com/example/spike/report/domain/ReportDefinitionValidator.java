@@ -63,7 +63,8 @@ public final class ReportDefinitionValidator {
             "GROUP_HEADER", "DETAIL", "GROUP_FOOTER", "SUMMARY", "PAGE_FOOTER", "NO_DATA");
     private static final Set<String> GROUP_BANDS = Set.of("GROUP_HEADER", "GROUP_FOOTER");
     private static final Set<String> FUNCTIONS = Set.of("SUM", "COUNT", "AVERAGE", "MIN",
-            "MAX", "ROUND", "ABS", "COALESCE", "FORMAT_DATE", "FORMAT_NUMBER");
+            "MAX", "ROUND", "ABS", "COALESCE", "FORMAT_DATE", "FORMAT_NUMBER",
+            "AMOUNT_WORDS_VI");
     private static final Set<String> AGGREGATES = Set.of("SUM", "COUNT", "AVERAGE", "MIN", "MAX");
     private static final Set<String> OPERATORS = Set.of("ADD", "SUBTRACT", "MULTIPLY",
             "DIVIDE", "EQ", "NE", "GT", "GTE", "LT", "LTE", "AND", "OR", "NOT");
@@ -2624,7 +2625,8 @@ public final class ReportDefinitionValidator {
                 boolean arityOk = switch (function == null ? ""
                         : function) {
                     case "SUM", "COUNT", "AVERAGE", "MIN", "MAX", "ABS",
-                            "FORMAT_DATE", "FORMAT_NUMBER" ->
+                            "FORMAT_DATE", "FORMAT_NUMBER",
+                            "AMOUNT_WORDS_VI" ->
                             fnArgs.size() == 1;
                     case "ROUND" -> fnArgs.size() == 1
                             || fnArgs.size() == 2;
@@ -2732,7 +2734,7 @@ public final class ReportDefinitionValidator {
                             "NUMBER";
                     case "MIN", "MAX" -> args.isEmpty() ? null
                             : expressionType(ctx, args.get(0), depth + 1);
-                    case "FORMAT_DATE", "FORMAT_NUMBER" -> "STRING";
+                    case "FORMAT_DATE", "FORMAT_NUMBER", "AMOUNT_WORDS_VI" -> "STRING";
                     case "COALESCE" -> {
                         String type = null;
                         for (Map<String, Object> arg : args) {
