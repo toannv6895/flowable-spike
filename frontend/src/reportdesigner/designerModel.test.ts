@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   addElement,
+  amountInWordsSample,
   addTotal,
   allDatasetFields,
   fillPlaceholders,
@@ -443,5 +444,16 @@ describe("designerModel", () => {
     expect(parseSampleJson("khong phai json").ok).toBe(false);
     expect(parseSampleJson("[]").ok).toBe(false);
     expect(parseSampleJson('{"ten":"An"}').ok).toBe(true);
+  });
+});
+
+describe("amount in words (invoice/receipt samples)", () => {
+  it("matches server oracle for sample amounts", () => {
+    expect(amountInWordsSample(4016200)).toBe(
+      "Bốn triệu không trăm mười sáu nghìn hai trăm");
+    expect(amountInWordsSample(27500000)).toBe(
+      "Hai mươi bảy triệu năm trăm nghìn");
+    expect(amountInWordsSample(0)).toBe("Không");
+    expect(amountInWordsSample(-500000)).toBe("Âm năm trăm nghìn");
   });
 });

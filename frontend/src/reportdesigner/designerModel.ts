@@ -921,6 +921,10 @@ export function functionCatalog(): FunctionCatalogEntry[] {
     { key: "FORMAT_DATE", label: modelT("reportDesigner.fnFormatDate"),
       description: modelT("reportDesigner.fnFormatDateDesc"),
       type: text },
+    { key: "AMOUNT_IN_WORDS",
+      label: modelT("reportDesigner.fnAmountInWords"),
+      description: modelT("reportDesigner.fnAmountInWordsDesc"),
+      type: text },
   ];
 }
 
@@ -1135,6 +1139,43 @@ function formatSample(
     : value;
 }
 
+/** Đọc số tiền bằng chữ cho preview mẫu; server là nguồn sự thật
+ * (ReportMath.amountInWords), hàm này chỉ để canvas không trống. */
+export function amountInWordsSample(value: number): string {
+  const digits = modelT("reportDesigner.fnAmountWordsDigits").split("|");
+  const scales = modelT("reportDesigner.fnAmountWordsScales").split("|");
+  const [hundred, odd, ten, ty, one, five, negative, zero] =
+    modelT("reportDesigner.fnAmountWordsParts").split("|");
+  if (!Number.isFinite(value)) return "";
+  if (value === 0) return zero;
+  const sign = value < 0 ? `${negative} ` : "";
+  let whole = Math.floor(Math.abs(value));
+  const groups: number[] = [];
+  while (whole > 0) { groups.push(whole % 1000); whole = Math.floor(whole / 1000); }
+  const readGroup = (group: number, full: boolean): string => {
+    const h = Math.floor(group / 100), t = Math.floor((group % 100) / 10), o = group % 10;
+    let out = h > 0 || full ? `${digits[h]} ${hundred}` : "";
+    if (t === 0) {
+      if (o > 0) out += `${out ? ` ${odd} ` : ""}${digits[o]}`;
+      return out;
+    }
+    out += `${out ? " " : ""}${t === 1 ? ten : `${digits[t]} ${ty}`}`;
+    if (o === 1 && t > 1) out += ` ${one}`;
+    else if (o === 5) out += ` ${five}`;
+    else if (o > 0) out += ` ${digits[o]}`;
+    return out;
+  };
+  const parts: string[] = [];
+  for (let i = groups.length - 1; i >= 0; i--) {
+    if (groups[i] === 0) continue;
+    parts.push(readGroup(groups[i], i !== groups.length - 1)
+      + (scales[i] ? ` ${scales[i]}` : ""));
+  }
+  const text = sign + parts.join(" ");
+  return sign ? text
+    : text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 function evalSample(
   def: ReportDefinition,
   expr: Expression,
@@ -1198,6 +1239,7 @@ function evalSample(
         return null;
       }
       if (expr.function === "FORMAT_NUMBER") return formatSample(Number(inner) || 0, def.locale);
+      if (expr.function === "AMOUNT_IN_WORDS") return amountInWordsSample(Number(inner) || 0);
       return inner;
     }
     case "BINARY": {

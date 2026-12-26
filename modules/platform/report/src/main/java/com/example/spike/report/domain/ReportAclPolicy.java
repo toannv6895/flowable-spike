@@ -84,13 +84,16 @@ public final class ReportAclPolicy {
 
     private static boolean matches(Entry entry, String user,
                                    Set<String> groups) {
+        // Trim khi khớp (phòng thủ chiều sâu): một deny lưu với
+        // khoảng trắng thừa từng không khớp và allow thắng deny
+        // (QA đội E 2026-12-26); requireValid chặn ghi mới.
         if ("user".equals(entry.subjectType())) {
             return entry.subjectId() != null
-                    && entry.subjectId().equals(user);
+                    && entry.subjectId().trim().equals(user);
         }
         if ("group".equals(entry.subjectType())) {
             return entry.subjectId() != null
-                    && groups.contains(entry.subjectId());
+                    && groups.contains(entry.subjectId().trim());
         }
         return false;
     }
@@ -102,6 +105,7 @@ public final class ReportAclPolicy {
                         || "group".equals(entry.subjectType()))
                 || entry.subjectId() == null
                 || entry.subjectId().isBlank()
+                || !entry.subjectId().equals(entry.subjectId().trim())
                 || entry.subjectId().length() > 255
                 || !ACTIONS.contains(entry.action())
                 || !(entry.isAllow() || entry.isDeny())) {

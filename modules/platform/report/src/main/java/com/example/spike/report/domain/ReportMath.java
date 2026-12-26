@@ -144,6 +144,119 @@ public final class ReportMath {
         return a == null ? b == null : a.equals(b);
     }
 
+    private static final String[] WORD_DIGITS = {"không", "một", "hai",
+            "ba", "bốn", "năm", "sáu", "bảy", "tám", "chín"};
+    private static final String[] WORD_SCALES = {"", "nghìn", "triệu",
+            "tỷ", "nghìn tỷ", "triệu tỷ"};
+
+    /**
+     * Số tiền viết bằng chữ (tiếng Việt) cho hoá đơn/phiếu thu/chi/
+     * giấy báo nợ: AMOUNT_IN_WORDS(tổng) rồi designer thêm "đồng".
+     * Oracle mẫu người dùng 2026-12-26: 4.016.200 -> "Bốn triệu
+     * không trăm mười sáu nghìn hai trăm"; 27.500.000 -> "Hai mươi
+     * bảy triệu năm trăm nghìn". Nhóm 3 chữ số, "lẻ" cho hàng chục
+     * trống, "lăm"/"mốt" theo quy ước đọc tiền. Phần thập phân đọc
+     * sau "phẩy" từng chữ số. Ngoài 10^18 hoặc không phải số -> null
+     * (ô trống) thay vì chữ sai trên chứng từ.
+     */
+    public static String amountInWords(Object value) {
+        BigDecimal x = ReportExpressionEvaluator.decimal(value);
+        if (x == null) {
+            return null;
+        }
+        x = x.stripTrailingZeros();
+        if (x.precision() - x.scale() > 18 || x.scale() > 10) {
+            return null;
+        }
+        if (x.signum() == 0) {
+            return "Không";
+        }
+        StringBuilder out = new StringBuilder();
+        if (x.signum() < 0) {
+            out.append("Âm ");
+            x = x.negate();
+        }
+        java.math.BigInteger whole = x.toBigInteger();
+        String words = whole.signum() == 0 ? "không"
+                : readGroups(whole);
+        out.append(words);
+        BigDecimal fraction = x.subtract(new BigDecimal(whole));
+        if (fraction.signum() > 0) {
+            String digits = fraction.stripTrailingZeros()
+                    .toPlainString().substring(2);
+            out.append(" phẩy");
+            for (char c : digits.toCharArray()) {
+                out.append(' ').append(WORD_DIGITS[c - '0']);
+            }
+        }
+        String text = out.toString();
+        return text.startsWith("Âm ") ? text
+                : Character.toUpperCase(text.charAt(0))
+                        + text.substring(1);
+    }
+
+    private static String readGroups(java.math.BigInteger whole) {
+        java.util.List<Integer> groups = new java.util.ArrayList<>();
+        java.math.BigInteger rest = whole;
+        java.math.BigInteger thousand =
+                java.math.BigInteger.valueOf(1000);
+        while (rest.signum() > 0) {
+            groups.add(rest.mod(thousand).intValue());
+            rest = rest.divide(thousand);
+        }
+        StringBuilder out = new StringBuilder();
+        for (int i = groups.size() - 1; i >= 0; i--) {
+            int group = groups.get(i);
+            if (group == 0) {
+                continue;
+            }
+            if (out.length() > 0) {
+                out.append(' ');
+            }
+            boolean leading = i == groups.size() - 1;
+            out.append(readGroup(group, !leading));
+            if (!WORD_SCALES[i].isEmpty()) {
+                out.append(' ').append(WORD_SCALES[i]);
+            }
+        }
+        return out.toString();
+    }
+
+    private static String readGroup(int group, boolean fullHundreds) {
+        int hundreds = group / 100;
+        int tens = (group % 100) / 10;
+        int ones = group % 10;
+        StringBuilder out = new StringBuilder();
+        if (hundreds > 0 || fullHundreds) {
+            out.append(WORD_DIGITS[hundreds]).append(" trăm");
+        }
+        if (tens == 0) {
+            if (ones > 0) {
+                if (out.length() > 0) {
+                    out.append(" lẻ ");
+                }
+                out.append(WORD_DIGITS[ones]);
+            }
+            return out.toString();
+        }
+        if (out.length() > 0) {
+            out.append(' ');
+        }
+        if (tens == 1) {
+            out.append("mười");
+        } else {
+            out.append(WORD_DIGITS[tens]).append(" mươi");
+        }
+        if (ones == 1 && tens > 1) {
+            out.append(" mốt");
+        } else if (ones == 5) {
+            out.append(" lăm");
+        } else if (ones > 0) {
+            out.append(' ').append(WORD_DIGITS[ones]);
+        }
+        return out.toString();
+    }
+
     public static String formatNumber(Object value, String pattern) {
         BigDecimal x = ReportExpressionEvaluator.decimal(value);
         if (x == null) {

@@ -185,6 +185,13 @@ public class ReportDefinitionService implements ReportDefinitionPort {
         }
         List<ReportAclPolicy.Entry> safe = entries == null
                 ? List.of() : entries;
+        // Trần ACL (QA đội E 2026-12-26): body 2MB chứa ~20k mục,
+        // evaluate chạy mỗi render; 500 mục là quá đủ cho một
+        // báo cáo (5 action x 100 chủ thể).
+        if (safe.size() > 500) {
+            throw new DefinitionRefused(
+                    "Phân quyền báo cáo tối đa 500 mục", false);
+        }
         safe.forEach(ReportAclPolicy::requireValid);
         requireStore().replaceAcl(tenant, reportKey, safe, user,
                 Instant.now());

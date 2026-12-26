@@ -63,7 +63,8 @@ public final class ReportDefinitionValidator {
             "GROUP_HEADER", "DETAIL", "GROUP_FOOTER", "SUMMARY", "PAGE_FOOTER", "NO_DATA");
     private static final Set<String> GROUP_BANDS = Set.of("GROUP_HEADER", "GROUP_FOOTER");
     private static final Set<String> FUNCTIONS = Set.of("SUM", "COUNT", "AVERAGE", "MIN",
-            "MAX", "ROUND", "ABS", "COALESCE", "FORMAT_DATE", "FORMAT_NUMBER");
+            "MAX", "ROUND", "ABS", "COALESCE", "FORMAT_DATE", "FORMAT_NUMBER",
+            "AMOUNT_IN_WORDS");
     private static final Set<String> AGGREGATES = Set.of("SUM", "COUNT", "AVERAGE", "MIN", "MAX");
     private static final Set<String> OPERATORS = Set.of("ADD", "SUBTRACT", "MULTIPLY",
             "DIVIDE", "EQ", "NE", "GT", "GTE", "LT", "LTE", "AND", "OR", "NOT");
@@ -899,7 +900,26 @@ public final class ReportDefinitionValidator {
             ctx.error("REPORT_PAGE_SIZE", "$.page.size", "Khổ trang không thuộc danh sách cho phép");
             return 0;
         }
-        double width = "LANDSCAPE".equals(str(page.get("orientation"))) ? size[1] : size[0];
+        // Fail-closed page shape (QA đội E 2026-12-26): khoá lạ,
+        // orientation lạ và watermark 100k ký tự từng qua validator
+        // im lặng (watermark in 42pt mỗi trang, orientation sai bị
+        // coi như PORTRAIT). Mẫu hoá đơn/phiếu thu chỉ cần
+        // size/orientation/margins/watermark.
+        checkUnknownKeys(ctx, page, Set.of("size", "orientation",
+                "margins", "watermark"), "$.page", "REPORT_PAGE_PROPS");
+        String orientation = str(page.get("orientation"));
+        if (orientation != null && !"PORTRAIT".equals(orientation)
+                && !"LANDSCAPE".equals(orientation)) {
+            ctx.error("REPORT_PAGE_ORIENTATION", "$.page.orientation",
+                    "Hướng trang chỉ nhận PORTRAIT hoặc LANDSCAPE");
+        }
+        Object watermark = page.get("watermark");
+        if (watermark != null && (!(watermark instanceof String text)
+                || text.length() > 100)) {
+            ctx.error("REPORT_PAGE_WATERMARK", "$.page.watermark",
+                    "Chữ mờ nền tối đa 100 ký tự");
+        }
+        double width = "LANDSCAPE".equals(orientation) ? size[1] : size[0];
         Map<String, Object> margins = map(page.get("margins"));
         double left = margins == null ? 0 : lengthMm(map(margins.get("left")));
         double right = margins == null ? 0 : lengthMm(map(margins.get("right")));
@@ -2624,7 +2644,8 @@ public final class ReportDefinitionValidator {
                 boolean arityOk = switch (function == null ? ""
                         : function) {
                     case "SUM", "COUNT", "AVERAGE", "MIN", "MAX", "ABS",
-                            "FORMAT_DATE", "FORMAT_NUMBER" ->
+                            "FORMAT_DATE", "FORMAT_NUMBER",
+                                    "AMOUNT_IN_WORDS" ->
                             fnArgs.size() == 1;
                     case "ROUND" -> fnArgs.size() == 1
                             || fnArgs.size() == 2;
@@ -2732,7 +2753,7 @@ public final class ReportDefinitionValidator {
                             "NUMBER";
                     case "MIN", "MAX" -> args.isEmpty() ? null
                             : expressionType(ctx, args.get(0), depth + 1);
-                    case "FORMAT_DATE", "FORMAT_NUMBER" -> "STRING";
+                    case "FORMAT_DATE", "FORMAT_NUMBER", "AMOUNT_IN_WORDS" -> "STRING";
                     case "COALESCE" -> {
                         String type = null;
                         for (Map<String, Object> arg : args) {
