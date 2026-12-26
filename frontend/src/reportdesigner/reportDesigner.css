@@ -751,6 +751,10 @@
 }
 .rd-pl-section { padding: 14px 0; border-bottom: 1px solid var(--ds-border-subtle); }
 .rd-pl-section:last-child { border-bottom: 0; }
+.rd-pl-group-boundary {
+  margin-top: 18px; padding-top: 14px;
+  border-top: 2px solid var(--ds-border-mid);
+}
 .rd-pl-section-title {
   margin: 0 0 10px; font-size: 12px; font-weight: 700;
   letter-spacing: .04em; text-transform: uppercase;

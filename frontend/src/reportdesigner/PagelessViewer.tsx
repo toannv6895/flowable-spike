@@ -8,7 +8,8 @@ import {
   PictureOutlined, QrcodeOutlined, SearchOutlined,
 } from "@ant-design/icons";
 import {
-  allDatasetFields, derivePagelessSections, fillPlaceholders,
+  allDatasetFields, derivePagelessSections,
+  effectiveGroupPageBreakPolicy, fillPlaceholders,
   sampleValue,
 } from "./designerModel";
 import {
@@ -1014,8 +1015,19 @@ export default function PagelessViewer({ value, parameters = {},
                     </div>
                   );
                 }
+                const policyGroup = (value.groups ?? [])
+                  .find((g) => g.key === band.groupKey);
+                const groupPolicy = policyGroup
+                  ? effectiveGroupPageBreakPolicy(value, policyGroup)
+                  : undefined;
+                const boundary = band.type === "GROUP_HEADER"
+                  && groupPolicy && groupPolicy !== "CONTINUOUS";
                 return (
-                  <div key={band.key} className="rd-pl-band">
+                  <div key={band.key}
+                    className={boundary
+                      ? "rd-pl-band rd-pl-group-boundary"
+                      : "rd-pl-band"}
+                    data-page-break-policy={groupPolicy}>
                     {band.elements.map((e) => (
                       <div key={e.key}>{renderElement(e)}</div>
                     ))}

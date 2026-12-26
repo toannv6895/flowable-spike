@@ -550,15 +550,28 @@ class ReportTableDefRegressionTest {
                 "500", "500500", false));
         JasperPrint print = new JasperReportRenderer().fill(def, rows,
                 Map.of());
-        String text = pageText(print, 0);
+        // Master-detail default NEW_PAGE_PER_GROUP (2026-12-26):
+        // each document starts a fresh page, so inspect all pages.
+        String text = "";
+        for (int i = 0; i < print.getPages().size(); i++) {
+            text += pageText(print, i) + "\n";
+        }
         assertTrue(text.contains("Số lượng"), text);
         assertTrue(text.contains("HD-002"), "empty master header");
-        long grandLabels = texts(print, 0).stream()
+        assertTrue(print.getPages().size() >= 3,
+                "moi chung tu mot trang: " + print.getPages().size());
+        long grandLabels = java.util.stream.IntStream
+                .range(0, print.getPages().size())
+                .mapToObj(i -> texts(print, i))
+                .flatMap(java.util.List::stream)
                 .filter(t -> t.getFullText().contains("TỔNG CỘNG"))
                 .count();
         assertEquals(1, grandLabels,
                 "one grand total row, not authored + auto duplicate");
-        var blankCells = texts(print, 0).stream()
+        var blankCells = java.util.stream.IntStream
+                .range(0, print.getPages().size())
+                .mapToObj(i -> texts(print, i))
+                .flatMap(java.util.List::stream)
                 .filter(t -> t.getFullText().isBlank()).toList();
         assertEquals(0, blankCells.size(),
                 "no blank bordered detail/footer cells at "

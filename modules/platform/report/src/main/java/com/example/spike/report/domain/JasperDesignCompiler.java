@@ -409,9 +409,22 @@ public final class JasperDesignCompiler {
             JRDesignGroup jr = new JRDesignGroup();
             jr.setName(str(group.get("key")));
             jr.setExpression(expression("$F{" + str(group.get("field")) + "}"));
+            // Page-break policy (2026-12-26): page header/footer,
+            // table header and group/master header/footer are
+            // separate layers. CONTINUOUS joins masters on one
+            // page (list reports); NEW_PAGE_PER_GROUP starts each
+            // master on a fresh page (documents/invoices, the
+            // default when the dataset is master-detail so a
+            // group footer + next master header never reads as a
+            // table broken mid-page); KEEP_TOGETHER keeps a
+            // master on one page when it fits and repeats the
+            // header when it must split. Legacy startNewPage /
+            // header-band keepTogether still map onto the policy.
+            String policy = groupPageBreakPolicy(group, definition,
+                    groups);
             jr.setReprintHeaderOnEachPage(
                     !Boolean.FALSE.equals(group.get("repeatHeader")));
-            jr.setStartNewPage(Boolean.TRUE.equals(group.get("startNewPage")));
+            jr.setStartNewPage("NEW_PAGE_PER_GROUP".equals(policy));
             // Orphan control: a group header must not strand at a page
             // bottom without a detail row, and a group footer must not
             // open a page detached from its last detail row. Band
@@ -429,8 +442,14 @@ public final class JasperDesignCompiler {
             if (keepWithPrevious) {
                 jr.setPreventOrphanFooter(true);
             }
-            if (headerBand != null
-                    && Boolean.TRUE.equals(headerBand.get("keepTogether"))) {
+            // Declared policy is final: CONTINUOUS/NEW_PAGE opt
+            // out of legacy band keepTogether; only an undeclared
+            // policy still honours the band checkbox.
+            if ("KEEP_TOGETHER".equals(policy)
+                    || (group.get("pageBreakPolicy") == null
+                            && headerBand != null
+                            && Boolean.TRUE.equals(
+                                    headerBand.get("keepTogether")))) {
                 jr.setKeepTogether(true);
             }
             if (keepWithNext) {
@@ -444,6 +463,38 @@ public final class JasperDesignCompiler {
             byKey.put(str(group.get("key")), jr);
         }
         return byKey;
+    }
+
+    static String groupPageBreakPolicy(Map<String, Object> group,
+            Map<String, Object> definition,
+            List<Map<String, Object>> groups) {
+        String declared = str(group.get("pageBreakPolicy"));
+        if (declared != null && !"CONTINUOUS".equals(declared)) {
+            return declared;
+        }
+        // Cascade: an inner NEW_PAGE group would strand an outer
+        // CONTINUOUS header at a page bottom (outer prints, inner
+        // breaks), so outer levels promote to NEW_PAGE too. This
+        // is the single effective policy designer/Pageless mirror.
+        int index = groups.indexOf(group);
+        for (int i = index + 1; i < groups.size(); i++) {
+            Map<String, Object> inner = groups.get(i);
+            if ("NEW_PAGE_PER_GROUP".equals(
+                    str(inner.get("pageBreakPolicy")))
+                    || Boolean.TRUE.equals(
+                            inner.get("startNewPage"))) {
+                return "NEW_PAGE_PER_GROUP";
+            }
+        }
+        if (declared != null) {
+            return declared;
+        }
+        if (Boolean.TRUE.equals(group.get("startNewPage"))) {
+            return "NEW_PAGE_PER_GROUP";
+        }
+        Map<String, Object> dataset = map(definition.get("dataset"));
+        boolean masterDetail = dataset.get("detail") instanceof Map;
+        return masterDetail ? "NEW_PAGE_PER_GROUP" : "CONTINUOUS";
     }
 
     private Map<String, Object> groupBand(List<Map<String, Object>> bands,
@@ -651,7 +702,13 @@ public final class JasperDesignCompiler {
                 int widowRows = tableEl == null ? 1
                         : rowCount(tableEl, "detail",
                                 "minRowsAtPageEnd", 1);
-                if (widowRows > 1) {
+                Map<String, Object> widowGroup = list(
+                        definition.get("groups")).stream()
+                        .filter(g -> str(band.get("groupKey"))
+                                .equals(str(g.get("key"))))
+                        .findFirst().orElse(Map.of());
+                if (widowRows > 1 && !"CONTINUOUS".equals(
+                        str(widowGroup.get("pageBreakPolicy")))) {
                     // Jasper has no exact widow-row control; keeping
                     // the group together is the fail-safe that never
                     // strands its last rows + subtotal on a new page
@@ -2156,10 +2213,12 @@ public final class JasperDesignCompiler {
         }
         Map<String, Object> innermost = groups.get(groups.size() - 1);
         String key = str(innermost.get("key"));
-        if (key == null
-                || Boolean.FALSE.equals(innermost.get("repeatHeader"))) {
+        if (key == null) {
             return null;
         }
+        // repeatHeader=false only stops reprinting on continuation
+        // pages; the column header still belongs under the group
+        // header, never above it in the page header.
         boolean authored = bands.stream().anyMatch(b ->
                 "GROUP_HEADER".equals(str(b.get("type")))
                         && key.equals(str(b.get("groupKey"))));

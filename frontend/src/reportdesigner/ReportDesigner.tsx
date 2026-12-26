@@ -31,7 +31,8 @@ import {
   ensurePagelessView, moveBand, normalizeSearch, patchElementStyle,
   parseSampleJson, previewExpression, removeBand, setPagelessEnabled,
   removeElements, removeTotal, resetElementStyle, resizeElement,
-  sampleValue, setGroups, snapRect, updateBand, updateElement,
+  effectiveGroupPageBreakPolicy, sampleValue, setGroups, snapRect,
+  updateBand, updateElement,
   validateLocal, type Aggregate, type ElementRef, type Guide,
   type LocalIssue, type ResizeHandle, type TemplateKey,
 } from "./designerModel";
@@ -2380,14 +2381,24 @@ export default function ReportDesigner({
             })}>
             {t('reportDesigner.repeatGroupHeader', [fieldLabel(value, group.field)])}
           </Checkbox>
-          <Checkbox disabled={locked} checked={group.startNewPage ?? false}
-            onChange={(e) => emit({
+          <Select size="small" disabled={locked}
+            aria-label={t('reportDesigner.groupPageBreakPolicy')}
+            value={effectiveGroupPageBreakPolicy(value, group)}
+            options={[
+              { value: "CONTINUOUS",
+                label: t('reportDesigner.groupBreakContinuous') },
+              { value: "NEW_PAGE_PER_GROUP",
+                label: t('reportDesigner.groupBreakNewPage') },
+              { value: "KEEP_TOGETHER",
+                label: t('reportDesigner.groupBreakKeepTogether') },
+            ]}
+            onChange={(pageBreakPolicy) => emit({
               ...value,
               groups: (value.groups ?? []).map((g) => g.key === group.key
-                ? { ...g, startNewPage: e.target.checked } : g),
-            })}>
-            {t('reportDesigner.newPage')}
-          </Checkbox>
+                ? { ...g, pageBreakPolicy,
+                    startNewPage:
+                      pageBreakPolicy === "NEW_PAGE_PER_GROUP" } : g),
+            })} />
         </div>
       ))}
     </div>

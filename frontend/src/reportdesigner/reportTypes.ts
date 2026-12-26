@@ -432,12 +432,16 @@ export type ReportParameter = {
   filter?: { field: string; op: string };
 };
 
+export type GroupPageBreakPolicy =
+  | "CONTINUOUS" | "NEW_PAGE_PER_GROUP" | "KEEP_TOGETHER";
+
 export type ReportGroup = {
   key: string;
   field: string;
   label?: string;
   repeatHeader?: boolean;
   startNewPage?: boolean;
+  pageBreakPolicy?: GroupPageBreakPolicy;
 };
 
 export type ReportVariable = {

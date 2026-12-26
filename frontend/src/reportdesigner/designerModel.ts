@@ -1194,6 +1194,27 @@ function ensureGroupBands(
 
 /** Set/replace the (max 2) report groups; sort must start with group
  * fields or the server validator rejects the definition. */
+/** Effective policy mirror of the server compiler: declared
+ * policy, inner NEW_PAGE cascades outward, legacy startNewPage,
+ * master-detail default NEW_PAGE, else CONTINUOUS. */
+export function effectiveGroupPageBreakPolicy(
+  def: ReportDefinition, group: ReportGroup,
+): "CONTINUOUS" | "NEW_PAGE_PER_GROUP" | "KEEP_TOGETHER" {
+  const groups = def.groups ?? [];
+  const index = groups.findIndex((g) => g.key === group.key);
+  if (group.pageBreakPolicy
+      && group.pageBreakPolicy !== "CONTINUOUS") {
+    return group.pageBreakPolicy;
+  }
+  for (let i = index + 1; i < groups.length; i++) {
+    if (groups[i].pageBreakPolicy === "NEW_PAGE_PER_GROUP"
+        || groups[i].startNewPage) return "NEW_PAGE_PER_GROUP";
+  }
+  if (group.pageBreakPolicy) return group.pageBreakPolicy;
+  if (group.startNewPage) return "NEW_PAGE_PER_GROUP";
+  return def.dataset.detail ? "NEW_PAGE_PER_GROUP" : "CONTINUOUS";
+}
+
 export function setGroups(
   def: ReportDefinition,
   groupFieldKeys: string[],
@@ -1206,7 +1227,10 @@ export function setGroups(
     const existing = (def.groups ?? []).find((g) => g.field === fieldKey);
     return existing ?? {
       key: groupKeyFor(fieldKey, i), field: fieldKey,
-      label: fieldLabel(def, fieldKey), repeatHeader: true, startNewPage: false,
+      label: fieldLabel(def, fieldKey), repeatHeader: true,
+      startNewPage: !!def.dataset.detail,
+      pageBreakPolicy: def.dataset.detail
+        ? "NEW_PAGE_PER_GROUP" : "CONTINUOUS",
     };
   });
   const sort = [

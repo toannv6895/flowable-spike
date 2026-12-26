@@ -445,12 +445,49 @@ public final class ReportDefinitionValidator {
         }
         collectKeys(ctx, groups, "$.groups", ctx.groups);
         List<String> groupFields = new ArrayList<>();
-        for (Map<String, Object> group : groups) {
+        for (int gi = 0; gi < groups.size(); gi++) {
+            Map<String, Object> group = groups.get(gi);
+            String groupPath = "$.groups[" + gi + "]";
+            for (String key : group.keySet()) {
+                if (!Set.of("key", "field", "label", "repeatHeader",
+                        "startNewPage", "pageBreakPolicy")
+                        .contains(key)) {
+                    ctx.error("REPORT_GROUP_PAGE_BREAK",
+                            groupPath + "." + key,
+                            "Thuộc tính nhóm không hỗ trợ: " + key);
+                }
+            }
             String field = str(group.get("field"));
             groupFields.add(field);
             if (!ctx.fields.contains(field)) {
                 ctx.error("REPORT_GROUP_FIELD", "$.groups",
                         "Trường nhóm không tồn tại trong nguồn dữ liệu");
+            }
+            Object policy = group.get("pageBreakPolicy");
+            if (group.containsKey("pageBreakPolicy")
+                    && !Set.of("CONTINUOUS", "NEW_PAGE_PER_GROUP",
+                            "KEEP_TOGETHER")
+                            .contains(String.valueOf(policy))) {
+                ctx.error("REPORT_GROUP_PAGE_BREAK",
+                        groupPath + ".pageBreakPolicy",
+                        "Chính sách ngắt trang nhóm không hợp lệ");
+            }
+            if (policy != null && group.get("startNewPage")
+                    instanceof Boolean start
+                    && start != "NEW_PAGE_PER_GROUP"
+                            .equals(String.valueOf(policy))) {
+                ctx.error("REPORT_GROUP_PAGE_BREAK",
+                        groupPath + ".startNewPage",
+                        "startNewPage mâu thuẫn pageBreakPolicy");
+            }
+            for (String flag : List.of("repeatHeader",
+                    "startNewPage")) {
+                if (group.containsKey(flag)
+                        && !(group.get(flag) instanceof Boolean)) {
+                    ctx.error("REPORT_GROUP_PAGE_BREAK",
+                            groupPath + "." + flag,
+                            flag + " phải là đúng/sai");
+                }
             }
         }
         if (dataset != null && !groupFields.isEmpty()) {

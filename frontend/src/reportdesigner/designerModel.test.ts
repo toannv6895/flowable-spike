@@ -16,6 +16,7 @@ import {
   moveElement,
   normalizeSearch,
   parseSampleJson,
+  setGroups,
   setPagelessEnabled,
   patchElementStyle,
   previewExpression,
@@ -41,6 +42,17 @@ function invoice(): ReportDefinition {
   };
   return def;
 }
+
+describe("group page-break policy", () => {
+  it("mac dinh master-detail moi nhom mot trang, danh sach noi tiep", () => {
+    const master = invoice();
+    master.dataset.detail = { childField: "lines", fields: [] };
+    expect(setGroups(master, ["customer"]).groups?.[0]
+      .pageBreakPolicy).toBe("NEW_PAGE_PER_GROUP");
+    expect(setGroups(invoice(), ["customer"]).groups?.[0]
+      .pageBreakPolicy).toBe("CONTINUOUS");
+  });
+});
 
 describe("master-detail binding", () => {
   it("gop truong dong con va thay placeholder dau chung tu", () => {
