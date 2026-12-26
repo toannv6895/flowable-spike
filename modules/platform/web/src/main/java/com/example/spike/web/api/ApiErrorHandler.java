@@ -5,7 +5,6 @@ import java.util.Map;
 
 import org.flowable.common.engine.api.FlowableException;
 import org.flowable.engine.delegate.BpmnError;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -14,7 +13,6 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
-import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /**
@@ -89,43 +87,6 @@ public class ApiErrorHandler {
                 "Parameter '" + e.getName()
                         + "' must be a valid value; check it and"
                         + " try again");
-    }
-
-    /**
-     * A status carried by the exception itself is answered with that status
-     * and this contract body. Returning here instead of letting the
-     * framework call response.sendError keeps Tomcat from dispatching
-     * /error, which arrives without an authentication and would be answered
-     * as a fresh 401 with a Bearer challenge. A 5xx reason stays internal.
-     */
-    @ExceptionHandler(ResponseStatusException.class)
-    public ResponseEntity<Map<String, Object>> responseStatus(
-            ResponseStatusException e) {
-        int statusValue = e.getStatusCode().value();
-        String reason = e.getReason();
-        String message = (statusValue >= 500 || reason == null
-                || reason.isBlank())
-                ? JsonErrorController.messageFor(statusValue)
-                : reason;
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("errorCode", JsonErrorController.errorCodeFor(statusValue));
-        body.put("message", message);
-
-        HttpHeaders headers = new HttpHeaders();
-        if (e.getHeaders() != null && !e.getHeaders().isEmpty()) {
-            e.getHeaders().forEach((name, values) -> {
-                // Never forward WWW-Authenticate: BFF clients treat it as
-                // token expiry, and 401 responses here must not mint
-                // Bearer challenges.
-                if (name != null && !HttpHeaders.WWW_AUTHENTICATE
-                        .equalsIgnoreCase(name) && values != null) {
-                    headers.put(name, new java.util.ArrayList<>(values));
-                }
-            });
-        }
-        return ResponseEntity.status(e.getStatusCode())
-                .headers(headers)
-                .body(body);
     }
 
     /**

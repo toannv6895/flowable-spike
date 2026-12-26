@@ -252,8 +252,6 @@ public class IdentitySecurityConfiguration {
                 oidcClient, claimMapper, registry,
                 access == null ? null : access.getIfAvailable());
         filter.setMembership(membership);
-        filter.setUserContext(userContext == null ? null
-                : userContext.getIfAvailable());
         return filter;
     }
 

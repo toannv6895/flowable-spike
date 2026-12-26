@@ -41,14 +41,6 @@ public class OpaqueTokenIntrospectionFilter extends OncePerRequestFilter {
             .CanonicalMembership membership) {
         this.membership = membership;
     }
-
-    private com.example.spike.kernel.context
-            .CurrentUserContext userContext;
-
-    void setUserContext(com.example.spike.kernel.context
-            .CurrentUserContext userContext) {
-        this.userContext = userContext;
-    }
     /** Introspection cache: token hash -> identity + expiry (60s). */
     private final java.util.concurrent.ConcurrentHashMap<String, Cached>
             cache = new java.util.concurrent.ConcurrentHashMap<>();
@@ -190,14 +182,6 @@ public class OpaqueTokenIntrospectionFilter extends OncePerRequestFilter {
                                 + "tenant={}", identity.tenant(), e);
             }
         }
-        if (userContext != null) {
-            // Verified introspection identity; never trust client headers.
-            userContext.set(new com.example.spike.kernel.context
-                    .CurrentUserContext.Principal(identity.user(),
-                    identity.tenant(),
-                    identity.groups() == null ? java.util.Set.of()
-                            : java.util.Set.copyOf(identity.groups())));
-        }
         try {
             // Strip Authorization so the downstream Bearer JWT filter
             // does not re-authenticate (and reject) the opaque token.
@@ -213,7 +197,6 @@ public class OpaqueTokenIntrospectionFilter extends OncePerRequestFilter {
                     identity.user(), identity.tenant(),
                     identity.groups()), response);
         } finally {
-            if (userContext != null) userContext.clear();
             SecurityContextHolder.clearContext();
         }
     }

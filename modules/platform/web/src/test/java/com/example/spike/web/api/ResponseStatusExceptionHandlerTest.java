@@ -17,9 +17,10 @@ import org.springframework.web.server.ResponseStatusException;
  * The advice carries the exception's own status to the client. Losing it to
  * response.sendError costs the caller a 401 with a Bearer challenge.
  */
-class ApiErrorStatusHandlerTest {
+class ResponseStatusExceptionHandlerTest {
 
-    private final ApiErrorHandler handler = new ApiErrorHandler();
+    private final ResponseStatusExceptionHandler handler =
+            new ResponseStatusExceptionHandler();
 
     private ResponseEntity<Map<String, Object>> handle(int status,
             String reason) {

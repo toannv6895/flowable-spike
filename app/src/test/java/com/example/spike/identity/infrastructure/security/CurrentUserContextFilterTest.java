@@ -32,8 +32,7 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 
 /**
  * The identity filters are the only place a request principal is minted
- * outside the dev profile: a verified BFF session, Bearer JWT or
- * introspected opaque token must publish a {@code CurrentUserContext}
+ * outside the dev profile: a verified BFF session or Bearer JWT must publish a {@code CurrentUserContext}
  * principal built from server-side data, and must take it back off the
  * pooled thread on every exit path (normal return or throw).
  */
