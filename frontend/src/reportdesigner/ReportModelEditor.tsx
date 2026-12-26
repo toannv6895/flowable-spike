@@ -13,12 +13,14 @@ import { usePublishEditorVersion } from "../components/editorVersion";
 import { useSaveAllRegistration } from "../components/saveAll";
 import ReportDesigner, { type ReportExportFormat } from "./ReportDesigner";
 import {
-  createEmptyReport, migrateFlowLayout,
+  createEmptyReport, mergeAclEntries, migrateFlowLayout,
+  permissionsFromAclEntries,
 } from "./designerModel";
 import {
-  downloadBlob, fetchPagelessRows, fetchReportDataset,
-  parseReportDefinition, printBlob, publishReport, renderReport,
-  renderReportWithMeta, saveReportDraft,
+  downloadBlob, fetchPagelessRows, fetchReportAcl,
+  fetchReportDataset, parseReportDefinition, printBlob,
+  publishReport, renderReport, renderReportWithMeta,
+  replaceReportAcl, saveReportDraft,
 } from "./reportApi";
 import { sampleValue } from "./designerModel";
 import type { DatasetField, ReportDefinition } from "./reportTypes";
@@ -64,6 +66,11 @@ export function ReportModelEditor({ identity, model, saveTabId,
       "report:report:view", "design:report:view", "design:model:view",
     ]));
   const locale = useLocale();
+  // ACL replacement is tenant-admin only on the server; the
+  // designer section mirrors that instead of collecting edits
+  // the save would refuse.
+  const canManageReportAcl = (identity.groups ?? "")
+    .split(",").map((g) => g.trim()).includes("admin");
   const [dataSources, setDataSources] =
     useState<{ key: string; labels?: Record<string, string> }[]>([]);
   const [subreportOptions, setSubreportOptions] =
@@ -86,6 +93,26 @@ export function ReportModelEditor({ identity, model, saveTabId,
         setDefinition(parsed);
         setVersion(full.version);
         setSavedJson(JSON.stringify(parsed));
+        // Stored ACL is the enforced truth; surface its group
+        // allows in the designer when the definition carries no
+        // permissions block yet. savedJson moves with it, so
+        // opening the report is not itself an unsaved edit.
+        if (!parsed.permissions) {
+          fetchReportAcl(identity, parsed.key)
+            .then((entries) => {
+              if (cancelled) return;
+              const permissions = permissionsFromAclEntries(entries);
+              if (!permissions) return;
+              const withAcl = { ...parsed, permissions };
+              setDefinition((current) => current
+                && JSON.stringify(current) === JSON.stringify(parsed)
+                ? withAcl : current);
+              setSavedJson((current) => current
+                === JSON.stringify(parsed)
+                ? JSON.stringify(withAcl) : current);
+            })
+            .catch(() => undefined);
+        }
       })
       .catch((e: unknown) => {
         if (cancelled) return;
@@ -126,6 +153,18 @@ export function ReportModelEditor({ identity, model, saveTabId,
     [definition, savedJson]);
   useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
 
+  // Permissions authored in the designer only take effect via
+  // the ACL store; sync on save/publish (admin only, deny and
+  // per-user entries preserved). A refused sync fails the save
+  // loudly instead of leaving a metadata-only illusion.
+  const syncAcl = useCallback(async (def: ReportDefinition) => {
+    if (!canManageReportAcl || def.permissions === undefined) return;
+    const existing = await fetchReportAcl(identity, def.key)
+      .catch(() => []);
+    await replaceReportAcl(identity, def.key,
+      mergeAclEntries(existing, def.permissions));
+  }, [identity, canManageReportAcl]);
+
   const save = useCallback(async () => {
     if (!definition) return;
     setSaving(true);
@@ -135,6 +174,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
       // Keep the report-store draft in sync: render-by-key and
       // subreports resolve from there, not the design model.
       await saveReportDraft(identity, definition);
+      await syncAcl(definition);
       setVersion(saved.version);
       setSavedJson(JSON.stringify(definition));
       toastSuccess(t('reportPanels.modelSaved'));
@@ -144,7 +184,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
     } finally {
       setSaving(false);
     }
-  }, [definition, identity, model, version]);
+  }, [definition, identity, model, version, syncAcl]);
 
   useSaveAllRegistration(saveTabId, model.name, dirty, save);
 
@@ -159,6 +199,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
         setSavedJson(JSON.stringify(definition));
       }
       await saveReportDraft(identity, definition);
+      await syncAcl(definition);
       await publishReport(identity, definition.key);
       toastSuccess(t('reportPanels.modelPublished'));
     } catch (e) {
@@ -166,7 +207,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
     } finally {
       setSaving(false);
     }
-  }, [definition, dirty, identity, model, version]);
+  }, [definition, dirty, identity, model, version, syncAcl]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -279,6 +320,12 @@ export function ReportModelEditor({ identity, model, saveTabId,
             ...current.dataset,
             sourceType: "RECORD_TYPE",
             sourceKey,
+            // Child rows/sort/filters referenced the old source;
+            // keeping them would fail validation or, worse,
+            // bind same-named fields of the new source.
+            detail: undefined,
+            sort: undefined,
+            filters: undefined,
             fields: catalog.map((f) => ({
               key: f.key,
               label: f.label,
@@ -297,6 +344,9 @@ export function ReportModelEditor({ identity, model, saveTabId,
           ...current.dataset,
           sourceType: "RECORD_TYPE",
           sourceKey,
+          detail: undefined,
+          sort: undefined,
+          filters: undefined,
           fields: def.fields
             .filter((f) => f.kind === "SCALAR")
             .map((f) => ({
@@ -346,6 +396,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
       }))}
       onDataSourceChange={(key) => void onDataSourceChange(key)}
       pagelessFeed={pagelessFeed}
+      canManageReportAcl={canManageReportAcl}
       subreportOptions={subreportOptions.map((o) => ({
         key: o.key,
         label: o.labels?.[locale] ?? o.labels?.vi ?? o.labels?.en ?? o.key,

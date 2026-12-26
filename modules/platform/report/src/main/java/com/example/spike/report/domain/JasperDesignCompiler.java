@@ -343,8 +343,17 @@ public final class JasperDesignCompiler {
         for (Map<String, Object> style : styles) {
             JRDesignStyle jr = new JRDesignStyle();
             jr.setName(str(style.get("key")));
-            jr.setFontName(FONT_FAMILY);
-            jr.setPdfFontName(FONT_FAMILY);
+            // Bundled-font allowlist (validator rejects the rest):
+            // an authored family must print, not silently fall
+            // back to the default set.
+            String fontFamily = str(style.get("fontFamily"));
+            if (fontFamily == null || !java.util.Set.of(
+                    FONT_FAMILY, "DejaVu Sans",
+                    "Noto Emoji").contains(fontFamily)) {
+                fontFamily = FONT_FAMILY;
+            }
+            jr.setFontName(fontFamily);
+            jr.setPdfFontName(fontFamily);
             jr.setPdfEncoding("UTF-8");
             if (style.get("fontSizePt") instanceof Number n) {
                 jr.setFontSize(n.floatValue());

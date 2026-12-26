@@ -2,6 +2,7 @@ import { Identity } from "../api/types";
 import { sanitizeApiErrorMessage } from "../api/errorSanitize";
 import { identityHeaders } from "../formspike/api";
 import type { ReportDefinition } from "./reportTypes";
+import type { ReportAclEntry } from "./designerModel";
 import type {
   PagelessFeedPage, PagelessFeedRequest,
 } from "./pagelessWindow";
@@ -183,6 +184,34 @@ export async function publishReport(
     });
   return response.json() as Promise<{
     version?: number; status?: string }>;
+}
+
+/** Stored per-report ACL. The definition's permissions block is
+ *  metadata only; this store is what the server enforces.
+ *  Replace is tenant-admin only server-side. */
+export async function fetchReportAcl(
+  identity: Identity, key: string,
+): Promise<ReportAclEntry[]> {
+  const response = await reportFetch(identity,
+    `/definitions/${encodeURIComponent(key)}/acl`,
+    { method: "GET" });
+  const body = await response.json() as {
+    entries?: ReportAclEntry[];
+  };
+  return Array.isArray(body.entries) ? body.entries : [];
+}
+
+export async function replaceReportAcl(
+  identity: Identity, key: string, entries: ReportAclEntry[],
+): Promise<ReportAclEntry[]> {
+  const response = await reportFetch(identity,
+    `/definitions/${encodeURIComponent(key)}/acl`, {
+      method: "PUT", body: JSON.stringify({ entries }),
+    });
+  const body = await response.json() as {
+    entries?: ReportAclEntry[];
+  };
+  return Array.isArray(body.entries) ? body.entries : entries;
 }
 
 export async function validateReport(
