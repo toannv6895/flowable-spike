@@ -141,14 +141,16 @@ export function formatPresets(): { value: string; label: string }[] {
 /** @deprecated Prefer formatPresets(); kept live for direct readers. */
 export const FORMAT_PRESETS = liveArray(formatPresets);
 
+// Server allowlist only (ReportParameterPolicy.TYPES): offering
+// SELECT/MONEY here produced definitions the validator refuses.
 const PARAM_TYPE_KEYS: Record<string, ModelMessageKey> = {
   STRING: "reportDesigner.fieldTypeString",
   NUMBER: "reportDesigner.fieldTypeNumber",
-  MONEY: "reportDesigner.fieldTypeMoney",
   BOOLEAN: "reportDesigner.fieldTypeBoolean",
   DATE: "reportDesigner.fieldTypeDate",
   DATETIME: "reportDesigner.fieldTypeDateTime",
-  SELECT: "reportDesigner.paramTypeSelect",
+  ENUM: "reportDesigner.paramTypeSelect",
+  RECORD_REF: "reportDesigner.paramTypeRecordRef",
   IMAGE_REF: "reportDesigner.paramTypeImage",
 };
 

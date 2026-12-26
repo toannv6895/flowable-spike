@@ -32,7 +32,9 @@ import {
   ensurePagelessView, moveBand, normalizeSearch, patchElementStyle,
   parseSampleJson, previewExpression, removeBand, setPagelessEnabled,
   removeElements, removeTotal, resetElementStyle, resizeElement,
-  effectiveGroupPageBreakPolicy, sampleValue, setGroupDisplayMode, setGroups, setStaticImage, snapRect,
+  effectiveGroupPageBreakPolicy, patchVariable, sampleValue,
+  setDynamicColumn, setGroupDisplayMode, setGroups,
+  setPermissionGroups, setStaticImage, snapRect,
   updateBand, updateElement,
   validateLocal, type Aggregate, type ElementRef, type Guide,
   type LocalIssue, type ResizeHandle, type TemplateKey,
@@ -59,13 +61,16 @@ import {
 } from "./elementCatalog";
 import {
   BARCODE_SYMBOLOGIES, CHART_TYPES, CROSSTAB_AGGREGATIONS,
-  MATRIX_AGGREGATIONS,
+  FILTER_OPERATORS, MATRIX_AGGREGATIONS, PERMISSION_GROUPS_KEY,
+  REPORT_FONT_FAMILIES, REPORT_PERMISSION_ACTIONS,
+  VARIABLE_CALCULATIONS, VARIABLE_EVALUATION_TIMES,
+  VARIABLE_SCOPES,
   mm, pageSizeMm, printableHeightMm, printableWidthMm, tableCellCss,
   tableStyleOf,
   type ElementType, type Expression, type ReportBand,
   type ColumnGroup, type ReportDefinition, type ReportElement,
-  type ReportParameter, type TableBorderPreset, type TableProps,
-  type TableStyleProps, type TableWrapMode,
+  type ReportParameter, type ReportVariable,
+  type TableBorderPreset, type TableProps, type TableStyleProps, type TableWrapMode,
 } from "./reportTypes";
 import {
   addColumnGroup, contentProfileFromRows, effectiveAlign,
@@ -130,6 +135,10 @@ export type ReportDesignerProps = {
    * cursor); khong co thi viewer chi du lieu mau co nhan. */
   pagelessFeed?: PagelessFeedFn;
   subreportOptions?: { key: string; label: string }[];
+  /** Tenant admin: may edit the per-report ACL. The server
+   *  refuses ACL replacement for anyone else, so the section
+   *  renders read-only instead of collecting a doomed edit. */
+  canManageReportAcl?: boolean;
 };
 
 type Mode = "design" | "pageless" | "preview";
@@ -192,7 +201,7 @@ export default function ReportDesigner({
   previewUrl = null, previewLoading = false, previewError = null,
   previewMode = null,
   dataSources = [], onDataSourceChange, pagelessFeed,
-  subreportOptions = [],
+  subreportOptions = [], canManageReportAcl = false,
 }: ReportDesignerProps) {
   useLocale();
   const locked = readOnly || permissionDenied;
@@ -273,6 +282,8 @@ export default function ReportDesigner({
   const [templatePending, setTemplatePending] =
     useState<TemplateKey | null>(null);
   const [paramDraft, setParamDraft] = useState<ReportParameter | null>(null);
+  const [variableDraft, setVariableDraft] =
+    useState<ReportVariable | null>(null);
   const [exprTarget, setExprTarget] = useState<{
     title: string; initial?: Expression | null; allowAggregate?: boolean;
     apply: (expr: Expression | undefined) => void;
@@ -623,7 +634,7 @@ export default function ReportDesigner({
   });
 
   useModalFocusTrap(exportOpen || templatePending != null
-    || paramDraft != null || jumpOpen || shortcutsOpen || totalOpen);
+    || paramDraft != null || variableDraft != null || jumpOpen || shortcutsOpen || totalOpen);
 
   const fields = value.dataset.fields.filter((f) => !fieldQuery
     || normalizeSearch(`${f.label} ${f.key}`)
@@ -1558,6 +1569,181 @@ export default function ReportDesigner({
           </button>
         ))}
       </div>
+      <details className="rd-advanced" open={!!value.dataset.detail}>
+        <summary>{t('reportDesigner.detailRows')}</summary>
+        {value.dataset.detail ? (
+          <div className="rd-wizard-single">
+            <label className="rd-row">
+              <span>{t('reportDesigner.detailChildField')}</span>
+              <Input size="small" disabled={locked}
+                aria-label={t('reportDesigner.detailChildField')}
+                value={value.dataset.detail.childField}
+                onChange={(e) => emit({ ...value, dataset: {
+                  ...value.dataset,
+                  detail: { ...value.dataset.detail!,
+                    childField: e.target.value },
+                } }, false)} />
+            </label>
+            <div className="rd-group-title">
+              {t('reportDesigner.detailFieldsCount',
+                [value.dataset.detail.fields.length])}
+            </div>
+            {value.dataset.detail.fields.map((field, i) => (
+              <div key={i} className="rd-prop-list-row"
+                style={{ flexWrap: "wrap" }}>
+                <Input size="small" className="rd-grow" disabled={locked}
+                  aria-label={t('reportDesigner.detailFieldKey', [i + 1])}
+                  value={field.key}
+                  onChange={(e) => emit({ ...value, dataset: {
+                    ...value.dataset,
+                    detail: { ...value.dataset.detail!,
+                      fields: value.dataset.detail!.fields.map(
+                        (f, j) => j === i
+                          ? { ...f, key: e.target.value } : f) },
+                  } }, false)} />
+                <Input size="small" className="rd-grow" disabled={locked}
+                  aria-label={t('reportDesigner.detailFieldLabel', [i + 1])}
+                  value={field.label}
+                  onChange={(e) => emit({ ...value, dataset: {
+                    ...value.dataset,
+                    detail: { ...value.dataset.detail!,
+                      fields: value.dataset.detail!.fields.map(
+                        (f, j) => j === i
+                          ? { ...f, label: e.target.value } : f) },
+                  } }, false)} />
+                <Select size="small" disabled={locked}
+                  aria-label={t('reportDesigner.detailFieldType', [i + 1])}
+                  value={field.type}
+                  options={Object.entries(FIELD_TYPE_LABEL)
+                    .map(([v, label]) => ({ value: v, label }))}
+                  onChange={(type) => emit({ ...value, dataset: {
+                    ...value.dataset,
+                    detail: { ...value.dataset.detail!,
+                      fields: value.dataset.detail!.fields.map(
+                        (f, j) => j === i ? { ...f, type } : f) },
+                  } })} />
+                <Checkbox disabled={locked}
+                  checked={field.sensitive ?? false}
+                  aria-label={t('reportDesigner.detailFieldSensitive')}
+                  onChange={(e) => emit({ ...value, dataset: {
+                    ...value.dataset,
+                    detail: { ...value.dataset.detail!,
+                      fields: value.dataset.detail!.fields.map(
+                        (f, j) => j === i
+                          ? { ...f,
+                              sensitive: e.target.checked || undefined }
+                          : f) },
+                  } })}>
+                  {t('reportDesigner.detailFieldSensitive')}
+                </Checkbox>
+                <Button size="small" type="text" danger disabled={locked}
+                  aria-label={t('reportDesigner.removeDetailField', [i + 1])}
+                  icon={<DeleteOutlined aria-hidden />}
+                  onClick={() => emit({ ...value, dataset: {
+                    ...value.dataset,
+                    detail: { ...value.dataset.detail!,
+                      fields: value.dataset.detail!.fields
+                        .filter((_f, j) => j !== i) },
+                  } })} />
+              </div>
+            ))}
+            <div className="rd-inline rd-prop-actions">
+              <Button size="small" disabled={locked}
+                icon={<PlusOutlined aria-hidden />}
+                onClick={() => emit({ ...value, dataset: {
+                  ...value.dataset,
+                  detail: { ...value.dataset.detail!,
+                    fields: [...value.dataset.detail!.fields, {
+                      key: `detailField${value.dataset.detail!.fields.length + 1}`,
+                      label: "", type: "STRING" as const,
+                    }] },
+                } })}>
+                {t('reportDesigner.addDetailField')}
+              </Button>
+              <Button size="small" danger disabled={locked}
+                onClick={() => emit({ ...value, dataset: {
+                  ...value.dataset, detail: undefined,
+                } })}>
+                {t('reportDesigner.clearDetailRows')}
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <Button size="small" disabled={locked}
+            icon={<PlusOutlined aria-hidden />}
+            onClick={() => emit({ ...value, dataset: {
+              ...value.dataset,
+              detail: { childField: "lines", fields: [{
+                key: "detailField1", label: "",
+                type: "STRING" as const,
+              }] },
+            } })}>
+            {t('reportDesigner.addDetailField')}
+          </Button>
+        )}
+      </details>
+      <details className="rd-advanced"
+        open={(value.dataset.filters ?? []).length > 0}>
+        <summary>{t('reportDesigner.datasetFilters')}</summary>
+        <div className="rd-wizard-single">
+          {(value.dataset.filters ?? []).map((filter, i) => (
+            <div key={i} className="rd-prop-list-row">
+              <Select size="small" className="rd-grow" showSearch
+                disabled={locked}
+                aria-label={t('reportDesigner.filterField', [i + 1])}
+                value={filter.field || undefined}
+                options={value.dataset.fields.map((f) => ({
+                  value: f.key, label: f.label }))}
+                onChange={(field) => emit({ ...value, dataset: {
+                  ...value.dataset,
+                  filters: (value.dataset.filters ?? []).map(
+                    (f, j) => j === i ? { ...f, field } : f),
+                } })} />
+              <Select size="small" disabled={locked}
+                aria-label={t('reportDesigner.filterOperator', [i + 1])}
+                value={filter.operator}
+                options={FILTER_OPERATORS.map((op) => ({
+                  value: op, label: op }))}
+                onChange={(operator) => emit({ ...value, dataset: {
+                  ...value.dataset,
+                  filters: (value.dataset.filters ?? []).map(
+                    (f, j) => j === i ? { ...f, operator } : f),
+                } })} />
+              <Select size="small" className="rd-grow" showSearch
+                disabled={locked}
+                aria-label={t('reportDesigner.filterParameter', [i + 1])}
+                value={filter.parameter || undefined}
+                options={(value.parameters ?? []).map((param) => ({
+                  value: param.key, label: param.label }))}
+                onChange={(parameter) => emit({ ...value, dataset: {
+                  ...value.dataset,
+                  filters: (value.dataset.filters ?? []).map(
+                    (f, j) => j === i ? { ...f, parameter } : f),
+                } })} />
+              <Button size="small" type="text" danger disabled={locked}
+                aria-label={t('reportDesigner.removeDatasetFilter', [i + 1])}
+                icon={<DeleteOutlined aria-hidden />}
+                onClick={() => emit({ ...value, dataset: {
+                  ...value.dataset,
+                  filters: (value.dataset.filters ?? [])
+                    .filter((_f, j) => j !== i),
+                } })} />
+            </div>
+          ))}
+          <Button size="small" disabled={locked}
+            icon={<PlusOutlined aria-hidden />}
+            onClick={() => emit({ ...value, dataset: {
+              ...value.dataset,
+              filters: [...(value.dataset.filters ?? []), {
+                field: value.dataset.fields[0]?.key ?? "",
+                operator: "EQ" as const,
+                parameter: value.parameters?.[0]?.key ?? "",
+              }],
+            } })}>
+            {t('reportDesigner.addDatasetFilter')}
+          </Button>
+        </div>
+      </details>
       <div className="rd-sample-box">
         <div className="rd-group-title rd-group-title-row">
           <span>{t('reportDesigner.sampleData')}</span>
@@ -1680,7 +1866,7 @@ export default function ReportDesigner({
         <>
           <div className="rd-group-title">{t('reportDesigner.totalVariables')}</div>
           {(value.variables ?? []).map((variable) => (
-            <div key={variable.key} className="rd-field"
+            <div key={variable.key} className="rd-field rd-param-row"
               title={expressionLabel(value,
                 { kind: "VARIABLE", ref: variable.key })}>
               <CalculatorOutlined aria-hidden />
@@ -1688,6 +1874,15 @@ export default function ReportDesigner({
                 {expressionLabel(value,
                   { kind: "VARIABLE", ref: variable.key })}
               </span>
+              <span className="rd-field-type">
+                {variable.calculation}
+              </span>
+              <Tooltip title={t('reportDesigner.editVariable')}>
+                <Button type="text" size="small"
+                  aria-label={`${t('reportDesigner.editVariable')} ${variable.key}`}
+                  icon={<EditOutlined aria-hidden />} disabled={locked}
+                  onClick={() => setVariableDraft({ ...variable })} />
+              </Tooltip>
             </div>
           ))}
         </>
@@ -3380,6 +3575,16 @@ export default function ReportDesigner({
                   selected.allowShrink !== false,
                   (allowShrink) => patchColumn(selectedIndex,
                     { allowShrink }))}
+                {switchRow(t('reportDesigner.dynamicColumn'),
+                  selected.dynamic ?? false,
+                  (dynamic) => patchColumn(selectedIndex,
+                    setDynamicColumn(selected, dynamic,
+                      value.dataset.fields[0]?.key)))}
+                {selected.dynamic && (
+                  <p className="rd-muted rd-prop-note">
+                    {t('reportDesigner.dynamicColumnNote')}
+                  </p>
+                )}
                 </>)}
                 {tableLevel === "headerFooter" && (<>
                 <div className="rd-prop-subhead">
@@ -4409,6 +4614,24 @@ export default function ReportDesigner({
                 <strong>{formatPreview}</strong>
               </div>
             )}
+            {propRow(t('reportDesigner.fontFamily'), (
+              <Select size="small" className="rd-grow" disabled={locked}
+                aria-label={t('reportDesigner.fontFamily')}
+                value={primaryStyle?.fontFamily ?? ""}
+                options={[
+                  { value: "",
+                    label: t('reportDesigner.fontFamilyDefault') },
+                  ...REPORT_FONT_FAMILIES.map((family) => ({
+                    value: family, label: family })),
+                ]}
+                onChange={(fontFamily) => patchStyle({
+                  fontFamily: fontFamily || undefined })} />
+            ), primaryStyle?.fontFamily
+              ? resetButton(t('reportDesigner.fontFamily'),
+                  () => patchStyle({ fontFamily: undefined }))
+              : undefined,
+            { id: "text.font-family",
+              changed: !!primaryStyle?.fontFamily })}
             {propRow(t('reportDesigner.fontSize'), (
               <InputNumber size="small" min={7} max={36} disabled={locked}
                 className="rd-grow"
@@ -4426,12 +4649,15 @@ export default function ReportDesigner({
                 aria-label={t('reportDesigner.textAlign')}
                 value={primaryStyle?.align ?? "LEFT"}
                 onChange={(align) => patchStyle({
-                  align: align as "LEFT" | "CENTER" | "RIGHT",
+                  align: align as
+                    "LEFT" | "CENTER" | "RIGHT" | "JUSTIFY",
                 })}
                 options={[
                   { value: "LEFT", icon: <AlignLeftOutlined aria-hidden /> },
                   { value: "CENTER", icon: <AlignCenterOutlined aria-hidden /> },
                   { value: "RIGHT", icon: <AlignRightOutlined aria-hidden /> },
+                  { value: "JUSTIFY",
+                    label: t('reportDesigner.alignJustify') },
                 ]} />
             ), (primaryStyle?.align ?? "LEFT") !== "LEFT"
               ? resetButton(t('reportDesigner.resetTextAlign'),
@@ -4754,6 +4980,20 @@ export default function ReportDesigner({
                 { breakAfter: e.target.checked }))}>
               {t('reportDesigner.pageBreakAfterBand')}
             </Checkbox>
+            <Checkbox disabled={locked}
+              checked={selectedBand.keepWithNext
+                ?? selectedBand.type === "GROUP_HEADER"}
+              onChange={(e) => emit(updateBand(value, selectedBand.key,
+                { keepWithNext: e.target.checked }))}>
+              {t('reportDesigner.keepWithNext')}
+            </Checkbox>
+            <Checkbox disabled={locked}
+              checked={selectedBand.keepWithPrevious
+                ?? selectedBand.type === "GROUP_FOOTER"}
+              onChange={(e) => emit(updateBand(value, selectedBand.key,
+                { keepWithPrevious: e.target.checked }))}>
+              {t('reportDesigner.keepWithPrevious')}
+            </Checkbox>
           </div>
           {expressionRow(t('reportDesigner.printWhen'), selectedBand.printWhen,
             (expr) => emit(updateBand(value, selectedBand.key,
@@ -4963,6 +5203,42 @@ export default function ReportDesigner({
         { id: "advanced.max-rows",
           changed: value.dataset.maxRows !== 10000 })}
       </details>
+      <div className="rd-prop-section"
+        data-ui-gate-prop-section="permissions">
+        <div className="rd-group-title"
+          data-ui-gate-prop-section-heading="">
+          {t('reportDesigner.permissions')}
+        </div>
+        {REPORT_PERMISSION_ACTIONS.map((action) => {
+          const label = t(({
+            view: 'reportDesigner.permissionView',
+            design: 'reportDesigner.permissionDesign',
+            publish: 'reportDesigner.permissionPublish',
+            export: 'reportDesigner.permissionExport',
+            print: 'reportDesigner.permissionPrint',
+          } as const)[action]);
+          return propRow(label, (
+            <Select size="small" className="rd-grow" mode="tags"
+              disabled={locked || !canManageReportAcl}
+              aria-label={`${t('reportDesigner.permissions')} ${label}`}
+              placeholder={t('reportDesigner.permissionGroupsPlaceholder')}
+              value={value.permissions?.[PERMISSION_GROUPS_KEY[action]]
+                ?? []}
+              options={[]}
+              onChange={(groups: string[]) => emit(
+                setPermissionGroups(value, action, groups))} />
+          ), undefined, {
+            id: `permissions.${action}`,
+            changed: (value.permissions
+              ?.[PERMISSION_GROUPS_KEY[action]] ?? []).length > 0,
+          });
+        })}
+        <p className="rd-muted rd-prop-note">
+          {canManageReportAcl
+            ? t('reportDesigner.permissionsNote')
+            : t('reportDesigner.permissionsAdminOnly')}
+        </p>
+      </div>
       <div className="rd-prop-section">
         <div className="rd-group-title">{t('reportDesigner.bandsInPage')}</div>
         <div className="rd-tree">
@@ -5437,7 +5713,12 @@ export default function ReportDesigner({
           .some((p) => p.key === paramDraft.key)
           ? t('reportDesigner.editParameter') : t('reportDesigner.addParameter')}
         okText={t('reportDesigner.saveParameter')} cancelText={t('reportDesigner.cancel')}
-        okButtonProps={{ disabled: !paramDraft?.label.trim() }}
+        okButtonProps={{ disabled: !paramDraft?.label.trim()
+          || (paramDraft?.type === "ENUM"
+            && (paramDraft.options ?? []).some(
+              (o) => o.value === "" || !o.label.trim()))
+          || (paramDraft?.type === "ENUM"
+            && (paramDraft.options ?? []).length === 0) }}
         onCancel={() => setParamDraft(null)}
         onOk={() => {
           if (!paramDraft) return;
@@ -5465,9 +5746,19 @@ export default function ReportDesigner({
             <label className="rd-row">
               <span>{t('reportDesigner.type')}</span>
               <Select size="small" value={paramDraft.type}
+                aria-label={t('reportDesigner.type')}
                 options={Object.entries(PARAM_TYPE_LABEL)
                   .map(([v, label]) => ({ value: v, label }))}
-                onChange={(type) => setParamDraft({ ...paramDraft, type })} />
+                onChange={(type) => setParamDraft({
+                  ...paramDraft, type,
+                  // ENUM binds only declared options; seed one
+                  // row so the closed set is authored, not implied.
+                  options: type === "ENUM"
+                    ? (paramDraft.options?.length
+                        ? paramDraft.options
+                        : [{ value: "", label: "" }])
+                    : undefined,
+                })} />
             </label>
             <label className="rd-row">
               <span>{t('reportDesigner.defaultValue')}</span>
@@ -5479,12 +5770,219 @@ export default function ReportDesigner({
                   defaultValue: e.target.value || undefined,
                 })} />
             </label>
+            {paramDraft.type === "ENUM" && (
+              <>
+                <div className="rd-group-title">
+                  {t('reportDesigner.paramOptions')}
+                </div>
+                {(paramDraft.options ?? []).map((option, i) => (
+                  <div key={i} className="rd-prop-list-row">
+                    <Input size="small" className="rd-grow"
+                      aria-label={t('reportDesigner.paramOptionValue', [i + 1])}
+                      value={String(option.value)}
+                      onChange={(e) => setParamDraft({
+                        ...paramDraft,
+                        options: (paramDraft.options ?? []).map(
+                          (o, j) => j === i
+                            ? { ...o, value: e.target.value } : o),
+                      })} />
+                    <Input size="small" className="rd-grow"
+                      aria-label={t('reportDesigner.paramOptionLabel', [i + 1])}
+                      value={option.label}
+                      onChange={(e) => setParamDraft({
+                        ...paramDraft,
+                        options: (paramDraft.options ?? []).map(
+                          (o, j) => j === i
+                            ? { ...o, label: e.target.value } : o),
+                      })} />
+                    <Button size="small" type="text" danger
+                      aria-label={t('reportDesigner.removeParamOption', [i + 1])}
+                      icon={<DeleteOutlined aria-hidden />}
+                      onClick={() => setParamDraft({
+                        ...paramDraft,
+                        options: (paramDraft.options ?? [])
+                          .filter((_o, j) => j !== i),
+                      })} />
+                  </div>
+                ))}
+                <Button size="small" icon={<PlusOutlined aria-hidden />}
+                  onClick={() => setParamDraft({
+                    ...paramDraft,
+                    options: [...(paramDraft.options ?? []),
+                      { value: "", label: "" }],
+                  })}>
+                  {t('reportDesigner.addParamOption')}
+                </Button>
+              </>
+            )}
+            <label className="rd-row">
+              <span>{t('reportDesigner.paramFilterField')}</span>
+              <Select size="small" allowClear showSearch
+                aria-label={t('reportDesigner.paramFilterField')}
+                placeholder={t('reportDesigner.paramFilterNone')}
+                value={paramDraft.filter?.field}
+                options={value.dataset.fields.map((f) => ({
+                  value: f.key, label: f.label }))}
+                onChange={(field) => setParamDraft({
+                  ...paramDraft,
+                  filter: field
+                    ? { field, op: paramDraft.filter?.op ?? "EQ" }
+                    : undefined,
+                })} />
+            </label>
+            {paramDraft.filter && (
+              <label className="rd-row">
+                <span>{t('reportDesigner.paramFilterOp')}</span>
+                <Select size="small"
+                  aria-label={t('reportDesigner.paramFilterOp')}
+                  value={paramDraft.filter.op}
+                  options={FILTER_OPERATORS.map((op) => ({
+                    value: op, label: op }))}
+                  onChange={(op) => setParamDraft({
+                    ...paramDraft,
+                    filter: { ...paramDraft.filter!, op },
+                  })} />
+              </label>
+            )}
             <Checkbox checked={paramDraft.required}
               onChange={(e) => setParamDraft({
                 ...paramDraft, required: e.target.checked,
               })}>
               {t('reportDesigner.requiredForPreview')}
             </Checkbox>
+            <Checkbox checked={paramDraft.sensitive ?? false}
+              onChange={(e) => setParamDraft({
+                ...paramDraft,
+                sensitive: e.target.checked || undefined,
+              })}>
+              {t('reportDesigner.paramSensitive')}
+            </Checkbox>
+          </div>
+        )}
+      </Modal>
+      <Modal open={variableDraft != null}
+        title={t('reportDesigner.editVariable')}
+        okText={t('reportDesigner.saveParameter')}
+        cancelText={t('reportDesigner.cancel')}
+        onCancel={() => setVariableDraft(null)}
+        onOk={() => {
+          if (!variableDraft) return;
+          emit(patchVariable(value, variableDraft.key, variableDraft));
+          setVariableDraft(null);
+        }}>
+        {variableDraft && (
+          <div className="rd-wizard-single">
+            <p className="rd-muted">
+              {expressionLabel(value,
+                { kind: "VARIABLE", ref: variableDraft.key })}
+            </p>
+            <label className="rd-row">
+              <span>{t('reportDesigner.variableCalculation')}</span>
+              <Select size="small" value={variableDraft.calculation}
+                aria-label={t('reportDesigner.variableCalculation')}
+                options={VARIABLE_CALCULATIONS.map((calculation) => ({
+                  value: calculation,
+                  label: calculation === "NONE"
+                    ? t('reportDesigner.calculationNone')
+                    : AGGREGATE_LABEL[calculation] ?? calculation,
+                }))}
+                onChange={(calculation) => setVariableDraft({
+                  ...variableDraft, calculation })} />
+            </label>
+            <label className="rd-row">
+              <span>{t('reportDesigner.variableResetScope')}</span>
+              <Select size="small" value={variableDraft.resetScope}
+                aria-label={t('reportDesigner.variableResetScope')}
+                options={VARIABLE_SCOPES.map((scope) => ({
+                  value: scope,
+                  label: t(scope === "REPORT"
+                    ? 'reportDesigner.scopeReport'
+                    : scope === "PAGE"
+                      ? 'reportDesigner.scopePage'
+                      : 'reportDesigner.scopeGroup'),
+                }))}
+                onChange={(resetScope) => setVariableDraft({
+                  ...variableDraft, resetScope,
+                  resetGroup: resetScope === "GROUP"
+                    ? variableDraft.resetGroup
+                      ?? value.groups?.[0]?.key
+                    : undefined,
+                })} />
+            </label>
+            {variableDraft.resetScope === "GROUP" && (
+              <label className="rd-row">
+                <span>{t('reportDesigner.variableResetGroup')}</span>
+                <Select size="small" value={variableDraft.resetGroup}
+                  aria-label={t('reportDesigner.variableResetGroup')}
+                  placeholder={t('reportDesigner.chooseGroup')}
+                  options={(value.groups ?? []).map((group) => ({
+                    value: group.key,
+                    label: group.label
+                      ?? fieldLabel(value, group.field),
+                  }))}
+                  onChange={(resetGroup) => setVariableDraft({
+                    ...variableDraft, resetGroup })} />
+              </label>
+            )}
+            <label className="rd-row">
+              <span>{t('reportDesigner.variableIncrementScope')}</span>
+              <Select size="small"
+                value={variableDraft.incrementScope ?? ""}
+                aria-label={t('reportDesigner.variableIncrementScope')}
+                options={[
+                  { value: "",
+                    label: t('reportDesigner.scopeRecord') },
+                  ...VARIABLE_SCOPES.map((scope) => ({
+                    value: scope,
+                    label: t(scope === "REPORT"
+                      ? 'reportDesigner.scopeReport'
+                      : scope === "PAGE"
+                        ? 'reportDesigner.scopePage'
+                        : 'reportDesigner.scopeGroup'),
+                  })),
+                ]}
+                onChange={(incrementScope) => setVariableDraft({
+                  ...variableDraft,
+                  incrementScope: incrementScope || undefined,
+                  incrementGroup: incrementScope === "GROUP"
+                    ? variableDraft.incrementGroup
+                      ?? value.groups?.[0]?.key
+                    : undefined,
+                })} />
+            </label>
+            {variableDraft.incrementScope === "GROUP" && (
+              <label className="rd-row">
+                <span>{t('reportDesigner.variableIncrementGroup')}</span>
+                <Select size="small"
+                  value={variableDraft.incrementGroup}
+                  aria-label={t('reportDesigner.variableIncrementGroup')}
+                  placeholder={t('reportDesigner.chooseGroup')}
+                  options={(value.groups ?? []).map((group) => ({
+                    value: group.key,
+                    label: group.label
+                      ?? fieldLabel(value, group.field),
+                  }))}
+                  onChange={(incrementGroup) => setVariableDraft({
+                    ...variableDraft, incrementGroup })} />
+              </label>
+            )}
+            <label className="rd-row">
+              <span>{t('reportDesigner.variableEvaluationTime')}</span>
+              <Select size="small" value={variableDraft.evaluationTime}
+                aria-label={t('reportDesigner.variableEvaluationTime')}
+                options={VARIABLE_EVALUATION_TIMES.map((time) => ({
+                  value: time,
+                  label: t(time === "NOW"
+                    ? 'reportDesigner.evaluationNow'
+                    : time === "PAGE"
+                      ? 'reportDesigner.scopePage'
+                      : time === "GROUP"
+                        ? 'reportDesigner.scopeGroup'
+                        : 'reportDesigner.scopeReport'),
+                }))}
+                onChange={(evaluationTime) => setVariableDraft({
+                  ...variableDraft, evaluationTime })} />
+            </label>
           </div>
         )}
       </Modal>

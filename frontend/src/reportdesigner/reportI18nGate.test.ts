@@ -334,7 +334,7 @@ describe("model labels follow the current locale", () => {
     expect(FORMAT_PRESETS[0].label).toBe("Mặc định");
     expect(PAGELESS_ROW_OPTIONS[1].label).toBe("1.000 dòng");
     expect(Object.entries(PARAM_TYPE_LABEL)).toContainEqual(
-      ["SELECT", "Chọn một"]);
+      ["ENUM", "Chọn một"]);
 
     setLocale("en");
     expect(BAND_LABEL.DETAIL).toBe("Detail");
@@ -350,7 +350,7 @@ describe("model labels follow the current locale", () => {
     expect(FORMAT_PRESETS[0].label).toBe("Default");
     expect(PAGELESS_ROW_OPTIONS[1].label).toBe("1,000 rows");
     expect(Object.entries(PARAM_TYPE_LABEL)).toContainEqual(
-      ["SELECT", "Single choice"]);
+      ["ENUM", "Single choice"]);
     // Unknown keys stay undefined so `?? fallback` callers work.
     expect(PARAM_TYPE_LABEL.NOPE).toBeUndefined();
   });

@@ -425,6 +425,11 @@ export type ReportBand = {
   printWhen?: Expression;
   repeatOnNewPage?: boolean;
   keepTogether?: boolean;
+  /** Orphan control (compiler): a group header keeps with the
+   *  first detail row and a group footer with the last one by
+   *  default; explicit false opts out. Absent = default on. */
+  keepWithNext?: boolean;
+  keepWithPrevious?: boolean;
   breakBefore?: boolean;
   breakAfter?: boolean;
 };
@@ -439,15 +444,41 @@ export type DatasetField = {
   source?: string;
 };
 
+/** Parameter types the server allowlists (ReportParameterPolicy).
+ *  ENUM binds only declared option values; RECORD_REF/IMAGE_REF
+ *  are resolved server-side, never free-form class names. */
+export type ReportParameterType =
+  | "STRING" | "NUMBER" | "BOOLEAN" | "DATE" | "DATETIME"
+  | "ENUM" | "RECORD_REF" | "IMAGE_REF";
+
+export const REPORT_PARAMETER_TYPES: ReportParameterType[] = [
+  "STRING", "NUMBER", "BOOLEAN", "DATE", "DATETIME",
+  "ENUM", "RECORD_REF", "IMAGE_REF",
+];
+
+export type ParameterOption = {
+  value: string | number | boolean;
+  label: string;
+};
+
+export type FilterOperator =
+  | "EQ" | "NE" | "LT" | "LTE" | "GT" | "GTE"
+  | "CONTAINS" | "STARTS_WITH";
+
+export const FILTER_OPERATORS: FilterOperator[] = [
+  "EQ", "NE", "LT", "LTE", "GT", "GTE", "CONTAINS", "STARTS_WITH",
+];
+
 export type ReportParameter = {
   key: string;
   label: string;
-  type: string;
+  type: ReportParameterType | string;
   required: boolean;
   defaultValue?: string | number | boolean | null;
-  options?: { value: string | number | boolean; label: string }[];
+  /** ENUM only: the closed value set the server binds against. */
+  options?: ParameterOption[];
   sensitive?: boolean;
-  filter?: { field: string; op: string };
+  filter?: { field: string; op: FilterOperator | string };
 };
 
 export type GroupPageBreakPolicy =
@@ -472,17 +503,48 @@ export type ReportGroup = {
   mergeColumnKeys?: string[];
 };
 
+export type VariableCalculation =
+  | "SUM" | "COUNT" | "AVERAGE" | "MIN" | "MAX" | "NONE";
+export const VARIABLE_CALCULATIONS: VariableCalculation[] = [
+  "SUM", "COUNT", "AVERAGE", "MIN", "MAX", "NONE",
+];
+
+/** Reset/increment scope (Jasper resetType/incrementType).
+ *  GROUP requires the matching group key; absent incrementScope
+ *  increments per record (compiler default NONE). */
+export type VariableScope = "REPORT" | "PAGE" | "GROUP";
+export const VARIABLE_SCOPES: VariableScope[] = [
+  "REPORT", "PAGE", "GROUP",
+];
+
+export type VariableEvaluationTime =
+  | "NOW" | "PAGE" | "GROUP" | "REPORT";
+export const VARIABLE_EVALUATION_TIMES: VariableEvaluationTime[] = [
+  "NOW", "PAGE", "GROUP", "REPORT",
+];
+
 export type ReportVariable = {
   key: string;
-  calculation: string;
-  resetScope: string;
+  calculation: VariableCalculation | string;
+  resetScope: VariableScope | string;
   resetGroup?: string;
-  evaluationTime: string;
+  incrementScope?: VariableScope | string;
+  incrementGroup?: string;
+  evaluationTime: VariableEvaluationTime | string;
   expression: Expression;
 };
 
+/** Bundled print fonts only (fonts/report/report-fonts.xml).
+ *  Anything else is rejected by both validators: a free-form
+ *  family would silently fall back at print time. */
+export const REPORT_FONT_FAMILIES = [
+  "Report Sans", "DejaVu Sans", "Noto Emoji",
+] as const;
+export type ReportFontFamily = typeof REPORT_FONT_FAMILIES[number];
+
 export type ReportStyle = {
   key: string;
+  fontFamily?: ReportFontFamily | string;
   fontSizePt?: number;
   bold?: boolean;
   italic?: boolean;
@@ -511,6 +573,50 @@ export type ReportViews = {
   pageless?: PagelessView;
 };
 
+/** Master-detail child rows: childField is the source field
+ *  holding the child list; detail field keys join the dataset
+ *  field set and must not collide with header fields. */
+export type DatasetDetail = {
+  childField: string;
+  fields: DatasetField[];
+};
+
+/** Fixed dataset filter bound to a declared parameter; values
+ *  bind server-side, never concatenated into a query. */
+export type DatasetFilter = {
+  field: string;
+  operator: FilterOperator | string;
+  parameter: string;
+};
+
+/** Per-report group ACL as authored in the designer. This block
+ *  is metadata in the definition; enforcement lives in the
+ *  server ACL store, which the host syncs on save/publish
+ *  (tenant-admin only). Once any entry exists, an action with
+ *  no allow group is denied for non-admins (fail-closed). */
+export type ReportPermissions = {
+  viewGroups?: string[];
+  designGroups?: string[];
+  publishGroups?: string[];
+  exportGroups?: string[];
+  printGroups?: string[];
+};
+
+export const REPORT_PERMISSION_ACTIONS = [
+  "view", "design", "publish", "export", "print",
+] as const;
+export type ReportPermissionAction =
+  typeof REPORT_PERMISSION_ACTIONS[number];
+
+export const PERMISSION_GROUPS_KEY: Record<
+  ReportPermissionAction, keyof ReportPermissions> = {
+  view: "viewGroups",
+  design: "designGroups",
+  publish: "publishGroups",
+  export: "exportGroups",
+  print: "printGroups",
+};
+
 export type ReportDefinition = {
   schemaVersion: 1;
   key: string;
@@ -533,20 +639,16 @@ export type ReportDefinition = {
     fields: DatasetField[];
     /** Master-detail: dòng con của chứng từ; khóa ra gộp vào
      * tập trường dataset, source là trường thật của dòng con. */
-    detail?: { childField: string; fields: DatasetField[] };
+    detail?: DatasetDetail;
     sort?: { field: string; direction: "ASC" | "DESC" }[];
-    filters?: {
-      field: string;
-      operator: "EQ" | "NE" | "LT" | "LTE" | "GT" | "GTE"
-        | "CONTAINS" | "STARTS_WITH";
-      parameter: string;
-    }[];
+    filters?: DatasetFilter[];
   };
   parameters?: ReportParameter[];
   groups?: ReportGroup[];
   variables?: ReportVariable[];
   styles?: ReportStyle[];
   bands: ReportBand[];
+  permissions?: ReportPermissions;
   /** Canonical flow-layout marker (server migration writes it;
    *  absent = legacy absolute-band definition). */
   layout?: { version: 2; mode: "FLOW" };
