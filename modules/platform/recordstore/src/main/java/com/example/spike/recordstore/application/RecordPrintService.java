@@ -190,28 +190,49 @@ public class RecordPrintService {
         List<List<PrintRenderView.PrintField>> childRows = new ArrayList<>();
         List<PrintRenderView.PrintField> totals = new ArrayList<>();
         if (template.childField() != null) {
-            RecordPage children = store.children(actor, id,
-                    template.childField(),
-                    new RecordQuery(null, List.of(), null,
-                            ReportLimits.MAX_PRINT_CHILD_ROWS, null));
             FieldDef childDef = definition.field(template.childField());
             String childType = childDef == null || childDef.child() == null
                     ? null : childDef.child().childTypeKey();
             RecordTypeDefinition childDefinition = childType == null
                     ? null
                     : store.definition(actor, childType).orElse(null);
+            // D3: đọc hết dòng con theo trang keyset trong trần
+            // governor — một trang bị cắt từng in thiếu dòng và tổng
+            // tiền nhỏ hơn thực tế. Vượt trần là lỗi rõ, không âm
+            // thầm in dữ liệu thiếu.
             Map<String, BigDecimal> sums = new LinkedHashMap<>();
-            for (RecordView child : children.items()) {
-                childRows.add(printFields(actor, childDefinition,
-                        template.childFields(), child.data()));
-                for (String totalField : template.totalFields()) {
-                    BigDecimal value = decimal(
-                            child.data().get(totalField));
-                    if (value != null) {
-                        sums.merge(totalField, value, BigDecimal::add);
+            String cursor = null;
+            int fetched = 0;
+            do {
+                RecordPage children = store.children(actor, id,
+                        template.childField(),
+                        new RecordQuery(null, List.of(), cursor,
+                                ReportLimits.MAX_PRINT_CHILD_ROWS,
+                                null));
+                if (children.totalCount()
+                        > ReportLimits.MAX_PRINT_CHILD_ROWS) {
+                    throw RecordReportService.invalid(
+                            "Đơn có " + children.totalCount()
+                                    + " dòng con, vượt trần in "
+                                    + ReportLimits.MAX_PRINT_CHILD_ROWS
+                                    + " dòng — không in bảng thiếu");
+                }
+                for (RecordView child : children.items()) {
+                    childRows.add(printFields(actor, childDefinition,
+                            template.childFields(), child.data()));
+                    for (String totalField : template.totalFields()) {
+                        BigDecimal value = decimal(
+                                child.data().get(totalField));
+                        if (value != null) {
+                            sums.merge(totalField, value,
+                                    BigDecimal::add);
+                        }
                     }
                 }
-            }
+                fetched += children.items().size();
+                cursor = children.nextCursor();
+            } while (cursor != null && fetched < ReportLimits
+                    .MAX_PRINT_CHILD_ROWS);
             for (String totalField : template.totalFields()) {
                 if (!sums.containsKey(totalField)) {
                     continue;

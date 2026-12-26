@@ -262,8 +262,8 @@ class RecordPrintServiceChildRowsTest {
                 "order_print", "order", ORDER_ID);
         assertEquals(250, view.childRows().size());
         assertEquals(1, view.totals().size());
-        assertEquals(new BigDecimal("2502.50"),
-                new BigDecimal(view.totals().get(0).value()));
+        assertEquals(0, new BigDecimal("2502.50").compareTo(
+                new BigDecimal(view.totals().get(0).value())));
         assertTrue(store.childrenCalls >= 2,
                 "phải đọc quá một trang dòng con");
     }
