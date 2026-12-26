@@ -84,7 +84,7 @@ describe('shell hash -> area (U7)', () => {
   it('corrects broken task links and leaves valid urls untouched', () => {
     expect(resolveHashArea('#/tasks/nope')).toEqual(
       { area: 'work', hash: '#/tasks/open', badLink: true });
-    expect(resolveHashArea('#/tasks/mine').badLink ?? false).toBe(false);
+    expect(resolveHashArea('#/tasks/mine')?.badLink).toBe(false);
     expect(resolveHashArea('#/loan/dashboard')?.hash).toBe('#/loan/dashboard');
   });
 
