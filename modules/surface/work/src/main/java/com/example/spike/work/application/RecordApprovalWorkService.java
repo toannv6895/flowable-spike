@@ -32,6 +32,7 @@ import com.example.spike.recordstore.api.ErrorCodes;
 import com.example.spike.recordstore.api.RecordApprovalBindings;
 import com.example.spike.recordstore.api.RecordApprovals;
 import com.example.spike.recordstore.api.RecordCommands;
+import com.example.spike.recordstore.api.RecordPage;
 import com.example.spike.recordstore.api.RecordQuery;
 import com.example.spike.recordstore.api.RecordStore;
 import com.example.spike.recordstore.api.RecordStoreException;
@@ -57,6 +58,10 @@ public class RecordApprovalWorkService implements InitializingBean {
     private static final Logger LOG = LoggerFactory
             .getLogger(RecordApprovalWorkService.class);
     static final String SYNC_USER = "record-approval-sync";
+    /** Kích thước trang quét pending (= trần MAX_LIMIT của store). */
+    static final int SYNC_PAGE_SIZE = 200;
+    /** Trần số trang mỗi vòng sync để chặn lặp vô hạn khi dữ liệu tăng. */
+    static final int SYNC_PAGE_GUARD = 50;
 
     private final TaskService taskService;
     private final JdbcTemplate jdbc;
@@ -157,14 +162,45 @@ public class RecordApprovalWorkService implements InitializingBean {
             ActorContext system = systemActor(tenant);
             List<RecordView> pending;
             try {
-                // RecordQuery chi loc truong du lieu; status la cot
-                // he thong nen loc trang thai sau khi truy van.
-                pending = store.query(system, binding.typeKey(),
-                        new RecordQuery(null, List.of(), null, 500, 0))
-                        .items().stream()
-                        .filter(r -> binding.pendingStatuses()
-                                .contains(r.status()))
-                        .toList();
+                // D2: status la cot he thong nam trong
+                // SYSTEM_QUERYABLE_FIELDS nen day duoi RecordQuery
+                // (IN) duoc, van qua dung mot cong predicate hang
+                // cua store — ABAC khong doi. Di het trang keyset vi
+                // store cat limit ve MAX_LIMIT 200: loc bo nho sau
+                // mot trang lam roi ban ghi pending ngoai batch.
+                pending = new ArrayList<>();
+                Set<String> seenIds = new LinkedHashSet<>();
+                String cursor = null;
+                for (int page = 0; page < SYNC_PAGE_GUARD; page++) {
+                    RecordPage result = store.query(system,
+                            binding.typeKey(), new RecordQuery(
+                                    new RecordQuery.FilterNode
+                                            .Comparison("status",
+                                    RecordQuery.FilterOp.IN,
+                                    binding.pendingStatuses()),
+                                    List.of(), cursor,
+                                    SYNC_PAGE_SIZE, null));
+                    for (RecordView record : result.items()) {
+                        if (!seenIds.add(record.id().toString())) {
+                            continue;
+                        }
+                        if (binding.pendingStatuses()
+                                .contains(record.status())) {
+                            pending.add(record);
+                        }
+                    }
+                    cursor = result.nextCursor();
+                    if (cursor == null) {
+                        break;
+                    }
+                }
+                if (cursor != null) {
+                    LOG.warn("record-approval sync tenant={} "
+                            + "binding={} stopped at {} pages; "
+                            + "du lieu co the nhieu hon",
+                            tenant, binding.bindingKey(),
+                            SYNC_PAGE_GUARD);
+                }
             } catch (RecordStoreException e) {
                 LOG.warn("record-approval query binding={} "
                         + "tenant={} failed: {}",
