@@ -705,7 +705,14 @@ public final class ReportFlowLayout {
         style.putIfAbsent("borderColor", DEFAULT_BORDER_COLOR);
         style.putIfAbsent("headerBackgroundColor",
                 DEFAULT_HEADER_BACKGROUND);
-        style.putIfAbsent("headerColor", DEFAULT_HEADER_COLOR);
+        // Contrast guard (QA đội C 2026-12-26): a light authored
+        // header background with no authored header colour must not
+        // inherit white text (unreadable invoice header). Derive a
+        // dark teal from background luminance; authored colour wins.
+        if (!style.containsKey("headerColor")) {
+            style.put("headerColor", headerColorFor(
+                    String.valueOf(style.get("headerBackgroundColor"))));
+        }
         style.putIfAbsent("footerBackgroundColor",
                 DEFAULT_FOOTER_BACKGROUND);
         style.putIfAbsent("footerSpacingMm", 0);
@@ -720,6 +727,24 @@ public final class ReportFlowLayout {
                 column.put(role, cell);
             }
         }
+    }
+
+    /** White on dark headers, dark teal on light headers (WCAG
+     * relative luminance threshold 0.35). */
+    static String headerColorFor(String background) {
+        if (background == null || !background.matches("#[0-9A-Fa-f]{6}")) {
+            return DEFAULT_HEADER_COLOR;
+        }
+        double luminance = 0;
+        double[] weights = {0.2126, 0.7152, 0.0722};
+        for (int i = 0; i < 3; i++) {
+            double channel = Integer.parseInt(
+                    background.substring(1 + i * 2, 3 + i * 2), 16) / 255.0;
+            channel = channel <= 0.03928 ? channel / 12.92
+                    : Math.pow((channel + 0.055) / 1.055, 2.4);
+            luminance += weights[i] * channel;
+        }
+        return luminance > 0.35 ? "#164e63" : DEFAULT_HEADER_COLOR;
     }
 
     private static Object deepCopy(Object value) {

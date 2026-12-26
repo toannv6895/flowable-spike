@@ -66,6 +66,8 @@ public final class JasperExpressionCompiler {
             case "FORMAT_NUMBER" -> MATH + ".formatNumber("
                     + compile(args.get(0), aggregateResolver)
                     + ", \"#,##0\")";
+            case "AMOUNT_WORDS_VI" -> MATH + ".amountWordsVi("
+                    + compile(args.get(0), aggregateResolver) + ")";
             case "FORMAT_DATE" -> "("
                     + compile(args.get(0), aggregateResolver)
                     + " == null ? null : "

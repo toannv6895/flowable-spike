@@ -44,7 +44,7 @@ public final class ReportExpressionAnalyzer {
             Pattern.compile("^[A-Za-z][A-Za-z0-9_]{0,63}$");
     private static final Set<String> FUNCTIONS = Set.of("SUM", "COUNT",
             "AVERAGE", "MIN", "MAX", "ROUND", "ABS", "COALESCE",
-            "FORMAT_DATE", "FORMAT_NUMBER");
+            "FORMAT_DATE", "FORMAT_NUMBER", "AMOUNT_WORDS_VI");
     public static final Set<String> AGGREGATES =
             Set.of("SUM", "COUNT", "AVERAGE", "MIN", "MAX");
     private static final Set<String> OPERATORS = Set.of("ADD", "SUBTRACT",
@@ -408,6 +408,11 @@ public final class ReportExpressionAnalyzer {
             case "FORMAT_NUMBER" -> {
                 requireNumeric(first, path, acc,
                         "FORMAT_NUMBER chỉ nhận giá trị số");
+                yield ValueType.STRING;
+            }
+            case "AMOUNT_WORDS_VI" -> {
+                requireNumeric(first, path, acc,
+                        "AMOUNT_WORDS_VI chỉ nhận giá trị số");
                 yield ValueType.STRING;
             }
             case "FORMAT_DATE" -> {

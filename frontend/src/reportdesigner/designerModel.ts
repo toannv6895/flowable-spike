@@ -38,6 +38,7 @@ import {
   type TableStylePresetKey,
 } from "./tableOps";
 import { modelMessages } from "./messages/modelMessages";
+import { amountWordsViSample } from "./messages/amountWordsVi";
 import {
   liveArray, liveRecord, modelT, type ModelMessageKey,
 } from "./messages/modelT";
@@ -921,6 +922,10 @@ export function functionCatalog(): FunctionCatalogEntry[] {
     { key: "FORMAT_DATE", label: modelT("reportDesigner.fnFormatDate"),
       description: modelT("reportDesigner.fnFormatDateDesc"),
       type: text },
+    { key: "AMOUNT_WORDS_VI",
+      label: modelT("reportDesigner.fnAmountWordsVi"),
+      description: modelT("reportDesigner.fnAmountWordsViDesc"),
+      type: text },
   ];
 }
 
@@ -1198,6 +1203,7 @@ function evalSample(
         return null;
       }
       if (expr.function === "FORMAT_NUMBER") return formatSample(Number(inner) || 0, def.locale);
+      if (expr.function === "AMOUNT_WORDS_VI") return amountWordsViSample(inner);
       return inner;
     }
     case "BINARY": {
