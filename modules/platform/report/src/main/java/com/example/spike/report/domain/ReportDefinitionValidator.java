@@ -203,7 +203,8 @@ public final class ReportDefinitionValidator {
         validateDataset(ctx, map(definition.get("dataset")));
         validateParameters(ctx, list(definition.get("parameters")));
         List<Map<String, Object>> groups = list(definition.get("groups"));
-        validateGroups(ctx, groups, map(definition.get("dataset")));
+        validateGroups(ctx, groups, map(definition.get("dataset")),
+                definition);
         validateVariables(ctx, list(definition.get("variables")));
         double printableMm = printableWidthMm(ctx, map(definition.get("page")));
         validateBands(ctx, list(definition.get("bands")), printableMm);
@@ -479,7 +480,8 @@ public final class ReportDefinitionValidator {
     }
 
     private void validateGroups(Ctx ctx, List<Map<String, Object>> groups,
-                                Map<String, Object> dataset) {
+                                Map<String, Object> dataset,
+                                Map<String, Object> definition) {
         if (groups.size() > MAX_GROUPS) {
             ctx.error("REPORT_GROUP_LIMIT", "$.groups",
                     "Báo cáo chỉ hỗ trợ tối đa " + MAX_GROUPS + " cấp nhóm");
@@ -491,7 +493,8 @@ public final class ReportDefinitionValidator {
             String groupPath = "$.groups[" + gi + "]";
             for (String key : group.keySet()) {
                 if (!Set.of("key", "field", "label", "repeatHeader",
-                        "startNewPage", "pageBreakPolicy")
+                        "startNewPage", "pageBreakPolicy",
+                        "displayMode", "mergeColumnKeys")
                         .contains(key)) {
                     ctx.error("REPORT_GROUP_PAGE_BREAK",
                             groupPath + "." + key,
@@ -543,8 +546,17 @@ public final class ReportDefinitionValidator {
                             "Cờ nhóm phải là đúng/sai");
                 }
             }
+            validateGroupDisplayMode(ctx, definition, group,
+                    groupPath, field);
         }
-        if (dataset != null && !groupFields.isEmpty()) {
+        // MERGE_ROWS imposes the group-first stable sort at render
+        // (ReportGroupMerge.sortedRows): a declared dataset sort is
+        // the within-group order there, not a contiguity contract
+        // the author must repeat. Master-detail keeps the strict
+        // sort-prefix rule.
+        boolean anyMerge = groups.stream()
+                .anyMatch(ReportGroupMerge::isMergeGroup);
+        if (!anyMerge && dataset != null && !groupFields.isEmpty()) {
             List<Map<String, Object>> sort = list(dataset.get("sort"));
             for (int i = 0; i < groupFields.size(); i++) {
                 if (i >= sort.size() || !groupFields.get(i).equals(str(sort.get(i).get("field")))) {
@@ -552,6 +564,138 @@ public final class ReportDefinitionValidator {
                             "Thứ tự sắp xếp phải bắt đầu bằng các trường nhóm theo đúng thứ tự");
                     break;
                 }
+            }
+        }
+    }
+
+    /**
+     * Group display mode contract: displayMode is MASTER_DETAIL
+     * (default, authored master header/footer bands) or MERGE_ROWS
+     * (one merged cell per group in mergeColumnKeys, no master
+     * header band). Fail-closed: an unknown mode, a merge column
+     * that does not exist / does not bind the group field / binds a
+     * sensitive or hidden or dynamic column, merge keys on a
+     * master-detail group, or a GROUP_HEADER band on a merge group
+     * are all design errors, never silently reinterpreted.
+     */
+    private void validateGroupDisplayMode(Ctx ctx,
+            Map<String, Object> definition,
+            Map<String, Object> group, String groupPath,
+            String field) {
+        Object rawMode = group.get("displayMode");
+        if (rawMode != null
+                && !ReportGroupMerge.MASTER_DETAIL.equals(rawMode)
+                && !ReportGroupMerge.MERGE_ROWS.equals(rawMode)) {
+            ctx.error("REPORT_GROUP_DISPLAY_MODE",
+                    groupPath + ".displayMode",
+                    "Kiểu hiển thị nhóm chỉ nhận MASTER_DETAIL"
+                            + " hoặc MERGE_ROWS");
+            return;
+        }
+        Object rawKeys = group.get("mergeColumnKeys");
+        if (!ReportGroupMerge.isMergeGroup(group)) {
+            if (rawKeys instanceof List<?> keys && !keys.isEmpty()) {
+                ctx.error("REPORT_GROUP_MERGE_COLUMN",
+                        groupPath + ".mergeColumnKeys",
+                        "Chỉ nhóm MERGE_ROWS mới khai cột gộp");
+            } else if (rawKeys != null
+                    && !(rawKeys instanceof List<?>)) {
+                ctx.error("REPORT_GROUP_MERGE_COLUMN",
+                        groupPath + ".mergeColumnKeys",
+                        "Cột gộp phải là danh sách khoá cột");
+            }
+            return;
+        }
+        if (field != null && ctx.sensitiveFields.contains(field)) {
+            ctx.error("REPORT_GROUP_MERGE_COLUMN",
+                    groupPath + ".field",
+                    "Không gộp ô theo trường nhạy cảm");
+        }
+        String groupKey = str(group.get("key"));
+        boolean hasHeaderBand = list(definition.get("bands")).stream()
+                .anyMatch(band -> "GROUP_HEADER".equals(
+                        str(band.get("type")))
+                        && groupKey != null && groupKey.equals(
+                                str(band.get("groupKey"))));
+        if (hasHeaderBand) {
+            ctx.error("REPORT_GROUP_DISPLAY_MODE", groupPath,
+                    "Nhóm MERGE_ROWS không có dải đầu nhóm;"
+                            + " tên nhóm nằm trong ô gộp của bảng");
+        }
+        List<Map<String, Object>> columns =
+                ReportGroupMerge.tableColumns(definition);
+        if (columns.isEmpty()) {
+            ctx.error("REPORT_GROUP_MERGE_COLUMN", groupPath,
+                    "Nhóm MERGE_ROWS cần một bảng chi tiết"
+                            + " để gộp ô");
+            return;
+        }
+        List<String> keys = new ArrayList<>();
+        if (rawKeys == null) {
+            keys.addAll(ReportGroupMerge.mergeColumnKeys(
+                    definition, group));
+            if (keys.isEmpty()) {
+                ctx.error("REPORT_GROUP_MERGE_COLUMN",
+                        groupPath + ".mergeColumnKeys",
+                        "Không có cột bảng nào gắn trực tiếp"
+                                + " trường nhóm để gộp ô");
+                return;
+            }
+        } else if (!(rawKeys instanceof List<?> rawList)
+                || rawList.isEmpty()) {
+            ctx.error("REPORT_GROUP_MERGE_COLUMN",
+                    groupPath + ".mergeColumnKeys",
+                    "Cột gộp phải là danh sách khoá cột"
+                            + " không rỗng");
+            return;
+        } else {
+            for (Object item : rawList) {
+                if (!(item instanceof String key) || key.isBlank()) {
+                    ctx.error("REPORT_GROUP_MERGE_COLUMN",
+                            groupPath + ".mergeColumnKeys",
+                            "Khoá cột gộp phải là chữ");
+                    return;
+                }
+                if (keys.contains(key)) {
+                    ctx.error("REPORT_GROUP_MERGE_COLUMN",
+                            groupPath + ".mergeColumnKeys",
+                            "Khoá cột gộp bị trùng: " + key);
+                    return;
+                }
+                keys.add(key);
+            }
+        }
+        Map<String, Map<String, Object>> byKey =
+                new java.util.LinkedHashMap<>();
+        for (Map<String, Object> column : columns) {
+            byKey.put(str(column.get("key")), column);
+        }
+        for (String key : keys) {
+            Map<String, Object> column = byKey.get(key);
+            String path = groupPath + ".mergeColumnKeys";
+            if (column == null) {
+                ctx.error("REPORT_GROUP_MERGE_COLUMN", path,
+                        "Cột gộp không tồn tại trong bảng: " + key);
+                continue;
+            }
+            String columnField = ReportGroupMerge.columnField(column);
+            if (field == null || !field.equals(columnField)) {
+                ctx.error("REPORT_GROUP_MERGE_COLUMN", path,
+                        "Cột gộp phải gắn trực tiếp trường nhóm"
+                                + " " + field + ": " + key);
+            }
+            if (columnField != null
+                    && ctx.sensitiveFields.contains(columnField)) {
+                ctx.error("REPORT_GROUP_MERGE_COLUMN", path,
+                        "Không gộp ô theo trường nhạy cảm: " + key);
+            }
+            if (Boolean.FALSE.equals(column.get("visible"))) {
+                ctx.error("REPORT_GROUP_MERGE_COLUMN", path,
+                        "Cột gộp đang bị ẩn: " + key);
+            }
+            if (Boolean.TRUE.equals(column.get("dynamic"))) {
+                ctx.error("REPORT_GROUP_MERGE_COLUMN", path,
+                        "Cột gộp không được là cột động: " + key);
             }
         }
     }

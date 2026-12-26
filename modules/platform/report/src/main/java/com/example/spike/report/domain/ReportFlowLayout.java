@@ -197,6 +197,12 @@ public final class ReportFlowLayout {
         if (declared != null) {
             return declared;
         }
+        if (ReportGroupMerge.isMergeGroup(group)) {
+            // Merged Tên hàng rows flow continuously down the
+            // table; the master-detail new-page default would put
+            // every merged group on its own page.
+            return "CONTINUOUS";
+        }
         if (Boolean.TRUE.equals(group.get("startNewPage"))) {
             return "NEW_PAGE_PER_GROUP";
         }

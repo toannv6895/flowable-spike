@@ -216,6 +216,26 @@ public final class JasperDesignCompiler {
         }
         java.util.Set<String> tainted =
                 graph.taintedByMaskedFields(maskedFieldKeys);
+        // A merged cell is structural: masking its column would
+        // print one merged *** whose span leaks the group size.
+        Map<String, Object> mergeTable =
+                ReportGroupMerge.firstTable(definition);
+        if (mergeTable != null) {
+            java.util.List<String> maskedMerge =
+                    new java.util.ArrayList<>();
+            for (String columnKey : ReportGroupMerge
+                    .mergeColumnsByKey(definition).keySet()) {
+                if (tainted.contains("column:"
+                        + str(mergeTable.get("key")) + "."
+                        + columnKey)
+                        || tainted.contains("field:" + columnKey)) {
+                    maskedMerge.add("merge:" + columnKey);
+                }
+            }
+            if (!maskedMerge.isEmpty()) {
+                throw new MaskedDependency(maskedMerge);
+            }
+        }
         finalVariables = ReportFinalTotals.finalVariableKeys(definition);
         JasperDesign design = new JasperDesign();
         design.setName(str(definition.get("key")));
@@ -231,7 +251,7 @@ public final class JasperDesignCompiler {
         addStyles(design, list(definition.get("styles")));
         Map<String, Object> dataset = map(definition.get("dataset"));
         addFields(design, dataset, graph);
-        addSortFields(design, dataset);
+        addSortFields(design, definition, dataset);
         addParameters(design, list(definition.get("parameters")), graph);
         addHiddenParameters(design, definition);
         if (!asSubreport) {
@@ -389,9 +409,43 @@ public final class JasperDesignCompiler {
         };
     }
 
-    private void addSortFields(JasperDesign design, Map<String, Object> dataset)
+    private void addSortFields(JasperDesign design,
+                               Map<String, Object> definition,
+                               Map<String, Object> dataset)
             throws JRException {
+        // MERGE_ROWS: Jasper must not undo the renderer's stable
+        // group-first ordering with a secondary-only sort, so the
+        // group fields lead the sort fields (declared direction
+        // when present) and the declared sort orders within group.
+        java.util.Set<String> emitted = new java.util.HashSet<>();
+        if (ReportGroupMerge.hasMergeGroup(definition)) {
+            Map<String, String> declared = new LinkedHashMap<>();
+            for (Map<String, Object> sort
+                    : list(dataset.get("sort"))) {
+                declared.putIfAbsent(str(sort.get("field")),
+                        str(sort.get("direction")));
+            }
+            for (Map<String, Object> group
+                    : ReportGroupMerge.groups(definition)) {
+                String field = str(group.get("field"));
+                if (field == null || !emitted.add(field)
+                        || !design.getFieldsMap()
+                                .containsKey(field)) {
+                    continue;
+                }
+                JRDesignSortField jr = new JRDesignSortField();
+                jr.setName(field);
+                jr.setType(SortFieldTypeEnum.FIELD);
+                jr.setOrder("DESC".equals(declared.get(field))
+                        ? SortOrderEnum.DESCENDING
+                        : SortOrderEnum.ASCENDING);
+                design.addSortField(jr);
+            }
+        }
         for (Map<String, Object> sort : list(dataset.get("sort"))) {
+            if (emitted.contains(str(sort.get("field")))) {
+                continue;
+            }
             JRDesignSortField jr = new JRDesignSortField();
             jr.setName(str(sort.get("field")));
             jr.setType(SortFieldTypeEnum.FIELD);
@@ -450,7 +504,9 @@ public final class JasperDesignCompiler {
             String policy = groupPageBreakPolicy(group, definition,
                     groups);
             jr.setReprintHeaderOnEachPage(
-                    !Boolean.FALSE.equals(group.get("repeatHeader")));
+                    !ReportGroupMerge.isMergeGroup(group)
+                            && !Boolean.FALSE.equals(
+                                    group.get("repeatHeader")));
             jr.setStartNewPage("NEW_PAGE_PER_GROUP".equals(policy));
             // Orphan control: a group header must not strand at a page
             // bottom without a detail row, and a group footer must not
@@ -2187,10 +2243,13 @@ public final class JasperDesignCompiler {
                     rowNumberExpression(ctx, element), originX, y,
                     sttWidth, height, detailStyle, "#,##0", "CENTER",
                     element);
+            stt.setKey(ReportGroupMerge.DETAIL_KEY_PREFIX + "__stt");
             applyTableCell(stt, style, CellRole.DETAIL, true,
                     leaves.isEmpty());
             group.accept(stt);
         }
+        Map<String, String> mergeColumns = ReportGroupMerge
+                .mergeColumnsByKey(ctx.definition());
         for (int i = 0; i < leaves.size(); i++) {
             ReportColumnLayout.Leaf leaf = leaves.get(i);
             Map<String, Object> column = byKey.get(leaf.key());
@@ -2226,6 +2285,21 @@ public final class JasperDesignCompiler {
             applyTableCell(field, style, CellRole.DETAIL,
                     i == 0 && sttWidth == 0, i == leaves.size() - 1,
                     str(column.get("verticalAlign")), column);
+            String mergeGroup = mergeColumns.get(leaf.key());
+            if (mergeGroup != null) {
+                // MERGE_ROWS anchor: value prints once per group,
+                // no top/bottom pen inside the span; the print
+                // post-process stretches it over the group rows
+                // and closes the boundary border.
+                field.setKey(ReportGroupMerge.MERGE_KEY_PREFIX
+                        + leaf.key() + ":" + mergeGroup);
+                field.setPrintRepeatedValues(false);
+                field.getLineBox().getTopPen().setLineWidth(0f);
+                field.getLineBox().getBottomPen().setLineWidth(0f);
+            } else {
+                field.setKey(ReportGroupMerge.DETAIL_KEY_PREFIX
+                        + leaf.key());
+            }
             group.accept(field);
         }
     }
@@ -2273,6 +2347,7 @@ public final class JasperDesignCompiler {
                     originX, groupHeight, sttWidth,
                     headerLines * rowHeight, "base", "CENTER", null,
                     style.headerBold());
+            label.setKey("thead:__stt");
             applyTableCell(label, style, CellRole.HEADER, true,
                     leaves.isEmpty());
             band.addElement(label);
@@ -2286,6 +2361,7 @@ public final class JasperDesignCompiler {
                     Math.max(1, depthLines[span.depth()])
                             * groupRowHeight,
                     "base", "CENTER", null, style.headerBold());
+            label.setKey("thead:__span");
             applyTableCell(label, style, CellRole.HEADER,
                     span.xMm() <= 0 && sttWidth == 0,
                     span.xMm() + span.widthMm() >= totalMm - 0.01);
@@ -2317,6 +2393,7 @@ public final class JasperDesignCompiler {
                         net.sf.jasperreports.engine.type.TextAdjustEnum
                                 .SCALE_FONT);
             }
+            label.setKey("thead:" + leaf.key());
             applyTableCell(label, style, CellRole.HEADER,
                     i == 0 && sttWidth == 0, i == leaves.size() - 1,
                     str(column.get("verticalAlign")), column);
@@ -2444,6 +2521,8 @@ public final class JasperDesignCompiler {
             if (labelExpression != null) {
                 label.setBold(style.footerBold());
             }
+            label.setKey((groupFooter ? "gsubtotal:" : "tfoot:")
+                    + "__label");
             applyTableCell(label, style, CellRole.FOOTER, true,
                     labelSpan >= leaves.size());
             band.addElement(label);
@@ -2456,6 +2535,8 @@ public final class JasperDesignCompiler {
             blank.setWidth(sttWidth);
             blank.setHeight(height);
             blank.setStyleNameReference("base");
+            blank.setKey((groupFooter ? "gsubtotal:" : "tfoot:")
+                    + "__stt");
             applyTableCell(blank, style, CellRole.FOOTER, true,
                     leaves.isEmpty());
             band.addElement(blank);
@@ -2488,6 +2569,8 @@ public final class JasperDesignCompiler {
                     // total on every page, not a running subtotal.
                     field.setEvaluationTime(EvaluationTimeEnum.REPORT);
                 }
+                field.setKey((groupFooter ? "gsubtotal:" : "tfoot:")
+                        + leaf.key());
                 applyTableCell(field, style, CellRole.FOOTER,
                         i == 0 && sttWidth == 0,
                         i == leaves.size() - 1,
@@ -2504,6 +2587,8 @@ public final class JasperDesignCompiler {
                 blank.setWidth(cell.width());
                 blank.setHeight(height);
                 blank.setStyleNameReference("base");
+                blank.setKey((groupFooter ? "gsubtotal:" : "tfoot:")
+                        + leaf.key());
                 applyTableCell(blank, style, CellRole.FOOTER,
                         i == 0 && sttWidth == 0,
                         i == leaves.size() - 1,
@@ -2639,6 +2724,15 @@ public final class JasperDesignCompiler {
         for (Object element : existing.getElements()) {
             below.addElement((JRDesignElement) element);
         }
+        // Draw/document order must match visual order: PDF text
+        // extraction and DOCX table rows follow element order, so
+        // a merged Cộng row above an authored Ghi chú must also
+        // precede it in the band element list.
+        below.getChildren().sort(java.util.Comparator
+                .comparingInt(child -> child instanceof JRDesignElement e
+                        ? e.getY() : 0)
+                .thenComparingInt(child -> child instanceof JRDesignElement e
+                        ? e.getX() : 0));
         return below;
     }
 
@@ -2710,8 +2804,13 @@ public final class JasperDesignCompiler {
         if (table == null || !hasFooter(table, "groupFooterExpression")) {
             return existing;
         }
-        return mergeBelow(existing,
-                tableFooterBand(ctx, table, true, groupKey));
+        // The Cộng subtotal row belongs to the table geometry and
+        // sits immediately under the detail rows; the authored
+        // group footer (Ghi chú) follows below it, never above.
+        JRDesignBand merged = mergeBelow(
+                tableFooterBand(ctx, table, true, groupKey), existing);
+        merged.setSplitType(existing.getSplitType());
+        return merged;
     }
 
     /**
