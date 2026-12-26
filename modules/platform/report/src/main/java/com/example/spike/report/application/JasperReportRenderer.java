@@ -22,6 +22,8 @@ import com.example.spike.report.domain.ElementImages;
 import com.example.spike.report.domain.JasperDesignCompiler;
 import com.example.spike.report.domain.ReportDefinitionValidator;
 import com.example.spike.report.domain.ReportFinalTotals;
+import com.example.spike.report.domain.ReportContentProfile;
+import com.example.spike.report.domain.ReportFlowLayout;
 
 import net.sf.jasperreports.engine.DefaultJasperReportsContext;
 import net.sf.jasperreports.engine.JRException;
@@ -217,6 +219,9 @@ public final class JasperReportRenderer {
     // (giu tu report-designer 4503e956, them tran 64 entry): preview
     // lap lai khong compile JRXML + javac moi lan.
     private static final int COMPILE_CACHE_MAX = 64;
+    private static final java.util.concurrent.locks.ReentrantLock
+            COMPILE_LOCK = new java.util.concurrent.locks
+                    .ReentrantLock();
     private static final java.util.concurrent.ConcurrentHashMap<String,
             JasperReport> COMPILE_CACHE =
             new java.util.concurrent.ConcurrentHashMap<>();
@@ -728,6 +733,11 @@ public final class JasperReportRenderer {
                                 java.util.Set<String> chain,
                                 java.util.Set<String> maskedFieldKeys)
             throws JRException {
+        // Legacy definitions print through the canonical flow
+        // layout: migrate once at the render boundary (idempotent)
+        // so validation, compilation and totals all see the same
+        // geometry the designer canvas shows.
+        definition = ReportFlowLayout.migrate(definition);
         String sourceType = definition.get("dataset")
                 instanceof Map<?, ?> ds
                 ? String.valueOf(ds.get("sourceType")) : "";
@@ -765,7 +775,9 @@ public final class JasperReportRenderer {
             }
         }
         JasperReport report = compiledReport(definition, format,
-                maskedFieldKeys, depth > 0);
+                maskedFieldKeys, depth > 0,
+                ReportContentProfile.profile(definition, rows,
+                        maskedFieldKeys));
         Map<String, Object> bound = ReportParameters.bind(
                 definition, parameters);
         Map<String, Object> params = new HashMap<>(bound);
@@ -948,10 +960,16 @@ public final class JasperReportRenderer {
     private JasperReport compiledReport(
             Map<String, Object> definition, Format format,
             java.util.Set<String> maskedFieldKeys,
-            boolean asSubreport)
+            boolean asSubreport,
+            Map<String, Map<String, ReportContentProfile
+                    .ColumnContent>> contentProfile)
             throws JRException {
+        // Content geometry is part of the compiled design: the
+        // cache key carries the rounded profile, so two datasets
+        // with different money magnitudes never share a layout.
         String cacheKey = compileCacheKey(definition, format,
-                maskedFieldKeys) + (asSubreport ? ":sub" : "");
+                maskedFieldKeys) + (asSubreport ? ":sub" : "")
+                + ":content=" + contentProfile;
         JasperReport cached = COMPILE_CACHE.get(cacheKey);
         if (cached != null) {
             return cached;
@@ -965,7 +983,7 @@ public final class JasperReportRenderer {
         try {
             design = new JasperDesignCompiler()
                     .compile(definition, maskedFieldKeys,
-                            asSubreport);
+                            asSubreport, contentProfile);
         } catch (JasperDesignCompiler.MaskedDependency masked) {
             throw new InvalidDefinition(List.of(new ReportValidationError(
                     "REPORT_MASKED_AGGREGATE", "$.bands",
@@ -975,8 +993,18 @@ public final class JasperReportRenderer {
                             + "qua tổng hoặc tỷ lệ")));
         }
         applyGovernors(design, format);
-        JasperReport report =
-                JasperCompileManager.compileReport(design);
+        // Jasper's class compiler writes a temp .class named from
+        // the report name; concurrent compiles of the same report
+        // with different content geometry collide on that file
+        // ("Error loading byte data"). Serialize the compile step
+        // only; design building and filling stay parallel.
+        JasperReport report;
+        COMPILE_LOCK.lock();
+        try {
+            report = JasperCompileManager.compileReport(design);
+        } finally {
+            COMPILE_LOCK.unlock();
+        }
         int maxPages = effectiveMaxPages(format);
         report.getPropertiesMap().setProperty(
                 MaxPagesGovernor.PROPERTY_MAX_PAGES_ENABLED,
@@ -1272,11 +1300,18 @@ public final class JasperReportRenderer {
                                     ? java.util.Set.of()
                                     : input.maskedFields());
                     params.put("__sub_" + key,
-                            compiledReport(input.definition(), format,
+                            compiledReport(
+                                    ReportFlowLayout.migrate(
+                                            input.definition()),
+                                    format,
                                     input.maskedFields() == null
                                             ? java.util.Set.of()
                                             : input.maskedFields(),
-                                    true));
+                                    true,
+                                    ReportContentProfile.profile(
+                                            input.definition(),
+                                            input.rows(),
+                                            input.maskedFields())));
                     @SuppressWarnings("unchecked")
                     Collection<Map<String, ?>> data =
                             (Collection<Map<String, ?>>)

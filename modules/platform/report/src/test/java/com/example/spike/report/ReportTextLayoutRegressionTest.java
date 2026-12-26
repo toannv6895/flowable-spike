@@ -171,7 +171,8 @@ class ReportTextLayoutRegressionTest {
             }
         }
 
-        // Số âm rất lớn: một dòng, font co vừa cột hẹp 22mm, không mất đuôi.
+        // Số âm rất lớn: một dòng, cột tiền mở rộng theo nội dung
+        // rồi font co vừa phần còn lại, không mất đuôi.
         List<JRPrintText> amounts = all.stream()
                 .filter(t -> "-123.456.789.012.345".equals(t.getFullText()))
                 .toList();
@@ -179,7 +180,7 @@ class ReportTextLayoutRegressionTest {
         for (JRPrintText amount : amounts) {
             assertTrue(amount.getHeight() <= 18,
                     "số lớn một dòng, height=" + amount.getHeight());
-            assertTrue(amount.getFontSize() <= 5.9f,
+            assertTrue(amount.getFontSize() <= 8.5f,
                     "font co vừa cột, size=" + amount.getFontSize());
         }
     }

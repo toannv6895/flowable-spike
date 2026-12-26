@@ -70,6 +70,23 @@ public final class ReportTableLayout {
                                List<Map<String, Object>> datasetFields,
                                double landscapeUsableMm, double quantumMm,
                                double usableOverrideMm) {
+        return parse(tableElement, datasetFields, landscapeUsableMm,
+                quantumMm, usableOverrideMm, Map.of());
+    }
+
+    /**
+     * Content-aware parse: measured column content (full dataset
+     * at export, sample at preview) drives width redistribution
+     * in the solver. Empty profile = authored-width solving, the
+     * designer/validator path. {@code widthMode: AUTHORED} on the
+     * table opts out even when a profile is supplied.
+     */
+    public static Parsed parse(Map<String, Object> tableElement,
+                               List<Map<String, Object>> datasetFields,
+                               double landscapeUsableMm, double quantumMm,
+                               double usableOverrideMm,
+                               Map<String, ReportContentProfile
+                                       .ColumnContent> content) {
         Map<String, Object> table = map(tableElement.get("table"));
         double usableMm = usableOverrideMm > 0 ? usableOverrideMm
                 : lengthMm(map(tableElement.get("width")));
@@ -140,7 +157,8 @@ public final class ReportTableLayout {
             checkCellContract(column, diagnostics);
             if (Boolean.TRUE.equals(column.get("dynamic"))) {
                 ReportColumnLayout.Column template =
-                        spec(column, sensitiveFields, cellPaddingMm, true);
+                        spec(column, sensitiveFields, cellPaddingMm, true,
+                                null, null);
                 List<ReportColumnLayout.Column> expanded =
                         ReportColumnLayout.expandDynamic(template,
                                 dynamicFields, explicitFieldKeys,
@@ -181,19 +199,14 @@ public final class ReportTableLayout {
                     columns.add(copy);
                     // Text leaves absorb surplus when the template
                     // declared no flex weight (designer mirror).
-                    if (column.get("flexWeight") == null
+                    double flex = column.get("flexWeight") == null
                             && leafField != null
                             && "STRING".equals(
-                                    str(leafField.get("type")))) {
-                        specs.add(new ReportColumnLayout.Column(
-                                leaf.key(), leaf.label(), leaf.minMm(),
-                                leaf.preferredMm(), leaf.fixed(), 1,
-                                leaf.allowWrap(), leaf.allowShrink(),
-                                leaf.visible(), leaf.sensitive(),
-                                leaf.maxMm()));
-                    } else {
-                        specs.add(leaf);
-                    }
+                                    str(leafField.get("type")))
+                            ? 1 : leaf.flexWeight();
+                    specs.add(withContent(leaf, flex,
+                            content.get(leaf.key()),
+                            shrinkPriority(column, leafField)));
                 }
             } else {
                 if (str(column.get("align")) == null) {
@@ -215,8 +228,12 @@ public final class ReportTableLayout {
                 } else {
                     columns.add(column);
                 }
+                Map<String, Object> boundField = fieldByKey.get(
+                        str(map(column.get("expression")).get("ref")));
                 specs.add(spec(column, sensitiveFields, cellPaddingMm,
-                        false));
+                        false,
+                        content.get(str(column.get("key"))),
+                        boundField));
             }
         }
         if (specs.size() > MAX_COLUMNS) {
@@ -304,9 +321,47 @@ public final class ReportTableLayout {
         return "LEFT";
     }
 
+    /** Shrink priority: formatted numbers/dates give width back
+     *  last (0), one-line text next (1), wrapping text first (2).
+     *  An authored {@code shrinkPriority} always wins. */
+    static int shrinkPriority(Map<String, Object> column,
+                              Map<String, Object> field) {
+        if (column.get("shrinkPriority") instanceof Number n) {
+            return Math.max(0, Math.min(2, n.intValue()));
+        }
+        String format = str(column.get("format"));
+        String type = field == null ? null : str(field.get("type"));
+        boolean numeric = "NUMBER".equals(type)
+                || "MONEY".equals(type)
+                || "DATE".equals(type) || "DATETIME".equals(type)
+                || (format != null && (format.contains("#")
+                        || format.contains("%")
+                        || format.contains("yyyy")));
+        if (numeric) {
+            return 0;
+        }
+        return "WRAP".equals(wrapMode(column)) ? 2 : 1;
+    }
+
+    private static ReportColumnLayout.Column withContent(
+            ReportColumnLayout.Column leaf, double flexWeight,
+            ReportContentProfile.ColumnContent content,
+            int shrinkPriority) {
+        return new ReportColumnLayout.Column(
+                leaf.key(), leaf.label(), leaf.minMm(),
+                leaf.preferredMm(), leaf.fixed(), flexWeight,
+                leaf.allowWrap(), leaf.allowShrink(), leaf.visible(),
+                leaf.sensitive(), leaf.maxMm(), leaf.explicitMin(),
+                content == null ? 0 : content.desiredMm(),
+                content == null ? 0 : content.floorMm(),
+                shrinkPriority);
+    }
+
     private static ReportColumnLayout.Column spec(
             Map<String, Object> column, Set<String> sensitiveFields,
-            double cellPaddingMm, boolean dynamicTemplate) {
+            double cellPaddingMm, boolean dynamicTemplate,
+            ReportContentProfile.ColumnContent content,
+            Map<String, Object> boundField) {
         double width = lengthMm(map(column.get("width")));
         double preferred = column.get("preferredWidth") != null
                 ? lengthMm(map(column.get("preferredWidth"))) : width;
@@ -335,7 +390,10 @@ public final class ReportTableLayout {
                 "WRAP".equals(wrap),
                 !Boolean.FALSE.equals(column.get("allowShrink")),
                 !Boolean.FALSE.equals(column.get("visible")), sensitive,
-                max, explicitMin);
+                max, explicitMin,
+                content == null ? 0 : content.desiredMm(),
+                content == null ? 0 : content.floorMm(),
+                shrinkPriority(column, boundField));
     }
 
     /** Total horizontal cell padding (mm) from table style; the

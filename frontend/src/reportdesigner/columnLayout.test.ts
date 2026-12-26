@@ -155,7 +155,7 @@ describe("column layout solver (mirror of server)", () => {
     ], 273);
     expect(layout.rowNumberMm).toBe(12);
     expect(layout.leaves[0].xMm).toBe(12);
-    expect(layout.totalMm).toBeCloseTo(174, 6); // 162 usable + 12 STT
+    expect(layout.totalMm).toBeCloseTo(162, 6); // STT inside 162 usable (server mirror)
     const span = layout.spans.find((sp) => sp.key === "g");
     expect(span?.xMm).toBe(layout.leaves[1].xMm);
     expect(span?.widthMm).toBeCloseTo(
@@ -173,7 +173,7 @@ describe("column layout solver (mirror of server)", () => {
     expect(columnContentMinMm(col("qty", 10), qty))
       .toBeGreaterThanOrEqual(15);
     expect(columnContentMinMm(col("amount", 10), money))
-      .toBeGreaterThanOrEqual(23);
+      .toBeGreaterThanOrEqual(20); // 9pt cell default
     const layout = solveTableLayout(table([
       col("name", 120, { flexWeight: 1 }),
       { ...col("qty", 10), label: "Số lượng" },

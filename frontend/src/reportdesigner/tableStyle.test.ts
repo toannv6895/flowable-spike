@@ -3,12 +3,12 @@ import { buildTableElement, createEmptyReport } from "./designerModel";
 import { tableStyleOf } from "./reportTypes";
 
 describe("table style defaults", () => {
-  it("legacy table without style renders grid + light header", () => {
+  it("legacy table without style renders grid + anchor header", () => {
     const style = tableStyleOf({ columns: [], repeatHeader: true });
     expect(style.borderPreset).toBe("GRID");
-    expect(style.headerBackgroundColor).toBe("#eef4f7");
+    expect(style.headerBackgroundColor).toBe("#0e7490");
     expect(style.zebra).toBe(false);
-    expect(style.footerSpacingMm).toBe(3);
+    expect(style.footerSpacingMm).toBe(0);
   });
 
   it("explicit style overrides only named fields", () => {
@@ -18,7 +18,7 @@ describe("table style defaults", () => {
     });
     expect(style.borderPreset).toBe("NONE");
     expect(style.zebra).toBe(true);
-    expect(style.borderColor).toBe("#cbd5e1");
+    expect(style.borderColor).toBe("#94a3b8");
   });
 
   it("new table and page number carry explicit defaults", () => {

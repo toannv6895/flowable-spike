@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  formatCellValue, layoutPercents, solveTableLayout,
+  contentProfileFromRows, formatCellValue, layoutPercents,
+  solveTableLayout,
 } from "./columnLayout";
 import { Input } from "antd";
 import {
@@ -716,9 +717,13 @@ export default function PagelessViewer({ value, parameters = {},
           expression: { kind: "FIELD" as const, ref: f.key },
         })) },
     };
+    const layoutElement = table?.columns?.length
+      ? element! : fallback;
     const layout = solveTableLayout(
-      table?.columns?.length ? element! : fallback,
-      fields, printableWidthMm(value));
+      layoutElement,
+      fields, printableWidthMm(value), 0,
+      contentProfileFromRows(layoutElement, fields,
+        elementRows.slice(0, 2000)));
     const leaves = layout.leaves;
     const showStt = layout.rowNumberMm > 0;
     const percents = layoutPercents(layout);

@@ -23,7 +23,7 @@ import java.util.regex.Pattern;
 public final class ReportDefinitionValidator {
 
     public static final int SUPPORTED_SCHEMA_VERSION = 1;
-    public static final int MAX_GROUPS = 2;
+    public static final int MAX_GROUPS = 3;
     public static final int MAX_EXPRESSION_DEPTH = 32;
     public static final int MAX_EXPRESSION_NODES = 500;
     public static final int MAX_ROWS_LIMIT = 100_000;
@@ -183,6 +183,7 @@ public final class ReportDefinitionValidator {
             ctx.error("REPORT_LOCALE", "$.locale", "Ngôn ngữ báo cáo không thuộc danh sách cho phép");
         }
         validateIdentity(ctx, definition);
+        validateLayout(ctx, definition);
         collectKeys(ctx, list(definition.get("parameters")), "$.parameters", ctx.parameters);
         for (Map<String, Object> parameter : list(definition.get("parameters"))) {
             ctx.parameterTypes.put(str(parameter.get("key")), str(parameter.get("type")));
@@ -196,6 +197,14 @@ public final class ReportDefinitionValidator {
         validateVariables(ctx, list(definition.get("variables")));
         double printableMm = printableWidthMm(ctx, map(definition.get("page")));
         validateBands(ctx, list(definition.get("bands")), printableMm);
+        // Flow-layout placement gate: overlap / band overflow /
+        // font-vs-height were invisible to the absolute-band
+        // validator, so designer canvas and PDF disagreed silently.
+        for (ReportFlowLayout.Diagnostic diagnostic
+                : ReportFlowLayout.diagnostics(definition)) {
+            ctx.error(diagnostic.code(), diagnostic.path(),
+                    diagnostic.message());
+        }
         if (ctx.expressionNodes > MAX_EXPRESSION_NODES) {
             ctx.error("REPORT_EXPRESSION_BUDGET", "$",
                     "Biểu thức vượt quá giới hạn " + MAX_EXPRESSION_NODES + " nút");
@@ -219,6 +228,23 @@ public final class ReportDefinitionValidator {
             }
         }
         return ctx.errors;
+    }
+
+    /** Optional flow-layout marker written by migration; absent
+     *  means a legacy definition, which the compiler still prints
+     *  through the same flow IR. */
+    private void validateLayout(Ctx ctx, Map<String, Object> definition) {
+        Object layout = definition.get("layout");
+        if (layout == null) {
+            return;
+        }
+        Map<String, Object> map = map(layout);
+        boolean versionOk = map.get("version") instanceof Number n
+                && n.intValue() == ReportFlowLayout.LAYOUT_VERSION;
+        if (!versionOk || !"FLOW".equals(str(map.get("mode")))) {
+            ctx.error("REPORT_LAYOUT_VERSION", "$.layout",
+                    "Phiên bản bố cục báo cáo không được hỗ trợ");
+        }
     }
 
     /** Version/status/hash shape; values themselves are server-stamped. */
@@ -1109,7 +1135,8 @@ public final class ReportDefinitionValidator {
                 Set.of("columns", "repeatHeader", "headerMode",
                         "overflowPolicy", "columnGroups", "style",
                         "rowNumber", "footerMode", "footerLabel",
-                        "groupFooterLabel", "emptyDetailRow", "rows"),
+                        "groupFooterLabel", "emptyDetailRow", "rows",
+                        "widthMode"),
                 path + ".table", "REPORT_TABLE_PROPS");
         if (table.containsKey("footerMode")
                 && !Set.of("SUMMARY", "PAGE", "NONE")
@@ -1147,6 +1174,13 @@ public final class ReportDefinitionValidator {
             ctx.error("REPORT_TABLE_PROPS", path + ".table.overflowPolicy",
                     "Cách xử lý tràn cột không thuộc danh sách cho phép");
         }
+        if (table.containsKey("widthMode")
+                && !Set.of("CONTENT", "AUTHORED")
+                        .contains(String.valueOf(table.get("widthMode")))) {
+            ctx.error("REPORT_TABLE_PROPS", path + ".table.widthMode",
+                    "Chiều rộng cột chỉ nhận theo nội dung hoặc "
+                            + "theo thiết kế");
+        }
         validateTableStyle(ctx, table, path);
         validateTableRows(ctx, table, path);
         validateColumnGroups(ctx, table.get("columnGroups"), path, 0,
@@ -1170,7 +1204,8 @@ public final class ReportDefinitionValidator {
                             "flexWeight", "allowWrap", "allowShrink",
                             "dynamic", "headerAlign", "verticalAlign",
                             "wrapMode", "colSpan", "rowSpan", "cell",
-                            "headerCell", "footerCell"),
+                            "headerCell", "footerCell",
+                            "shrinkPriority"),
                     path + ".table.columns", "REPORT_TABLE_PROPS");
             String columnKey = str(column.get("key"));
             String label = str(column.get("label"));

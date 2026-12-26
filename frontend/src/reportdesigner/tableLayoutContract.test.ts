@@ -28,7 +28,7 @@ const table = (extra: Partial<NonNullable<ReportElement["table"]>> = {}):
 
 describe("unified table layout contract", () => {
   it("measures the quantity header instead of estimating per char", () => {
-    expect(measureTextMm("Số lượng", true)).toBeGreaterThan(15);
+    expect(measureTextMm("Số lượng", true)).toBeGreaterThan(14); // 9pt
     expect(headerLines("Số lượng", 18)).toBe(2);
     expect(headerLines("Số lượng", 22)).toBe(1);
     expect(headerLines("X".repeat(90), 60)).toBeGreaterThanOrEqual(3);
@@ -42,7 +42,7 @@ describe("unified table layout contract", () => {
     expect(layout.ok).toBe(true);
     const byKey = new Map(layout.leaves.map((l) => [l.key, l]));
     expect(byKey.get("qty")!.widthMm).toBeGreaterThanOrEqual(15);
-    expect(byKey.get("amount")!.widthMm).toBeGreaterThanOrEqual(22);
+    expect(byKey.get("amount")!.widthMm).toBeGreaterThanOrEqual(20); // 9pt floor
     expect(byKey.get("itemName")!.widthMm).toBeLessThanOrEqual(130);
     expect(byKey.get("qty")!.headerAlign).toBe("CENTER");
     expect(byKey.get("qty")!.align).toBe("RIGHT");
