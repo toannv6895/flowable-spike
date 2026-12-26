@@ -8,7 +8,7 @@ import {
 import type { SlaWorkIndicator, SlaWorkStatus } from '../../api/types';
 import {
   formatDurationSeconds, slaChipLabel, slaStatusOf, slaTooltipLines,
-} from './slaIndicator';
+} from './slaLogic';
 
 const STATUS_ICON: Record<SlaWorkStatus, ReactNode> = {
   onTrack: <ClockCircleOutlined aria-hidden />,

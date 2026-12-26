@@ -30,8 +30,8 @@ import {
 } from '@ant-design/icons';
 import { parseDesignHash } from './components/designHash';
 import { isHubHash } from './components/hub/logic';
-import { parsePageHash } from './components/workspaceapp/logic';
-import { isBadTaskLink, parseTaskHash } from './components/taskLogic';
+import { HashRoute, parsePageHash, resolveHashArea, WORK_HASH } from './components/workspaceapp/logic';
+import { parseTaskHash } from './components/taskLogic';
 import { parseInspectHash } from './components/inspect/logic';
 import { EditorLoading, LocaleSelect, ToastHost } from './components/ui';
 import { DS_ANTD_THEME } from './designSystem';
@@ -92,50 +92,38 @@ function loadIdentity(): Identity {
 export default function App() {
   const [identity, setIdentity] = useState<Identity>(loadIdentity);
   const locale = useLocale();
-  // Deep-links #/<appUrl>/<pageUrl> and #/tasks/<filter>[/<taskId>]
-  // open straight into Work (cold open keeps its context).
-  const opensWork = (hash: string) =>
-    Boolean(parsePageHash(hash) || parseTaskHash(hash));
-  // A #/tasks/... link with an unknown filter is a broken task
-  // link, not Design Home: land on the default task list and say so.
-  const badTaskLink = isBadTaskLink;
+  // URL hash là nguồn sự thật cho khu vực đang hiển thị (U7): tải màn,
+  // sửa hash và back/forward đi qua cùng một bảng phân giải thuần
+  // resolveHashArea, nên #/work reload ở lại Work thay vì rơi về Design.
   const [area, setArea] = useState<Area>(
-    () => (opensWork(window.location.hash)
-      || badTaskLink(window.location.hash) ? 'work'
-      : isHubHash(window.location.hash) ? 'hub'
-        : parseInspectHash(window.location.hash) ? 'inspect'
-          : 'design'));
+    () => resolveHashArea(window.location.hash)?.area ?? 'design');
+  // Toast cho link việc hỏng do WorkPanel hiện khi list đã mount; bắn ngay
+  // lúc chờ session thì hết hạn trước khi người dùng thấy (wave1b runtime-2).
+  const applyRoute = (route: HashRoute) => {
+    if (route.badLink) {
+      sessionStorage.setItem('badTaskLinkNotice', '1');
+      window.dispatchEvent(new Event('bad-task-link'));
+    }
+    if (window.location.hash !== route.hash) {
+      window.history.replaceState(null, '', route.hash);
+    }
+    setArea(route.area);
+    if (route.area === 'design' && parseDesignHash(route.hash)) {
+      // Deep-link dán vào tab đang mở (kể cả đang ở Work): chuyển
+      // sang Design; DesignShell nghe hashchange để mở đúng model.
+      // Loại bản ghi mở màn Bản ghi, model thường mở danh sách model.
+      setDesignView(parseDesignHash(route.hash)?.type
+        === 'recordType' ? 'records' : 'models');
+    }
+  };
   useEffect(() => {
-    const fixBadTaskLink = () => {
-      if (badTaskLink(window.location.hash)) {
-        window.history.replaceState(null, '', '#/tasks/open');
-        setArea('work');
-        // Toast do WorkPanel hiện khi list đã mount; bắn ngay lúc
-        // chờ session thì hết hạn trước khi người dùng thấy
-        // (wave1b runtime-2).
-        sessionStorage.setItem('badTaskLinkNotice', '1');
-        window.dispatchEvent(new Event('bad-task-link'));
-        return true;
-      }
-      return false;
-    };
-    fixBadTaskLink();
+    const route = resolveHashArea(window.location.hash);
+    if (route) applyRoute(route);
+  }, []);
+  useEffect(() => {
     const onHashChange = () => {
-      if (fixBadTaskLink()) return;
-      if (opensWork(window.location.hash)) {
-        setArea('work');
-      } else if (isHubHash(window.location.hash)) {
-        setArea('hub');
-      } else if (parseInspectHash(window.location.hash)) {
-        setArea('inspect');
-      } else if (parseDesignHash(window.location.hash)) {
-        // Deep-link dán vào tab đang mở (kể cả đang ở Work): chuyển
-        // sang Design; DesignShell nghe hashchange để mở đúng model.
-        // Loại bản ghi mở màn Bản ghi, model thường mở danh sách model.
-        setArea('design');
-        setDesignView(parseDesignHash(window.location.hash)?.type
-          === 'recordType' ? 'records' : 'models');
-      }
+      const route = resolveHashArea(window.location.hash);
+      if (route) applyRoute(route);
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
@@ -162,13 +150,24 @@ export default function App() {
     permissionState.permissions);
   // Route guard: deep-link/khu vực hiện tại không có quyền Xem
   // thì chuyển về khu vực được phép đầu tiên, không render màn
-  // bị cấm dù chỉ một khung hình.
+  // bị cấm dù chỉ một khung hình. URL đi theo màn: hash sửa xong
+  // mới đổi area (U7).
   useEffect(() => {
     if (permissionState.status !== 'ready') return;
+    const redirect = (next: Area) => {
+      setArea(next);
+      const route = resolveHashArea(window.location.hash);
+      const target = next === 'work' ? WORK_HASH
+        : next === 'hub' ? '#/hub'
+          : next === 'inspect' ? '#/inspect' : '#/design';
+      if (!route || route.area !== next) {
+        window.history.replaceState(null, '', target);
+      }
+    };
     if (!visibleAreas[area]) {
       const next = (['work', 'design', 'hub', 'inspect'] as const)
         .find((candidate) => visibleAreas[candidate]);
-      if (next && next !== area) setArea(next);
+      if (next && next !== area) redirect(next);
     }
     if (visibleAreas.design
       && !designViews.includes(designView)
@@ -451,13 +450,26 @@ export default function App() {
           )}
           {visibleAreas.work && (
           <Btn variant="ghost" className={`tab${area === 'work' ? ' active' : ''}`}
-            onClick={() => setArea('work')}>
+            onClick={() => {
+              setArea('work');
+              // Hash theo màn (U7): từ Design hay Application page quay về
+              // inbox thì URL phải là #/work; hash việc giữ nguyên để Work
+              // mở lại đúng danh sách đang xem.
+              if (!parseTaskHash(window.location.hash)) {
+                window.history.replaceState(null, '', WORK_HASH);
+              }
+            }}>
             <InboxOutlined aria-hidden /> {tr('common.work')}
           </Btn>
           )}
           {visibleAreas.hub && (
           <Btn variant="ghost" className={`tab${area === 'hub' ? ' active' : ''}`}
-            onClick={() => setArea('hub')}>
+            onClick={() => {
+              setArea('hub');
+              if (!isHubHash(window.location.hash)) {
+                window.history.replaceState(null, '', '#/hub');
+              }
+            }}>
             <ToolOutlined aria-hidden /> {tr('common.hub')}
           </Btn>
           )}

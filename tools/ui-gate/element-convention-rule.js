@@ -6,6 +6,10 @@
 // icon-direction-state, state-geometry-stability, mock-runtime-parity.
 window.UIGateElementConventionLint = function () {
   var SPEC = {
+    'navigation-bar': [['value', 'value'], ['suffix', 'end']],
+    'record-summary': [['prefix', 'start'], ['value', 'value']],
+    'media-viewer': [['prefix', 'start'], ['value', 'value']],
+    'operations-panel': [['handle', 'start'], ['value', 'value']],
     select: [['prefix', 'start'], ['value', 'value'], ['clear', 'end'],
       ['suffix', 'end', { closed: 'chevronDown', open: 'chevronUp' }]],
     'date-picker': [['value', 'value'], ['clear', 'end'],

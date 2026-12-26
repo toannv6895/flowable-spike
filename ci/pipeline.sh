@@ -256,6 +256,7 @@ if [ -f "$SRC/frontend/package.json" ]; then
     cd "$SRC/frontend" || exit 2
     command -v npm >/dev/null || { echo "BLOCKED npm missing (set NODE_HOME)"; exit 2; }
     npm ci --no-audit --no-fund || return 1
+    npm run typecheck || return 1
     npm run build || return 1
     ls -lh dist/index.html
   }
