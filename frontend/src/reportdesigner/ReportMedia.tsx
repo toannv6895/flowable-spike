@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { QRCode } from "antd";
 import JsBarcode from "jsbarcode";
-import { barcodeValue, safeReportImageSrc } from "./reportMedia";
+import { barcodeValue, safeReportImageSrc } from "./reportMediaLogic";
 
 /**
  * Real barcode/QR/image rendering for Pageless + designer canvas.

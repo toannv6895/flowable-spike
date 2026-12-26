@@ -39,7 +39,7 @@ import {
 } from '../api/rbacPermissions';
 import {
   SLA_FILTER_OPTIONS, SlaStatusFilter,
-} from './sla/slaIndicator';
+} from './sla/slaLogic';
 import { TaskDetailPanel } from './TaskDetailPanel';
 import { NotificationInbox } from './NotificationInbox';
 import { cueTabBar, EditorLoading, InlineError, Pager, ScrollCue, TabScrollCue, tabsMoreProps, toastError, toastSuccess, toastWarning } from './ui';
