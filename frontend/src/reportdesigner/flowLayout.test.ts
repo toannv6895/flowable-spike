@@ -179,3 +179,62 @@ describe("tiered shrink order (designer mirror)", () => {
     expect(byKey.get("qty")!.widthMm).toBeLessThanOrEqual(30);
   });
 });
+
+describe("integrator mirror (slice D/E/A)", () => {
+  it("unknown layout is preserved, never downgraded", () => {
+    const def = createEmptyReport("x", "X") as ReportDefinition;
+    (def as { layout?: unknown }).layout =
+      { version: 3, mode: "FLOW" };
+    const migrated = migrateFlowLayout(def);
+    expect((migrated as { layout?: unknown }).layout)
+      .toEqual({ version: 3, mode: "FLOW" });
+  });
+
+  it("migration stamps widthMode CONTENT, keeps AUTHORED", () => {
+    const def = createEmptyReport("x", "X");
+    const detail = def.bands.find((b) => b.type === "DETAIL")!;
+    detail.elements.push(tableElement(undefined));
+    const migrated = migrateFlowLayout(def);
+    const table = migrated.bands.find((b) => b.type === "DETAIL")!
+      .elements.find((e) => e.type === "TABLE")!.table!;
+    expect(table.widthMode).toBe("CONTENT");
+    const authored = createEmptyReport("y", "Y");
+    authored.bands.find((b) => b.type === "DETAIL")!
+      .elements.push(tableElement("AUTHORED"));
+    expect(migrateFlowLayout(authored).bands
+      .find((b) => b.type === "DETAIL")!.elements
+      .find((e) => e.type === "TABLE")!.table!.widthMode)
+      .toBe("AUTHORED");
+  });
+
+  it("subtotal label substitutes {group}, appends multi-level", async () => {
+    const { subtotalLabelText } = await import("./designerModel");
+    expect(subtotalLabelText("Cộng {group}", "HD-001", false))
+      .toBe("Cộng HD-001");
+    expect(subtotalLabelText("Cộng", "2026-12", true))
+      .toBe("Cộng 2026-12");
+    expect(subtotalLabelText("Cộng chứng từ", "HD-001", false))
+      .toBe("Cộng chứng từ");
+  });
+
+  it("intrinsic segments break SKU, never money/date", async () => {
+    const { intrinsicSegments } = await import("./columnLayout");
+    expect(intrinsicSegments("HD-2026/001-A"))
+      .toEqual(["HD-", "2026/001-", "A"]);
+    expect(intrinsicSegments("987.654.321.000"))
+      .toEqual(["987.654.321.000"]);
+    expect(intrinsicSegments("31/12/2026")).toEqual(["31/12/2026"]);
+  });
+
+  it("solver warns FLOOR_OVERFLOW when floors exceed usable", () => {
+    const element = tableElement();
+    const rows = Array.from({ length: 20 }, () => ({
+      item: "HD-2026/001-A màn hình cong siêu rộng",
+      qty: 9, amount: 987_654_321_000,
+    }));
+    const profile = contentProfileFromRows(element, fields, rows);
+    const layout = solveTableLayout(element, fields, 273, 25, profile);
+    expect(layout.diagnostics.some(
+      (d) => d.code === "FLOOR_OVERFLOW" && !d.error)).toBe(true);
+  });
+});

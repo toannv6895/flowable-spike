@@ -387,8 +387,8 @@ public final class ReportContentProfile {
         }
         Map<String, Object> expression =
                 map(column.get("expression"));
+        List<String> texts = new ArrayList<>();
         List<Double> widths = new ArrayList<>();
-        double longestWordMm = 0;
         boolean sawNumber = false;
         boolean sawDate = false;
         for (Map<String, Object> row : rows) {
@@ -403,30 +403,32 @@ public final class ReportContentProfile {
             if (text == null || text.isEmpty()) {
                 continue;
             }
+            texts.add(text);
             widths.add(ReportTextMetrics.widthMm(text, false, FONT_PT)
                     + columnPadding);
-            for (String word : text.split("\\s+")) {
-                longestWordMm = Math.max(longestWordMm,
-                        ReportTextMetrics.widthMm(word, false, FONT_PT)
-                                + columnPadding);
-            }
         }
         // Computed columns have no bound field type: infer the
         // one-line contract from the values they actually produce.
         numeric = numeric || sawNumber;
         dated = dated || sawDate;
         oneLine = oneLine || sawNumber || sawDate;
-        double headerMm = headerWidthMm(str(column.get("label")),
-                columnPadding);
+        // Intrinsic sizing (slice E, wired by integrator):
+        // segment-aware min-content floor (SKU HD-2026/001-A
+        // breaks after - and /, a formatted amount never does)
+        // plus the header's own min-content, instead of the old
+        // whitespace longest-word floor. Desired keeps the same
+        // contract: one-line maximum, wrapping p95, header cap.
+        ReportIntrinsicSizing.ColumnIntrinsic intrinsic =
+                ReportIntrinsicSizing.profileColumn(texts,
+                        str(column.get("label")), true, FONT_PT,
+                        columnPadding, oneLine);
         if (widths.isEmpty()) {
-            double floor = Math.max(5, Math.min(headerMm, 45));
-            return new ColumnContent(floor, floor, numeric);
+            double floor = Math.max(5,
+                    Math.min(intrinsic.desiredMm(), 45));
+            return new ColumnContent(round1(floor), round1(floor),
+                    numeric);
         }
-        widths.sort(Double::compareTo);
-        double desired = oneLine
-                ? widths.get(widths.size() - 1)
-                : widths.get(Math.min(widths.size() - 1,
-                        (int) Math.ceil(widths.size() * 0.95) - 1));
+        double desired = intrinsic.desiredMm();
         // Footer/group totals print bold in the same column: the
         // column must fit its own totals, not only detail values.
         // Grand scope for footerExpression; every contiguous group
@@ -460,7 +462,10 @@ public final class ReportContentProfile {
                     format, type, columnPadding, maskedFieldKeys,
                     variables));
         }
-        desired = Math.max(desired, Math.min(headerMm, 45));
+        // Footer aggregates above may widen desired past the
+        // intrinsic profile; the floor follows the final desired
+        // for one-line kinds and stays at the intrinsic
+        // min-content for wrapping text.
         double floor = numeric || dated
                 // Scale-font floor: the compiler sets Jasper's
                 // scale step limit to 0.3, so a number may shrink
@@ -468,11 +473,7 @@ public final class ReportContentProfile {
                 // 9pt cell default) before its tail could clip.
                 // Extreme money therefore scales, never truncates.
                 ? Math.max(10, desired * 0.45)
-                // A long unbreakable token wraps by character in
-                // print; its floor is capped so one token cannot
-                // starve every other column.
-                : Math.max(5, Math.min(28,
-                        Math.min(longestWordMm, desired)));
+                : Math.min(intrinsic.floorMm(), desired);
         return new ColumnContent(round1(desired), round1(floor),
                 numeric || dated);
     }
@@ -778,25 +779,6 @@ public final class ReportContentProfile {
         }
     }
 
-    /** Header desired width: full label when it fits a sane cap,
-     *  else its longest word (the header then wraps). */
-    private static double headerWidthMm(String label,
-                                        double paddingMm) {
-        if (label == null || label.isBlank()) {
-            return 5;
-        }
-        double full = ReportTextMetrics.widthMm(label, true, FONT_PT)
-                + paddingMm;
-        if (full <= 45) {
-            return full;
-        }
-        double longest = 0;
-        for (String word : label.split("\\s+")) {
-            longest = Math.max(longest, ReportTextMetrics.widthMm(
-                    word, true, FONT_PT) + paddingMm);
-        }
-        return longest;
-    }
 
     static String formatValue(Object value, String format,
                               String type) {

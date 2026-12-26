@@ -664,6 +664,61 @@ public final class JasperReportRenderer {
         }
         int byHeight = (int) Math.ceil(
                 (onceMm + rowCount * detailMm) / usable);
+        // Fragmentation planner (slice E, wired by integrator):
+        // orphan/widow/keep-together can only add pages over the
+        // height bound, so the plan stays a lower bound. Group
+        // count is unknown here, so rows plan as one block with
+        // the first group's policy; NEW_PAGE_PER_GROUP therefore
+        // still underestimates, never over-refuses.
+        java.util.List<Map<String, Object>> groups =
+                asMapList(definition.get("groups"));
+        if (!groups.isEmpty()) {
+            String policyName = String.valueOf(
+                    groups.get(0).get("pageBreakPolicy"));
+            com.example.spike.report.domain
+                    .ReportFragmentationPlanner.Policy policy =
+                    switch (policyName) {
+                        case "NEW_PAGE_PER_GROUP" ->
+                            com.example.spike.report.domain
+                                .ReportFragmentationPlanner.Policy
+                                .NEW_PAGE_PER_GROUP;
+                        case "KEEP_TOGETHER" ->
+                            com.example.spike.report.domain
+                                .ReportFragmentationPlanner.Policy
+                                .KEEP_TOGETHER;
+                        default ->
+                            com.example.spike.report.domain
+                                .ReportFragmentationPlanner.Policy
+                                .CONTINUOUS;
+                    };
+            double groupHeaderMm = 0;
+            double groupFooterMm = 0;
+            for (Map<String, Object> band
+                    : asMapList(definition.get("bands"))) {
+                String type = String.valueOf(band.get("type"));
+                if ("GROUP_HEADER".equals(type)) {
+                    groupHeaderMm = Math.max(groupHeaderMm,
+                            lengthMm(band.get("height")));
+                } else if ("GROUP_FOOTER".equals(type)) {
+                    groupFooterMm = Math.max(groupFooterMm,
+                            lengthMm(band.get("height")));
+                }
+            }
+            java.util.List<Double> rowHeights =
+                    java.util.Collections.nCopies(
+                            Math.min(rowCount, 100_000), detailMm);
+            var plan = com.example.spike.report.domain
+                    .ReportFragmentationPlanner.plan(
+                            java.util.List.of(
+                                new com.example.spike.report.domain
+                                    .ReportFragmentationPlanner
+                                    .GroupBlock("estimate",
+                                            groupHeaderMm,
+                                            rowHeights,
+                                            groupFooterMm)),
+                            usable, 0, 1, 1, policy);
+            byHeight = Math.max(byHeight, plan.pageCount());
+        }
         int byBreaks = pageBreaksPerRow > 0
                 ? rowCount * pageBreaksPerRow : 0;
         return Math.max(1, Math.max(byHeight, byBreaks));

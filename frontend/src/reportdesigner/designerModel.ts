@@ -1586,11 +1586,30 @@ export function bandFlowRows(band: ReportBand): {
     const cluster = clusters[clusters.length - 1];
     let joins = false;
     if (cluster) {
-      const top = Math.min(...cluster.map((e) => e.y.value));
-      const bottom = Math.max(
-        ...cluster.map((e) => e.y.value + heightOf(e)));
-      joins = element.y.value < bottom - 0.5
-        && element.y.value <= top + (bottom - top) / 2 + 0.5;
+      // X-aware cluster (mirror of server slice D): same row =
+      // vertical overlap, and not starting at/below the bottom
+      // of an x-overlapping member. The old midpoint rule
+      // swallowed a next-row left-column element into a row
+      // whose right column is tall, then migration authored it
+      // over the left element.
+      const y = element.y.value;
+      const bottom = y + heightOf(element);
+      const x = element.x.value;
+      const right = x + element.width.value;
+      let verticalOverlap = false;
+      let belowXOverlap = false;
+      for (const e of cluster) {
+        const eTop = e.y.value;
+        const eBottom = eTop + heightOf(e);
+        if (y < eBottom - 0.5 && eTop < bottom - 0.5) {
+          verticalOverlap = true;
+        }
+        const eRight = e.x.value + e.width.value;
+        const xOverlap = Math.min(right, eRight)
+          - Math.max(x, e.x.value) > 0.5;
+        if (xOverlap && y >= eBottom - 0.5) belowXOverlap = true;
+      }
+      joins = verticalOverlap && !belowXOverlap;
     }
     if (joins) cluster.push(element);
     else clusters.push([element]);
@@ -1636,12 +1655,36 @@ export function migrateFlowLayout(
   def: ReportDefinition,
 ): ReportDefinition {
   const next: ReportDefinition = JSON.parse(JSON.stringify(def));
+  // Fail-closed (mirror of server slice D): an unknown/future
+  // layout reaches the validator as authored and is rejected
+  // there, never silently downgraded to v2 by migration.
+  const declared = (def as { layout?: unknown }).layout as
+    { version?: unknown; mode?: unknown } | undefined;
+  if (declared !== undefined && declared !== null) {
+    const keys = typeof declared === "object"
+      ? Object.keys(declared as object) : [];
+    const supported = typeof declared === "object"
+      && declared.version === 2 && declared.mode === "FLOW"
+      && keys.every((k) => k === "version" || k === "mode");
+    if (!supported) return next;
+  }
   next.layout = { version: 2, mode: "FLOW" };
   for (const group of next.groups ?? []) {
     group.pageBreakPolicy = effectiveGroupPageBreakPolicy(next, group);
     delete group.startNewPage;
   }
   for (const band of next.bands) {
+    for (const element of band.elements) {
+      // Explicit width contract (mirror of server migrateTable):
+      // absent already means CONTENT in the solver; stamping it
+      // makes the stored definition say what prints. AUTHORED
+      // is preserved; shrinkPriority stays absent when
+      // unauthored so the solver derivation is not frozen.
+      if (element.type === "TABLE" && element.table
+          && element.table.widthMode === undefined) {
+        element.table.widthMode = "CONTENT";
+      }
+    }
     const flow = bandFlowRows(band);
     for (const element of band.elements) {
       const y = flow.yByElementKey.get(element.key);
@@ -1652,6 +1695,23 @@ export function migrateFlowLayout(
     band.height = mm(round1(Math.max(band.height.value, flow.heightMm)));
   }
   return next;
+}
+
+/** Subtotal label text (mirror of server slice A): an authored
+ *  {group} placeholder is substituted with the group value, and
+ *  with more than one group level the value is appended so
+ *  period/customer/region subtotals are distinguishable. A
+ *  single-group label is left exactly as authored. */
+export function subtotalLabelText(
+  label: string | undefined, groupValue: unknown,
+  multiLevel: boolean,
+): string {
+  if (!label) return "";
+  const value = groupValue == null ? "" : String(groupValue);
+  if (label.includes("{group}")) {
+    return label.split("{group}").join(value);
+  }
+  return multiLevel && value ? `${label} ${value}` : label;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1889,6 +1949,10 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
           if (diagnostic.error) {
             issues.push({ code: "TABLE_LAYOUT", severity: "error", ...at,
               property: "table", message: diagnostic.message });
+          } else if (diagnostic.code === "FLOOR_OVERFLOW") {
+            issues.push({ code: "TABLE_FLOOR", severity: "warning",
+              ...at, property: "table",
+              message: diagnostic.message });
           }
         }
         if (element.table?.overflowPolicy === "SPLIT_HORIZONTAL"

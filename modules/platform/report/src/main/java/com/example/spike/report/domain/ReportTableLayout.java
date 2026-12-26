@@ -261,6 +261,30 @@ public final class ReportTableLayout {
                 usableMm,
                 Math.max(0, landscapeUsableMm - rowNumberMm),
                 specs, groups, policy, quantumMm, cellPaddingMm);
+        // Intrinsic floor diagnostic (slice E totalFloorMm, wired
+        // by integrator): when the measured min-content floors
+        // alone exceed the usable width, print must scale/wrap
+        // below min-content. Warning, not error: the declared
+        // overflow policy still governs, but the designer shows
+        // it before render instead of after.
+        if (!content.isEmpty()) {
+            double totalFloor = 0;
+            for (ReportColumnLayout.Column spec : specs) {
+                if (spec.visible()) {
+                    totalFloor += spec.contentFloorMm();
+                }
+            }
+            if (totalFloor > usableMm + 0.05) {
+                diagnostics.add(new ReportColumnLayout.Diagnostic(
+                        "FLOOR_OVERFLOW", -1, false,
+                        "Tổng chiều rộng tối thiểu theo nội dung ("
+                                + Math.round(totalFloor)
+                                + " mm) vượt khổ in ("
+                                + Math.round(usableMm)
+                                + " mm): cân nhắc xoay ngang, tách "
+                                + "bảng hoặc giảm cột"));
+            }
+        }
         if (!diagnostics.isEmpty()) {
             List<ReportColumnLayout.Diagnostic> merged =
                     new ArrayList<>(diagnostics);

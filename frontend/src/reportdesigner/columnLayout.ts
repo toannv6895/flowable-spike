@@ -401,6 +401,31 @@ type Spec = {
   priority: number;
 };
 
+/** Intrinsic segments (mirror of server ReportIntrinsicSizing):
+ *  break after - / _ \ : ; , and before ( [ {, never between two
+ *  digits, so SKU HD-2026/001-A floors at its longest segment
+ *  while 987.654.321.000 and 31/12/2026 stay whole. */
+export function intrinsicSegments(text: string): string[] {
+  const out: string[] = [];
+  let current = "";
+  const flush = () => {
+    if (current) { out.push(current); current = ""; }
+  };
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (/\s/.test(c)) { flush(); continue; }
+    if ("([{".includes(c) && current) flush();
+    current += c;
+    const next = text[i + 1];
+    const betweenDigits = i > 0 && /\d/.test(text[i - 1])
+      && next !== undefined && /\d/.test(next);
+    if ("-/_\\:;,".includes(c) && next !== undefined
+        && !/\s/.test(next) && !betweenDigits) flush();
+  }
+  flush();
+  return out;
+}
+
 /** Measured content for one column (mm, padding included),
  *  mirror of server ReportContentProfile.ColumnContent. */
 export type ColumnContent = {
@@ -459,9 +484,9 @@ export function contentProfileFromRows(
       const text = formatCellValue(column.format, field, value);
       if (!text || text === "—") continue;
       widths.push(measureTextMm(text, false) + paddingMm);
-      for (const word of text.split(/\s+/)) {
+      for (const segment of intrinsicSegments(text)) {
         longestWord = Math.max(longestWord,
-          measureTextMm(word, false) + paddingMm);
+          measureTextMm(segment, false) + paddingMm);
       }
     }
     const headerFull = measureTextMm(column.label ?? "", true)
@@ -485,9 +510,13 @@ export function contentProfileFromRows(
           true) + paddingMm);
     }
     desired = Math.max(desired, Math.min(headerMm, 45));
+    const headerFloor = Math.max(0,
+      ...intrinsicSegments(column.label ?? "")
+        .map((seg) => measureTextMm(seg, true) + paddingMm));
     const floorMm = numeric
       ? Math.max(10, desired * 0.45)
-      : Math.max(5, Math.min(28, Math.min(longestWord, desired)));
+      : Math.max(5, Math.min(28,
+          Math.min(Math.max(longestWord, headerFloor), desired)));
     out.set(column.key, {
       desiredMm: Math.round(desired * 10) / 10,
       floorMm: Math.round(floorMm * 10) / 10,
@@ -667,6 +696,17 @@ export function solveTableLayout(
 
   // Leaves solve inside usable minus STT (server mirror).
   let usable = Math.max(0, usable0 - rowNumberMm);
+  // Intrinsic floor diagnostic (mirror of server FLOOR_OVERFLOW):
+  // measured min-content floors alone exceed the usable width.
+  // Warning only; the overflow policy still governs.
+  if (contentProfile && contentProfile.size > 0) {
+    const totalFloor = visible.reduce((total, column) =>
+      total + (contentProfile.get(column.key)?.floorMm ?? 0), 0);
+    if (totalFloor > usable + 0.05) {
+      diagnostics.push({ code: "FLOOR_OVERFLOW", error: false,
+        message: modelT("reportDesigner.columnOverflowMin") });
+    }
+  }
   let landscapeSuggested = false;
   const pageOf = specs.map(() => 0);
   let ok = !diagnostics.some((d) => d.error);
