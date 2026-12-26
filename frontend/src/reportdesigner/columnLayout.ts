@@ -25,6 +25,8 @@ export type ColumnLeaf = {
   headerAlign: ColumnAlign | "JUSTIFY";
   verticalAlign: "TOP" | "MIDDLE" | "BOTTOM";
   wrapMode: TableWrapMode;
+  /** Resolved header wrap (headerWrapMode ?? wrapMode). */
+  headerWrapMode: TableWrapMode;
   numeric: boolean;
   /** Body cells may wrap (text); numeric/date cells never split. */
   wrap: boolean;
@@ -40,6 +42,9 @@ export type ColumnSpan = {
   xMm: number;
   widthMm: number;
   page: number;
+  align: ColumnAlign;
+  headerWrapMode: TableWrapMode;
+  headerLines: number;
 };
 
 export type ColumnDiagnostic = {
@@ -259,6 +264,20 @@ export function contentMinMm(label: string, _preferredMm: number,
 export function wrapModeOf(column: TableColumn): TableWrapMode {
   return column.wrapMode
     ?? (column.allowWrap === false ? "CLIP" : "WRAP");
+}
+
+/** Header wrap resolves independently of the detail wrapMode;
+ *  absent headerWrapMode inherits it (server mirror). */
+export function headerWrapModeOf(
+  column: TableColumn,
+): TableWrapMode {
+  return column.headerWrapMode ?? wrapModeOf(column);
+}
+
+export function groupHeaderWrapModeOf(
+  group: ColumnGroup,
+): TableWrapMode {
+  return group.headerWrapMode ?? "WRAP";
 }
 
 
@@ -880,17 +899,19 @@ export function solveTableLayout(
         : cellPaddingMm);
     const numeric = isNumericField(s.field);
     const wrapMode = wrapModeOf(s.column);
+    const headerWrapMode = headerWrapModeOf(s.column);
     leaves.push({
       key: s.column.key, column: s.column, xMm: x, widthMm: width[i],
       minMm: s.min, align: effectiveAlign(s.column, s.field),
       headerAlign: s.column.headerAlign ?? "CENTER",
       verticalAlign: s.column.verticalAlign ?? "MIDDLE",
       wrapMode,
+      headerWrapMode,
       numeric,
       wrap: wrapMode === "WRAP" && !numeric
         && s.field?.type !== "DATE" && s.field?.type !== "DATETIME",
-      headerLines: wrapMode === "WRAP" ? lines : 1,
-      headerWrap: wrapMode === "WRAP"
+      headerLines: headerWrapMode === "WRAP" ? lines : 1,
+      headerWrap: headerWrapMode === "WRAP"
         && (lines > 1 || (width[i] < s.base - EPS
           && policy === "HEADER_WRAP")),
       page: pageOf[i],
@@ -951,8 +972,8 @@ export function solveTableLayout(
         const leaf = byKey.get(key)!;
         if (leaf.page !== page) {
           if (page >= 0) {
-            spans.push({ key: group.key, label: group.label, depth,
-              xMm: startX, widthMm: spanWidth, page });
+            spans.push(spanOf(group, depth, startX, spanWidth, page,
+              cellPaddingMm));
           }
           page = leaf.page;
           startX = leaf.xMm;
@@ -960,8 +981,8 @@ export function solveTableLayout(
         }
         spanWidth += leaf.widthMm;
       }
-      spans.push({ key: group.key, label: group.label, depth,
-        xMm: startX, widthMm: spanWidth, page });
+      spans.push(spanOf(group, depth, startX, spanWidth, page,
+        cellPaddingMm));
     }
   };
   for (const group of table?.columnGroups ?? []) walk(group, 0);
@@ -976,6 +997,173 @@ export function solveTableLayout(
     leftoverMm: Math.max(0, usable - sum(width)), landscapeSuggested,
     diagnostics,
   };
+}
+
+/** One span segment with the group's align/wrap contract; only
+ *  WRAP grows the group row (server mirror). */
+function spanOf(group: ColumnGroup, depth: number, xMm: number,
+  widthMm: number, page: number, cellPaddingMm: number): ColumnSpan {
+  const headerWrapMode = groupHeaderWrapModeOf(group);
+  return {
+    key: group.key, label: group.label, depth, xMm, widthMm, page,
+    align: group.align ?? "CENTER", headerWrapMode,
+    headerLines: headerWrapMode === "WRAP"
+      ? headerLines(group.label, widthMm, cellPaddingMm) : 1,
+  };
+}
+
+/** Leaf keys under a group, in authored child order. */
+export function columnGroupLeafKeys(group: ColumnGroup): string[] {
+  const out: string[] = [];
+  for (const child of group.children) {
+    if (typeof child === "string") out.push(child);
+    else out.push(...columnGroupLeafKeys(child));
+  }
+  return out;
+}
+
+function mapGroup(groups: ColumnGroup[], key: string,
+  fn: (group: ColumnGroup) => ColumnGroup | null): ColumnGroup[] {
+  const out: ColumnGroup[] = [];
+  for (const group of groups) {
+    if (group.key === key) {
+      const next = fn(group);
+      if (next) out.push(next);
+      continue;
+    }
+    const children: ColumnGroup["children"] = [];
+    for (const child of group.children) {
+      if (typeof child === "string") children.push(child);
+      else children.push(...mapGroup([child], key, fn));
+    }
+    out.push({ ...group, children });
+  }
+  return out;
+}
+
+function findGroup(groups: ColumnGroup[],
+  key: string): ColumnGroup | undefined {
+  for (const group of groups) {
+    if (group.key === key) return group;
+    const nested = group.children.filter(
+      (c): c is ColumnGroup => typeof c !== "string");
+    const found = findGroup(nested, key);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+/** Remove leaf keys from every group (single membership: a leaf
+ *  added to one group leaves the others, solver contract). A
+ *  group emptied by the removal is dropped; the target group of
+ *  an edit is exempted by key so it survives its own re-pick. */
+function stripLeaves(groups: ColumnGroup[], keys: Set<string>,
+  keepKey?: string): ColumnGroup[] {
+  const out: ColumnGroup[] = [];
+  for (const group of groups) {
+    const children: ColumnGroup["children"] = [];
+    for (const child of group.children) {
+      if (typeof child === "string") {
+        if (!keys.has(child) || group.key === keepKey) {
+          children.push(child);
+        }
+      } else {
+        children.push(...stripLeaves([child], keys, keepKey));
+      }
+    }
+    if (children.length > 0 || group.key === keepKey) {
+      out.push({ ...group, children });
+    }
+  }
+  return out;
+}
+
+let groupSeq = 0;
+/** Create a top-level group over the first contiguous ungrouped
+ *  columns (or the first columns); children sort by column order
+ *  so the span is always rectangular. Returns groups unchanged
+ *  when there are no visible columns. */
+export function addColumnGroup(groups: ColumnGroup[],
+  columns: TableColumn[], label: string): ColumnGroup[] {
+  const visible = columns.filter((c) => c.visible !== false);
+  if (visible.length === 0) return groups;
+  const grouped = new Set(groups.flatMap(columnGroupLeafKeys));
+  const free = visible.filter((c) => !grouped.has(c.key));
+  const seed = (free.length >= 2 ? free.slice(0, 2)
+    : free.length === 1 ? free : visible.slice(0, 2))
+    .map((c) => c.key);
+  const order = new Map(columns.map((c, i) => [c.key, i]));
+  seed.sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
+  const used = new Set<string>();
+  const collectKeys = (list: ColumnGroup[]) => list.forEach((g) => {
+    used.add(g.key);
+    g.children.forEach((c) => {
+      if (typeof c !== "string") collectKeys([c]);
+    });
+  });
+  collectKeys(groups);
+  let key = `colGroup${++groupSeq}`;
+  while (used.has(key)) key = `colGroup${++groupSeq}`;
+  return [...stripLeaves(groups, new Set(seed)),
+    { key, label, children: seed }];
+}
+
+/** Patch one group (label/align/headerWrapMode/children) at any
+ *  depth. Leaf children are de-duplicated, sorted by column
+ *  order and stripped from other groups; nested subgroups of
+ *  the target survive a leaf re-pick. */
+export function updateColumnGroup(groups: ColumnGroup[], key: string,
+  patch: Partial<ColumnGroup>, columns: TableColumn[] = [],
+): ColumnGroup[] {
+  let next = groups;
+  if (patch.children) {
+    const order = new Map(columns.map((c, i) => [c.key, i]));
+    const leaves = [...new Set(patch.children.filter(
+      (c): c is string => typeof c === "string"))].sort(
+      (a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
+    const nested = patch.children.filter(
+      (c): c is ColumnGroup => typeof c !== "string");
+    next = stripLeaves(groups, new Set(leaves), key);
+    const keptNested = nested.length > 0 ? nested
+      : (findGroup(next, key)?.children.filter(
+          (c): c is ColumnGroup => typeof c !== "string") ?? []);
+    patch = { ...patch, children: [...leaves, ...keptNested] };
+  }
+  return mapGroup(next, key, (g) => ({ ...g, ...patch, key: g.key }));
+}
+
+export function removeColumnGroup(groups: ColumnGroup[],
+  key: string): ColumnGroup[] {
+  return mapGroup(groups, key, () => null);
+}
+
+/** Reorder a group among its siblings (top level or nested). */
+export function moveColumnGroup(groups: ColumnGroup[], key: string,
+  delta: -1 | 1): ColumnGroup[] {
+  const moveIn = (list: ColumnGroup[]): ColumnGroup[] | null => {
+    const index = list.findIndex((g) => g.key === key);
+    if (index >= 0) {
+      const target = index + delta;
+      if (target < 0 || target >= list.length) return list;
+      const next = [...list];
+      [next[index], next[target]] = [next[target], next[index]];
+      return next;
+    }
+    for (let i = 0; i < list.length; i++) {
+      const nested = list[i].children.filter(
+        (c): c is ColumnGroup => typeof c !== "string");
+      const moved = moveIn(nested);
+      if (moved && moved !== nested) {
+        const next = [...list];
+        let n = 0;
+        next[i] = { ...list[i], children: list[i].children.map(
+          (c) => typeof c === "string" ? c : moved[n++]) };
+        return next;
+      }
+    }
+    return null;
+  };
+  return moveIn(groups) ?? groups;
 }
 
 /** Percentage geometry shared by canvas and Pageless: denominator
@@ -1050,4 +1238,34 @@ export function setColumnWidth(
     }
   }
   return next;
+}
+
+/** Group-header row cells in leaf order for one depth: a span
+ *  cell at its first leaf, an empty cell over every ungrouped
+ *  leaf, covered leaves skipped. Authored group order (reorder
+ *  in the editor) must never shift a span over wrong columns. */
+export function groupRowCells(leaves: ColumnLeaf[],
+  spans: ColumnSpan[], depth: number,
+): ({ span: ColumnSpan; colSpan: number } | { gapKey: string })[] {
+  const atDepth = spans.filter((span) => span.depth === depth)
+    .sort((a, b) => a.xMm - b.xMm);
+  const covered = new Set<string>();
+  const startAt = new Map<string, { span: ColumnSpan;
+    colSpan: number }>();
+  for (const span of atDepth) {
+    const mine = leaves.filter((leaf) => leaf.page === span.page
+      && leaf.xMm >= span.xMm - 0.01
+      && leaf.xMm + leaf.widthMm <= span.xMm + span.widthMm + 0.01);
+    if (mine.length === 0) continue;
+    startAt.set(mine[0].key, { span, colSpan: mine.length });
+    mine.forEach((leaf) => covered.add(leaf.key));
+  }
+  const cells: ({ span: ColumnSpan; colSpan: number }
+    | { gapKey: string })[] = [];
+  for (const leaf of leaves) {
+    const start = startAt.get(leaf.key);
+    if (start) cells.push(start);
+    else if (!covered.has(leaf.key)) cells.push({ gapKey: leaf.key });
+  }
+  return cells;
 }

@@ -2209,6 +2209,27 @@ public final class JasperDesignCompiler {
         return chars;
     }
 
+    /** Static header label shortened to the measured cell width
+     *  with an ellipsis marker (headerWrapMode ELLIPSIS): the
+     *  solver keeps the row one line, so the marker must be in
+     *  the printed text itself for PDF/XLSX/DOCX alike. */
+    private String ellipsizeLabel(String label, double widthMm,
+                                  double paddingMm) {
+        if (label == null) {
+            return "";
+        }
+        double available = Math.max(1, widthMm - paddingMm);
+        if (ReportColumnLayout.textWidthMm(label, true) <= available) {
+            return label;
+        }
+        String cut = label;
+        while (cut.length() > 1 && ReportColumnLayout.textWidthMm(
+                cut + "…", true) > available) {
+            cut = cut.substring(0, cut.length() - 1);
+        }
+        return cut.stripTrailing() + "…";
+    }
+
     /** Text adjust for a table cell from its wrap contract.
      *  Formatted values (number/date) always scale the font: they
      *  never wrap mid-number and never clip a digit, whatever the
@@ -2345,9 +2366,10 @@ public final class JasperDesignCompiler {
                 .mapToInt(span -> span.depth() + 1).max().orElse(0);
         int[] depthLines = new int[groupDepth];
         for (ReportColumnLayout.Span span : parsed.result().spans()) {
+            // Solved span lines already honour the group's own
+            // headerWrapMode (only WRAP grows the group row).
             depthLines[span.depth()] = Math.max(depthLines[span.depth()],
-                    ReportColumnLayout.headerLines(span.label(),
-                            span.widthMm(), parsed.cellPaddingMm()));
+                    span.headerLines());
         }
         int[] depthY = new int[groupDepth];
         int groupHeight = 0;
@@ -2388,15 +2410,22 @@ public final class JasperDesignCompiler {
         for (ReportColumnLayout.Span span : parsed.result().spans()) {
             CellGeom cell = geom(originX, sttWidth, span.xMm(),
                     span.widthMm());
+            String spanText = "ELLIPSIS".equals(span.headerWrapMode())
+                    ? ellipsizeLabel(span.label(), span.widthMm(),
+                            parsed.cellPaddingMm())
+                    : span.label() == null ? "" : span.label();
             JRDesignTextField label = stretchText(
-                    span.label() == null ? "" : span.label(),
+                    spanText,
                     cell.x(), depthY[span.depth()], cell.width(),
                     Math.max(1, depthLines[span.depth()])
                             * groupRowHeight,
-                    "base", "CENTER", null, style.headerBold());
-            label.setKey("thead:__span");
-            label.setTextAdjust(
-                    net.sf.jasperreports.engine.type.TextAdjustEnum
+                    "base", span.align(), null, style.headerBold());
+            label.setKey("thead:__span:" + span.key());
+            label.setTextAdjust("SCALE_FONT".equals(
+                    span.headerWrapMode())
+                    ? net.sf.jasperreports.engine.type.TextAdjustEnum
+                            .SCALE_FONT
+                    : net.sf.jasperreports.engine.type.TextAdjustEnum
                             .CUT_TEXT);
             applyTableCell(label, style, CellRole.HEADER,
                     span.xMm() <= 0 && sttWidth == 0,
@@ -2413,13 +2442,27 @@ public final class JasperDesignCompiler {
             // right-alignment of a money column.
             String headerAlign = str(column.get("headerAlign")) == null
                     ? "CENTER" : str(column.get("headerAlign"));
+            // Header wrap is separate from detail wrapMode:
+            // ELLIPSIS shortens the static label itself, SCALE_FONT
+            // shrinks it, WRAP/CLIP print inside the solved row.
+            String wrap = ReportTableLayout.headerWrapMode(column);
+            if (wrap == null) {
+                throw new IllegalArgumentException(
+                        "REPORT_TABLE_HEADER_WRAP_MODE: "
+                                + column.get("headerWrapMode"));
+            }
+            String headerText = "ELLIPSIS".equals(wrap)
+                    ? ellipsizeLabel(str(column.get("label")),
+                            leaf.widthMm(), ReportTableLayout
+                                    .cellPaddingMm(column,
+                                            parsed.cellPaddingMm()))
+                    : str(column.get("label")) == null
+                            ? "" : str(column.get("label"));
             JRDesignTextField label = stretchText(
-                    str(column.get("label")) == null
-                            ? "" : str(column.get("label")),
+                    headerText,
                     cell.x(), groupHeight, cell.width(),
                     headerLines * rowHeight, "base", headerAlign, null,
                     style.headerBold());
-            String wrap = ReportTableLayout.wrapMode(column);
             if ("SCALE_FONT".equals(wrap)) {
                 label.setTextAdjust(
                         net.sf.jasperreports.engine.type.TextAdjustEnum

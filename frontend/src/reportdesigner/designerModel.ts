@@ -1510,6 +1510,7 @@ export function applyTableWizard(
           flexWeight: old.flexWeight,
           shrinkPriority: old.shrinkPriority,
           wrapMode: old.wrapMode,
+          headerWrapMode: old.headerWrapMode,
           allowWrap: old.allowWrap,
           allowShrink: old.allowShrink,
           fixed: old.fixed,

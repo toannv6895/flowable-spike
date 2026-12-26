@@ -312,6 +312,29 @@ public final class ReportTableLayout {
                 ? "CLIP" : "WRAP";
     }
 
+    /** Header wrap mode of a column, separate from the detail
+     *  {@link #wrapMode}: explicit {@code headerWrapMode} wins,
+     *  absent inherits the detail mode (legacy definitions keep
+     *  their exact header geometry). Null for an unknown mode. */
+    public static String headerWrapMode(Map<String, Object> column) {
+        String mode = str(column.get("headerWrapMode"));
+        if (mode != null) {
+            return WRAP_MODES.contains(mode) ? mode : null;
+        }
+        return wrapMode(column);
+    }
+
+    /** Header wrap mode of a column group; absent means WRAP (the
+     *  pre-existing group-label behaviour). Null when unknown. */
+    public static String groupHeaderWrapMode(
+            Map<String, Object> group) {
+        String mode = str(group.get("headerWrapMode"));
+        if (mode == null) {
+            return "WRAP";
+        }
+        return WRAP_MODES.contains(mode) ? mode : null;
+    }
+
     /** Cell contract that must never render into the wrong cell:
      *  detail colSpan/rowSpan are not implemented as merged detail
      *  cells (header groups and footer labels carry the supported
@@ -324,6 +347,12 @@ public final class ReportTableLayout {
                     "WRAP_MODE", -1, true,
                     "Cách xuống dòng của cột không thuộc danh sách "
                             + "cho phép"));
+        }
+        if (headerWrapMode(column) == null) {
+            diagnostics.add(new ReportColumnLayout.Diagnostic(
+                    "HEADER_WRAP_MODE", -1, true,
+                    "Cách xuống dòng tiêu đề cột không thuộc danh "
+                            + "sách cho phép"));
         }
         for (String span : List.of("colSpan", "rowSpan")) {
             Object raw = column.get(span);
@@ -391,7 +420,8 @@ public final class ReportTableLayout {
                 content == null ? 0 : content.floorMm(),
                 shrinkPriority,
                 content == null ? 0 : content.headerMm(),
-                content == null ? 0 : content.headerFloorMm());
+                content == null ? 0 : content.headerFloorMm(),
+                leaf.headerAllowWrap());
     }
 
     private static ReportColumnLayout.Column spec(
@@ -432,7 +462,8 @@ public final class ReportTableLayout {
                 content == null ? 0 : content.floorMm(),
                 shrinkPriority(column, boundField),
                 content == null ? 0 : content.headerMm(),
-                content == null ? 0 : content.headerFloorMm());
+                content == null ? 0 : content.headerFloorMm(),
+                "WRAP".equals(headerWrapMode(column)));
     }
 
     /** Total horizontal cell padding (mm) from table style; the
@@ -499,8 +530,18 @@ public final class ReportTableLayout {
                 }
             }
         }
+        String groupMode = groupHeaderWrapMode(group);
+        if (groupMode == null) {
+            diagnostics.add(new ReportColumnLayout.Diagnostic(
+                    "HEADER_WRAP_MODE", -1, true,
+                    "Cách xuống dòng tiêu đề nhóm cột không thuộc "
+                            + "danh sách cho phép"));
+            groupMode = "WRAP";
+        }
+        String groupAlign = str(group.get("align"));
         return new ReportColumnLayout.Group(str(group.get("key")),
-                str(group.get("label")), List.copyOf(children));
+                str(group.get("label")), List.copyOf(children),
+                groupAlign == null ? "CENTER" : groupAlign, groupMode);
     }
 
     public static double lengthMm(Map<String, Object> length) {

@@ -7,7 +7,7 @@ import {
 } from "antd";
 import {
   AlignCenterOutlined, AlignLeftOutlined, AlignRightOutlined,
-  ArrowRightOutlined,
+  ArrowDownOutlined, ArrowRightOutlined, ArrowUpOutlined,
   AreaChartOutlined, BorderOuterOutlined, CheckSquareOutlined,
   DashboardOutlined, EnvironmentOutlined, FileTextOutlined,
   LinkOutlined, OrderedListOutlined, PrinterOutlined,
@@ -60,12 +60,15 @@ import {
   mm, pageSizeMm, printableHeightMm, printableWidthMm, tableCellCss,
   tableStyleOf,
   type ElementType, type Expression, type ReportBand,
-  type ReportDefinition, type ReportElement, type ReportParameter,
-  type TableBorderPreset, type TableProps, type TableStyleProps,
+  type ColumnGroup, type ReportDefinition, type ReportElement,
+  type ReportParameter, type TableBorderPreset, type TableProps,
+  type TableStyleProps, type TableWrapMode,
 } from "./reportTypes";
 import {
-  contentProfileFromRows, effectiveAlign, layoutPercents,
-  setColumnWidth, solveTableLayout, wrapModeOf,
+  addColumnGroup, contentProfileFromRows, effectiveAlign,
+  layoutPercents, moveColumnGroup,
+  removeColumnGroup, setColumnWidth, solveTableLayout,
+  updateColumnGroup,
 } from "./columnLayout";
 import { t, useLocale } from "../i18n";
 import { OVERFLOW_POLICIES } from "./reportTypes";
@@ -802,17 +805,29 @@ export default function ReportDesigner({
                   ? `${element.table.rows.groupHeader.minHeightMm}mm`
                   : undefined }}>
                 {layout.spans.filter((span) => span.depth === depth)
+                  .sort((a, b) => a.xMm - b.xMm)
                   .map((span) => {
                     const offsetMm = Math.max(0, span.xMm - rowEndMm);
                     rowEndMm = span.xMm + span.widthMm;
                     return (
                     <span key={span.key} title={span.label}
                       data-col-group={span.key}
-                      className="rd-cell-wrap"
+                      data-header-wrap={span.headerWrapMode}
+                      className={span.headerWrapMode === "WRAP"
+                        ? "rd-cell-wrap" : "rd-cell-ellipsis"}
                       style={{ width: pct(span.widthMm),
                         marginLeft: offsetMm > 0
                           ? pct(offsetMm) : undefined,
-                        textAlign: "center", ...headStyle }}>
+                        textAlign: span.align.toLowerCase() as
+                          "left" | "center" | "right" | "justify",
+                        justifyContent: span.align === "LEFT"
+                          ? "flex-start" : span.align === "RIGHT"
+                            ? "flex-end" : "center",
+                        whiteSpace: span.headerWrapMode === "WRAP"
+                          ? "normal" : "nowrap",
+                        textOverflow: span.headerWrapMode === "CLIP"
+                          ? "clip" : undefined,
+                        ...headStyle }}>
                       {span.label}
                     </span>
                     );
@@ -834,8 +849,9 @@ export default function ReportDesigner({
               {leaves.map((leaf) => (
                 <span key={leaf.key} title={leaf.column.label}
                   data-col-key={leaf.key}
-                  className={leaf.headerWrap ? "rd-cell-wrap"
-                    : "rd-cell-ellipsis"}
+                  data-header-wrap={leaf.headerWrapMode}
+                  className={leaf.headerWrapMode === "WRAP"
+                    ? "rd-cell-wrap" : "rd-cell-ellipsis"}
                   style={{
                     width: pct(leaf.widthMm),
                     textAlign: leaf.headerAlign.toLowerCase() as
@@ -846,6 +862,10 @@ export default function ReportDesigner({
                       ? "flex-start"
                       : leaf.verticalAlign === "BOTTOM"
                         ? "flex-end" : "center",
+                    whiteSpace: leaf.headerWrapMode === "WRAP"
+                      ? "normal" : "nowrap",
+                    textOverflow: leaf.headerWrapMode === "CLIP"
+                      ? "clip" : undefined,
                     ...headStyle,
                     ...tableCellCss(leaf.column, "headerCell"),
                   }}>
@@ -2712,6 +2732,131 @@ export default function ReportDesigner({
                   </span>
                 </label>
               );
+              const columnGroups = primary.table.columnGroups ?? [];
+              const patchGroups = (next: ColumnGroup[]) =>
+                patchTable({ columnGroups: next.length ? next
+                  : undefined });
+              const renderColumnGroup = (group: ColumnGroup,
+                depth: number): React.ReactNode => {
+                const directLeaves = group.children.filter(
+                  (c): c is string => typeof c === "string");
+                const nested = group.children.filter(
+                  (c): c is ColumnGroup => typeof c !== "string");
+                return (
+                <div key={group.key} className="rd-col-group-editor"
+                  data-col-group-editor={group.key}
+                  style={{ marginLeft: depth * 10 }}>
+                  <div className="rd-inline rd-col-group-head">
+                    <Input size="small" className="rd-grow"
+                      disabled={locked} value={group.label}
+                      aria-label={t("reportTable.groupLabel")}
+                      onChange={(e) => patchGroups(updateColumnGroup(
+                        columnGroups, group.key,
+                        { label: e.target.value }, columns))} />
+                    <Button size="small" disabled={locked}
+                      aria-label={t("reportTable.groupMoveUp")}
+                      icon={<ArrowUpOutlined aria-hidden />}
+                      onClick={() => patchGroups(moveColumnGroup(
+                        columnGroups, group.key, -1))} />
+                    <Button size="small" disabled={locked}
+                      aria-label={t("reportTable.groupMoveDown")}
+                      icon={<ArrowDownOutlined aria-hidden />}
+                      onClick={() => patchGroups(moveColumnGroup(
+                        columnGroups, group.key, 1))} />
+                    <Button size="small" disabled={locked}
+                      aria-label={t("reportTable.groupDelete")}
+                      icon={<DeleteOutlined aria-hidden />}
+                      onClick={() => patchGroups(removeColumnGroup(
+                        columnGroups, group.key))} />
+                  </div>
+                  {propRow(t("reportTable.groupAlign"), (
+                    <Segmented size="small" block disabled={locked}
+                      aria-label={t("reportTable.groupAlign")}
+                      value={group.align ?? "CENTER"}
+                      onChange={(align) => patchGroups(
+                        updateColumnGroup(columnGroups, group.key,
+                          { align: align as ColumnGroup["align"] },
+                          columns))}
+                      options={[
+                        { value: "LEFT",
+                          icon: <AlignLeftOutlined aria-hidden /> },
+                        { value: "CENTER",
+                          icon: <AlignCenterOutlined aria-hidden /> },
+                        { value: "RIGHT",
+                          icon: <AlignRightOutlined aria-hidden /> },
+                      ]} />
+                  ))}
+                  {propRow(t("reportTable.headerWrapMode"), (
+                    <Select size="small" className="rd-grow"
+                      disabled={locked}
+                      aria-label={t("reportTable.headerWrapMode")}
+                      value={group.headerWrapMode ?? "WRAP"}
+                      options={[
+                        { value: "WRAP",
+                          label: t("reportTable.wrapWrap") },
+                        { value: "CLIP",
+                          label: t("reportTable.wrapClip") },
+                        { value: "ELLIPSIS",
+                          label: t("reportTable.wrapEllipsis") },
+                        { value: "SCALE_FONT",
+                          label: t("reportTable.wrapScale") },
+                      ]}
+                      onChange={(headerWrapMode: TableWrapMode) =>
+                        patchGroups(updateColumnGroup(
+                          columnGroups, group.key,
+                          { headerWrapMode }, columns))} />
+                  ))}
+                  <div className="rd-col-group-children"
+                    role="group"
+                    aria-label={t("reportTable.groupChildren")}>
+                    {columns.filter((c) => c.visible !== false)
+                      .map((column) => {
+                        const checked = directLeaves
+                          .includes(column.key);
+                        return (
+                        <Checkbox key={column.key} disabled={locked
+                            || (checked && directLeaves.length <= 1
+                              && nested.length === 0)}
+                          checked={checked}
+                          onChange={(e) => patchGroups(
+                            updateColumnGroup(columnGroups,
+                              group.key, { children: e.target.checked
+                                ? [...directLeaves, column.key]
+                                : directLeaves.filter(
+                                    (k) => k !== column.key) },
+                              columns))}>
+                          {column.label}
+                        </Checkbox>
+                        );
+                      })}
+                  </div>
+                  {depth < 2 && directLeaves.length >= 2 && (
+                    <Button size="small" disabled={locked}
+                      icon={<PlusOutlined aria-hidden />}
+                      onClick={() => {
+                        const seed = directLeaves.slice(0, 2);
+                        const subKey = `${group.key}Sub${
+                          nested.length + 1}`;
+                        patchGroups(updateColumnGroup(
+                          columnGroups, group.key, {
+                            children: [
+                              ...directLeaves.slice(2),
+                              ...nested,
+                              { key: subKey,
+                                label: t(
+                                  "reportTable.groupDefaultLabel"),
+                                children: seed },
+                            ],
+                          }, columns));
+                      }}>
+                      {t("reportTable.groupAddSub")}
+                    </Button>
+                  )}
+                  {nested.map((child) =>
+                    renderColumnGroup(child, depth + 1))}
+                </div>
+                );
+              };
               return (
               <>
                 <Segmented size="small" block className="rd-table-level"
@@ -3091,6 +3236,28 @@ export default function ReportDesigner({
                       selectedIndex, { wrapMode,
                         allowWrap: wrapMode !== "CLIP" })} />
                 ))}
+                {propRow(t("reportTable.headerWrapMode"), (
+                  <Select size="small" className="rd-grow"
+                    disabled={locked}
+                    aria-label={t("reportTable.headerWrapMode")}
+                    value={selected.headerWrapMode ?? ""}
+                    options={[
+                      { value: "",
+                        label: t("reportTable.headerWrapAuto") },
+                      { value: "WRAP",
+                        label: t("reportTable.wrapWrap") },
+                      { value: "CLIP",
+                        label: t("reportTable.wrapClip") },
+                      { value: "ELLIPSIS",
+                        label: t("reportTable.wrapEllipsis") },
+                      { value: "SCALE_FONT",
+                        label: t("reportTable.wrapScale") },
+                    ]}
+                    onChange={(headerWrapMode: TableWrapMode | "") =>
+                      patchColumn(selectedIndex, {
+                        headerWrapMode: headerWrapMode || undefined,
+                      })} />
+                ))}
                 {propRow(t("reportTable.headerAlign"), (
                   <Segmented size="small" block disabled={locked}
                     aria-label={t("reportTable.headerAlign")}
@@ -3153,46 +3320,6 @@ export default function ReportDesigner({
                     options={FORMAT_PRESETS}
                     onChange={(format) => patchColumn(selectedIndex, {
                       format: format || undefined })} />
-                ))}
-                {propRow(t("reportTable.wrapMode"), (
-                  <Select size="small" className="rd-grow"
-                    disabled={locked}
-                    aria-label={t("reportTable.wrapMode")}
-                    value={wrapModeOf(selected)}
-                    options={[
-                      { value: "WRAP",
-                        label: t("reportTable.wrapWrap") },
-                      { value: "CLIP",
-                        label: t("reportTable.wrapClip") },
-                      { value: "ELLIPSIS",
-                        label: t("reportTable.wrapEllipsis") },
-                      { value: "SCALE_FONT",
-                        label: t("reportTable.wrapScale") },
-                    ]}
-                    onChange={(wrapMode: "WRAP" | "CLIP" | "ELLIPSIS"
-                      | "SCALE_FONT") =>
-                      patchColumn(selectedIndex, {
-                      wrapMode,
-                      allowWrap: wrapMode === "WRAP",
-                    })} />
-                ))}
-                {propRow(t("reportTable.headerAlign"), (
-                  <Segmented size="small" block disabled={locked}
-                    aria-label={t("reportTable.headerAlign")}
-                    value={selected.headerAlign ?? "CENTER"}
-                    onChange={(headerAlign) =>
-                      patchColumn(selectedIndex, {
-                        headerAlign: headerAlign as
-                          "LEFT" | "CENTER" | "RIGHT",
-                      })}
-                    options={[
-                      { value: "LEFT",
-                        icon: <AlignLeftOutlined aria-hidden /> },
-                      { value: "CENTER",
-                        icon: <AlignCenterOutlined aria-hidden /> },
-                      { value: "RIGHT",
-                        icon: <AlignRightOutlined aria-hidden /> },
-                    ]} />
                 ))}
                 {propRow(t("reportTable.verticalAlign"), (
                   <Select size="small" className="rd-grow"
@@ -3398,12 +3525,15 @@ export default function ReportDesigner({
                   {t("reportTable.groups")}
                   {" ("}{(primary.table.columnGroups ?? []).length}{")"}
                 </div>
-                {(primary.table.columnGroups ?? []).map((group) => (
-                  <div key={group.key} className="rd-group-chip"
-                    title={group.label}>
-                    {group.label}
-                  </div>
-                ))}
+                {(primary.table.columnGroups ?? []).map((group) =>
+                  renderColumnGroup(group, 0))}
+                <Button size="small" disabled={locked}
+                  icon={<PlusOutlined aria-hidden />}
+                  onClick={() => patchGroups(addColumnGroup(
+                    primary.table!.columnGroups ?? [], columns,
+                    t("reportTable.groupDefaultLabel")))}>
+                  {t("reportTable.groupAdd")}
+                </Button>
                 </>)}
                 <div className="rd-inline rd-prop-actions">
                   <Button size="small" disabled={locked}

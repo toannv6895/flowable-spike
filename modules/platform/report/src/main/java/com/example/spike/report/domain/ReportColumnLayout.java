@@ -58,7 +58,8 @@ public final class ReportColumnLayout {
                          boolean explicitMin,
                          double contentMm, double contentFloorMm,
                          int shrinkPriority, double headerMm,
-                         double headerFloorMm) {
+                         double headerFloorMm,
+                         boolean headerAllowWrap) {
         public Column(String key, String label, double minMm,
                       double preferredMm, boolean fixed,
                       double flexWeight, boolean allowWrap,
@@ -69,7 +70,7 @@ public final class ReportColumnLayout {
             this(key, label, minMm, preferredMm, fixed, flexWeight,
                     allowWrap, allowShrink, visible, sensitive, maxMm,
                     explicitMin, contentMm, contentFloorMm,
-                    shrinkPriority, 0, 0);
+                    shrinkPriority, 0, 0, allowWrap);
         }
         public Column(String key, String label, double minMm,
                       double preferredMm, boolean fixed,
@@ -107,8 +108,14 @@ public final class ReportColumnLayout {
         }
     }
 
-    /** Nested column group: children are leaf keys (String) or Groups. */
-    public record Group(String key, String label, List<Object> children) {
+    /** Nested column group: children are leaf keys (String) or Groups.
+     *  {@code align} defaults CENTER and {@code headerWrapMode}
+     *  defaults WRAP at the schema boundary when undeclared. */
+    public record Group(String key, String label, List<Object> children,
+                        String align, String headerWrapMode) {
+        public Group(String key, String label, List<Object> children) {
+            this(key, label, children, "CENTER", "WRAP");
+        }
     }
 
     /** code + visible-column index (-1 = whole table). No label/key. */
@@ -120,9 +127,18 @@ public final class ReportColumnLayout {
                        boolean headerWrap, int headerLines, int page) {
     }
 
-    /** Group header span; split pages produce one segment per page. */
+    /** Group header span; split pages produce one segment per page.
+     *  Carries the authored align/wrap contract and the solved
+     *  label line count so compiler, canvas and Pageless size the
+     *  group row from one geometry. */
     public record Span(String key, String label, int depth, double xMm,
-                       double widthMm, int page) {
+                       double widthMm, int page, String align,
+                       String headerWrapMode, int headerLines) {
+        public Span(String key, String label, int depth, double xMm,
+                    double widthMm, int page) {
+            this(key, label, depth, xMm, widthMm, page, "CENTER",
+                    "WRAP", 1);
+        }
     }
 
     public record Result(boolean ok, List<Leaf> leaves, List<Span> spans,
@@ -217,7 +233,9 @@ public final class ReportColumnLayout {
                     template.preferredMm(), template.fixed(),
                     template.flexWeight(), template.allowWrap(),
                     template.allowShrink(), template.visible(), false,
-                    template.maxMm(), template.minMm() > 0));
+                    template.maxMm(), template.minMm() > 0, 0, 0,
+                    template.allowWrap() ? 2 : 0, 0, 0,
+                    template.headerAllowWrap()));
         }
         if (excluded > 0) {
             diagnostics.add(new Diagnostic("DYNAMIC_EXCLUDED", -1, false,
@@ -540,16 +558,23 @@ public final class ReportColumnLayout {
             }
             Column column = visible.get(i);
             int lines = headerLines(column.label(), width[i], paddingMm);
-            boolean wrap = column.allowWrap()
+            // Header wrap is its own contract (headerWrapMode),
+            // independent of the detail-cell wrapMode: a CLIP
+            // header over wrapping detail cells stays one line,
+            // a WRAP header over clipped detail cells still grows
+            // the header row. Legacy columns default the header
+            // flag to allowWrap, so old definitions are unchanged.
+            boolean wrap = column.headerAllowWrap()
                     && (lines > 1 || width[i] < base[i] - EPS
                             && effective == OverflowPolicy.HEADER_WRAP);
-            if (lines > 1 && !column.allowWrap()) {
+            if (lines > 1 && !column.headerAllowWrap()) {
                 diagnostics.add(new Diagnostic("HEADER_MAY_CLIP", i, false,
-                        "Tiêu đề cột dài hơn chiều rộng cột và cột "
-                                + "không cho phép xuống dòng"));
+                        "Tiêu đề cột dài hơn chiều rộng cột và tiêu "
+                                + "đề không cho phép xuống dòng"));
             }
             Leaf leaf = new Leaf(column.key(), round(x), round(width[i]),
-                    wrap, column.allowWrap() ? lines : 1, pageOf[i]);
+                    wrap, column.headerAllowWrap() ? lines : 1,
+                    pageOf[i]);
             leaves.add(leaf);
             byKey.put(column.key(), leaf);
             x += width[i];
@@ -563,7 +588,8 @@ public final class ReportColumnLayout {
         }
         List<Span> spans = new ArrayList<>();
         if (groups != null && !groups.isEmpty()) {
-            ok = buildSpans(groups, visible, byKey, spans, diagnostics) && ok;
+            ok = buildSpans(groups, visible, byKey, spans, diagnostics,
+                    paddingMm) && ok;
         }
         double total = effective == OverflowPolicy.SPLIT_HORIZONTAL
                 ? pages.stream().mapToDouble(page -> page.stream()
@@ -811,7 +837,8 @@ public final class ReportColumnLayout {
                                       List<Column> visible,
                                       Map<String, Leaf> byKey,
                                       List<Span> spans,
-                                      List<Diagnostic> diagnostics) {
+                                      List<Diagnostic> diagnostics,
+                                      double paddingMm) {
         Map<String, Integer> order = new LinkedHashMap<>();
         for (int i = 0; i < visible.size(); i++) {
             order.put(visible.get(i).key(), i);
@@ -821,7 +848,7 @@ public final class ReportColumnLayout {
         boolean ok = true;
         for (Group group : groups) {
             ok = span(group, 0, order, byKey, groupedLeaves, groupKeys,
-                    spans, diagnostics) && ok;
+                    spans, diagnostics, paddingMm) && ok;
         }
         return ok;
     }
@@ -831,7 +858,8 @@ public final class ReportColumnLayout {
                                 Map<String, Leaf> byKey,
                                 Set<String> groupedLeaves,
                                 Set<String> groupKeys, List<Span> spans,
-                                List<Diagnostic> diagnostics) {
+                                List<Diagnostic> diagnostics,
+                                double paddingMm) {
         if (depth >= MAX_GROUP_DEPTH) {
             diagnostics.add(new Diagnostic("GROUP_DEPTH", -1, true,
                     "Nhóm cột lồng quá " + MAX_GROUP_DEPTH + " cấp"));
@@ -871,7 +899,7 @@ public final class ReportColumnLayout {
                 ? List.of() : group.children()) {
             if (child instanceof Group nested) {
                 ok = span(nested, depth + 1, order, byKey, groupedLeaves,
-                        groupKeys, spans, diagnostics) && ok;
+                        groupKeys, spans, diagnostics, paddingMm) && ok;
             }
         }
         if (!leaves.isEmpty() && ok) {
@@ -882,8 +910,8 @@ public final class ReportColumnLayout {
                 Leaf leaf = byKey.get(key);
                 if (leaf.page() != page) {
                     if (page >= 0) {
-                        spans.add(new Span(group.key(), group.label(), depth,
-                                round(startX), round(spanWidth), page));
+                        spans.add(spanOf(group, depth, startX, spanWidth,
+                                page, paddingMm));
                     }
                     page = leaf.page();
                     startX = leaf.xMm();
@@ -891,10 +919,26 @@ public final class ReportColumnLayout {
                 }
                 spanWidth += leaf.widthMm();
             }
-            spans.add(new Span(group.key(), group.label(), depth,
-                    round(startX), round(spanWidth), page));
+            spans.add(spanOf(group, depth, startX, spanWidth, page,
+                    paddingMm));
         }
         return ok;
+    }
+
+    /** One span segment with the group's align/wrap contract; only
+     *  a WRAP group label grows its row, CLIP/ELLIPSIS/SCALE_FONT
+     *  stay one line like leaf headers. */
+    private static Span spanOf(Group group, int depth, double startX,
+                               double spanWidth, int page,
+                               double paddingMm) {
+        String mode = group.headerWrapMode() == null
+                ? "WRAP" : group.headerWrapMode();
+        int lines = "WRAP".equals(mode)
+                ? headerLines(group.label(), spanWidth, paddingMm) : 1;
+        return new Span(group.key(), group.label(), depth,
+                round(startX), round(spanWidth), page,
+                group.align() == null ? "CENTER" : group.align(),
+                mode, lines);
     }
 
     private static boolean collectLeaves(Group group,

@@ -198,6 +198,9 @@ export type TableColumn = {
    *  only; formatted values always scale font. Legacy
    *  allowWrap=false maps to CLIP. */
   wrapMode?: TableWrapMode;
+  /** Header-label wrap, separate from the detail wrapMode;
+   *  absent inherits wrapMode (legacy geometry unchanged). */
+  headerWrapMode?: TableWrapMode;
   /** Detail span above 1 is a design error (fail-closed); header
    *  spans use columnGroups, footer spans use footerLabel. */
   colSpan?: number;
@@ -277,11 +280,14 @@ export function tableCellCss(
   return css;
 }
 
-/** Nested column group header; children are leaf keys or groups. */
+/** Nested column group header; children are leaf keys or groups.
+ *  align defaults CENTER, headerWrapMode defaults WRAP. */
 export type ColumnGroup = {
   key: string;
   label: string;
   children: (string | ColumnGroup)[];
+  align?: "LEFT" | "CENTER" | "RIGHT" | "JUSTIFY";
+  headerWrapMode?: TableWrapMode;
 };
 
 export type TableHeaderMode = "REPEAT" | "FIRST" | "NONE";
