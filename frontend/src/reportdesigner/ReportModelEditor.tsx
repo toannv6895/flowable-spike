@@ -12,7 +12,9 @@ import { EditorLoading, toastApiError, toastError, toastSuccess }
 import { usePublishEditorVersion } from "../components/editorVersion";
 import { useSaveAllRegistration } from "../components/saveAll";
 import ReportDesigner, { type ReportExportFormat } from "./ReportDesigner";
-import { createEmptyReport } from "./designerModel";
+import {
+  createEmptyReport, migrateFlowLayout,
+} from "./designerModel";
 import {
   downloadBlob, fetchPagelessRows, fetchReportDataset,
   parseReportDefinition, printBlob, renderReport,
@@ -74,9 +76,13 @@ export function ReportModelEditor({ identity, model, saveTabId,
     designApi.getModel(identity, model.key, model.type)
       .then((full) => {
         if (cancelled) return;
-        const parsed = parseReportDefinition(
+        // Legacy definitions enter the designer as flow IR, so
+        // canvas geometry, preview and export share one layout.
+        // savedJson below uses the migrated form: opening a legacy
+        // report is not itself an unsaved edit.
+        const parsed = migrateFlowLayout(parseReportDefinition(
           full.content, model.refKey, model.name)
-          ?? createEmptyReport(model.refKey, model.name);
+          ?? createEmptyReport(model.refKey, model.name));
         setDefinition(parsed);
         setVersion(full.version);
         setSavedJson(JSON.stringify(parsed));
