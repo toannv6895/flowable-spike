@@ -11,8 +11,12 @@ import {
 import {
   allDatasetFields, derivePagelessSections,
   effectiveGroupPageBreakPolicy, fillPlaceholders,
-  sampleValue,
+  elementStyle, sampleValue, subtotalLabelText,
 } from "./designerModel";
+import {
+  aggregateGroupValues, displayModeOf, distinctValues, groupRuns,
+  mergeCellPlan, sanitizeDisplayText, type GroupAggregate,
+} from "./groupDisplay";
 import {
   computePagelessWindow, filterSampleRows,
   formatPagelessTotal, pagelessFooterValue,
@@ -266,14 +270,40 @@ export default function PagelessViewer({ value, parameters = {},
     field ? sampleValue(field, row, value.locale) : "—";
   const fieldOf = (key?: string) =>
     allDatasetFields(value).find((f) => f.key === key);
+  const isMaskedField = (key?: string) => !!key
+    && (fieldOf(key)?.sensitive === true || feedState.masked.has(key));
+  const groups = value.groups ?? [];
+  // Grouping by a masked value leaks group count/sizes through
+  // headers, rowspans and subtotals: render flat instead.
+  const maskedGroup = groups.some((g) => isMaskedField(g.field));
+  const detailTableEl = value.bands.find((b) => b.type === "DETAIL")
+    ?.elements.find((e) => e.type === "TABLE");
+  const mergeGroup = groups.length
+    && displayModeOf(groups[groups.length - 1]) === "MERGE_ROWS"
+    ? groups[groups.length - 1] : undefined;
+  const mergeFieldRefs = new Set((mergeGroup?.mergeColumnKeys ?? [])
+    .map((key) => detailTableEl?.table?.columns
+      .find((c) => c.key === key)?.expression.ref)
+    .filter((ref): ref is string => !!ref && !isMaskedField(ref)));
+  const groupFieldKeys = new Set(groups.map((g) => g.field));
+  /** Sample rows repeat the group/merge value for 3 rows so the
+   * grouped shape (master header, rowspan) is visible in sample;
+   * other fields keep varying per row. */
+  const sampleRowFor = (field: DatasetField | undefined,
+    rowIndex: number) => groups.length && !maskedGroup && field
+    && (groupFieldKeys.has(field.key) || mergeFieldRefs.has(field.key))
+    ? Math.floor(rowIndex / 3) : rowIndex;
   /** Cell text: real feed value (masked -> bullets) or sample. */
   const cellText = (field: DatasetField | undefined,
     rowIndex: number, format?: string) => {
-    if (!real) return sv(field, rowIndex);
+    if (!real) return sanitizeDisplayText(
+      sv(field, sampleRowFor(field, rowIndex)));
     if (!field) return "—";
-    if (feedState.masked.has(field.key)) return "•••";
-    return formatCellValue(format, field,
-      feedState.rows[rowIndex]?.[field.key]);
+    if (feedState.masked.has(field.key) || field.sensitive) {
+      return "•••";
+    }
+    return sanitizeDisplayText(formatCellValue(format, field,
+      feedState.rows[rowIndex]?.[field.key]));
   };
 
   const toggleSort = (fieldKey: string) => {
@@ -310,17 +340,41 @@ export default function PagelessViewer({ value, parameters = {},
     : new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 })
       .format(v);
   const exprRaw = (element: ReportElement, row = 0): unknown => {
-    const expr = element.expression;
-    if (!expr) return undefined;
-    if (expr.kind === "FIELD" && expr.ref) {
-      return real ? feedState.rows[row]?.[expr.ref]
-        : elementRows[row]?.[expr.ref];
-    }
-    if (expr.kind === "LITERAL") return expr.value;
-    if (expr.kind === "PARAMETER" && expr.ref) {
-      return parameters[expr.ref];
-    }
-    return undefined;
+    const evalExpr = (
+      expr: ReportElement["expression"],
+    ): unknown => {
+      if (!expr) return undefined;
+      if (expr.kind === "FIELD" && expr.ref) {
+        if (isMaskedField(expr.ref)) return undefined;
+        return real ? feedState.rows[row]?.[expr.ref]
+          : elementRows[row]?.[expr.ref];
+      }
+      if (expr.kind === "LITERAL") return expr.value;
+      if (expr.kind === "PARAMETER" && expr.ref) {
+        return parameters[expr.ref];
+      }
+      if (expr.kind === "BINARY") {
+        const a = Number(evalExpr(expr.args?.[0]));
+        const b = Number(evalExpr(expr.args?.[1]));
+        if (!Number.isFinite(a) || !Number.isFinite(b)) return undefined;
+        switch (expr.operator) {
+          case "ADD": return a + b;
+          case "SUBTRACT": return a - b;
+          case "MULTIPLY": return a * b;
+          case "DIVIDE": return b === 0 ? undefined : a / b;
+          default: return undefined;
+        }
+      }
+      if (expr.kind === "FUNCTION"
+        && ["ROUND", "ABS"].includes(expr.function ?? "")) {
+        const inner = Number(evalExpr(expr.args?.[0]));
+        if (!Number.isFinite(inner)) return undefined;
+        return expr.function === "ROUND"
+          ? Math.round(inner) : Math.abs(inner);
+      }
+      return undefined;
+    };
+    return evalExpr(element.expression);
   };
   const richNodes = (text: string | undefined) =>
     parseRichText(text).map((seg, i) => seg.br
@@ -379,15 +433,26 @@ export default function PagelessViewer({ value, parameters = {},
 
   const renderElement = (element: ReportElement, row = 0) => {
     switch (element.type) {
-      case "TEXT":
+      case "TEXT": {
+        const st = elementStyle(value, element);
         return (
-          <div className="rd-pl-text">
+          <div className="rd-pl-text" style={{
+            fontWeight: st?.bold ? 700 : undefined,
+            fontStyle: st?.italic ? "italic" : undefined,
+            color: st?.color, background: st?.backgroundColor,
+            fontSize: st?.fontSizePt ? `${st.fontSizePt}pt` : undefined,
+            textAlign: st?.align?.toLowerCase() as
+              "left" | "center" | "right" | undefined,
+          }}>
             {real
               ? fillPlaceholders(element.text ?? "",
-                feedState.rows[0] ?? {})
+                Object.fromEntries(Object.entries(
+                  feedState.rows[0] ?? {}).map(([k, v]) =>
+                  [k, isMaskedField(k) ? "•••" : v])))
               : element.text ?? ""}
           </div>
         );
+      }
       case "RICH_TEXT":
         return <div className="rd-pl-rich">{richNodes(element.text)}</div>;
       case "SIGNATURE":
@@ -395,7 +460,9 @@ export default function PagelessViewer({ value, parameters = {},
           <div className="rd-pl-signature">
             <span>{element.text ?? t('reportPanels.pagelessSigner')}</span>
             <span className="rd-pl-signature-line" />
-            <strong>{labelOf(exprRaw(element, row)) === "—"
+            <strong>{element.expression?.kind === "FIELD"
+              && isMaskedField(element.expression.ref) ? "•••"
+              : labelOf(exprRaw(element, row)) === "—"
               ? "" : labelOf(exprRaw(element, row))}</strong>
           </div>
         );
@@ -416,7 +483,8 @@ export default function PagelessViewer({ value, parameters = {},
             <div className="rd-pl-field">
               <span>{(totalKey ? fieldOf(totalKey)?.label : undefined) ?? t('reportPanels.pagelessTotal')}</span>
               <strong>
-                {real && totalKey && feedState.totals[totalKey] != null
+                {real && totalKey && !isMaskedField(totalKey)
+                  && feedState.totals[totalKey] != null
                   ? formatPagelessTotal(feedState.totals[totalKey])
                   : "—"}
               </strong>
@@ -425,12 +493,30 @@ export default function PagelessViewer({ value, parameters = {},
         }
         const field = fieldOf(element.expression?.ref);
         const raw = exprRaw(element, row);
+        const param = element.expression?.kind === "PARAMETER"
+          ? (value.parameters ?? []).find(
+              (p) => p.key === element.expression?.ref)
+          : undefined;
+        const paramText = raw == null ? "—"
+          : param?.type === "DATE"
+              && /^\d{4}-\d{2}-\d{2}$/.test(String(raw))
+            ? new Intl.DateTimeFormat(intlLocale(locale), {
+                day: "2-digit", month: "2-digit", year: "numeric",
+                timeZone: "UTC",
+              }).format(new Date(String(raw) + "T00:00:00Z"))
+            : String(raw);
         return (
           <div className="rd-pl-field">
-            <span>{field?.label ?? t('reportPanels.pagelessFieldFallback')}</span>
+            <span>{param?.label ?? field?.label
+              ?? t('reportPanels.pagelessCalculated')}</span>
             <strong>{element.expression?.kind === "FIELD"
               ? cellText(field, row)
-              : raw == null ? "—" : String(raw)}</strong>
+              : param ? paramText
+              : raw == null ? "—"
+              : typeof raw === "number"
+                ? new Intl.NumberFormat(intlLocale(locale), {
+                    maximumFractionDigits: 2 }).format(raw)
+                : String(raw)}</strong>
           </div>
         );
       }
@@ -447,6 +533,10 @@ export default function PagelessViewer({ value, parameters = {},
       case "CHART": {
         const catKey = element.chart?.categoryExpression?.ref ?? "";
         const valKey = element.chart?.valueExpression?.ref ?? "";
+        if (isMaskedField(catKey) || isMaskedField(valKey)) {
+          return <div className="rd-pl-muted">
+            {t('reportPanels.pagelessMasked')}</div>;
+        }
         const data = categoryTotals(elementRows, catKey, valKey,
           numericOf, labelOf);
         if (data.length === 0) {
@@ -525,6 +615,12 @@ export default function PagelessViewer({ value, parameters = {},
         );
       }
       case "SPARKLINE": {
+        if (isMaskedField(element.sparkline?.categoryExpression?.ref)
+          || isMaskedField(element.sparkline?.valueExpression?.ref
+            ?? element.sparkline?.valueField)) {
+          return <div className="rd-pl-muted">
+            {t('reportPanels.pagelessMasked')}</div>;
+        }
         const data = categoryTotals(elementRows,
           element.sparkline?.categoryExpression?.ref ?? "",
           element.sparkline?.valueExpression?.ref
@@ -554,7 +650,9 @@ export default function PagelessViewer({ value, parameters = {},
       case "GAUGE": {
         const min = element.gauge?.min ?? 0;
         const max = element.gauge?.max ?? 100;
-        const value = numericOf(exprRaw(element, row));
+        const value = element.expression?.kind === "FIELD"
+          && isMaskedField(element.expression.ref)
+          ? null : numericOf(exprRaw(element, row));
         const pct = value == null ? 0
           : Math.max(0, Math.min(100,
             ((value - min) / (max - min)) * 100));
@@ -571,18 +669,35 @@ export default function PagelessViewer({ value, parameters = {},
       case "MATRIX": {
         const m = element.matrix;
         if (!m) return null;
+        if (isMaskedField(m.rowField) || isMaskedField(m.colField)
+          || isMaskedField(m.valueExpression?.ref)) {
+          return <div className="rd-pl-muted">
+            {t('reportPanels.pagelessMasked')}</div>;
+        }
         return pivotTable(m.rowField, m.colField,
           m.valueExpression?.ref ?? "", m.aggregation, true);
       }
       case "CROSSTAB": {
         const c = element.crosstab;
         if (!c) return null;
+        if (isMaskedField(c.rowField) || isMaskedField(c.columnField)
+          || isMaskedField(c.measureField)) {
+          return <div className="rd-pl-muted">
+            {t('reportPanels.pagelessMasked')}</div>;
+        }
         return pivotTable(c.rowField, c.columnField, c.measureField,
           c.aggregation, c.showTotals !== false);
       }
       case "MAP": {
         const m = element.map;
         if (!m) return null;
+        if (isMaskedField(m.regionField) || isMaskedField(m.valueField)
+          || isMaskedField(m.labelField)
+          || isMaskedField(m.latitudeField)
+          || isMaskedField(m.longitudeField)) {
+          return <div className="rd-pl-muted">
+            {t('reportPanels.pagelessMasked')}</div>;
+        }
         if (m.regionField) {
           const data = categoryTotals(elementRows, m.regionField,
             m.valueField ?? "", m.aggregation === "COUNT"
@@ -641,7 +756,9 @@ export default function PagelessViewer({ value, parameters = {},
         );
       case "BARCODE":
       case "QR_CODE": {
-        const raw = exprRaw(element, row);
+        const raw = element.expression?.kind === "FIELD"
+          && isMaskedField(element.expression.ref)
+          ? "•••" : exprRaw(element, row);
         return (
           <div className="rd-pl-code">
             {element.type === "QR_CODE"
@@ -652,7 +769,9 @@ export default function PagelessViewer({ value, parameters = {},
         );
       }
       case "IMAGE": {
-        const raw = exprRaw(element, row);
+        const raw = element.expression?.kind === "FIELD"
+          && isMaskedField(element.expression.ref)
+          ? undefined : exprRaw(element, row);
         return typeof raw === "string"
           && raw.startsWith("data:image/")
           ? <img className="rd-pl-img" src={raw} alt={t('reportPanels.pagelessImage')} />
@@ -742,10 +861,19 @@ export default function PagelessViewer({ value, parameters = {},
       return <div className="rd-pl-muted rd-pl-empty-centre">
         {t('reportPanels.pagelessNoFields')}</div>;
     }
-    const visibleIndices = real
-      ? Array.from({ length: win.end - win.start },
-        (_, i) => win.start + i)
-      : sampleRows.slice(win.start, win.end);
+    const grouped = groups.length > 0 && !maskedGroup;
+    // Grouped rendering never window-slices: cutting between rows
+    // of one group would break the rowspan and orphan the Cộng.
+    // All loaded rows render; the cursor still loads more on scroll
+    // and the last group is marked incomplete until fully loaded.
+    const visibleIndices = grouped
+      ? (real
+        ? Array.from({ length: feedState.rows.length }, (_, i) => i)
+        : sampleRows)
+      : real
+        ? Array.from({ length: win.end - win.start },
+          (_, i) => win.start + i)
+        : sampleRows.slice(win.start, win.end);
     const alignClass = (leaf: typeof leaves[number]) =>
       leaf.numeric ? "num"
         : leaf.align === "CENTER" ? "center"
@@ -765,8 +893,257 @@ export default function PagelessViewer({ value, parameters = {},
         && leaf.xMm >= span.xMm - 0.01
         && leaf.xMm + leaf.widthMm <= span.xMm + span.widthMm + 0.01)
         .length;
+    const colSpanAll = leaves.length + (showStt ? 1 : 0);
+    const rawOf = (rowIndex: number, fieldKey?: string): unknown => {
+      if (!fieldKey) return undefined;
+      if (real) return feedState.rows[rowIndex]?.[fieldKey];
+      const field = fieldOf(fieldKey);
+      if (field && (groupFieldKeys.has(fieldKey)
+        || mergeFieldRefs.has(fieldKey))) {
+        return sampleValue(field, Math.floor(rowIndex / 3),
+          value.locale);
+      }
+      return elementRows[rowIndex]?.[fieldKey]
+        ?? (field ? sampleValue(field, rowIndex, value.locale)
+          : undefined);
+    };
+    const numericRaw = (rowIndex: number, fieldKey?: string) => {
+      const raw = rawOf(rowIndex, fieldKey);
+      if (typeof raw === "number") return raw;
+      if (typeof raw !== "string") return raw;
+      const cleaned = value.locale.startsWith("en")
+        ? raw.replace(/,/g, "") : raw.replace(/\./g, "")
+          .replace(",", ".");
+      const n = Number(cleaned.replace(/[^0-9.\-]/g, ""));
+      return Number.isFinite(n) && cleaned.trim() !== "" ? n : null;
+    };
+    const groupValueText = (group: typeof groups[number],
+      rowIndex: number) => {
+      const field = fieldOf(group.field);
+      const text = cellText(field, rowIndex);
+      return text === "" || text === "—"
+        ? t('reportPanels.pagelessGroupEmptyValue') : text;
+    };
+    /** Header/footer band content for one group instance. Footer
+     * notes exclude the Cộng label and variable totals, so the
+     * Cộng row always renders before Ghi chú regardless of the
+     * authored element order in the band. */
+    const bandGroupText = (bandType: "GROUP_HEADER" | "GROUP_FOOTER",
+      group: typeof groups[number], rowIndices: number[]) => {
+      const band = value.bands.find((b) => b.type === bandType
+        && b.groupKey === group.key);
+      if (!band) return "";
+      const subtotalText = table?.groupFooterLabel?.text
+        ?? t('reportPanels.pagelessGroupSubtotal');
+      const parts: string[] = [];
+      const elements = [...band.elements].sort((a, b) =>
+        a.y.value - b.y.value || a.x.value - b.x.value);
+      for (const el of elements) {
+        if (el.type === "TEXT" && el.text) {
+          if (bandType === "GROUP_FOOTER"
+            && el.text.includes(subtotalText)) continue;
+          const filled = el.text.replace(
+            /\{\{\s*([A-Za-z][A-Za-z0-9_]{0,63})\s*\}\}/g,
+            (_m, key: string) => isMaskedField(key) ? "•••"
+              : distinctValues(rowIndices.map((i) => rawOf(i, key)))
+                .map((v) => sanitizeDisplayText(String(v)))
+                .join(" · "));
+          if (filled.trim()) parts.push(filled.trim());
+        } else if (el.type === "FIELD"
+          && el.expression?.kind === "FIELD" && el.expression.ref) {
+          const ref = el.expression.ref;
+          if (isMaskedField(ref)) { parts.push("•••"); continue; }
+          const vals = distinctValues(
+            rowIndices.map((i) => rawOf(i, ref)));
+          if (vals.length) {
+            parts.push(vals.map((v) =>
+              sanitizeDisplayText(String(v))).join(" · "));
+          }
+        } else if (el.type === "RICH_TEXT" && el.text) {
+          const text = parseRichText(el.text)
+            .map((seg) => seg.br ? " " : seg.text).join("").trim();
+          if (text) parts.push(text);
+        }
+      }
+      return parts.join(" ");
+    };
+    const groupNoteText = (group: typeof groups[number],
+      rowIndices: number[]) => {
+      const fromBand = bandGroupText("GROUP_FOOTER", group, rowIndices);
+      if (fromBand) return fromBand;
+      const noteField = fields.find((f) =>
+        /^(note|ghiChu|remark)$/i.test(f.key)
+        && !leaves.some((leaf) =>
+          leaf.column.expression.ref === f.key)
+        && !isMaskedField(f.key));
+      if (!noteField) return "";
+      const notes = distinctValues(
+        rowIndices.map((i) => rawOf(i, noteField.key)));
+      return notes.length
+        ? `${t('reportPanels.pagelessGroupNote')}: `
+          + notes.map((v) => sanitizeDisplayText(String(v)))
+            .join(" · ")
+        : "";
+    };
+    const detailRow = (rowIndex: number,
+      mergePlan?: Record<string, { span: number; hidden: boolean }>) => (
+      <tr key={`row-${rowIndex}`} aria-rowindex={rowIndex + 1}
+        style={{
+          height: table?.rows?.detail?.minHeightMm
+            ? `${table.rows.detail.minHeightMm}mm` : undefined,
+          ...(style.zebra ? {
+            background: rowIndex % 2 === 0
+              ? style.oddRowColor : style.evenRowColor,
+          } : {}) }}>
+        {showStt && <td className="center">{rowIndex + 1}</td>}
+        {leaves.map((leaf) => {
+          const cell = mergePlan?.[leaf.key];
+          if (cell?.hidden) return null;
+          const field = fieldOf(
+            leaf.column.expression.ref ?? leaf.key);
+          const text = cellText(field, rowIndex, leaf.column.format);
+          return (
+            <td key={leaf.key} data-col-key={leaf.key}
+              rowSpan={cell && cell.span > 1 ? cell.span : undefined}
+              data-merge-rowspan={cell && cell.span > 1
+                ? cell.span : undefined}
+              className={cellClass(leaf)
+                + (cell && cell.span > 1 ? " rd-pl-merged" : "")}
+              title={text}
+              style={{
+                ...tableCellCss(leaf.column, "cell"),
+                verticalAlign: cell && cell.span > 1 ? "top"
+                  : leaf.verticalAlign.toLowerCase() as
+                    "top" | "middle" | "bottom",
+              }}>
+              {text}
+            </td>
+          );
+        })}
+      </tr>
+    );
+    const subtotalRow = (group: typeof groups[number],
+      rowIndices: number[], incomplete: boolean) => {
+      const hasTotal = leaves.some((leaf) =>
+        leaf.column.groupFooterExpression
+        || leaf.column.footerExpression);
+      if (!hasTotal && !table?.groupFooterLabel?.text) return null;
+      const label = subtotalLabelText(
+        table?.groupFooterLabel?.text
+          ?? t('reportPanels.pagelessGroupSubtotal'),
+        groupValueText(group, rowIndices[0] ?? 0),
+        groups.length > 1);
+      let labelSpan = Math.max(1, Math.min(leaves.length,
+        table?.groupFooterLabel?.colSpan ?? 1));
+      const firstTotal = leaves.findIndex((leaf) =>
+        leaf.column.groupFooterExpression
+        || leaf.column.footerExpression);
+      if (firstTotal > 0) labelSpan = Math.min(labelSpan, firstTotal);
+      const totalText = (leaf: typeof leaves[number]) => {
+        const expr = leaf.column.groupFooterExpression
+          ?? leaf.column.footerExpression;
+        if (!expr) return "";
+        if (incomplete) return "—";
+        const variable = expr.kind === "VARIABLE"
+          ? (value.variables ?? []).find((v) => v.key === expr.ref)
+          : undefined;
+        const fn = (expr.kind === "FUNCTION" ? expr.function
+          : variable?.calculation ?? "SUM") as GroupAggregate;
+        const ref = expr.args?.[0]?.ref
+          ?? variable?.expression?.ref
+          ?? leaf.column.expression.ref;
+        if (isMaskedField(ref)) return "•••";
+        const total = aggregateGroupValues(
+          rowIndices.map((i) => numericRaw(i, ref)), fn);
+        return total === null ? "—"
+          : formatCellValue(leaf.column.format,
+              fieldOf(leaf.column.expression.ref ?? leaf.key), total);
+      };
+      return (
+        <tr key={`subtotal-${group.key}-${rowIndices[0]}`}
+          className="rd-pl-group-subtotal"
+          data-group-subtotal={group.key}
+          title={incomplete
+            ? t('reportPanels.pagelessGroupPartial') : undefined}>
+          <td colSpan={labelSpan + (showStt ? 1 : 0)}
+            style={{ background: style.footerBackgroundColor,
+              fontWeight: style.footerBold ? 700 : 400 }}>
+            {label}
+          </td>
+          {leaves.slice(labelSpan).map((leaf) => (
+            <td key={leaf.key} data-col-key={leaf.key}
+              className={cellClass(leaf)}
+              style={{ background: style.footerBackgroundColor,
+                fontWeight: style.footerBold ? 700 : 400,
+                ...tableCellCss(leaf.column, "footerCell") }}>
+              {totalText(leaf)}
+            </td>
+          ))}
+        </tr>
+      );
+    };
+    const renderGroupLevel = (level: number,
+      rowIndices: number[], incomplete: boolean): React.ReactNode[] => {
+      const group = groups[level];
+      const runs = groupRuns(rowIndices,
+        (i) => rawOf(i, group.field));
+      return runs.flatMap((run, runIdx) => {
+        const runIncomplete = incomplete
+          || (real && !!feedState.nextCursor && level === 0
+            && runIdx === runs.length - 1);
+        const out: React.ReactNode[] = [];
+        if (displayModeOf(group) === "MASTER_DETAIL") {
+          const header = bandGroupText("GROUP_HEADER", group, run.rows)
+            || `${fieldOf(group.field)?.label ?? group.label ?? ""}: `
+              + groupValueText(group, run.rows[0] ?? 0);
+          out.push(
+            <tr key={`gh-${group.key}-${run.rows[0]}`}
+              className="rd-pl-group-header"
+              data-group-header={group.key}
+              data-display-mode="MASTER_DETAIL">
+              <td colSpan={colSpanAll}>{header}</td>
+            </tr>);
+        }
+        if (level < groups.length - 1) {
+          out.push(...renderGroupLevel(level + 1, run.rows,
+            runIncomplete));
+        } else if (displayModeOf(group) === "MERGE_ROWS") {
+          const keys = (group.mergeColumnKeys ?? []).filter((key) =>
+            leaves.some((leaf) => leaf.key === key)
+            && !isMaskedField(leaves.find((leaf) => leaf.key === key)
+              ?.column.expression.ref));
+          const plan = mergeCellPlan(run.rows.map((i) =>
+            Object.fromEntries(keys.map((key) => [key,
+              rawOf(i, leaves.find((leaf) => leaf.key === key)
+                ?.column.expression.ref)]))), keys);
+          run.rows.forEach((rowIndex, i) =>
+            out.push(detailRow(rowIndex, plan[i])));
+        } else {
+          run.rows.forEach((rowIndex) =>
+            out.push(detailRow(rowIndex)));
+        }
+        // Cộng strictly before Ghi chú, both modes.
+        const subtotal = subtotalRow(group, run.rows, runIncomplete);
+        if (subtotal) out.push(subtotal);
+        const note = groupNoteText(group, run.rows);
+        if (note) {
+          out.push(
+            <tr key={`gn-${group.key}-${run.rows[0]}`}
+              className="rd-pl-group-note"
+              data-group-note={group.key}>
+              <td colSpan={colSpanAll}>{note}</td>
+            </tr>);
+        }
+        return out;
+      });
+    };
     return (
       <div className="rd-pl-table-wrap" ref={tableWrapRef}>
+        {maskedGroup && groups.length > 0 && (
+          <div className="rd-pl-muted" role="status">
+            {t('reportPanels.pagelessGroupMasked')}
+          </div>
+        )}
         <table className={`rd-pl-table border-${style.borderPreset.toLowerCase()}`}
           aria-rowcount={totalRows}
           aria-busy={loadingMore || feedState.status === "loading"}
@@ -835,7 +1212,7 @@ export default function PagelessViewer({ value, parameters = {},
                     height: table?.rows?.header?.minHeightMm
                       ? `${table.rows.header.minHeightMm}mm` : undefined,
                     whiteSpace: leaf.headerWrap ? "normal" : undefined }}>
-                  {real && field ? (
+                  {real && field && groups.length === 0 ? (
                     <button type="button" className="rd-pl-sort"
                       aria-label={t('reportPanels.pagelessSortByField', [leaf.column.label])}
                       onClick={() => toggleSort(field.key)}>
@@ -853,48 +1230,32 @@ export default function PagelessViewer({ value, parameters = {},
           </thead>
           )}
           <tbody>
-            {win.topSpacer > 0 && (
+            {!grouped && win.topSpacer > 0 && (
               <tr data-spacer aria-hidden>
                 <td colSpan={leaves.length + (showStt ? 1 : 0)}
                   className="rd-pl-spacer"
                   style={{ height: win.topSpacer }} />
               </tr>
             )}
-            {visibleIndices.map((row, i) => {
-              const loaded = !real || row < feedState.rows.length;
-              return (
-                <tr key={row} aria-rowindex={win.start + i + 1}
-                  style={{
-                    height: table?.rows?.detail?.minHeightMm
-                      ? `${table.rows.detail.minHeightMm}mm` : undefined,
-                    ...(style.zebra ? {
-                    background: row % 2 === 0
-                      ? style.oddRowColor : style.evenRowColor,
-                  } : {}) }}>
-                  {showStt && <td className="center">{row + 1}</td>}
-                  {leaves.map((leaf, colIndex) => {
-                    const field = fieldOf(
-                      leaf.column.expression.ref ?? leaf.key);
-                    const text = loaded
-                      ? cellText(field, row, leaf.column.format)
-                      : colIndex === 0 ? t('reportPanels.pagelessLoadingRows') : "";
-                    return (
+            {grouped
+              ? renderGroupLevel(0, visibleIndices, false)
+              : visibleIndices.map((row) => {
+                const loaded = !real || row < feedState.rows.length;
+                if (loaded) return detailRow(row);
+                return (
+                  <tr key={row} aria-rowindex={row + 1}>
+                    {showStt && <td className="center">{row + 1}</td>}
+                    {leaves.map((leaf, colIndex) => (
                       <td key={leaf.key} data-col-key={leaf.key}
-                        className={cellClass(leaf)} title={text}
-                        style={{
-                          ...tableCellCss(leaf.column, "cell"),
-                          verticalAlign:
-                            leaf.verticalAlign.toLowerCase() as
-                              "top" | "middle" | "bottom",
-                        }}>
-                        {text}
+                        className={cellClass(leaf)}>
+                        {colIndex === 0
+                          ? t('reportPanels.pagelessLoadingRows') : ""}
                       </td>
-                    );
-                  })}
-                </tr>
-              );
-            })}
-            {win.bottomSpacer > 0 && (
+                    ))}
+                  </tr>
+                );
+              })}
+            {!grouped && win.bottomSpacer > 0 && (
               <tr data-spacer aria-hidden>
                 <td colSpan={leaves.length + (showStt ? 1 : 0)} className="rd-pl-spacer"
                   style={{ height: win.bottomSpacer }} />
@@ -999,7 +1360,19 @@ export default function PagelessViewer({ value, parameters = {},
         tabIndex={0} role="region"
         aria-label={t('reportPanels.pagelessRegionLabel')}>
         <div className="rd-pl-sheet">
-          {sections.filter((s) => !s.hidden).map((section) => (
+          {value.page.watermark && (
+            <span className="rd-pl-watermark" aria-hidden>
+              {value.page.watermark}
+            </span>
+          )}
+          {sections.filter((s) => !s.hidden).filter((section) =>
+            !(detailTableEl && !maskedGroup && section.bandKeys.length
+              && section.bandKeys.every((key) => {
+                const b = bandByKey.get(key);
+                return b && (b.type === "GROUP_HEADER"
+                  || b.type === "GROUP_FOOTER")
+                  && groups.some((g) => g.key === b.groupKey);
+              }))).map((section) => (
             <section key={section.key} className="rd-pl-section"
               aria-label={section.title ?? section.key}>
               {section.title && (
@@ -1008,6 +1381,15 @@ export default function PagelessViewer({ value, parameters = {},
               {section.bandKeys.map((bandKey) => {
                 const band = bandByKey.get(bandKey);
                 if (!band) return null;
+                // Group header/footer render per group instance
+                // inside the detail table (Cộng before Ghi chú);
+                // the standalone band would duplicate them once.
+                if ((band.type === "GROUP_HEADER"
+                    || band.type === "GROUP_FOOTER")
+                  && groups.some((g) => g.key === band.groupKey)
+                  && detailTableEl && !maskedGroup) {
+                  return null;
+                }
                 if (band.type === "DETAIL") {
                   return (
                     <div key={band.key}>
