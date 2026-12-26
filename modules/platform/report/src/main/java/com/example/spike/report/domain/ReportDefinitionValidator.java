@@ -1699,11 +1699,23 @@ public final class ReportDefinitionValidator {
                         "Cách xuống dòng tiêu đề cột không thuộc "
                                 + "danh sách cho phép");
             }
+            // A money/number/date column ellipsises its tail
+            // even when the author omitted the format: the bound
+            // field type carries the same one-line contract.
+            String boundType = "FIELD".equals(str(map(
+                    column.get("expression")).get("kind")))
+                    ? ctx.fieldTypes.get(str(map(
+                            column.get("expression")).get("ref")))
+                    : null;
             if (("CLIP".equals(wrapMode) || "ELLIPSIS".equals(wrapMode))
-                    && column.get("format") != null) {
+                    && (column.get("format") != null
+                            || Set.of("NUMBER", "MONEY", "DATE",
+                                    "DATETIME").contains(
+                                            boundType == null ? ""
+                                                    : boundType))) {
                 ctx.error("REPORT_TABLE_WRAP_FORMAT",
                         path + ".table.columns",
-                        "Cột có định dạng số/ngày không cắt cụt hay "
+                        "Cột số/tiền/ngày không cắt cụt hay "
                                 + "rút gọn; dùng WRAP hoặc SCALE_FONT");
             }
             if ("ELLIPSIS".equals(wrapMode)

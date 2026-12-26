@@ -506,7 +506,8 @@ public final class JasperDesignCompiler {
         for (Map<String, Object> group : groups) {
             JRDesignGroup jr = new JRDesignGroup();
             jr.setName(str(group.get("key")));
-            jr.setExpression(expression("$F{" + str(group.get("field")) + "}"));
+            jr.setExpression(expression(groupKeyExpression(
+                    str(group.get("field")))));
             // Page-break policy (2026-12-26): page header/footer,
             // table header and group/master header/footer are
             // separate layers. CONTINUOUS joins masters on one
@@ -605,7 +606,8 @@ public final class JasperDesignCompiler {
                 JRDesignGroup synthetic = new JRDesignGroup();
                 synthetic.setName(name);
                 synthetic.setExpression(expression(
-                        "$F{" + str(innermost.get("field")) + "}"));
+                        groupKeyExpression(
+                                str(innermost.get("field")))));
                 synthetic.setReprintHeaderOnEachPage(true);
                 synthetic.setStartNewPage(false);
                 synthetic.setKeepTogether(false);
@@ -2611,7 +2613,9 @@ public final class JasperDesignCompiler {
             String groupField = str(groupDef.get("field"));
             labelGroupField = groupField;
             boolean generic = labelText.isBlank()
-                    || java.util.Set.of("cộng", "subtotal", "tổng nhóm")
+                    || java.util.Set.of("cộng", "cộng nhóm",
+                            "subtotal", "group subtotal",
+                            "tổng nhóm")
                             .contains(labelText.trim()
                                     .toLowerCase(java.util.Locale.ROOT));
             boolean multiLevel = list(ctx.definition()
@@ -3367,6 +3371,15 @@ public final class JasperDesignCompiler {
                 list(ctx.definition().get("groups"));
         return !groups.isEmpty()
                 && groupKey.equals(str(groups.get(0).get("key")));
+    }
+
+    /** Group key with null/blank coalesced: an empty customer is
+     *  one group with one subtotal, never two same-labelled
+     *  groups whose order differs between PDF and Pageless. */
+    private static String groupKeyExpression(String field) {
+        String ref = "$F{" + field + "}";
+        return "(" + ref + " == null || String.valueOf(" + ref
+                + ").isBlank() ? null : " + ref + ")";
     }
 
     static String emptyGroupLabel(Map<String, Object> definition) {
