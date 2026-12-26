@@ -2881,7 +2881,8 @@ export default function ReportDesigner({
                 ))}
                 {propRow(t("reportTable.shrinkPriority"), (
                   <Select size="small" className="rd-grow"
-                    disabled={locked}
+                    disabled={locked
+                      || primary.table.widthMode === "AUTHORED"}
                     aria-label={t("reportTable.shrinkPriority")}
                     value={selected.shrinkPriority ?? -1}
                     options={[
@@ -2897,16 +2898,6 @@ export default function ReportDesigner({
                     onChange={(v) => patchColumn(selectedIndex, {
                       shrinkPriority: v < 0 ? undefined
                         : v as 0 | 1 | 2 })} />
-                ))}
-                {propRow(t("reportTable.maxWidth"), (
-                  <InputNumber size="small" className="rd-grow"
-                    min={1} max={Math.max(1, usableMm)} step={1}
-                    disabled={locked} value={selected.maxWidth?.value}
-                    placeholder={t("reportTable.auto")}
-                    aria-label={t("reportTable.maxWidth")}
-                    addonAfter="mm"
-                    onChange={(v) => patchColumn(selectedIndex, {
-                      maxWidth: v ? mm(v) : undefined })} />
                 ))}
                 {propRow(t("reportTable.wrapMode"), (
                   <Select size="small" className="rd-grow"

@@ -1150,6 +1150,8 @@ export function buildTableElement(
     width: mm(printableWidthMm(def)), height: mm(30),
     table: {
       repeatHeader, columns,
+      widthMode: "CONTENT",
+      headerMode: repeatHeader ? "REPEAT" : "FIRST",
       style: { borderPreset: "GRID", zebra: false, footerSpacingMm: 0 },
       rowNumber: { enabled: false, scope: "REPORT",
         label: modelT("reportDesigner.seedRowNumberLabel"), widthMm: 12 },
@@ -1400,7 +1402,63 @@ export function applyTableWizard(
   const detail = next.bands.find((b) => b.type === "DETAIL");
   if (!detail) return { def, ref: null };
   const existingTable = detail.elements.find((e) => e.type === "TABLE");
-  if (existingTable) table.key = existingTable.key;
+  if (existingTable?.table) {
+    // Re-running the wizard must not silently drop authored policy:
+    // width mode, header mode, overflow, footer, style, row number
+    // and per-column shrink/min/max/flex/wrap survive; only the
+    // column set, order and totals come from the wizard.
+    table.key = existingTable.key;
+    const prev = existingTable.table;
+    const repeat = config.repeatHeader ?? prev.repeatHeader;
+    table.table = {
+      ...prev,
+      ...table.table,
+      widthMode: prev.widthMode ?? table.table!.widthMode,
+      overflowPolicy: prev.overflowPolicy,
+      footerMode: prev.footerMode,
+      footerLabel: prev.footerLabel,
+      groupFooterLabel: prev.groupFooterLabel,
+      emptyDetailRow: prev.emptyDetailRow,
+      columnGroups: prev.columnGroups,
+      style: prev.style ?? table.table!.style,
+      rowNumber: prev.rowNumber ?? table.table!.rowNumber,
+      rows: prev.rows,
+      repeatHeader: repeat,
+      // NONE is a deliberate header policy the boolean toggle
+      // cannot express: keep it while the toggle stays off.
+      headerMode: repeat ? "REPEAT"
+        : prev.headerMode === "NONE" ? "NONE" : "FIRST",
+      columns: table.table!.columns.map((column) => {
+        const old = prev.columns.find((c) => c.key === column.key);
+        if (!old) return column;
+        return {
+          ...old,
+          ...column,
+          label: old.label ?? column.label,
+          width: old.width,
+          preferredWidth: old.preferredWidth,
+          minWidth: old.minWidth,
+          maxWidth: old.maxWidth,
+          flexWeight: old.flexWeight,
+          shrinkPriority: old.shrinkPriority,
+          wrapMode: old.wrapMode,
+          allowWrap: old.allowWrap,
+          allowShrink: old.allowShrink,
+          fixed: old.fixed,
+          visible: old.visible,
+          align: old.align ?? column.align,
+          headerAlign: old.headerAlign,
+          verticalAlign: old.verticalAlign,
+          format: old.format ?? column.format,
+          cell: old.cell ?? column.cell,
+          headerCell: old.headerCell ?? column.headerCell,
+          footerCell: old.footerCell ?? column.footerCell,
+          footerExpression: column.footerExpression,
+          groupFooterExpression: old.groupFooterExpression,
+        };
+      }),
+    };
+  }
   next = updateBand(next, detail.key, {
     height: mm(Math.max(detail.height.value, 32)),
     elements: [

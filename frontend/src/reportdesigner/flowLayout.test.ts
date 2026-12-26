@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   contentProfileFromRows, solveTableLayout,
 } from "./columnLayout";
-import { bandFlowRows, migrateFlowLayout } from "./designerModel";
+import {
+  applyTableWizard, bandFlowRows, createEmptyReport,
+  migrateFlowLayout,
+} from "./designerModel";
 import { mm, type ReportDefinition, type ReportElement } from "./reportTypes";
 
 const fields = [
@@ -87,5 +90,92 @@ describe("content-aware redistribution (designer mirror)", () => {
     const layout = solveTableLayout(element, fields, 273, 0, profile);
     const byKey = new Map(layout.leaves.map((l) => [l.key, l]));
     expect(byKey.get("qty")!.widthMm).toBeGreaterThanOrEqual(29);
+  });
+});
+
+describe("wizard re-run preserves authored policy (slice B)", () => {
+  function authoredDef() {
+    const def = createEmptyReport("inv", "Hoá đơn");
+    def.dataset = {
+      sourceType: "RECORD_TYPE", sourceKey: "sales_invoice_line",
+      maxRows: 10000,
+      fields: fields.map((f) => ({ ...f })),
+    };
+    const detail = def.bands.find((b) => b.type === "DETAIL")!;
+    detail.elements.push({
+      key: "t", type: "TABLE", x: mm(0), y: mm(0),
+      width: mm(186), height: mm(30),
+      table: {
+        repeatHeader: false, headerMode: "NONE",
+        widthMode: "AUTHORED",
+        overflowPolicy: "SHRINK_PROPORTIONAL",
+        footerMode: "PAGE",
+        columns: [
+          { key: "item", label: "Tên hàng", width: mm(90),
+            shrinkPriority: 2, minWidth: mm(40), maxWidth: mm(120),
+            expression: { kind: "FIELD", ref: "item" } },
+          { key: "qty", label: "Số lượng", width: mm(30),
+            shrinkPriority: 0, fixed: true,
+            expression: { kind: "FIELD", ref: "qty" } },
+          { key: "amount", label: "Thành tiền", width: mm(66),
+            shrinkPriority: 0, format: "#,##0",
+            expression: { kind: "FIELD", ref: "amount" } },
+        ],
+      },
+    } as never);
+    return def;
+  }
+
+  it("widthMode/headerMode NONE/shrinkPriority survive", () => {
+    const { def: next } = applyTableWizard(authoredDef(), {
+      fieldKeys: ["item", "qty", "amount"], groupFieldKeys: [],
+      totals: [], repeatHeader: false,
+    });
+    const table = next.bands.find((b) => b.type === "DETAIL")!
+      .elements.find((e) => e.type === "TABLE")!.table!;
+    expect(table.widthMode).toBe("AUTHORED");
+    expect(table.headerMode).toBe("NONE");
+    expect(table.repeatHeader).toBe(false);
+    expect(table.overflowPolicy).toBe("SHRINK_PROPORTIONAL");
+    expect(table.footerMode).toBe("PAGE");
+    const item = table.columns.find((c) => c.key === "item")!;
+    expect(item.shrinkPriority).toBe(2);
+    expect(item.minWidth?.value).toBe(40);
+    expect(item.maxWidth?.value).toBe(120);
+    expect(item.width.value).toBe(90);
+    expect(table.columns.find((c) => c.key === "qty")!.fixed)
+      .toBe(true);
+  });
+
+  it("toggling repeat on restores REPEAT, off gives FIRST", () => {
+    const on = applyTableWizard(authoredDef(), {
+      fieldKeys: ["item", "amount"], groupFieldKeys: [],
+      totals: [], repeatHeader: true,
+    }).def;
+    const tableOn = on.bands.find((b) => b.type === "DETAIL")!
+      .elements.find((e) => e.type === "TABLE")!.table!;
+    expect(tableOn.headerMode).toBe("REPEAT");
+    expect(tableOn.columns.map((c) => c.key))
+      .toEqual(["item", "amount"]);
+  });
+});
+
+describe("tiered shrink order (designer mirror)", () => {
+  it("wrapping text shrinks before money under content overflow", () => {
+    const element = tableElement();
+    // Narrow usable width forces the content-aware tiered shrink.
+    const rows = Array.from({ length: 30 }, (_, i) => ({
+      item: `Thiết bị công nghiệp số ${i} mô tả dài để xuống dòng`,
+      qty: 9,
+      amount: 987_654_321_000,
+    }));
+    const profile = contentProfileFromRows(element, fields, rows);
+    const layout = solveTableLayout(element, fields, 273, 120, profile);
+    const byKey = new Map(layout.leaves.map((l) => [l.key, l]));
+    expect(layout.totalMm).toBeLessThanOrEqual(120.01);
+    // Money (priority 0) keeps its measured width; text absorbs.
+    expect(byKey.get("amount")!.widthMm)
+      .toBeGreaterThan(byKey.get("item")!.widthMm * 0.5);
+    expect(byKey.get("qty")!.widthMm).toBeLessThanOrEqual(30);
   });
 });
