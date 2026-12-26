@@ -1,0 +1,133 @@
+[
+ {
+  "n": 120,
+  "pages": 18,
+  "renderMs": 160,
+  "warnings": [],
+  "rssMB": 97,
+  "files": {
+   "pdf": {
+    "ms": 130,
+    "bytes": 111999,
+    "sha256": "79b35d66335a391dc985bc951fe7e2fde7f1411515ff5fe8e08c98e775ba9ae4"
+   },
+   "xlsx": {
+    "ms": 48,
+    "bytes": 19620,
+    "sha256": "ba97d8d3940e02f451c1a430c3197f6c7cf9d7ed3cbcfc0f1a3058ce590a7c6a"
+   },
+   "docx": {
+    "ms": 145,
+    "bytes": 111954,
+    "sha256": "5930b204b8d094ab197d4489c983cd0565a53a791a9b06f202c596be2ee824af"
+   },
+   "html": {
+    "ms": 35,
+    "bytes": 1323880,
+    "sha256": "a87137c570a42de1cc2949495ea4154220049450694746f50ecf419d76783a29"
+   }
+  },
+  "regions": [
+   {
+    "name": "Sales",
+    "rows": 249,
+    "rowSpans": [
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2
+    ],
+    "maxRowSpan": 2
+   },
+   {
+    "name": "ByGroup",
+    "rows": 8,
+    "rowSpans": [
+     2,
+     2,
+     2
+    ],
+    "maxRowSpan": 2
+   }
+  ]
+ },
+ {
+  "n": 10000,
+  "pages": 1430,
+  "renderMs": 2268,
+  "warnings": [],
+  "rssMB": 427,
+  "files": {
+   "pdf": {
+    "ms": 2070,
+    "bytes": 6750713,
+    "sha256": "bfbf3e24aa0ff95a9d510a710437857018892524591cb9119b4eab0c553a7d47"
+   },
+   "xlsx": {
+    "ms": 1638,
+    "bytes": 1017515,
+    "sha256": "d2a17e7d2190f273b6c42e921b399d8ec68235425c79dd05fe8a11c2a4cc618a"
+   },
+   "docx": {
+    "ms": 6945,
+    "bytes": 8962862,
+    "sha256": "9a1aa417d0dd78ee2e8860613a62bfb15702c883a498df81aaf8cb1a6fdd93ec"
+   }
+  },
+  "regions": [
+   {
+    "name": "Sales",
+    "rows": 20009,
+    "rowSpans": [
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2
+    ],
+    "maxRowSpan": 2
+   },
+   {
+    "name": "ByGroup",
+    "rows": 8,
+    "rowSpans": [
+     2,
+     2,
+     2
+    ],
+    "maxRowSpan": 2
+   }
+  ]
+ }
+]

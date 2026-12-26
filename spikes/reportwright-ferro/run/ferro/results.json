@@ -1,0 +1,802 @@
+{
+ "binary": {
+  "version": "ferroreport 1.11.0",
+  "bytes": 33640648,
+  "sha256": "5aa0e32e040b91de11335dcf2b5ea24565e19aa5b62944ec7cf9144ff55774f4"
+ },
+ "doctor_convert": {
+  "doctor": {
+   "rc": 0,
+   "wall_s": 0.004,
+   "maxrss_mb": 7.5,
+   "stdout_tail": "sales-ugly.jrxml: report `sales_ugly`\n  page 842x595 pt, margins 24/30/24/30, language Java\n  1 parameters, 6 fields, 2 variables, 1 groups\n  elements: QRCode ×1, image ×1, staticText ×8, textField ×13\n✓ every feature used by this template is supported",
+   "stderr_tail": ""
+  },
+  "jrxml_to_ferro": {
+   "rc": 0,
+   "wall_s": 0.003,
+   "maxrss_mb": 5.7,
+   "stdout_tail": "",
+   "stderr_tail": ""
+  },
+  "ferro_to_jrxml": {
+   "rc": 0,
+   "wall_s": 0.002,
+   "maxrss_mb": 5.1,
+   "stdout_tail": "",
+   "stderr_tail": ""
+  },
+  "ferro_bytes": {
+   "bytes": 4113,
+   "sha256": "e4d2f4b327961203cfe9af466061c9c67899364e90f22c374da8cd95bb1841b0"
+  },
+  "roundtrip_jrxml_bytes": {
+   "bytes": 7345,
+   "sha256": "0292c085e8b1e20266818d01977c04e85625a58f69e518f91769b7a4b76e2926"
+  },
+  "render_from_ferro_120_pdf": {
+   "rc": 0,
+   "wall_s": 0.021,
+   "maxrss_mb": 14.3,
+   "stdout_tail": "",
+   "stderr_tail": "/home/ec2-user/work/spike-ferro-run/evidence/sales-ugly.ferro -> /home/ec2-user/work/spike-ferro-run/evidence/sales-120-from-ferro.pdf (8 pages, 120 rows) parse 1.0 ms, render 18.4 ms"
+  }
+ },
+ "renders": {
+  "120-pdf-vi_VN": {
+   "rc": 0,
+   "wall_s": 0.02,
+   "maxrss_mb": 14.2,
+   "stdout_tail": "",
+   "stderr_tail": "sales-ugly.jrxml -> /home/ec2-user/work/spike-ferro-run/evidence/sales-120.pdf (8 pages, 120 rows) parse 0.6 ms, render 18.2 ms",
+   "bytes": 64919,
+   "sha256": "2fa02c86b2a2892c3d57ddce9ad70b61e454eaea28f0f6d6017a8b0d352ffb31"
+  },
+  "120-xlsx-vi_VN": {
+   "rc": 0,
+   "wall_s": 0.028,
+   "maxrss_mb": 14.7,
+   "stdout_tail": "",
+   "stderr_tail": "sales-ugly.jrxml -> /home/ec2-user/work/spike-ferro-run/evidence/sales-120.xlsx (8 pages, 120 rows) parse 0.6 ms, render 25.7 ms",
+   "bytes": 33592,
+   "sha256": "f7c0877c3eb5b58d522a09b9b6e0d73541c4eb94545aabd68c5e0f6eba14962d"
+  },
+  "120-docx-vi_VN": {
+   "rc": 0,
+   "wall_s": 0.024,
+   "maxrss_mb": 14.4,
+   "stdout_tail": "",
+   "stderr_tail": "sales-ugly.jrxml -> /home/ec2-user/work/spike-ferro-run/evidence/sales-120.docx (8 pages, 120 rows) parse 0.6 ms, render 22.0 ms",
+   "bytes": 30744,
+   "sha256": "ccb48dad6385a606d54ec8423351b0b3b869da5c21869fa1ab11487d5a6ad292"
+  },
+  "120-html-vi_VN": {
+   "rc": 0,
+   "wall_s": 0.018,
+   "maxrss_mb": 12.9,
+   "stdout_tail": "",
+   "stderr_tail": "sales-ugly.jrxml -> /home/ec2-user/work/spike-ferro-run/evidence/sales-120.html (8 pages, 120 rows) parse 0.6 ms, render 16.3 ms",
+   "bytes": 173758,
+   "sha256": "6ebba5c504d5623b2e2bad33e052528aa2e917ec490b22cebd1f1ee9fa8d087f"
+  },
+  "120-csv-vi_VN": {
+   "rc": 0,
+   "wall_s": 0.016,
+   "maxrss_mb": 12.7,
+   "stdout_tail": "",
+   "stderr_tail": "sales-ugly.jrxml -> /home/ec2-user/work/spike-ferro-run/evidence/sales-120.csv (8 pages, 120 rows) parse 0.6 ms, render 13.8 ms",
+   "bytes": 24930,
+   "sha256": "91acd1991f6de51980b6b09eb42f13dc15ff6ecbfaf9441d24f05e9776cc1716"
+  },
+  "10000-pdf-vi_VN": {
+   "rc": 0,
+   "wall_s": 0.742,
+   "maxrss_mb": 14.3,
+   "stdout_tail": "",
+   "stderr_tail": "sales-ugly.jrxml -> /home/ec2-user/work/spike-ferro-run/evidence/sales-10000.pdf (565 pages, 10000 rows) parse 0.6 ms, render 740.0 ms",
+   "bytes": 1683095,
+   "sha256": "25efdcf52d6f44c07db080059a504992d2afd959892ca775090b6e8fea928660"
+  },
+  "10000-xlsx-vi_VN": {
+   "rc": 0,
+   "wall_s": 1.091,
+   "maxrss_mb": 50.5,
+   "stdout_tail": "",
+   "stderr_tail": "sales-ugly.jrxml -> /home/ec2-user/work/spike-ferro-run/evidence/sales-10000.xlsx (565 pages, 10000 rows) parse 0.7 ms, render 1088.8 ms",
+   "bytes": 2154510,
+   "sha256": "70f66258e8744da9ce3b0e3ccaf61b6b648a6965dfd35e7c196cb9de4aa1c078"
+  },
+  "10000-docx-vi_VN": {
+   "rc": 0,
+   "wall_s": 0.853,
+   "maxrss_mb": 14.4,
+   "stdout_tail": "",
+   "stderr_tail": "sales-ugly.jrxml -> /home/ec2-user/work/spike-ferro-run/evidence/sales-10000.docx (565 pages, 10000 rows) parse 0.7 ms, render 850.2 ms",
+   "bytes": 1664513,
+   "sha256": "f94130008cfec8ac4a52d271d116f3d5f9814decc428764ce1a38f65c3039648"
+  },
+  "10000-html-vi_VN": {
+   "rc": 0,
+   "wall_s": 0.711,
+   "maxrss_mb": 13.0,
+   "stdout_tail": "",
+   "stderr_tail": "sales-ugly.jrxml -> /home/ec2-user/work/spike-ferro-run/evidence/sales-10000.html (565 pages, 10000 rows) parse 0.7 ms, render 708.6 ms",
+   "bytes": 12224765,
+   "sha256": "616f4d5a6fb06e001b7c06acbd690e22ff3453d5ddc3f66afc47ce40da0d2a60"
+  },
+  "10000-csv-vi_VN": {
+   "rc": 0,
+   "wall_s": 0.619,
+   "maxrss_mb": 12.9,
+   "stdout_tail": "",
+   "stderr_tail": "sales-ugly.jrxml -> /home/ec2-user/work/spike-ferro-run/evidence/sales-10000.csv (565 pages, 10000 rows) parse 0.6 ms, render 616.9 ms",
+   "bytes": 1996471,
+   "sha256": "204fd6ff20e852d813210e6dadac1e9a6fa8a0e0949b241dab456d23fd51aab8"
+  }
+ },
+ "parse_back": {
+  "120": {
+   "pdf": {
+    "pages": 8,
+    "page_size_pt": [
+     842,
+     595
+    ],
+    "images_p1": 1,
+    "drawings_last_page": 593,
+    "images_last_page": 1,
+    "sku_occurrences": 120,
+    "total_en_present": false,
+    "total_vi_present": false,
+    "company_present": true,
+    "vn_present": true,
+    "cn_present": false,
+    "jp_present": false,
+    "long_token_present": true,
+    "hashhash_present": false,
+    "group_header_occurrences": 11,
+    "page_footer_occurrences": 8,
+    "pages_with_group_header": 8,
+    "pages_with_footer": 8
+   },
+   "xlsx": {
+    "note": "openpyxl read_only yields 0 cells: sheet dimension ref=A1 (streaming writer); values below via non-readonly load",
+    "dims": "A1:M343",
+    "nonempty_cells": 691,
+    "sku_occurrences": 120,
+    "cn_present": true,
+    "jp_present": true,
+    "vn_present": true,
+    "grand_total_cell_clipped": true
+   },
+   "xlsx_numbers": {
+    "dims": "A1:M343",
+    "nonempty_cells": 691,
+    "numeric_cells": 366,
+    "sku_occurrences": 120,
+    "max_numeric": 1000000000262185.0,
+    "note": "double rounding: 999999999999999.99 -> 1e15; grand total 999999997325030.1"
+   },
+   "docx": {
+    "paragraphs": 8,
+    "top_tables": 8,
+    "sku_occurrences": 156,
+    "total_en_present": false,
+    "total_vi_present": false,
+    "company_present": false,
+    "vn_present": true,
+    "cn_present": true,
+    "jp_present": true,
+    "long_token_present": true,
+    "hashhash_present": false,
+    "group_header_occurrences": 90,
+    "page_footer_occurrences": 21
+   },
+   "docx_flow": {
+    "paragraphs": 25,
+    "top_tables": 5,
+    "sku_occurrences": 120,
+    "total_en_present": false,
+    "total_vi_present": false,
+    "company_present": true,
+    "vn_present": true,
+    "cn_present": true,
+    "jp_present": true,
+    "long_token_present": true,
+    "hashhash_present": false,
+    "group_header_occurrences": 5,
+    "page_footer_occurrences": 1
+   },
+   "html": {
+    "svg_count": 8,
+    "has_total_en": false,
+    "sku_occurrences": 120
+   }
+  },
+  "10000": {
+   "pdf": {
+    "pages": 565,
+    "page_size_pt": [
+     842,
+     595
+    ],
+    "images_p1": 1,
+    "drawings_last_page": 548,
+    "images_last_page": 1,
+    "sku_occurrences": 10000,
+    "total_en_present": false,
+    "total_vi_present": false,
+    "company_present": true,
+    "vn_present": true,
+    "cn_present": false,
+    "jp_present": false,
+    "long_token_present": true,
+    "hashhash_present": false,
+    "group_header_occurrences": 581,
+    "page_footer_occurrences": 565,
+    "pages_with_group_header": 565,
+    "pages_with_footer": 565
+   },
+   "xlsx": {
+    "note": "openpyxl read_only yields 0 cells: sheet dimension ref=A1 (streaming writer); values below via non-readonly load",
+    "dims": "A1:M25492",
+    "nonempty_cells": 55307,
+    "sku_occurrences": 10000,
+    "cn_present": true,
+    "jp_present": true,
+    "vn_present": true,
+    "grand_total_cell_clipped": false
+   },
+   "docx": {
+    "paragraphs": 565,
+    "top_tables": 565,
+    "sku_occurrences": 10034,
+    "total_en_present": false,
+    "total_vi_present": false,
+    "company_present": false,
+    "vn_present": true,
+    "cn_present": true,
+    "jp_present": true,
+    "long_token_present": true,
+    "hashhash_present": false,
+    "group_header_occurrences": 4108,
+    "page_footer_occurrences": 1135
+   },
+   "html": {
+    "svg_count": 565,
+    "has_total_en": false,
+    "sku_occurrences": 10000
+   }
+  },
+  "qr_decode": {
+   "decoded": "https://example.invalid/sales-ugly?rows=120",
+   "via": "opencv QRCodeDetector on 200dpi render of last page"
+  }
+ },
+ "variants": {
+  "xlsx_numbers_on": {
+   "rc": 0,
+   "wall_s": 0.028,
+   "maxrss_mb": 14.7,
+   "stdout_tail": "",
+   "stderr_tail": "sales-ugly.jrxml -> /home/ec2-user/work/spike-ferro-run/evidence/sales-120-numbers.xlsx (8 pages, 120 rows) parse 0.7 ms, render 26.0 ms",
+   "bytes": 32628,
+   "sha256": "49fb1b0762450921fe2c3bae837b759f8727ce8966b6acfe7430127e4bc9719d"
+  },
+  "docx_flow": {
+   "rc": 0,
+   "wall_s": 0.023,
+   "maxrss_mb": 15.0,
+   "stdout_tail": "",
+   "stderr_tail": "sales-ugly.jrxml -> /home/ec2-user/work/spike-ferro-run/evidence/sales-120-flow.docx (1 pages, 120 rows) parse 0.6 ms, render 20.5 ms",
+   "bytes": 18059,
+   "sha256": "8a4cd627974529071730b1f5ef94f12ca252935bb042c0dd007a2b4fee878e3d"
+  },
+  "pageless_html": {
+   "rc": 0,
+   "wall_s": 0.02,
+   "maxrss_mb": 13.2,
+   "stdout_tail": "",
+   "stderr_tail": "sales-ugly.jrxml -> /home/ec2-user/work/spike-ferro-run/evidence/sales-120-pageless.html (1 pages, 120 rows) parse 0.6 ms, render 17.3 ms",
+   "bytes": 154866,
+   "sha256": "0bc7e3d541210d6a5f1116623b29a4a2ea0624824d82244568057b0161792ea7"
+  },
+  "pageless_pdf": {
+   "rc": 0,
+   "wall_s": 0.02,
+   "maxrss_mb": 14.3,
+   "stdout_tail": "",
+   "stderr_tail": "sales-ugly.jrxml -> /home/ec2-user/work/spike-ferro-run/evidence/sales-120-pageless.pdf (1 pages, 120 rows) parse 0.6 ms, render 17.6 ms",
+   "bytes": 54890,
+   "sha256": "8de693a65493dc293b0d5054027a90c1e762f320b7b5ec869acb754911881b36"
+  },
+  "en_US_pdf": {
+   "rc": 0,
+   "wall_s": 0.021,
+   "maxrss_mb": 14.3,
+   "stdout_tail": "",
+   "stderr_tail": "sales-ugly.jrxml -> /home/ec2-user/work/spike-ferro-run/evidence/sales-120-enUS.pdf (8 pages, 120 rows) parse 0.6 ms, render 18.6 ms",
+   "bytes": 64919,
+   "sha256": "2fa02c86b2a2892c3d57ddce9ad70b61e454eaea28f0f6d6017a8b0d352ffb31"
+  },
+  "font_fallback_pdf": {
+   "rc": 0,
+   "wall_s": 0.027,
+   "maxrss_mb": 22.2,
+   "stdout_tail": "",
+   "stderr_tail": "sales-ugly.jrxml -> /home/ec2-user/work/spike-ferro-run/evidence/sales-120-fontfallback.pdf (8 pages, 120 rows) parse 0.6 ms, render 23.9 ms",
+   "bytes": 64919,
+   "sha256": "2fa02c86b2a2892c3d57ddce9ad70b61e454eaea28f0f6d6017a8b0d352ffb31"
+  },
+  "pageless_pdf_parse": {
+   "pages": 1,
+   "page_h_pt": 3459,
+   "sku_occurrences": 120,
+   "total_en_present": false,
+   "total_vi_present": false,
+   "company_present": true,
+   "vn_present": true,
+   "cn_present": false,
+   "jp_present": false,
+   "long_token_present": true,
+   "hashhash_present": false,
+   "group_header_occurrences": 5,
+   "page_footer_occurrences": 1
+  },
+  "enUS_pdf_parse": {
+   "pages": 8,
+   "page_h_pt": 595,
+   "sku_occurrences": 120,
+   "total_en_present": false,
+   "total_vi_present": false,
+   "company_present": true,
+   "vn_present": true,
+   "cn_present": false,
+   "jp_present": false,
+   "long_token_present": true,
+   "hashhash_present": false,
+   "group_header_occurrences": 11,
+   "page_footer_occurrences": 8
+  },
+  "from_ferro_pdf_parse": {
+   "pages": 8,
+   "page_h_pt": 595,
+   "sku_occurrences": 120,
+   "total_en_present": false,
+   "total_vi_present": false,
+   "company_present": true,
+   "vn_present": true,
+   "cn_present": false,
+   "jp_present": false,
+   "long_token_present": true,
+   "hashhash_present": false,
+   "group_header_occurrences": 11,
+   "page_footer_occurrences": 8
+  },
+  "fontfallback_pdf_parse": {
+   "pages": 8,
+   "page_h_pt": 595,
+   "sku_occurrences": 120,
+   "total_en_present": false,
+   "total_vi_present": false,
+   "company_present": true,
+   "vn_present": true,
+   "cn_present": false,
+   "jp_present": false,
+   "long_token_present": true,
+   "hashhash_present": false,
+   "group_header_occurrences": 11,
+   "page_footer_occurrences": 8
+  },
+  "pageless_html_parse": {
+   "svg_count": 1,
+   "sku_occurrences": 120
+  }
+ },
+ "concurrent": {
+  "wall_s": 0.083,
+  "runs": [
+   [
+    0,
+    0,
+    0.043,
+    "2fa02c86b2a2892c3d57ddce9ad70b61e454eaea28f0f6d6017a8b0d352ffb31"
+   ],
+   [
+    1,
+    0,
+    0.043,
+    "2fa02c86b2a2892c3d57ddce9ad70b61e454eaea28f0f6d6017a8b0d352ffb31"
+   ],
+   [
+    2,
+    0,
+    0.042,
+    "2fa02c86b2a2892c3d57ddce9ad70b61e454eaea28f0f6d6017a8b0d352ffb31"
+   ],
+   [
+    3,
+    0,
+    0.037,
+    "2fa02c86b2a2892c3d57ddce9ad70b61e454eaea28f0f6d6017a8b0d352ffb31"
+   ],
+   [
+    4,
+    0,
+    0.043,
+    "2fa02c86b2a2892c3d57ddce9ad70b61e454eaea28f0f6d6017a8b0d352ffb31"
+   ],
+   [
+    5,
+    0,
+    0.046,
+    "2fa02c86b2a2892c3d57ddce9ad70b61e454eaea28f0f6d6017a8b0d352ffb31"
+   ],
+   [
+    6,
+    0,
+    0.032,
+    "2fa02c86b2a2892c3d57ddce9ad70b61e454eaea28f0f6d6017a8b0d352ffb31"
+   ],
+   [
+    7,
+    0,
+    0.031,
+    "2fa02c86b2a2892c3d57ddce9ad70b61e454eaea28f0f6d6017a8b0d352ffb31"
+   ]
+  ],
+  "identical_hashes": true
+ },
+ "security": {
+  "xxe": {
+   "rc": 1,
+   "wall_s": 0.001,
+   "maxrss_mb": 5.3,
+   "stdout_tail": "",
+   "stderr_tail": "error: invalid XML: DOCTYPE declarations are not allowed",
+   "output": {
+    "missing": true
+   }
+  },
+  "doctype_internal": {
+   "rc": 1,
+   "wall_s": 0.001,
+   "maxrss_mb": 5.3,
+   "stdout_tail": "",
+   "stderr_tail": "error: invalid XML: DOCTYPE declarations are not allowed",
+   "output": {
+    "missing": true
+   }
+  },
+  "expr_injection": {
+   "rc": 1,
+   "wall_s": 0.007,
+   "maxrss_mb": 12.5,
+   "stdout_tail": "",
+   "stderr_tail": "error: error evaluating expression: unsupported static method Runtime.getRuntime()",
+   "output": {
+    "missing": true
+   }
+  },
+  "expr_file": {
+   "rc": 1,
+   "wall_s": 0.007,
+   "maxrss_mb": 12.5,
+   "stdout_tail": "",
+   "stderr_tail": "error: error evaluating expression: unsupported constructor new File()",
+   "output": {
+    "missing": true
+   }
+  },
+  "resource_traversal": {
+   "rc": 1,
+   "wall_s": 0.002,
+   "maxrss_mb": 8.5,
+   "stdout_tail": "",
+   "stderr_tail": "error: unsupported feature: `../../etc/passwd`: paths must be relative to the template's resource directory",
+   "output": {
+    "missing": true
+   }
+  },
+  "resource_abs": {
+   "rc": 1,
+   "wall_s": 0.002,
+   "maxrss_mb": 8.5,
+   "stdout_tail": "",
+   "stderr_tail": "error: unsupported feature: `/etc/passwd`: paths must be relative to the template's resource directory",
+   "output": {
+    "missing": true
+   }
+  },
+  "resource_url": {
+   "rc": 1,
+   "wall_s": 0.002,
+   "maxrss_mb": 8.5,
+   "stdout_tail": "",
+   "stderr_tail": "error: unsupported feature: image `http://127.0.0.1:9/logo.png`: remote images are not fetched",
+   "output": {
+    "missing": true
+   }
+  },
+  "sql_template": {
+   "rc": 0,
+   "wall_s": 0.02,
+   "maxrss_mb": 14.3,
+   "stdout_tail": "",
+   "stderr_tail": "/home/ec2-user/work/spike-ferro-run/evidence/security/sql_template.jrxml -> /home/ec2-user/work/spike-ferro-run/evidence/security/sql_template.pdf (8 pages, 120 rows) parse 0.6 ms, render 18.3 ms",
+   "output": {
+    "bytes": 64919,
+    "sha256": "2fa02c86b2a2892c3d57ddce9ad70b61e454eaea28f0f6d6017a8b0d352ffb31"
+   },
+   "text_snippet": "CÔNG TY CỔ PHẦN THƯƠNG MẠI — DỊCH VỤ — SẢN XUẤT TOÀN CẦU VIỆT | NAM VÀ CÁC CÔNG TY THÀNH VIÊN (TÊN RẤT DÀI ĐỂ XUỐNG DÒNG) | BÁO CÁO BÁN HÀNG THEO KHÁCH HÀNG — dữ liệu xấu: Unicode tiếng Việt//, token dài không khoảng trắng, tiền cực lớn, tên dài nhiều dòng | Trang 1 | Mã hàng / SKU / | mã vạch nội bộ | rất dài | Tên sản phẩm / dịch vụ (mô tả dài, xuống dòng, Unicode, token không | khoảng trắng) | Số lượng | Đơn giá (",
+   "passwd_leaked": false
+  },
+  "csv_formula_default": {
+   "rc": 0,
+   "wall_s": 0.007,
+   "maxrss_mb": 12.7,
+   "stdout_tail": "",
+   "stderr_tail": "/home/ec2-user/work/spike-ferro-run/evidence/security/csvf.jrxml -> /home/ec2-user/work/spike-ferro-run/evidence/security/csv_formula_default.csv (1 pages, 3 rows) parse 0.6 ms, render 5.4 ms",
+   "output": {
+    "bytes": 1893,
+    "sha256": "563137501f34be312a1ad5267955ac339224f9a22bd91f0a8cfc0d1515fd65f5"
+   },
+   "csv_head": ",CÔNG TY CỔ PHẦN THƯƠNG MẠI — DỊCH VỤ — SẢN XUẤT TOÀN CẦU VIỆT NAM VÀ CÁC CÔNG TY THÀNH VIÊN (TÊN RẤT DÀI ĐỂ XUỐNG DÒNG),,,,,,,\n,\"BÁO CÁO BÁN HÀNG THEO KHÁCH HÀNG — dữ liệu xấu: Unicode tiếng Việt/中文/日本語, token dài không khoảng trắng, tiền cực lớn, tên dài nhiều dòng\",,,,,,,\n,,,,,,,Trang 1,\nMã hàng / SKU / mã vạch nội bộ rất dài,,\"Tên sản phẩm / dịch vụ (mô tả dài, xuống dòng, Unicode, token không khoảng trắng)\",,Số lượng,,Đơn giá (VNĐ) — có thể cực lớn,,Thành tiền (VNĐ)\n\"Khách hàng: Công ty TNH"
+  },
+  "csv_formula_safe": {
+   "rc": 0,
+   "wall_s": 0.007,
+   "maxrss_mb": 12.8,
+   "stdout_tail": "",
+   "stderr_tail": "/home/ec2-user/work/spike-ferro-run/evidence/security/csvf.jrxml -> /home/ec2-user/work/spike-ferro-run/evidence/security/csv_formula_safe.csv (1 pages, 3 rows) parse 0.6 ms, render 5.4 ms",
+   "output": {
+    "bytes": 1895,
+    "sha256": "a3f7fb5d303ec618c852aa71d3dbbf863f47dbb2871965ff86e071da14e45c10"
+   },
+   "csv_head": ",CÔNG TY CỔ PHẦN THƯƠNG MẠI — DỊCH VỤ — SẢN XUẤT TOÀN CẦU VIỆT NAM VÀ CÁC CÔNG TY THÀNH VIÊN (TÊN RẤT DÀI ĐỂ XUỐNG DÒNG),,,,,,,\n,\"BÁO CÁO BÁN HÀNG THEO KHÁCH HÀNG — dữ liệu xấu: Unicode tiếng Việt/中文/日本語, token dài không khoảng trắng, tiền cực lớn, tên dài nhiều dòng\",,,,,,,\n,,,,,,,Trang 1,\nMã hàng / SKU / mã vạch nội bộ rất dài,,\"Tên sản phẩm / dịch vụ (mô tả dài, xuống dòng, Unicode, token không khoảng trắng)\",,Số lượng,,Đơn giá (VNĐ) — có thể cực lớn,,Thành tiền (VNĐ)\n\"Khách hàng: Công ty TNH"
+  },
+  "limit_max_pages_2": {
+   "rc": 1,
+   "wall_s": 0.01,
+   "maxrss_mb": 14.1,
+   "stdout_tail": "",
+   "stderr_tail": "error: limit exceeded: the report has more than 2 pages",
+   "output": {
+    "missing": true
+   }
+  },
+  "limit_max_rows_10": {
+   "rc": 1,
+   "wall_s": 0.007,
+   "maxrss_mb": 12.8,
+   "stdout_tail": "",
+   "stderr_tail": "error: limit exceeded: the report reads more than 10 rows",
+   "output": {
+    "missing": true
+   }
+  },
+  "limit_timeout_1_10k": {
+   "rc": 0,
+   "wall_s": 0.743,
+   "maxrss_mb": 14.4,
+   "stdout_tail": "",
+   "stderr_tail": "/home/ec2-user/work/spike-ferro-run/evidence/security/lim.jrxml -> /home/ec2-user/work/spike-ferro-run/evidence/security/limit_timeout_1_10k.pdf (565 pages, 10000 rows) parse 0.7 ms, render 740.6 ms",
+   "output": {
+    "bytes": 1683095,
+    "sha256": "25efdcf52d6f44c07db080059a504992d2afd959892ca775090b6e8fea928660"
+   },
+   "text_snippet": "CÔNG TY CỔ PHẦN THƯƠNG MẠI — DỊCH VỤ — SẢN XUẤT TOÀN CẦU VIỆT | NAM VÀ CÁC CÔNG TY THÀNH VIÊN (TÊN RẤT DÀI ĐỂ XUỐNG DÒNG) | BÁO CÁO BÁN HÀNG THEO KHÁCH HÀNG — dữ liệu xấu: Unicode tiếng Việt//, token dài không khoảng trắng, tiền cực lớn, tên dài nhiều dòng | Trang 1 | Mã hàng / SKU / | mã vạch nội bộ | rất dài | Tên sản phẩm / dịch vụ (mô tả dài, xuống dòng, Unicode, token không | khoảng trắng) | Số lượng | Đơn giá (",
+   "passwd_leaked": false
+  },
+  "limit_max_row_tiny": {
+   "rc": 0,
+   "wall_s": 0.021,
+   "maxrss_mb": 14.3,
+   "stdout_tail": "",
+   "stderr_tail": "/home/ec2-user/work/spike-ferro-run/evidence/security/lim.jrxml -> /home/ec2-user/work/spike-ferro-run/evidence/security/limit_max_row_tiny.pdf (8 pages, 120 rows) parse 0.7 ms, render 18.5 ms",
+   "output": {
+    "bytes": 64919,
+    "sha256": "2fa02c86b2a2892c3d57ddce9ad70b61e454eaea28f0f6d6017a8b0d352ffb31"
+   },
+   "text_snippet": "CÔNG TY CỔ PHẦN THƯƠNG MẠI — DỊCH VỤ — SẢN XUẤT TOÀN CẦU VIỆT | NAM VÀ CÁC CÔNG TY THÀNH VIÊN (TÊN RẤT DÀI ĐỂ XUỐNG DÒNG) | BÁO CÁO BÁN HÀNG THEO KHÁCH HÀNG — dữ liệu xấu: Unicode tiếng Việt//, token dài không khoảng trắng, tiền cực lớn, tên dài nhiều dòng | Trang 1 | Mã hàng / SKU / | mã vạch nội bộ | rất dài | Tên sản phẩm / dịch vụ (mô tả dài, xuống dòng, Unicode, token không | khoảng trắng) | Số lượng | Đơn giá (",
+   "passwd_leaked": false
+  }
+ },
+ "locale_glyph": {
+  "vi_VN_total_in_pdf": false,
+  "en_total_in_vi_VN_pdf": false,
+  "en_total_in_enUS_pdf": false,
+  "cn_text_extracted": false,
+  "jp_text_extracted": false,
+  "vn_text_extracted": true
+ },
+ "screenshots": {
+  "page1": {
+   "page": 1,
+   "file": "shot-page1-p1.png"
+  },
+  "page2_groupbreak": {
+   "page": 2,
+   "file": "shot-page2_groupbreak-p2.png"
+  },
+  "last_summary_qr": {
+   "page": 8,
+   "file": "shot-last_summary_qr-p8.png"
+  }
+ },
+ "files": {
+  "concurrent-0.pdf": {
+   "bytes": 64919,
+   "sha256": "2fa02c86b2a2892c3d57ddce9ad70b61e454eaea28f0f6d6017a8b0d352ffb31"
+  },
+  "concurrent-1.pdf": {
+   "bytes": 64919,
+   "sha256": "2fa02c86b2a2892c3d57ddce9ad70b61e454eaea28f0f6d6017a8b0d352ffb31"
+  },
+  "concurrent-2.pdf": {
+   "bytes": 64919,
+   "sha256": "2fa02c86b2a2892c3d57ddce9ad70b61e454eaea28f0f6d6017a8b0d352ffb31"
+  },
+  "concurrent-3.pdf": {
+   "bytes": 64919,
+   "sha256": "2fa02c86b2a2892c3d57ddce9ad70b61e454eaea28f0f6d6017a8b0d352ffb31"
+  },
+  "concurrent-4.pdf": {
+   "bytes": 64919,
+   "sha256": "2fa02c86b2a2892c3d57ddce9ad70b61e454eaea28f0f6d6017a8b0d352ffb31"
+  },
+  "concurrent-5.pdf": {
+   "bytes": 64919,
+   "sha256": "2fa02c86b2a2892c3d57ddce9ad70b61e454eaea28f0f6d6017a8b0d352ffb31"
+  },
+  "concurrent-6.pdf": {
+   "bytes": 64919,
+   "sha256": "2fa02c86b2a2892c3d57ddce9ad70b61e454eaea28f0f6d6017a8b0d352ffb31"
+  },
+  "concurrent-7.pdf": {
+   "bytes": 64919,
+   "sha256": "2fa02c86b2a2892c3d57ddce9ad70b61e454eaea28f0f6d6017a8b0d352ffb31"
+  },
+  "maxrow1.pdf": {
+   "bytes": 1683095,
+   "sha256": "25efdcf52d6f44c07db080059a504992d2afd959892ca775090b6e8fea928660"
+  },
+  "params-nopage.json": {
+   "bytes": 205,
+   "sha256": "0fd277a6ee7f3bd073ad0c1429c7e48ab5a7f186703476694798a29c065740c4"
+  },
+  "qr-page.png": {
+   "bytes": 132959,
+   "sha256": "ef3e4eb74e85b136c63f07775f70710b68ebfe692442ca29258a477525a73927"
+  },
+  "results.json": {
+   "bytes": 25781,
+   "sha256": "e7b5464e970b06167bc7fee7382167bcc791ac245c6c44b7510177ac989d4af7"
+  },
+  "sales-10000.csv": {
+   "bytes": 1996471,
+   "sha256": "204fd6ff20e852d813210e6dadac1e9a6fa8a0e0949b241dab456d23fd51aab8"
+  },
+  "sales-10000.docx": {
+   "bytes": 1664513,
+   "sha256": "f94130008cfec8ac4a52d271d116f3d5f9814decc428764ce1a38f65c3039648"
+  },
+  "sales-10000.html": {
+   "bytes": 12224765,
+   "sha256": "616f4d5a6fb06e001b7c06acbd690e22ff3453d5ddc3f66afc47ce40da0d2a60"
+  },
+  "sales-10000.pdf": {
+   "bytes": 1683095,
+   "sha256": "25efdcf52d6f44c07db080059a504992d2afd959892ca775090b6e8fea928660"
+  },
+  "sales-10000.xlsx": {
+   "bytes": 2154510,
+   "sha256": "70f66258e8744da9ce3b0e3ccaf61b6b648a6965dfd35e7c196cb9de4aa1c078"
+  },
+  "sales-120-enUS.pdf": {
+   "bytes": 64919,
+   "sha256": "2fa02c86b2a2892c3d57ddce9ad70b61e454eaea28f0f6d6017a8b0d352ffb31"
+  },
+  "sales-120-flow.docx": {
+   "bytes": 18059,
+   "sha256": "8a4cd627974529071730b1f5ef94f12ca252935bb042c0dd007a2b4fee878e3d"
+  },
+  "sales-120-fontfallback.pdf": {
+   "bytes": 64919,
+   "sha256": "2fa02c86b2a2892c3d57ddce9ad70b61e454eaea28f0f6d6017a8b0d352ffb31"
+  },
+  "sales-120-from-ferro.pdf": {
+   "bytes": 64919,
+   "sha256": "2fa02c86b2a2892c3d57ddce9ad70b61e454eaea28f0f6d6017a8b0d352ffb31"
+  },
+  "sales-120-numbers.xlsx": {
+   "bytes": 32628,
+   "sha256": "49fb1b0762450921fe2c3bae837b759f8727ce8966b6acfe7430127e4bc9719d"
+  },
+  "sales-120-pageless.html": {
+   "bytes": 154866,
+   "sha256": "0bc7e3d541210d6a5f1116623b29a4a2ea0624824d82244568057b0161792ea7"
+  },
+  "sales-120-pageless.pdf": {
+   "bytes": 54890,
+   "sha256": "8de693a65493dc293b0d5054027a90c1e762f320b7b5ec869acb754911881b36"
+  },
+  "sales-120.csv": {
+   "bytes": 24930,
+   "sha256": "91acd1991f6de51980b6b09eb42f13dc15ff6ecbfaf9441d24f05e9776cc1716"
+  },
+  "sales-120.docx": {
+   "bytes": 30744,
+   "sha256": "ccb48dad6385a606d54ec8423351b0b3b869da5c21869fa1ab11487d5a6ad292"
+  },
+  "sales-120.html": {
+   "bytes": 173758,
+   "sha256": "6ebba5c504d5623b2e2bad33e052528aa2e917ec490b22cebd1f1ee9fa8d087f"
+  },
+  "sales-120.pdf": {
+   "bytes": 64919,
+   "sha256": "2fa02c86b2a2892c3d57ddce9ad70b61e454eaea28f0f6d6017a8b0d352ffb31"
+  },
+  "sales-120.xlsx": {
+   "bytes": 33592,
+   "sha256": "f7c0877c3eb5b58d522a09b9b6e0d73541c4eb94545aabd68c5e0f6eba14962d"
+  },
+  "sales-ugly.ferro": {
+   "bytes": 4113,
+   "sha256": "e4d2f4b327961203cfe9af466061c9c67899364e90f22c374da8cd95bb1841b0"
+  },
+  "sales-ugly.roundtrip.jrxml": {
+   "bytes": 7345,
+   "sha256": "0292c085e8b1e20266818d01977c04e85625a58f69e518f91769b7a4b76e2926"
+  },
+  "shot-designer.png": {
+   "bytes": 54550,
+   "sha256": "affa4c9c73ec9bb9dfc2b44c39cf883653146c9183295172b29ef4c8e92b9b20"
+  },
+  "shot-last_summary_qr-p8.png": {
+   "bytes": 64020,
+   "sha256": "5c9cf10924ec516b5111f4850c0ac34ff51d784acabc59dee48cf5f656066ef8"
+  },
+  "shot-page1-p1.png": {
+   "bytes": 185022,
+   "sha256": "6d1400d3d69f700aa81e9f4a1a9f1440ff43ee59f248a270cf633dfacdf3654b"
+  },
+  "shot-page2_groupbreak-p2.png": {
+   "bytes": 183982,
+   "sha256": "9390ba0e0001ec9334a9e58933a699e3552229fb0bb25a98ea5b992ca00264d6"
+  },
+  "wide-10000.pdf": {
+   "bytes": 1683105,
+   "sha256": "197631cf1beade0540968b56e27b635b8f25aa765c2e3cf48b8bb1cc6261cb81"
+  },
+  "wide-120.pdf": {
+   "bytes": 64923,
+   "sha256": "970361004efb287341eb080abc705b878a2255dc67d181961d8c62c98e8a1b88"
+  },
+  "wide.jrxml": {
+   "bytes": 9435,
+   "sha256": "a17f9c950602bc5427d73932b227f78e0f16fbcb8739039c95210f97c3613fc1"
+  }
+ },
+ "extra_probes": {
+  "wide_total_column": {
+   "120_total_exact": true,
+   "10000_total_exact": true,
+   "note": "summary total width 150->250pt: grand totals exact both sets; at 150pt text silently clipped to ...030.0 in PDF/XLSX/DOCX/HTML (no ###)"
+  },
+  "timeout_0": {
+   "rc": 1,
+   "error": "limit exceeded: rendering took longer than 0 s"
+  },
+  "serve_smoke": {
+   "health": 200,
+   "metrics_no_token": 401,
+   "render_no_token": 401,
+   "render_token_status": 200,
+   "render_120_pdf_bytes": 64919,
+   "render_120_wall_s": 0.032
+  },
+  "cjk_font_on_ec2": "none (fc-list :lang=zh empty); CJK glyphs dropped from PDF, retained in XLSX/DOCX/CSV text",
+  "designer_static": "site/designer shell screenshot taken; WASM pkg ../pkg/ferroreport.js not in repo (CI-built), preview not verified static"
+ }
+}

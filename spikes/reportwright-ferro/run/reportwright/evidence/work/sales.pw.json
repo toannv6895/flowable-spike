@@ -1,0 +1,829 @@
+{
+ "$schema": "reportwright/report@1",
+ "name": "SalesUgly",
+ "locale": "vi-VN",
+ "currency": "VND",
+ "page": {
+  "size": "A4",
+  "orientation": "portrait",
+  "margins": [
+   36,
+   36,
+   36,
+   36
+  ]
+ },
+ "images": {
+  "logo": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABACAIAAABqVuVZAAAAeklEQVR4nO3QMQ0AIADAMBSgFiFIxgEPBzuaTMDSMdfWpfH9IB4gQIAAAQoHCBAgQIDCAQIECBCgcIAAAQIEKBwgQIAAAQoHCBAgQIDCAQIECBCgcIAAAQIEKBwgQIAAAQoHCBAgQIDCAQIECBCgcIAAAQIEKBwgQG8deiCxeLChg8MAAAAASUVORK5CYII="
+ },
+ "dataSources": [
+  {
+   "name": "sales",
+   "type": "json",
+   "data": {
+    "rows": []
+   }
+  }
+ ],
+ "dataSets": [
+  {
+   "name": "Lines",
+   "source": "sales",
+   "path": "$.rows",
+   "fields": [
+    {
+     "name": "stt",
+     "type": "number"
+    },
+    {
+     "name": "group",
+     "type": "string"
+    },
+    {
+     "name": "ten",
+     "type": "string"
+    },
+    {
+     "name": "qty",
+     "type": "number"
+    },
+    {
+     "name": "price",
+     "type": "number"
+    },
+    {
+     "name": "amount",
+     "type": "number"
+    },
+    {
+     "name": "note",
+     "type": "string"
+    }
+   ]
+  },
+  {
+   "name": "Children",
+   "relation": {
+    "parent": "Lines",
+    "path": "$.children[*]"
+   },
+   "fields": [
+    {
+     "name": "k",
+     "type": "string"
+    },
+    {
+     "name": "v",
+     "type": "string"
+    }
+   ]
+  }
+ ],
+ "styles": {
+  "base": {
+   "fontFamily": "Inter",
+   "fontSize": 8.5,
+   "color": "#111827"
+  }
+ },
+ "sections": {
+  "pageHeader": {
+   "height": 76,
+   "items": [
+    {
+     "type": "image",
+     "name": "Logo",
+     "x": 0,
+     "y": 0,
+     "w": 64,
+     "h": 42,
+     "src": "embedded:logo",
+     "fit": "contain",
+     "alt": "Logo placeholder"
+    },
+    {
+     "type": "textbox",
+     "name": "Company",
+     "x": 72,
+     "y": 0,
+     "w": 380,
+     "h": 38,
+     "canGrow": true,
+     "value": "CÔNG TY CỔ PHẦN THƯƠNG MẠI & DỊCH VỤ TỔNG HỢP VIỆT NAM — CHI NHÁNH MIỀN NAM",
+     "style": {
+      "fontSize": 10.5,
+      "fontWeight": "bold",
+      "color": "#0e7490"
+     }
+    },
+    {
+     "type": "textbox",
+     "name": "Sub",
+     "x": 72,
+     "y": 40,
+     "w": 380,
+     "h": 32,
+     "canGrow": true,
+     "value": "BÁO CÁO BÁN HÀNG CHI TIẾT THEO NHÓM TÊN HÀNG / KHÁCH HÀNG / KHO XUẤT — KỲ KẾ TOÁN THÁNG 12 NĂM 2026 (BẢN ĐỐI CHIẾU NỘI BỘ, KHÔNG PHẢI HOÁ ĐƠN)",
+     "style": {
+      "fontSize": 7.5,
+      "color": "#475569"
+     }
+    },
+    {
+     "type": "barcode",
+     "name": "Qr",
+     "x": 463,
+     "y": 0,
+     "w": 56,
+     "h": 56,
+     "symbology": "qrcode",
+     "value": "SPIKE-SALES-2026-12",
+     "showText": false
+    }
+   ]
+  },
+  "body": {
+   "height": 200,
+   "items": [
+    {
+     "type": "table",
+     "name": "Sales",
+     "x": 0,
+     "y": 0,
+     "w": 523.28,
+     "h": 120,
+     "dataSet": "Lines",
+     "repeatHeader": true,
+     "style": {
+      "padding": [
+       3,
+       4,
+       3,
+       4
+      ]
+     },
+     "columns": [
+      {
+       "width": 105
+      },
+      {
+       "width": 30
+      },
+      {
+       "width": 168.28
+      },
+      {
+       "width": 35
+      },
+      {
+       "width": 85
+      },
+      {
+       "width": 100
+      }
+     ],
+     "header": [
+      {
+       "height": 18,
+       "style": {
+        "fontWeight": "bold",
+        "color": "#ffffff",
+        "backgroundColor": "#0e7490",
+        "fontSize": 8.5,
+        "border": "0.5 solid #0b556b",
+        "verticalAlign": "middle",
+        "padding": [
+         3,
+         4,
+         3,
+         4
+        ]
+       },
+       "cells": [
+        {
+         "value": "Tên hàng (nhóm)",
+         "rowSpan": 2,
+         "style": {
+          "fontWeight": "bold",
+          "color": "#ffffff",
+          "backgroundColor": "#0e7490",
+          "fontSize": 8.5,
+          "border": "0.5 solid #0b556b",
+          "verticalAlign": "middle",
+          "padding": [
+           3,
+           4,
+           3,
+           4
+          ]
+         }
+        },
+        {
+         "value": "Chi tiết dòng",
+         "colSpan": 3,
+         "style": {
+          "fontWeight": "bold",
+          "color": "#ffffff",
+          "backgroundColor": "#0e7490",
+          "fontSize": 8.5,
+          "border": "0.5 solid #0b556b",
+          "verticalAlign": "middle",
+          "padding": [
+           3,
+           4,
+           3,
+           4
+          ],
+          "textAlign": "center"
+         }
+        },
+        null,
+        null,
+        {
+         "value": "Đơn giá",
+         "rowSpan": 2,
+         "style": {
+          "fontWeight": "bold",
+          "color": "#ffffff",
+          "backgroundColor": "#0e7490",
+          "fontSize": 8.5,
+          "border": "0.5 solid #0b556b",
+          "verticalAlign": "middle",
+          "padding": [
+           3,
+           4,
+           3,
+           4
+          ],
+          "textAlign": "right"
+         }
+        },
+        {
+         "value": "Thành tiền",
+         "rowSpan": 2,
+         "style": {
+          "fontWeight": "bold",
+          "color": "#ffffff",
+          "backgroundColor": "#0e7490",
+          "fontSize": 8.5,
+          "border": "0.5 solid #0b556b",
+          "verticalAlign": "middle",
+          "padding": [
+           3,
+           4,
+           3,
+           4
+          ],
+          "textAlign": "right"
+         }
+        }
+       ]
+      },
+      {
+       "height": 16,
+       "style": {
+        "fontWeight": "bold",
+        "color": "#ffffff",
+        "backgroundColor": "#0e7490",
+        "fontSize": 8.5,
+        "border": "0.5 solid #0b556b",
+        "verticalAlign": "middle",
+        "padding": [
+         3,
+         4,
+         3,
+         4
+        ]
+       },
+       "cells": [
+        null,
+        {
+         "value": "STT",
+         "style": {
+          "fontWeight": "bold",
+          "color": "#ffffff",
+          "backgroundColor": "#0e7490",
+          "fontSize": 8.5,
+          "border": "0.5 solid #0b556b",
+          "verticalAlign": "middle",
+          "padding": [
+           3,
+           4,
+           3,
+           4
+          ],
+          "textAlign": "center"
+         }
+        },
+        {
+         "value": "Tên / mô tả",
+         "style": {
+          "fontWeight": "bold",
+          "color": "#ffffff",
+          "backgroundColor": "#0e7490",
+          "fontSize": 8.5,
+          "border": "0.5 solid #0b556b",
+          "verticalAlign": "middle",
+          "padding": [
+           3,
+           4,
+           3,
+           4
+          ]
+         }
+        },
+        {
+         "value": "SL",
+         "style": {
+          "fontWeight": "bold",
+          "color": "#ffffff",
+          "backgroundColor": "#0e7490",
+          "fontSize": 8.5,
+          "border": "0.5 solid #0b556b",
+          "verticalAlign": "middle",
+          "padding": [
+           3,
+           4,
+           3,
+           4
+          ],
+          "textAlign": "right"
+         }
+        },
+        null,
+        null
+       ]
+      }
+     ],
+     "groups": [
+      {
+       "name": "Grp",
+       "expr": "=Fields.group",
+       "sort": "asc",
+       "header": [
+        {
+         "height": 18,
+         "style": {
+          "fontSize": 8.5,
+          "border": "0.5 solid #cbd5e1",
+          "padding": [
+           3,
+           4,
+           3,
+           4
+          ],
+          "verticalAlign": "top",
+          "fontWeight": "bold",
+          "backgroundColor": "#e0f2fe"
+         },
+         "cells": [
+          {
+           "value": "=Fields.group",
+           "colSpan": 4,
+           "style": {
+            "fontSize": 8.5,
+            "border": "0.5 solid #cbd5e1",
+            "padding": [
+             3,
+             4,
+             3,
+             4
+            ],
+            "verticalAlign": "top",
+            "fontWeight": "bold",
+            "backgroundColor": "#e0f2fe"
+           }
+          },
+          null,
+          null,
+          null,
+          {
+           "value": "Cộng nhóm",
+           "style": {
+            "fontSize": 8.5,
+            "border": "0.5 solid #cbd5e1",
+            "padding": [
+             3,
+             4,
+             3,
+             4
+            ],
+            "verticalAlign": "top",
+            "fontWeight": "bold",
+            "backgroundColor": "#e0f2fe",
+            "textAlign": "right"
+           }
+          },
+          {
+           "value": "=Sum(Fields.amount)",
+           "style": {
+            "fontSize": 8.5,
+            "border": "0.5 solid #cbd5e1",
+            "padding": [
+             3,
+             4,
+             3,
+             4
+            ],
+            "verticalAlign": "top",
+            "textAlign": "right",
+            "format": "N0",
+            "fontWeight": "bold",
+            "backgroundColor": "#e0f2fe"
+           }
+          }
+         ]
+        }
+       ],
+       "footer": [
+        {
+         "height": 16,
+         "style": {
+          "fontSize": 8.5,
+          "border": "0.5 solid #cbd5e1",
+          "padding": [
+           3,
+           4,
+           3,
+           4
+          ],
+          "verticalAlign": "top",
+          "fontStyle": "italic",
+          "backgroundColor": "#f8fafc"
+         },
+         "cells": [
+          {
+           "value": "=\"Hết nhóm: \" & Fields.group",
+           "colSpan": 5,
+           "style": {
+            "fontSize": 8.5,
+            "border": "0.5 solid #cbd5e1",
+            "padding": [
+             3,
+             4,
+             3,
+             4
+            ],
+            "verticalAlign": "top",
+            "fontStyle": "italic",
+            "backgroundColor": "#f8fafc"
+           }
+          },
+          null,
+          null,
+          null,
+          null,
+          {
+           "value": "=Sum(Fields.amount)",
+           "style": {
+            "fontSize": 8.5,
+            "border": "0.5 solid #cbd5e1",
+            "padding": [
+             3,
+             4,
+             3,
+             4
+            ],
+            "verticalAlign": "top",
+            "textAlign": "right",
+            "format": "N0",
+            "fontStyle": "italic",
+            "backgroundColor": "#f8fafc"
+           }
+          }
+         ]
+        }
+       ]
+      }
+     ],
+     "detail": [
+      {
+       "height": 30,
+       "cells": [
+        {
+         "value": "=Fields.group",
+         "rowSpan": 2,
+         "style": {
+          "fontSize": 8.5,
+          "border": "0.5 solid #cbd5e1",
+          "padding": [
+           3,
+           4,
+           3,
+           4
+          ],
+          "verticalAlign": "top",
+          "backgroundColor": "#f8fafc"
+         }
+        },
+        {
+         "value": "=Fields.stt",
+         "style": {
+          "fontSize": 8.5,
+          "border": "0.5 solid #cbd5e1",
+          "padding": [
+           3,
+           4,
+           3,
+           4
+          ],
+          "verticalAlign": "top",
+          "textAlign": "center",
+          "format": "N0"
+         }
+        },
+        {
+         "value": "=Fields.ten",
+         "style": {
+          "fontSize": 8.5,
+          "border": "0.5 solid #cbd5e1",
+          "padding": [
+           3,
+           4,
+           3,
+           4
+          ],
+          "verticalAlign": "top"
+         }
+        },
+        {
+         "value": "=Fields.qty",
+         "style": {
+          "fontSize": 8.5,
+          "border": "0.5 solid #cbd5e1",
+          "padding": [
+           3,
+           4,
+           3,
+           4
+          ],
+          "verticalAlign": "top",
+          "textAlign": "right",
+          "format": "N0"
+         }
+        },
+        {
+         "value": "=Fields.price",
+         "style": {
+          "fontSize": 8.5,
+          "border": "0.5 solid #cbd5e1",
+          "padding": [
+           3,
+           4,
+           3,
+           4
+          ],
+          "verticalAlign": "top",
+          "textAlign": "right",
+          "format": "N0"
+         }
+        },
+        {
+         "value": "=Fields.amount",
+         "style": {
+          "fontSize": 8.5,
+          "border": "0.5 solid #cbd5e1",
+          "padding": [
+           3,
+           4,
+           3,
+           4
+          ],
+          "verticalAlign": "top",
+          "textAlign": "right",
+          "format": "N0"
+         }
+        }
+       ]
+      },
+      {
+       "height": 26,
+       "cells": [
+        null,
+        {
+         "value": "=Fields.note",
+         "colSpan": 2,
+         "style": {
+          "fontSize": 7.5,
+          "border": "0.5 solid #cbd5e1",
+          "padding": [
+           3,
+           4,
+           3,
+           4
+          ],
+          "verticalAlign": "top",
+          "color": "#475569"
+         }
+        },
+        null,
+        {
+         "item": {
+          "type": "table",
+          "name": "Children",
+          "x": 0,
+          "y": 0,
+          "w": 210,
+          "h": 30,
+          "dataSet": "Children",
+          "columns": [
+           {
+            "width": 60
+           },
+           {
+            "width": 150
+           }
+          ],
+          "detail": [
+           {
+            "height": 12,
+            "cells": [
+             {
+              "value": "=Fields.k",
+              "style": {
+               "fontSize": 7.5,
+               "border": "0.5 solid #cbd5e1",
+               "padding": [
+                3,
+                4,
+                3,
+                4
+               ],
+               "verticalAlign": "top",
+               "fontWeight": "bold",
+               "backgroundColor": "#f1f5f9"
+              }
+             },
+             {
+              "value": "=Fields.v",
+              "style": {
+               "fontSize": 7.5,
+               "border": "0.5 solid #cbd5e1",
+               "padding": [
+                3,
+                4,
+                3,
+                4
+               ],
+               "verticalAlign": "top"
+              }
+             }
+            ]
+           }
+          ]
+         },
+         "colSpan": 3,
+         "style": {
+          "fontSize": 8.5,
+          "border": "0.5 solid #cbd5e1",
+          "padding": [
+           3,
+           4,
+           3,
+           4
+          ],
+          "verticalAlign": "top"
+         }
+        },
+        null,
+        null
+       ]
+      }
+     ],
+     "footer": [
+      {
+       "height": 20,
+       "style": {
+        "fontSize": 8.5,
+        "border": "0.5 solid #cbd5e1",
+        "padding": [
+         3,
+         4,
+         3,
+         4
+        ],
+        "verticalAlign": "top",
+        "fontWeight": "bold",
+        "backgroundColor": "#fef9c3"
+       },
+       "cells": [
+        {
+         "value": "TỔNG CỘNG",
+         "colSpan": 5,
+         "style": {
+          "fontSize": 8.5,
+          "border": "0.5 solid #cbd5e1",
+          "padding": [
+           3,
+           4,
+           3,
+           4
+          ],
+          "verticalAlign": "top",
+          "fontWeight": "bold",
+          "backgroundColor": "#fef9c3",
+          "textAlign": "right"
+         }
+        },
+        null,
+        null,
+        null,
+        null,
+        {
+         "value": "=Sum(Fields.amount)",
+         "style": {
+          "fontSize": 8.5,
+          "border": "0.5 solid #cbd5e1",
+          "padding": [
+           3,
+           4,
+           3,
+           4
+          ],
+          "verticalAlign": "top",
+          "textAlign": "right",
+          "format": "N0",
+          "fontWeight": "bold",
+          "backgroundColor": "#fef9c3"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "textbox",
+     "name": "MatrixTitle",
+     "x": 0,
+     "y": 140,
+     "w": 400,
+     "h": 18,
+     "canGrow": true,
+     "value": "Tổng hợp theo nhóm (tablix — rowSpan động theo group)",
+     "style": {
+      "fontSize": 11,
+      "fontWeight": "bold"
+     }
+    },
+    {
+     "type": "matrix",
+     "name": "ByGroup",
+     "x": 0,
+     "y": 162,
+     "w": 523.28,
+     "h": 80,
+     "dataSet": "Lines",
+     "rowGroups": [
+      {
+       "name": "G",
+       "expr": "=Fields.group",
+       "sort": "asc",
+       "total": "after",
+       "totalLabel": "TỔNG",
+       "header": "Tên hàng (nhóm)",
+       "width": 240
+      },
+      {
+       "name": "Bucket",
+       "expr": "=IIF(Fields.qty > 50, 'SL > 50', 'SL <= 50')",
+       "sort": "asc",
+       "total": "none",
+       "header": "Nhóm SL",
+       "width": 80
+      }
+     ],
+     "columnGroups": [],
+     "values": [
+      {
+       "label": "Thành tiền",
+       "value": "=Sum(Fields.amount)",
+       "format": "N0",
+       "width": 203.28
+      }
+     ]
+    }
+   ]
+  },
+  "pageFooter": {
+   "height": 20,
+   "items": [
+    {
+     "type": "textbox",
+     "name": "Pg",
+     "x": 0,
+     "y": 4,
+     "w": 523.28,
+     "h": 12,
+     "canGrow": true,
+     "value": "Trang {Globals.PageNumber} / {Globals.TotalPages} — spike dữ liệu giả, không phải hoá đơn",
+     "style": {
+      "fontSize": 7.5,
+      "color": "#64748b",
+      "textAlign": "center"
+     }
+    }
+   ]
+  }
+ }
+}
