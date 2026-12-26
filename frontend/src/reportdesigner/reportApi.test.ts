@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createEmptyReport } from "./designerModel";
 import {
   fetchPagelessRows, fetchReportDataset, parseReportDefinition,
+  parseReportVersions,
   renderReport, renderReportWithMeta, ReportApiError,
   validateReport,
 } from "./reportApi";
@@ -146,5 +147,19 @@ describe("reportApi", () => {
     expect(parseReportDefinition("{\"schemaVersion\":2}", "x", "X"))
       .toBeNull();
     expect(parseReportDefinition(null, "x", "X")).toBeNull();
+  });
+});
+
+describe("parseReportVersions", () => {
+  it("keeps well-formed versions, drops malformed entries", () => {
+    expect(parseReportVersions({ versions: [
+      { version: 2, status: "published" },
+      { version: "3", status: "draft" },
+      null, { status: "draft" }, { version: 1 },
+    ] })).toEqual([
+      { version: 2, status: "published" }, { version: 1, status: "" },
+    ]);
+    expect(parseReportVersions(null)).toEqual([]);
+    expect(parseReportVersions({})).toEqual([]);
   });
 });

@@ -5,6 +5,14 @@ import {
   ELEMENT_LABELS,
   MATRIX_AGGREGATIONS,
   DEFAULT_TABLE_FONT_PT,
+  FILTER_OPERATORS,
+  PERMISSION_GROUPS_KEY,
+  REPORT_FONT_FAMILIES,
+  REPORT_PARAMETER_TYPES,
+  REPORT_PERMISSION_ACTIONS,
+  VARIABLE_CALCULATIONS,
+  VARIABLE_EVALUATION_TIMES,
+  VARIABLE_SCOPES,
   mm,
   printableWidthMm,
   type BandType,
@@ -16,12 +24,19 @@ import {
   type ReportElement,
   type PagelessSection,
   type ReportGroup,
+  type ReportPermissionAction,
+  type ReportPermissions,
   type ReportStyle,
+  type ReportVariable,
   type TableColumn,
 } from "./reportTypes";
 import { intlLocale } from "../i18n";
 import { solveTableLayout } from "./columnLayout";
 import { validateGroupDisplay } from "./groupDisplay";
+import {
+  applyTableStylePreset, repairTableReferences,
+  type TableStylePresetKey,
+} from "./tableOps";
 import { modelMessages } from "./messages/modelMessages";
 import {
   liveArray, liveRecord, modelT, type ModelMessageKey,
@@ -701,6 +716,147 @@ export function resetElementStyle(
     { styleKey: undefined });
 }
 
+
+/* ------------------------------------------------------------------ */
+/* Schema fields: permissions / variable / dynamic column             */
+/* ------------------------------------------------------------------ */
+
+/** One stored ACL entry (server ReportAclPolicy.Entry). */
+export type ReportAclEntry = {
+  subjectType: string;
+  subjectId: string;
+  action: string;
+  effect: string;
+};
+
+/** Group names as authored: trimmed, de-duplicated, order kept.
+ *  Empty result clears the action (undefined, not []). */
+export function normalizePermissionGroups(
+  groups: readonly string[] | undefined,
+): string[] | undefined {
+  const seen = new Set<string>();
+  const next: string[] = [];
+  for (const raw of groups ?? []) {
+    const group = raw.trim();
+    if (group && !seen.has(group)) {
+      seen.add(group);
+      next.push(group);
+    }
+  }
+  return next.length ? next : undefined;
+}
+
+export function setPermissionGroups(
+  def: ReportDefinition,
+  action: ReportPermissionAction,
+  groups: readonly string[],
+): ReportDefinition {
+  const permissions: ReportPermissions = { ...def.permissions };
+  const normalized = normalizePermissionGroups(groups);
+  if (normalized) permissions[PERMISSION_GROUPS_KEY[action]] = normalized;
+  else delete permissions[PERMISSION_GROUPS_KEY[action]];
+  return {
+    ...def,
+    permissions: Object.keys(permissions).length
+      ? permissions : undefined,
+  };
+}
+
+/** Definition permissions -> ACL allow entries (group subjects). */
+export function aclEntriesFromPermissions(
+  permissions: ReportPermissions | undefined,
+): ReportAclEntry[] {
+  const entries: ReportAclEntry[] = [];
+  for (const action of REPORT_PERMISSION_ACTIONS) {
+    for (const group of normalizePermissionGroups(
+      permissions?.[PERMISSION_GROUPS_KEY[action]]) ?? []) {
+      entries.push({
+        subjectType: "group", subjectId: group,
+        action, effect: "allow",
+      });
+    }
+  }
+  return entries;
+}
+
+/** ACL entries -> authored permissions. Only group allows map
+ *  back; deny/user entries stay server-side and are preserved
+ *  by mergeAclEntries on sync, never silently dropped. */
+export function permissionsFromAclEntries(
+  entries: readonly ReportAclEntry[],
+): ReportPermissions | undefined {
+  const permissions: ReportPermissions = {};
+  for (const action of REPORT_PERMISSION_ACTIONS) {
+    const groups = entries
+      .filter((e) => e.subjectType === "group"
+        && e.effect === "allow" && e.action === action)
+      .map((e) => e.subjectId);
+    const normalized = normalizePermissionGroups(groups);
+    if (normalized) permissions[PERMISSION_GROUPS_KEY[action]] = normalized;
+  }
+  return Object.keys(permissions).length ? permissions : undefined;
+}
+
+/** Sync payload: authored group allows replace previous group
+ *  allows; every other stored entry (deny, per-user) survives. */
+export function mergeAclEntries(
+  existing: readonly ReportAclEntry[],
+  permissions: ReportPermissions | undefined,
+): ReportAclEntry[] {
+  const preserved = existing.filter(
+    (e) => !(e.subjectType === "group" && e.effect === "allow"));
+  return [...preserved, ...aclEntriesFromPermissions(permissions)];
+}
+
+export function patchVariable(
+  def: ReportDefinition,
+  key: string,
+  patch: Partial<ReportVariable>,
+): ReportDefinition {
+  return {
+    ...def,
+    variables: (def.variables ?? []).map((variable) => {
+      if (variable.key !== key) return variable;
+      const next = { ...variable, ...patch, key: variable.key };
+      // A stale group ref beside a non-group scope is dormant
+      // config the compiler ignores; drop it so save/reload
+      // shows exactly what prints.
+      if (next.resetScope !== "GROUP") delete next.resetGroup;
+      if (next.incrementScope !== "GROUP") delete next.incrementGroup;
+      if (!next.incrementScope) delete next.incrementScope;
+      return next;
+    }),
+  };
+}
+
+/** Toggle the dynamic template column. Enabling normalises to
+ *  the only shape the server accepts (FIELD *, visible, no
+ *  footer expressions); disabling rebinds to the first field
+ *  so the column never points at the synthetic "*" ref. */
+export function setDynamicColumn(
+  column: TableColumn,
+  dynamic: boolean,
+  fallbackFieldKey: string | undefined,
+): TableColumn {
+  if (dynamic) {
+    return {
+      ...column,
+      dynamic: true,
+      visible: true,
+      expression: { kind: "FIELD", ref: "*" },
+      footerExpression: undefined,
+      groupFooterExpression: undefined,
+    };
+  }
+  return {
+    ...column,
+    dynamic: undefined,
+    expression: column.expression?.ref === "*"
+      ? { kind: "FIELD", ref: fallbackFieldKey ?? "" }
+      : column.expression,
+  };
+}
+
 /* ------------------------------------------------------------------ */
 /* Expression catalog, labels and sample preview                       */
 /* ------------------------------------------------------------------ */
@@ -1130,6 +1286,8 @@ export type TableWizardConfig = {
   sortDirection?: "ASC" | "DESC";
   totals: TotalSpec[];
   repeatHeader?: boolean;
+  /** Wizard style step; absent keeps the authored table style. */
+  stylePreset?: TableStylePresetKey;
 };
 
 function columnWidths(def: ReportDefinition, fields: DatasetField[]): number[] {
@@ -1338,7 +1496,12 @@ export function setGroupDisplayMode(
   const detail = def.bands.find((b) => b.type === "DETAIL");
   const columns = detail?.elements.find((e) => e.type === "TABLE")
     ?.table?.columns ?? [];
+  const claimed = new Set((def.groups ?? [])
+    .filter((g) => g.key !== groupKey
+      && g.displayMode === "MERGE_ROWS")
+    .flatMap((g) => g.mergeColumnKeys ?? []));
   const mergeable = columns.filter((c) => c.visible !== false
+    && !claimed.has(c.key)
     && !c.dynamic && c.expression?.kind === "FIELD"
     && c.expression.ref === group.field
     && !def.dataset.fields.find((f) => f.key === group.field)
@@ -1510,6 +1673,7 @@ export function applyTableWizard(
           flexWeight: old.flexWeight,
           shrinkPriority: old.shrinkPriority,
           wrapMode: old.wrapMode,
+          headerWrapMode: old.headerWrapMode,
           allowWrap: old.allowWrap,
           allowShrink: old.allowShrink,
           fixed: old.fixed,
@@ -1526,6 +1690,20 @@ export function applyTableWizard(
         };
       }),
     };
+    // Removed columns must not leave dangling columnGroups or a
+    // footer label span covering a total cell (validator rejects
+    // both); repair in the same edit as the column change.
+    table.table = repairTableReferences(table.table);
+    if (config.stylePreset) {
+      table.table = { ...table.table,
+        style: applyTableStylePreset(
+          table.table.style, config.stylePreset) };
+    }
+  }
+  if (!existingTable?.table && config.stylePreset && table.table) {
+    table.table = { ...table.table,
+      style: applyTableStylePreset(table.table.style,
+        config.stylePreset) };
   }
   next = updateBand(next, detail.key, {
     height: mm(Math.max(detail.height.value, 32)),
@@ -1829,6 +2007,29 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
         message: modelT("reportDesigner.validateSortField") });
     }
   }
+  const detail = def.dataset.detail;
+  if (detail && (!/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(detail.childField ?? "")
+      || detail.fields.length === 0 || detail.fields.length > 200)) {
+    issues.push({ code: "DATASET_DETAIL", severity: "error",
+      property: "dataset",
+      message: modelT("reportDesigner.validateDatasetDetail") });
+  }
+  const paramKeys = new Set((def.parameters ?? []).map((p) => p.key));
+  for (const filter of def.dataset.filters ?? []) {
+    if (!def.dataset.fields.some((f) => f.key === filter.field)
+        || !(FILTER_OPERATORS as readonly string[])
+          .includes(filter.operator)
+        || !paramKeys.has(filter.parameter)) {
+      issues.push({ code: "DATASET_FILTER", severity: "error",
+        property: "dataset",
+        message: modelT("reportDesigner.validateDatasetFilter") });
+    }
+  }
+  if ((def.dataset.filters ?? []).length > 20) {
+    issues.push({ code: "DATASET_FILTER", severity: "error",
+      property: "dataset",
+      message: modelT("reportDesigner.validateDatasetFilter") });
+  }
   const allKeys = new Set<string>();
   for (const field of allDatasetFields(def)) {
     if (allKeys.has(field.key)) {
@@ -1886,10 +2087,124 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
     issues.push({ code: issue.code, severity: "error",
       property: "groups", message });
   }
+  for (const action of REPORT_PERMISSION_ACTIONS) {
+    const groups = def.permissions?.[PERMISSION_GROUPS_KEY[action]];
+    if (!groups) continue;
+    const seen = new Set<string>();
+    const invalid = groups.length > 100 || groups.some((group) => {
+      const bad = !group.trim() || group.length > 255
+        || seen.has(group);
+      seen.add(group);
+      return bad;
+    });
+    if (invalid) {
+      issues.push({ code: "PERMISSIONS", severity: "error",
+        property: "permissions",
+        message: modelT("reportDesigner.validatePermissions") });
+    }
+  }
+  for (const style of def.styles ?? []) {
+    if (style.fontFamily !== undefined
+        && !(REPORT_FONT_FAMILIES as readonly string[])
+          .includes(style.fontFamily)) {
+      issues.push({ code: "STYLE_FONT_FAMILY", severity: "error",
+        property: "styles",
+        message: modelT("reportDesigner.validateStyleFontFamily") });
+    }
+    if (style.fontSizePt !== undefined
+        && (!Number.isFinite(style.fontSizePt)
+          || style.fontSizePt < 6 || style.fontSizePt > 72)) {
+      issues.push({ code: "STYLE_FONT_SIZE", severity: "error",
+        property: "styles",
+        message: modelT("reportDesigner.validateStyleFontSize") });
+    }
+    for (const colour of [style.color, style.backgroundColor]) {
+      if (colour !== undefined && !/^#[0-9A-Fa-f]{6}$/.test(colour)) {
+        issues.push({ code: "STYLE_COLOR", severity: "error",
+          property: "styles",
+          message: modelT("reportDesigner.validateStyleColor") });
+      }
+    }
+  }
   for (const param of def.parameters ?? []) {
     if (!param.label.trim()) {
       issues.push({ code: "PARAM_LABEL", severity: "error", property: "parameters",
         message: modelT("reportDesigner.validateParamLabel") });
+    }
+    if (!(REPORT_PARAMETER_TYPES as readonly string[])
+        .includes(param.type)) {
+      issues.push({ code: "PARAM_TYPE", severity: "error",
+        property: "parameters",
+        message: modelT("reportDesigner.validateParamType",
+          [param.label || param.key]) });
+    }
+    const options = param.options ?? [];
+    const optionValues = new Set<string>();
+    const optionsInvalid = options.length > 200 || options.some((o) => {
+      const valueKey = `${typeof o.value}:${String(o.value)}`;
+      const bad = o.value === "" || !o.label?.trim()
+        || optionValues.has(valueKey);
+      optionValues.add(valueKey);
+      return bad;
+    });
+    if ((param.type === "ENUM" && options.length === 0)
+        || optionsInvalid) {
+      issues.push({ code: "PARAM_OPTIONS", severity: "error",
+        property: "parameters",
+        message: modelT("reportDesigner.validateParamOptions",
+          [param.label || param.key]) });
+    }
+    if (param.type === "ENUM" && param.defaultValue != null
+        && param.defaultValue !== ""
+        && !options.some((o) => String(o.value)
+          === String(param.defaultValue))) {
+      issues.push({ code: "PARAM_DEFAULT_OPTION", severity: "error",
+        property: "parameters",
+        message: modelT("reportDesigner.validateParamDefaultOption",
+          [param.label || param.key]) });
+    }
+    if (param.filter
+        && (!def.dataset.fields.some(
+              (f) => f.key === param.filter?.field)
+          || !(FILTER_OPERATORS as readonly string[])
+            .includes(param.filter.op))) {
+      issues.push({ code: "PARAM_FILTER", severity: "error",
+        property: "parameters",
+        message: modelT("reportDesigner.validateParamFilter",
+          [param.label || param.key]) });
+    }
+  }
+  for (const variable of def.variables ?? []) {
+    // Absent fields keep schema defaults (legacy definitions);
+    // present-but-unknown fails closed, mirroring the server.
+    const scopeInvalid =
+      (variable.calculation !== undefined
+        && !(VARIABLE_CALCULATIONS as readonly string[])
+          .includes(variable.calculation))
+      || (variable.resetScope !== undefined
+        && !(VARIABLE_SCOPES as readonly string[])
+          .includes(variable.resetScope))
+      || (variable.incrementScope !== undefined
+        && !(VARIABLE_SCOPES as readonly string[])
+          .includes(variable.incrementScope))
+      || (variable.evaluationTime !== undefined
+        && !(VARIABLE_EVALUATION_TIMES as readonly string[])
+          .includes(variable.evaluationTime));
+    if (scopeInvalid) {
+      issues.push({ code: "VARIABLE_SCOPE", severity: "error",
+        property: "variables",
+        message: modelT("reportDesigner.validateVariableScope",
+          [variable.key]) });
+    }
+    const groupKeys = new Set(groups.map((g) => g.key));
+    if ((variable.resetScope === "GROUP"
+          && !groupKeys.has(variable.resetGroup ?? ""))
+        || (variable.incrementScope === "GROUP"
+          && !groupKeys.has(variable.incrementGroup ?? ""))) {
+      issues.push({ code: "VARIABLE_GROUP", severity: "error",
+        property: "variables",
+        message: modelT("reportDesigner.validateVariableGroup",
+          [variable.key]) });
     }
   }
   // Dependency DAG diagnostics (server validator stays authoritative):
@@ -2034,6 +2349,16 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
           issues.push({ code: "TABLE_COLUMNS", severity: "error", ...at,
             property: "table",
               message: modelT("reportDesigner.validateTableColumns") });
+        }
+        const dynamicColumns = columns.filter((c) => c.dynamic);
+        if (dynamicColumns.length > 1 || dynamicColumns.some((c) =>
+            c.visible === false || c.footerExpression
+            || c.groupFooterExpression
+            || c.expression?.kind !== "FIELD"
+            || c.expression?.ref !== "*")) {
+          issues.push({ code: "DYNAMIC_COLUMN", severity: "error",
+            ...at, property: "table",
+            message: modelT("reportDesigner.validateDynamicColumn") });
         }
         // Shared solver (mirror of server): hidden/dynamic/flex/shrink
         // and overflow policy decide fit, never a silent cut.

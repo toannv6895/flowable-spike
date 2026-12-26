@@ -2,6 +2,7 @@ import { Identity } from "../api/types";
 import { sanitizeApiErrorMessage } from "../api/errorSanitize";
 import { identityHeaders } from "../formspike/api";
 import type { ReportDefinition } from "./reportTypes";
+import type { ReportAclEntry } from "./designerModel";
 import type {
   PagelessFeedPage, PagelessFeedRequest,
 } from "./pagelessWindow";
@@ -183,6 +184,67 @@ export async function publishReport(
     });
   return response.json() as Promise<{
     version?: number; status?: string }>;
+}
+
+/** Stored per-report ACL. The definition's permissions block is
+ *  metadata only; this store is what the server enforces.
+ *  Replace is tenant-admin only server-side. */
+export async function fetchReportAcl(
+  identity: Identity, key: string,
+): Promise<ReportAclEntry[]> {
+  const response = await reportFetch(identity,
+    `/definitions/${encodeURIComponent(key)}/acl`,
+    { method: "GET" });
+  const body = await response.json() as {
+    entries?: ReportAclEntry[];
+  };
+  return Array.isArray(body.entries) ? body.entries : [];
+}
+
+export async function replaceReportAcl(
+  identity: Identity, key: string, entries: ReportAclEntry[],
+): Promise<ReportAclEntry[]> {
+  const response = await reportFetch(identity,
+    `/definitions/${encodeURIComponent(key)}/acl`, {
+      method: "PUT", body: JSON.stringify({ entries }),
+    });
+  const body = await response.json() as {
+    entries?: ReportAclEntry[];
+  };
+  return Array.isArray(body.entries) ? body.entries : entries;
+}
+
+export type ReportVersionInfo = { version: number; status: string };
+
+/** Parse the versions payload defensively: malformed entries are
+ *  dropped, never rendered as fake history. */
+export function parseReportVersions(body: unknown): ReportVersionInfo[] {
+  const versions = (body as { versions?: unknown })?.versions;
+  if (!Array.isArray(versions)) return [];
+  return versions.flatMap((v) => {
+    const item = v as { version?: unknown; status?: unknown };
+    return typeof item?.version === "number"
+      ? [{ version: item.version,
+          status: typeof item.status === "string" ? item.status : "" }]
+      : [];
+  });
+}
+
+export async function fetchReportVersions(
+  identity: Identity, key: string,
+): Promise<ReportVersionInfo[]> {
+  try {
+    const response = await reportFetch(identity,
+      `/definitions/${encodeURIComponent(key)}/versions`,
+      { method: "GET" });
+    return parseReportVersions(await response.json());
+  } catch (e) {
+    // A report never saved into the report store has no versions
+    // yet (server 404/422), which is an empty history, not an error.
+    if (e instanceof ReportApiError
+      && (e.status === 404 || e.status === 422)) return [];
+    throw e;
+  }
 }
 
 export async function validateReport(

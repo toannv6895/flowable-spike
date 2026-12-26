@@ -200,6 +200,7 @@ public final class ReportDefinitionValidator {
         }
         collectKeys(ctx, list(definition.get("styles")), "$.styles", ctx.styles);
         validateStyles(ctx, list(definition.get("styles")));
+        validatePermissions(ctx, definition.get("permissions"));
         validateDataset(ctx, map(definition.get("dataset")));
         validateParameters(ctx, list(definition.get("parameters")));
         List<Map<String, Object>> groups = list(definition.get("groups"));
@@ -312,6 +313,37 @@ public final class ReportDefinitionValidator {
                 ctx.error("REPORT_PARAMETER_OPTIONS", path,
                         "Tham số lựa chọn phải khai danh sách giá trị");
             }
+            List<Map<String, Object>> options = list(param.get("options"));
+            if (options.size() > 200) {
+                ctx.error("REPORT_PARAMETER_OPTIONS", path,
+                        "Tham số lựa chọn khai quá nhiều giá trị");
+            }
+            Set<String> optionValues = new HashSet<>();
+            for (Map<String, Object> option : options) {
+                Object value = option.get("value");
+                String label = str(option.get("label"));
+                if (value == null || "".equals(value)
+                        || !(value instanceof String
+                            || value instanceof Number
+                            || value instanceof Boolean)
+                        || label == null || label.isBlank()
+                        || !optionValues.add(
+                            value.getClass().getSimpleName()
+                                + ":" + value)) {
+                    ctx.error("REPORT_PARAMETER_OPTIONS", path,
+                            "Lựa chọn phải có giá trị và nhãn, không trùng giá trị");
+                    break;
+                }
+            }
+            Object defaultValue = param.get("defaultValue");
+            if ("ENUM".equals(type) && defaultValue != null
+                    && !"".equals(defaultValue)
+                    && options.stream().noneMatch(option ->
+                        String.valueOf(option.get("value"))
+                            .equals(String.valueOf(defaultValue)))) {
+                ctx.error("REPORT_PARAMETER_OPTIONS", path,
+                        "Giá trị mặc định phải nằm trong danh sách lựa chọn");
+            }
             Map<String, Object> filter = map(param.get("filter"));
             if (param.get("filter") != null) {
                 if (filter == null
@@ -322,6 +354,50 @@ public final class ReportDefinitionValidator {
                             "Liên kết lọc của tham số phải trỏ tới "
                                     + "trường đã khai với toán tử "
                                     + "cho phép");
+                }
+            }
+        }
+    }
+
+    /**
+     * Permissions block shape. Enforcement is the ACL store, not
+     * this metadata, but a malformed block must not save: on sync
+     * it becomes allow entries, so unknown actions, blank or
+     * duplicate groups and unbounded lists fail closed here.
+     */
+    private void validatePermissions(Ctx ctx, Object raw) {
+        if (raw == null) {
+            return;
+        }
+        Map<String, Object> permissions = map(raw);
+        if (permissions == null) {
+            ctx.error("REPORT_PERMISSIONS", "$.permissions",
+                    "Phân quyền báo cáo không hợp lệ");
+            return;
+        }
+        Set<String> actions = Set.of("viewGroups", "designGroups",
+                "publishGroups", "exportGroups", "printGroups");
+        for (Map.Entry<String, Object> entry : permissions.entrySet()) {
+            String path = "$.permissions." + entry.getKey();
+            if (!actions.contains(entry.getKey())) {
+                ctx.error("REPORT_PERMISSIONS", path,
+                        "Quyền báo cáo không thuộc danh sách cho phép");
+                continue;
+            }
+            if (!(entry.getValue() instanceof List<?> groups)
+                    || groups.size() > 100) {
+                ctx.error("REPORT_PERMISSIONS", path,
+                        "Danh sách nhóm cho một quyền tối đa 100 nhóm");
+                continue;
+            }
+            Set<String> seen = new HashSet<>();
+            for (Object group : groups) {
+                if (!(group instanceof String name)
+                        || name.isBlank() || name.length() > 255
+                        || !seen.add(name)) {
+                    ctx.error("REPORT_PERMISSIONS", path,
+                            "Tên nhóm phân quyền không hợp lệ hoặc bị trùng");
+                    break;
                 }
             }
         }
@@ -354,6 +430,23 @@ public final class ReportDefinitionValidator {
                     ctx.error("REPORT_STYLE_COLOR", path + "." + prop,
                             "Màu phải dạng #rrggbb");
                 }
+            }
+            // Bundled fonts only: a free-form family has no glyphs
+            // at print time and would silently fall back.
+            Object fontFamily = style.get("fontFamily");
+            if (fontFamily != null && !Set.of(
+                    "Report Sans", "DejaVu Sans", "Noto Emoji")
+                    .contains(str(fontFamily))) {
+                ctx.error("REPORT_STYLE_FONT_FAMILY",
+                        path + ".fontFamily",
+                        "Kiểu chữ không thuộc danh sách phông đóng gói cho phép");
+            }
+            Object align = style.get("align");
+            if (align != null && !Set.of(
+                    "LEFT", "CENTER", "RIGHT", "JUSTIFY")
+                    .contains(str(align))) {
+                ctx.error("REPORT_STYLE_ALIGN", path + ".align",
+                        "Căn chữ không thuộc danh sách cho phép");
             }
         }
     }
@@ -410,6 +503,24 @@ public final class ReportDefinitionValidator {
             if (!headerKeys.contains(str(sort.get("field")))) {
                 ctx.error("REPORT_SORT_FIELD", "$.dataset.sort",
                         "Trường sắp xếp phải là trường đầu chứng từ trong nguồn dữ liệu");
+            }
+        }
+        // Fixed filters bind a declared parameter to a header
+        // field with an allowlisted operator; the resolver also
+        // refuses sensitive/masked fields at render time.
+        List<Map<String, Object>> filters = list(dataset.get("filters"));
+        if (filters.size() > 20) {
+            ctx.error("REPORT_DATASET_FILTER", "$.dataset.filters",
+                    "Báo cáo khai quá nhiều bộ lọc cố định");
+        }
+        for (Map<String, Object> filter : filters) {
+            if (!headerKeys.contains(str(filter.get("field")))
+                    || !ReportParameterPolicy.FILTER_OPS.contains(
+                        str(filter.getOrDefault("operator", "EQ")))
+                    || !ctx.parameters.contains(
+                        str(filter.get("parameter")))) {
+                ctx.error("REPORT_DATASET_FILTER", "$.dataset.filters",
+                        "Bộ lọc cố định phải trỏ tới trường đầu chứng từ, toán tử cho phép và tham số đã khai");
             }
         }
     }
@@ -548,6 +659,27 @@ public final class ReportDefinitionValidator {
             }
             validateGroupDisplayMode(ctx, definition, group,
                     groupPath, field);
+        }
+        // Multilevel merge: one column claimed by two merge
+        // groups would fight over one cell geometry.
+        Map<String, String> claimedMergeColumns =
+                new java.util.LinkedHashMap<>();
+        for (Map<String, Object> group : groups) {
+            if (!ReportGroupMerge.isMergeGroup(group)) {
+                continue;
+            }
+            for (String columnKey : ReportGroupMerge
+                    .mergeColumnKeys(definition, group)) {
+                String owner = claimedMergeColumns.putIfAbsent(
+                        columnKey, str(group.get("key")));
+                if (owner != null
+                        && !owner.equals(str(group.get("key")))) {
+                    ctx.error("REPORT_GROUP_MERGE_COLUMN",
+                            "$.groups",
+                            "Cột gộp " + columnKey
+                                    + " đã thuộc nhóm " + owner);
+                }
+            }
         }
         // MERGE_ROWS imposes the group-first stable sort at render
         // (ReportGroupMerge.sortedRows): a declared dataset sort is
@@ -723,6 +855,26 @@ public final class ReportDefinitionValidator {
             }
             String reset = str(variable.get("resetScope"));
             String increment = str(variable.get("incrementScope"));
+            // Unknown scopes/calculations must not silently
+            // compile to REPORT/NOTHING defaults.
+            // Absent fields keep schema/compiler defaults
+            // (NONE/REPORT/NOW) for legacy definitions; a
+            // present-but-unknown value fails closed.
+            if ((variable.get("calculation") != null
+                    && !in(Set.of("SUM", "COUNT", "AVERAGE", "MIN",
+                        "MAX", "NONE"),
+                        str(variable.get("calculation"))))
+                    || (reset != null && !in(Set.of(
+                        "REPORT", "PAGE", "GROUP"), reset))
+                    || (increment != null && !in(Set.of(
+                        "REPORT", "PAGE", "GROUP"), increment))
+                    || (variable.get("evaluationTime") != null
+                        && !in(Set.of("NOW", "PAGE", "GROUP",
+                            "REPORT"),
+                            str(variable.get("evaluationTime"))))) {
+                ctx.error("REPORT_VARIABLE_SCOPE", "$.variables." + key,
+                        "Cách tính, phạm vi đặt lại/tăng hoặc thời điểm tính của biến không thuộc danh sách cho phép");
+            }
             if ("GROUP".equals(reset) && !ctx.groups.contains(str(variable.get("resetGroup")))) {
                 ctx.error("REPORT_VARIABLE_GROUP", "$.variables",
                         "Biến đặt lại theo nhóm phải khai nhóm hợp lệ");
@@ -1406,7 +1558,8 @@ public final class ReportDefinitionValidator {
                             "minWidth", "preferredWidth", "maxWidth",
                             "flexWeight", "allowWrap", "allowShrink",
                             "dynamic", "headerAlign", "verticalAlign",
-                            "wrapMode", "colSpan", "rowSpan", "cell",
+                            "wrapMode", "headerWrapMode", "colSpan",
+                            "rowSpan", "cell",
                             "headerCell", "footerCell",
                             "shrinkPriority"),
                     path + ".table.columns", "REPORT_TABLE_PROPS");
@@ -1516,6 +1669,15 @@ public final class ReportDefinitionValidator {
                     != "CLIP".equals(wrapMode)) {
                 ctx.error("REPORT_TABLE_PROPS", path + ".table.columns",
                         "wrapMode và allowWrap mâu thuẫn nhau");
+            }
+            String headerWrapMode = str(column.get("headerWrapMode"));
+            if (column.containsKey("headerWrapMode")
+                    && (headerWrapMode == null
+                            || !ReportTableLayout.WRAP_MODES
+                                    .contains(headerWrapMode))) {
+                ctx.error("REPORT_TABLE_PROPS", path + ".table.columns",
+                        "Cách xuống dòng tiêu đề cột không thuộc "
+                                + "danh sách cho phép");
             }
             if (("CLIP".equals(wrapMode) || "ELLIPSIS".equals(wrapMode))
                     && column.get("format") != null) {
@@ -1867,8 +2029,29 @@ public final class ReportDefinitionValidator {
                         "Bảng tối đa 20 nhóm cột");
                 return;
             }
-            checkUnknownKeys(ctx, group, Set.of("key", "label", "children"),
+            checkUnknownKeys(ctx, group,
+                    Set.of("key", "label", "children", "align",
+                            "headerWrapMode"),
                     path + ".table.columnGroups", "REPORT_TABLE_PROPS");
+            String groupAlign = str(group.get("align"));
+            if (group.containsKey("align")
+                    && (groupAlign == null || !Set.of("LEFT", "CENTER",
+                            "RIGHT", "JUSTIFY").contains(groupAlign))) {
+                ctx.error("REPORT_TABLE_PROPS",
+                        path + ".table.columnGroups",
+                        "Căn lề nhóm cột không thuộc danh sách "
+                                + "cho phép");
+            }
+            String groupWrap = str(group.get("headerWrapMode"));
+            if (group.containsKey("headerWrapMode")
+                    && (groupWrap == null
+                            || !ReportTableLayout.WRAP_MODES
+                                    .contains(groupWrap))) {
+                ctx.error("REPORT_TABLE_PROPS",
+                        path + ".table.columnGroups",
+                        "Cách xuống dòng tiêu đề nhóm cột không "
+                                + "thuộc danh sách cho phép");
+            }
             String key = str(group.get("key"));
             String label = str(group.get("label"));
             if (key == null || !KEY.matcher(key).matches()

@@ -2,20 +2,21 @@ import {
   Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState,
 } from "react";
 import {
-  Button, Checkbox, DatePicker, Dropdown, Input, InputNumber, Modal, Segmented,
+  Button, Checkbox, DatePicker, Drawer, Dropdown, Input, InputNumber, Modal, Segmented,
   Select, Switch, Tooltip,
 } from "antd";
 import {
   AlignCenterOutlined, AlignLeftOutlined, AlignRightOutlined,
-  ArrowRightOutlined,
+  ArrowDownOutlined, ArrowRightOutlined, ArrowUpOutlined,
   AreaChartOutlined, BorderOuterOutlined, CheckSquareOutlined,
   DashboardOutlined, EnvironmentOutlined, FileTextOutlined,
   LinkOutlined, OrderedListOutlined, PrinterOutlined,
   ApartmentOutlined, AppstoreOutlined, BarcodeOutlined, BoldOutlined,
   BorderOutlined, CalculatorOutlined, CalendarOutlined, CheckOutlined,
-  CloseCircleOutlined, CopyOutlined, DownOutlined, RightOutlined, DatabaseOutlined, DeleteOutlined,
+  CloseCircleOutlined, ColumnHeightOutlined, ColumnWidthOutlined, CopyOutlined, DownOutlined, LeftOutlined, RightOutlined, DatabaseOutlined, DeleteOutlined, HistoryOutlined,
   DownloadOutlined, EditOutlined, EyeOutlined, FontSizeOutlined,
-  FunctionOutlined, HolderOutlined, ItalicOutlined, LayoutOutlined,
+  DeleteColumnOutlined, FunctionOutlined, HolderOutlined, InsertRowLeftOutlined,
+  InsertRowRightOutlined, ItalicOutlined, LayoutOutlined,
   LineChartOutlined, LockOutlined, MinusOutlined, MoreOutlined, NumberOutlined,
   PictureOutlined, PlusOutlined, QrcodeOutlined,
   QuestionCircleOutlined, RedoOutlined,
@@ -32,7 +33,9 @@ import {
   ensurePagelessView, moveBand, normalizeSearch, patchElementStyle,
   parseSampleJson, previewExpression, removeBand, setPagelessEnabled,
   removeElements, removeTotal, resetElementStyle, resizeElement,
-  effectiveGroupPageBreakPolicy, sampleValue, setGroupDisplayMode, setGroups, setStaticImage, snapRect,
+  effectiveGroupPageBreakPolicy, patchVariable, sampleValue,
+  setDynamicColumn, setGroupDisplayMode, setGroups,
+  setPermissionGroups, setStaticImage, snapRect,
   updateBand, updateElement,
   validateLocal, type Aggregate, type ElementRef, type Guide,
   type LocalIssue, type ResizeHandle, type TemplateKey,
@@ -45,10 +48,21 @@ import {
 } from "./designerUi";
 import dayjs from "dayjs";
 import { ExpressionBuilder } from "./ExpressionBuilder";
+import {
+  TABLE_STYLE_GALLERY, alignElements, applyTableStyleGallery,
+  datasetTableElement, distributeElements, dropFieldOnElement,
+} from "./designerUx";
 import { useModalFocusTrap } from "./modalFocusTrap";
 import { TableWizard } from "./TableWizard";
 import PagelessViewer from "./PagelessViewer";
-import { displayModeOf, mergeCellPlan } from "./groupDisplay";
+import {
+  ReportBarcode, ReportImage, ReportQrCode,
+} from "./ReportMedia";
+import { buildGroupRowPlan, displayModeOf } from "./groupDisplay";
+import {
+  addTableColumn, deleteTableColumn, moveTableColumn, tableOutline,
+  type TableOpResult,
+} from "./tableOps";
 import { parseRichText } from "./elementRender";
 import type { PagelessFeedFn } from "./pagelessWindow";
 import {
@@ -56,16 +70,22 @@ import {
 } from "./elementCatalog";
 import {
   BARCODE_SYMBOLOGIES, CHART_TYPES, CROSSTAB_AGGREGATIONS,
-  MATRIX_AGGREGATIONS,
+  FILTER_OPERATORS, MATRIX_AGGREGATIONS, PERMISSION_GROUPS_KEY,
+  REPORT_FONT_FAMILIES, REPORT_PERMISSION_ACTIONS,
+  VARIABLE_CALCULATIONS, VARIABLE_EVALUATION_TIMES,
+  VARIABLE_SCOPES,
   mm, pageSizeMm, printableHeightMm, printableWidthMm, tableCellCss,
   tableStyleOf,
   type ElementType, type Expression, type ReportBand,
-  type ReportDefinition, type ReportElement, type ReportParameter,
-  type TableBorderPreset, type TableProps, type TableStyleProps,
+  type ColumnGroup, type ReportDefinition, type ReportElement,
+  type ReportParameter, type ReportVariable,
+  type TableBorderPreset, type TableProps, type TableStyleProps, type TableWrapMode,
 } from "./reportTypes";
 import {
-  contentProfileFromRows, effectiveAlign, layoutPercents,
-  setColumnWidth, solveTableLayout, wrapModeOf,
+  addColumnGroup, contentProfileFromRows, effectiveAlign,
+  layoutPercents, moveColumnGroup,
+  removeColumnGroup, setColumnWidth, solveTableLayout,
+  updateColumnGroup,
 } from "./columnLayout";
 import { t, useLocale } from "../i18n";
 import { OVERFLOW_POLICIES } from "./reportTypes";
@@ -124,6 +144,13 @@ export type ReportDesignerProps = {
    * cursor); khong co thi viewer chi du lieu mau co nhan. */
   pagelessFeed?: PagelessFeedFn;
   subreportOptions?: { key: string; label: string }[];
+  /** Tenant admin: may edit the per-report ACL. The server
+   *  refuses ACL replacement for anyone else, so the section
+   *  renders read-only instead of collecting a doomed edit. */
+  canManageReportAcl?: boolean;
+  /** Version history from the report store (server RBAC/audit);
+   *  absent hides the history button. Read-only: no restore here. */
+  onLoadVersions?: () => Promise<{ version: number; status: string }[]>;
 };
 
 type Mode = "design" | "pageless" | "preview";
@@ -186,7 +213,7 @@ export default function ReportDesigner({
   previewUrl = null, previewLoading = false, previewError = null,
   previewMode = null,
   dataSources = [], onDataSourceChange, pagelessFeed,
-  subreportOptions = [],
+  subreportOptions = [], canManageReportAcl = false, onLoadVersions,
 }: ReportDesignerProps) {
   useLocale();
   const locked = readOnly || permissionDenied;
@@ -237,6 +264,12 @@ export default function ReportDesigner({
   const [collapsedGroups, setCollapsedGroups] =
     useState<Set<string>>(new Set());
   const [dropBandKey, setDropBandKey] = useState<string | null>(null);
+  const [dropElementKey, setDropElementKey] = useState<string | null>(null);
+  const [dropStatus, setDropStatus] = useState("");
+  const [versionsOpen, setVersionsOpen] = useState(false);
+  const [versions, setVersions] = useState<
+    { version: number; status: string }[] | null>(null);
+  const [versionsError, setVersionsError] = useState(false);
   const [editing, setEditing] = useState<{
     bandKey: string; elementKey: string; text: string;
   } | null>(null);
@@ -267,6 +300,8 @@ export default function ReportDesigner({
   const [templatePending, setTemplatePending] =
     useState<TemplateKey | null>(null);
   const [paramDraft, setParamDraft] = useState<ReportParameter | null>(null);
+  const [variableDraft, setVariableDraft] =
+    useState<ReportVariable | null>(null);
   const [exprTarget, setExprTarget] = useState<{
     title: string; initial?: Expression | null; allowAggregate?: boolean;
     apply: (expr: Expression | undefined) => void;
@@ -408,59 +443,12 @@ export default function ReportDesigner({
   const alignSelection = (where: "left" | "center" | "right"
     | "top" | "middle" | "bottom") => {
     if (selection.length === 0) return;
-    let next = value;
-    const elements = selection.flatMap((ref) => {
-      const band = value.bands.find((b) => b.key === ref.bandKey);
-      const element = band?.elements.find((e) => e.key === ref.elementKey);
-      return element && band ? [{ ref, band, element }] : [];
-    });
-    const minX = Math.min(...elements.map((e) => e.element.x.value));
-    const maxX = Math.max(
-      ...elements.map((e) => e.element.x.value + e.element.width.value));
-    for (const { ref, band, element } of elements) {
-      const patch: Partial<ReportElement> = {};
-      if (where === "left") patch.x = mm(selection.length > 1 ? minX : 0);
-      if (where === "right") {
-        patch.x = mm((selection.length > 1 ? maxX : printable)
-          - element.width.value);
-      }
-      if (where === "center") {
-        patch.x = mm(((selection.length > 1 ? minX + maxX : printable)
-          - element.width.value) / 2);
-      }
-      if (where === "top") patch.y = mm(0);
-      if (where === "bottom") {
-        patch.y = mm(Math.max(0, band.height.value - element.height.value));
-      }
-      if (where === "middle") {
-        patch.y = mm(Math.max(0,
-          (band.height.value - element.height.value) / 2));
-      }
-      next = updateElement(next, ref.bandKey, ref.elementKey, patch);
-    }
-    emit(next);
+    emit(alignElements(value, selection, where, printable));
   };
 
-  const distributeSelection = () => {
+  const distributeSelection = (axis: "x" | "y" = "x") => {
     if (selection.length < 3) return;
-    const items = selection.flatMap((ref) => {
-      const element = value.bands.find((b) => b.key === ref.bandKey)
-        ?.elements.find((e) => e.key === ref.elementKey);
-      return element ? [{ ref, element }] : [];
-    }).sort((a, b) => a.element.x.value - b.element.x.value);
-    const first = items[0].element;
-    const last = items[items.length - 1].element;
-    const span = last.x.value + last.width.value - first.x.value;
-    const totalWidth = items.reduce((s, i) => s + i.element.width.value, 0);
-    const gap = (span - totalWidth) / (items.length - 1);
-    let next = value;
-    let x = first.x.value;
-    for (const { ref, element } of items) {
-      next = updateElement(next, ref.bandKey, ref.elementKey,
-        { x: mm(Math.round(x * 10) / 10) });
-      x += element.width.value + gap;
-    }
-    emit(next);
+    emit(distributeElements(value, selection, axis));
   };
 
   const zOrder = (front: boolean) => {
@@ -617,7 +605,7 @@ export default function ReportDesigner({
   });
 
   useModalFocusTrap(exportOpen || templatePending != null
-    || paramDraft != null || jumpOpen || shortcutsOpen || totalOpen);
+    || paramDraft != null || variableDraft != null || jumpOpen || shortcutsOpen || totalOpen);
 
   const fields = value.dataset.fields.filter((f) => !fieldQuery
     || normalizeSearch(`${f.label} ${f.key}`)
@@ -656,16 +644,16 @@ export default function ReportDesigner({
           ? (value.parameters ?? []).find(
               (p) => p.key === element.expression?.ref)
           : undefined;
-        const src = typeof param?.defaultValue === "string"
-            && param.defaultValue.startsWith("data:image/")
-          ? param.defaultValue : undefined;
-        return src ? (
-          <img className="rd-logo-preview" src={src}
-            alt={t('reportDesigner.imagePlaceholder')} />
-        ) : (
+        const literal = element.expression?.kind === "LITERAL"
+          ? element.expression.value : undefined;
+        return (
+          <ReportImage value={param?.defaultValue ?? literal}
+            label={t('reportDesigner.imagePlaceholder')}
+            fallback={(
           <span className="rd-placeholder">
             <PictureOutlined aria-hidden /> {t('reportDesigner.imagePlaceholder')}
           </span>
+            )} />
         );
       }
       case "CHART": {
@@ -696,9 +684,33 @@ export default function ReportDesigner({
           </span>
         );
       }
-      case "BARCODE": return <span className="rd-barcode" aria-hidden />;
-      case "QR_CODE":
-        return <span className="rd-qr" aria-hidden><i /></span>;
+      case "BARCODE":
+      case "QR_CODE": {
+        const param = element.expression?.kind === "PARAMETER"
+          ? (value.parameters ?? []).find(
+              (p) => p.key === element.expression?.ref)
+          : undefined;
+        const raw = element.expression?.kind === "LITERAL"
+          ? element.expression.value : param?.defaultValue;
+        if (raw == null || raw === "") {
+          return element.type === "BARCODE"
+            ? <span className="rd-barcode" aria-hidden />
+            : <span className="rd-qr" aria-hidden><i /></span>;
+        }
+        return element.type === "QR_CODE" ? (
+          <ReportQrCode value={raw} size={72}
+            showText={element.barcode?.showText ?? false}
+            label={t('reportPanels.pagelessQrCode')}
+            invalidLabel={t('reportPanels.pagelessCodeInvalid')} />
+        ) : (
+          <ReportBarcode value={raw}
+            symbology={element.barcode?.symbology === "EAN13"
+              ? "EAN13" : "CODE128"}
+            showText={element.barcode?.showText ?? true}
+            label={t('reportPanels.pagelessBarcode')}
+            invalidLabel={t('reportPanels.pagelessCodeInvalid')} />
+        );
+      }
       case "SIGNATURE":
         return (
           <span className="rd-signature">
@@ -747,28 +759,32 @@ export default function ReportDesigner({
           color: tStyle.headerColor,
           fontWeight: tStyle.headerBold ? 700 : 400,
         } as React.CSSProperties;
-        // Grouped sample: rows 0-1 are one group, row 2 the next.
-        // MERGE_ROWS shows the rowspan + subtotal + note closing the
-        // first group inside the table; MASTER_DETAIL keeps its
-        // header/footer in the group bands around the detail band.
+        // Grouped sample from the shared multilevel plan:
+        // innermost run = 2 rows, each outer level twice that,
+        // capped at 4 detail rows so nested segments,
+        // continuations and inner-before-outer subtotal/note
+        // closing rows are visible without clipping the footer.
+        // MASTER_DETAIL keeps its outermost header in the group
+        // band around the detail band; deeper master headers
+        // render inside the table where they break segments.
         const canvasGroups = value.groups ?? [];
         const innermost = canvasGroups[canvasGroups.length - 1];
-        const mergeMode = !!innermost
-          && displayModeOf(innermost) === "MERGE_ROWS";
-        const mergeKeys = mergeMode
-          ? (innermost.mergeColumnKeys ?? []).filter((key) =>
-              leaves.some((leaf) => leaf.key === key))
-          : [];
-        const samplePlan = mergeCellPlan(
-          [0, 1, 2].map((row) => Object.fromEntries(
-            mergeKeys.map((key) => [key, row < 2 ? "g1" : "g2"]))),
-          mergeKeys);
-        const groupFieldKeys = new Set(
-          canvasGroups.map((g) => g.field));
-        const noteText = (() => {
-          if (!mergeMode || !innermost) return "";
+        const mergeMode = canvasGroups.some(
+          (g) => displayModeOf(g) === "MERGE_ROWS");
+        const sampleDetailRows = mergeMode
+          ? (canvasGroups.length > 1 ? [0, 1, 2, 3] : [0, 1, 2])
+          : (hasFooter ? [0, 1] : [0, 1, 2]);
+        const samplePeriod = (level: number) =>
+          2 * 2 ** Math.max(0, canvasGroups.length - 1 - level);
+        const sampleGroupValue = (row: number, field: string) => {
+          const level = canvasGroups.findIndex(
+            (g) => g.field === field);
+          return level < 0 ? `${field}:${row}`
+            : `${field}:${Math.floor(row / samplePeriod(level))}`;
+        };
+        const noteTextOf = (groupKey: string) => {
           const footer = value.bands.find((b) =>
-            b.type === "GROUP_FOOTER" && b.groupKey === innermost.key);
+            b.type === "GROUP_FOOTER" && b.groupKey === groupKey);
           const subtotalText = element.table?.groupFooterLabel?.text
             ?? t('reportDesigner.groupSubtotal');
           const text = (footer?.elements ?? [])
@@ -782,16 +798,68 @@ export default function ReportDesigner({
                 (x) => x.key === key);
               return f ? sampleValue(f, 0) : "";
             });
-        })();
+        };
+        const canvasPlan = mergeMode
+          ? buildGroupRowPlan(
+              canvasGroups.map((g) =>
+                displayModeOf(g) === "MERGE_ROWS"
+                  ? { ...g, mergeColumnKeys:
+                      (g.mergeColumnKeys ?? []).filter((key) =>
+                        leaves.some((leaf) => leaf.key === key)) }
+                  : g),
+              sampleDetailRows,
+              (row, field) => sampleGroupValue(row, field), {
+                hasNote: (level, group, runRows) =>
+                  level === canvasGroups.length - 1
+                  && runRows[0] === 0 && !!noteTextOf(group.key),
+              })
+          : [];
+        const planDetail = new Map(canvasPlan
+          .filter((r) => r.kind === "DETAIL")
+          .map((r) => [r.detailIndex!, r]));
+        const insertsBefore = new Map<number, typeof canvasPlan>();
+        const insertsAfter = new Map<number, typeof canvasPlan>();
+        {
+          let lastDetail: number | undefined;
+          for (const row of canvasPlan) {
+            if (row.kind === "DETAIL") {
+              lastDetail = row.detailIndex;
+              continue;
+            }
+            if (row.kind === "MASTER_HEADER" && row.level === 0) {
+              continue;
+            }
+            const target = row.kind === "MASTER_HEADER"
+              ? insertsBefore : insertsAfter;
+            const at = row.kind === "MASTER_HEADER"
+              ? (row.rowIndices[0] ?? 0) : lastDetail;
+            if (at === undefined) continue;
+            target.set(at, [...(target.get(at) ?? []), row]);
+          }
+        }
+        const mergeKeys = canvasGroups
+          .filter((g) => displayModeOf(g) === "MERGE_ROWS")
+          .flatMap((g) => g.mergeColumnKeys ?? []);
         const groupFooterSpan = Math.max(1, Math.min(leaves.length,
           element.table?.groupFooterLabel?.colSpan ?? 1));
         return (
           <span data-display-mode={innermost
               ? displayModeOf(innermost) : undefined}
+            data-group-modes={canvasGroups.map(
+              (g) => displayModeOf(g)).join(",")}
             className={`rd-table border-${tStyle.borderPreset.toLowerCase()}`}
             style={{
               ["--rd-border" as string]:
                 `${tStyle.borderWidthPt}px ${tStyle.borderStyle.toLowerCase()} ${tStyle.borderColor}`,
+              // Multilevel sample has more closing rows; compact
+              // row geometry keeps header, segments, subtotal/note
+              // and the grand footer inside the authored element
+              // height instead of clipping the outer subtotal.
+              ...(mergeMode && canvasGroups.length > 1 ? {
+                ["--rd-row-min-height" as string]: "12px",
+                ["--rd-row-pad-y" as string]: "0px",
+                ["--rd-row-line-height" as string]: "1.1",
+              } : {}),
             }}>
             {Array.from({ length: groupRows }, (_, depth) => {
               let rowEndMm = 0;
@@ -802,17 +870,29 @@ export default function ReportDesigner({
                   ? `${element.table.rows.groupHeader.minHeightMm}mm`
                   : undefined }}>
                 {layout.spans.filter((span) => span.depth === depth)
+                  .sort((a, b) => a.xMm - b.xMm)
                   .map((span) => {
                     const offsetMm = Math.max(0, span.xMm - rowEndMm);
                     rowEndMm = span.xMm + span.widthMm;
                     return (
                     <span key={span.key} title={span.label}
                       data-col-group={span.key}
-                      className="rd-cell-wrap"
+                      data-header-wrap={span.headerWrapMode}
+                      className={span.headerWrapMode === "WRAP"
+                        ? "rd-cell-wrap" : "rd-cell-ellipsis"}
                       style={{ width: pct(span.widthMm),
                         marginLeft: offsetMm > 0
                           ? pct(offsetMm) : undefined,
-                        textAlign: "center", ...headStyle }}>
+                        textAlign: span.align.toLowerCase() as
+                          "left" | "center" | "right" | "justify",
+                        justifyContent: span.align === "LEFT"
+                          ? "flex-start" : span.align === "RIGHT"
+                            ? "flex-end" : "center",
+                        whiteSpace: span.headerWrapMode === "WRAP"
+                          ? "normal" : "nowrap",
+                        textOverflow: span.headerWrapMode === "CLIP"
+                          ? "clip" : undefined,
+                        ...headStyle }}>
                       {span.label}
                     </span>
                     );
@@ -834,8 +914,9 @@ export default function ReportDesigner({
               {leaves.map((leaf) => (
                 <span key={leaf.key} title={leaf.column.label}
                   data-col-key={leaf.key}
-                  className={leaf.headerWrap ? "rd-cell-wrap"
-                    : "rd-cell-ellipsis"}
+                  data-header-wrap={leaf.headerWrapMode}
+                  className={leaf.headerWrapMode === "WRAP"
+                    ? "rd-cell-wrap" : "rd-cell-ellipsis"}
                   style={{
                     width: pct(leaf.widthMm),
                     textAlign: leaf.headerAlign.toLowerCase() as
@@ -846,6 +927,10 @@ export default function ReportDesigner({
                       ? "flex-start"
                       : leaf.verticalAlign === "BOTTOM"
                         ? "flex-end" : "center",
+                    whiteSpace: leaf.headerWrapMode === "WRAP"
+                      ? "normal" : "nowrap",
+                    textOverflow: leaf.headerWrapMode === "CLIP"
+                      ? "clip" : undefined,
                     ...headStyle,
                     ...tableCellCss(leaf.column, "headerCell"),
                   }}>
@@ -853,8 +938,25 @@ export default function ReportDesigner({
                 </span>
               ))}
             </span>
-            {(hasFooter && !mergeMode ? [0, 1] : [0, 1, 2])
-              .flatMap((row) => [
+            {sampleDetailRows.flatMap((row) => [
+              ...(insertsBefore.get(row) ?? []).map((insert) => (
+                <span key={`gh-${insert.groupKey}-${row}`}
+                  data-group-header={insert.groupKey}
+                  data-group-level={insert.level}
+                  className="rd-table-row rd-table-group-note">
+                  <span className="rd-cell-ellipsis"
+                    style={{ width: "100%", fontWeight: 600 }}>
+                    {(() => {
+                      const group = canvasGroups[insert.level];
+                      const field = value.dataset.fields.find(
+                        (f) => f.key === group?.field);
+                      return `${field?.label ?? group?.field ?? ""}: `
+                        + (field ? sampleValue(field,
+                            insert.runPath[insert.level] ?? 0) : "");
+                    })()}
+                  </span>
+                </span>
+              )),
               <span key={row} className="rd-table-row rd-table-sample"
                 style={{
                   minHeight: element.table?.rows?.detail?.minHeightMm
@@ -874,15 +976,26 @@ export default function ReportDesigner({
                   const c = leaf.column;
                   const field = value.dataset.fields.find(
                     (f) => f.key === c.expression.ref);
+                  const groupLevel = c.expression.ref
+                    ? canvasGroups.findIndex(
+                        (g) => g.field === c.expression.ref) : -1;
                   const groupedCell = mergeKeys.includes(leaf.key)
-                    || (!!c.expression.ref
-                      && groupFieldKeys.has(c.expression.ref));
-                  const text = field
+                    || groupLevel >= 0;
+                  const runIndex = groupLevel >= 0
+                    ? (planDetail.get(row)?.runPath[groupLevel]
+                      ?? Math.floor(row / samplePeriod(groupLevel)))
+                    : row;
+                  const baseText = field
                     ? sampleValue(field,
                         groupedCell && canvasGroups.length
-                          ? (row < 2 ? 0 : 2) : row)
+                          ? runIndex : row)
                     : previewExpression(value, c.expression).text;
-                  const mergeCell = samplePlan[row]?.[leaf.key];
+                  const mergeCell = planDetail.get(row)
+                    ?.merge[leaf.key];
+                  const text = mergeCell?.continuation
+                    ? baseText
+                      + t('reportPanels.pagelessGroupContinuation')
+                    : baseText;
                   if (mergeCell?.hidden) {
                     return (
                       <span key={leaf.key} data-col-key={leaf.key}
@@ -895,6 +1008,10 @@ export default function ReportDesigner({
                     <span key={leaf.key} data-col-key={leaf.key}
                       data-merge-rowspan={mergeCell && mergeCell.span > 1
                         ? mergeCell.span : undefined}
+                      data-merge-level={mergeCell
+                        ? mergeCell.level : undefined}
+                      data-merge-continuation={mergeCell?.continuation
+                        ? "" : undefined}
                       title={text}
                       className={(leaf.numeric ? "rd-cell-num"
                         : leaf.wrap ? "rd-cell-wrap"
@@ -912,45 +1029,62 @@ export default function ReportDesigner({
                   );
                 })}
               </span>,
-              ...(mergeMode && row === 1 ? [
-                <span key="group-subtotal"
-                  data-group-subtotal={innermost?.key}
-                  className="rd-table-row rd-table-foot"
-                  style={{ background: tStyle.footerBackgroundColor,
-                    fontWeight: tStyle.footerBold ? 700 : 400 }}>
-                  <span data-col-key="__group_footer_label"
-                    className="rd-cell-ellipsis"
-                    style={{ width: pct(layout.rowNumberMm + leaves
-                      .slice(0, groupFooterSpan)
-                      .reduce((sum, leaf) => sum + leaf.widthMm, 0)) }}>
-                    {element.table?.groupFooterLabel?.text
-                      ?? t('reportDesigner.groupSubtotal')}
-                  </span>
-                  {leaves.slice(groupFooterSpan).map((leaf) => (
-                    <span key={leaf.key} data-col-key={leaf.key}
-                      className={leaf.numeric ? "rd-cell-num"
-                        : "rd-cell-ellipsis"}
-                      style={{ width: pct(leaf.widthMm),
-                        textAlign: leaf.align.toLowerCase() as
-                          "left" | "center" | "right" | "justify" }}>
-                      {leaf.column.groupFooterExpression
-                        || leaf.column.footerExpression
-                        ? footerSample(value, leaf.column) : ""}
+              ...(insertsAfter.get(row) ?? []).flatMap((insert) => {
+                const group = canvasGroups[insert.level];
+                if (insert.kind === "NOTE") {
+                  return [(
+                    <span key={`gn-${insert.groupKey}-${row}`}
+                      data-group-note={insert.groupKey}
+                      data-group-level={insert.level}
+                      className="rd-table-row rd-table-group-note">
+                      <span className="rd-cell-wrap"
+                        style={{ width: "100%" }}>
+                        {noteTextOf(insert.groupKey)}
+                      </span>
                     </span>
-                  ))}
-                </span>,
-                ...(noteText ? [
-                  <span key="group-note"
-                    data-group-note={innermost?.key}
-                    className="rd-table-row rd-table-group-note">
-                    <span className="rd-cell-wrap"
-                      style={{ width: "100%" }}>{noteText}</span>
-                  </span>,
-                ] : []),
-              ] : []),
+                  )];
+                }
+                const groupField = value.dataset.fields.find(
+                  (f) => f.key === group?.field);
+                const label = (element.table?.groupFooterLabel?.text
+                    ?? t('reportDesigner.groupSubtotal'))
+                  + (canvasGroups.length > 1 && groupField
+                    ? ` ${sampleValue(groupField,
+                        insert.runPath[insert.level] ?? 0)}` : "");
+                return [(
+                  <span key={`gs-${insert.groupKey}-${row}`}
+                    data-group-subtotal={insert.groupKey}
+                    data-group-level={insert.level}
+                    className="rd-table-row rd-table-foot"
+                    style={{ background: tStyle.footerBackgroundColor,
+                      fontWeight: tStyle.footerBold ? 700 : 400 }}>
+                    <span data-col-key="__group_footer_label"
+                      className="rd-cell-ellipsis"
+                      style={{ width: pct(layout.rowNumberMm + leaves
+                        .slice(0, groupFooterSpan)
+                        .reduce((sum, leaf) => sum + leaf.widthMm, 0)) }}>
+                      {label}
+                    </span>
+                    {leaves.slice(groupFooterSpan).map((leaf) => (
+                      <span key={leaf.key} data-col-key={leaf.key}
+                        className={leaf.numeric ? "rd-cell-num"
+                          : "rd-cell-ellipsis"}
+                        style={{ width: pct(leaf.widthMm),
+                          textAlign: leaf.align.toLowerCase() as
+                            "left" | "center" | "right"
+                            | "justify" }}>
+                        {leaf.column.groupFooterExpression
+                          || leaf.column.footerExpression
+                          ? footerSample(value, leaf.column) : ""}
+                      </span>
+                    ))}
+                  </span>
+                )];
+              }),
               ])}
             {hasFooter && (
               <span className="rd-table-row rd-table-foot"
+                data-footer-mode={element.table?.footerMode ?? "SUMMARY"}
                 style={{
                   marginTop: tStyle.footerSpacingMm,
                   background: tStyle.footerBackgroundColor,
@@ -967,6 +1101,11 @@ export default function ReportDesigner({
                         .toLowerCase() as "left" | "center" | "right",
                     }}>
                     {footerLabel?.text}
+                    {element.table?.footerMode === "PAGE" && (
+                      <span className="rd-footer-repeat">
+                        {t("reportTable.footerPage")}
+                      </span>
+                    )}
                   </span>
                 ) : showStt && (
                   <span style={{ width: `${percents.rowNumberPct}%` }} />
@@ -1248,9 +1387,18 @@ export default function ReportDesigner({
                   () => alignSelection("center"), { disabled: locked })}
                 {iconBtn(t('reportDesigner.alignRight'), <AlignRightOutlined aria-hidden />,
                   () => alignSelection("right"), { disabled: locked })}
+                {iconBtn(t('reportDesigner.alignTop'), <VerticalAlignTopOutlined aria-hidden />,
+                  () => alignSelection("top"), { disabled: locked })}
+                {iconBtn(t('reportDesigner.alignMiddle'), <VerticalAlignMiddleOutlined aria-hidden />,
+                  () => alignSelection("middle"), { disabled: locked })}
+                {iconBtn(t('reportDesigner.alignBottom'), <VerticalAlignBottomOutlined aria-hidden />,
+                  () => alignSelection("bottom"), { disabled: locked })}
                 {selection.length >= 3 && iconBtn(t('reportDesigner.distributeHorizontally'),
-                  <HolderOutlined aria-hidden />, distributeSelection,
-                  { disabled: locked })}
+                  <ColumnWidthOutlined aria-hidden />,
+                  () => distributeSelection("x"), { disabled: locked })}
+                {selection.length >= 3 && iconBtn(t('reportDesigner.distributeVertically'),
+                  <ColumnHeightOutlined aria-hidden />,
+                  () => distributeSelection("y"), { disabled: locked })}
               </>
             )}
             {primary?.type === "TABLE" && (
@@ -1315,6 +1463,15 @@ export default function ReportDesigner({
           onClick={() => setExportOpen(true)}>
           {t('reportDesigner.export')}
         </Button>
+        {onLoadVersions && iconBtn(
+          t('reportDesigner.versionHistory'),
+          <HistoryOutlined aria-hidden />, () => {
+            setVersionsOpen(true);
+            setVersions(null);
+            setVersionsError(false);
+            onLoadVersions().then(setVersions)
+              .catch(() => setVersionsError(true));
+          })}
         {onPublish && (
           <Button size="small" disabled={locked || saving}
             onClick={() => onPublish(value)}>
@@ -1459,6 +1616,18 @@ export default function ReportDesigner({
             ? t('reportDesigner.sourceSelected') : t('reportDesigner.noSourceSelectedShort')}</span>
         </div>
       )}
+      {value.dataset.fields.length > 0 && (
+        <button type="button" className="rd-field rd-dataset-drag"
+          draggable={!locked} disabled={locked}
+          title={t('reportDesigner.dragDatasetHint')}
+          onDragStart={(e) => e.dataTransfer.setData(
+            "text/report-dataset", value.dataset.sourceKey || "dataset")}>
+          <TableOutlined aria-hidden />
+          <span className="rd-field-name">
+            {t('reportDesigner.dragDatasetToTable')}
+          </span>
+        </button>
+      )}
       <div className="rd-group-title rd-group-title-row">
         <span>{t('reportDesigner.fieldsCount', [value.dataset.fields.length])}</span>
       </div>
@@ -1505,6 +1674,181 @@ export default function ReportDesigner({
           </button>
         ))}
       </div>
+      <details className="rd-advanced" open={!!value.dataset.detail}>
+        <summary>{t('reportDesigner.detailRows')}</summary>
+        {value.dataset.detail ? (
+          <div className="rd-wizard-single">
+            <label className="rd-row">
+              <span>{t('reportDesigner.detailChildField')}</span>
+              <Input size="small" disabled={locked}
+                aria-label={t('reportDesigner.detailChildField')}
+                value={value.dataset.detail.childField}
+                onChange={(e) => emit({ ...value, dataset: {
+                  ...value.dataset,
+                  detail: { ...value.dataset.detail!,
+                    childField: e.target.value },
+                } }, false)} />
+            </label>
+            <div className="rd-group-title">
+              {t('reportDesigner.detailFieldsCount',
+                [value.dataset.detail.fields.length])}
+            </div>
+            {value.dataset.detail.fields.map((field, i) => (
+              <div key={i} className="rd-prop-list-row"
+                style={{ flexWrap: "wrap" }}>
+                <Input size="small" className="rd-grow" disabled={locked}
+                  aria-label={t('reportDesigner.detailFieldKey', [i + 1])}
+                  value={field.key}
+                  onChange={(e) => emit({ ...value, dataset: {
+                    ...value.dataset,
+                    detail: { ...value.dataset.detail!,
+                      fields: value.dataset.detail!.fields.map(
+                        (f, j) => j === i
+                          ? { ...f, key: e.target.value } : f) },
+                  } }, false)} />
+                <Input size="small" className="rd-grow" disabled={locked}
+                  aria-label={t('reportDesigner.detailFieldLabel', [i + 1])}
+                  value={field.label}
+                  onChange={(e) => emit({ ...value, dataset: {
+                    ...value.dataset,
+                    detail: { ...value.dataset.detail!,
+                      fields: value.dataset.detail!.fields.map(
+                        (f, j) => j === i
+                          ? { ...f, label: e.target.value } : f) },
+                  } }, false)} />
+                <Select size="small" disabled={locked}
+                  aria-label={t('reportDesigner.detailFieldType', [i + 1])}
+                  value={field.type}
+                  options={Object.entries(FIELD_TYPE_LABEL)
+                    .map(([v, label]) => ({ value: v, label }))}
+                  onChange={(type) => emit({ ...value, dataset: {
+                    ...value.dataset,
+                    detail: { ...value.dataset.detail!,
+                      fields: value.dataset.detail!.fields.map(
+                        (f, j) => j === i ? { ...f, type } : f) },
+                  } })} />
+                <Checkbox disabled={locked}
+                  checked={field.sensitive ?? false}
+                  aria-label={t('reportDesigner.detailFieldSensitive')}
+                  onChange={(e) => emit({ ...value, dataset: {
+                    ...value.dataset,
+                    detail: { ...value.dataset.detail!,
+                      fields: value.dataset.detail!.fields.map(
+                        (f, j) => j === i
+                          ? { ...f,
+                              sensitive: e.target.checked || undefined }
+                          : f) },
+                  } })}>
+                  {t('reportDesigner.detailFieldSensitive')}
+                </Checkbox>
+                <Button size="small" type="text" danger disabled={locked}
+                  aria-label={t('reportDesigner.removeDetailField', [i + 1])}
+                  icon={<DeleteOutlined aria-hidden />}
+                  onClick={() => emit({ ...value, dataset: {
+                    ...value.dataset,
+                    detail: { ...value.dataset.detail!,
+                      fields: value.dataset.detail!.fields
+                        .filter((_f, j) => j !== i) },
+                  } })} />
+              </div>
+            ))}
+            <div className="rd-inline rd-prop-actions">
+              <Button size="small" disabled={locked}
+                icon={<PlusOutlined aria-hidden />}
+                onClick={() => emit({ ...value, dataset: {
+                  ...value.dataset,
+                  detail: { ...value.dataset.detail!,
+                    fields: [...value.dataset.detail!.fields, {
+                      key: `detailField${value.dataset.detail!.fields.length + 1}`,
+                      label: "", type: "STRING" as const,
+                    }] },
+                } })}>
+                {t('reportDesigner.addDetailField')}
+              </Button>
+              <Button size="small" danger disabled={locked}
+                onClick={() => emit({ ...value, dataset: {
+                  ...value.dataset, detail: undefined,
+                } })}>
+                {t('reportDesigner.clearDetailRows')}
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <Button size="small" disabled={locked}
+            icon={<PlusOutlined aria-hidden />}
+            onClick={() => emit({ ...value, dataset: {
+              ...value.dataset,
+              detail: { childField: "lines", fields: [{
+                key: "detailField1", label: "",
+                type: "STRING" as const,
+              }] },
+            } })}>
+            {t('reportDesigner.addDetailField')}
+          </Button>
+        )}
+      </details>
+      <details className="rd-advanced"
+        open={(value.dataset.filters ?? []).length > 0}>
+        <summary>{t('reportDesigner.datasetFilters')}</summary>
+        <div className="rd-wizard-single">
+          {(value.dataset.filters ?? []).map((filter, i) => (
+            <div key={i} className="rd-prop-list-row">
+              <Select size="small" className="rd-grow" showSearch
+                disabled={locked}
+                aria-label={t('reportDesigner.filterField', [i + 1])}
+                value={filter.field || undefined}
+                options={value.dataset.fields.map((f) => ({
+                  value: f.key, label: f.label }))}
+                onChange={(field) => emit({ ...value, dataset: {
+                  ...value.dataset,
+                  filters: (value.dataset.filters ?? []).map(
+                    (f, j) => j === i ? { ...f, field } : f),
+                } })} />
+              <Select size="small" disabled={locked}
+                aria-label={t('reportDesigner.filterOperator', [i + 1])}
+                value={filter.operator}
+                options={FILTER_OPERATORS.map((op) => ({
+                  value: op, label: op }))}
+                onChange={(operator) => emit({ ...value, dataset: {
+                  ...value.dataset,
+                  filters: (value.dataset.filters ?? []).map(
+                    (f, j) => j === i ? { ...f, operator } : f),
+                } })} />
+              <Select size="small" className="rd-grow" showSearch
+                disabled={locked}
+                aria-label={t('reportDesigner.filterParameter', [i + 1])}
+                value={filter.parameter || undefined}
+                options={(value.parameters ?? []).map((param) => ({
+                  value: param.key, label: param.label }))}
+                onChange={(parameter) => emit({ ...value, dataset: {
+                  ...value.dataset,
+                  filters: (value.dataset.filters ?? []).map(
+                    (f, j) => j === i ? { ...f, parameter } : f),
+                } })} />
+              <Button size="small" type="text" danger disabled={locked}
+                aria-label={t('reportDesigner.removeDatasetFilter', [i + 1])}
+                icon={<DeleteOutlined aria-hidden />}
+                onClick={() => emit({ ...value, dataset: {
+                  ...value.dataset,
+                  filters: (value.dataset.filters ?? [])
+                    .filter((_f, j) => j !== i),
+                } })} />
+            </div>
+          ))}
+          <Button size="small" disabled={locked}
+            icon={<PlusOutlined aria-hidden />}
+            onClick={() => emit({ ...value, dataset: {
+              ...value.dataset,
+              filters: [...(value.dataset.filters ?? []), {
+                field: value.dataset.fields[0]?.key ?? "",
+                operator: "EQ" as const,
+                parameter: value.parameters?.[0]?.key ?? "",
+              }],
+            } })}>
+            {t('reportDesigner.addDatasetFilter')}
+          </Button>
+        </div>
+      </details>
       <div className="rd-sample-box">
         <div className="rd-group-title rd-group-title-row">
           <span>{t('reportDesigner.sampleData')}</span>
@@ -1627,7 +1971,7 @@ export default function ReportDesigner({
         <>
           <div className="rd-group-title">{t('reportDesigner.totalVariables')}</div>
           {(value.variables ?? []).map((variable) => (
-            <div key={variable.key} className="rd-field"
+            <div key={variable.key} className="rd-field rd-param-row"
               title={expressionLabel(value,
                 { kind: "VARIABLE", ref: variable.key })}>
               <CalculatorOutlined aria-hidden />
@@ -1635,6 +1979,15 @@ export default function ReportDesigner({
                 {expressionLabel(value,
                   { kind: "VARIABLE", ref: variable.key })}
               </span>
+              <span className="rd-field-type">
+                {variable.calculation}
+              </span>
+              <Tooltip title={t('reportDesigner.editVariable')}>
+                <Button type="text" size="small"
+                  aria-label={`${t('reportDesigner.editVariable')} ${variable.key}`}
+                  icon={<EditOutlined aria-hidden />} disabled={locked}
+                  onClick={() => setVariableDraft({ ...variable })} />
+              </Tooltip>
             </div>
           ))}
         </>
@@ -1657,7 +2010,10 @@ export default function ReportDesigner({
           const bandIssues = issues.filter((i) => i.bandKey === band.key);
           const elements = band.elements.filter((el) => !structureQuery
             || normalizeSearch(elementDisplayName(value, el))
-              .includes(normalizeSearch(structureQuery)));
+              .includes(normalizeSearch(structureQuery))
+            || (el.table?.columns ?? []).some((c) =>
+              normalizeSearch(c.label)
+                .includes(normalizeSearch(structureQuery))));
           if (structureQuery && elements.length === 0
             && !normalizeSearch(BAND_LABEL[band.type])
               .includes(normalizeSearch(structureQuery))) return null;
@@ -1682,7 +2038,8 @@ export default function ReportDesigner({
                 const active = selection.some((r) =>
                   r.bandKey === band.key && r.elementKey === element.key);
                 return (
-                  <button key={element.key} type="button" role="treeitem"
+                  <div key={element.key}>
+                  <button type="button" role="treeitem"
                     aria-selected={active}
                     className={`rd-tree-row rd-tree-element${active ? " active" : ""}`}
                     title={elementDisplayName(value, element)}
@@ -1694,6 +2051,42 @@ export default function ReportDesigner({
                     </span>
                     <small>{ELEMENT_LABEL[element.type]}</small>
                   </button>
+                  {element.type === "TABLE" && element.table
+                    && tableOutline(element, {
+                      header: t("reportTable.outlineHeader"),
+                      detail: t("reportTable.outlineDetail"),
+                      groupFooter: t("reportTable.outlineGroupFooter"),
+                      footer: t("reportTable.outlineFooter"),
+                    }).map((node) => (
+                    <button key={node.id} type="button" role="treeitem"
+                      aria-selected={active && node.columnKey != null
+                        && node.columnKey === tableColumnKey}
+                      className={`rd-tree-row rd-tree-table-node${active && node.columnKey != null && node.columnKey === tableColumnKey ? " active" : ""}${node.hidden ? " hidden-col" : ""}`}
+                      style={{ paddingLeft: 36 + node.depth * 14 }}
+                      title={node.label}
+                      onClick={() => {
+                        selectElement(
+                          { bandKey: band.key,
+                            elementKey: element.key }, false);
+                        if (node.columnKey) {
+                          setTableColumnKey(node.columnKey);
+                          setTableLevel("column");
+                        } else if (node.section === "header"
+                            || node.section === "footer"
+                            || node.section === "groupFooter") {
+                          setTableLevel("headerFooter");
+                        } else {
+                          setTableLevel("column");
+                        }
+                        setPropTab("content");
+                      }}>
+                      <span className="rd-field-name">{node.label}</span>
+                      {node.kind === "columnGroup" && (
+                        <small>{t("reportTable.groups")}</small>
+                      )}
+                    </button>
+                  ))}
+                  </div>
                 );
               })}
             </div>
@@ -2033,8 +2426,8 @@ export default function ReportDesigner({
                       }}
                       onDragOver={(e) => {
                         e.preventDefault();
-                        if (e.dataTransfer.types
-                          .includes("text/report-band")) {
+                        if (e.dataTransfer.types.some((type) =>
+                          type.startsWith("text/report-"))) {
                           setDropBandKey(band.key);
                         }
                       }}
@@ -2049,6 +2442,17 @@ export default function ReportDesigner({
                           emit(moveBand(value, draggedBand, bandIndex));
                           setSelection([]);
                           setBandKey(draggedBand);
+                          return;
+                        }
+                        if (e.dataTransfer.getData("text/report-dataset")) {
+                          const table = datasetTableElement(value);
+                          if (table) {
+                            emit(addElement(value, band.key, table));
+                            setSelection([{
+                              bandKey: band.key, elementKey: table.key,
+                            }]);
+                            setBandKey(band.key);
+                          }
                           return;
                         }
                         const fieldKey = e.dataTransfer.getData(
@@ -2151,7 +2555,48 @@ export default function ReportDesigner({
                                 : elementDisplayName(value, element)}
                             aria-pressed={isSelected}
                             title={elementDisplayName(value, element)}
-                            className={`rd-element type-${element.type.toLowerCase()}${isSelected ? " selected" : ""}${locked ? " locked" : ""}`}
+                            className={`rd-element type-${element.type.toLowerCase()}${isSelected ? " selected" : ""}${locked ? " locked" : ""}${dropElementKey === element.key ? " drop-target" : ""}`}
+                            onDragOver={(e) => {
+                              if (locked || !["TABLE", "MATRIX", "CROSSTAB",
+                                "CHART", "SPARKLINE", "GAUGE"]
+                                .includes(element.type)
+                                || !e.dataTransfer.types
+                                  .includes("text/report-field")) return;
+                              e.preventDefault();
+                              e.stopPropagation();
+                              setDropElementKey(element.key);
+                            }}
+                            onDragLeave={() => setDropElementKey((k) =>
+                              k === element.key ? null : k)}
+                            onDrop={(e) => {
+                              const fieldKey = e.dataTransfer.getData(
+                                "text/report-field");
+                              if (!fieldKey) return;
+                              e.preventDefault();
+                              e.stopPropagation();
+                              setDropElementKey(null);
+                              setDropBandKey(null);
+                              if (locked) return;
+                              const result = dropFieldOnElement(value, {
+                                bandKey: band.key,
+                                elementKey: element.key,
+                              }, fieldKey);
+                              if (result.action === "column-duplicate") {
+                                setDropStatus(t(
+                                  'reportDesigner.columnAlreadyExists'));
+                                return;
+                              }
+                              if (result.action === "unsupported"
+                                || result.action === "unknown-field") return;
+                              emit(result.def);
+                              setSelection([{
+                                bandKey: band.key,
+                                elementKey: element.key,
+                              }]);
+                              setBandKey(band.key);
+                              setDropStatus(t(
+                                'reportDesigner.fieldBound'));
+                            }}
                             style={{
                               left: element.x.value * pxPerMm,
                               top: (flow.yByElementKey.get(element.key)
@@ -2277,6 +2722,10 @@ export default function ReportDesigner({
                         const table = band.elements.find(
                           (e) => e.type === "TABLE" && e.table);
                         if (!table?.table) return null;
+                        if ((value.groups ?? []).some((g) =>
+                            displayModeOf(g) === "MERGE_ROWS")) {
+                          return null;
+                        }
                         const ghostLayout = solveTableLayout(table,
                           value.dataset.fields, printable, 0,
                           sampleRows ? contentProfileFromRows(table,
@@ -2300,7 +2749,11 @@ export default function ReportDesigner({
                                     sum + b.height.value, 0)
                                 - table.y.value - table.height.value)
                                 / 6))) },
-                              (_, i) => i + 3).map((row) => (
+                              (_, i) => i + ((value.groups ?? [])
+                                .some((g) => displayModeOf(g)
+                                  === "MERGE_ROWS")
+                                && (value.groups ?? []).length > 1
+                                ? 4 : 3)).map((row) => (
                               <span key={row}
                                 className="rd-table-row rd-table-sample">
                                 {ghostLayout.rowNumberMm > 0 && (
@@ -2313,6 +2766,37 @@ export default function ReportDesigner({
                                   const field = value.dataset.fields
                                     .find((f) => f.key
                                       === leaf.column.expression.ref);
+                                  // Ghost rows keep the grouped
+                                  // shape: group values repeat per
+                                  // segment and merged columns stay
+                                  // blank inside a segment instead
+                                  // of inventing a new group per row.
+                                  const groups = value.groups ?? [];
+                                  const level = groups.findIndex(
+                                    (g) => g.field
+                                      === leaf.column.expression.ref);
+                                  const period = level < 0 ? 1
+                                    : 2 * 2 ** Math.max(0,
+                                        groups.length - 1 - level);
+                                  const mergeGroup = level >= 0
+                                    && displayModeOf(groups[level])
+                                      === "MERGE_ROWS"
+                                    && (groups[level]
+                                        .mergeColumnKeys ?? [])
+                                      .includes(leaf.key);
+                                  const segmentStart = level < 0
+                                    || row % 2 === 0;
+                                  const text = !field ? ""
+                                    : mergeGroup && !segmentStart
+                                      ? ""
+                                      : sampleValue(field,
+                                          level >= 0
+                                            ? Math.floor(row / period)
+                                            : row, value.locale)
+                                        + (mergeGroup && segmentStart
+                                            && row > 0
+                                          ? t('reportPanels.pagelessGroupContinuation')
+                                          : "");
                                   return (
                                     <span key={leaf.key}
                                       data-col-key={leaf.key}
@@ -2326,7 +2810,7 @@ export default function ReportDesigner({
                                         textAlign: leaf.align
                                           .toLowerCase() as "left",
                                       }}>
-                                      {field ? sampleValue(field, row, value.locale) : ""}
+                                      {text}
                                     </span>
                                   );
                                 })}
@@ -2542,6 +3026,11 @@ export default function ReportDesigner({
                 .filter((c) => c.visible !== false && !c.dynamic
                   && c.expression?.kind === "FIELD"
                   && c.expression.ref === group.field
+                  && !(value.groups ?? []).some((other) =>
+                    other.key !== group.key
+                    && displayModeOf(other) === "MERGE_ROWS"
+                    && (other.mergeColumnKeys ?? [])
+                      .includes(c.key))
                   && !value.dataset.fields.find(
                     (f) => f.key === c.expression.ref)?.sensitive)
                 .map((c) => ({ value: c.key, label: c.label }))}
@@ -2701,6 +3190,13 @@ export default function ReportDesigner({
               const usableMm = primary.width.value
                 - (primary.table.rowNumber?.enabled
                   ? (primary.table.rowNumber.widthMm ?? 12) : 0);
+              const runColumnOp = (result: TableOpResult) => {
+                if (!result.ok) return;
+                emit(result.def);
+                if (result.columnKey) {
+                  setTableColumnKey(result.columnKey);
+                }
+              };
               const switchRow = (label: string, checked: boolean,
                 onChange: (next: boolean) => void) => (
                 <label className="rd-switch-line">
@@ -2712,6 +3208,131 @@ export default function ReportDesigner({
                   </span>
                 </label>
               );
+              const columnGroups = primary.table.columnGroups ?? [];
+              const patchGroups = (next: ColumnGroup[]) =>
+                patchTable({ columnGroups: next.length ? next
+                  : undefined });
+              const renderColumnGroup = (group: ColumnGroup,
+                depth: number): React.ReactNode => {
+                const directLeaves = group.children.filter(
+                  (c): c is string => typeof c === "string");
+                const nested = group.children.filter(
+                  (c): c is ColumnGroup => typeof c !== "string");
+                return (
+                <div key={group.key} className="rd-col-group-editor"
+                  data-col-group-editor={group.key}
+                  style={{ marginLeft: depth * 10 }}>
+                  <div className="rd-inline rd-col-group-head">
+                    <Input size="small" className="rd-grow"
+                      disabled={locked} value={group.label}
+                      aria-label={t("reportTable.groupLabel")}
+                      onChange={(e) => patchGroups(updateColumnGroup(
+                        columnGroups, group.key,
+                        { label: e.target.value }, columns))} />
+                    <Button size="small" disabled={locked}
+                      aria-label={t("reportTable.groupMoveUp")}
+                      icon={<ArrowUpOutlined aria-hidden />}
+                      onClick={() => patchGroups(moveColumnGroup(
+                        columnGroups, group.key, -1))} />
+                    <Button size="small" disabled={locked}
+                      aria-label={t("reportTable.groupMoveDown")}
+                      icon={<ArrowDownOutlined aria-hidden />}
+                      onClick={() => patchGroups(moveColumnGroup(
+                        columnGroups, group.key, 1))} />
+                    <Button size="small" disabled={locked}
+                      aria-label={t("reportTable.groupDelete")}
+                      icon={<DeleteOutlined aria-hidden />}
+                      onClick={() => patchGroups(removeColumnGroup(
+                        columnGroups, group.key))} />
+                  </div>
+                  {propRow(t("reportTable.groupAlign"), (
+                    <Segmented size="small" block disabled={locked}
+                      aria-label={t("reportTable.groupAlign")}
+                      value={group.align ?? "CENTER"}
+                      onChange={(align) => patchGroups(
+                        updateColumnGroup(columnGroups, group.key,
+                          { align: align as ColumnGroup["align"] },
+                          columns))}
+                      options={[
+                        { value: "LEFT",
+                          icon: <AlignLeftOutlined aria-hidden /> },
+                        { value: "CENTER",
+                          icon: <AlignCenterOutlined aria-hidden /> },
+                        { value: "RIGHT",
+                          icon: <AlignRightOutlined aria-hidden /> },
+                      ]} />
+                  ))}
+                  {propRow(t("reportTable.headerWrapMode"), (
+                    <Select size="small" className="rd-grow"
+                      disabled={locked}
+                      aria-label={t("reportTable.headerWrapMode")}
+                      value={group.headerWrapMode ?? "WRAP"}
+                      options={[
+                        { value: "WRAP",
+                          label: t("reportTable.wrapWrap") },
+                        { value: "CLIP",
+                          label: t("reportTable.wrapClip") },
+                        { value: "ELLIPSIS",
+                          label: t("reportTable.wrapEllipsis") },
+                        { value: "SCALE_FONT",
+                          label: t("reportTable.wrapScale") },
+                      ]}
+                      onChange={(headerWrapMode: TableWrapMode) =>
+                        patchGroups(updateColumnGroup(
+                          columnGroups, group.key,
+                          { headerWrapMode }, columns))} />
+                  ))}
+                  <div className="rd-col-group-children"
+                    role="group"
+                    aria-label={t("reportTable.groupChildren")}>
+                    {columns.filter((c) => c.visible !== false)
+                      .map((column) => {
+                        const checked = directLeaves
+                          .includes(column.key);
+                        return (
+                        <Checkbox key={column.key} disabled={locked
+                            || (checked && directLeaves.length <= 1
+                              && nested.length === 0)}
+                          checked={checked}
+                          onChange={(e) => patchGroups(
+                            updateColumnGroup(columnGroups,
+                              group.key, { children: e.target.checked
+                                ? [...directLeaves, column.key]
+                                : directLeaves.filter(
+                                    (k) => k !== column.key) },
+                              columns))}>
+                          {column.label}
+                        </Checkbox>
+                        );
+                      })}
+                  </div>
+                  {depth < 2 && directLeaves.length >= 2 && (
+                    <Button size="small" disabled={locked}
+                      icon={<PlusOutlined aria-hidden />}
+                      onClick={() => {
+                        const seed = directLeaves.slice(0, 2);
+                        const subKey = `${group.key}Sub${
+                          nested.length + 1}`;
+                        patchGroups(updateColumnGroup(
+                          columnGroups, group.key, {
+                            children: [
+                              ...directLeaves.slice(2),
+                              ...nested,
+                              { key: subKey,
+                                label: t(
+                                  "reportTable.groupDefaultLabel"),
+                                children: seed },
+                            ],
+                          }, columns));
+                      }}>
+                      {t("reportTable.groupAddSub")}
+                    </Button>
+                  )}
+                  {nested.map((child) =>
+                    renderColumnGroup(child, depth + 1))}
+                </div>
+                );
+              };
               return (
               <>
                 <Segmented size="small" block className="rd-table-level"
@@ -2737,6 +3358,34 @@ export default function ReportDesigner({
                         t("reportTable.resetAll"))}
                     </span>
                   )}
+                </div>
+                <div className="rd-style-gallery" role="radiogroup"
+                  aria-label={t('reportDesigner.styleGallery')}>
+                  {TABLE_STYLE_GALLERY.map((item) => (
+                    <button key={item.key} type="button" role="radio"
+                      aria-checked={tStyle.headerBackgroundColor
+                        === item.style.headerBackgroundColor
+                        && tStyle.borderPreset === item.style.borderPreset
+                        && tStyle.zebra === item.style.zebra}
+                      disabled={locked}
+                      className="rd-style-gallery-item"
+                      onClick={() => primaryRef && emit(
+                        applyTableStyleGallery(
+                          value, primaryRef, item.key))}>
+                      <span className="rd-style-swatch" aria-hidden
+                        style={{
+                          background: item.style.headerBackgroundColor,
+                          color: item.style.headerColor,
+                        }}>Aa</span>
+                      <span>{item.key === "classic"
+                          ? t('reportDesigner.styleGalleryClassic')
+                          : item.key === "minimal"
+                            ? t('reportDesigner.styleGalleryMinimal')
+                            : item.key === "zebra"
+                              ? t('reportDesigner.styleGalleryZebra')
+                              : t('reportDesigner.styleGalleryContrast')}</span>
+                    </button>
+                  ))}
                 </div>
                 <div className="rd-border-presets" role="radiogroup"
                   aria-label={t("reportTable.borderPreset")}>
@@ -2976,6 +3625,46 @@ export default function ReportDesigner({
                     </button>
                   ))}
                 </div>
+                <div className="rd-column-actions" role="toolbar"
+                  aria-label={t("reportTable.columnActions")}>
+                  {([
+                    ["addColumnBefore", <InsertRowLeftOutlined aria-hidden />,
+                      () => runColumnOp(addTableColumn(value,
+                        primaryRef!.bandKey, primary.key, "before",
+                        selected.key)), false],
+                    ["addColumnAfter", <InsertRowRightOutlined aria-hidden />,
+                      () => runColumnOp(addTableColumn(value,
+                        primaryRef!.bandKey, primary.key, "after",
+                        selected.key)), false],
+                    ["moveColumnLeft", <LeftOutlined aria-hidden />,
+                      () => runColumnOp(moveTableColumn(value,
+                        primaryRef!.bandKey, primary.key, selected.key,
+                        -1)), selectedIndex === 0],
+                    ["moveColumnRight", <RightOutlined aria-hidden />,
+                      () => runColumnOp(moveTableColumn(value,
+                        primaryRef!.bandKey, primary.key, selected.key,
+                        1)), selectedIndex === columns.length - 1],
+                  ] as const).map(([key, icon, onClick, disabled]) => (
+                    <Tooltip key={key}
+                      title={t(`reportTable.${key}`)}>
+                      <Button size="small" type="text" icon={icon}
+                        disabled={locked || disabled}
+                        aria-label={t(`reportTable.${key}`)}
+                        onClick={onClick} />
+                    </Tooltip>
+                  ))}
+                  <Tooltip title={columns.length <= 1
+                    ? t("reportTable.deleteLastColumn")
+                    : t("reportTable.deleteColumn")}>
+                    <Button size="small" type="text" danger
+                      icon={<DeleteColumnOutlined aria-hidden />}
+                      disabled={locked || columns.length <= 1}
+                      aria-label={t("reportTable.deleteColumn")}
+                      onClick={() => runColumnOp(deleteTableColumn(
+                        value, primaryRef!.bandKey, primary.key,
+                        selected.key))} />
+                  </Tooltip>
+                </div>
                 <div className="rd-column-head">
                   <Input size="small" value={selected.label}
                     disabled={locked}
@@ -3091,6 +3780,28 @@ export default function ReportDesigner({
                       selectedIndex, { wrapMode,
                         allowWrap: wrapMode !== "CLIP" })} />
                 ))}
+                {propRow(t("reportTable.headerWrapMode"), (
+                  <Select size="small" className="rd-grow"
+                    disabled={locked}
+                    aria-label={t("reportTable.headerWrapMode")}
+                    value={selected.headerWrapMode ?? ""}
+                    options={[
+                      { value: "",
+                        label: t("reportTable.headerWrapAuto") },
+                      { value: "WRAP",
+                        label: t("reportTable.wrapWrap") },
+                      { value: "CLIP",
+                        label: t("reportTable.wrapClip") },
+                      { value: "ELLIPSIS",
+                        label: t("reportTable.wrapEllipsis") },
+                      { value: "SCALE_FONT",
+                        label: t("reportTable.wrapScale") },
+                    ]}
+                    onChange={(headerWrapMode: TableWrapMode | "") =>
+                      patchColumn(selectedIndex, {
+                        headerWrapMode: headerWrapMode || undefined,
+                      })} />
+                ))}
                 {propRow(t("reportTable.headerAlign"), (
                   <Segmented size="small" block disabled={locked}
                     aria-label={t("reportTable.headerAlign")}
@@ -3154,46 +3865,6 @@ export default function ReportDesigner({
                     onChange={(format) => patchColumn(selectedIndex, {
                       format: format || undefined })} />
                 ))}
-                {propRow(t("reportTable.wrapMode"), (
-                  <Select size="small" className="rd-grow"
-                    disabled={locked}
-                    aria-label={t("reportTable.wrapMode")}
-                    value={wrapModeOf(selected)}
-                    options={[
-                      { value: "WRAP",
-                        label: t("reportTable.wrapWrap") },
-                      { value: "CLIP",
-                        label: t("reportTable.wrapClip") },
-                      { value: "ELLIPSIS",
-                        label: t("reportTable.wrapEllipsis") },
-                      { value: "SCALE_FONT",
-                        label: t("reportTable.wrapScale") },
-                    ]}
-                    onChange={(wrapMode: "WRAP" | "CLIP" | "ELLIPSIS"
-                      | "SCALE_FONT") =>
-                      patchColumn(selectedIndex, {
-                      wrapMode,
-                      allowWrap: wrapMode === "WRAP",
-                    })} />
-                ))}
-                {propRow(t("reportTable.headerAlign"), (
-                  <Segmented size="small" block disabled={locked}
-                    aria-label={t("reportTable.headerAlign")}
-                    value={selected.headerAlign ?? "CENTER"}
-                    onChange={(headerAlign) =>
-                      patchColumn(selectedIndex, {
-                        headerAlign: headerAlign as
-                          "LEFT" | "CENTER" | "RIGHT",
-                      })}
-                    options={[
-                      { value: "LEFT",
-                        icon: <AlignLeftOutlined aria-hidden /> },
-                      { value: "CENTER",
-                        icon: <AlignCenterOutlined aria-hidden /> },
-                      { value: "RIGHT",
-                        icon: <AlignRightOutlined aria-hidden /> },
-                    ]} />
-                ))}
                 {propRow(t("reportTable.verticalAlign"), (
                   <Select size="small" className="rd-grow"
                     disabled={locked}
@@ -3220,6 +3891,16 @@ export default function ReportDesigner({
                   selected.allowShrink !== false,
                   (allowShrink) => patchColumn(selectedIndex,
                     { allowShrink }))}
+                {switchRow(t('reportDesigner.dynamicColumn'),
+                  selected.dynamic ?? false,
+                  (dynamic) => patchColumn(selectedIndex,
+                    setDynamicColumn(selected, dynamic,
+                      value.dataset.fields[0]?.key)))}
+                {selected.dynamic && (
+                  <p className="rd-muted rd-prop-note">
+                    {t('reportDesigner.dynamicColumnNote')}
+                  </p>
+                )}
                 </>)}
                 {tableLevel === "headerFooter" && (<>
                 <div className="rd-prop-subhead">
@@ -3398,12 +4079,15 @@ export default function ReportDesigner({
                   {t("reportTable.groups")}
                   {" ("}{(primary.table.columnGroups ?? []).length}{")"}
                 </div>
-                {(primary.table.columnGroups ?? []).map((group) => (
-                  <div key={group.key} className="rd-group-chip"
-                    title={group.label}>
-                    {group.label}
-                  </div>
-                ))}
+                {(primary.table.columnGroups ?? []).map((group) =>
+                  renderColumnGroup(group, 0))}
+                <Button size="small" disabled={locked}
+                  icon={<PlusOutlined aria-hidden />}
+                  onClick={() => patchGroups(addColumnGroup(
+                    primary.table!.columnGroups ?? [], columns,
+                    t("reportTable.groupDefaultLabel")))}>
+                  {t("reportTable.groupAdd")}
+                </Button>
                 </>)}
                 <div className="rd-inline rd-prop-actions">
                   <Button size="small" disabled={locked}
@@ -4246,6 +4930,24 @@ export default function ReportDesigner({
                 <strong>{formatPreview}</strong>
               </div>
             )}
+            {propRow(t('reportDesigner.fontFamily'), (
+              <Select size="small" className="rd-grow" disabled={locked}
+                aria-label={t('reportDesigner.fontFamily')}
+                value={primaryStyle?.fontFamily ?? ""}
+                options={[
+                  { value: "",
+                    label: t('reportDesigner.fontFamilyDefault') },
+                  ...REPORT_FONT_FAMILIES.map((family) => ({
+                    value: family, label: family })),
+                ]}
+                onChange={(fontFamily) => patchStyle({
+                  fontFamily: fontFamily || undefined })} />
+            ), primaryStyle?.fontFamily
+              ? resetButton(t('reportDesigner.fontFamily'),
+                  () => patchStyle({ fontFamily: undefined }))
+              : undefined,
+            { id: "text.font-family",
+              changed: !!primaryStyle?.fontFamily })}
             {propRow(t('reportDesigner.fontSize'), (
               <InputNumber size="small" min={7} max={36} disabled={locked}
                 className="rd-grow"
@@ -4263,12 +4965,15 @@ export default function ReportDesigner({
                 aria-label={t('reportDesigner.textAlign')}
                 value={primaryStyle?.align ?? "LEFT"}
                 onChange={(align) => patchStyle({
-                  align: align as "LEFT" | "CENTER" | "RIGHT",
+                  align: align as
+                    "LEFT" | "CENTER" | "RIGHT" | "JUSTIFY",
                 })}
                 options={[
                   { value: "LEFT", icon: <AlignLeftOutlined aria-hidden /> },
                   { value: "CENTER", icon: <AlignCenterOutlined aria-hidden /> },
                   { value: "RIGHT", icon: <AlignRightOutlined aria-hidden /> },
+                  { value: "JUSTIFY",
+                    label: t('reportDesigner.alignJustify') },
                 ]} />
             ), (primaryStyle?.align ?? "LEFT") !== "LEFT"
               ? resetButton(t('reportDesigner.resetTextAlign'),
@@ -4591,6 +5296,20 @@ export default function ReportDesigner({
                 { breakAfter: e.target.checked }))}>
               {t('reportDesigner.pageBreakAfterBand')}
             </Checkbox>
+            <Checkbox disabled={locked}
+              checked={selectedBand.keepWithNext
+                ?? selectedBand.type === "GROUP_HEADER"}
+              onChange={(e) => emit(updateBand(value, selectedBand.key,
+                { keepWithNext: e.target.checked }))}>
+              {t('reportDesigner.keepWithNext')}
+            </Checkbox>
+            <Checkbox disabled={locked}
+              checked={selectedBand.keepWithPrevious
+                ?? selectedBand.type === "GROUP_FOOTER"}
+              onChange={(e) => emit(updateBand(value, selectedBand.key,
+                { keepWithPrevious: e.target.checked }))}>
+              {t('reportDesigner.keepWithPrevious')}
+            </Checkbox>
           </div>
           {expressionRow(t('reportDesigner.printWhen'), selectedBand.printWhen,
             (expr) => emit(updateBand(value, selectedBand.key,
@@ -4800,6 +5519,42 @@ export default function ReportDesigner({
         { id: "advanced.max-rows",
           changed: value.dataset.maxRows !== 10000 })}
       </details>
+      <div className="rd-prop-section"
+        data-ui-gate-prop-section="permissions">
+        <div className="rd-group-title"
+          data-ui-gate-prop-section-heading="">
+          {t('reportDesigner.permissions')}
+        </div>
+        {REPORT_PERMISSION_ACTIONS.map((action) => {
+          const label = t(({
+            view: 'reportDesigner.permissionView',
+            design: 'reportDesigner.permissionDesign',
+            publish: 'reportDesigner.permissionPublish',
+            export: 'reportDesigner.permissionExport',
+            print: 'reportDesigner.permissionPrint',
+          } as const)[action]);
+          return propRow(label, (
+            <Select size="small" className="rd-grow" mode="tags"
+              disabled={locked || !canManageReportAcl}
+              aria-label={`${t('reportDesigner.permissions')} ${label}`}
+              placeholder={t('reportDesigner.permissionGroupsPlaceholder')}
+              value={value.permissions?.[PERMISSION_GROUPS_KEY[action]]
+                ?? []}
+              options={[]}
+              onChange={(groups: string[]) => emit(
+                setPermissionGroups(value, action, groups))} />
+          ), undefined, {
+            id: `permissions.${action}`,
+            changed: (value.permissions
+              ?.[PERMISSION_GROUPS_KEY[action]] ?? []).length > 0,
+          });
+        })}
+        <p className="rd-muted rd-prop-note">
+          {canManageReportAcl
+            ? t('reportDesigner.permissionsNote')
+            : t('reportDesigner.permissionsAdminOnly')}
+        </p>
+      </div>
       <div className="rd-prop-section">
         <div className="rd-group-title">{t('reportDesigner.bandsInPage')}</div>
         <div className="rd-tree">
@@ -4831,7 +5586,7 @@ export default function ReportDesigner({
           onClick={() => alignSelection("right")}>{t('reportDesigner.alignRight')}</Button>
         {selection.length >= 3 && (
           <Button size="small" disabled={locked}
-            onClick={distributeSelection}>{t('reportDesigner.distribute')}</Button>
+            onClick={() => distributeSelection("x")}>{t('reportDesigner.distribute')}</Button>
         )}
         <Button size="small" disabled={locked}
           icon={<CopyOutlined aria-hidden />}
@@ -5186,6 +5941,40 @@ export default function ReportDesigner({
       {errorList}
       {statusBar}
 
+      <span className="rd-sr-only" role="status" aria-live="polite">
+        {dropStatus}
+      </span>
+      <Drawer open={versionsOpen} width={360}
+        title={t('reportDesigner.versionHistory')}
+        onClose={() => setVersionsOpen(false)}>
+        {versionsError ? (
+          <p className="rd-muted" role="alert">
+            {t('reportDesigner.versionHistoryError')}
+          </p>
+        ) : versions === null ? (
+          <p className="rd-muted">{t('reportDesigner.loading')}</p>
+        ) : versions.length === 0 ? (
+          <p className="rd-muted">
+            {t('reportDesigner.versionHistoryEmpty')}
+          </p>
+        ) : (
+          <ul className="rd-version-list">
+            {[...versions].sort((a, b) => b.version - a.version)
+              .map((v) => (
+                <li key={v.version}>
+                  <strong>
+                    {t('reportDesigner.versionNumber', [v.version])}
+                  </strong>
+                  <span className="rd-field-type">
+                    {v.status === "published"
+                      ? t('reportDesigner.versionPublished')
+                      : t('reportDesigner.versionDraft')}
+                  </span>
+                </li>
+              ))}
+          </ul>
+        )}
+      </Drawer>
       <TableWizard open={wizardOpen} def={value}
         onCancel={() => setWizardOpen(false)}
         onOk={(next, ref) => {
@@ -5274,7 +6063,12 @@ export default function ReportDesigner({
           .some((p) => p.key === paramDraft.key)
           ? t('reportDesigner.editParameter') : t('reportDesigner.addParameter')}
         okText={t('reportDesigner.saveParameter')} cancelText={t('reportDesigner.cancel')}
-        okButtonProps={{ disabled: !paramDraft?.label.trim() }}
+        okButtonProps={{ disabled: !paramDraft?.label.trim()
+          || (paramDraft?.type === "ENUM"
+            && (paramDraft.options ?? []).some(
+              (o) => o.value === "" || !o.label.trim()))
+          || (paramDraft?.type === "ENUM"
+            && (paramDraft.options ?? []).length === 0) }}
         onCancel={() => setParamDraft(null)}
         onOk={() => {
           if (!paramDraft) return;
@@ -5302,9 +6096,19 @@ export default function ReportDesigner({
             <label className="rd-row">
               <span>{t('reportDesigner.type')}</span>
               <Select size="small" value={paramDraft.type}
+                aria-label={t('reportDesigner.type')}
                 options={Object.entries(PARAM_TYPE_LABEL)
                   .map(([v, label]) => ({ value: v, label }))}
-                onChange={(type) => setParamDraft({ ...paramDraft, type })} />
+                onChange={(type) => setParamDraft({
+                  ...paramDraft, type,
+                  // ENUM binds only declared options; seed one
+                  // row so the closed set is authored, not implied.
+                  options: type === "ENUM"
+                    ? (paramDraft.options?.length
+                        ? paramDraft.options
+                        : [{ value: "", label: "" }])
+                    : undefined,
+                })} />
             </label>
             <label className="rd-row">
               <span>{t('reportDesigner.defaultValue')}</span>
@@ -5316,12 +6120,219 @@ export default function ReportDesigner({
                   defaultValue: e.target.value || undefined,
                 })} />
             </label>
+            {paramDraft.type === "ENUM" && (
+              <>
+                <div className="rd-group-title">
+                  {t('reportDesigner.paramOptions')}
+                </div>
+                {(paramDraft.options ?? []).map((option, i) => (
+                  <div key={i} className="rd-prop-list-row">
+                    <Input size="small" className="rd-grow"
+                      aria-label={t('reportDesigner.paramOptionValue', [i + 1])}
+                      value={String(option.value)}
+                      onChange={(e) => setParamDraft({
+                        ...paramDraft,
+                        options: (paramDraft.options ?? []).map(
+                          (o, j) => j === i
+                            ? { ...o, value: e.target.value } : o),
+                      })} />
+                    <Input size="small" className="rd-grow"
+                      aria-label={t('reportDesigner.paramOptionLabel', [i + 1])}
+                      value={option.label}
+                      onChange={(e) => setParamDraft({
+                        ...paramDraft,
+                        options: (paramDraft.options ?? []).map(
+                          (o, j) => j === i
+                            ? { ...o, label: e.target.value } : o),
+                      })} />
+                    <Button size="small" type="text" danger
+                      aria-label={t('reportDesigner.removeParamOption', [i + 1])}
+                      icon={<DeleteOutlined aria-hidden />}
+                      onClick={() => setParamDraft({
+                        ...paramDraft,
+                        options: (paramDraft.options ?? [])
+                          .filter((_o, j) => j !== i),
+                      })} />
+                  </div>
+                ))}
+                <Button size="small" icon={<PlusOutlined aria-hidden />}
+                  onClick={() => setParamDraft({
+                    ...paramDraft,
+                    options: [...(paramDraft.options ?? []),
+                      { value: "", label: "" }],
+                  })}>
+                  {t('reportDesigner.addParamOption')}
+                </Button>
+              </>
+            )}
+            <label className="rd-row">
+              <span>{t('reportDesigner.paramFilterField')}</span>
+              <Select size="small" allowClear showSearch
+                aria-label={t('reportDesigner.paramFilterField')}
+                placeholder={t('reportDesigner.paramFilterNone')}
+                value={paramDraft.filter?.field}
+                options={value.dataset.fields.map((f) => ({
+                  value: f.key, label: f.label }))}
+                onChange={(field) => setParamDraft({
+                  ...paramDraft,
+                  filter: field
+                    ? { field, op: paramDraft.filter?.op ?? "EQ" }
+                    : undefined,
+                })} />
+            </label>
+            {paramDraft.filter && (
+              <label className="rd-row">
+                <span>{t('reportDesigner.paramFilterOp')}</span>
+                <Select size="small"
+                  aria-label={t('reportDesigner.paramFilterOp')}
+                  value={paramDraft.filter.op}
+                  options={FILTER_OPERATORS.map((op) => ({
+                    value: op, label: op }))}
+                  onChange={(op) => setParamDraft({
+                    ...paramDraft,
+                    filter: { ...paramDraft.filter!, op },
+                  })} />
+              </label>
+            )}
             <Checkbox checked={paramDraft.required}
               onChange={(e) => setParamDraft({
                 ...paramDraft, required: e.target.checked,
               })}>
               {t('reportDesigner.requiredForPreview')}
             </Checkbox>
+            <Checkbox checked={paramDraft.sensitive ?? false}
+              onChange={(e) => setParamDraft({
+                ...paramDraft,
+                sensitive: e.target.checked || undefined,
+              })}>
+              {t('reportDesigner.paramSensitive')}
+            </Checkbox>
+          </div>
+        )}
+      </Modal>
+      <Modal open={variableDraft != null}
+        title={t('reportDesigner.editVariable')}
+        okText={t('reportDesigner.saveParameter')}
+        cancelText={t('reportDesigner.cancel')}
+        onCancel={() => setVariableDraft(null)}
+        onOk={() => {
+          if (!variableDraft) return;
+          emit(patchVariable(value, variableDraft.key, variableDraft));
+          setVariableDraft(null);
+        }}>
+        {variableDraft && (
+          <div className="rd-wizard-single">
+            <p className="rd-muted">
+              {expressionLabel(value,
+                { kind: "VARIABLE", ref: variableDraft.key })}
+            </p>
+            <label className="rd-row">
+              <span>{t('reportDesigner.variableCalculation')}</span>
+              <Select size="small" value={variableDraft.calculation}
+                aria-label={t('reportDesigner.variableCalculation')}
+                options={VARIABLE_CALCULATIONS.map((calculation) => ({
+                  value: calculation,
+                  label: calculation === "NONE"
+                    ? t('reportDesigner.calculationNone')
+                    : AGGREGATE_LABEL[calculation] ?? calculation,
+                }))}
+                onChange={(calculation) => setVariableDraft({
+                  ...variableDraft, calculation })} />
+            </label>
+            <label className="rd-row">
+              <span>{t('reportDesigner.variableResetScope')}</span>
+              <Select size="small" value={variableDraft.resetScope}
+                aria-label={t('reportDesigner.variableResetScope')}
+                options={VARIABLE_SCOPES.map((scope) => ({
+                  value: scope,
+                  label: t(scope === "REPORT"
+                    ? 'reportDesigner.scopeReport'
+                    : scope === "PAGE"
+                      ? 'reportDesigner.scopePage'
+                      : 'reportDesigner.scopeGroup'),
+                }))}
+                onChange={(resetScope) => setVariableDraft({
+                  ...variableDraft, resetScope,
+                  resetGroup: resetScope === "GROUP"
+                    ? variableDraft.resetGroup
+                      ?? value.groups?.[0]?.key
+                    : undefined,
+                })} />
+            </label>
+            {variableDraft.resetScope === "GROUP" && (
+              <label className="rd-row">
+                <span>{t('reportDesigner.variableResetGroup')}</span>
+                <Select size="small" value={variableDraft.resetGroup}
+                  aria-label={t('reportDesigner.variableResetGroup')}
+                  placeholder={t('reportDesigner.chooseGroup')}
+                  options={(value.groups ?? []).map((group) => ({
+                    value: group.key,
+                    label: group.label
+                      ?? fieldLabel(value, group.field),
+                  }))}
+                  onChange={(resetGroup) => setVariableDraft({
+                    ...variableDraft, resetGroup })} />
+              </label>
+            )}
+            <label className="rd-row">
+              <span>{t('reportDesigner.variableIncrementScope')}</span>
+              <Select size="small"
+                value={variableDraft.incrementScope ?? ""}
+                aria-label={t('reportDesigner.variableIncrementScope')}
+                options={[
+                  { value: "",
+                    label: t('reportDesigner.scopeRecord') },
+                  ...VARIABLE_SCOPES.map((scope) => ({
+                    value: scope,
+                    label: t(scope === "REPORT"
+                      ? 'reportDesigner.scopeReport'
+                      : scope === "PAGE"
+                        ? 'reportDesigner.scopePage'
+                        : 'reportDesigner.scopeGroup'),
+                  })),
+                ]}
+                onChange={(incrementScope) => setVariableDraft({
+                  ...variableDraft,
+                  incrementScope: incrementScope || undefined,
+                  incrementGroup: incrementScope === "GROUP"
+                    ? variableDraft.incrementGroup
+                      ?? value.groups?.[0]?.key
+                    : undefined,
+                })} />
+            </label>
+            {variableDraft.incrementScope === "GROUP" && (
+              <label className="rd-row">
+                <span>{t('reportDesigner.variableIncrementGroup')}</span>
+                <Select size="small"
+                  value={variableDraft.incrementGroup}
+                  aria-label={t('reportDesigner.variableIncrementGroup')}
+                  placeholder={t('reportDesigner.chooseGroup')}
+                  options={(value.groups ?? []).map((group) => ({
+                    value: group.key,
+                    label: group.label
+                      ?? fieldLabel(value, group.field),
+                  }))}
+                  onChange={(incrementGroup) => setVariableDraft({
+                    ...variableDraft, incrementGroup })} />
+              </label>
+            )}
+            <label className="rd-row">
+              <span>{t('reportDesigner.variableEvaluationTime')}</span>
+              <Select size="small" value={variableDraft.evaluationTime}
+                aria-label={t('reportDesigner.variableEvaluationTime')}
+                options={VARIABLE_EVALUATION_TIMES.map((time) => ({
+                  value: time,
+                  label: t(time === "NOW"
+                    ? 'reportDesigner.evaluationNow'
+                    : time === "PAGE"
+                      ? 'reportDesigner.scopePage'
+                      : time === "GROUP"
+                        ? 'reportDesigner.scopeGroup'
+                        : 'reportDesigner.scopeReport'),
+                }))}
+                onChange={(evaluationTime) => setVariableDraft({
+                  ...variableDraft, evaluationTime })} />
+            </label>
           </div>
         )}
       </Modal>

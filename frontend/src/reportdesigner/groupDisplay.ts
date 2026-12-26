@@ -11,6 +11,15 @@ import type {
  * vertically (rowspan) over consecutive rows of one group whose
  * value is equal; the Cộng/Ghi chú rows still close the group.
  *
+ * Multilevel (2026-12-26): any level may merge and levels may mix
+ * with MASTER_DETAIL. A merge segment never crosses a deeper
+ * group boundary or a rendered header/subtotal/note row: the next
+ * segment reprints the value as a continuation ("(tiếp)"), the
+ * same segment geometry the Jasper print post-process produces
+ * per page, so canvas, Pageless and PDF/XLSX/DOCX agree and a
+ * merged column is never blank after an inner Cộng. One column
+ * may be claimed by only one merge group.
+ *
  * Equality is NFC-normalised, never trimmed and case-sensitive, so
  * "Xi măng", "xi măng" and "Xi măng " stay three groups (silent
  * trim/casefold would merge different items). null, "" and "   "
@@ -99,6 +108,161 @@ export function mergeCellPlan(
   return plan;
 }
 
+
+export type MergeSegmentCell = MergeCell & {
+  continuation: boolean;
+  level: number;
+  groupKey: string;
+};
+
+export type GroupPlanRow = {
+  kind: "MASTER_HEADER" | "DETAIL" | "SUBTOTAL" | "NOTE";
+  level: number;
+  groupKey: string;
+  rowIndices: number[];
+  detailIndex?: number;
+  /** Run index per group level, outermost first. */
+  runPath: number[];
+  incomplete: boolean;
+  merge: Record<string, MergeSegmentCell>;
+};
+
+export type GroupPlanOptions = {
+  hasSubtotal?: (level: number, group: ReportGroup,
+    rowIndices: number[]) => boolean;
+  hasNote?: (level: number, group: ReportGroup,
+    rowIndices: number[]) => boolean;
+  incompleteRun?: (level: number, runIndex: number,
+    runCount: number, rowIndices: number[]) => boolean;
+  mergeValueOf?: (rowIndex: number, columnKey: string,
+    group: ReportGroup) => unknown;
+};
+
+/** Flatten nested groups into rendered rows with merge segments.
+ * Detail rows carry one segment cell per merge column of every
+ * merge level; a segment spans one innermost run, so it can
+ * never cross an inner master header, Cộng or Ghi chú row, and
+ * the following segment of the same outer run is a continuation.
+ * Equality stays NFC / no-trim / case-sensitive via groupRuns,
+ * and null/empty/whitespace values never merge (span 1 each). */
+export function buildGroupRowPlan(
+  groups: readonly ReportGroup[],
+  rowIndices: readonly number[],
+  valueOf: (rowIndex: number, field: string) => unknown,
+  options: GroupPlanOptions = {},
+): GroupPlanRow[] {
+  const out: GroupPlanRow[] = [];
+  if (!groups.length) {
+    return rowIndices.map((detailIndex) => ({
+      kind: "DETAIL" as const, level: -1, groupKey: "",
+      rowIndices: [detailIndex], detailIndex, runPath: [],
+      incomplete: false, merge: {},
+    }));
+  }
+  const runCounters = groups.map(() => -1);
+  // Segments already emitted inside the current run of each
+  // level; reset when that level starts a new run.
+  const segmentCounts = groups.map(() => 0);
+  const mergeGroups = groups
+    .map((group, level) => ({ group, level }))
+    .filter(({ group }) => displayModeOf(group) === "MERGE_ROWS"
+      && (group.mergeColumnKeys ?? []).length > 0);
+
+  const emitDetailRun = (rows: number[], runPath: number[],
+    incomplete: boolean) => {
+    const keys = mergeGroups.flatMap(({ group }) =>
+      group.mergeColumnKeys ?? []);
+    const values = rows.map((rowIndex) => Object.fromEntries(
+      mergeGroups.flatMap(({ group }) =>
+        (group.mergeColumnKeys ?? []).map((key) => [key,
+          options.mergeValueOf
+            ? options.mergeValueOf(rowIndex, key, group)
+            : valueOf(rowIndex, group.field)]))));
+    const cells = mergeCellPlan(values, keys);
+    const owner = new Map<string, { level: number;
+      groupKey: string }>();
+    for (const { group, level } of mergeGroups) {
+      for (const key of group.mergeColumnKeys ?? []) {
+        if (!owner.has(key)) {
+          owner.set(key, { level, groupKey: group.key });
+        }
+      }
+    }
+    rows.forEach((detailIndex, i) => {
+      const merge: Record<string, MergeSegmentCell> = {};
+      for (const key of keys) {
+        const cell = cells[i][key];
+        const own = owner.get(key)!;
+        merge[key] = {
+          ...cell,
+          continuation: !cell.hidden && cell.span > 0
+            && isMergeableValue(values[i][key])
+            && segmentCounts[own.level] > 0
+            && cells.slice(0, i).every(
+              (prev) => prev[key].hidden || prev[key].span === 0
+                || groupValueKey(values[cells.indexOf(prev)][key])
+                  === groupValueKey(values[i][key])),
+          level: own.level, groupKey: own.groupKey,
+        };
+      }
+      out.push({
+        kind: "DETAIL", level: groups.length - 1,
+        groupKey: groups[groups.length - 1].key,
+        rowIndices: rows, detailIndex, runPath: [...runPath],
+        incomplete, merge,
+      });
+    });
+    for (const { level } of mergeGroups) {
+      segmentCounts[level] += 1;
+    }
+  };
+
+  const walk = (level: number, rows: number[],
+    runPath: number[], incomplete: boolean) => {
+    const group = groups[level];
+    const runs = groupRuns(rows, (i) => valueOf(i, group.field));
+    runs.forEach((run, runIndex) => {
+      runCounters[level] += 1;
+      segmentCounts[level] = 0;
+      const path = [...runPath, runCounters[level]];
+      const runIncomplete = incomplete || (options.incompleteRun
+        ? options.incompleteRun(level, runIndex, runs.length,
+          run.rows) : false);
+      if (displayModeOf(group) === "MASTER_DETAIL") {
+        out.push({
+          kind: "MASTER_HEADER", level, groupKey: group.key,
+          rowIndices: run.rows, runPath: path,
+          incomplete: runIncomplete, merge: {},
+        });
+      }
+      if (level < groups.length - 1) {
+        walk(level + 1, run.rows, path, runIncomplete);
+      } else {
+        emitDetailRun(run.rows, path, runIncomplete);
+      }
+      // Cộng strictly before Ghi chú, inner level closing first.
+      if (!options.hasSubtotal
+          || options.hasSubtotal(level, group, run.rows)) {
+        out.push({
+          kind: "SUBTOTAL", level, groupKey: group.key,
+          rowIndices: run.rows, runPath: path,
+          incomplete: runIncomplete, merge: {},
+        });
+      }
+      if (options.hasNote
+          && options.hasNote(level, group, run.rows)) {
+        out.push({
+          kind: "NOTE", level, groupKey: group.key,
+          rowIndices: run.rows, runPath: path,
+          incomplete: runIncomplete, merge: {},
+        });
+      }
+    });
+  };
+  walk(0, [...rowIndices], [], false);
+  return out;
+}
+
 export type GroupAggregate = "SUM" | "COUNT" | "AVERAGE" | "MIN" | "MAX";
 
 /** Group subtotal over raw values. Nulls are excluded; a group of
@@ -181,9 +345,7 @@ export function validateGroupDisplay(
   const fields = [...def.dataset.fields,
     ...(def.dataset.detail?.fields ?? [])];
   const columns = detailTableColumns(def);
-  const mergeIndexes = groups
-    .map((g, i) => (g.displayMode === "MERGE_ROWS" ? i : -1))
-    .filter((i) => i >= 0);
+  const claimedMergeColumns = new Map<string, number>();
   groups.forEach((group, groupIndex) => {
     if (group.displayMode !== undefined
       && group.displayMode !== "MASTER_DETAIL"
@@ -205,12 +367,10 @@ export function validateGroupDisplay(
       }
       return;
     }
-    // One merge level, innermost: nested rowspans over subtotal
-    // rows have no defined geometry, so they are rejected rather
-    // than rendered approximately.
-    if (groupIndex !== groups.length - 1 || mergeIndexes.length > 1) {
-      issues.push({ code: "GROUP_MERGE_POSITION", groupIndex });
-    }
+    // Multilevel merge is defined geometry (segment +
+    // continuation per deeper boundary); the only cross-level
+    // conflict is two groups claiming the same column, whose
+    // segments would fight over one cell.
     if (mergeKeys.length === 0) {
       issues.push({ code: "GROUP_MERGE_EMPTY", groupIndex });
     }
@@ -220,6 +380,14 @@ export function validateGroupDisplay(
       const field = column?.expression?.kind === "FIELD"
         ? fields.find((f) => f.key === column.expression.ref)
         : undefined;
+      const claimedBy = claimedMergeColumns.get(key);
+      if (claimedBy !== undefined && claimedBy !== groupIndex) {
+        issues.push({
+          code: "GROUP_MERGE_COLUMN", groupIndex, columnKey: key,
+        });
+      } else {
+        claimedMergeColumns.set(key, groupIndex);
+      }
       const invalid = seen.has(key) || !column
         || column.visible === false || column.dynamic === true
         || column.expression?.kind !== "FIELD" || !field

@@ -128,6 +128,12 @@ public final class JasperDesignCompiler {
      *  compiler instance per compile, like finalVariables. */
     private String columnHeaderGroupName;
 
+    /** Synthetic COUNT variable reset by the innermost group:
+     * 1 on the first detail row of an innermost run, which is
+     * exactly where every merge segment anchor must print
+     * (multilevel segment geometry). Null when no merge group. */
+    private String mergeSegmentVariable;
+
     private record Ctx(JasperDesign design, Map<String, String> fieldTypes,
                        Map<String, Object> definition,
                        Map<String, ReportTableLayout.Parsed> layouts,
@@ -259,7 +265,8 @@ public final class JasperDesignCompiler {
         }
         Map<String, JRDesignGroup> groups = addGroups(design,
                 list(definition.get("groups")), definition);
-        addVariables(design, list(definition.get("variables")), graph);
+        addVariables(design, list(definition.get("variables")), graph,
+                definition);
         Map<String, String> fieldTypes = new LinkedHashMap<>();
         for (Map<String, Object> field : allDatasetFields(dataset)) {
             fieldTypes.put(str(field.get("key")), str(field.get("type")));
@@ -343,8 +350,17 @@ public final class JasperDesignCompiler {
         for (Map<String, Object> style : styles) {
             JRDesignStyle jr = new JRDesignStyle();
             jr.setName(str(style.get("key")));
-            jr.setFontName(FONT_FAMILY);
-            jr.setPdfFontName(FONT_FAMILY);
+            // Bundled-font allowlist (validator rejects the rest):
+            // an authored family must print, not silently fall
+            // back to the default set.
+            String fontFamily = str(style.get("fontFamily"));
+            if (fontFamily == null || !java.util.Set.of(
+                    FONT_FAMILY, "DejaVu Sans",
+                    "Noto Emoji").contains(fontFamily)) {
+                fontFamily = FONT_FAMILY;
+            }
+            jr.setFontName(fontFamily);
+            jr.setPdfFontName(fontFamily);
             jr.setPdfEncoding("UTF-8");
             if (style.get("fontSizePt") instanceof Number n) {
                 jr.setFontSize(n.floatValue());
@@ -631,7 +647,8 @@ public final class JasperDesignCompiler {
     }
 
     private void addVariables(JasperDesign design, List<Map<String, Object>> variables,
-                              ReportDependencyGraph graph)
+                              ReportDependencyGraph graph,
+                              Map<String, Object> definition)
             throws JRException {
         Map<String, Map<String, Object>> byKey = new LinkedHashMap<>();
         for (Map<String, Object> variable : variables) {
@@ -686,6 +703,26 @@ public final class JasperDesignCompiler {
                 }
             }
             design.addVariable(jr);
+        }
+        List<Map<String, Object>> groups =
+                list(definition.get("groups"));
+        if (!groups.isEmpty()
+                && ReportGroupMerge.hasMergeGroup(definition)) {
+            String name = "__mergeSegmentCount";
+            while (design.getVariablesMap().containsKey(name)) {
+                name = name + "_";
+            }
+            JRDesignVariable segment = new JRDesignVariable();
+            segment.setName(name);
+            segment.setValueClass(Integer.class);
+            segment.setCalculation(CalculationEnum.COUNT);
+            segment.setExpression(expression("1"));
+            segment.setInitialValueExpression(expression("0"));
+            segment.setResetType(ResetTypeEnum.GROUP);
+            segment.setResetGroup(str(groups.get(
+                    groups.size() - 1).get("key")));
+            design.addVariable(segment);
+            mergeSegmentVariable = name;
         }
     }
 
@@ -2209,6 +2246,27 @@ public final class JasperDesignCompiler {
         return chars;
     }
 
+    /** Static header label shortened to the measured cell width
+     *  with an ellipsis marker (headerWrapMode ELLIPSIS): the
+     *  solver keeps the row one line, so the marker must be in
+     *  the printed text itself for PDF/XLSX/DOCX alike. */
+    private String ellipsizeLabel(String label, double widthMm,
+                                  double paddingMm) {
+        if (label == null) {
+            return "";
+        }
+        double available = Math.max(1, widthMm - paddingMm);
+        if (ReportColumnLayout.textWidthMm(label, true) <= available) {
+            return label;
+        }
+        String cut = label;
+        while (cut.length() > 1 && ReportColumnLayout.textWidthMm(
+                cut + "…", true) > available) {
+            cut = cut.substring(0, cut.length() - 1);
+        }
+        return cut.stripTrailing() + "…";
+    }
+
     /** Text adjust for a table cell from its wrap contract.
      *  Formatted values (number/date) always scale the font: they
      *  never wrap mid-number and never clip a digit, whatever the
@@ -2299,6 +2357,17 @@ public final class JasperDesignCompiler {
                     i == 0 && sttWidth == 0, i == leaves.size() - 1,
                     str(column.get("verticalAlign")), column);
             String mergeGroup = mergeColumns.get(leaf.key());
+            int mergeLevel = -1;
+            if (mergeGroup != null) {
+                List<Map<String, Object>> groupDefs =
+                        list(ctx.definition().get("groups"));
+                for (int gi = 0; gi < groupDefs.size(); gi++) {
+                    if (mergeGroup.equals(
+                            str(groupDefs.get(gi).get("key")))) {
+                        mergeLevel = gi;
+                    }
+                }
+            }
             if (mergeGroup != null && !masked) {
                 // A null/blank group value is a real group, not a
                 // rendering hole: print an explicit placeholder so
@@ -2313,13 +2382,30 @@ public final class JasperDesignCompiler {
                 field.setPattern(null);
             }
             if (mergeGroup != null) {
-                // MERGE_ROWS anchor: value prints once per group,
+                // MERGE_ROWS anchor: value prints on the first
+                // detail row of each segment (one innermost run)
+                // and on every blank row (blanks never merge),
                 // no top/bottom pen inside the span; the print
-                // post-process stretches it over the group rows
-                // and closes the boundary border.
+                // post-process stretches it over the segment
+                // rows, suffixes continuations and closes the
+                // boundary border. printRepeatedValues alone
+                // would suppress the same Tên hàng under the
+                // next customer and every blank placeholder.
                 field.setKey(ReportGroupMerge.MERGE_KEY_PREFIX
-                        + leaf.key() + ":" + mergeGroup);
-                field.setPrintRepeatedValues(false);
+                        + leaf.key() + ":" + mergeGroup + ":"
+                        + mergeLevel);
+                field.setPrintRepeatedValues(true);
+                if (mergeSegmentVariable != null) {
+                    String blank = "(" + expressionText + " == null"
+                            + " || String.valueOf(" + expressionText
+                            + ").isBlank())";
+                    field.setPrintWhenExpression(expression(
+                            "$V{" + mergeSegmentVariable + "} == null"
+                            + " || $V{" + mergeSegmentVariable
+                            + "}.intValue() <= 1 || " + blank));
+                } else {
+                    field.setPrintRepeatedValues(false);
+                }
                 field.getLineBox().getTopPen().setLineWidth(0f);
                 field.getLineBox().getBottomPen().setLineWidth(0f);
             } else {
@@ -2345,9 +2431,10 @@ public final class JasperDesignCompiler {
                 .mapToInt(span -> span.depth() + 1).max().orElse(0);
         int[] depthLines = new int[groupDepth];
         for (ReportColumnLayout.Span span : parsed.result().spans()) {
+            // Solved span lines already honour the group's own
+            // headerWrapMode (only WRAP grows the group row).
             depthLines[span.depth()] = Math.max(depthLines[span.depth()],
-                    ReportColumnLayout.headerLines(span.label(),
-                            span.widthMm(), parsed.cellPaddingMm()));
+                    span.headerLines());
         }
         int[] depthY = new int[groupDepth];
         int groupHeight = 0;
@@ -2388,15 +2475,22 @@ public final class JasperDesignCompiler {
         for (ReportColumnLayout.Span span : parsed.result().spans()) {
             CellGeom cell = geom(originX, sttWidth, span.xMm(),
                     span.widthMm());
+            String spanText = "ELLIPSIS".equals(span.headerWrapMode())
+                    ? ellipsizeLabel(span.label(), span.widthMm(),
+                            parsed.cellPaddingMm())
+                    : span.label() == null ? "" : span.label();
             JRDesignTextField label = stretchText(
-                    span.label() == null ? "" : span.label(),
+                    spanText,
                     cell.x(), depthY[span.depth()], cell.width(),
                     Math.max(1, depthLines[span.depth()])
                             * groupRowHeight,
-                    "base", "CENTER", null, style.headerBold());
-            label.setKey("thead:__span");
-            label.setTextAdjust(
-                    net.sf.jasperreports.engine.type.TextAdjustEnum
+                    "base", span.align(), null, style.headerBold());
+            label.setKey("thead:__span:" + span.key());
+            label.setTextAdjust("SCALE_FONT".equals(
+                    span.headerWrapMode())
+                    ? net.sf.jasperreports.engine.type.TextAdjustEnum
+                            .SCALE_FONT
+                    : net.sf.jasperreports.engine.type.TextAdjustEnum
                             .CUT_TEXT);
             applyTableCell(label, style, CellRole.HEADER,
                     span.xMm() <= 0 && sttWidth == 0,
@@ -2413,13 +2507,27 @@ public final class JasperDesignCompiler {
             // right-alignment of a money column.
             String headerAlign = str(column.get("headerAlign")) == null
                     ? "CENTER" : str(column.get("headerAlign"));
+            // Header wrap is separate from detail wrapMode:
+            // ELLIPSIS shortens the static label itself, SCALE_FONT
+            // shrinks it, WRAP/CLIP print inside the solved row.
+            String wrap = ReportTableLayout.headerWrapMode(column);
+            if (wrap == null) {
+                throw new IllegalArgumentException(
+                        "REPORT_TABLE_HEADER_WRAP_MODE: "
+                                + column.get("headerWrapMode"));
+            }
+            String headerText = "ELLIPSIS".equals(wrap)
+                    ? ellipsizeLabel(str(column.get("label")),
+                            leaf.widthMm(), ReportTableLayout
+                                    .cellPaddingMm(column,
+                                            parsed.cellPaddingMm()))
+                    : str(column.get("label")) == null
+                            ? "" : str(column.get("label"));
             JRDesignTextField label = stretchText(
-                    str(column.get("label")) == null
-                            ? "" : str(column.get("label")),
+                    headerText,
                     cell.x(), groupHeight, cell.width(),
                     headerLines * rowHeight, "base", headerAlign, null,
                     style.headerBold());
-            String wrap = ReportTableLayout.wrapMode(column);
             if ("SCALE_FONT".equals(wrap)) {
                 label.setTextAdjust(
                         net.sf.jasperreports.engine.type.TextAdjustEnum
@@ -2458,6 +2566,20 @@ public final class JasperDesignCompiler {
         int originX = pt(lengthMm(map(tableElement.get("x"))));
         int sttWidth = pt(parsed.rowNumberMm());
         String resetGroup = groupFooter ? resetGroupKey : null;
+        int groupLevel = -1;
+        if (groupFooter && resetGroupKey != null) {
+            List<Map<String, Object>> groupDefs =
+                    list(ctx.definition().get("groups"));
+            for (int gi = 0; gi < groupDefs.size(); gi++) {
+                if (resetGroupKey.equals(
+                        str(groupDefs.get(gi).get("key")))) {
+                    groupLevel = gi;
+                }
+            }
+        }
+        String footerKeyPrefix = groupFooter
+                ? "gsubtotal:" + resetGroupKey + ":" + groupLevel + ":"
+                : "tfoot:";
         var leaves = parsed.result().leaves();
         // Supported colSpan: one label cell over the first leaf
         // columns (plus STT), totals keep their own columns. The
@@ -2616,8 +2738,7 @@ public final class JasperDesignCompiler {
             if (labelExpression != null) {
                 label.setBold(style.footerBold());
             }
-            label.setKey((groupFooter ? "gsubtotal:" : "tfoot:")
-                    + "__label");
+            label.setKey(footerKeyPrefix + "__label");
             applyTableCell(label, style, CellRole.FOOTER, true,
                     labelSpan >= leaves.size());
             band.addElement(label);
@@ -2630,8 +2751,7 @@ public final class JasperDesignCompiler {
             blank.setWidth(sttWidth);
             blank.setHeight(height);
             blank.setStyleNameReference("base");
-            blank.setKey((groupFooter ? "gsubtotal:" : "tfoot:")
-                    + "__stt");
+            blank.setKey(footerKeyPrefix + "__stt");
             applyTableCell(blank, style, CellRole.FOOTER, true,
                     leaves.isEmpty());
             band.addElement(blank);
@@ -2646,26 +2766,45 @@ public final class JasperDesignCompiler {
                         (groupFooter ? "groupsubtotal:" : "subtotal:")
                                 + str(tableElement.get("key")) + "."
                                 + leaf.key());
+                boolean pageCarry = !groupFooter && "PAGE".equals(
+                        footerMode(tableElement))
+                        && "VARIABLE".equals(str(
+                                map(column.get(prop)).get("kind")));
                 JRDesignTextField field = textField(
                         masked ? "\"***\""
                                 : coalesceAggregate(ctx,
                                         map(column.get(prop)),
-                                        compileExpr(map(column.get(prop)),
-                                                aggregate -> footerVariable(
-                                                        ctx, aggregate,
-                                                        resetGroup))),
+                                        // PAGE carry reads the running
+                                        // variable, not the precomputed
+                                        // final-total parameter that
+                                        // compileExpr would bind.
+                                        pageCarry
+                                                ? expressions.compile(
+                                                        map(column.get(prop)))
+                                                : compileExpr(
+                                                        map(column.get(prop)),
+                                                        aggregate -> footerVariable(
+                                                                ctx, aggregate,
+                                                                resetGroup))),
                         cell.x(), spacing, cell.width(), height, "base",
                         masked ? null : str(column.get("format")),
                         str(column.get("align")), null);
                 applyWrapMode(field, column);
                 if (!groupFooter && "PAGE".equals(
                         footerMode(tableElement))) {
-                    // Repeating page footer shows the final grand
-                    // total on every page, not a running subtotal.
-                    field.setEvaluationTime(EvaluationTimeEnum.REPORT);
+                    // footerMode PAGE = cong chuyen trang: the
+                    // footer row repeats at the bottom of every
+                    // page with the cumulative aggregate up to the
+                    // end of that page (last page = grand total).
+                    // The variable itself still resets at REPORT;
+                    // PAGE evaluation snapshots it at page end.
+                    // SUMMARY instead prints once after the last
+                    // row with the grand total; NONE hides it.
+                    // Pageless has no pages: PAGE renders as the
+                    // sticky footer with the whole-set total.
+                    field.setEvaluationTime(EvaluationTimeEnum.PAGE);
                 }
-                field.setKey((groupFooter ? "gsubtotal:" : "tfoot:")
-                        + leaf.key());
+                field.setKey(footerKeyPrefix + leaf.key());
                 applyTableCell(field, style, CellRole.FOOTER,
                         i == 0 && sttWidth == 0,
                         i == leaves.size() - 1,
@@ -2682,8 +2821,7 @@ public final class JasperDesignCompiler {
                 blank.setWidth(cell.width());
                 blank.setHeight(height);
                 blank.setStyleNameReference("base");
-                blank.setKey((groupFooter ? "gsubtotal:" : "tfoot:")
-                        + leaf.key());
+                blank.setKey(footerKeyPrefix + leaf.key());
                 applyTableCell(blank, style, CellRole.FOOTER,
                         i == 0 && sttWidth == 0,
                         i == leaves.size() - 1,

@@ -31,6 +31,13 @@ import net.sf.jasperreports.engine.base.JRBasePrintText;
  * columns that do not exist, do not bind the group field, or bind a
  * sensitive field.
  *
+ * <p>Multilevel (2026-12-26): any level may merge and levels may
+ * mix with MASTER_DETAIL. A merge segment spans one innermost
+ * run and never crosses a deeper master header / Cộng / Ghi chú
+ * row or a page break; the next segment of the same run reprints
+ * the value with a "(tiếp)" continuation suffix. One column may
+ * be claimed by only one merge group (validator fail-closed).
+ *
  * <p>Rendering is three cooperating layers, because Jasper has no
  * native row-span detail cell:
  * <ol>
@@ -281,13 +288,16 @@ public final class ReportGroupMerge {
     }
 
     /**
-     * Annotates pageless rows with {@code __merge}: per merge column
-     * {@code {groupKey, first, rowSpan, openEnded}}. rowSpan counts
-     * rows of the span inside this page; openEnded marks a span
-     * touching the page end while more pages exist, so the client
-     * merges what it has and treats a following page whose first
-     * value equals this span's value as its continuation instead of
-     * a new group. Rows must already be group-first ordered.
+     * Annotates pageless rows with {@code __merge}: per merge
+     * column {@code {groupKey, level, first, rowSpan, openEnded,
+     * continuation}}. A segment spans one innermost run (every
+     * group field equal), so the same Tên hàng under two customers
+     * never merges across the customer boundary, and an outer
+     * segment breaks at each inner Cộng with the next segment
+     * marked continuation. Null/blank values never merge: each
+     * row is its own span-1 anchor. openEnded marks a segment
+     * touching the page end while more pages exist. Rows must
+     * already be group-first ordered.
      */
     public static void annotateRows(Map<String, Object> definition,
             List<Map<String, Object>> rows, boolean morePages) {
@@ -295,22 +305,31 @@ public final class ReportGroupMerge {
         if (mergeColumns.isEmpty() || rows == null || rows.isEmpty()) {
             return;
         }
-        Map<String, String> groupFieldByKey = new LinkedHashMap<>();
-        for (Map<String, Object> group : groups(definition)) {
-            groupFieldByKey.put(str(group.get("key")),
-                    str(group.get("field")));
+        List<Map<String, Object>> groups = groups(definition);
+        List<String> groupFields = groups.stream()
+                .map(g -> str(g.get("field"))).toList();
+        Map<String, Integer> levelByGroupKey = new LinkedHashMap<>();
+        for (int i = 0; i < groups.size(); i++) {
+            levelByGroupKey.put(str(groups.get(i).get("key")), i);
         }
         for (Map.Entry<String, String> merge
                 : mergeColumns.entrySet()) {
-            String field = groupFieldByKey.get(merge.getValue());
+            int level = levelByGroupKey.getOrDefault(
+                    merge.getValue(), groups.size() - 1);
+            String field = groupFields.get(level);
+            int segmentInRun = 0;
             int start = 0;
             while (start < rows.size()) {
+                boolean blank = isBlank(rows.get(start).get(field));
                 int end = start + 1;
-                while (end < rows.size() && sameGroupValue(
-                        rows.get(start).get(field),
-                        rows.get(end).get(field))) {
-                    end++;
+                if (!blank) {
+                    while (end < rows.size()
+                            && sameTuple(rows.get(start), rows.get(end),
+                                groupFields)) {
+                        end++;
+                    }
                 }
+                boolean continuation = !blank && segmentInRun > 0;
                 for (int i = start; i < end; i++) {
                     @SuppressWarnings("unchecked")
                     Map<String, Object> annotation = rows.get(i)
@@ -319,16 +338,42 @@ public final class ReportGroupMerge {
                                     : new LinkedHashMap<>();
                     Map<String, Object> span = new LinkedHashMap<>();
                     span.put("groupKey", merge.getValue());
+                    span.put("level", level);
                     span.put("first", i == start);
                     span.put("rowSpan", i == start ? end - start : 0);
-                    span.put("openEnded",
-                            morePages && end == rows.size());
+                    span.put("continuation",
+                            i == start && continuation);
+                    span.put("openEnded", !blank && morePages
+                            && end == rows.size());
                     annotation.put(merge.getKey(), span);
                     rows.get(i).put("__merge", annotation);
                 }
+                // Next segment continues this level's run only
+                // while every ancestor field (up to this level)
+                // stays equal; a change there starts a new run.
+                segmentInRun = end < rows.size()
+                        && sameTuple(rows.get(start), rows.get(end),
+                            groupFields.subList(0, level + 1))
+                        ? segmentInRun + 1 : 0;
                 start = end;
             }
         }
+    }
+
+    private static boolean sameTuple(Map<String, Object> a,
+            Map<String, Object> b, List<String> fields) {
+        for (String field : fields) {
+            if (field != null
+                    && !sameGroupValue(a.get(field), b.get(field))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isBlank(Object value) {
+        return value == null
+                || (value instanceof String text && text.isBlank());
     }
 
     private static boolean sameGroupValue(Object a, Object b) {
@@ -368,6 +413,11 @@ public final class ReportGroupMerge {
         // Detail rows on this page: top -> bottom.
         TreeMap<Integer, Integer> detailRows = new TreeMap<>();
         List<Integer> boundaryTops = new ArrayList<>();
+        // Boundary top -> group level it closes (tfoot / legacy
+        // keys close every level: Integer.MIN_VALUE). An inner
+        // Cộng (level deeper than a merge column) breaks that
+        // column's segment but does not close its run.
+        Map<Integer, Integer> boundaryLevel = new LinkedHashMap<>();
         Map<String, List<JRPrintText>> anchorsByColumn =
                 new LinkedHashMap<>();
         for (JRPrintElement element : elements) {
@@ -389,6 +439,8 @@ public final class ReportGroupMerge {
             if (key.startsWith("thead:") || key.startsWith("tfoot:")
                     || key.startsWith("gsubtotal:")) {
                 boundaryTops.add(element.getY());
+                boundaryLevel.merge(element.getY(),
+                        boundaryLevelOf(key), Math::min);
             }
         }
         if (detailRows.isEmpty()) {
@@ -398,10 +450,15 @@ public final class ReportGroupMerge {
         List<Integer> rowTops = new ArrayList<>(detailRows.keySet());
         int firstRowTop = rowTops.get(0);
         int lastRowBottom = detailRows.get(rowTops.get(rowTops.size() - 1));
-        // A boundary below the last detail row (group footer /
-        // subtotal / grand total on this page) closes every span.
-        boolean closedAtPageEnd = boundaryTops.stream()
-                .anyMatch(top -> top >= lastRowBottom - 1);
+        // A boundary below the last detail row closes a span
+        // only when it closes that span's level or an outer one;
+        // an inner Cộng at the page foot leaves the outer run
+        // open, so the next page anchor is a continuation.
+        java.util.function.IntPredicate closedAtPageEnd =
+                mergeLevel -> boundaryTops.stream().anyMatch(top ->
+                        top >= lastRowBottom - 1
+                        && boundaryLevel.getOrDefault(top,
+                                Integer.MIN_VALUE) <= mergeLevel);
         Map<String, JRPrintText> nextOpen = new LinkedHashMap<>();
         List<JRPrintElement> insertions = new ArrayList<>();
         java.util.Set<String> columns = new java.util.LinkedHashSet<>();
@@ -411,8 +468,22 @@ public final class ReportGroupMerge {
             List<JRPrintText> anchors = new ArrayList<>(
                     anchorsByColumn.getOrDefault(column, List.of()));
             anchors.sort(Comparator.comparingInt(JRPrintText::getY));
+            int mergeLevel = mergeLevelOf(column);
             boolean firstRowAnchored = anchors.stream()
                     .anyMatch(a -> a.getY() == firstRowTop);
+            if (firstRowAnchored && openAnchor.containsKey(column)) {
+                // Segment boundary fell on the page break: the
+                // anchor Jasper printed at the top continues the
+                // run carried over, unless the value changed
+                // (a new run whose closing row was suppressed).
+                JRPrintText top = anchors.stream()
+                        .filter(a -> a.getY() == firstRowTop)
+                        .findFirst().orElse(null);
+                if (top != null && sameAnchorText(top,
+                        openAnchor.get(column))) {
+                    addContinuationSuffix(top);
+                }
+            }
             if (!firstRowAnchored && openAnchor.containsKey(column)) {
                 JRPrintText continuation = cloneAnchor(
                         openAnchor.get(column), firstRowTop);
@@ -452,8 +523,22 @@ public final class ReportGroupMerge {
                     // runs past the footer.
                     anchor.setHeight(bottom - anchor.getY());
                 }
+                if (i > 0 && !insertions.contains(anchor)) {
+                    JRPrintText previous = anchors.get(i - 1);
+                    boolean closedBetween = boundaryTops.stream()
+                            .anyMatch(top -> top > previous.getY()
+                                    && top < anchor.getY()
+                                    && boundaryLevel.getOrDefault(top,
+                                            Integer.MIN_VALUE)
+                                            <= mergeLevel);
+                    if (!closedBetween
+                            && sameAnchorText(anchor, previous)) {
+                        addContinuationSuffix(anchor);
+                    }
+                }
                 boolean reachesPageEnd = bottom >= lastRowBottom - 1;
-                if (reachesPageEnd && !closedAtPageEnd
+                if (reachesPageEnd
+                        && !closedAtPageEnd.test(mergeLevel)
                         && i == anchors.size() - 1) {
                     nextOpen.put(column, anchor);
                 } else {
@@ -464,6 +549,75 @@ public final class ReportGroupMerge {
         elements.addAll(insertions);
         openAnchor.clear();
         openAnchor.putAll(nextOpen);
+    }
+
+    /** Level encoded in merge:<col>:<groupKey>:<level>; legacy
+     * keys without a level close at any boundary. */
+    private static int mergeLevelOf(String columnKey) {
+        String[] parts = columnKey.split(":");
+        if (parts.length >= 4) {
+            try {
+                return Integer.parseInt(parts[parts.length - 1]);
+            } catch (NumberFormatException ignored) {
+                return Integer.MAX_VALUE;
+            }
+        }
+        return Integer.MAX_VALUE;
+    }
+
+    /** Level encoded in gsubtotal:<groupKey>:<level>:<leaf>;
+     * tfoot and legacy keys close every level. A repeated column
+     * header (thead) breaks a segment's height but never closes
+     * a run: it reprints at inner group starts and page tops. */
+    private static int boundaryLevelOf(String key) {
+        if (key.startsWith("thead:")) {
+            return Integer.MAX_VALUE;
+        }
+        if (key.startsWith("gsubtotal:")) {
+            String[] parts = key.split(":");
+            if (parts.length >= 4) {
+                try {
+                    return Integer.parseInt(parts[2]);
+                } catch (NumberFormatException ignored) {
+                    return Integer.MIN_VALUE;
+                }
+            }
+        }
+        return Integer.MIN_VALUE;
+    }
+
+    private static String baseAnchorText(JRPrintText anchor) {
+        String text = anchor.getFullText();
+        if (text != null && text.endsWith(CONTINUATION_SUFFIX)) {
+            return text.substring(0,
+                    text.length() - CONTINUATION_SUFFIX.length());
+        }
+        return text;
+    }
+
+    private static boolean sameAnchorText(JRPrintText a,
+            JRPrintText b) {
+        String textA = baseAnchorText(a);
+        return textA != null && !textA.isBlank()
+                && !isEmptyPlaceholder(textA)
+                && textA.equals(baseAnchorText(b));
+    }
+
+    private static boolean isEmptyPlaceholder(String text) {
+        return "(Không có giá trị)".equals(text)
+                || "(No value)".equals(text);
+    }
+
+    private static void addContinuationSuffix(JRPrintText anchor) {
+        String text = anchor.getFullText();
+        if (text != null && !text.isBlank()
+                && !isEmptyPlaceholder(text)
+                && !text.endsWith(CONTINUATION_SUFFIX)) {
+            anchor.setText(text + CONTINUATION_SUFFIX);
+            anchor.setValue(text + CONTINUATION_SUFFIX);
+            anchor.setLineBreakOffsets(null);
+            anchor.setTextTruncateIndex(null);
+        }
     }
 
     /** JRPrintText is not cloneable in Jasper 7: copy the anchor
@@ -512,14 +666,7 @@ public final class ReportGroupMerge {
             copyPen(from.getBottomPen(), to.getBottomPen());
             copyPen(from.getRightPen(), to.getRightPen());
         }
-        String text = clone.getFullText();
-        if (text != null && !text.isBlank()
-                && !text.endsWith(CONTINUATION_SUFFIX)) {
-            clone.setText(text + CONTINUATION_SUFFIX);
-            clone.setValue(text + CONTINUATION_SUFFIX);
-            clone.setLineBreakOffsets(null);
-            clone.setTextTruncateIndex(null);
-        }
+        addContinuationSuffix(clone);
         return clone;
     }
 

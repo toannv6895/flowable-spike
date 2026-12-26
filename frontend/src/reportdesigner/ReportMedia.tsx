@@ -1,0 +1,99 @@
+import { useEffect, useRef, useState } from "react";
+import { QRCode } from "antd";
+import JsBarcode from "jsbarcode";
+import { barcodeValue, safeReportImageSrc } from "./reportMedia";
+
+/**
+ * Real barcode/QR/image rendering for Pageless + designer canvas.
+ * Drawing adopted: JsBarcode 3.12.3 (MIT, CODE128/EAN13 SVG, no
+ * deps) and antd QRCode (already pinned, SVG). Values pass the
+ * reportMedia gates first, so screen and print agree and no URL
+ * image is ever fetched. Masked values never reach these
+ * components: callers render the masked placeholder instead.
+ */
+
+export function ReportBarcode({ value, symbology, showText, label,
+  invalidLabel }: {
+  value: unknown;
+  symbology: "CODE128" | "EAN13";
+  showText: boolean;
+  label: string;
+  invalidLabel: string;
+}) {
+  const ref = useRef<SVGSVGElement>(null);
+  const [failed, setFailed] = useState(false);
+  const normalized = barcodeValue(value, symbology);
+  const text = normalized.ok ? normalized.text : null;
+  useEffect(() => {
+    setFailed(false);
+    if (!text || !ref.current) return;
+    try {
+      JsBarcode(ref.current, text, {
+        format: symbology,
+        displayValue: showText,
+        width: 2,
+        height: 44,
+        margin: 4,
+        fontSize: 13,
+        background: "#ffffff",
+        lineColor: "#111111",
+      });
+    } catch {
+      setFailed(true);
+    }
+  }, [text, symbology, showText]);
+  if (!text || failed) {
+    return (
+      <div className="rd-pl-code rd-pl-code-invalid" role="img"
+        aria-label={invalidLabel} data-barcode-invalid={symbology}>
+        <span>{invalidLabel}</span>
+      </div>
+    );
+  }
+  return (
+    <div className="rd-pl-code" data-barcode={symbology}>
+      <svg ref={ref} role="img"
+        aria-label={`${label}: ${text}`} />
+    </div>
+  );
+}
+
+export function ReportQrCode({ value, showText, label, invalidLabel,
+  size = 112 }: {
+  value: unknown;
+  showText: boolean;
+  label: string;
+  invalidLabel: string;
+  size?: number;
+}) {
+  const normalized = barcodeValue(value, "QR");
+  if (!normalized.ok) {
+    return (
+      <div className="rd-pl-code rd-pl-code-invalid" role="img"
+        aria-label={invalidLabel} data-barcode-invalid="QR">
+        <span>{invalidLabel}</span>
+      </div>
+    );
+  }
+  return (
+    <div className="rd-pl-qr-wrap" data-barcode="QR">
+      <QRCode type="svg" value={normalized.text} size={size}
+        bordered={false} errorLevel="M"
+        aria-label={`${label}: ${normalized.text}`} />
+      {showText && (
+        <span className="rd-pl-code-text">{normalized.text}</span>
+      )}
+    </div>
+  );
+}
+
+export function ReportImage({ value, label, fallback }: {
+  value: unknown;
+  label: string;
+  fallback: React.ReactNode;
+}) {
+  const src = safeReportImageSrc(value);
+  if (!src) return <>{fallback}</>;
+  return <img className="rd-pl-img" src={src} alt={label}
+    data-report-image="inline" />;
+}

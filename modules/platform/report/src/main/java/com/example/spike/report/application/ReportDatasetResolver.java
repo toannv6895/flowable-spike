@@ -343,6 +343,12 @@ public final class ReportDatasetResolver {
         assertFieldsUsable(fields, catalogFields, masked);
         List<RecordQuery.SortKey> sort = sort(dataset, fields,
                 catalogFields, masked, compiled);
+        // QA gate 2026-12-26 F3: definition sort by a field
+        // without an index is a request error (400, same as the
+        // pageless path), not a permission failure discovered
+        // later as a generic 403 from the query.
+        sort.forEach(key -> assertSortable(key.field(),
+                catalogFields));
         RecordQuery.FilterNode filter = filter(dataset, catalogFields,
                 masked, compiled, boundParameters, paramFilters,
                 fields, tainted);
@@ -374,8 +380,8 @@ public final class ReportDatasetResolver {
                 }
             }
         } catch (RecordStoreException e) {
-            throw new Refused("Không đọc được nguồn dữ liệu báo cáo",
-                    403);
+            throw refusedFrom(e,
+                    "Không đọc được nguồn dữ liệu báo cáo");
         }
         boolean oversized = views.size() > effectiveCap;
         if (oversized) {
@@ -814,9 +820,10 @@ public final class ReportDatasetResolver {
             }
         } catch (RecordStoreException e) {
             // Ngoai pham vi hang/quyen loai con: fail-closed,
-            // khong in thieu dong lang le.
-            throw new Refused("Không đọc được dòng con của"
-                    + " chứng từ", 403);
+            // khong in thieu dong lang le. Loi validation van
+            // la 400 nhu duong pageless (F3).
+            throw refusedFrom(e, "Không đọc được dòng con của"
+                    + " chứng từ");
         }
         return children;
     }
@@ -1026,6 +1033,23 @@ public final class ReportDatasetResolver {
         return row;
     }
 
+    /**
+     * Map a recordstore failure to a report refusal: validation
+     * / query-field errors are request errors (400, message is
+     * safe and actionable); anything else stays a fail-closed
+     * 403 with a generic message. Error codes compared as
+     * strings to avoid coupling report to recordstore enums.
+     */
+    private static Refused refusedFrom(RecordStoreException e,
+                                       String fallback) {
+        if ("RECORD_VALIDATION_FAILED".equals(e.errorCode())
+                || "RECORD_QUERY_FIELD_NOT_ALLOWED"
+                        .equals(e.errorCode())) {
+            return new Refused(e.getMessage(), 400);
+        }
+        return new Refused(fallback, 403);
+    }
+
     private RecordPage queryPage(ActorContext actor,
                                  String sourceKey,
                                  RecordQuery.FilterNode filter,
@@ -1039,15 +1063,8 @@ public final class ReportDatasetResolver {
             // Cursor hong / khoa loc-sap xep khong hop le la loi
             // yeu cau (400), khong phai thieu quyen: frontend chi
             // fallback mau khi 403.
-            // Ma loi recordstore (ErrorCodes) so bang chuoi de
-            // khong tang coupling report->recordstore.
-            if ("RECORD_VALIDATION_FAILED".equals(e.errorCode())
-                    || "RECORD_QUERY_FIELD_NOT_ALLOWED"
-                            .equals(e.errorCode())) {
-                throw new Refused(e.getMessage(), 400);
-            }
-            throw new Refused(
-                    "Không đọc được nguồn dữ liệu báo cáo", 403);
+            throw refusedFrom(e,
+                    "Không đọc được nguồn dữ liệu báo cáo");
         }
     }
 
@@ -1485,10 +1502,26 @@ public final class ReportDatasetResolver {
             throw new Refused(
                     "Nguồn dữ liệu phải là khoá đã đăng ký");
         }
-        return recordStore.definition(actor, sourceKey)
-                .orElseThrow(() -> new Refused(
-                        "Nguồn dữ liệu không tồn tại hoặc không có"
-                                + " quyền: " + sourceKey, 404));
+        try {
+            return recordStore.definition(actor, sourceKey)
+                    .orElseThrow(() -> new Refused(
+                            "Nguồn dữ liệu không tồn tại hoặc"
+                                    + " không có quyền: "
+                                    + sourceKey, 404));
+        } catch (RecordStoreException e) {
+            // QA gate 2026-12-26 F4: on a profile without the
+            // record store (H2/dev) definition() throws instead
+            // of returning empty, which surfaced as a raw 500.
+            // Not-found stays the unified 404; store
+            // unavailability is a sanitized 503.
+            if ("RECORD_NOT_FOUND".equals(e.errorCode())) {
+                throw new Refused(
+                        "Nguồn dữ liệu không tồn tại hoặc không"
+                                + " có quyền: " + sourceKey, 404);
+            }
+            throw new Refused(
+                    "Nguồn dữ liệu tạm thời không khả dụng", 503);
+        }
     }
 
     private CompiledAccess authorize(ActorContext actor,
