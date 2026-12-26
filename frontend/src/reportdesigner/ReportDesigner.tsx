@@ -48,6 +48,7 @@ import { ExpressionBuilder } from "./ExpressionBuilder";
 import { useModalFocusTrap } from "./modalFocusTrap";
 import { TableWizard } from "./TableWizard";
 import PagelessViewer from "./PagelessViewer";
+import { displayModeOf, mergeCellPlan } from "./groupDisplay";
 import { parseRichText } from "./elementRender";
 import type { PagelessFeedFn } from "./pagelessWindow";
 import {
@@ -733,8 +734,48 @@ export default function ReportDesigner({
           color: tStyle.headerColor,
           fontWeight: tStyle.headerBold ? 700 : 400,
         } as React.CSSProperties;
+        // Grouped sample: rows 0-1 are one group, row 2 the next.
+        // MERGE_ROWS shows the rowspan + subtotal + note closing the
+        // first group inside the table; MASTER_DETAIL keeps its
+        // header/footer in the group bands around the detail band.
+        const canvasGroups = value.groups ?? [];
+        const innermost = canvasGroups[canvasGroups.length - 1];
+        const mergeMode = !!innermost
+          && displayModeOf(innermost) === "MERGE_ROWS";
+        const mergeKeys = mergeMode
+          ? (innermost.mergeColumnKeys ?? []).filter((key) =>
+              leaves.some((leaf) => leaf.key === key))
+          : [];
+        const samplePlan = mergeCellPlan(
+          [0, 1, 2].map((row) => Object.fromEntries(
+            mergeKeys.map((key) => [key, row < 2 ? "g1" : "g2"]))),
+          mergeKeys);
+        const groupFieldKeys = new Set(
+          canvasGroups.map((g) => g.field));
+        const noteText = (() => {
+          if (!mergeMode || !innermost) return "";
+          const footer = value.bands.find((b) =>
+            b.type === "GROUP_FOOTER" && b.groupKey === innermost.key);
+          const subtotalText = element.table?.groupFooterLabel?.text
+            ?? t('reportDesigner.groupSubtotal');
+          const text = (footer?.elements ?? [])
+            .filter((el) => el.type === "TEXT" && el.text
+              && !el.text.includes(subtotalText))
+            .map((el) => el.text as string).join(" ");
+          return text.replace(
+            /\{\{\s*([A-Za-z][A-Za-z0-9_]{0,63})\s*\}\}/g,
+            (_m, key: string) => {
+              const f = value.dataset.fields.find(
+                (x) => x.key === key);
+              return f ? sampleValue(f, 0) : "";
+            });
+        })();
+        const groupFooterSpan = Math.max(1, Math.min(leaves.length,
+          element.table?.groupFooterLabel?.colSpan ?? 1));
         return (
-          <span className={`rd-table border-${tStyle.borderPreset.toLowerCase()}`}
+          <span data-display-mode={innermost
+              ? displayModeOf(innermost) : undefined}
+            className={`rd-table border-${tStyle.borderPreset.toLowerCase()}`}
             style={{
               ["--rd-border" as string]:
                 `${tStyle.borderWidthPt}px ${tStyle.borderStyle.toLowerCase()} ${tStyle.borderColor}`,
@@ -787,7 +828,8 @@ export default function ReportDesigner({
                 </span>
               ))}
             </span>
-            {(hasFooter ? [0, 1] : [0, 1, 2]).map((row) => (
+            {(hasFooter && !mergeMode ? [0, 1] : [0, 1, 2])
+              .flatMap((row) => [
               <span key={row} className="rd-table-row rd-table-sample"
                 style={{
                   minHeight: element.table?.rows?.detail?.minHeightMm
@@ -807,14 +849,33 @@ export default function ReportDesigner({
                   const c = leaf.column;
                   const field = value.dataset.fields.find(
                     (f) => f.key === c.expression.ref);
-                  const text = field ? sampleValue(field, row)
+                  const groupedCell = mergeKeys.includes(leaf.key)
+                    || (!!c.expression.ref
+                      && groupFieldKeys.has(c.expression.ref));
+                  const text = field
+                    ? sampleValue(field,
+                        groupedCell && canvasGroups.length
+                          ? (row < 2 ? 0 : 2) : row)
                     : previewExpression(value, c.expression).text;
+                  const mergeCell = samplePlan[row]?.[leaf.key];
+                  if (mergeCell?.hidden) {
+                    return (
+                      <span key={leaf.key} data-col-key={leaf.key}
+                        data-merge-continue="" aria-hidden
+                        className="rd-cell-merged-continue"
+                        style={{ width: pct(leaf.widthMm) }} />
+                    );
+                  }
                   return (
                     <span key={leaf.key} data-col-key={leaf.key}
+                      data-merge-rowspan={mergeCell && mergeCell.span > 1
+                        ? mergeCell.span : undefined}
                       title={text}
-                      className={leaf.numeric ? "rd-cell-num"
+                      className={(leaf.numeric ? "rd-cell-num"
                         : leaf.wrap ? "rd-cell-wrap"
-                        : "rd-cell-ellipsis"}
+                        : "rd-cell-ellipsis")
+                        + (mergeCell && mergeCell.span > 1
+                          ? " rd-cell-merged" : "")}
                       style={{
                         width: pct(leaf.widthMm),
                         textAlign: leaf.align.toLowerCase() as
@@ -825,8 +886,44 @@ export default function ReportDesigner({
                     </span>
                   );
                 })}
-              </span>
-            ))}
+              </span>,
+              ...(mergeMode && row === 1 ? [
+                <span key="group-subtotal"
+                  data-group-subtotal={innermost?.key}
+                  className="rd-table-row rd-table-foot"
+                  style={{ background: tStyle.footerBackgroundColor,
+                    fontWeight: tStyle.footerBold ? 700 : 400 }}>
+                  <span data-col-key="__group_footer_label"
+                    className="rd-cell-ellipsis"
+                    style={{ width: pct(layout.rowNumberMm + leaves
+                      .slice(0, groupFooterSpan)
+                      .reduce((sum, leaf) => sum + leaf.widthMm, 0)) }}>
+                    {element.table?.groupFooterLabel?.text
+                      ?? t('reportDesigner.groupSubtotal')}
+                  </span>
+                  {leaves.slice(groupFooterSpan).map((leaf) => (
+                    <span key={leaf.key} data-col-key={leaf.key}
+                      className={leaf.numeric ? "rd-cell-num"
+                        : "rd-cell-ellipsis"}
+                      style={{ width: pct(leaf.widthMm),
+                        textAlign: leaf.align.toLowerCase() as
+                          "left" | "center" | "right" | "justify" }}>
+                      {leaf.column.groupFooterExpression
+                        || leaf.column.footerExpression
+                        ? footerSample(value, leaf.column) : ""}
+                    </span>
+                  ))}
+                </span>,
+                ...(noteText ? [
+                  <span key="group-note"
+                    data-group-note={innermost?.key}
+                    className="rd-table-row rd-table-group-note">
+                    <span className="rd-cell-wrap"
+                      style={{ width: "100%" }}>{noteText}</span>
+                  </span>,
+                ] : []),
+              ] : []),
+              ])}
             {hasFooter && (
               <span className="rd-table-row rd-table-foot"
                 style={{
@@ -2319,6 +2416,8 @@ export default function ReportDesigner({
           options={value.dataset.fields
             .filter((f) => !(value.groups ?? [])
               .some((g, i) => g.field === f.key && i !== level))
+            .filter((f) => !f.sensitive
+              || (value.groups ?? [])[level]?.field === f.key)
             .map((f) => ({ value: f.key, label: f.label }))}
           onChange={(fieldKey) => {
             const fields = (value.groups ?? []).map((g) => g.field);
@@ -2379,8 +2478,65 @@ export default function ReportDesigner({
         : undefined,
       { id: "data.sort", changed: (value.dataset.sort ?? []).some(
           (s) => !(value.groups ?? []).some((g) => g.field === s.field)) })}
-      {(value.groups ?? []).map((group) => (
+      {(value.groups ?? []).map((group, groupIndex) => (
         <div key={group.key} className="rd-checks">
+          <Select size="small" disabled={locked}
+            aria-label={t('reportDesigner.groupDisplayMode',
+              [groupIndex + 1])}
+            value={displayModeOf(group)}
+            options={[
+              { value: "MASTER_DETAIL",
+                label: t('reportDesigner.groupDisplayMasterDetail') },
+              { value: "MERGE_ROWS",
+                label: t('reportDesigner.groupDisplayMergeRows') },
+            ]}
+            onChange={(displayMode) => {
+              const columns = (value.bands
+                .find((b) => b.type === "DETAIL")?.elements
+                .find((e) => e.type === "TABLE")?.table?.columns ?? [])
+                .filter((c) => c.visible !== false && !c.dynamic
+                  && c.expression?.kind === "FIELD"
+                  && !value.dataset.fields.find(
+                    (f) => f.key === c.expression.ref)?.sensitive);
+              const fallback = columns.find(
+                (c) => c.expression.ref === group.field)?.key
+                ?? columns[0]?.key;
+              emit({
+                ...value,
+                groups: (value.groups ?? []).map((g) =>
+                  g.key === group.key ? {
+                    ...g,
+                    displayMode: displayMode as
+                      "MASTER_DETAIL" | "MERGE_ROWS",
+                    mergeColumnKeys: displayMode === "MERGE_ROWS"
+                      ? (g.mergeColumnKeys?.length
+                          ? g.mergeColumnKeys
+                          : fallback ? [fallback] : [])
+                      : undefined,
+                  } : g),
+              });
+            }} />
+          {displayModeOf(group) === "MERGE_ROWS" && (
+            <Select size="small" mode="multiple" disabled={locked}
+              aria-label={t('reportDesigner.groupMergeColumns')}
+              placeholder={t(
+                'reportDesigner.groupMergeColumnsPlaceholder')}
+              value={group.mergeColumnKeys ?? []}
+              options={(value.bands
+                .find((b) => b.type === "DETAIL")?.elements
+                .find((e) => e.type === "TABLE")?.table?.columns ?? [])
+                .filter((c) => c.visible !== false && !c.dynamic
+                  && c.expression?.kind === "FIELD"
+                  && !value.dataset.fields.find(
+                    (f) => f.key === c.expression.ref)?.sensitive)
+                .map((c) => ({ value: c.key, label: c.label }))}
+              onChange={(mergeColumnKeys) => emit({
+                ...value,
+                groups: (value.groups ?? []).map((g) =>
+                  g.key === group.key
+                    ? { ...g, mergeColumnKeys } : g),
+              })} />
+          )}
           <Checkbox disabled={locked} checked={group.repeatHeader ?? true}
             onChange={(e) => emit({
               ...value,

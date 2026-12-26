@@ -127,7 +127,7 @@ describe("pageless CSS wrap/sticky", () => {
     expect(css).toContain("position: sticky; top: 0; z-index: 3");
     expect(viewer).toContain("reportPanels.pagelessRegionLabel");
     expect(viewer).toContain("aria-rowcount={totalRows}");
-    expect(viewer).toContain("aria-rowindex={win.start + i + 1}");
+    expect(viewer).toContain("aria-rowindex={rowIndex + 1}");
     expect(viewer).toContain("data-spacer");
   });
 });

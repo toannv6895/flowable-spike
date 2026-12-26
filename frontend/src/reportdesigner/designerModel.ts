@@ -22,6 +22,7 @@ import {
 } from "./reportTypes";
 import { intlLocale } from "../i18n";
 import { solveTableLayout } from "./columnLayout";
+import { validateGroupDisplay } from "./groupDisplay";
 import { modelMessages } from "./messages/modelMessages";
 import {
   liveArray, liveRecord, modelT, type ModelMessageKey,
@@ -1232,12 +1233,20 @@ export function setGroups(
     .filter((key) => def.dataset.fields.some((f) => f.key === key));
   const groups: ReportGroup[] = fields.map((fieldKey, i) => {
     const existing = (def.groups ?? []).find((g) => g.field === fieldKey);
-    return existing ?? {
+    if (existing) return existing;
+    // Changing the field at a level keeps that level display mode
+    // and merge columns (validator re-checks them fail-closed).
+    const previous = (def.groups ?? [])[i];
+    return {
       key: groupKeyFor(fieldKey, i), field: fieldKey,
       label: fieldLabel(def, fieldKey), repeatHeader: true,
       startNewPage: !!def.dataset.detail,
       pageBreakPolicy: def.dataset.detail
         ? "NEW_PAGE_PER_GROUP" : "CONTINUOUS",
+      ...(previous?.displayMode
+        ? { displayMode: previous.displayMode,
+            mergeColumnKeys: previous.mergeColumnKeys }
+        : {}),
     };
   });
   const sort = [
@@ -1786,6 +1795,28 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
         message: modelT("reportDesigner.validateGroupSort") });
     }
   });
+  // Group display contract (displayMode/mergeColumnKeys), mirror of
+  // the server validator: unknown mode, masked group/merge field,
+  // empty/stale/duplicate/hidden merge columns all fail closed.
+  for (const issue of validateGroupDisplay(def)) {
+    const group = groups[issue.groupIndex];
+    const message = issue.code === "GROUP_DISPLAY_MODE"
+      ? modelT("reportDesigner.validateGroupDisplayMode",
+          [issue.groupIndex + 1])
+      : issue.code === "GROUP_MASKED"
+        ? modelT("reportDesigner.validateGroupMasked",
+            [fieldLabel(def, group?.field)])
+        : issue.code === "GROUP_MERGE_POSITION"
+          ? modelT("reportDesigner.validateGroupMergePosition")
+          : issue.code === "GROUP_MERGE_EMPTY"
+            ? modelT("reportDesigner.validateGroupMergeEmpty")
+            : issue.code === "GROUP_MERGE_STALE"
+              ? modelT("reportDesigner.validateGroupMergeStale")
+              : modelT("reportDesigner.validateGroupMergeColumn",
+                  [issue.columnKey ?? ""]);
+    issues.push({ code: issue.code, severity: "error",
+      property: "groups", message });
+  }
   for (const param of def.parameters ?? []) {
     if (!param.label.trim()) {
       issues.push({ code: "PARAM_LABEL", severity: "error", property: "parameters",
