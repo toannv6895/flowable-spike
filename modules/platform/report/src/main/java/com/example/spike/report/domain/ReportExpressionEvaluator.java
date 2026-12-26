@@ -156,6 +156,11 @@ public final class ReportExpressionEvaluator {
                 yield propagate(value, null, () -> TypedValue.of(
                         ReportMath.formatNumber(value.value(), "#,##0")));
             }
+            case "AMOUNT_WORDS_VI" -> {
+                TypedValue value = evaluateTyped(args.get(0), ctx);
+                yield propagate(value, null, () -> TypedValue.of(
+                        ReportMath.amountWordsVi(value.value())));
+            }
             case "FORMAT_DATE" -> {
                 TypedValue value = evaluateTyped(args.get(0), ctx);
                 yield propagate(value, null, () -> value.value() == null

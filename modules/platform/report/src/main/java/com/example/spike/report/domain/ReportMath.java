@@ -144,6 +144,105 @@ public final class ReportMath {
         return a == null ? b == null : a.equals(b);
     }
 
+    private static final String[] VI_DIGITS = {"không", "một", "hai",
+            "ba", "bốn", "năm", "sáu", "bảy", "tám", "chín"};
+    private static final String[] VI_SCALES = {"", "nghìn", "triệu",
+            "tỷ", "nghìn tỷ", "triệu tỷ", "tỷ tỷ"};
+
+    /**
+     * Số tiền bằng chữ tiếng Việt cho hoá đơn/phiếu thu-chi/giấy báo
+     * nợ: làm tròn nửa lên tới đồng, âm đọc "Âm ...", 0 đọc
+     * "Không đồng", quy tắc lẻ/mốt/lăm và "không trăm" ở nhóm giữa
+     * (vd 4.016.200 -&gt; "Bốn triệu không trăm mười sáu nghìn hai
+     * trăm đồng"). Null/không phải số/quá lớn trả null (fail-closed,
+     * không in chữ sai). Tối đa 10^21-1 (7 nhóm ba chữ số).
+     */
+    public static String amountWordsVi(Object value) {
+        BigDecimal x = ReportExpressionEvaluator.decimal(value);
+        if (x == null || !bounded(x)) {
+            return null;
+        }
+        java.math.BigInteger n = x.setScale(0,
+                java.math.RoundingMode.HALF_UP).toBigInteger();
+        if (n.signum() == 0) {
+            return "Không đồng";
+        }
+        boolean negative = n.signum() < 0;
+        n = n.abs();
+        java.util.List<Integer> groups = new java.util.ArrayList<>();
+        java.math.BigInteger thousand = java.math.BigInteger.valueOf(1000);
+        while (n.signum() > 0) {
+            java.math.BigInteger[] qr = n.divideAndRemainder(thousand);
+            groups.add(qr[1].intValue());
+            n = qr[0];
+        }
+        if (groups.size() > VI_SCALES.length) {
+            return null;
+        }
+        StringBuilder out = new StringBuilder();
+        for (int i = groups.size() - 1; i >= 0; i--) {
+            int group = groups.get(i);
+            if (group == 0) {
+                continue;
+            }
+            if (out.length() > 0) {
+                out.append(' ');
+            }
+            out.append(viGroup(group, i == groups.size() - 1));
+            if (!VI_SCALES[i].isEmpty()) {
+                out.append(' ').append(VI_SCALES[i]);
+            }
+        }
+        String words = out.toString();
+        words = Character.toUpperCase(words.charAt(0))
+                + words.substring(1) + " đồng";
+        return negative ? "Âm " + Character.toLowerCase(words.charAt(0))
+                + words.substring(1) : words;
+    }
+
+    private static String viGroup(int group, boolean leading) {
+        int hundreds = group / 100;
+        int tens = (group % 100) / 10;
+        int ones = group % 10;
+        StringBuilder out = new StringBuilder();
+        if (hundreds > 0) {
+            out.append(VI_DIGITS[hundreds]).append(" trăm");
+        } else if (!leading) {
+            out.append("không trăm");
+        }
+        if (tens == 0) {
+            if (ones > 0) {
+                if (out.length() > 0) {
+                    out.append(" lẻ ");
+                }
+                out.append(VI_DIGITS[ones]);
+            }
+        } else if (tens == 1) {
+            if (out.length() > 0) {
+                out.append(' ');
+            }
+            out.append("mười");
+            if (ones == 5) {
+                out.append(" lăm");
+            } else if (ones > 0) {
+                out.append(' ').append(VI_DIGITS[ones]);
+            }
+        } else {
+            if (out.length() > 0) {
+                out.append(' ');
+            }
+            out.append(VI_DIGITS[tens]).append(" mươi");
+            if (ones == 1) {
+                out.append(" mốt");
+            } else if (ones == 5) {
+                out.append(" lăm");
+            } else if (ones > 0) {
+                out.append(' ').append(VI_DIGITS[ones]);
+            }
+        }
+        return out.toString();
+    }
+
     public static String formatNumber(Object value, String pattern) {
         BigDecimal x = ReportExpressionEvaluator.decimal(value);
         if (x == null) {
