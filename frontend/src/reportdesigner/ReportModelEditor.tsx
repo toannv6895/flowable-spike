@@ -18,8 +18,8 @@ import {
 } from "./designerModel";
 import {
   downloadBlob, fetchPagelessRows, fetchReportAcl,
-  fetchReportDataset, parseReportDefinition, printBlob,
-  publishReport, renderReport, renderReportWithMeta,
+  fetchReportDataset, fetchReportVersions, parseReportDefinition,
+  printBlob, publishReport, renderReport, renderReportWithMeta,
   replaceReportAcl, saveReportDraft,
 } from "./reportApi";
 import { sampleValue } from "./designerModel";
@@ -379,6 +379,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
       onChange={setDefinition}
       onSave={() => void save().catch(() => undefined)}
       onPublish={() => void publish()}
+      onLoadVersions={() => fetchReportVersions(identity, definition.key)}
       dirty={dirty}
       saving={saving}
       onPreview={(def, parameters) => void preview(def, parameters)}

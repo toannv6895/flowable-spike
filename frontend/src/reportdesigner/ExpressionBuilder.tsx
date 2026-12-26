@@ -10,6 +10,7 @@ import {
 } from "./designerModel";
 import type { Expression, ReportDefinition } from "./reportTypes";
 import { useModalFocusTrap } from "./modalFocusTrap";
+import { expressionCompletions, type ExprCompletion } from "./designerUx";
 import { t, useLocale } from "../i18n";
 
 /**
@@ -118,6 +119,8 @@ export function ExpressionBuilder({ open, def, initial, title,
   const [mode, setMode] = useState<Mode>("field");
   const [draft, setDraft] = useState<Expression>({ kind: "FIELD", ref: "" });
   const [query, setQuery] = useState("");
+  const [completionQuery, setCompletionQuery] = useState("");
+  const [completionIndex, setCompletionIndex] = useState(0);
 
   useEffect(() => {
     if (!open) return;
@@ -125,6 +128,8 @@ export function ExpressionBuilder({ open, def, initial, title,
     setDraft(initial ? JSON.parse(JSON.stringify(initial)) as Expression
       : { kind: "FIELD", ref: def.dataset.fields[0]?.key ?? "" });
     setQuery("");
+    setCompletionQuery("");
+    setCompletionIndex(0);
   }, [open, initial, def.dataset.fields]);
 
   const switchMode = (next: Mode) => {
@@ -176,6 +181,80 @@ export function ExpressionBuilder({ open, def, initial, title,
   const preview = useMemo(() => previewExpression(def, draft), [def, draft]);
   const valid = !preview.error;
 
+  const completions = expressionCompletions(
+    def, completionQuery, allowAggregate);
+  const applyCompletion = (item: ExprCompletion) => {
+    setDraft(item.expression);
+    setMode(item.kind === "function" ? "function"
+      : item.kind === "parameter" ? "parameter"
+        : item.kind === "variable" ? "variable" : "field");
+    setCompletionQuery("");
+    setCompletionIndex(0);
+  };
+  const completionBox = (
+    <div className="rd-expr-completion">
+      <Input size="small" allowClear
+        prefix={<SearchOutlined aria-hidden />}
+        placeholder={t('reportPanels.exprCompletion')}
+        aria-label={t('reportPanels.exprCompletion')}
+        role="combobox" aria-expanded={completionQuery.length > 0}
+        aria-controls="rd-expr-completion-list"
+        aria-activedescendant={completions[completionIndex]
+          ? `rd-expr-completion-${completionIndex}` : undefined}
+        value={completionQuery}
+        onChange={(e) => {
+          setCompletionQuery(e.target.value);
+          setCompletionIndex(0);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown") {
+            e.preventDefault();
+            setCompletionIndex((i) =>
+              Math.min(i + 1, completions.length - 1));
+          } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            setCompletionIndex((i) => Math.max(i - 1, 0));
+          } else if (e.key === "Enter"
+            && completions[completionIndex]) {
+            e.preventDefault();
+            applyCompletion(completions[completionIndex]);
+          } else if (e.key === "Escape") {
+            setCompletionQuery("");
+          }
+        }} />
+      {completionQuery && (
+        <div id="rd-expr-completion-list" role="listbox"
+          aria-label={t('reportPanels.exprCompletionList')}
+          className="rd-expr-completion-list">
+          {completions.length === 0 && (
+            <p className="rd-muted">
+              {t('reportPanels.exprNoCompletion')}
+            </p>
+          )}
+          {completions.map((item, i) => (
+            <button key={`${item.kind}-${item.key}`} type="button"
+              id={`rd-expr-completion-${i}`} role="option"
+              aria-selected={i === completionIndex}
+              className={`rd-expr-fn${i === completionIndex ? " active" : ""}`}
+              onMouseEnter={() => setCompletionIndex(i)}
+              onClick={() => applyCompletion(item)}>
+              {item.kind === "function"
+                ? <FunctionOutlined aria-hidden />
+                : item.kind === "parameter"
+                  ? <SlidersOutlined aria-hidden />
+                  : <DatabaseOutlined aria-hidden />}
+              <span className="rd-expr-fn-main">
+                <strong>{item.label}</strong>
+                {item.detail && <small>{item.detail}</small>}
+              </span>
+              <span className="rd-field-type">{item.kind}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
   const catalog = (
     <div className="rd-expr-catalog">
       <Input size="small" allowClear prefix={<SearchOutlined aria-hidden />}
@@ -223,6 +302,7 @@ export function ExpressionBuilder({ open, def, initial, title,
         </Button>,
       ]}>
       <div className="rd-expr">
+        {completionBox}
         <Segmented block value={mode} aria-label={t('reportPanels.expressionKind')}
           onChange={(v) => switchMode(v as Mode)}
           options={MODES.filter((m) =>
