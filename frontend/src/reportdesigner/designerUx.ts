@@ -2,6 +2,7 @@ import {
   FUNCTION_CATALOG, allDatasetFields, buildTableElement, normalizeSearch,
   updateElement, type ElementRef,
 } from "./designerModel";
+import { repairTableReferences } from "./tableOps";
 import {
   DEFAULT_TABLE_FONT_PT, mm,
   type Expression, type ReportDefinition, type TableStyleProps,
@@ -69,7 +70,11 @@ export function dropFieldOnElement(
       };
       return {
         def: updateElement(def, ref.bandKey, ref.elementKey, {
-          table: { ...table, columns: [...table.columns, column] },
+          // Integrator wiring (F x G): appending a column must
+          // keep columnGroups/footer-label spans valid, same
+          // repair the table column actions apply.
+          table: repairTableReferences(
+            { ...table, columns: [...table.columns, column] }),
         }),
         action: "column-added",
       };

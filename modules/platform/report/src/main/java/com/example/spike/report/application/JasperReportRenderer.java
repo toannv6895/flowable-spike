@@ -1432,6 +1432,38 @@ public final class JasperReportRenderer {
                     // ke ca sau khoang trang/control.
                     config.setDetectCellType(true);
                     config.setWhitePageBackground(false);
+                    // Print setup that a real spreadsheet honours
+                    // (QA gate 2026-12-26 F1): fill ignores
+                    // pagination, so the sheet page format is one
+                    // tall page and Jasper cannot derive a paper
+                    // size -- Calc/Excel then default to Letter
+                    // with zero margins and clip the amount
+                    // column. Restore the authored page geometry
+                    // from the print (width/orientation/margins
+                    // already reflect any landscape flip) and fit
+                    // to one page wide, as tall as needed.
+                    config.setIgnorePageMargins(false);
+                    config.setFitWidth(1);
+                    config.setFitHeight(0);
+                    int[] paper = paperSizePt(print);
+                    config.setPrintPageWidth(paper[0]);
+                    config.setPrintPageHeight(paper[1]);
+                    if (print.getTopMargin() != null) {
+                        config.setPrintPageTopMargin(
+                                print.getTopMargin());
+                    }
+                    if (print.getBottomMargin() != null) {
+                        config.setPrintPageBottomMargin(
+                                print.getBottomMargin());
+                    }
+                    if (print.getLeftMargin() != null) {
+                        config.setPrintPageLeftMargin(
+                                print.getLeftMargin());
+                    }
+                    if (print.getRightMargin() != null) {
+                        config.setPrintPageRightMargin(
+                                print.getRightMargin());
+                    }
                     exporter.setConfiguration(config);
                     exporter.exportReport();
                 }
@@ -1441,8 +1473,14 @@ public final class JasperReportRenderer {
                             new SimpleExporterInput(print));
                     exporter.setExporterOutput(
                             new SimpleOutputStreamExporterOutput(out));
-                    exporter.setConfiguration(
-                            new SimpleDocxReportConfiguration());
+                    SimpleDocxReportConfiguration config =
+                            new SimpleDocxReportConfiguration();
+                    // QA gate 2026-12-26 F2: exact row height
+                    // clips wrapped cell text in Writer/Word when
+                    // their font metrics differ from fill metrics;
+                    // flexible height lets the row grow (atLeast).
+                    config.setFlexibleRowHeight(true);
+                    exporter.setConfiguration(config);
                     exporter.exportReport();
                 }
             }
@@ -1461,6 +1499,30 @@ public final class JasperReportRenderer {
                 filled.virtualizer().cleanup();
             }
         }
+    }
+
+    /**
+     * Authored paper size in points for XLSX print setup. The
+     * print width/orientation survive ignore-pagination fill;
+     * the height does not (one tall page), so match the width
+     * against the supported sizes (A4/A5/Letter, either
+     * orientation) and return the paired dimension. Unknown
+     * widths keep the print width with an A4-ratio height so
+     * fit-to-width still applies instead of Letter defaults.
+     */
+    private static int[] paperSizePt(JasperPrint print) {
+        int width = print.getPageWidth();
+        int[][] sizes = {{595, 842}, {420, 595}, {612, 792}};
+        for (int[] size : sizes) {
+            if (Math.abs(width - size[0]) <= 2) {
+                return new int[]{size[0], size[1]};
+            }
+            if (Math.abs(width - size[1]) <= 2) {
+                return new int[]{size[1], size[0]};
+            }
+        }
+        return new int[]{width,
+                (int) Math.round(width * 297.0 / 210.0)};
     }
 
     /**
