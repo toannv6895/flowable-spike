@@ -3,6 +3,7 @@ package com.example.spike.report.domain;
 import net.sf.jasperreports.charts.JRChart;
 import net.sf.jasperreports.charts.JRChartCustomizer;
 import org.jfree.chart.JFreeChart;
+import org.jfree.chart.axis.CategoryLabelPositions;
 import org.jfree.chart.plot.CategoryPlot;
 import org.jfree.chart.plot.PiePlot;
 import org.jfree.chart.plot.RingPlot;
@@ -72,6 +73,23 @@ public final class ReportChartCustomizers {
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException(
                     "REPORT_CHART_DOUGHNUT: không dựng được biểu đồ vành", e);
+        }
+    }
+
+    /** Category labels: rotate instead of ellipsis truncation. */
+    public static final class CategoryLabels
+            implements JRChartCustomizer {
+        @Override
+        public void customize(JFreeChart chart, JRChart jrChart) {
+            if (chart.getPlot() instanceof CategoryPlot plot) {
+                plot.getDomainAxis().setTickLabelFont(
+                        new Font("DejaVu Sans", Font.PLAIN, 7));
+                plot.getDomainAxis().setMaximumCategoryLabelLines(3);
+                plot.getDomainAxis().setCategoryLabelPositions(
+                        CategoryLabelPositions.UP_45);
+                plot.getRangeAxis().setTickLabelFont(
+                        new Font("DejaVu Sans", Font.PLAIN, 8));
+            }
         }
     }
 

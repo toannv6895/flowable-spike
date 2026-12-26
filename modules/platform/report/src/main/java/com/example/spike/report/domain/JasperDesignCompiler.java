@@ -25,6 +25,8 @@ import net.sf.jasperreports.crosstabs.design.JRDesignCrosstabRowGroup;
 import net.sf.jasperreports.crosstabs.type.CrosstabTotalPositionEnum;
 import net.sf.jasperreports.engine.JRException;
 import net.sf.jasperreports.engine.design.JRDesignBand;
+import net.sf.jasperreports.engine.design.JRDesignDataset;
+import net.sf.jasperreports.engine.design.JRDesignDatasetRun;
 import net.sf.jasperreports.engine.design.JRDesignBreak;
 import net.sf.jasperreports.engine.design.JRDesignConditionalStyle;
 import net.sf.jasperreports.engine.design.JRDesignElement;
@@ -1459,21 +1461,63 @@ public final class JasperDesignCompiler {
         if (title != null && !title.isBlank()) {
             jr.setTitleExpression(expression(literal(title)));
         }
-        String category = compileExpr(map(chart.get("categoryExpression")));
-        String value = compileExpr(map(chart.get("valueExpression")));
+        // Renderer aggregates authorised rows by category (first
+        // appearance order, duplicate categories summed) into a
+        // hidden subdataset. Feeding the main dataset directly
+        // made Jasper increment semantics drop all but the last
+        // row (REPORT) or crash/overwrite on duplicate pie/
+        // category keys (NONE); the subdataset has one row per
+        // category, so every month/product prints exactly once.
+        String key = str(element.get("key")) == null
+                ? "chart" : str(element.get("key"));
+        String datasetName = "__chart_"
+                + key.replaceAll("[^A-Za-z0-9_]", "_");
+        if (!ctx.design().getDatasetMap().containsKey(datasetName)) {
+            try {
+                JRDesignDataset sub = new JRDesignDataset(false);
+                sub.setName(datasetName);
+                JRDesignField categoryField = new JRDesignField();
+                categoryField.setName("__category");
+                categoryField.setValueClass(String.class);
+                sub.addField(categoryField);
+                JRDesignField valueField = new JRDesignField();
+                valueField.setName("__value");
+                valueField.setValueClass(BigDecimal.class);
+                sub.addField(valueField);
+                ctx.design().addDataset(sub);
+            } catch (JRException e) {
+                throw new IllegalStateException(
+                        "REPORT_CHART_DATASET: không dựng được "
+                                + "dữ liệu biểu đồ", e);
+            }
+        }
+        JRDesignDatasetRun run = new JRDesignDatasetRun();
+        run.setDatasetName(datasetName);
+        run.setDataSourceExpression(
+                expression("$P{__chartdata_" + key + "}"));
+        String category = "$F{__category}";
+        String value = "$F{__value}";
         if (jrType == ChartTypeEnum.PIE) {
             JRDesignPieDataset dataset = new JRDesignPieDataset(null);
             aggregateDataset(dataset);
+            dataset.setDatasetRun(run);
             dataset.setKeyExpression(expression(category));
             dataset.setValueExpression(expression(value));
             dataset.setLabelExpression(expression(category));
             jr.setDataset(dataset);
             if ("DOUGHNUT".equals(chartType)) {
-                jr.setCustomizerClass(DOMAIN + "ReportChartCustomizers$Doughnut");
+                jr.setCustomizerClass(DOMAIN + "ReportChartCustomizers" + (char) 36 + "Doughnut");
             }
         } else {
-            jr.setDataset(categoryDataset(category, value,
-                    title == null || title.isBlank() ? "Giá trị" : title));
+            JRDesignCategoryDataset dataset = categoryDataset(
+                    category, value,
+                    title == null || title.isBlank()
+                            ? "Giá trị" : title);
+            dataset.setDatasetRun(run);
+            jr.setDataset(dataset);
+            jr.setCustomizerClass(DOMAIN
+                    + "ReportChartCustomizers" + (char) 36
+                    + "CategoryLabels");
         }
         return jr;
     }
@@ -1602,7 +1646,7 @@ public final class JasperDesignCompiler {
     }
 
     private static void aggregateDataset(JRDesignElementDataset dataset) {
-        dataset.setIncrementType(IncrementTypeEnum.REPORT);
+        dataset.setIncrementType(IncrementTypeEnum.NONE);
         dataset.setResetType(DatasetResetTypeEnum.REPORT);
     }
 
@@ -3031,8 +3075,19 @@ public final class JasperDesignCompiler {
         if (table == null || !hasFooter(table, "footerExpression")) {
             return existing;
         }
-        return mergeBelow(existing,
-                tableFooterBand(ctx, table, false, null));
+        JRDesignBand footer = tableFooterBand(ctx, table, false,
+                null);
+        boolean aggregate = java.util.Arrays.stream(
+                        existing.getElements())
+                .anyMatch(e -> e instanceof JRDesignChart)
+                && java.util.Arrays.stream(existing.getElements())
+                        .noneMatch(e -> e instanceof JRDesignCrosstab);
+        // A chart in SUMMARY must not split the table
+        // from its grand-total row: footer first, then the
+        // authored summary aggregate. Plain authored summary
+        // text keeps its authored order before the footer.
+        return aggregate ? mergeBelow(footer, existing)
+                : mergeBelow(existing, footer);
     }
 
     private JRDesignBand mergeGroupFooter(Ctx ctx, JRDesignBand existing,
@@ -3421,6 +3476,9 @@ public final class JasperDesignCompiler {
                             != null) {
                 addHidden(design, "__map_" + key,
                         java.awt.image.BufferedImage.class);
+            } else if ("CHART".equals(type)) {
+                addHidden(design, "__chartdata_" + key,
+                        net.sf.jasperreports.engine.JRDataSource.class);
             } else if ("SUBREPORT".equals(type)) {
                 addHidden(design, "__sub_" + key,
                         net.sf.jasperreports.engine.JasperReport.class);

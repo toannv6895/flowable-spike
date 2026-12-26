@@ -25,6 +25,7 @@ import com.example.spike.report.domain.ReportFinalTotals;
 import com.example.spike.report.domain.ReportContentProfile;
 import com.example.spike.report.domain.ReportFlowLayout;
 import com.example.spike.report.domain.ReportGroupMerge;
+import com.example.spike.report.domain.ReportExpressionEvaluator;
 
 import net.sf.jasperreports.engine.DefaultJasperReportsContext;
 import net.sf.jasperreports.engine.JRException;
@@ -1577,6 +1578,12 @@ public final class JasperReportRenderer {
                                                         "aggregation")))));
                     }
                 }
+                case "CHART" -> {
+                    Map<String, Object> spec = specOf(element,
+                            "chart");
+                    params.put("__chartdata_" + key,
+                            chartDataSource(spec, rows, params));
+                }
                 case "SUBREPORT" -> {
                     Map<String, Object> spec = specOf(element,
                             "subreport");
@@ -1628,6 +1635,53 @@ public final class JasperReportRenderer {
                 }
             }
         }
+    }
+
+    /**
+     * One row per chart category in first-appearance order,
+     * duplicate categories summed with BigDecimal. Category and
+     * value expressions evaluate per authorised row; masked or
+     * missing inputs refuse through the evaluator instead of
+     * printing a partial chart.
+     */
+    private static JRMapCollectionDataSource chartDataSource(
+            Map<String, Object> spec,
+            List<Map<String, Object>> rows,
+            Map<String, Object> params) {
+        Map<String, Object> categoryExpr = specOf(spec,
+                "categoryExpression");
+        Map<String, Object> valueExpr = specOf(spec,
+                "valueExpression");
+        ReportExpressionEvaluator evaluator =
+                new ReportExpressionEvaluator();
+        Map<String, java.math.BigDecimal> totals =
+                new java.util.LinkedHashMap<>();
+        for (Map<String, Object> row
+                : rows == null ? List.<Map<String, Object>>of()
+                        : rows) {
+            ReportExpressionEvaluator.Context ctx =
+                    new ReportExpressionEvaluator.Context(
+                            row, params, Map.of());
+            Object category = evaluator.evaluate(
+                    categoryExpr, ctx);
+            Object value = evaluator.evaluate(valueExpr, ctx);
+            String label = category == null
+                    ? "(Không có giá trị)"
+                    : String.valueOf(category);
+            java.math.BigDecimal amount = value instanceof Number n
+                    ? new java.math.BigDecimal(n.toString())
+                    : java.math.BigDecimal.ZERO;
+            totals.merge(label, amount,
+                    java.math.BigDecimal::add);
+        }
+        List<Map<String, ?>> data = new java.util.ArrayList<>();
+        totals.forEach((label, amount) -> {
+            Map<String, Object> point = new java.util.LinkedHashMap<>();
+            point.put("__category", label);
+            point.put("__value", amount);
+            data.add(point);
+        });
+        return new JRMapCollectionDataSource(data);
     }
 
     @SuppressWarnings("unchecked")

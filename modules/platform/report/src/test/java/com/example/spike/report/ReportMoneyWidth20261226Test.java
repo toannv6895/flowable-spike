@@ -684,8 +684,13 @@ class ReportMoneyWidth20261226Test {
         assertTrue(images >= 1, "chart renders as image");
         byte[] pdf = renderer.render(def, rows, Map.of(),
                 JasperReportRenderer.Format.PDF);
-        assertTrue(pdfText(pdf).contains("16.500.000.000"),
+        String pdfAll = pdfText(pdf);
+        assertTrue(pdfAll.contains("16.500.000.000"),
                 "PDF chart+table total");
+        assertTrue(pdfAll.contains("Tháng 1/2026")
+                        && pdfAll.contains("Tháng 12/2026"),
+                "chart dataset increments every row, not only "
+                        + "the last: " + pdfAll);
         evidence("money-width-pl-chart-table.pdf", pdf);
 
         Map<String, Object> invalid = plDefinition(true);
