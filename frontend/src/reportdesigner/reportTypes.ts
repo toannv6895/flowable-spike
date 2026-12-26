@@ -447,6 +447,8 @@ export type ReportParameter = {
 export type GroupPageBreakPolicy =
   | "CONTINUOUS" | "NEW_PAGE_PER_GROUP" | "KEEP_TOGETHER";
 
+export type GroupDisplayMode = "MASTER_DETAIL" | "MERGE_ROWS";
+
 export type ReportGroup = {
   key: string;
   field: string;
@@ -454,6 +456,14 @@ export type ReportGroup = {
   repeatHeader?: boolean;
   startNewPage?: boolean;
   pageBreakPolicy?: GroupPageBreakPolicy;
+  /** MASTER_DETAIL (default when absent): group value is a master
+   * header above its detail rows, group footer (Cộng) then group
+   * note (Ghi chú). MERGE_ROWS: flat table, mergeColumnKeys merge
+   * vertically (rowspan) over equal consecutive rows of the group. */
+  displayMode?: GroupDisplayMode;
+  /** Table column keys merged in MERGE_ROWS; must be absent/empty
+   * in MASTER_DETAIL (validator fail-closed both ways). */
+  mergeColumnKeys?: string[];
 };
 
 export type ReportVariable = {

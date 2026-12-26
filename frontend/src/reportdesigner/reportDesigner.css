@@ -429,6 +429,16 @@
 .rd-table-head > span { background: var(--ds-surface-2); font-weight: 600; }
 .rd-table-sample > span { color: var(--ds-text-muted); }
 .rd-table-foot > span { font-weight: 700; background: var(--ds-primary-tint); }
+.rd-table-row > span.rd-cell-merged {
+  align-self: stretch; white-space: normal; overflow-wrap: anywhere;
+}
+.rd-table-row > span.rd-cell-merged-continue {
+  border-top: 0; background: transparent;
+}
+.rd-table-group-note > span {
+  font-style: italic; color: var(--ds-text-muted);
+  white-space: normal; overflow-wrap: anywhere;
+}
 .rd-handle {
   position: absolute; width: 8px; height: 8px; z-index: 8;
   background: var(--ds-surface); border: 1px solid var(--ds-primary);
@@ -736,7 +746,37 @@
 .rd-pl-sort:focus-visible {
   outline: 2px solid var(--ds-primary); outline-offset: 2px;
 }
-.rd-pl-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.rd-pl-scroll {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ds-border-mid) transparent;
+  scrollbar-gutter: stable;
+}
+.rd-pl-scroll::-webkit-scrollbar { width: 8px; }
+.rd-pl-scroll::-webkit-scrollbar-thumb {
+  background: var(--ds-border-mid); border-radius: 999px;
+  border: 2px solid var(--ds-surface);
+}
+.rd-pl-scroll::-webkit-scrollbar-track { background: transparent; }
+.rd-pl-sheet { position: relative; }
+.rd-pl-watermark {
+  position: absolute; inset: 0; display: flex;
+  align-items: center; justify-content: center;
+  transform: rotate(-24deg); pointer-events: none;
+  font-size: 64px; font-weight: 800; letter-spacing: .08em;
+  color: var(--ds-text); opacity: .08; white-space: nowrap;
+  overflow: hidden;
+}
+.rd-pl-table tr.rd-pl-group-header td {
+  font-weight: 700; background: var(--ds-primary-tint);
+  overflow-wrap: anywhere;
+}
+.rd-pl-table tr.rd-pl-group-subtotal td { font-weight: 700; }
+.rd-pl-table tr.rd-pl-group-note td {
+  font-style: italic; color: var(--ds-text-muted);
+  overflow-wrap: anywhere;
+}
+.rd-pl-table td.rd-pl-merged { vertical-align: top; }
 .rd-pl-scroll:focus-visible {
   outline: 2px solid var(--ds-primary); outline-offset: -2px;
 }

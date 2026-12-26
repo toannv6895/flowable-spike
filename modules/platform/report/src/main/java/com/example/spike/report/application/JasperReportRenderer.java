@@ -24,6 +24,7 @@ import com.example.spike.report.domain.ReportDefinitionValidator;
 import com.example.spike.report.domain.ReportFinalTotals;
 import com.example.spike.report.domain.ReportContentProfile;
 import com.example.spike.report.domain.ReportFlowLayout;
+import com.example.spike.report.domain.ReportGroupMerge;
 
 import net.sf.jasperreports.engine.DefaultJasperReportsContext;
 import net.sf.jasperreports.engine.JRException;
@@ -820,6 +821,10 @@ public final class JasperReportRenderer {
         if (!errors.isEmpty()) {
             throw new InvalidDefinition(errors);
         }
+        // MERGE_ROWS coalesces non-contiguous equal group values:
+        // stable group-first order before profile, totals, catalog
+        // aggregates and fill all see the same row sequence.
+        rows = ReportGroupMerge.sortedRows(definition, rows);
         if (format != Format.XLSX && limits.maxPages() > 0) {
             int estimated = estimatePages(definition,
                     rows == null ? 0 : rows.size());
@@ -876,6 +881,9 @@ public final class JasperReportRenderer {
             JasperPrint print = JasperFillManager.fillReport(
                     report, params,
                     new JRMapCollectionDataSource(data));
+            // MERGE_ROWS rowspan stretch + continuation repeat;
+            // no-op for master-detail prints (no merge anchors).
+            ReportGroupMerge.applyToPrint(print);
             shrinkFormattedTextToFit(print);
             if (format != Format.XLSX && limits.maxPages() > 0
                     && print.getPages().size() > limits.maxPages()) {

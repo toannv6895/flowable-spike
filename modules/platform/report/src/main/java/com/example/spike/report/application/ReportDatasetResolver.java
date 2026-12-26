@@ -15,6 +15,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 import com.example.spike.report.domain.ReportParameterPolicy;
+import com.example.spike.report.domain.ReportGroupMerge;
 
 import com.example.spike.recordmodel.api.FieldDef;
 import com.example.spike.recordmodel.api.FieldKind;
@@ -142,7 +143,8 @@ public final class ReportDatasetResolver {
                              List<String> maskedFields,
                              List<String> fieldKeys,
                              Map<String, Object> totals,
-                             boolean totalsTruncated, String mode) {
+                             boolean totalsTruncated, String mode,
+                             List<Map<String, Object>> mergeGroups) {
     }
 
     private static final Pattern SOURCE_KEY =
@@ -427,7 +429,9 @@ public final class ReportDatasetResolver {
         // COUNT/totals/chart see one null record. Master-detail
         // empty master still flattens to one detail-null row
         // upstream, so header/footer print for that master.
-        return new Resolved(rows, resolvedTotal, truncated,
+        return new Resolved(
+                ReportGroupMerge.sortedRows(definition, rows),
+                resolvedTotal, truncated,
                 List.copyOf(allMasked),
                 allFields.stream().map(DatasetField::key).toList(),
                 "real");
@@ -477,6 +481,8 @@ public final class ReportDatasetResolver {
                         masked, compiled)
                 : sort(dataset, fields, catalogFields, masked,
                         compiled);
+        sort = mergeGroupSort(definition, fields, catalogFields,
+                masked, sort);
         sort.forEach(key -> assertSortable(key.field(),
                 catalogFields));
         List<RecordQuery.FilterNode> nodes = new ArrayList<>();
@@ -549,10 +555,67 @@ public final class ReportDatasetResolver {
             totals = outcome.values();
             totalsTruncated = outcome.truncated();
         }
+        // Pageless MERGE_ROWS contract: rows group-first, each row
+        // carries __merge spans, mergeGroups describes the mode.
+        rows = ReportGroupMerge.sortedRows(definition, rows);
+        ReportGroupMerge.annotateRows(definition, rows,
+                page.nextCursor() != null);
         return new PageResult(rows, page.nextCursor(),
                 page.totalCount(), List.copyOf(allMasked),
                 allFields.stream().map(DatasetField::key).toList(),
-                totals, totalsTruncated, "real");
+                totals, totalsTruncated, "real",
+                ReportGroupMerge.groupMetadata(definition));
+    }
+
+    /**
+     * MERGE_ROWS pageless contiguity: group fields that live on the
+     * queried (master/flat) record lead the query sort so equal
+     * Tên hàng rows arrive together across pages; a runtime sort
+     * becomes the within-group order. Group fields on detail lines
+     * or references cannot query-sort (name resolution / child
+     * collection) and fall back to the in-page stable sort plus
+     * __merge openEnded annotation.
+     */
+    private List<RecordQuery.SortKey> mergeGroupSort(
+            Map<String, Object> definition,
+            List<DatasetField> fields,
+            Map<String, FieldDef> catalog,
+            Set<String> masked,
+            List<RecordQuery.SortKey> sort) {
+        if (!ReportGroupMerge.hasMergeGroup(definition)) {
+            return sort;
+        }
+        Map<String, DatasetField> byKey = new LinkedHashMap<>();
+        fields.forEach(field -> byKey.put(field.key(), field));
+        List<RecordQuery.SortKey> out = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (Map<String, Object> group
+                : ReportGroupMerge.groups(definition)) {
+            String fieldKey = group.get("field") instanceof String text
+                    ? text : null;
+            DatasetField declared = byKey.get(fieldKey);
+            if (declared == null || masked.contains(fieldKey)
+                    || isReference(catalog, declared)
+                    || !catalog.containsKey(declared.source())
+                            && !SYSTEM_FIELDS
+                                    .containsKey(declared.source())
+                    || !sortable(declared.source(), catalog)) {
+                // Not query-sortable (no index): the in-page
+                // stable sort + openEnded annotation still apply
+                // instead of refusing the whole pageless feed.
+                continue;
+            }
+            if (seen.add(declared.source())) {
+                out.add(new RecordQuery.SortKey(declared.source(),
+                        true));
+            }
+        }
+        for (RecordQuery.SortKey key : sort) {
+            if (seen.add(key.field())) {
+                out.add(key);
+            }
+        }
+        return out;
     }
 
     private void assertFieldsUsable(List<DatasetField> fields,
@@ -1020,17 +1083,22 @@ public final class ReportDatasetResolver {
      * promotion hoac cot he thong; kiem truoc de tra 400 ro rang
      * thay vi loi truy van sau khi da qua cong quyen.
      */
-    private void assertSortable(String field,
-                                Map<String, FieldDef> catalog) {
+    private boolean sortable(String field,
+                             Map<String, FieldDef> catalog) {
         if (SYSTEM_SORT_FIELDS.contains(field)) {
-            return;
+            return true;
         }
         FieldDef def = catalog.get(field);
         boolean promoted = def != null && (def.aggregatable()
                 || def.unique() || def.hasMovement()
                 || def.hasRollup());
-        if (def == null || !(def.indexed() || def.searchable()
-                || promoted)) {
+        return def != null && (def.indexed() || def.searchable()
+                || promoted);
+    }
+
+    private void assertSortable(String field,
+                                Map<String, FieldDef> catalog) {
+        if (!sortable(field, catalog)) {
             throw new Refused("Trường " + field
                     + " chưa khai chỉ mục, không sắp xếp được", 400);
         }
