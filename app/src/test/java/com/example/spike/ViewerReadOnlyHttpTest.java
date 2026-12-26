@@ -118,8 +118,8 @@ class ViewerReadOnlyHttpTest {
                 session[0], session[1], "{}"));
         assertRefused(send("POST", "/api/dashboards",
                 session[0], session[1], "{}"));
-        assertRefused(send("PUT", "/api/work/tasks/some-id",
-                session[0], session[1], "{}"));
+        assertRefused(send("POST", "/api/work/tasks/some-id/actions",
+                session[0], session[1], "{\"actionId\":\"approve\"}"));
     }
 
     @Test
