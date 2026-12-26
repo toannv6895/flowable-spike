@@ -340,17 +340,41 @@ export default function PagelessViewer({ value, parameters = {},
     : new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 })
       .format(v);
   const exprRaw = (element: ReportElement, row = 0): unknown => {
-    const expr = element.expression;
-    if (!expr) return undefined;
-    if (expr.kind === "FIELD" && expr.ref) {
-      return real ? feedState.rows[row]?.[expr.ref]
-        : elementRows[row]?.[expr.ref];
-    }
-    if (expr.kind === "LITERAL") return expr.value;
-    if (expr.kind === "PARAMETER" && expr.ref) {
-      return parameters[expr.ref];
-    }
-    return undefined;
+    const evalExpr = (
+      expr: ReportElement["expression"],
+    ): unknown => {
+      if (!expr) return undefined;
+      if (expr.kind === "FIELD" && expr.ref) {
+        if (isMaskedField(expr.ref)) return undefined;
+        return real ? feedState.rows[row]?.[expr.ref]
+          : elementRows[row]?.[expr.ref];
+      }
+      if (expr.kind === "LITERAL") return expr.value;
+      if (expr.kind === "PARAMETER" && expr.ref) {
+        return parameters[expr.ref];
+      }
+      if (expr.kind === "BINARY") {
+        const a = Number(evalExpr(expr.args?.[0]));
+        const b = Number(evalExpr(expr.args?.[1]));
+        if (!Number.isFinite(a) || !Number.isFinite(b)) return undefined;
+        switch (expr.operator) {
+          case "ADD": return a + b;
+          case "SUBTRACT": return a - b;
+          case "MULTIPLY": return a * b;
+          case "DIVIDE": return b === 0 ? undefined : a / b;
+          default: return undefined;
+        }
+      }
+      if (expr.kind === "FUNCTION"
+        && ["ROUND", "ABS"].includes(expr.function ?? "")) {
+        const inner = Number(evalExpr(expr.args?.[0]));
+        if (!Number.isFinite(inner)) return undefined;
+        return expr.function === "ROUND"
+          ? Math.round(inner) : Math.abs(inner);
+      }
+      return undefined;
+    };
+    return evalExpr(element.expression);
   };
   const richNodes = (text: string | undefined) =>
     parseRichText(text).map((seg, i) => seg.br
@@ -484,9 +508,15 @@ export default function PagelessViewer({ value, parameters = {},
         return (
           <div className="rd-pl-field">
             <span>{param?.label ?? field?.label
-              ?? t('reportPanels.pagelessFieldFallback')}</span>
+              ?? t('reportPanels.pagelessCalculated')}</span>
             <strong>{element.expression?.kind === "FIELD"
-              ? cellText(field, row) : paramText}</strong>
+              ? cellText(field, row)
+              : param ? paramText
+              : raw == null ? "—"
+              : typeof raw === "number"
+                ? new Intl.NumberFormat(intlLocale(locale), {
+                    maximumFractionDigits: 2 }).format(raw)
+                : String(raw)}</strong>
           </div>
         );
       }
