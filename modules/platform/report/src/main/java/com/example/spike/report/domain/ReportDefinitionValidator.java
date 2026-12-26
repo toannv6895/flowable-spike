@@ -660,6 +660,27 @@ public final class ReportDefinitionValidator {
             validateGroupDisplayMode(ctx, definition, group,
                     groupPath, field);
         }
+        // Multilevel merge: one column claimed by two merge
+        // groups would fight over one cell geometry.
+        Map<String, String> claimedMergeColumns =
+                new java.util.LinkedHashMap<>();
+        for (Map<String, Object> group : groups) {
+            if (!ReportGroupMerge.isMergeGroup(group)) {
+                continue;
+            }
+            for (String columnKey : ReportGroupMerge
+                    .mergeColumnKeys(definition, group)) {
+                String owner = claimedMergeColumns.putIfAbsent(
+                        columnKey, str(group.get("key")));
+                if (owner != null
+                        && !owner.equals(str(group.get("key")))) {
+                    ctx.error("REPORT_GROUP_MERGE_COLUMN",
+                            "$.groups",
+                            "Cột gộp " + columnKey
+                                    + " đã thuộc nhóm " + owner);
+                }
+            }
+        }
         // MERGE_ROWS imposes the group-first stable sort at render
         // (ReportGroupMerge.sortedRows): a declared dataset sort is
         // the within-group order there, not a contiguity contract

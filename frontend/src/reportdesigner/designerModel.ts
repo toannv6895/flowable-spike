@@ -1490,7 +1490,12 @@ export function setGroupDisplayMode(
   const detail = def.bands.find((b) => b.type === "DETAIL");
   const columns = detail?.elements.find((e) => e.type === "TABLE")
     ?.table?.columns ?? [];
+  const claimed = new Set((def.groups ?? [])
+    .filter((g) => g.key !== groupKey
+      && g.displayMode === "MERGE_ROWS")
+    .flatMap((g) => g.mergeColumnKeys ?? []));
   const mergeable = columns.filter((c) => c.visible !== false
+    && !claimed.has(c.key)
     && !c.dynamic && c.expression?.kind === "FIELD"
     && c.expression.ref === group.field
     && !def.dataset.fields.find((f) => f.key === group.field)
