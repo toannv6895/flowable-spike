@@ -183,6 +183,16 @@ public final class ReportDefinitionValidator {
             ctx.error("REPORT_LOCALE", "$.locale", "Ngôn ngữ báo cáo không thuộc danh sách cho phép");
         }
         validateIdentity(ctx, definition);
+        // Fail-closed shape: an unknown top-level key is a typo
+        // (e.g. "groupz") the compiler would silently ignore,
+        // losing the authored feature without any diagnostic.
+        checkUnknownKeys(ctx, definition, Set.of(
+                "schemaVersion", "key", "name", "description",
+                "locale", "page", "dataset", "parameters",
+                "styles", "groups", "variables", "bands",
+                "layout", "views", "permissions", "version",
+                "status", "contentHash"), "$",
+                "REPORT_DEFINITION_PROPS");
         validateLayout(ctx, definition);
         collectKeys(ctx, list(definition.get("parameters")), "$.parameters", ctx.parameters);
         for (Map<String, Object> parameter : list(definition.get("parameters"))) {
@@ -239,9 +249,14 @@ public final class ReportDefinitionValidator {
             return;
         }
         Map<String, Object> map = map(layout);
-        boolean versionOk = map.get("version") instanceof Number n
-                && n.intValue() == ReportFlowLayout.LAYOUT_VERSION;
-        if (!versionOk || !"FLOW".equals(str(map.get("mode")))) {
+        boolean versionOk = map != null
+                && map.get("version") instanceof Number n
+                && Double.isFinite(n.doubleValue())
+                && n.doubleValue() == ReportFlowLayout.LAYOUT_VERSION;
+        if (map == null || !versionOk
+                || !"FLOW".equals(str(map.get("mode")))
+                || !Set.of("version", "mode")
+                        .containsAll(map.keySet())) {
             ctx.error("REPORT_LAYOUT_VERSION", "$.layout",
                     "Phiên bản bố cục báo cáo không được hỗ trợ");
         }
@@ -404,7 +419,7 @@ public final class ReportDefinitionValidator {
         String source = str(field.get("source"));
         if (source != null && !KEY.matcher(source).matches()) {
             ctx.error("REPORT_FIELD_SOURCE", path,
-                    "Trường nguồn không hợp lệ: " + source);
+                    "Trường nguồn không hợp lệ");
         }
     }
 
@@ -428,7 +443,7 @@ public final class ReportDefinitionValidator {
         for (String prop : detail.keySet()) {
             if (!Set.of("childField", "fields").contains(prop)) {
                 ctx.error("REPORT_DETAIL", "$.dataset.detail." + prop,
-                        "Thuộc tính dòng con không thuộc danh sách cho phép: " + prop);
+                        "Thuộc tính dòng con không thuộc danh sách cho phép");
             }
         }
         String childField = str(detail.get("childField"));
@@ -447,12 +462,12 @@ public final class ReportDefinitionValidator {
             String key = str(field.get("key"));
             if (key == null || !KEY.matcher(key).matches()) {
                 ctx.error("REPORT_DETAIL", "$.dataset.detail.fields",
-                        "Khoá trường dòng con không hợp lệ: " + key);
+                        "Khoá trường dòng con không hợp lệ");
                 continue;
             }
             if (!ctx.fields.add(key)) {
                 ctx.error("REPORT_DETAIL", "$.dataset.detail.fields",
-                        "Khoá trường trùng giữa đầu chứng từ và dòng con: " + key);
+                        "Khoá trường trùng giữa đầu chứng từ và dòng con");
                 continue;
             }
             ctx.fieldTypes.put(key, str(field.get("type")));
@@ -480,14 +495,27 @@ public final class ReportDefinitionValidator {
                         .contains(key)) {
                     ctx.error("REPORT_GROUP_PAGE_BREAK",
                             groupPath + "." + key,
-                            "Thuộc tính nhóm không hỗ trợ: " + key);
+                            "Thuộc tính nhóm không hỗ trợ");
                 }
             }
             String field = str(group.get("field"));
+            if (field != null && groupFields.contains(field)) {
+                // Two levels on one field can never break
+                // independently: the inner subtotal scope is
+                // identical to the outer one, silently.
+                ctx.error("REPORT_GROUP_FIELD", groupPath + ".field",
+                        "Trường nhóm bị trùng giữa các cấp nhóm");
+            }
             groupFields.add(field);
             if (!ctx.fields.contains(field)) {
                 ctx.error("REPORT_GROUP_FIELD", "$.groups",
                         "Trường nhóm không tồn tại trong nguồn dữ liệu");
+            }
+            if (group.containsKey("label")
+                    && (!(group.get("label") instanceof String label)
+                            || label.length() > 200)) {
+                ctx.error("REPORT_GROUP_FIELD", groupPath + ".label",
+                        "Nhãn nhóm phải là chữ tối đa 200 ký tự");
             }
             Object policy = group.get("pageBreakPolicy");
             if (group.containsKey("pageBreakPolicy")
@@ -512,7 +540,7 @@ public final class ReportDefinitionValidator {
                         && !(group.get(flag) instanceof Boolean)) {
                     ctx.error("REPORT_GROUP_PAGE_BREAK",
                             groupPath + "." + flag,
-                            flag + " phải là đúng/sai");
+                            "Cờ nhóm phải là đúng/sai");
                 }
             }
         }
@@ -547,7 +575,7 @@ public final class ReportDefinitionValidator {
                 continue;
             }
             if (!seen.add(key)) {
-                ctx.error("REPORT_KEY_DUPLICATE", "$.variables", "Khoá biến bị trùng: " + key);
+                ctx.error("REPORT_KEY_DUPLICATE", "$.variables", "Khoá biến bị trùng");
             }
             String reset = str(variable.get("resetScope"));
             String increment = str(variable.get("incrementScope"));
@@ -594,6 +622,7 @@ public final class ReportDefinitionValidator {
         }
         Set<String> bandKeys = new HashSet<>();
         Set<String> singleBands = new HashSet<>();
+        Set<String> groupBands = new HashSet<>();
         int detailCount = 0;
         for (Map<String, Object> band : bands) {
             String key = str(band.get("key"));
@@ -612,7 +641,38 @@ public final class ReportDefinitionValidator {
             if (!in(GROUP_BANDS, type) && !singleBands.add(type)) {
                 ctx.error("REPORT_BAND_DUPLICATE", path, "Loại dải này chỉ được khai một lần");
             }
+            checkUnknownKeys(ctx, band, Set.of("key", "type",
+                    "groupKey", "height", "elements", "printWhen",
+                    "breakBefore", "breakAfter", "keepTogether",
+                    "keepWithNext", "keepWithPrevious",
+                    "repeatOnNewPage", "splitType"), path,
+                    "REPORT_BAND_PROPS");
+            for (String flag : List.of("breakBefore", "breakAfter",
+                    "keepTogether", "keepWithNext",
+                    "keepWithPrevious", "repeatOnNewPage")) {
+                if (band.containsKey(flag)
+                        && !(band.get(flag) instanceof Boolean)) {
+                    ctx.error("REPORT_BAND_PROPS",
+                            path + "." + flag,
+                            "Thuộc tính dải phải là đúng/sai");
+                }
+            }
+            if (band.containsKey("splitType")
+                    && !Set.of("STRETCH", "PREVENT", "IMMEDIATE")
+                            .contains(String.valueOf(
+                                    band.get("splitType")))) {
+                ctx.error("REPORT_BAND_PROPS", path + ".splitType",
+                        "Cách tách dải không thuộc danh sách cho phép");
+            }
             String groupKey = str(band.get("groupKey"));
+            if (in(GROUP_BANDS, type)
+                    && !groupBands.add(type + ":" + groupKey)) {
+                // A second header/footer for one group is
+                // silently dropped or merged by the compiler;
+                // the authored band must not disappear quietly.
+                ctx.error("REPORT_BAND_DUPLICATE", path,
+                        "Mỗi nhóm chỉ khai một dải đầu và một dải cuối");
+            }
             if (in(GROUP_BANDS, type) && !ctx.groups.contains(groupKey)) {
                 ctx.error("REPORT_BAND_GROUP", path,
                         "Dải đầu/cuối nhóm phải gắn với nhóm hợp lệ");
@@ -656,13 +716,13 @@ public final class ReportDefinitionValidator {
                     "Báo cáo vượt quá " + MAX_ELEMENTS + " phần tử");
         }
         if (key == null || !KEY.matcher(key).matches()) {
-            ctx.error("REPORT_KEY", path, "Khoá phần tử không hợp lệ: " + key);
+            ctx.error("REPORT_KEY", path, "Khoá phần tử không hợp lệ");
         } else if (!ctx.elementKeys.add(key)) {
-            ctx.error("REPORT_KEY_DUPLICATE", path, "Khoá phần tử bị trùng: " + key);
+            ctx.error("REPORT_KEY_DUPLICATE", path, "Khoá phần tử bị trùng");
         }
         if (!in(ELEMENT_TYPES, type)) {
             ctx.error("REPORT_ELEMENT_TYPE", path,
-                    "Loại phần tử không thuộc danh sách cho phép: " + type);
+                    "Loại phần tử không thuộc danh sách cho phép");
             return;
         }
         // Placement: whole-dataset aggregates repeat per row in
@@ -675,7 +735,7 @@ public final class ReportDefinitionValidator {
             if (aggregate && !"TITLE".equals(bandType)
                     && !"SUMMARY".equals(bandType)) {
                 ctx.error("REPORT_ELEMENT_PLACEMENT", path,
-                        type + " chỉ đặt ở dải Tiêu đề hoặc Tổng kết");
+                        "Phần tử tổng hợp chỉ đặt ở dải Tiêu đề hoặc Tổng kết");
             } else if ("TABLE".equals(type)
                     && !"DETAIL".equals(bandType)) {
                 ctx.error("REPORT_ELEMENT_PLACEMENT", path,
@@ -689,7 +749,7 @@ public final class ReportDefinitionValidator {
                     && Set.of("DETAIL", "PAGE_HEADER", "PAGE_FOOTER",
                             "NO_DATA").contains(bandType)) {
                 ctx.error("REPORT_ELEMENT_PLACEMENT", path,
-                        "Ngắt trang không đặt ở dải " + bandType);
+                        "Ngắt trang không đặt ở dải này");
             }
         }
         double x = lengthMm(map(element.get("x")));
@@ -738,7 +798,7 @@ public final class ReportDefinitionValidator {
         for (String prop : element.keySet()) {
             if (!allowedProps.contains(prop)) {
                 ctx.error("REPORT_ELEMENT_PROPS", path + "." + prop,
-                        "Thuộc tính không thuộc phần tử " + type + ": " + prop);
+                        "Thuộc tính không thuộc phần tử này");
             }
         }
         String elementAlign = str(element.get("align"));
@@ -1235,7 +1295,7 @@ public final class ReportDefinitionValidator {
                 if (column.containsKey(boolProp)
                         && !(column.get(boolProp) instanceof Boolean)) {
                     ctx.error("REPORT_TABLE_PROPS", path + ".table.columns",
-                            "Thuộc tính cột " + boolProp + " phải là đúng/sai");
+                            "Thuộc tính cột phải là đúng/sai");
                 }
             }
             if (column.containsKey("flexWeight")
@@ -1246,22 +1306,42 @@ public final class ReportDefinitionValidator {
                 ctx.error("REPORT_TABLE_PROPS", path + ".table.columns",
                         "Trọng số giãn cột phải từ 0 đến 100");
             }
+            if (column.containsKey("shrinkPriority")
+                    && (!(column.get("shrinkPriority")
+                            instanceof Number priority)
+                            || !Double.isFinite(priority.doubleValue())
+                            || priority.doubleValue()
+                                    != Math.floor(
+                                            priority.doubleValue())
+                            || priority.intValue() < 0
+                            || priority.intValue() > 2)) {
+                // Schema contract 0..2; the solver clamps, so an
+                // out-of-range authored value would silently
+                // mean a different tier than designed.
+                ctx.error("REPORT_TABLE_PROPS", path + ".table.columns",
+                        "Ưu tiên co cột phải là số nguyên từ 0 đến 2");
+            }
             String align = str(column.get("align"));
-            if (align != null && !Set.of("LEFT", "CENTER", "RIGHT",
-                    "JUSTIFY").contains(align)) {
+            if (column.containsKey("align")
+                    && (align == null || !Set.of("LEFT", "CENTER",
+                            "RIGHT", "JUSTIFY").contains(align))) {
                 ctx.error("REPORT_TABLE_PROPS", path + ".table.columns",
                         "Căn lề cột không thuộc danh sách cho phép");
             }
             String headerAlign = str(column.get("headerAlign"));
-            if (headerAlign != null && !Set.of("LEFT", "CENTER",
-                    "RIGHT", "JUSTIFY").contains(headerAlign)) {
+            if (column.containsKey("headerAlign")
+                    && (headerAlign == null || !Set.of("LEFT",
+                            "CENTER", "RIGHT", "JUSTIFY")
+                            .contains(headerAlign))) {
                 ctx.error("REPORT_TABLE_PROPS", path + ".table.columns",
                         "Căn lề tiêu đề cột không thuộc danh sách "
                                 + "cho phép");
             }
             String verticalAlign = str(column.get("verticalAlign"));
-            if (verticalAlign != null && !Set.of("TOP", "MIDDLE",
-                    "BOTTOM").contains(verticalAlign)) {
+            if (column.containsKey("verticalAlign")
+                    && (verticalAlign == null || !Set.of("TOP",
+                            "MIDDLE", "BOTTOM")
+                            .contains(verticalAlign))) {
                 ctx.error("REPORT_TABLE_PROPS", path + ".table.columns",
                         "Căn dọc ô không thuộc danh sách cho phép");
             }
@@ -1335,9 +1415,16 @@ public final class ReportDefinitionValidator {
                 Map<String, Object> expression = map(column.get("expression"));
                 if (expression == null
                         || !"FIELD".equals(str(expression.get("kind")))
-                        || !"*".equals(str(expression.get("ref")))) {
+                        || !"*".equals(str(expression.get("ref")))
+                        || !Set.of("kind", "ref")
+                                .containsAll(expression.keySet())) {
                     ctx.error("REPORT_TABLE_PROPS", path + ".table.columns",
                             "Cột động phải khai biểu thức trường *");
+                }
+                if (Boolean.FALSE.equals(column.get("visible"))) {
+                    ctx.error("REPORT_TABLE_PROPS", path + ".table.columns",
+                            "Mẫu cột động ẩn sẽ mở thành cột ẩn, "
+                                    + "không hiển thị dữ liệu nào");
                 }
                 if (column.get("footerExpression") != null
                         || column.get("groupFooterExpression") != null) {
@@ -1365,6 +1452,10 @@ public final class ReportDefinitionValidator {
             ctx.error("REPORT_TABLE_PROPS", path + ".table.columns",
                     "Bảng chỉ khai tối đa một mẫu cột động");
         }
+        // A groupFooterExpression with no group is dormant
+        // template config (columns are reused with and without
+        // grouping; the compiler emits the subtotal only when a
+        // group exists), not a design error.
         // One shared solver for validator + compiler: overflow is a
         // design error inside the declared policy, never a silent cut.
         boolean landscapePolicy = "LANDSCAPE".equals(
@@ -1801,7 +1892,7 @@ public final class ReportDefinitionValidator {
             if (!ctx.fields.contains(str(spec.get(field)))) {
                 ctx.error("REPORT_CROSSTAB_FIELDS",
                         path + ".crosstab." + field,
-                        "Trường bảng chéo không tồn tại: " + field);
+                        "Trường bảng chéo không tồn tại");
             }
         }
         if (str(spec.get("rowField")) != null
@@ -1812,20 +1903,46 @@ public final class ReportDefinitionValidator {
         }
         String measureType = ctx.fieldTypes.get(
                 str(spec.get("measureField")));
-        if (measureType != null && !"NUMBER".equals(measureType)
+        if (measureType != null && !"COUNT".equals(
+                        str(spec.get("aggregation")))
+                && !"NUMBER".equals(measureType)
                 && !"MONEY".equals(measureType)) {
             ctx.error("REPORT_CROSSTAB_FIELDS",
                     path + ".crosstab.measureField",
                     "Trường đo của bảng chéo phải là số hoặc tiền");
         }
         String aggregation = str(spec.get("aggregation"));
-        if (aggregation != null && !AGGREGATES.contains(aggregation)) {
+        if (!in(AGGREGATES, aggregation)) {
             ctx.error("REPORT_CROSSTAB_AGGREGATION",
                     path + ".crosstab.aggregation",
                     "Tổng hợp bảng chéo không thuộc danh sách cho phép");
         }
+        if (str(spec.get("measureField")) != null
+                && !"COUNT".equals(aggregation)
+                && (str(spec.get("measureField")).equals(
+                                str(spec.get("rowField")))
+                        || str(spec.get("measureField")).equals(
+                                str(spec.get("columnField"))))) {
+            ctx.error("REPORT_CROSSTAB_FIELDS",
+                    path + ".crosstab.measureField",
+                    "Trường đo phải khác trường hàng và trường cột");
+        }
+        if (spec.containsKey("showTotals")
+                && !(spec.get("showTotals") instanceof Boolean)) {
+            ctx.error("REPORT_CROSSTAB_PROPS",
+                    path + ".crosstab.showTotals",
+                    "Hiện tổng bảng chéo phải là đúng/sai");
+        }
+        if (spec.containsKey("rowLabel")
+                && (!(spec.get("rowLabel") instanceof String rowLabel)
+                        || rowLabel.length() > 200)) {
+            ctx.error("REPORT_CROSSTAB_PROPS",
+                    path + ".crosstab.rowLabel",
+                    "Nhãn hàng bảng chéo phải là chữ tối đa 200 ký tự");
+        }
         String format = str(spec.get("format"));
-        if (format != null && !in(NUMBER_FORMATS, format)) {
+        if (spec.containsKey("format")
+                && !in(NUMBER_FORMATS, format)) {
             ctx.error("REPORT_FORMAT", path + ".crosstab.format",
                     "Định dạng bảng chéo phải là định dạng số");
         }
@@ -1860,7 +1977,7 @@ public final class ReportDefinitionValidator {
                                 ? "REPORT_CONTAINER_NESTED"
                                 : "REPORT_CONTAINER_CHILD",
                         path + ".container.children",
-                        childType + " không đặt trong khung chứa");
+                        "Phần tử này không đặt trong khung chứa");
                 continue;
             }
             validateElement(ctx, child, path + ".container", 0, true,
@@ -2078,7 +2195,7 @@ public final class ReportDefinitionValidator {
         for (String prop : props.keySet()) {
             if (!allowed.contains(prop)) {
                 ctx.error(code, path + "." + prop,
-                        "Thuộc tính không thuộc danh sách cho phép: " + prop);
+                        "Thuộc tính không thuộc danh sách cho phép");
             }
         }
     }
@@ -2395,9 +2512,9 @@ public final class ReportDefinitionValidator {
         for (Map<String, Object> item : items) {
             String key = str(item.get("key"));
             if (key == null || !KEY.matcher(key).matches()) {
-                ctx.error("REPORT_KEY", path, "Khoá không hợp lệ: " + key);
+                ctx.error("REPORT_KEY", path, "Khoá không hợp lệ");
             } else if (!into.add(key)) {
-                ctx.error("REPORT_KEY_DUPLICATE", path, "Khoá bị trùng: " + key);
+                ctx.error("REPORT_KEY_DUPLICATE", path, "Khoá bị trùng");
             }
         }
     }

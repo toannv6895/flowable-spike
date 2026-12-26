@@ -70,6 +70,12 @@ public final class ReportFlowLayout {
             "TEXT", "FIELD", "RICH_TEXT", "SIGNATURE", "HYPERLINK",
             "DATE_TIME", "PAGE_NUMBER", "CHECKBOX");
     private static final Set<String> BACKGROUND = Set.of("LINE", "SHAPE");
+    /** Elements that print an opaque box: text or another opaque
+     *  box authored over one is unreadable, not decoration. */
+    private static final Set<String> OPAQUE = Set.of(
+            "TABLE", "CHART", "MATRIX", "CROSSTAB", "IMAGE",
+            "BARCODE", "QR_CODE", "CONTAINER", "SUBREPORT",
+            "MAP", "GAUGE", "SPARKLINE", "TOC");
     private static final Map<String, double[]> PAGE_MM = Map.of(
             "A4", new double[]{210, 297},
             "A5", new double[]{148, 210},
@@ -229,21 +235,39 @@ public final class ReportFlowLayout {
                     ? null : clusters.get(clusters.size() - 1);
             boolean joins = false;
             if (cluster != null) {
-                double clusterTop = cluster.stream()
-                        .mapToDouble(e -> lengthMm(map(e.get("y"))))
-                        .min().orElse(y);
-                double clusterBottom = cluster.stream()
-                        .mapToDouble(e -> lengthMm(map(e.get("y")))
-                                + elementHeightMm(e))
-                        .max().orElse(bottom);
-                // Same authored row: vertical ranges overlap and
-                // the element does not start below the row's
-                // midpoint (a tall side element must not swallow
-                // the next row into its cluster).
-                joins = y < clusterBottom - EPSILON_MM
-                        && y <= clusterTop
-                                + (clusterBottom - clusterTop) / 2.0
-                                        + EPSILON_MM;
+                // Same authored row: vertical range overlaps a
+                // cluster element, and the element does not start
+                // at/below the bottom of any x-overlapping
+                // cluster element. The second clause keeps a
+                // next-row element in the left column out of a
+                // row whose right column is tall (sparkline
+                // 97..122 beside map 97..152, date at 124):
+                // the old midpoint rule swallowed it into the
+                // row and migration then authored it over the
+                // sparkline. An element authored over an
+                // x-overlapping element still joins, so the
+                // overlap diagnostic sees the real collision.
+                double x = lengthMm(map(element.get("x")));
+                double right = x + lengthMm(map(element.get("width")));
+                boolean verticalOverlap = false;
+                boolean belowXOverlap = false;
+                for (Map<String, Object> e : cluster) {
+                    double eTop = lengthMm(map(e.get("y")));
+                    double eBottom = eTop + elementHeightMm(e);
+                    if (y < eBottom - EPSILON_MM
+                            && eTop < bottom - EPSILON_MM) {
+                        verticalOverlap = true;
+                    }
+                    double eX = lengthMm(map(e.get("x")));
+                    double eRight = eX
+                            + lengthMm(map(e.get("width")));
+                    boolean xOverlap = Math.min(right, eRight)
+                            - Math.max(x, eX) > EPSILON_MM;
+                    if (xOverlap && y >= eBottom - EPSILON_MM) {
+                        belowXOverlap = true;
+                    }
+                }
+                joins = verticalOverlap && !belowXOverlap;
             }
             if (joins) {
                 cluster.add(element);
@@ -492,15 +516,16 @@ public final class ReportFlowLayout {
                 for (int j = i + 1; j < elements.size(); j++) {
                     Map<String, Object> a = elements.get(i);
                     Map<String, Object> b = elements.get(j);
-                    if (str(a.get("type")) == null
-                            || str(b.get("type")) == null
-                            || !TEXT_BEARING.contains(str(a.get("type")))
-                            || !TEXT_BEARING.contains(
-                                    str(b.get("type")))) {
+                    if (!overlapPair(str(a.get("type")),
+                            str(b.get("type")))) {
                         continue;
                     }
+                    // Both conditional may be mutually exclusive
+                    // by design; one conditional over an
+                    // unconditional element overlaps whenever the
+                    // condition holds, so it still blocks.
                     if (a.get("printWhen") != null
-                            || b.get("printWhen") != null) {
+                            && b.get("printWhen") != null) {
                         continue;
                     }
                     double ox = Math.min(
@@ -522,14 +547,75 @@ public final class ReportFlowLayout {
                                 "REPORT_ELEMENT_OVERLAP",
                                 bandPath + ".elements."
                                         + str(b.get("key")),
-                                "Phần tử chồng lên phần tử "
-                                        + str(a.get("key"))
-                                        + " trong cùng dải"));
+                                "Phần tử chồng lên phần tử khác "
+                                        + "trong cùng dải"));
+                    }
+                }
+            }
+        }
+        for (Map<String, Object> band : list(definition.get("bands"))) {
+            String bandPath = "$.bands." + str(band.get("key"));
+            for (Map<String, Object> element
+                    : list(band.get("elements"))) {
+                if (!"CONTAINER".equals(str(element.get("type")))) {
+                    continue;
+                }
+                Map<String, Object> container =
+                        map(element.get("container"));
+                List<Map<String, Object>> children = list(
+                        container.get("children") != null
+                                ? container.get("children")
+                                : container.get("elements"));
+                String base = bandPath + ".elements."
+                        + str(element.get("key")) + ".container";
+                for (int i = 0; i < children.size(); i++) {
+                    for (int j = i + 1; j < children.size(); j++) {
+                        Map<String, Object> a = children.get(i);
+                        Map<String, Object> b = children.get(j);
+                        if (!overlapPair(str(a.get("type")),
+                                str(b.get("type")))
+                                || (a.get("printWhen") != null
+                                        && b.get("printWhen")
+                                                != null)) {
+                            continue;
+                        }
+                        double ox = Math.min(
+                                lengthMm(map(a.get("x")))
+                                        + lengthMm(map(a.get("width"))),
+                                lengthMm(map(b.get("x")))
+                                        + lengthMm(map(b.get("width"))))
+                                - Math.max(lengthMm(map(a.get("x"))),
+                                        lengthMm(map(b.get("x"))));
+                        double oy = Math.min(
+                                lengthMm(map(a.get("y")))
+                                        + lengthMm(map(a.get("height"))),
+                                lengthMm(map(b.get("y")))
+                                        + lengthMm(map(b.get("height"))))
+                                - Math.max(lengthMm(map(a.get("y"))),
+                                        lengthMm(map(b.get("y"))));
+                        if (ox > EPSILON_MM && oy > EPSILON_MM) {
+                            out.add(new Diagnostic(
+                                    "REPORT_ELEMENT_OVERLAP",
+                                    base + ".elements."
+                                            + str(b.get("key")),
+                                    "Phần tử con chồng lên phần tử "
+                                            + "con khác trong khung chứa"));
+                        }
                     }
                 }
             }
         }
         return List.copyOf(out);
+    }
+
+    private static boolean overlapPair(String a, String b) {
+        if (a == null || b == null
+                || BACKGROUND.contains(a) || BACKGROUND.contains(b)
+                || "PAGE_BREAK".equals(a) || "PAGE_BREAK".equals(b)) {
+            return false;
+        }
+        return (TEXT_BEARING.contains(a) || OPAQUE.contains(a))
+                && (TEXT_BEARING.contains(b) || OPAQUE.contains(b));
     }
 
     // ---------- migration ----------
@@ -545,6 +631,24 @@ public final class ReportFlowLayout {
             Map<String, Object> definition) {
         Map<String, Object> out = (Map<String, Object>) deepCopy(
                 definition);
+        Object declaredLayout = out.get("layout");
+        if (declaredLayout != null) {
+            Map<String, Object> declared = map(declaredLayout);
+            boolean supported = !declared.isEmpty()
+                    && declared.get("version") instanceof Number n
+                    && Double.isFinite(n.doubleValue())
+                    && n.doubleValue() == LAYOUT_VERSION
+                    && "FLOW".equals(str(declared.get("mode")))
+                    && Set.of("version", "mode")
+                            .containsAll(declared.keySet());
+            if (!supported) {
+                // Fail-closed: an unknown/future layout must
+                // reach the validator as authored and be
+                // rejected there, never silently downgraded
+                // to v2 by migration at render/save/publish.
+                return out;
+            }
+        }
         Map<String, Object> layout = new LinkedHashMap<>();
         layout.put("version", LAYOUT_VERSION);
         layout.put("mode", "FLOW");
@@ -582,6 +686,13 @@ public final class ReportFlowLayout {
         if (table.isEmpty()) {
             return;
         }
+        // Explicit width contract: absent already means CONTENT
+        // in the solver; stamping it makes the stored definition
+        // say what prints. An authored AUTHORED is preserved.
+        // shrinkPriority stays absent when unauthored: the
+        // solver derives it from the bound field type, and
+        // stamping a derived tier would freeze that derivation.
+        table.putIfAbsent("widthMode", "CONTENT");
         Map<String, Object> style = new LinkedHashMap<>(
                 map(table.get("style")));
         style.putIfAbsent("borderPreset", "GRID");
