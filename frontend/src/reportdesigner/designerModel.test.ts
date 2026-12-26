@@ -367,10 +367,14 @@ describe("designerModel", () => {
 
   it("placement + hyperlink khop server", () => {
     const def = invoice();
-    const chartInDetail = addElement(def, "detail",
-      defaultElement("CHART", def));
-    expect(validateLocal(chartInDetail).map((i) => i.code))
-      .toContain("ELEMENT_PLACEMENT");
+    // Palette add redirects aggregates to Summary instead of
+    // creating an invalid definition (QA 2026-12-26).
+    const chart = defaultElement("CHART", def);
+    const chartPlaced = addElement(def, "detail", chart);
+    expect(chartPlaced.bands.find((b) => b.type === "SUMMARY")!
+      .elements.some((e) => e.key === chart.key)).toBe(true);
+    expect(validateLocal(chartPlaced).map((i) => i.code))
+      .not.toContain("ELEMENT_PLACEMENT");
     for (const url of ["https://localhost", "https://user@example.com",
       "https://example.com:99999/x", "http://example.com"]) {
       const link = { ...defaultElement("HYPERLINK", def),
