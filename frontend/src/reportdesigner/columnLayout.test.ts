@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
-  columnContentMinMm, effectiveAlign, expandColumns, formatCellValue,
-  headerLines, layoutPercents, setColumnWidth, solveTableLayout,
+  addColumnGroup, columnContentMinMm, effectiveAlign, expandColumns,
+  formatCellValue, groupRowCells, headerLines, layoutPercents,
+  moveColumnGroup,
+  removeColumnGroup, setColumnWidth, solveTableLayout,
+  updateColumnGroup,
 } from "./columnLayout";
-import { mm, type ReportElement, type TableColumn } from "./reportTypes";
+import {
+  mm, type ColumnGroup, type ReportElement, type TableColumn,
+} from "./reportTypes";
 
 const col = (key: string, width: number,
   extra: Partial<TableColumn> = {}): TableColumn => ({
@@ -305,5 +310,110 @@ describe("column layout solver (mirror of server)", () => {
     expect(layout.leaves[1].headerLines).toBe(1);
     expect(layout.leaves[1].xMm).toBe(58);
     expect(layout.totalMm).toBeCloseTo(186, 6);
+  });
+});
+
+describe("headerWrapMode + columnGroups editor helpers", () => {
+  it("header CLIP stays one line while detail WRAP", () => {
+    const layout = solveTableLayout(table([
+      { ...col("name", 30), label: "Tên hàng hoá rất dài để xuống dòng",
+        wrapMode: "WRAP", headerWrapMode: "CLIP" },
+      col("qty", 30),
+    ], 60), [], 273);
+    const leaf = layout.leaves[0];
+    expect(leaf.wrapMode).toBe("WRAP");
+    expect(leaf.headerWrapMode).toBe("CLIP");
+    expect(leaf.headerLines).toBe(1);
+    expect(leaf.headerWrap).toBe(false);
+  });
+
+  it("header WRAP grows while detail CLIP; absent inherits", () => {
+    const layout = solveTableLayout(table([
+      { ...col("name", 30), label: "Tên hàng hoá rất dài để xuống dòng",
+        wrapMode: "CLIP", headerWrapMode: "WRAP" },
+      { ...col("qty", 30), label: "Số lượng hàng hoá rất dài nữa",
+        wrapMode: "CLIP" },
+    ], 60), [], 273);
+    expect(layout.leaves[0].headerLines).toBeGreaterThanOrEqual(2);
+    expect(layout.leaves[0].headerWrap).toBe(true);
+    expect(layout.leaves[1].headerWrapMode).toBe("CLIP");
+    expect(layout.leaves[1].headerLines).toBe(1);
+  });
+
+  it("group align/wrap reach span; CLIP group stays one line", () => {
+    const layout = solveTableLayout(table([
+      col("qty", 30), col("amount", 30),
+    ], 60, { columnGroups: [{
+      key: "g", label: "Nhóm số liệu rất dài để phải xuống dòng thêm",
+      children: ["qty", "amount"], align: "LEFT",
+      headerWrapMode: "CLIP",
+    }] }), [], 273);
+    const span = layout.spans.find((sp) => sp.key === "g")!;
+    expect(span.align).toBe("LEFT");
+    expect(span.headerWrapMode).toBe("CLIP");
+    expect(span.headerLines).toBe(1);
+  });
+
+  it("create/edit/reorder/delete groups, single membership", () => {
+    const columns = [col("a", 20), col("b", 20), col("c", 20),
+      col("d", 20)];
+    let groups = addColumnGroup([], columns, "Nhóm 1");
+    expect(groups).toHaveLength(1);
+    expect(groups[0].children).toEqual(["a", "b"]);
+    groups = addColumnGroup(groups, columns, "Nhóm 2");
+    expect(groups).toHaveLength(2);
+    expect(groups[1].children).toEqual(["c", "d"]);
+    const first = groups[0].key;
+    groups = updateColumnGroup(groups, first, {
+      label: "Đã sửa", align: "RIGHT", headerWrapMode: "ELLIPSIS",
+      children: ["b", "c"],
+    }, columns);
+    // children sorted by column order; c stripped from group 2,
+    // which keeps only d.
+    expect(groups[0].label).toBe("Đã sửa");
+    expect(groups[0].align).toBe("RIGHT");
+    expect(groups[0].children).toEqual(["b", "c"]);
+    expect(groups[1].children).toEqual(["d"]);
+    groups = moveColumnGroup(groups, first, 1);
+    expect(groups[1].key).toBe(first);
+    groups = moveColumnGroup(groups, first, 1);
+    expect(groups[1].key).toBe(first);
+    groups = removeColumnGroup(groups, first);
+    expect(groups).toHaveLength(1);
+    expect(groups[0].children).toEqual(["d"]);
+  });
+
+  it("nested group edit/delete keeps parent leaves", () => {
+    const columns = [col("a", 20), col("b", 20), col("c", 20)];
+    let groups: ColumnGroup[] = [{
+      key: "outer", label: "Ngoài",
+      children: ["c", { key: "inner", label: "Trong",
+        children: ["a", "b"] }],
+    }];
+    groups = updateColumnGroup(groups, "inner",
+      { label: "Trong 2", align: "LEFT" }, columns);
+    const inner = groups[0].children[1] as ColumnGroup;
+    expect(inner.label).toBe("Trong 2");
+    groups = updateColumnGroup(groups, "outer",
+      { children: ["c"] }, columns);
+    expect(groups[0].children).toHaveLength(2);
+    groups = removeColumnGroup(groups, "inner");
+    expect(groups[0].children).toEqual(["c"]);
+  });
+});
+
+describe("groupRowCells ordering", () => {
+  it("reordered groups stay over their own columns, gaps kept", () => {
+    const layout = solveTableLayout(table([
+      col("a", 20), col("b", 20), col("c", 20), col("d", 20),
+    ], 80, { columnGroups: [
+      { key: "g2", label: "Sau", children: ["c", "d"] },
+      { key: "g1", label: "Trước", children: ["a"] },
+    ] }), [], 273);
+    const cells = groupRowCells(layout.leaves, layout.spans, 0);
+    expect(cells.map((cell) => "span" in cell
+      ? cell.span.key : `gap:${cell.gapKey}`))
+      .toEqual(["g1", "gap:b", "g2"]);
+    expect((cells[2] as { colSpan: number }).colSpan).toBe(2);
   });
 });

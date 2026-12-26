@@ -1406,7 +1406,8 @@ public final class ReportDefinitionValidator {
                             "minWidth", "preferredWidth", "maxWidth",
                             "flexWeight", "allowWrap", "allowShrink",
                             "dynamic", "headerAlign", "verticalAlign",
-                            "wrapMode", "colSpan", "rowSpan", "cell",
+                            "wrapMode", "headerWrapMode", "colSpan",
+                            "rowSpan", "cell",
                             "headerCell", "footerCell",
                             "shrinkPriority"),
                     path + ".table.columns", "REPORT_TABLE_PROPS");
@@ -1516,6 +1517,15 @@ public final class ReportDefinitionValidator {
                     != "CLIP".equals(wrapMode)) {
                 ctx.error("REPORT_TABLE_PROPS", path + ".table.columns",
                         "wrapMode và allowWrap mâu thuẫn nhau");
+            }
+            String headerWrapMode = str(column.get("headerWrapMode"));
+            if (column.containsKey("headerWrapMode")
+                    && (headerWrapMode == null
+                            || !ReportTableLayout.WRAP_MODES
+                                    .contains(headerWrapMode))) {
+                ctx.error("REPORT_TABLE_PROPS", path + ".table.columns",
+                        "Cách xuống dòng tiêu đề cột không thuộc "
+                                + "danh sách cho phép");
             }
             if (("CLIP".equals(wrapMode) || "ELLIPSIS".equals(wrapMode))
                     && column.get("format") != null) {
@@ -1867,8 +1877,29 @@ public final class ReportDefinitionValidator {
                         "Bảng tối đa 20 nhóm cột");
                 return;
             }
-            checkUnknownKeys(ctx, group, Set.of("key", "label", "children"),
+            checkUnknownKeys(ctx, group,
+                    Set.of("key", "label", "children", "align",
+                            "headerWrapMode"),
                     path + ".table.columnGroups", "REPORT_TABLE_PROPS");
+            String groupAlign = str(group.get("align"));
+            if (group.containsKey("align")
+                    && (groupAlign == null || !Set.of("LEFT", "CENTER",
+                            "RIGHT", "JUSTIFY").contains(groupAlign))) {
+                ctx.error("REPORT_TABLE_PROPS",
+                        path + ".table.columnGroups",
+                        "Căn lề nhóm cột không thuộc danh sách "
+                                + "cho phép");
+            }
+            String groupWrap = str(group.get("headerWrapMode"));
+            if (group.containsKey("headerWrapMode")
+                    && (groupWrap == null
+                            || !ReportTableLayout.WRAP_MODES
+                                    .contains(groupWrap))) {
+                ctx.error("REPORT_TABLE_PROPS",
+                        path + ".table.columnGroups",
+                        "Cách xuống dòng tiêu đề nhóm cột không "
+                                + "thuộc danh sách cho phép");
+            }
             String key = str(group.get("key"));
             String label = str(group.get("label"));
             if (key == null || !KEY.matcher(key).matches()

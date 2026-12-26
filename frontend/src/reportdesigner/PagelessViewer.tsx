@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  contentProfileFromRows, formatCellValue, headerLines,
+  contentProfileFromRows, formatCellValue, groupRowCells,
   layoutPercents, solveTableLayout,
 } from "./columnLayout";
 import { Input } from "antd";
@@ -865,7 +865,7 @@ export default function PagelessViewer({ value, parameters = {},
       (_, depth) => {
         const lines = Math.max(1, ...layout.spans
           .filter((span) => span.depth === depth)
-          .map((span) => headerLines(span.label, span.widthMm)));
+          .map((span) => span.headerLines));
         const minPx = (table?.rows?.groupHeader?.minHeightMm ?? 0)
           * 96 / 25.4;
         return Math.max(33, 14 + lines * 19, minPx);
@@ -903,11 +903,6 @@ export default function PagelessViewer({ value, parameters = {},
       color: style.headerColor,
       fontWeight: style.headerBold ? 700 : 400,
     } as React.CSSProperties;
-    const spanLeafCount = (span: typeof layout.spans[number]) =>
-      leaves.filter((leaf) => leaf.page === span.page
-        && leaf.xMm >= span.xMm - 0.01
-        && leaf.xMm + leaf.widthMm <= span.xMm + span.widthMm + 0.01)
-        .length;
     const colSpanAll = leaves.length + (showStt ? 1 : 0);
     const rawOf = (rowIndex: number, fieldKey?: string): unknown => {
       if (!fieldKey) return undefined;
@@ -1197,15 +1192,32 @@ export default function PagelessViewer({ value, parameters = {},
                     {table?.rowNumber?.label ?? t('reportPanels.pagelessRowNumber')}
                   </th>
                 )}
-                {layout.spans.filter((span) => span.depth === depth)
-                  .map((span) => (
-                    <th key={span.key} colSpan={spanLeafCount(span)}
-                      className="center" title={span.label}
-                      data-col-group={span.key}
+                {groupRowCells(leaves, layout.spans, depth)
+                  .map((cell) => !("span" in cell) ? (
+                    <th key={`gap-${cell.gapKey}`} aria-hidden
                       style={{ ...headStyle,
                         top: groupRowTop(depth),
-                        height: groupRowHeights[depth] }}>
-                      {span.label}
+                        height: groupRowHeights[depth] }} />
+                  ) : (
+                    <th key={cell.span.key} colSpan={cell.colSpan}
+                      className={[cell.span.align === "CENTER" ? "center"
+                        : cell.span.align === "RIGHT" ? "num" : undefined,
+                        cell.span.headerWrapMode === "WRAP"
+                          ? "rd-cell-wrap" : "rd-cell-ellipsis"]
+                        .filter(Boolean).join(" ")}
+                      title={cell.span.label}
+                      data-col-group={cell.span.key}
+                      data-header-wrap={cell.span.headerWrapMode}
+                      style={{ ...headStyle,
+                        top: groupRowTop(depth),
+                        height: groupRowHeights[depth],
+                        textAlign: cell.span.align.toLowerCase() as
+                          "left" | "center" | "right" | "justify",
+                        whiteSpace: cell.span.headerWrapMode === "WRAP"
+                          ? "normal" : "nowrap",
+                        textOverflow: cell.span.headerWrapMode === "CLIP"
+                          ? "clip" : undefined }}>
+                      {cell.span.label}
                     </th>
                   ))}
               </tr>
@@ -1221,9 +1233,10 @@ export default function PagelessViewer({ value, parameters = {},
                   leaf.column.expression.ref ?? leaf.key);
                 return (
                 <th key={leaf.key} data-col-key={leaf.key}
+                  data-header-wrap={leaf.headerWrapMode}
                   className={[leaf.headerAlign === "CENTER" ? "center"
                     : leaf.headerAlign === "RIGHT" ? "num" : undefined,
-                    leaf.headerWrap ? "rd-cell-wrap"
+                    leaf.headerWrapMode === "WRAP" ? "rd-cell-wrap"
                       : "rd-cell-ellipsis"].filter(Boolean).join(" ")}
                   aria-sort={real && sort && sort.field === field?.key
                     ? sort.direction === "ASC"
@@ -1238,7 +1251,10 @@ export default function PagelessViewer({ value, parameters = {},
                       "top" | "middle" | "bottom",
                     height: table?.rows?.header?.minHeightMm
                       ? `${table.rows.header.minHeightMm}mm` : undefined,
-                    whiteSpace: leaf.headerWrap ? "normal" : undefined }}>
+                    whiteSpace: leaf.headerWrapMode === "WRAP"
+                      ? "normal" : "nowrap",
+                    textOverflow: leaf.headerWrapMode === "CLIP"
+                      ? "clip" : undefined }}>
                   {real && field && groups.length === 0 ? (
                     <button type="button" className="rd-pl-sort"
                       aria-label={t('reportPanels.pagelessSortByField', [leaf.column.label])}
