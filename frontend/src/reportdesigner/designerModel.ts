@@ -1769,6 +1769,28 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
           checkRef(expr.ref, what);
         }
       };
+      // Mirror server binding-type gate (retest 2026-12-25): a
+      // chart/gauge/sparkline/matrix bound to a text field passed
+      // local validation and crashed the server fill; checkbox and
+      // date-time printed the wrong state/blank silently.
+      const exprFieldType = (expr: Expression | undefined) =>
+        expr?.kind === "FIELD"
+          ? def.dataset.fields.find((f) => f.key === expr.ref)?.type
+          : expr?.kind === "LITERAL"
+            ? typeof expr.value === "number" ? "NUMBER"
+              : typeof expr.value === "boolean" ? "BOOLEAN"
+                : typeof expr.value === "string" ? "STRING" : undefined
+            : undefined;
+      const checkExprType = (expr: Expression | undefined,
+          allowed: string[], what: string) => {
+        const type = exprFieldType(expr);
+        if (type && !allowed.includes(type)) {
+          issues.push({ code: "BINDING_TYPE", severity: "error", ...at,
+            property: "expression",
+            message: modelT("reportDesigner.validateBindingType",
+              [label, what]) });
+        }
+      };
       switch (element.type) {
         case "TEXT":
         case "RICH_TEXT":
@@ -1787,6 +1809,8 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
           // No expression = print time (server contract).
           if (element.expression) {
             checkExpr(element.expression, modelT("reportDesigner.dataField"));
+            checkExprType(element.expression, ["DATE", "DATETIME"],
+              modelT("reportDesigner.dataField"));
           }
           break;
         case "MATRIX": {
@@ -1799,6 +1823,10 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
               message: modelT("reportDesigner.validateMatrixFields") });
           }
           checkExpr(m?.valueExpression, modelT("reportDesigner.whatValueField"));
+          if (m?.aggregation !== "COUNT") {
+            checkExprType(m?.valueExpression, ["NUMBER", "MONEY"],
+              modelT("reportDesigner.whatValueField"));
+          }
           if (!m || !MATRIX_AGGREGATIONS.includes(m.aggregation)) {
             issues.push({ code: "MATRIX_AGG", severity: "error", ...at,
               property: "matrix",
@@ -1832,11 +1860,15 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
           }
           checkExpr(c?.categoryExpression, modelT("reportDesigner.whatGroupField"));
           checkExpr(c?.valueExpression, modelT("reportDesigner.whatValueField"));
+          checkExprType(c?.valueExpression, ["NUMBER", "MONEY"],
+            modelT("reportDesigner.whatValueField"));
           break;
         }
         case "SPARKLINE":
           checkExpr(element.sparkline?.categoryExpression, modelT("reportDesigner.whatGroupField"));
           checkExpr(element.sparkline?.valueExpression, modelT("reportDesigner.whatValueField"));
+          checkExprType(element.sparkline?.valueExpression,
+            ["NUMBER", "MONEY"], modelT("reportDesigner.whatValueField"));
           break;
         case "GAUGE": {
           const g = element.gauge;
@@ -1847,6 +1879,8 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
               message: modelT("reportDesigner.validateGaugeRange") });
           }
           checkExpr(element.expression, modelT("reportDesigner.whatValueField"));
+          checkExprType(element.expression, ["NUMBER", "MONEY"],
+            modelT("reportDesigner.whatValueField"));
           break;
         }
         case "MAP": {
@@ -1890,6 +1924,8 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
           checkExpr(element.expression, modelT("reportDesigner.whatDataField"));
           break;
         case "CHECKBOX":
+          checkExprType(element.expression, ["BOOLEAN"],
+            modelT("reportDesigner.whatDataField"));
           if (!element.checkbox?.label?.trim()) {
             issues.push({ code: "CHECKBOX_LABEL", severity: "error", ...at,
               property: "checkbox",
@@ -1927,7 +1963,8 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
               || e.label.length > 200
               || (e.level !== undefined
                 && (!Number.isInteger(e.level)
-                  || e.level < 1 || e.level > 3)))) {
+                  || e.level < 1 || e.level > 3
+                  || e.level > level)))) {
             issues.push({ code: "TOC_ENTRIES", severity: "error", ...at,
               property: "toc",
               message: modelT("reportDesigner.validateTocEntries") });

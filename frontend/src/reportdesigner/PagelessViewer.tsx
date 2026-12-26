@@ -65,14 +65,27 @@ const SAMPLE_STATE: FeedState = {
 const PIE_COLORS = ["#0e7490", "#2563eb", "#059669", "#d97706",
   "#dc2626", "#7c3aed", "#db2777", "#65a30d"];
 function pieGradient(data: { label: string; value: number }[]): string {
-  const total = data.reduce((a, d) => a + Math.abs(d.value), 0) || 1;
+  const total = data.reduce((a, d) => a + d.value, 0) || 1;
   let at = 0;
   const stops = data.map((d, i) => {
     const from = at;
-    at += (Math.abs(d.value) / total) * 100;
+    at += (d.value / total) * 100;
     return PIE_COLORS[i % PIE_COLORS.length] + " " + from + "% " + at + "%";
   });
   return "conic-gradient(" + stops.join(", ") + ")";
+}
+
+/** Signed scale including zero. Retest 2026-12-25: chart and
+ * sparkline geometry used Math.abs, so a negative total drew as a
+ * full positive bar/peak while the legend printed the negative
+ * number — the opposite of the printed chart. */
+function signedScale(values: number[]): {
+  min: number; max: number; range: number; zeroFrac: number;
+} {
+  const min = Math.min(0, ...values);
+  const max = Math.max(0, ...values);
+  const range = max - min || 1;
+  return { min, max, range, zeroFrac: (0 - min) / range };
 }
 
 export default function PagelessViewer({ value, parameters = {},
@@ -437,18 +450,24 @@ export default function PagelessViewer({ value, parameters = {},
         if (data.length === 0) {
           return <div className="rd-pl-muted">{t('reportPanels.pagelessNoChartData')}</div>;
         }
-        const max = Math.max(...data.map((d) => Math.abs(d.value)), 1);
+        const scale = signedScale(data.map((d) => d.value));
         const type = element.chart?.chartType ?? "COLUMN";
+        const pieNegative = data.some((d) => d.value < 0);
         return (
           <figure className="rd-pl-chart-fig">
             {element.chart?.title
               && <figcaption>{element.chart.title}</figcaption>}
             {(type === "PIE" || type === "DOUGHNUT") ? (
               <div className="rd-pl-pie-wrap">
-                <div className={"rd-pl-pie"
-                  + (type === "DOUGHNUT" ? " donut" : "")}
-                  role="img" aria-label={element.chart?.title ?? t('reportPanels.pagelessChart')}
-                  style={{ background: pieGradient(data) }} />
+                {pieNegative ? (
+                  <div className="rd-pl-muted">
+                    {t('reportPanels.pagelessPieNegative')}</div>
+                ) : (
+                  <div className={"rd-pl-pie"
+                    + (type === "DOUGHNUT" ? " donut" : "")}
+                    role="img" aria-label={element.chart?.title ?? t('reportPanels.pagelessChart')}
+                    style={{ background: pieGradient(data) }} />
+                )}
                 <ul className="rd-pl-legend">
                   {data.map((d) => (
                     <li key={d.label}>{d.label}: {fmtNum(d.value)}</li>
@@ -465,23 +484,37 @@ export default function PagelessViewer({ value, parameters = {},
                   points={data.map((d, i) => {
                     const x = data.length === 1 ? 50
                       : (i / (data.length - 1)) * 100;
-                    const y = 38 - (Math.abs(d.value) / max) * 34;
+                    const y = 38 - ((d.value - scale.min)
+                      / scale.range) * 34;
                     return x + "," + y;
                   }).join(" ")} />
+                <line x1="0" x2="100"
+                  y1={38 - scale.zeroFrac * 34}
+                  y2={38 - scale.zeroFrac * 34}
+                  stroke="var(--ds-border-mid)" strokeWidth="0.5" />
               </svg>
             ) : (
               <div className={"rd-pl-bars"
                 + (type === "BAR" ? " horizontal" : "")} role="img"
                 aria-label={element.chart?.title ?? t('reportPanels.pagelessChart')}>
-                {data.map((d) => (
+                {data.map((d) => {
+                  const frac = Math.abs(d.value) / scale.range;
+                  const startFrac = d.value >= 0
+                    ? scale.zeroFrac : scale.zeroFrac - frac;
+                  return (
                   <span key={d.label} className="rd-pl-bar"
                     title={d.label + ": " + fmtNum(d.value)}>
-                    <i style={type === "BAR"
-                      ? { width: (Math.abs(d.value) / max) * 100 + "%" }
-                      : { height: (Math.abs(d.value) / max) * 100 + "%" }} />
+                    <i className={d.value < 0 ? "negative" : undefined}
+                      style={type === "BAR"
+                        ? { width: frac * 100 + "%",
+                            marginLeft: startFrac * 100 + "%" }
+                        : { height: "calc((100% - 22px) * " + frac + ")",
+                            bottom: "calc(22px + (100% - 22px) * "
+                              + startFrac + ")" }} />
                     <small>{d.label}</small>
                   </span>
-                ))}
+                  );
+                })}
               </div>
             )}
             {partialNote
@@ -498,7 +531,7 @@ export default function PagelessViewer({ value, parameters = {},
         if (data.length === 0) {
           return <div className="rd-pl-muted">{t('reportPanels.pagelessNoData')}</div>;
         }
-        const max = Math.max(...data.map((d) => Math.abs(d.value)), 1);
+        const scale = signedScale(data.map((d) => d.value));
         return (
           <svg className="rd-pl-spark" viewBox="0 0 100 32"
             preserveAspectRatio="none" role="img" aria-label={t('reportPanels.pagelessTrend')}>
@@ -507,8 +540,12 @@ export default function PagelessViewer({ value, parameters = {},
               points={data.map((d, i) => {
                 const x = data.length === 1 ? 50
                   : (i / (data.length - 1)) * 100;
-                return x + "," + (30 - (Math.abs(d.value) / max) * 26);
+                return x + "," + (30 - ((d.value - scale.min)
+                  / scale.range) * 26);
               }).join(" ")} />
+            <line x1="0" x2="100" y1={30 - scale.zeroFrac * 26}
+              y2={30 - scale.zeroFrac * 26}
+              stroke="var(--ds-border-mid)" strokeWidth="0.5" />
           </svg>
         );
       }

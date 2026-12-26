@@ -136,6 +136,8 @@ public final class ReportDefinitionValidator {
         final Set<String> styles = new HashSet<>();
         final Map<String, String> fieldTypes = new java.util.HashMap<>();
         final Map<String, String> parameterTypes = new java.util.HashMap<>();
+        final Map<String, Map<String, Object>> variableDefs =
+                new java.util.HashMap<>();
         final Set<String> elementKeys = new HashSet<>();
         int expressionNodes;
         int elements;
@@ -165,12 +167,12 @@ public final class ReportDefinitionValidator {
     public List<ReportValidationError> validate(
             Map<String, Object> definition, boolean draftSample) {
         Ctx ctx = new Ctx();
-        ctx.definitionKey = str(definition.get("key"));
         ctx.draftSample = draftSample;
         if (definition == null) {
             ctx.error("REPORT_EMPTY", "$", "Định nghĩa báo cáo trống");
             return ctx.errors;
         }
+        ctx.definitionKey = str(definition.get("key"));
         Object version = definition.get("schemaVersion");
         if (!(version instanceof Number n) || n.intValue() != SUPPORTED_SCHEMA_VERSION) {
             ctx.error("REPORT_SCHEMA_VERSION", "$.schemaVersion",
@@ -471,6 +473,7 @@ public final class ReportDefinitionValidator {
             String declared = str(variable.get("key"));
             if (declared != null && KEY.matcher(declared).matches()) {
                 ctx.variables.add(declared);
+                ctx.variableDefs.putIfAbsent(declared, variable);
             }
         }
         Set<String> seen = new HashSet<>();
@@ -700,8 +703,11 @@ public final class ReportDefinitionValidator {
         switch (type) {
             case "TEXT" -> validateTextProp(ctx, element, path, false);
             case "RICH_TEXT" -> validateTextProp(ctx, element, path, true);
-            case "FIELD" -> requireExpression(ctx, element, "expression", path,
-                    "REPORT_FIELD_PROPS", "Phần tử trường phải khai biểu thức");
+            case "FIELD" -> {
+                requireExpression(ctx, element, "expression", path,
+                        "REPORT_FIELD_PROPS", "Phần tử trường phải khai biểu thức");
+                checkFormatType(ctx, element, path);
+            }
             case "IMAGE" -> validateImage(ctx, element, path);
             case "TABLE" -> validateTable(ctx, element, path, width, x,
                     printableMm);
@@ -733,6 +739,10 @@ public final class ReportDefinitionValidator {
             case "CHECKBOX" -> {
                 requireExpression(ctx, element, "expression", path,
                         "REPORT_CHECKBOX_PROPS", "Ô chọn phải khai biểu thức đúng/sai");
+                checkExpressionType(ctx, map(element.get("expression")),
+                        path + ".expression", "REPORT_CHECKBOX_PROPS",
+                        Set.of("BOOLEAN"),
+                        "Ô chọn phải gắn biểu thức đúng/sai (BOOLEAN)");
                 Map<String, Object> checkbox = map(element.get("checkbox"));
                 if (checkbox != null) {
                     checkUnknownKeys(ctx, checkbox, Set.of("label"), path + ".checkbox",
@@ -752,6 +762,10 @@ public final class ReportDefinitionValidator {
             case "GAUGE" -> {
                 requireExpression(ctx, element, "expression", path,
                         "REPORT_GAUGE_PROPS", "Đồng hồ đo phải khai biểu thức giá trị");
+                checkExpressionType(ctx, map(element.get("expression")),
+                        path + ".expression", "REPORT_GAUGE_PROPS",
+                        Set.of("NUMBER", "MONEY"),
+                        "Đồng hồ đo phải gắn biểu thức số");
                 Map<String, Object> gauge = requireProps(ctx, element, "gauge",
                         path, "REPORT_GAUGE_PROPS");
                 if (gauge != null) {
@@ -780,11 +794,16 @@ public final class ReportDefinitionValidator {
                                     "valueField"),
                             path + ".sparkline", "REPORT_SPARKLINE_PROPS");
                     if (sparkline.get("valueField") != null) {
-                        if (!ctx.fields.contains(
-                                str(sparkline.get("valueField")))) {
+                        String valueField = str(sparkline.get("valueField"));
+                        if (!ctx.fields.contains(valueField)) {
                             ctx.error("REPORT_SPARKLINE_FIELD",
                                     path + ".sparkline.valueField",
                                     "Trường xu hướng không tồn tại");
+                        } else if (!Set.of("NUMBER", "MONEY").contains(
+                                ctx.fieldTypes.get(valueField))) {
+                            ctx.error("REPORT_SPARKLINE_FIELD",
+                                    path + ".sparkline.valueField",
+                                    "Trường xu hướng phải là số hoặc tiền");
                         }
                     } else {
                         requireNestedExpression(ctx, sparkline,
@@ -795,12 +814,32 @@ public final class ReportDefinitionValidator {
                                 "valueExpression",
                                 path + ".sparkline",
                                 "REPORT_SPARKLINE_PROPS");
+                        checkExpressionType(ctx,
+                                map(sparkline.get("categoryExpression")),
+                                path + ".sparkline.categoryExpression",
+                                "REPORT_SPARKLINE_PROPS",
+                                Set.of("STRING", "NUMBER", "MONEY",
+                                        "BOOLEAN", "ENUM", "RECORD_REF"),
+                                "Nhãn xu hướng phải là chữ hoặc số");
+                        checkExpressionType(ctx,
+                                map(sparkline.get("valueExpression")),
+                                path + ".sparkline.valueExpression",
+                                "REPORT_SPARKLINE_PROPS",
+                                Set.of("NUMBER", "MONEY"),
+                                "Giá trị xu hướng phải là biểu thức số");
                     }
                 }
             }
             case "MAP" -> validateMap(ctx, element, path);
             case "HYPERLINK" -> validateHyperlink(ctx, element, path);
             case "DATE_TIME" -> {
+                if (element.get("expression") != null) {
+                    checkExpressionType(ctx,
+                            map(element.get("expression")),
+                            path + ".expression", "REPORT_DATE_TIME_PROPS",
+                            Set.of("DATE", "DATETIME"),
+                            "Ngày giờ phải gắn biểu thức ngày/giờ");
+                }
                 if (format != null && !in(DATE_FORMATS, format)) {
                     ctx.error("REPORT_FORMAT", path,
                             "Định dạng ngày giờ không thuộc danh sách cho phép");
@@ -1577,6 +1616,18 @@ public final class ReportDefinitionValidator {
                 path + ".chart", "REPORT_CHART_PROPS");
         requireNestedExpression(ctx, chart, "valueExpression",
                 path + ".chart", "REPORT_CHART_PROPS");
+        // A string/boolean/date value passed validation and then
+        // crashed the fill with a raw ClassCastException (retest
+        // 2026-12-25); the binding type is known at design time.
+        checkExpressionType(ctx, map(chart.get("categoryExpression")),
+                path + ".chart.categoryExpression", "REPORT_CHART_PROPS",
+                Set.of("STRING", "NUMBER", "MONEY", "BOOLEAN", "ENUM",
+                        "RECORD_REF"),
+                "Nhãn biểu đồ phải là chữ hoặc số");
+        checkExpressionType(ctx, map(chart.get("valueExpression")),
+                path + ".chart.valueExpression", "REPORT_CHART_PROPS",
+                Set.of("NUMBER", "MONEY"),
+                "Giá trị biểu đồ phải là biểu thức số");
     }
 
     private void validateBarcode(Ctx ctx, Map<String, Object> element, String path,
@@ -1610,8 +1661,12 @@ public final class ReportDefinitionValidator {
             Object value = expression.get("value");
             String text = value == null ? "" : String.valueOf(value);
             boolean valid = switch (symbology) {
-                case "EAN13" -> text.matches("\\d{12,13}");
-                case "CODE128" -> !text.isEmpty() && text.length() <= 80;
+                case "EAN13" -> validEan13(text);
+                // CODE128 encodes ASCII only: a Vietnamese literal
+                // passed validation and crashed the fill (retest
+                // 2026-12-25). QR keeps full Unicode.
+                case "CODE128" -> !text.isEmpty() && text.length() <= 80
+                        && text.chars().allMatch(c -> c >= 32 && c <= 126);
                 default -> !text.isEmpty() && text.length() <= 2000;
             };
             if (!valid) {
@@ -1650,6 +1705,12 @@ public final class ReportDefinitionValidator {
         }
         requireNestedExpression(ctx, matrix, "valueExpression",
                 path + ".matrix", "REPORT_MATRIX_PROPS");
+        if (!"COUNT".equals(str(matrix.get("aggregation")))) {
+            checkExpressionType(ctx, map(matrix.get("valueExpression")),
+                    path + ".matrix.valueExpression",
+                    "REPORT_MATRIX_PROPS", Set.of("NUMBER", "MONEY"),
+                    "Giá trị ma trận phải là biểu thức số");
+        }
     }
 
     private void validateCrosstab(Ctx ctx, Map<String, Object> element,
@@ -1744,6 +1805,18 @@ public final class ReportDefinitionValidator {
         checkUnknownKeys(ctx, toc, Set.of("maxLevel", "entries"),
                 path + ".toc", "REPORT_TOC_PROPS");
         List<Map<String, Object>> entries = list(toc.get("entries"));
+        Object maxLevelRaw = toc.get("maxLevel");
+        Integer maxLevel = null;
+        if (maxLevelRaw != null) {
+            if (maxLevelRaw instanceof Number n
+                    && n.doubleValue() == Math.floor(n.doubleValue())
+                    && n.intValue() >= 1 && n.intValue() <= 3) {
+                maxLevel = n.intValue();
+            } else {
+                ctx.error("REPORT_TOC_PROPS", path + ".toc.maxLevel",
+                        "Mức mục lục tối đa phải là số nguyên từ 1 đến 3");
+            }
+        }
         if (!entries.isEmpty()) {
             if (entries.size() > 100) {
                 ctx.error("REPORT_TOC_ENTRIES", path + ".toc.entries",
@@ -1758,17 +1831,16 @@ public final class ReportDefinitionValidator {
                         || label.length() > 200
                         || level != null && (!(level instanceof Number n)
                                 || n.intValue() < 1
-                                || n.intValue() > 3)) {
+                                || n.intValue() > 3
+                                || maxLevel != null
+                                        && n.intValue() > maxLevel)) {
                     ctx.error("REPORT_TOC_ENTRY", path + ".toc.entries",
                             "Mục lục cần nhãn và cấp từ 1 đến 3");
                 }
             }
             return;
         }
-        Object maxLevel = toc.get("maxLevel");
-        if (!(maxLevel instanceof Number n)
-                || n.doubleValue() != Math.floor(n.doubleValue())
-                || n.intValue() < 1 || n.intValue() > 3) {
+        if (maxLevel == null && maxLevelRaw == null) {
             ctx.error("REPORT_TOC_PROPS", path + ".toc.maxLevel",
                     "Mức mục lục tối đa phải là số nguyên từ 1 đến 3");
         }
@@ -1842,6 +1914,13 @@ public final class ReportDefinitionValidator {
                             str(mapProps.get("valueField")))) {
                 ctx.error("REPORT_MAP_FIELDS", path + ".map.valueField",
                         "Trường giá trị của bản đồ không tồn tại");
+            } else if (mapProps.get("valueField") != null
+                    && !"COUNT".equals(str(mapProps.get("aggregation")))
+                    && !Set.of("NUMBER", "MONEY").contains(
+                            ctx.fieldTypes.get(
+                                    str(mapProps.get("valueField"))))) {
+                ctx.error("REPORT_MAP_FIELDS", path + ".map.valueField",
+                        "Trường giá trị của bản đồ vùng phải là số hoặc tiền");
             }
             String aggregation = str(mapProps.get("aggregation"));
             if (aggregation != null && !"SUM".equals(aggregation)
@@ -2074,6 +2153,162 @@ public final class ReportDefinitionValidator {
             default -> ctx.error("REPORT_EXPRESSION_KIND", path,
                     "Loại biểu thức không thuộc danh sách cho phép");
         }
+    }
+
+
+    /**
+     * Static type of an expression when it can be known at design
+     * time, else null (unknown never blocks: runtime data may still
+     * be right). Retest 2026-12-25: chart/gauge/sparkline/matrix
+     * bound to a STRING/BOOLEAN/DATE field passed validation and
+     * crashed the fill with a raw ClassCastException; checkbox and
+     * date-time bindings silently printed the wrong state/blank.
+     */
+    private String expressionType(Ctx ctx, Map<String, Object> expr,
+                                  int depth) {
+        if (expr == null || depth > 8) {
+            return null;
+        }
+        String kind = str(expr.get("kind"));
+        switch (kind == null ? "" : kind) {
+            case "FIELD" -> {
+                return ctx.fieldTypes.get(str(expr.get("ref")));
+            }
+            case "PARAMETER" -> {
+                return ctx.parameterTypes.get(str(expr.get("ref")));
+            }
+            case "VARIABLE" -> {
+                Map<String, Object> variable =
+                        ctx.variableDefs.get(str(expr.get("ref")));
+                if (variable == null) {
+                    return null;
+                }
+                String calculation = str(variable.get("calculation"));
+                if (calculation != null && !"NONE".equals(calculation)) {
+                    return "COUNT".equals(calculation)
+                            || !"MIN".equals(calculation)
+                                    && !"MAX".equals(calculation)
+                            ? "NUMBER"
+                            : expressionType(ctx,
+                                    map(variable.get("expression")),
+                                    depth + 1);
+                }
+                return expressionType(ctx,
+                        map(variable.get("expression")), depth + 1);
+            }
+            case "LITERAL" -> {
+                Object value = expr.get("value");
+                if (value instanceof Number) {
+                    return "NUMBER";
+                }
+                if (value instanceof Boolean) {
+                    return "BOOLEAN";
+                }
+                if (value instanceof String) {
+                    return "STRING";
+                }
+                return null;
+            }
+            case "FUNCTION" -> {
+                String function = str(expr.get("function"));
+                List<Map<String, Object>> args = list(expr.get("args"));
+                return switch (function == null ? "" : function) {
+                    case "SUM", "COUNT", "AVERAGE", "ROUND", "ABS" ->
+                            "NUMBER";
+                    case "MIN", "MAX" -> args.isEmpty() ? null
+                            : expressionType(ctx, args.get(0), depth + 1);
+                    case "FORMAT_DATE", "FORMAT_NUMBER" -> "STRING";
+                    case "COALESCE" -> {
+                        String type = null;
+                        for (Map<String, Object> arg : args) {
+                            String argType = expressionType(ctx, arg,
+                                    depth + 1);
+                            if (argType != null) {
+                                if (type == null) {
+                                    type = argType;
+                                } else if (!type.equals(argType)) {
+                                    yield null;
+                                }
+                            }
+                        }
+                        yield type;
+                    }
+                    default -> null;
+                };
+            }
+            case "BINARY" -> {
+                String operator = str(expr.get("operator"));
+                return switch (operator == null ? "" : operator) {
+                    case "ADD", "SUBTRACT", "MULTIPLY", "DIVIDE" ->
+                            "NUMBER";
+                    case "EQ", "NE", "GT", "GTE", "LT", "LTE", "AND",
+                            "OR", "NOT" -> "BOOLEAN";
+                    default -> null;
+                };
+            }
+            case "CONDITIONAL" -> {
+                List<Map<String, Object>> args = list(expr.get("args"));
+                if (args.size() != 3) {
+                    return null;
+                }
+                String thenType = expressionType(ctx, args.get(1),
+                        depth + 1);
+                String elseType = expressionType(ctx, args.get(2),
+                        depth + 1);
+                return thenType != null && thenType.equals(elseType)
+                        ? thenType : null;
+            }
+            default -> {
+                return null;
+            }
+        }
+    }
+
+    private void checkExpressionType(Ctx ctx, Map<String, Object> expr,
+                                     String path, String code,
+                                     Set<String> allowed, String message) {
+        String type = expressionType(ctx, expr, 0);
+        if (type != null && !allowed.contains(type)) {
+            ctx.error(code, path, message + " (đang gắn kiểu " + type + ")");
+        }
+    }
+
+    /** FIELD format family must match the bound value type: a date
+     * pattern on money printed blank, a number pattern on text was
+     * silently ignored (retest 2026-12-25). */
+    private void checkFormatType(Ctx ctx, Map<String, Object> element,
+                                 String path) {
+        String format = str(element.get("format"));
+        if (format == null) {
+            return;
+        }
+        if (NUMBER_FORMATS.contains(format)) {
+            checkExpressionType(ctx, map(element.get("expression")),
+                    path + ".expression", "REPORT_FORMAT",
+                    Set.of("NUMBER", "MONEY"),
+                    "Định dạng số chỉ dùng cho biểu thức số");
+        } else if (DATE_FORMATS.contains(format)) {
+            checkExpressionType(ctx, map(element.get("expression")),
+                    path + ".expression", "REPORT_FORMAT",
+                    Set.of("DATE", "DATETIME"),
+                    "Định dạng ngày chỉ dùng cho biểu thức ngày/giờ");
+        }
+    }
+
+    /** 12 digits (check digit computed at render) or 13 verified. */
+    private static boolean validEan13(String text) {
+        if (!text.matches("\\d{12,13}")) {
+            return false;
+        }
+        if (text.length() == 12) {
+            return true;
+        }
+        int sum = 0;
+        for (int i = 0; i < 12; i++) {
+            int digit = text.charAt(i) - '0';
+            sum += i % 2 == 0 ? digit : digit * 3;
+        }
+        return (10 - sum % 10) % 10 == text.charAt(12) - '0';
     }
 
     private void requireRef(Ctx ctx, Set<String> known, Map<String, Object> expr,
