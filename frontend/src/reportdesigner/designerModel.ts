@@ -1321,6 +1321,7 @@ export function buildTableElement(
       align: field.type === "MONEY" || field.type === "NUMBER" ? "RIGHT"
         : field.type === "BOOLEAN" ? "CENTER" : "LEFT",
       format: field.format ?? (field.type === "MONEY" ? "#,##0"
+        : field.type === "NUMBER" ? "#,##0.##"
         : field.type === "DATE" ? "dd/MM/yyyy" : undefined),
       expression: { kind: "FIELD", ref: field.key },
       cell: { fontSizePt: DEFAULT_TABLE_FONT_PT },

@@ -1927,9 +1927,9 @@ public final class ReportDatasetResolver {
             return "STRING";
         }
         return switch (typeRef.trim().toLowerCase()) {
-            case "decimal", "money" -> "MONEY";
-            case "integer", "long", "int", "number", "double",
-                    "float" -> "NUMBER";
+            case "money" -> "MONEY";
+            case "decimal", "quantity", "integer", "long", "int",
+                    "number", "double", "float" -> "NUMBER";
             case "boolean", "bool" -> "BOOLEAN";
             case "date" -> "DATE";
             case "datetime", "timestamp", "instant" -> "DATETIME";

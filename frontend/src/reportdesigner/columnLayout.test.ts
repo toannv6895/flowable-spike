@@ -258,6 +258,12 @@ describe("column layout solver (mirror of server)", () => {
       { key: "d", label: "D", type: "DATE" }, "2026-12-25"))
       .toBe("25/12/2026");
     expect(formatCellValue(undefined, money, null)).toBe("—");
+    // Quantity 12.5 must keep its fraction (invoice line, team A):
+    // NUMBER default is #,##0.##, never integer rounding to 13.
+    const qty = { key: "qty", label: "Số lượng", type: "NUMBER" as const };
+    expect(formatCellValue("#,##0.##", qty, "12.5")).toBe("12,5");
+    expect(formatCellValue(undefined, qty, 100)).toBe("100");
+    expect(formatCellValue(undefined, qty, "12.5")).toBe("12,5");
   });
 
   it("maxWidth caps flex and surplus redistributes", () => {
