@@ -5,9 +5,12 @@ import {
 } from "./columnLayout";
 import { Input } from "antd";
 import {
-  ArrowDownOutlined, ArrowUpOutlined, BarcodeOutlined,
-  PictureOutlined, QrcodeOutlined, SearchOutlined,
+  ArrowDownOutlined, ArrowUpOutlined,
+  PictureOutlined, SearchOutlined,
 } from "@ant-design/icons";
+import {
+  ReportBarcode, ReportImage, ReportQrCode,
+} from "./ReportMedia";
 import {
   allDatasetFields, derivePagelessSections,
   effectiveGroupPageBreakPolicy, fillPlaceholders,
@@ -116,7 +119,7 @@ export default function PagelessViewer({ value, parameters = {},
   const requestToken = useRef(0);
   const loadingMoreRef = useRef(false);
   const [scroll, setScroll] = useState(
-    { top: 0, viewport: 0, tableTop: 0 });
+    { top: 0, viewport: 0, tableTop: 0, moreBelow: false });
   const sections = value.views?.pageless?.sections?.length
     ? value.views.pageless.sections
     : derivePagelessSections(value);
@@ -236,11 +239,15 @@ export default function PagelessViewer({ value, parameters = {},
       ? wrap.getBoundingClientRect().top
         - sc.getBoundingClientRect().top + sc.scrollTop
       : 0;
+    const moreBelow = sc.scrollTop + sc.clientHeight
+      < sc.scrollHeight - 4;
     setScroll((prev) => (
       prev.top === sc.scrollTop && prev.viewport === sc.clientHeight
         && Math.abs(prev.tableTop - tableTop) < 1
+        && prev.moreBelow === moreBelow
         ? prev
-        : { top: sc.scrollTop, viewport: sc.clientHeight, tableTop }));
+        : { top: sc.scrollTop, viewport: sc.clientHeight, tableTop,
+            moreBelow }));
   };
 
   // A new row set starts at the top; measuring after paint also picks
@@ -351,7 +358,11 @@ export default function PagelessViewer({ value, parameters = {},
       }
       if (expr.kind === "LITERAL") return expr.value;
       if (expr.kind === "PARAMETER" && expr.ref) {
-        return parameters[expr.ref];
+        // Authored default is the static logo/code value when the
+        // caller bound no runtime parameter (designer canvas
+        // already previewed it; Pageless showed a placeholder).
+        return parameters[expr.ref] ?? (value.parameters ?? [])
+          .find((p) => p.key === expr.ref)?.defaultValue;
       }
       if (expr.kind === "BINARY") {
         const a = Number(evalExpr(expr.args?.[0]));
@@ -756,30 +767,47 @@ export default function PagelessViewer({ value, parameters = {},
         );
       case "BARCODE":
       case "QR_CODE": {
-        const raw = element.expression?.kind === "FIELD"
-          && isMaskedField(element.expression.ref)
-          ? "•••" : exprRaw(element, row);
-        return (
-          <div className="rd-pl-code">
-            {element.type === "QR_CODE"
-              ? <QrcodeOutlined aria-hidden />
-              : <BarcodeOutlined aria-hidden />}
-            <span>{raw == null || raw === "" ? "—" : String(raw)}</span>
-          </div>
+        // Masked values are never encoded: a barcode of the real
+        // value would leak it to any scanner.
+        if (element.expression?.kind === "FIELD"
+            && isMaskedField(element.expression.ref)) {
+          return (
+            <div className="rd-pl-code" data-barcode-masked>
+              <span>••• {t('reportPanels.pagelessMasked')}</span>
+            </div>
+          );
+        }
+        const raw = exprRaw(element, row);
+        const showText = element.barcode?.showText
+          ?? element.type === "BARCODE";
+        return element.type === "QR_CODE" ? (
+          <ReportQrCode value={raw} showText={showText}
+            label={t('reportPanels.pagelessQrCode')}
+            invalidLabel={t('reportPanels.pagelessCodeInvalid')} />
+        ) : (
+          <ReportBarcode value={raw}
+            symbology={element.barcode?.symbology === "EAN13"
+              ? "EAN13" : "CODE128"}
+            showText={showText}
+            label={t('reportPanels.pagelessBarcode')}
+            invalidLabel={t('reportPanels.pagelessCodeInvalid')} />
         );
       }
       case "IMAGE": {
         const raw = element.expression?.kind === "FIELD"
           && isMaskedField(element.expression.ref)
           ? undefined : exprRaw(element, row);
-        return typeof raw === "string"
-          && raw.startsWith("data:image/")
-          ? <img className="rd-pl-img" src={raw} alt={t('reportPanels.pagelessImage')} />
-          : (
-            <div className="rd-pl-image">
-              <PictureOutlined aria-hidden /> {t('reportPanels.pagelessImage')}
-            </div>
-          );
+        // Inline PNG/JPEG/GIF only (reportMedia gate, mirror of
+        // the print renderer): URL images are never fetched.
+        return (
+          <ReportImage value={raw}
+            label={t('reportPanels.pagelessImage')}
+            fallback={(
+              <div className="rd-pl-image">
+                <PictureOutlined aria-hidden /> {t('reportPanels.pagelessImage')}
+              </div>
+            )} />
+        );
       }
       case "DATE_TIME": {
         if (!element.expression) {
@@ -1171,6 +1199,7 @@ export default function PagelessViewer({ value, parameters = {},
           </div>
         )}
         <table className={`rd-pl-table border-${style.borderPreset.toLowerCase()}`}
+          data-footer-mode={table?.footerMode ?? "SUMMARY"}
           aria-rowcount={totalRows}
           aria-busy={loadingMore || feedState.status === "loading"}
           style={{
@@ -1383,6 +1412,7 @@ export default function PagelessViewer({ value, parameters = {},
           </span>
         )}
       </div>
+      <div className="rd-pl-scroll-wrap">
       <div className="rd-pl-scroll" ref={scrollRef} onScroll={onScroll}
         tabIndex={0} role="region"
         aria-label={t('reportPanels.pagelessRegionLabel')}>
@@ -1451,6 +1481,11 @@ export default function PagelessViewer({ value, parameters = {},
             </section>
           ))}
         </div>
+      </div>
+      {scroll.moreBelow && (
+        <div className="rd-pl-scroll-cue" aria-hidden
+          data-scroll-cue="more-below" />
+      )}
       </div>
     </div>
   );

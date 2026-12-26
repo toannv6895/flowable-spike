@@ -439,6 +439,71 @@ class ReportTableRetest20261225Test {
                 + " footerLabels=" + labels);
         assertEquals(print.getPages().size(), labels,
                 "cong chuyen trang moi trang");
+        // Semantics: cumulative up to each page end (cong chuyen
+        // trang), strictly increasing, last page = grand total.
+        // The amount cell shares the footer label row (same y).
+        List<Long> carry = new ArrayList<>();
+        for (int p = 0; p < print.getPages().size(); p++) {
+            int page = p;
+            List<Placed> pageTexts = placed(print).stream()
+                    .filter(a -> a.page() == page).toList();
+            Placed label = pageTexts.stream()
+                    .filter(a -> "TỔNG CỘNG".equals(
+                            a.text().getFullText()))
+                    .findFirst().orElseThrow();
+            String amount = pageTexts.stream()
+                    .filter(a -> Math.abs(a.text().getY()
+                            - label.text().getY()) <= 2)
+                    .map(a -> a.text().getFullText())
+                    .filter(v -> v.matches("[0-9.]+"))
+                    .findFirst().orElseThrow();
+            carry.add(Long.parseLong(amount.replace(".", "")));
+        }
+        System.out.println("CARRY cumulative=" + carry);
+        for (int i = 1; i < carry.size(); i++) {
+            // Non-decreasing: a trailing summary-only page still
+            // carries the page footer (page number band), repeating
+            // the grand total once more.
+            assertTrue(carry.get(i) >= carry.get(i - 1),
+                    "cong don khong giam: " + carry);
+        }
+        assertTrue(carry.get(1) > carry.get(0),
+                "cong don tang that giua cac trang detail: " + carry);
+        assertEquals(7_260_000L, carry.get(carry.size() - 1),
+                "trang cuoi = tong cuoi");
+        assertTrue(carry.get(0) < 7_260_000L,
+                "trang dau khong phai tong cuoi lap lai: " + carry);
+        // PDF/XLSX/DOCX carry the same per-page cumulative rows:
+        // first-page carry and grand total both present.
+        String firstCarry = String.format("%,d", carry.get(0))
+                .replace(',', '.');
+        byte[] pdf = renderer.render(def, cleanRows(120), Map.of(),
+                JasperReportRenderer.Format.PDF);
+        PdfReader reader = new PdfReader(pdf);
+        StringBuilder pdfText = new StringBuilder();
+        for (int i = 1; i <= reader.getNumberOfPages(); i++) {
+            pdfText.append(new PdfTextExtractor(reader)
+                    .getTextFromPage(i));
+        }
+        assertTrue(pdfText.toString().contains(firstCarry),
+                "pdf cong trang dau " + firstCarry);
+        assertTrue(pdfText.toString().contains("7.260.000"),
+                "pdf tong cuoi");
+        String xlsx = unzipText(renderer.render(def, cleanRows(120),
+                Map.of(), JasperReportRenderer.Format.XLSX));
+        // XLSX has no pages: the sheet carries the footer once
+        // with the grand total (intermediate carry rows would
+        // pollute the data and any Excel SUM over the column).
+        assertEquals(1, xlsx.split("TỔNG CỘNG").length - 1,
+                "xlsx footer dung mot lan");
+        assertTrue(xlsx.contains("7260000"), "xlsx tong cuoi");
+        assertFalse(xlsx.contains("780000"),
+                "xlsx khong chen cong chuyen trang giua du lieu");
+        String docx = unzipText(renderer.render(def, cleanRows(120),
+                Map.of(), JasperReportRenderer.Format.DOCX));
+        assertTrue(docx.contains(firstCarry),
+                "docx cong trang dau " + firstCarry);
+        assertTrue(docx.contains("7.260.000"), "docx tong cuoi");
     }
 
     // ---------- 2. master-detail group band flow ----------
