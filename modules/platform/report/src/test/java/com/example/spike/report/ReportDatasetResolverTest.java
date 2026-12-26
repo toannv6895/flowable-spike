@@ -49,6 +49,12 @@ class ReportDatasetResolverTest {
                 .filter(field -> field.key().equals("salary"))
                 .findFirst().orElseThrow();
         assertTrue(salary.sensitive() && salary.masked());
+        // decimal is a quantity/number, not money: 12.5 must keep
+        // its fraction instead of integer money formatting.
+        var amount = catalog.fields().stream()
+                .filter(field -> field.key().equals("amount"))
+                .findFirst().orElseThrow();
+        assertEquals("NUMBER", amount.type());
     }
 
     @Test

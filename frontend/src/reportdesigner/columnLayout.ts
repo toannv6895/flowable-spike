@@ -86,6 +86,7 @@ export function dynamicFormat(
     return templateFormat;
   }
   if (field.type === "MONEY") return "#,##0";
+  if (field.type === "NUMBER") return "#,##0.##";
   if (field.type === "DATE") return "dd/MM/yyyy";
   if (field.type === "DATETIME") return "dd/MM/yyyy HH:mm";
   return undefined;
@@ -312,7 +313,9 @@ export function formatCellValue(
   value: unknown,
 ): string {
   if (value == null || value === "") return "—";
-  const pattern = format ?? field?.format;
+  const pattern = format ?? field?.format
+    ?? (field?.type === "NUMBER" ? "#,##0.##"
+      : field?.type === "MONEY" ? "#,##0" : undefined);
   if (field?.type === "BOOLEAN") {
     return value === true || value === "true" ? modelT("reportDesigner.yes") : modelT("reportDesigner.no");
   }

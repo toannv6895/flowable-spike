@@ -62,6 +62,7 @@ export function dropFieldOnElement(
             || field.type === "DATETIME" ? "CENTER" as const
             : "LEFT" as const,
         format: field.format ?? (field.type === "MONEY" ? "#,##0"
+          : field.type === "NUMBER" ? "#,##0.##"
           : field.type === "DATE" ? "dd/MM/yyyy" : undefined),
         expression: fieldExpr(fieldKey),
         cell: { fontSizePt: DEFAULT_TABLE_FONT_PT },
