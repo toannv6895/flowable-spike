@@ -211,7 +211,7 @@ public class ReportRenderService {
                                JasperReportRenderer.Format format,
                                String action) {
         return renderInternal(tenant, user, groups, definition,
-                parameters, format, action, false, null, false);
+                parameters, format, action, false, null, false, null);
     }
 
     /**
@@ -227,7 +227,24 @@ public class ReportRenderService {
                                List<Map<String, Object>> sampleRows) {
         return renderInternal(tenant, user, groups, definition,
                 parameters, format, action, sample, sampleRows,
-                false);
+                false, null);
+    }
+
+    /**
+     * Inline render whose ACL key is the canonical reportKey the caller
+     * asked for, not the key written inside the definition JSON.
+     */
+    public RenderResult render(String tenant, String user,
+                               Set<String> groups,
+                               Map<String, Object> definition,
+                               Map<String, Object> parameters,
+                               JasperReportRenderer.Format format,
+                               String action, boolean sample,
+                               List<Map<String, Object>> sampleRows,
+                               String aclReportKey) {
+        return renderInternal(tenant, user, groups, definition,
+                parameters, format, action, sample, sampleRows,
+                false, aclReportKey);
     }
 
     /**
@@ -270,7 +287,7 @@ public class ReportRenderService {
         }
         return renderInternal(tenant, user, groups,
                 stored.definition(), parameters, format, action,
-                false, null, true);
+                false, null, true, reportKey);
     }
 
     /**
@@ -418,9 +435,10 @@ public class ReportRenderService {
             Map<String, Object> parameters,
             JasperReportRenderer.Format format, String action,
             boolean sample, List<Map<String, Object>> sampleRows,
-            boolean stored) {
+            boolean stored, String aclReportKey) {
         long started = System.nanoTime();
-        String reportKey = reportKey(definition);
+        String reportKey = aclReportKey != null && !aclReportKey.isBlank()
+                ? aclReportKey : reportKey(definition);
         String contentHash = ReportContentHash.of(definition);
         int version = ReportContentHash.versionOf(definition);
         // Inline definition claiming "published" is untrusted:
@@ -483,6 +501,8 @@ public class ReportRenderService {
                         Kind.INVALID);
             }
             maskedParams = bound.maskedForAudit();
+            enforceInlineBinding(tenant, groups, definition, reportKey,
+                    stored);
             String acl = enforceAcl(tenant, user, groups,
                     reportKey, action);
             ReportDatasetResolver.Resolved resolved;
@@ -829,6 +849,38 @@ public class ReportRenderService {
         return marked;
     }
 
+    /**
+     * Inline JSON may only claim a stored report's key if it is that
+     * report's content: otherwise a key with an empty ACL is a mask for
+     * arbitrary data. A designer previewing unsaved edits is the legitimate
+     * case where the two differ, so the check is skipped for designer
+     * groups; the template ACL still applies to everyone.
+     */
+    private void enforceInlineBinding(String tenant, Set<String> groups,
+            Map<String, Object> definition, String reportKey,
+            boolean stored) {
+        if (stored) {
+            return;
+        }
+        ReportPolicyStore store = policyStore();
+        if (store == null) {
+            return;
+        }
+        if (groups != null && groups.stream().anyMatch(
+                ReportDefinitionService.DESIGNER_GROUPS::contains)) {
+            return;
+        }
+        boolean matchesStored = store.findPublished(tenant, reportKey)
+                .or(() -> store.findDraft(tenant, reportKey))
+                .map(row -> ReportContentHash.matches(definition,
+                        row.contentHash()))
+                .orElse(true);
+        if (!matchesStored) {
+            throw new RenderRefused("Nội dung định nghĩa không khớp"
+                    + " bản lưu trữ của báo cáo", Kind.DENIED);
+        }
+    }
+
     private String enforceAcl(String tenant, String user,
                               Set<String> groups, String reportKey,
                               String action) {
@@ -875,7 +927,21 @@ public class ReportRenderService {
             Map<String, Object> parameters,
             ReportDatasetResolver.PageRequest request) {
         return pagelessInternal(tenant, user, groups, definition,
-                parameters, request, false);
+                parameters, request, false, null);
+    }
+
+    /**
+     * Pageless page whose ACL key is the canonical reportKey the caller
+     * asked for, not the key written inside the definition JSON.
+     */
+    public PagelessResult pagelessRows(
+            String tenant, String user, Set<String> groups,
+            Map<String, Object> definition,
+            Map<String, Object> parameters,
+            ReportDatasetResolver.PageRequest request,
+            String aclReportKey) {
+        return pagelessInternal(tenant, user, groups, definition,
+                parameters, request, false, aclReportKey);
     }
 
     /** Trang Pageless cua ban published nap tu server theo key. */
@@ -911,7 +977,8 @@ public class ReportRenderService {
             throw refused;
         }
         return pagelessInternal(tenant, user, groups,
-                stored.definition(), parameters, request, true);
+                stored.definition(), parameters, request, true,
+                reportKey);
     }
 
     private PagelessResult pagelessInternal(
@@ -919,9 +986,10 @@ public class ReportRenderService {
             Map<String, Object> definition,
             Map<String, Object> parameters,
             ReportDatasetResolver.PageRequest request,
-            boolean stored) {
+            boolean stored, String aclReportKey) {
         long started = System.nanoTime();
-        String reportKey = reportKey(definition);
+        String reportKey = aclReportKey != null && !aclReportKey.isBlank()
+                ? aclReportKey : reportKey(definition);
         String contentHash = ReportContentHash.of(definition);
         int version = ReportContentHash.versionOf(definition);
         String status = stored
@@ -962,6 +1030,8 @@ public class ReportRenderService {
                         Kind.INVALID);
             }
             maskedParams = bound.maskedForAudit();
+            enforceInlineBinding(tenant, groups, definition, reportKey,
+                    stored);
             String acl = enforceAcl(tenant, user, groups,
                     reportKey, "export");
             ActorContext actor = new ActorContext(tenant, user,

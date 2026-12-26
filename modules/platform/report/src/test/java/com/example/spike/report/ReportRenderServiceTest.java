@@ -581,6 +581,16 @@ class ReportRenderServiceTest {
                                 JasperReportRenderer.Format.PDF,
                                 "preview"));
         assertEquals(ReportRenderService.Kind.DENIED, refused.kind());
+        // Body names report-b through reportKey while the inner key and the
+        // content belong to another report.
+        Map<String, Object> unkeyed = definition("RECORD_TYPE");
+        var paired = assertThrows(
+                ReportRenderService.RenderRefused.class, () ->
+                        service.render("tenant-a", "user-a",
+                                Set.of("ke-toan"), unkeyed, Map.of(),
+                                JasperReportRenderer.Format.PDF,
+                                "preview", false, null, "report-b"));
+        assertEquals(ReportRenderService.Kind.DENIED, paired.kind());
         var draft = service.render("tenant-a", "user-d",
                 Set.of("designer"), foreign, Map.of(),
                 JasperReportRenderer.Format.PDF, "preview");

@@ -2,10 +2,17 @@ package com.example.spike.report.http;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Proxy;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -13,6 +20,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.example.spike.audit.api.AuditTrail;
+import com.example.spike.report.application.JasperReportRenderer;
+import com.example.spike.report.application.ReportDatasetResolver;
 import com.example.spike.report.application.ReportRenderService;
 import com.example.spike.web.api.HeaderAccessService;
 
@@ -88,6 +97,43 @@ class ReportRenderControllerKeyBindingTest {
                                         "report-b")))));
         assertEquals(400, refused.getStatusCode().value());
         verifyNoInteractions(service);
+    }
+
+    @Test
+    void matchingReportKeyBindsTheCanonicalAclKey() {
+        var result = new ReportRenderService.RenderResult(
+                new byte[] {1, 2, 3}, 1, 1, false, false, List.of(),
+                JasperReportRenderer.Format.PDF, "real", 1, "hash");
+        when(service.render(any(), any(), any(), any(), any(), any(),
+                any(), anyBoolean(), any(), any())).thenReturn(result);
+        controller().preview("user-a", "tenant-a",
+                "access-modeling-write",
+                json(Map.of("reportKey", "report-a", "definition",
+                        Map.of("key", "report-a"))));
+        verify(service).render(eq("tenant-a"), eq("user-a"),
+                eq(Set.of("access-modeling-write")),
+                eq(Map.of("key", "report-a")), eq(Map.of()),
+                eq(JasperReportRenderer.Format.PDF), eq("preview"),
+                eq(false), isNull(), eq("report-a"));
+    }
+
+    @Test
+    void pagelessMatchingReportKeyBindsTheCanonicalAclKey() {
+        var page = new ReportDatasetResolver.PageResult(List.of(), null,
+                0, List.of(), List.of(), Map.of(), false, "real",
+                List.of());
+        when(service.pagelessRows(any(), any(), any(), any(), any(),
+                any(), any())).thenReturn(
+                        new ReportRenderService.PagelessResult(page,
+                                "hash", 1));
+        controller().pagelessRows("user-a", "tenant-a",
+                "access-modeling-write",
+                json(Map.of("reportKey", "report-a", "definition",
+                        Map.of("key", "report-a"))));
+        verify(service).pagelessRows(eq("tenant-a"), eq("user-a"),
+                eq(Set.of("access-modeling-write")),
+                eq(Map.of("key", "report-a")), eq(Map.of()), any(),
+                eq("report-a"));
     }
 
     @Test
