@@ -119,9 +119,14 @@ public class JdbcReportPolicyStore implements ReportPolicyStore {
     @Transactional
     public boolean markPublished(StoredDefinition published,
                                  String actorId, Instant now) {
-        int frozen = jdbc.update(
+        // Claim the exact draft first. The partial unique index
+        // allows one published row, so retiring the old version
+        // must happen before this row becomes published; the
+        // transient retired status also makes a stale/concurrent draft
+        // return false without retiring the live version.
+        int claimed = jdbc.update(
                 "update report_designer_definition set "
-                        + "status = 'published', "
+                        + "status = 'retired', "
                         + "definition_json = ?, "
                         + "content_hash = ?, published_at = ?, "
                         + "published_by = ?, updated_at = ?, "
@@ -133,7 +138,7 @@ public class JdbcReportPolicyStore implements ReportPolicyStore {
                 actorId, Timestamp.from(now), actorId,
                 published.tenantId(), published.reportKey(),
                 published.version());
-        if (frozen == 0) {
+        if (claimed == 0) {
             return false;
         }
         jdbc.update(
@@ -146,7 +151,16 @@ public class JdbcReportPolicyStore implements ReportPolicyStore {
                 Timestamp.from(now), actorId,
                 published.tenantId(), published.reportKey(),
                 published.version());
-        return true;
+        int frozen = jdbc.update(
+                "update report_designer_definition set "
+                        + "status = 'published', updated_at = ?, "
+                        + "updated_by = ? "
+                        + "where tenant_id = ? and report_key = ? "
+                        + "and status = 'retired' and version = ?",
+                Timestamp.from(now), actorId,
+                published.tenantId(), published.reportKey(),
+                published.version());
+        return frozen == 1;
     }
 
     @Override

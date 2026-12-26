@@ -44,6 +44,22 @@ class JdbcReportPolicyStoreTest {
                 + "published_at timestamp with time zone, "
                 + "published_by varchar, "
                 + "unique (tenant_id, report_key, version))");
+        // H2 has no partial indexes; generated keys give the
+        // same one-draft/one-published uniqueness as V66.
+        jdbc.execute("alter table report_designer_definition "
+                + "add column draft_key varchar generated "
+                + "always as (case when status = 'draft' "
+                + "then tenant_id || '/' || report_key end)");
+        jdbc.execute("alter table report_designer_definition "
+                + "add column published_key varchar generated "
+                + "always as (case when status = 'published' "
+                + "then tenant_id || '/' || report_key end)");
+        jdbc.execute("create unique index "
+                + "uq_report_designer_one_draft "
+                + "on report_designer_definition (draft_key)");
+        jdbc.execute("create unique index "
+                + "uq_report_designer_one_published "
+                + "on report_designer_definition (published_key)");
         jdbc.execute("create table report_designer_acl ("
                 + "tenant_id varchar not null, "
                 + "report_key varchar not null, "
