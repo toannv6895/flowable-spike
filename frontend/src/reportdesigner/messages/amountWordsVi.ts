@@ -1,51 +1,62 @@
-/**
- * Vietnamese amount-in-words table for the designer sample preview.
- * Lives under messages/ because the words themselves are the
- * dictionary (i18n gate exempts message fragments); the rendered
- * output is server-authoritative (ReportMath.amountWordsVi).
- */
-/** Sample-preview mirror of server ReportMath.amountWordsVi
- * (designer preview only; rendered output is server-authoritative). */
-export function amountWordsViSample(value: unknown): string | null {
-  const num = typeof value === "number" ? value : Number(value);
-  if (value == null || value === "" || !Number.isFinite(num)) return null;
-  let n = Math.round(Math.abs(num));
-  if (n === 0) return "Không đồng";
-  const digits = ["không", "một", "hai", "ba", "bốn", "năm", "sáu",
-    "bảy", "tám", "chín"];
-  const scales = ["", "nghìn", "triệu", "tỷ", "nghìn tỷ", "triệu tỷ",
-    "tỷ tỷ"];
-  const groups: number[] = [];
-  while (n > 0) { groups.push(n % 1000); n = Math.floor(n / 1000); }
-  if (groups.length > scales.length) return null;
-  const groupWords = (group: number, leading: boolean): string => {
-    const h = Math.floor(group / 100);
-    const t = Math.floor((group % 100) / 10);
-    const o = group % 10;
-    let out = h > 0 ? `${digits[h]} trăm` : leading ? "" : "không trăm";
-    if (t === 0) {
-      if (o > 0) out += `${out ? " lẻ " : ""}${digits[o]}`;
-    } else if (t === 1) {
-      out += `${out ? " " : ""}mười`;
-      if (o === 5) out += " lăm";
-      else if (o > 0) out += ` ${digits[o]}`;
-    } else {
-      out += `${out ? " " : ""}${digits[t]} mươi`;
-      if (o === 1) out += " mốt";
-      else if (o === 5) out += " lăm";
-      else if (o > 0) out += ` ${digits[o]}`;
-    }
-    return out;
-  };
-  const parts: string[] = [];
-  for (let i = groups.length - 1; i >= 0; i--) {
-    if (groups[i] === 0) continue;
-    parts.push(groupWords(groups[i], i === groups.length - 1)
-      + (scales[i] ? ` ${scales[i]}` : ""));
-  }
-  const words = parts.join(" ");
-  const capped = words.charAt(0).toUpperCase() + words.slice(1) + " đồng";
-  return num < 0
-    ? `Âm ${capped.charAt(0).toLowerCase()}${capped.slice(1)}` : capped;
-}
+/** Vietnamese amount-in-words dictionary + reader (data output,
+ * not UI text): mirror of server ReportMath.amountWordsVi. */
+const DIGITS_VI = ["không", "một", "hai", "ba", "bốn", "năm", "sáu",
+  "bảy", "tám", "chín"];
+const SCALES_VI = ["", " nghìn", " triệu", " tỷ", " nghìn tỷ"];
 
+/** Mirror of server ReportMath.amountWordsVi (hoá đơn/phiếu thu:
+ * "Số tiền viết bằng chữ"). Null outside |value| < 1e15. */
+export function amountWordsVi(value: number): string | null {
+  if (!Number.isFinite(value) || Math.abs(value) >= 1e15) return null;
+  const negative = value < 0;
+  const abs = Math.abs(value);
+  const whole = Math.floor(abs);
+  const fracText = (String(abs).split(".")[1] ?? "").replace(/0+$/, "");
+  const readGroup = (group: number, full: boolean): string => {
+    const hundreds = Math.floor(group / 100);
+    const tens = Math.floor((group % 100) / 10);
+    const ones = group % 10;
+    let out = "";
+    if (hundreds > 0 || full) {
+      out += DIGITS_VI[hundreds] + " trăm";
+      if (tens === 0 && ones > 0) out += " lẻ";
+    }
+    if (tens > 1) {
+      out += (out ? " " : "") + DIGITS_VI[tens] + " mươi";
+      if (ones === 1) out += " mốt";
+      else if (ones === 5) out += " lăm";
+      else if (ones > 0) out += " " + DIGITS_VI[ones];
+    } else if (tens === 1) {
+      out += (out ? " " : "") + "mười";
+      if (ones === 5) out += " lăm";
+      else if (ones > 0) out += " " + DIGITS_VI[ones];
+    } else if (ones > 0) {
+      out += (out ? " " : "") + DIGITS_VI[ones];
+    }
+    return out.trim();
+  };
+  let words = DIGITS_VI[0];
+  if (whole > 0) {
+    const groups: number[] = [];
+    let rest = whole;
+    while (rest > 0) {
+      groups.push(rest % 1000);
+      rest = Math.floor(rest / 1000);
+    }
+    const parts: string[] = [];
+    groups.forEach((group, scale) => {
+      if (group === 0) return;
+      const higherNonZero = groups.slice(scale + 1)
+        .some((g) => g !== 0);
+      parts.unshift(readGroup(group, higherNonZero)
+        + SCALES_VI[scale]);
+    });
+    words = parts.join(" ");
+  }
+  if (fracText) {
+    words += " phẩy" + fracText.split("")
+      .map((ch) => " " + DIGITS_VI[Number(ch)]).join("");
+  }
+  words = words.charAt(0).toUpperCase() + words.slice(1);
+  return negative ? "Âm " + words.toLowerCase() : words;
+}

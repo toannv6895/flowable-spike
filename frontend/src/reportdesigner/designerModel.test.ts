@@ -26,7 +26,7 @@ import {
   validateLocal,
 } from "./designerModel";
 import { ELEMENT_TYPES, mm, type ReportDefinition } from "./reportTypes";
-import { amountWordsViSample } from "./messages/amountWordsVi";
+import { amountWordsVi } from "./messages/amountWordsVi";
 
 function invoice(): ReportDefinition {
   const def = createEmptyReport("invoice", "Hoá đơn");
@@ -447,12 +447,12 @@ describe("designerModel", () => {
   });
 });
 
-describe("amountWordsViSample (đội C 2026-12-26)", () => {
+describe("amountWordsVi (đội C 2026-12-26)", () => {
   it("khớp oracle hoá đơn/phiếu mẫu", () => {
-    expect(amountWordsViSample(4016200)).toBe(
-      "Bốn triệu không trăm mười sáu nghìn hai trăm đồng");
-    expect(amountWordsViSample(3000000)).toBe("Ba triệu đồng");
-    expect(amountWordsViSample(0)).toBe("Không đồng");
-    expect(amountWordsViSample(null)).toBeNull();
+    expect(amountWordsVi(4016200)).toBe(
+      "Bốn triệu không trăm mười sáu nghìn hai trăm");
+    expect(amountWordsVi(3000000)).toBe("Ba triệu");
+    expect(amountWordsVi(0)).toBe("Không");
+    expect(amountWordsVi(Number.NaN)).toBeNull();
   });
 });

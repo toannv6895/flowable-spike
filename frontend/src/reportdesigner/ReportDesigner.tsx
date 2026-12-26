@@ -14,7 +14,7 @@ import {
   ApartmentOutlined, AppstoreOutlined, BarcodeOutlined, BoldOutlined,
   BorderOutlined, CalculatorOutlined, CalendarOutlined, CheckOutlined,
   CloseCircleOutlined, ColumnHeightOutlined, ColumnWidthOutlined, CopyOutlined, DownOutlined, LeftOutlined, RightOutlined, DatabaseOutlined, DeleteOutlined, HistoryOutlined,
-  DownloadOutlined, EditOutlined, EyeOutlined, FontSizeOutlined,
+  DownloadOutlined, EditOutlined, EyeOutlined, FontSizeOutlined, HeatMapOutlined,
   DeleteColumnOutlined, FunctionOutlined, HolderOutlined, InsertRowLeftOutlined,
   InsertRowRightOutlined, ItalicOutlined, LayoutOutlined,
   LineChartOutlined, LockOutlined, MinusOutlined, MoreOutlined, NumberOutlined,
@@ -166,7 +166,7 @@ const ELEMENT_ICON: Record<ElementType, React.ReactNode> = {
   FIELD: <DatabaseOutlined aria-hidden />,
   TABLE: <TableOutlined aria-hidden />,
   MATRIX: <AppstoreOutlined aria-hidden />,
-  CROSSTAB: <TableOutlined aria-hidden />,
+  CROSSTAB: <HeatMapOutlined aria-hidden />,
   CHECKBOX: <CheckSquareOutlined aria-hidden />,
   CHART: <LineChartOutlined aria-hidden />,
   SPARKLINE: <AreaChartOutlined aria-hidden />,
@@ -658,12 +658,18 @@ export default function ReportDesigner({
       }
       case "CHART": {
         const chartType = element.chart?.chartType ?? "COLUMN";
+        const catLabel = expressionLabel(value,
+          element.chart?.categoryExpression);
+        const valLabel = expressionLabel(value,
+          element.chart?.valueExpression);
+        const title = element.chart?.title?.trim()
+          || ELEMENT_LABEL.CHART;
+        let body: React.ReactNode;
         if (chartType === "PIE" || chartType === "DOUGHNUT") {
-          return <span aria-hidden className={"rd-chart-pie"
+          body = <span aria-hidden className={"rd-chart-pie"
             + (chartType === "DOUGHNUT" ? " donut" : "")} />;
-        }
-        if (chartType === "LINE" || chartType === "AREA") {
-          return (
+        } else if (chartType === "LINE" || chartType === "AREA") {
+          body = (
             <span className="rd-chart-line" aria-hidden>
               <svg viewBox="0 0 100 40" preserveAspectRatio="none">
                 <polyline points="0,32 25,18 50,24 75,10 100,14"
@@ -673,14 +679,24 @@ export default function ReportDesigner({
               </svg>
             </span>
           );
+        } else {
+          body = (
+            <span className={"rd-chart"
+              + (chartType === "BAR" ? " horizontal" : "")} aria-hidden>
+              {[42, 68, 54, 86, 62].map((h, i) => (
+                <span key={i} style={chartType === "BAR"
+                  ? { width: h + "%" } : { height: h + "%" }} />
+              ))}
+            </span>
+          );
         }
         return (
-          <span className={"rd-chart"
-            + (chartType === "BAR" ? " horizontal" : "")} aria-hidden>
-            {[42, 68, 54, 86, 62].map((h, i) => (
-              <span key={i} style={chartType === "BAR"
-                ? { width: h + "%" } : { height: h + "%" }} />
-            ))}
+          <span className="rd-mock-chart">
+            <span className="rd-mock-chart-title" title={title}>
+              {title}</span>
+            <span className="rd-mock-chart-body">{body}</span>
+            <span className="rd-mock-chart-axis" title={catLabel + " · " + valLabel}>
+              {catLabel} · {valLabel}</span>
           </span>
         );
       }
@@ -690,8 +706,19 @@ export default function ReportDesigner({
           ? (value.parameters ?? []).find(
               (p) => p.key === element.expression?.ref)
           : undefined;
+        const boundField = element.expression?.kind === "FIELD"
+          ? value.dataset.fields.find(
+              (f) => f.key === element.expression?.ref)
+          : undefined;
         const raw = element.expression?.kind === "LITERAL"
-          ? element.expression.value : param?.defaultValue;
+          ? element.expression.value
+          : param?.defaultValue
+            ?? (boundField
+              ? element.type === "BARCODE"
+                ? element.barcode?.symbology === "EAN13"
+                  ? "5901234123457" : "HD-0001"
+                : sampleValue(boundField, 0)
+              : undefined);
         if (raw == null || raw === "") {
           return element.type === "BARCODE"
             ? <span className="rd-barcode" aria-hidden />
@@ -1156,12 +1183,31 @@ export default function ReportDesigner({
           .find((f) => f.key === rowKey)?.label ?? t('reportDesigner.row');
         const colLabel = value.dataset.fields
           .find((f) => f.key === colKey)?.label ?? t('reportDesigner.column');
+        const measureLabel = element.type === "MATRIX"
+          ? expressionLabel(value, element.matrix?.valueExpression)
+          : value.dataset.fields.find(
+              (f) => f.key === element.crosstab?.measureField)?.label
+            ?? t('reportDesigner.value');
+        const showTotals = element.type === "MATRIX"
+          || element.crosstab?.showTotals !== false;
+        let cellIndex = 0;
+        const cell = (text: string, cls = "") => (
+          <span key={cellIndex++} className={cls} title={text}>{text}</span>);
         return (
-          <span className="rd-mock-matrix" aria-hidden>
-            <span>{rowLabel}</span><span>{colLabel} 1</span>
-            <span>{colLabel} 2</span>
-            <span>{rowLabel} 1</span><span>—</span><span>—</span>
-            <span>{t('reportDesigner.total')}</span><span>—</span><span>—</span>
+          <span className={"rd-mock-matrix"
+            + (showTotals ? " with-totals" : "")} aria-hidden>
+            {cell(measureLabel, "corner")}
+            {cell(colLabel + " 1", "head")}{cell(colLabel + " 2", "head")}
+            {showTotals && cell(t('reportDesigner.total'), "head total")}
+            {cell(rowLabel + " 1", "head")}{cell("—", "num")}{cell("—", "num")}
+            {showTotals && cell("—", "num total")}
+            {cell(rowLabel + " 2", "head")}{cell("—", "num")}{cell("—", "num")}
+            {showTotals && cell("—", "num total")}
+            {showTotals && <>
+              {cell(t('reportDesigner.total'), "head total")}
+              {cell("—", "num total")}{cell("—", "num total")}
+              {cell("—", "num total grand")}
+            </>}
           </span>
         );
       }
@@ -1177,10 +1223,18 @@ export default function ReportDesigner({
       case "GAUGE": {
         const min = element.gauge?.min ?? 0;
         const max = element.gauge?.max ?? 100;
+        const invalid = !(max > min);
         return (
-          <span className="rd-mock-gauge">
-            <DashboardOutlined aria-hidden />
-            <span>{element.gauge?.label ?? t('reportDesigner.gaugeLabel')} · {min} – {max}</span>
+          <span className={"rd-mock-gauge2" + (invalid ? " invalid" : "")}>
+            <span className="rd-mock-gauge-label" title={element.gauge?.label}>
+              {element.gauge?.label ?? t('reportDesigner.gaugeLabel')}</span>
+            <span className="rd-mock-gauge-track" aria-hidden><i /></span>
+            <span className="rd-mock-gauge-scale">
+              <span>{min}</span>
+              <span className="rd-mock-gauge-field">
+                {expressionLabel(value, element.expression)}</span>
+              <span>{max}</span>
+            </span>
           </span>
         );
       }
@@ -1194,8 +1248,12 @@ export default function ReportDesigner({
               .find((f) => f.key === k)?.label)
             .filter(Boolean).join(" · ") || t('reportDesigner.mapLabel');
         return (
-          <span className="rd-placeholder">
-            <EnvironmentOutlined aria-hidden /> {label}
+          <span className="rd-mock-map">
+            <span className="rd-mock-map-pin p1" aria-hidden />
+            <span className="rd-mock-map-pin p2" aria-hidden />
+            <span className="rd-mock-map-pin p3" aria-hidden />
+            <span className="rd-mock-map-label" title={label}>
+              <EnvironmentOutlined aria-hidden /> {label}</span>
           </span>
         );
       }
@@ -1230,39 +1288,66 @@ export default function ReportDesigner({
         return <span className="rd-mock-pagebreak" aria-hidden>
           <ScissorOutlined aria-hidden />
         </span>;
-      case "TOC":
+      case "TOC": {
+        const maxLevel = element.toc?.maxLevel ?? 3;
+        const entries = (element.toc?.entries ?? [])
+          .filter((entry) => (entry.level ?? 1) <= maxLevel);
         return (
           <span className="rd-mock-toc" aria-hidden>
-            {(element.toc?.entries ?? []).slice(0, 6).map((entry, i) => (
-              <span key={i} style={{
+            {entries.slice(0, 6).map((entry, i) => (
+              <span key={i} className="rd-mock-toc-row" style={{
                 marginLeft: ((entry.level ?? 1) - 1) * 14,
                 fontWeight: (entry.level ?? 1) === 1 ? 600 : 400,
-              }}>{entry.label}</span>
+              }}><span className="rd-mock-toc-label" title={entry.label}>
+                {entry.label}</span>
+                <span className="rd-mock-toc-leader" /></span>
             ))}
-            {(element.toc?.entries ?? []).length === 0
+            {entries.length > 6 && (
+              <span className="rd-mock-more">+{entries.length - 6}</span>)}
+            {entries.length === 0
               && <span>{t('reportDesigner.tocPlaceholder')}</span>}
           </span>
         );
-      case "SUBREPORT":
+      }
+      case "SUBREPORT": {
+        const label = subreportOptions.find(
+          (o) => o.key === element.subreport?.reportKey)?.label
+          ?? element.subreport?.reportKey
+          ?? t('reportDesigner.subreport');
+        const paramCount = element.subreport?.parameters?.length ?? 0;
         return (
-          <span className="rd-placeholder">
+          <span className="rd-mock-subreport">
             <SnippetsOutlined aria-hidden />
-            {element.subreport?.reportKey || t('reportDesigner.subreport')}
+            <span className="rd-mock-subreport-label" title={label}>
+              {label || t('reportDesigner.subreport')}</span>
+            {paramCount > 0 && (
+              <span className="rd-mock-chip">{paramCount}</span>)}
           </span>
         );
+      }
       case "CONTAINER": {
         const children = element.container?.children
           ?? element.container?.elements ?? [];
         return (
           <span className="rd-mock-container">
             {children.length === 0 ? t('reportDesigner.containerPlaceholder')
-              : children.slice(0, 4).map((child) => (
-                <span key={child.key}>
-                  {child.type === "FIELD"
-                    ? expressionLabel(value, child.expression)
-                    : child.text ?? ELEMENT_LABEL[child.type]}
-                </span>
-              ))}
+              : <>
+                {children.slice(0, 4).map((child) => (
+                  <span key={child.key}
+                    className={"rd-mock-container-child child-"
+                      + child.type.toLowerCase()}
+                    title={child.type === "FIELD"
+                      ? expressionLabel(value, child.expression)
+                      : child.text}>
+                    {child.type === "FIELD"
+                      ? previewExpression(value, child.expression).text
+                      : child.text ?? ELEMENT_LABEL[child.type]}
+                  </span>
+                ))}
+                {children.length > 4 && (
+                  <span className="rd-mock-more">
+                    +{children.length - 4}</span>)}
+              </>}
           </span>
         );
       }
@@ -4165,7 +4250,11 @@ export default function ReportDesigner({
             {primary.type === "IMAGE" && (
               <label className="rd-row">
                 <span>{t('reportDesigner.uploadLogo')}</span>
-                <input type="file" disabled={locked}
+                <span className="rd-file-btn">
+                  <UploadOutlined aria-hidden />
+                  {t('reportDesigner.uploadLogo')}</span>
+                <input type="file" className="rd-file-input"
+                  disabled={locked}
                   aria-label={t('reportDesigner.uploadLogo')}
                   accept="image/png,image/jpeg,image/gif"
                   onChange={(e) => {
@@ -4717,24 +4806,6 @@ export default function ReportDesigner({
                 </div>
               </>
             )}
-            {primary.type === "TOC" && propRow(t('reportDesigner.maxLevel'), (
-              <InputNumber size="small" className="rd-grow" min={1} max={3}
-                disabled={locked} value={primary.toc?.maxLevel ?? 3}
-                onChange={(v) => patchPrimary({
-                  toc: { maxLevel: v ?? 3 },
-                })} />
-            ))}
-            {primary.type === "SUBREPORT" && propRow(t('reportDesigner.subreport'), (
-              <Input size="small" className="rd-grow" disabled={locked}
-                value={primary.subreport?.reportKey ?? ""}
-                placeholder={t('reportDesigner.reportCode')}
-                onChange={(e) => patchPrimary({
-                  subreport: {
-                    reportKey: e.target.value,
-                    parameters: primary.subreport?.parameters ?? [],
-                  },
-                })} />
-            ))}
             {primary.type === "CONTAINER" && (<>
               <p className="rd-muted">
                 {t('reportDesigner.childElementCount', [primary.container?.children?.length ?? 0])}

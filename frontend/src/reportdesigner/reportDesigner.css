@@ -1672,3 +1672,44 @@ button.rd-field:disabled { cursor: default; opacity: .65; }
   box-shadow: 0 0 0 1px var(--ds-primary);
 }
 .rd-wizard-preset .rd-mini-table { width: 54px; height: 30px; }
+
+/* UI Gate D: dashboard/KPI/crosstab/chart/gauge/map/toc/subreport canvas */
+.rd-mock-chart { display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; }
+.rd-mock-chart-title { flex: none; font-weight: 600; font-size: 12px; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 6px 0; }
+.rd-mock-chart-body { flex: 1 1 auto; min-height: 0; display: flex; }
+.rd-mock-chart-body > * { flex: 1 1 auto; }
+.rd-mock-chart-axis { flex: none; font-size: 11px; color: var(--ds-text-muted); text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 6px 2px; }
+.rd-mock-matrix { grid-template-columns: minmax(64px, 1.4fr) 1fr 1fr; grid-template-rows: repeat(3, 1fr); font-size: 11px; }
+.rd-mock-matrix.with-totals { grid-template-columns: minmax(64px, 1.4fr) 1fr 1fr 1fr; grid-template-rows: repeat(4, 1fr); }
+.rd-mock-matrix span { display: flex; align-items: center; padding: 2px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rd-mock-matrix .head, .rd-mock-matrix .corner { font-weight: 600; background: var(--ds-primary-tint); color: var(--ds-text); }
+.rd-mock-matrix .num { justify-content: flex-end; font-variant-numeric: tabular-nums; background: var(--ds-surface); }
+.rd-mock-matrix .total { background: var(--ds-surface-2); font-weight: 600; }
+.rd-mock-matrix .grand { background: var(--ds-primary-tint); }
+.rd-mock-gauge2 { display: flex; flex-direction: column; gap: 6px; width: 100%; padding: 6px 8px; box-sizing: border-box; }
+.rd-mock-gauge-label { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; }
+.rd-mock-gauge-track { display: block; height: 12px; border-radius: 999px; background: var(--ds-surface-2); border: 1px solid var(--ds-border-subtle); overflow: hidden; }
+.rd-mock-gauge-track i { display: block; width: 0; height: 100%; background: var(--ds-primary); }
+.rd-mock-gauge2.invalid .rd-mock-gauge-track { border-color: var(--ds-danger); background: var(--ds-danger-bg); }
+.rd-mock-gauge-scale { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--ds-text-muted); font-variant-numeric: tabular-nums; }
+.rd-mock-gauge-field { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rd-mock-map { position: relative; display: block; width: 100%; height: 100%; min-height: 48px; border: 1px solid var(--ds-border-subtle); border-radius: var(--ds-radius-sm); background: linear-gradient(var(--ds-border-subtle) 1px, transparent 1px), linear-gradient(90deg, var(--ds-border-subtle) 1px, transparent 1px), var(--ds-surface-2); background-size: 28px 28px; overflow: hidden; }
+.rd-mock-map-pin { position: absolute; width: 10px; height: 10px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: var(--ds-primary); border: 1px solid var(--ds-surface); }
+.rd-mock-map-pin.p1 { left: 22%; top: 30%; } .rd-mock-map-pin.p2 { left: 55%; top: 18%; } .rd-mock-map-pin.p3 { left: 72%; top: 52%; }
+.rd-mock-map-label { position: absolute; left: 6px; bottom: 6px; max-width: calc(100% - 12px); display: inline-flex; gap: 5px; align-items: center; padding: 2px 8px; border-radius: 999px; background: var(--ds-surface); border: 1px solid var(--ds-border-subtle); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rd-mock-toc-row { display: flex; align-items: baseline; gap: 6px; }
+.rd-mock-toc-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rd-mock-toc-leader { flex: 1 1 auto; border-bottom: 1px dotted var(--ds-border-mid); min-width: 16px; }
+.rd-mock-more { font-size: 11px; color: var(--ds-text-muted); font-weight: 600; }
+.rd-mock-subreport { display: flex; align-items: center; justify-content: center; gap: 7px; width: 100%; height: 100%; padding: 6px 10px; box-sizing: border-box; color: var(--ds-text-muted); border: 1px dashed var(--ds-border-mid); border-radius: var(--ds-radius); background: var(--ds-surface-2); }
+.rd-mock-subreport-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--ds-text); }
+.rd-mock-chip { flex: none; min-width: 20px; text-align: center; padding: 0 6px; border-radius: 999px; background: var(--ds-primary-tint); color: var(--ds-primary); font-size: 11px; font-weight: 700; }
+.rd-mock-container-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.rd-mock-container { gap: 2px; }
+.rd-mock-container-child.child-text { font-size: 11px; color: var(--ds-text-muted); font-weight: 600; text-transform: uppercase; letter-spacing: .02em; }
+.rd-mock-container-child.child-field { font-size: 16px; font-weight: 700; color: var(--ds-text); font-variant-numeric: tabular-nums; }
+.rd-file-btn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border: 1px solid var(--ds-border-mid); border-radius: var(--ds-radius-sm); background: var(--ds-surface); cursor: pointer; font-size: 12px; white-space: nowrap; }
+.rd-file-btn:hover { border-color: var(--ds-primary); color: var(--ds-primary); }
+.rd-file-input { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(--ds-primary); outline-offset: 1px; }

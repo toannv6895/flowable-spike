@@ -15,35 +15,35 @@ import com.example.spike.report.domain.ReportMath;
 
 /** Đội C 2026-12-26: số tiền bằng chữ cho hoá đơn GTGT/phiếu thu-chi/
  * giấy báo nợ (clean-room từ ảnh mẫu người dùng). Oracle khớp mẫu:
- * 4.016.200 -> "Bốn triệu không trăm mười sáu nghìn hai trăm đồng". */
+ * 4.016.200 -> "Bốn triệu không trăm mười sáu nghìn hai trăm". */
 class ReportAmountWordsViTest {
 
     @Test
     void oracleFromSampleDocuments() {
-        assertEquals("Bốn triệu không trăm mười sáu nghìn hai trăm đồng",
+        assertEquals("Bốn triệu không trăm mười sáu nghìn hai trăm",
                 ReportMath.amountWordsVi(new BigDecimal("4016200")));
-        assertEquals("Ba triệu đồng",
+        assertEquals("Ba triệu",
                 ReportMath.amountWordsVi(3000000));
-        assertEquals("Hai mươi bảy triệu năm trăm nghìn đồng",
+        assertEquals("Hai mươi bảy triệu năm trăm nghìn",
                 ReportMath.amountWordsVi(27500000));
-        assertEquals("Năm mươi triệu đồng",
+        assertEquals("Năm mươi triệu",
                 ReportMath.amountWordsVi(50000000));
-        assertEquals("Một triệu hai trăm nghìn đồng",
+        assertEquals("Một triệu hai trăm nghìn",
                 ReportMath.amountWordsVi(1200000));
     }
 
     @Test
     void vietnameseReadingRules() {
-        assertEquals("Không đồng", ReportMath.amountWordsVi(0));
-        assertEquals("Mười lăm đồng", ReportMath.amountWordsVi(15));
-        assertEquals("Hai mươi mốt đồng", ReportMath.amountWordsVi(21));
-        assertEquals("Một trăm lẻ một đồng",
+        assertEquals("Không", ReportMath.amountWordsVi(0));
+        assertEquals("Mười lăm", ReportMath.amountWordsVi(15));
+        assertEquals("Hai mươi mốt", ReportMath.amountWordsVi(21));
+        assertEquals("Một trăm lẻ một",
                 ReportMath.amountWordsVi(101));
-        assertEquals("Một nghìn không trăm mười đồng",
+        assertEquals("Một nghìn không trăm mười",
                 ReportMath.amountWordsVi(1010));
-        assertEquals("Âm năm nghìn đồng",
+        assertEquals("Âm năm nghìn",
                 ReportMath.amountWordsVi(-5000));
-        assertEquals("Một tỷ đồng",
+        assertEquals("Một tỷ",
                 ReportMath.amountWordsVi(1000000000L));
     }
 

@@ -144,40 +144,65 @@ public final class ReportMath {
         return a == null ? b == null : a.equals(b);
     }
 
-    private static final String[] VI_DIGITS = {"không", "một", "hai",
+    private static final String[] WORD_DIGITS = {"không", "một", "hai",
             "ba", "bốn", "năm", "sáu", "bảy", "tám", "chín"};
-    private static final String[] VI_SCALES = {"", "nghìn", "triệu",
-            "tỷ", "nghìn tỷ", "triệu tỷ", "tỷ tỷ"};
+    private static final String[] WORD_SCALES = {"", "nghìn", "triệu",
+            "tỷ", "nghìn tỷ", "triệu tỷ"};
 
     /**
-     * Số tiền bằng chữ tiếng Việt cho hoá đơn/phiếu thu-chi/giấy báo
-     * nợ: làm tròn nửa lên tới đồng, âm đọc "Âm ...", 0 đọc
-     * "Không đồng", quy tắc lẻ/mốt/lăm và "không trăm" ở nhóm giữa
-     * (vd 4.016.200 -&gt; "Bốn triệu không trăm mười sáu nghìn hai
-     * trăm đồng"). Null/không phải số/quá lớn trả null (fail-closed,
-     * không in chữ sai). Tối đa 10^21-1 (7 nhóm ba chữ số).
+     * Số tiền viết bằng chữ (tiếng Việt) cho hoá đơn/phiếu thu/chi/
+     * giấy báo nợ: AMOUNT_WORDS_VI(tổng) rồi designer thêm đơn vị tiền (đồng/USD...) nếu cần.
+     * Oracle mẫu người dùng 2026-12-26: 4.016.200 -> "Bốn triệu
+     * không trăm mười sáu nghìn hai trăm"; 27.500.000 -> "Hai mươi
+     * bảy triệu năm trăm nghìn". Nhóm 3 chữ số, "lẻ" cho hàng chục
+     * trống, "lăm"/"mốt" theo quy ước đọc tiền. Phần thập phân đọc
+     * sau "phẩy" từng chữ số. Ngoài 10^18 hoặc không phải số -> null
+     * (ô trống) thay vì chữ sai trên chứng từ.
      */
     public static String amountWordsVi(Object value) {
         BigDecimal x = ReportExpressionEvaluator.decimal(value);
-        if (x == null || !bounded(x)) {
+        if (x == null) {
             return null;
         }
-        java.math.BigInteger n = x.setScale(0,
-                java.math.RoundingMode.HALF_UP).toBigInteger();
-        if (n.signum() == 0) {
-            return "Không đồng";
+        x = x.stripTrailingZeros();
+        if (x.precision() - x.scale() > 18 || x.scale() > 10) {
+            return null;
         }
-        boolean negative = n.signum() < 0;
-        n = n.abs();
+        if (x.signum() == 0) {
+            return "Không";
+        }
+        StringBuilder out = new StringBuilder();
+        if (x.signum() < 0) {
+            out.append("Âm ");
+            x = x.negate();
+        }
+        java.math.BigInteger whole = x.toBigInteger();
+        String words = whole.signum() == 0 ? "không"
+                : readGroups(whole);
+        out.append(words);
+        BigDecimal fraction = x.subtract(new BigDecimal(whole));
+        if (fraction.signum() > 0) {
+            String digits = fraction.stripTrailingZeros()
+                    .toPlainString().substring(2);
+            out.append(" phẩy");
+            for (char c : digits.toCharArray()) {
+                out.append(' ').append(WORD_DIGITS[c - '0']);
+            }
+        }
+        String text = out.toString();
+        return text.startsWith("Âm ") ? text
+                : Character.toUpperCase(text.charAt(0))
+                        + text.substring(1);
+    }
+
+    private static String readGroups(java.math.BigInteger whole) {
         java.util.List<Integer> groups = new java.util.ArrayList<>();
-        java.math.BigInteger thousand = java.math.BigInteger.valueOf(1000);
-        while (n.signum() > 0) {
-            java.math.BigInteger[] qr = n.divideAndRemainder(thousand);
-            groups.add(qr[1].intValue());
-            n = qr[0];
-        }
-        if (groups.size() > VI_SCALES.length) {
-            return null;
+        java.math.BigInteger rest = whole;
+        java.math.BigInteger thousand =
+                java.math.BigInteger.valueOf(1000);
+        while (rest.signum() > 0) {
+            groups.add(rest.mod(thousand).intValue());
+            rest = rest.divide(thousand);
         }
         StringBuilder out = new StringBuilder();
         for (int i = groups.size() - 1; i >= 0; i--) {
@@ -188,57 +213,46 @@ public final class ReportMath {
             if (out.length() > 0) {
                 out.append(' ');
             }
-            out.append(viGroup(group, i == groups.size() - 1));
-            if (!VI_SCALES[i].isEmpty()) {
-                out.append(' ').append(VI_SCALES[i]);
+            boolean leading = i == groups.size() - 1;
+            out.append(readGroup(group, !leading));
+            if (!WORD_SCALES[i].isEmpty()) {
+                out.append(' ').append(WORD_SCALES[i]);
             }
         }
-        String words = out.toString();
-        words = Character.toUpperCase(words.charAt(0))
-                + words.substring(1) + " đồng";
-        return negative ? "Âm " + Character.toLowerCase(words.charAt(0))
-                + words.substring(1) : words;
+        return out.toString();
     }
 
-    private static String viGroup(int group, boolean leading) {
+    private static String readGroup(int group, boolean fullHundreds) {
         int hundreds = group / 100;
         int tens = (group % 100) / 10;
         int ones = group % 10;
         StringBuilder out = new StringBuilder();
-        if (hundreds > 0) {
-            out.append(VI_DIGITS[hundreds]).append(" trăm");
-        } else if (!leading) {
-            out.append("không trăm");
+        if (hundreds > 0 || fullHundreds) {
+            out.append(WORD_DIGITS[hundreds]).append(" trăm");
         }
         if (tens == 0) {
             if (ones > 0) {
                 if (out.length() > 0) {
                     out.append(" lẻ ");
                 }
-                out.append(VI_DIGITS[ones]);
+                out.append(WORD_DIGITS[ones]);
             }
-        } else if (tens == 1) {
-            if (out.length() > 0) {
-                out.append(' ');
-            }
+            return out.toString();
+        }
+        if (out.length() > 0) {
+            out.append(' ');
+        }
+        if (tens == 1) {
             out.append("mười");
-            if (ones == 5) {
-                out.append(" lăm");
-            } else if (ones > 0) {
-                out.append(' ').append(VI_DIGITS[ones]);
-            }
         } else {
-            if (out.length() > 0) {
-                out.append(' ');
-            }
-            out.append(VI_DIGITS[tens]).append(" mươi");
-            if (ones == 1) {
-                out.append(" mốt");
-            } else if (ones == 5) {
-                out.append(" lăm");
-            } else if (ones > 0) {
-                out.append(' ').append(VI_DIGITS[ones]);
-            }
+            out.append(WORD_DIGITS[tens]).append(" mươi");
+        }
+        if (ones == 1 && tens > 1) {
+            out.append(" mốt");
+        } else if (ones == 5) {
+            out.append(" lăm");
+        } else if (ones > 0) {
+            out.append(' ').append(WORD_DIGITS[ones]);
         }
         return out.toString();
     }

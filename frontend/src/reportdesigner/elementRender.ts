@@ -44,12 +44,15 @@ export function aggregateValues(
     v != null && Number.isFinite(v));
   if (kind === "COUNT") return values.length;
   if (nums.length === 0) return null;
-  const sum = nums.reduce((a, b) => a + b, 0);
+  let sum = 0; let min = nums[0]; let max = nums[0];
+  for (const v of nums) {
+    sum += v; if (v < min) min = v; if (v > max) max = v;
+  }
   switch (kind) {
     case "SUM": return sum;
     case "AVERAGE": return sum / nums.length;
-    case "MIN": return Math.min(...nums);
-    case "MAX": return Math.max(...nums);
+    case "MIN": return min;
+    case "MAX": return max;
   }
 }
 
@@ -72,29 +75,41 @@ export function pivotRows(
 ): Pivot {
   const rowLabels: string[] = [];
   const colLabels: string[] = [];
+  const seenRows = new Set<string>();
+  const seenCols = new Set<string>();
   const buckets = new Map<string, (number | null)[]>();
+  const rowBuckets = new Map<string, (number | null)[]>();
+  const colBuckets = new Map<string, (number | null)[]>();
+  const allValues: (number | null)[] = [];
   const keyOf = (r: string, c: string) => r + "\u0000" + c;
+  const push = (map: Map<string, (number | null)[]>, k: string,
+      v: number | null) => {
+    const bucket = map.get(k);
+    if (bucket) bucket.push(v); else map.set(k, [v]);
+  };
   for (const row of rows) {
     const r = label(row[rowKey]);
     const c = label(row[colKey]);
-    if (!rowLabels.includes(r)) rowLabels.push(r);
-    if (!colLabels.includes(c)) colLabels.push(c);
-    const k = keyOf(r, c);
-    if (!buckets.has(k)) buckets.set(k, []);
-    buckets.get(k)!.push(numeric(row[measureKey]));
+    if (!seenRows.has(r)) { seenRows.add(r); rowLabels.push(r); }
+    if (!seenCols.has(c)) { seenCols.add(c); colLabels.push(c); }
+    const v = numeric(row[measureKey]);
+    push(buckets, keyOf(r, c), v);
+    push(rowBuckets, r, v);
+    push(colBuckets, c, v);
+    allValues.push(v);
   }
   const all = (pick: (r: string, c: string) => boolean) => {
-    const values: (number | null)[] = [];
-    for (const r of rowLabels) for (const c of colLabels) {
-      if (pick(r, c)) values.push(...(buckets.get(keyOf(r, c)) ?? []));
-    }
-    return aggregateValues(values, kind);
+    // Totals come from the pre-grouped buckets: the old scan was
+    // O(rows x cols x values) per total and froze Pageless on
+    // large crosstabs (10k rows x 100 labels).
+    void pick;
+    return aggregateValues(allValues, kind);
   };
   return {
     rows: rowLabels, cols: colLabels,
     cell: (r, c) => aggregateValues(buckets.get(keyOf(r, c)) ?? [], kind),
-    rowTotal: (r) => all((x) => x === r),
-    colTotal: (c) => all((_x, y) => y === c),
+    rowTotal: (r) => aggregateValues(rowBuckets.get(r) ?? [], kind),
+    colTotal: (c) => aggregateValues(colBuckets.get(c) ?? [], kind),
     grand: all(() => true),
   };
 }
