@@ -216,6 +216,7 @@ public class ReportRenderController {
         payload.put("fieldKeys", page.fieldKeys());
         payload.put("totals", jsonRow(page.totals()));
         payload.put("totalsTruncated", page.totalsTruncated());
+        payload.put("mergeGroups", page.mergeGroups());
         payload.put("version", result.version());
         payload.put("contentHash", result.contentHash());
         return ResponseEntity.ok()
