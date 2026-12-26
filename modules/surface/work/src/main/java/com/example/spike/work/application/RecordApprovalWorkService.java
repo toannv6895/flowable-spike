@@ -161,7 +161,7 @@ public class RecordApprovalWorkService implements InitializingBean {
             ActorContext system = systemActor(tenant);
             List<RecordView> pending;
             try {
-                // D2: status la cot he thong nam trong
+                // status la cot he thong nam trong
                 // SYSTEM_QUERYABLE_FIELDS nen day duoi RecordQuery
                 // (IN) duoc, van qua dung mot cong predicate hang
                 // cua store — ABAC khong doi. Di het trang keyset vi

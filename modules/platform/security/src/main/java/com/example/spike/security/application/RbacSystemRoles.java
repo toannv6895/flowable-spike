@@ -57,7 +57,6 @@ public final class RbacSystemRoles {
             "directory-reader";
     public static final String ORG_READER = "org-reader";
     public static final String SCHEDULE_MANAGER = "schedule-manager";
-    /** Người xem nghiệp vụ: chỉ bảy quyền {@code :view}. */
     public static final String VIEWER = "viewer";
 
     /** Một role hệ thống: khoá + định nghĩa published khi seed. */
@@ -316,8 +315,7 @@ public final class RbacSystemRoles {
                         Scope.tenant()),
                 mapping(ORG_READER, "access-slas",
                         Scope.tenant()),
-                // Người xem chỉ đọc: group mới, không đụng
-                // access-forms cũ.
+                // Group riêng, không gộp vào access-forms cũ.
                 mapping(VIEWER, "access-viewer", Scope.tenant()),
                 mapping(VIEWER, VIEWER, Scope.tenant()));
     }

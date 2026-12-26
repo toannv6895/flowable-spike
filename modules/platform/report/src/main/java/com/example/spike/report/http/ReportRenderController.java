@@ -520,7 +520,6 @@ public class ReportRenderController {
                 new TypeReference<Map<String, Object>>() { });
     }
 
-    /** How a render body names the report it wants rendered. */
     private record BodyBinding(String reportKey,
             Map<String, Object> definition, boolean storedKey) {
     }

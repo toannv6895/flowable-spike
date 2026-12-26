@@ -92,13 +92,13 @@ function loadIdentity(): Identity {
 export default function App() {
   const [identity, setIdentity] = useState<Identity>(loadIdentity);
   const locale = useLocale();
-  // URL hash là nguồn sự thật cho khu vực đang hiển thị (U7): tải màn,
+  // URL hash là nguồn sự thật cho khu vực đang hiển thị: tải màn,
   // sửa hash và back/forward đi qua cùng một bảng phân giải thuần
   // resolveHashArea, nên #/work reload ở lại Work thay vì rơi về Design.
   const [area, setArea] = useState<Area>(
     () => resolveHashArea(window.location.hash)?.area ?? 'design');
   // Toast cho link việc hỏng do WorkPanel hiện khi list đã mount; bắn ngay
-  // lúc chờ session thì hết hạn trước khi người dùng thấy (wave1b runtime-2).
+  // lúc chờ session thì hết hạn trước khi người dùng thấy.
   const applyRoute = (route: HashRoute) => {
     if (route.badLink) {
       sessionStorage.setItem('badTaskLinkNotice', '1');
@@ -151,7 +151,7 @@ export default function App() {
   // Route guard: deep-link/khu vực hiện tại không có quyền Xem
   // thì chuyển về khu vực được phép đầu tiên, không render màn
   // bị cấm dù chỉ một khung hình. URL đi theo màn: hash sửa xong
-  // mới đổi area (U7).
+  // mới đổi area.
   useEffect(() => {
     if (permissionState.status !== 'ready') return;
     const redirect = (next: Area) => {
@@ -452,7 +452,7 @@ export default function App() {
           <Btn variant="ghost" className={`tab${area === 'work' ? ' active' : ''}`}
             onClick={() => {
               setArea('work');
-              // Hash theo màn (U7): từ Design hay Application page quay về
+              // Hash theo màn: từ Design hay Application page quay về
               // inbox thì URL phải là #/work; hash việc giữ nguyên để Work
               // mở lại đúng danh sách đang xem.
               if (!parseTaskHash(window.location.hash)) {

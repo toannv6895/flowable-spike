@@ -196,7 +196,7 @@ public class RecordPrintService {
             RecordTypeDefinition childDefinition = childType == null
                     ? null
                     : store.definition(actor, childType).orElse(null);
-            // D3: đọc hết dòng con theo trang keyset trong trần
+            // Đọc hết dòng con theo trang keyset trong trần
             // governor — một trang bị cắt từng in thiếu dòng và tổng
             // tiền nhỏ hơn thực tế. Vượt trần là lỗi rõ, không âm
             // thầm in dữ liệu thiếu.

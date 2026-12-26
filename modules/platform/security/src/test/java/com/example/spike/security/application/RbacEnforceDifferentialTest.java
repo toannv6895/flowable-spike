@@ -146,7 +146,7 @@ class RbacEnforceDifferentialTest {
     @Test
     void seedSystemRolesIdempotentAndNonDestructive() {
         var first = seeder.ensureSeeded("tenant-a");
-        assertThat(first.rolesCreated()).isEqualTo(22); // + VIEWER
+        assertThat(first.rolesCreated()).isEqualTo(22);
         assertThat(first.assignmentsCreated())
                 .isEqualTo(RbacSystemRoles.groupMappings().size());
         // Seeder mới (restart/tiến trình khác) seed lại: không

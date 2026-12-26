@@ -14,6 +14,7 @@ import com.example.spike.identity.application.IdentityProperties;
 import com.example.spike.identity.application.OidcClientService;
 import com.example.spike.identity.domain.ErrorCodes;
 import com.example.spike.identity.domain.IdentityException;
+import com.example.spike.kernel.context.CurrentUserContext;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -61,12 +62,10 @@ public class BffSessionFilter extends OncePerRequestFilter {
     private final IdentityClaimMapper claimMapper;
     private final CanonicalMembershipService membership;
     private final TenantProviderRegistry registry;
-    private com.example.spike.kernel.context
-            .CurrentUserContext userContext;
+    private CurrentUserContext userContext;
     private final AntPathMatcher pathMatcher = new AntPathMatcher();
 
-    void setUserContext(com.example.spike.kernel.context
-            .CurrentUserContext userContext) {
+    void setUserContext(CurrentUserContext userContext) {
         this.userContext = userContext;
     }
 
@@ -151,11 +150,10 @@ public class BffSessionFilter extends OncePerRequestFilter {
         if (userContext != null) {
             // Verified session identity; never trust raw client headers.
             userContext.setUserAccessToken(session.getAccessToken());
-            userContext.set(new com.example.spike.kernel.context
-                    .CurrentUserContext.Principal(session.getUser(),
+            userContext.set(new CurrentUserContext.Principal(session.getUser(),
                     session.getTenant(),
-                    session.getGroups() == null ? java.util.Set.of()
-                            : java.util.Set.copyOf(session.getGroups())));
+                    session.getGroups() == null ? Set.of()
+                            : Set.copyOf(session.getGroups())));
         }
         try {
             chain.doFilter(JwtIdentityBridgeFilter.wrap(request,

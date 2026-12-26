@@ -208,13 +208,6 @@ public class WorkInstanceService {
 
     private Map<String, Object> completedCaseInstances(String tenantId,
             String userId, java.util.Set<String> groups, int start,
-            int size, String query) {
-        return completedCaseInstances(tenantId, userId, groups, start,
-                size, query, null);
-    }
-
-    private Map<String, Object> completedCaseInstances(String tenantId,
-            String userId, java.util.Set<String> groups, int start,
             int size, String query, String definitionKey) {
         String tenant = effectiveTenant(tenantId);
         java.util.Set<String> effective = effectiveGroups(tenant, userId,
@@ -423,8 +416,7 @@ public class WorkInstanceService {
             int completedCount = query == null || query.isBlank()
                     ? doneTotal
                     : ((Number) completedInstances(tenantId, userId,
-                            groups, 0, 1, null).get("total"))
-                            .intValue();
+                            groups, 0, 1, null).get("total")).intValue();
             filterCounts.put("completed", completedCount);
             filterCounts.put("all",
                     filterCounts.getOrDefault("open", 0)
@@ -452,19 +444,9 @@ public class WorkInstanceService {
     private Map<String, Object> completedInstances(String tenantId,
             String userId, java.util.Set<String> groups, int start,
             int size, String query) {
-        return completedInstances(tenantId, userId, groups, start,
-                size, query, null, null);
-    }
-
-    /** Ended case + process instances; optional definitionKey narrows
-     *  the case side and/or the process side. */
-    private Map<String, Object> completedInstances(String tenantId,
-            String userId, java.util.Set<String> groups, int start,
-            int size, String query, String caseDefinitionKey,
-            String processDefinitionKey) {
         int limit = size <= 0 ? 0 : Math.max(0, start) + size;
         Map<String, Object> cases = completedCaseInstances(tenantId,
-                userId, groups, 0, limit, query, caseDefinitionKey);
+                userId, groups, 0, limit, query, null);
         String tenant = effectiveTenant(tenantId);
         String needle = needle(query);
         Map<String, String> definitionNames = new HashMap<>();
@@ -477,9 +459,6 @@ public class WorkInstanceService {
                 q.processInstanceWithoutTenantId();
             } else {
                 q.processInstanceTenantId(tenant);
-            }
-            if (processDefinitionKey != null) {
-                q.processDefinitionKey(processDefinitionKey);
             }
             if (needle != null) {
                 String like = WorkTaskService.likePattern(needle);
@@ -583,7 +562,6 @@ public class WorkInstanceService {
                 null);
     }
 
-    /** Internal list with optional case {@code definitionKey} pushdown. */
     private Map<String, Object> instances(String tenantId, String userId,
                                           java.util.Set<String> groups,
                                           int start, int size, String query,
@@ -597,7 +575,6 @@ public class WorkInstanceService {
                 caseDefinitionKey, null);
     }
 
-    /** Internal list with optional case/process definition pushdown. */
     private Map<String, Object> instances(String tenantId, String userId,
                                           java.util.Set<String> groups,
                                           int start, int size, String query,

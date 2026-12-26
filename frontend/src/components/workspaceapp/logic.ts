@@ -232,13 +232,12 @@ export interface HashRoute {
    * shell hash is corrected (e.g. #/tasks/whatever -> #/tasks/open) so the
    * URL never disagrees with the screen. */
   hash: string;
-  /** True when the link named something that does not exist. */
   badLink: boolean;
 }
 
 /**
  * Resolve window.location.hash to the shell area it should render. Single
- * source of truth for both cold load and hashchange/back-forward (U7): every
+ * source of truth for both cold load and hashchange/back-forward: every
  * shell hash claims its area, including the forms the individual parsers
  * reject (bare #/design, unknown task filter). An empty or unknown hash
  * returns null and the caller keeps its current area.

@@ -44,7 +44,7 @@ import com.example.spike.recordstore.api.RecordView;
 import com.example.spike.recordmodel.api.RecordTypeDefinition;
 
 /**
- * D2: danh sách chờ duyệt phải lấy hết bản ghi pending, không chỉ
+ * Danh sách chờ duyệt phải lấy hết bản ghi pending, không chỉ
  * batch đầu sau khi lọc trong bộ nhớ. Store giả mô phỏng trần trang
  * của JdbcRecordStore (limit clamp 200, nextCursor keyset, totalCount
  * theo cùng predicate) để chứng minh pushdown + đi trang.
@@ -127,8 +127,6 @@ class RecordApprovalWorkServiceTest {
     void syncTenantCreatesTasksForEveryPendingRecordBeyondOnePage() {
         service.syncTenant(TENANT, true);
 
-        // Regression D2: bản cũ quét tối đa một trang (clamp 200) rồi
-        // lọc trong bộ nhớ → thiếu 50 đơn pending ở trang kế.
         verify(taskService, times(PENDING_COUNT)).saveTask(any());
         Integer open = jdbc.queryForObject("SELECT COUNT(*) FROM "
                 + "record_approval_task WHERE state = 'OPEN'",
