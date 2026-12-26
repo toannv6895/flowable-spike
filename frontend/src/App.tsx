@@ -30,7 +30,7 @@ import {
 } from '@ant-design/icons';
 import { parseDesignHash } from './components/designHash';
 import { isHubHash } from './components/hub/logic';
-import { parsePageHash, resolveHashArea, WORK_HASH } from './components/workspaceapp/logic';
+import { HashRoute, parsePageHash, resolveHashArea, WORK_HASH } from './components/workspaceapp/logic';
 import { parseTaskHash } from './components/taskLogic';
 import { parseInspectHash } from './components/inspect/logic';
 import { EditorLoading, LocaleSelect, ToastHost } from './components/ui';
@@ -92,18 +92,14 @@ function loadIdentity(): Identity {
 export default function App() {
   const [identity, setIdentity] = useState<Identity>(loadIdentity);
   const locale = useLocale();
-  // URL hash là nguồn sự thật cho khu vực đang hiển thị (U7): cả lúc
-  // tải màn và lúc back/forward dùng chung một bảng phân giải thuần
+  // URL hash là nguồn sự thật cho khu vực đang hiển thị (U7): tải màn,
+  // sửa hash và back/forward đi qua cùng một bảng phân giải thuần
   // resolveHashArea, nên #/work reload ở lại Work thay vì rơi về Design.
-  const initialRoute = () => resolveHashArea(window.location.hash);
-  const [area, setArea] = useState<Area>(() => initialRoute()?.area ?? 'design');
-  // Sửa hash ngay sau lần render đầu: link hỏng trỏ về hash thật của
-  // màn hiện ra, còn deep-link hợp lệ thì giữ nguyên. Toast cho link
-  // việc hỏng do WorkPanel hiện khi list đã mount; bắn ngay lúc chờ
-  // session thì hết hạn trước khi người dùng thấy (wave1b runtime-2).
-  useEffect(() => {
-    const route = resolveHashArea(window.location.hash);
-    if (!route) return;
+  const [area, setArea] = useState<Area>(
+    () => resolveHashArea(window.location.hash)?.area ?? 'design');
+  // Toast cho link việc hỏng do WorkPanel hiện khi list đã mount; bắn ngay
+  // lúc chờ session thì hết hạn trước khi người dùng thấy (wave1b runtime-2).
+  const applyRoute = (route: HashRoute) => {
     if (route.badLink) {
       sessionStorage.setItem('badTaskLinkNotice', '1');
       window.dispatchEvent(new Event('bad-task-link'));
@@ -111,28 +107,23 @@ export default function App() {
     if (window.location.hash !== route.hash) {
       window.history.replaceState(null, '', route.hash);
     }
+    setArea(route.area);
+    if (route.area === 'design' && parseDesignHash(route.hash)) {
+      // Deep-link dán vào tab đang mở (kể cả đang ở Work): chuyển
+      // sang Design; DesignShell nghe hashchange để mở đúng model.
+      // Loại bản ghi mở màn Bản ghi, model thường mở danh sách model.
+      setDesignView(parseDesignHash(route.hash)?.type
+        === 'recordType' ? 'records' : 'models');
+    }
+  };
+  useEffect(() => {
+    const route = resolveHashArea(window.location.hash);
+    if (route) applyRoute(route);
   }, []);
-  // Back/forward và dán hash vào tab đang mở: cùng một bảng phân giải
-  // như lúc tải màn, không có đường nào bỏ sót #/work.
   useEffect(() => {
     const onHashChange = () => {
       const route = resolveHashArea(window.location.hash);
-      if (!route) return;
-      if (route.badLink) {
-        sessionStorage.setItem('badTaskLinkNotice', '1');
-        window.dispatchEvent(new Event('bad-task-link'));
-      }
-      if (window.location.hash !== route.hash) {
-        window.history.replaceState(null, '', route.hash);
-      }
-      setArea(route.area);
-      if (route.area === 'design' && parseDesignHash(route.hash)) {
-        // Deep-link dán vào tab đang mở (kể cả đang ở Work): chuyển
-        // sang Design; DesignShell nghe hashchange để mở đúng model.
-        // Loại bản ghi mở màn Bản ghi, model thường mở danh sách model.
-        setDesignView(parseDesignHash(route.hash)?.type
-          === 'recordType' ? 'records' : 'models');
-      }
+      if (route) applyRoute(route);
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
