@@ -627,9 +627,15 @@ class ReportTableDefRegressionTest {
                     "column header repeats page " + (page + 1));
             assertTrue(text.contains("TỔNG CỘNG"),
                     "footer repeats page " + (page + 1));
-            assertTrue(text.contains("12.000.000"),
-                    "final grand total on page " + (page + 1)
-                            + ": " + text);
+            // footerMode PAGE = cong chuyen trang: cumulative to
+            // page end, grand total only once detail is complete.
+            if (page == print.getPages().size() - 1) {
+                assertTrue(text.contains("12.000.000"),
+                        "grand total on last page: " + text);
+            } else if (page == 0) {
+                assertFalse(text.contains("12.000.000"),
+                        "first page shows carry, not grand: " + text);
+            }
         }
     }
 

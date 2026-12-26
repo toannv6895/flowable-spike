@@ -187,7 +187,7 @@ describe("pageless perf QA 2026-12-25", () => {
     const css = readFileSync(
       "src/reportdesigner/reportDesigner.css", "utf8");
     expect(css).toContain(
-      ".rd-pl-table tfoot td {\n  position: sticky; bottom: 0;");
+      ".rd-pl-table[data-footer-mode=\"PAGE\"] tfoot td {\n  position: sticky; bottom: 0;");
     const viewer = readFileSync(
       "src/reportdesigner/PagelessViewer.tsx", "utf8");
     expect(viewer).toContain("t('reportPanels.pagelessRetry'");

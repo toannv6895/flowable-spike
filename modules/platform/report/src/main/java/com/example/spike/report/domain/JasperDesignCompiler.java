@@ -2689,23 +2689,43 @@ public final class JasperDesignCompiler {
                         (groupFooter ? "groupsubtotal:" : "subtotal:")
                                 + str(tableElement.get("key")) + "."
                                 + leaf.key());
+                boolean pageCarry = !groupFooter && "PAGE".equals(
+                        footerMode(tableElement))
+                        && "VARIABLE".equals(str(
+                                map(column.get(prop)).get("kind")));
                 JRDesignTextField field = textField(
                         masked ? "\"***\""
                                 : coalesceAggregate(ctx,
                                         map(column.get(prop)),
-                                        compileExpr(map(column.get(prop)),
-                                                aggregate -> footerVariable(
-                                                        ctx, aggregate,
-                                                        resetGroup))),
+                                        // PAGE carry reads the running
+                                        // variable, not the precomputed
+                                        // final-total parameter that
+                                        // compileExpr would bind.
+                                        pageCarry
+                                                ? expressions.compile(
+                                                        map(column.get(prop)))
+                                                : compileExpr(
+                                                        map(column.get(prop)),
+                                                        aggregate -> footerVariable(
+                                                                ctx, aggregate,
+                                                                resetGroup))),
                         cell.x(), spacing, cell.width(), height, "base",
                         masked ? null : str(column.get("format")),
                         str(column.get("align")), null);
                 applyWrapMode(field, column);
                 if (!groupFooter && "PAGE".equals(
                         footerMode(tableElement))) {
-                    // Repeating page footer shows the final grand
-                    // total on every page, not a running subtotal.
-                    field.setEvaluationTime(EvaluationTimeEnum.REPORT);
+                    // footerMode PAGE = cong chuyen trang: the
+                    // footer row repeats at the bottom of every
+                    // page with the cumulative aggregate up to the
+                    // end of that page (last page = grand total).
+                    // The variable itself still resets at REPORT;
+                    // PAGE evaluation snapshots it at page end.
+                    // SUMMARY instead prints once after the last
+                    // row with the grand total; NONE hides it.
+                    // Pageless has no pages: PAGE renders as the
+                    // sticky footer with the whole-set total.
+                    field.setEvaluationTime(EvaluationTimeEnum.PAGE);
                 }
                 field.setKey((groupFooter ? "gsubtotal:" : "tfoot:")
                         + leaf.key());

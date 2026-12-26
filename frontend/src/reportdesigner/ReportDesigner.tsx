@@ -48,6 +48,9 @@ import { ExpressionBuilder } from "./ExpressionBuilder";
 import { useModalFocusTrap } from "./modalFocusTrap";
 import { TableWizard } from "./TableWizard";
 import PagelessViewer from "./PagelessViewer";
+import {
+  ReportBarcode, ReportImage, ReportQrCode,
+} from "./ReportMedia";
 import { displayModeOf, mergeCellPlan } from "./groupDisplay";
 import { parseRichText } from "./elementRender";
 import type { PagelessFeedFn } from "./pagelessWindow";
@@ -659,16 +662,16 @@ export default function ReportDesigner({
           ? (value.parameters ?? []).find(
               (p) => p.key === element.expression?.ref)
           : undefined;
-        const src = typeof param?.defaultValue === "string"
-            && param.defaultValue.startsWith("data:image/")
-          ? param.defaultValue : undefined;
-        return src ? (
-          <img className="rd-logo-preview" src={src}
-            alt={t('reportDesigner.imagePlaceholder')} />
-        ) : (
+        const literal = element.expression?.kind === "LITERAL"
+          ? element.expression.value : undefined;
+        return (
+          <ReportImage value={param?.defaultValue ?? literal}
+            label={t('reportDesigner.imagePlaceholder')}
+            fallback={(
           <span className="rd-placeholder">
             <PictureOutlined aria-hidden /> {t('reportDesigner.imagePlaceholder')}
           </span>
+            )} />
         );
       }
       case "CHART": {
@@ -699,9 +702,33 @@ export default function ReportDesigner({
           </span>
         );
       }
-      case "BARCODE": return <span className="rd-barcode" aria-hidden />;
-      case "QR_CODE":
-        return <span className="rd-qr" aria-hidden><i /></span>;
+      case "BARCODE":
+      case "QR_CODE": {
+        const param = element.expression?.kind === "PARAMETER"
+          ? (value.parameters ?? []).find(
+              (p) => p.key === element.expression?.ref)
+          : undefined;
+        const raw = element.expression?.kind === "LITERAL"
+          ? element.expression.value : param?.defaultValue;
+        if (raw == null || raw === "") {
+          return element.type === "BARCODE"
+            ? <span className="rd-barcode" aria-hidden />
+            : <span className="rd-qr" aria-hidden><i /></span>;
+        }
+        return element.type === "QR_CODE" ? (
+          <ReportQrCode value={raw} size={72}
+            showText={element.barcode?.showText ?? false}
+            label={t('reportPanels.pagelessQrCode')}
+            invalidLabel={t('reportPanels.pagelessCodeInvalid')} />
+        ) : (
+          <ReportBarcode value={raw}
+            symbology={element.barcode?.symbology === "EAN13"
+              ? "EAN13" : "CODE128"}
+            showText={element.barcode?.showText ?? true}
+            label={t('reportPanels.pagelessBarcode')}
+            invalidLabel={t('reportPanels.pagelessCodeInvalid')} />
+        );
+      }
       case "SIGNATURE":
         return (
           <span className="rd-signature">
@@ -971,6 +998,7 @@ export default function ReportDesigner({
               ])}
             {hasFooter && (
               <span className="rd-table-row rd-table-foot"
+                data-footer-mode={element.table?.footerMode ?? "SUMMARY"}
                 style={{
                   marginTop: tStyle.footerSpacingMm,
                   background: tStyle.footerBackgroundColor,
@@ -987,6 +1015,11 @@ export default function ReportDesigner({
                         .toLowerCase() as "left" | "center" | "right",
                     }}>
                     {footerLabel?.text}
+                    {element.table?.footerMode === "PAGE" && (
+                      <span className="rd-footer-repeat">
+                        {t("reportTable.footerPage")}
+                      </span>
+                    )}
                   </span>
                 ) : showStt && (
                   <span style={{ width: `${percents.rowNumberPct}%` }} />
