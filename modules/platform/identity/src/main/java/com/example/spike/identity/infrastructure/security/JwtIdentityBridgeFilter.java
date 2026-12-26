@@ -136,14 +136,23 @@ public class JwtIdentityBridgeFilter extends OncePerRequestFilter {
         request.setAttribute(MAPPED_ATTRIBUTE, identity);
         recordSeen(identity);
         if (userContext != null) {
+            // Verified claim identity; never trust raw client headers.
             userContext.setUserAccessToken(
                     token.getToken().getTokenValue());
+            userContext.set(new com.example.spike.kernel.context
+                    .CurrentUserContext.Principal(identity.user(),
+                    identity.tenant(),
+                    identity.groups() == null ? java.util.Set.of()
+                            : java.util.Set.copyOf(identity.groups())));
         }
         try {
             chain.doFilter(wrap(request, identity.user(), identity.tenant(),
                     identity.groups()), response);
         } finally {
-            if (userContext != null) userContext.clearUserAccessToken();
+            if (userContext != null) {
+                userContext.clear();
+                userContext.clearUserAccessToken();
+            }
         }
     }
 
