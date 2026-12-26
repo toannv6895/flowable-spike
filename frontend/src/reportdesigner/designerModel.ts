@@ -33,6 +33,10 @@ import {
 import { intlLocale } from "../i18n";
 import { solveTableLayout } from "./columnLayout";
 import { validateGroupDisplay } from "./groupDisplay";
+import {
+  applyTableStylePreset, repairTableReferences,
+  type TableStylePresetKey,
+} from "./tableOps";
 import { modelMessages } from "./messages/modelMessages";
 import {
   liveArray, liveRecord, modelT, type ModelMessageKey,
@@ -1282,6 +1286,8 @@ export type TableWizardConfig = {
   sortDirection?: "ASC" | "DESC";
   totals: TotalSpec[];
   repeatHeader?: boolean;
+  /** Wizard style step; absent keeps the authored table style. */
+  stylePreset?: TableStylePresetKey;
 };
 
 function columnWidths(def: ReportDefinition, fields: DatasetField[]): number[] {
@@ -1684,6 +1690,20 @@ export function applyTableWizard(
         };
       }),
     };
+    // Removed columns must not leave dangling columnGroups or a
+    // footer label span covering a total cell (validator rejects
+    // both); repair in the same edit as the column change.
+    table.table = repairTableReferences(table.table);
+    if (config.stylePreset) {
+      table.table = { ...table.table,
+        style: applyTableStylePreset(
+          table.table.style, config.stylePreset) };
+    }
+  }
+  if (!existingTable?.table && config.stylePreset && table.table) {
+    table.table = { ...table.table,
+      style: applyTableStylePreset(table.table.style,
+        config.stylePreset) };
   }
   next = updateBand(next, detail.key, {
     height: mm(Math.max(detail.height.value, 32)),

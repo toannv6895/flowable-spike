@@ -14,6 +14,7 @@ import {
 import { FIELD_TYPE_LABEL } from "./designerUi";
 import type { ReportDefinition } from "./reportTypes";
 import { useModalFocusTrap } from "./modalFocusTrap";
+import type { TableStylePresetKey } from "./tableOps";
 import { t, useLocale } from "../i18n";
 
 /**
@@ -37,6 +38,8 @@ export function TableWizard({ open, def, onCancel, onOk }: {
   const [sortDir, setSortDir] = useState<"ASC" | "DESC">("ASC");
   const [totals, setTotals] = useState<TotalSpec[]>([]);
   const [repeatHeader, setRepeatHeader] = useState(true);
+  const [stylePreset, setStylePreset] = useState<
+    TableStylePresetKey | "keep">("grid");
 
   useEffect(() => {
     if (!open) return;
@@ -52,6 +55,7 @@ export function TableWizard({ open, def, onCancel, onOk }: {
     setSortField(sort?.field);
     setSortDir(sort?.direction ?? "ASC");
     setRepeatHeader(existing?.table?.repeatHeader ?? true);
+    setStylePreset(existing ? "keep" : "grid");
     const grand: TotalSpec[] = (existing?.table?.columns ?? [])
       .filter((c) => c.footerExpression?.function)
       .map((c) => ({
@@ -98,6 +102,7 @@ export function TableWizard({ open, def, onCancel, onOk }: {
       totals: totals.filter((t) => columns.includes(t.fieldKey)
         && (t.scope === "GRAND" || groups.length > 0)),
       repeatHeader,
+      stylePreset: stylePreset === "keep" ? undefined : stylePreset,
     };
     const { def: next, ref } = applyTableWizard(def, config);
     onOk(next, ref);
@@ -152,7 +157,7 @@ export function TableWizard({ open, def, onCancel, onOk }: {
             {t('reportPanels.tableBack')}
           </Button>
         ),
-        step < 2 ? (
+        step < 3 ? (
           <Button key="next" type="primary" disabled={columns.length === 0}
             onClick={() => setStep(step + 1)}>
             {t('reportPanels.tableNext')}
@@ -168,6 +173,7 @@ export function TableWizard({ open, def, onCancel, onOk }: {
         items={[
           { title: t('reportPanels.tableStepColumns') }, { title: t('reportPanels.tableStepGroupSort') },
           { title: t('reportPanels.tableStepTotals') },
+          { title: t('reportPanels.tableStepStyle') },
         ]} />
       {step === 0 && (
         <div className="rd-wizard">
@@ -255,6 +261,29 @@ export function TableWizard({ open, def, onCancel, onOk }: {
           {groups.length > 0 && (
             <p className="rd-muted">{t('reportPanels.tableGroupSortNote', [groups.map((g) => fieldLabel(def, g)).join(t('reportPanels.tableGroupJoiner'))])}</p>
           )}
+        </div>
+      )}
+      {step === 3 && (
+        <div className="rd-wizard-presets" role="radiogroup"
+          aria-label={t('reportPanels.tableStepStyle')}>
+          {([
+            ["keep", t('reportPanels.tableStyleKeep')],
+            ["grid", t('reportPanels.tableStyleGrid')],
+            ["zebra", t('reportPanels.tableStyleZebra')],
+            ["horizontal", t('reportPanels.tableStyleHorizontal')],
+            ["minimal", t('reportPanels.tableStyleMinimal')],
+          ] as const).map(([key, label]) => (
+            <button key={key} type="button" role="radio"
+              aria-checked={stylePreset === key}
+              className={`rd-wizard-preset${stylePreset === key ? " active" : ""}`}
+              onClick={() => setStylePreset(key)}>
+              <span className={`rd-mini-table ${key === "minimal" ? "none" : key === "zebra" || key === "horizontal" ? "horizontal" : "grid"}`}
+                aria-hidden>
+                <i /><i /><i /><i /><i /><i />
+              </span>
+              {label}
+            </button>
+          ))}
         </div>
       )}
       {step === 2 && (
