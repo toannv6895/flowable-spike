@@ -31,9 +31,11 @@ import {
   applyTemplate, defaultElement, duplicateElements, elementDisplayName,
   elementStyle, expressionLabel, fieldLabel, moveElements,
   ensurePagelessView, moveBand, normalizeSearch, patchElementStyle,
-  parseSampleJson, previewExpression, removeBand, setPagelessEnabled,
+  parseSampleJson, placementBandKey, previewExpression, removeBand,
+  setPagelessEnabled,
   removeElements, removeTotal, resetElementStyle, resizeElement,
   effectiveGroupPageBreakPolicy, patchVariable, sampleValue,
+  subtotalLabelText,
   setDynamicColumn, setGroupDisplayMode, setGroups,
   setPermissionGroups, setStaticImage, snapRect,
   updateBand, updateElement,
@@ -82,10 +84,11 @@ import {
   type TableBorderPreset, type TableProps, type TableStyleProps, type TableWrapMode,
 } from "./reportTypes";
 import {
-  addColumnGroup, contentProfileFromRows, effectiveAlign,
-  layoutPercents, moveColumnGroup,
-  removeColumnGroup, setColumnWidth, solveTableLayout,
-  updateColumnGroup,
+  addColumnGroup, cellClassOf, columnContentMinMm,
+  contentProfileFromRows, effectiveAlign, fitFontSizePt,
+  isFormattedValueColumn, layoutPercents,
+  moveColumnGroup, removeColumnGroup, setColumnWidth,
+  solveTableLayout, updateColumnGroup,
 } from "./columnLayout";
 import { t, useLocale } from "../i18n";
 import { OVERFLOW_POLICIES } from "./reportTypes";
@@ -388,9 +391,12 @@ export default function ReportDesigner({
     }
     const element = defaultElement(
       type, value, fieldKey ?? value.dataset.fields[0]?.key);
+    // Aggregate elements (chart/matrix/...) belong in
+    // Title/Summary; addElement redirects, selection follows.
+    const placedBand = placementBandKey(value, targetBand, type);
     emit(addElement(value, targetBand, element));
-    setSelection([{ bandKey: targetBand, elementKey: element.key }]);
-    setBandKey(targetBand);
+    setSelection([{ bandKey: placedBand, elementKey: element.key }]);
+    setBandKey(placedBand);
     setPropTab("content");
   };
 
@@ -433,8 +439,10 @@ export default function ReportDesigner({
         + `${refs.length}`;
       copy.x = mm(Math.min(item.x.value + 4,
         Math.max(0, printable - item.width.value)));
+      refs.push({
+        bandKey: placementBandKey(next, activeBandKey, copy.type),
+        elementKey: copy.key });
       next = addElement(next, activeBandKey, copy);
-      refs.push({ bandKey: activeBandKey, elementKey: copy.key });
     }
     emit(next);
     setSelection(refs);
@@ -764,7 +772,9 @@ export default function ReportDesigner({
         const layout = solveTableLayout(element, value.dataset.fields,
           printableWidthMm(value), 0,
           sampleRows ? contentProfileFromRows(element,
-            value.dataset.fields, sampleRows) : undefined);
+            value.dataset.fields, sampleRows, {
+              groupFields: (value.groups ?? []).map((g) => g.field),
+            }) : undefined);
         const leaves = layout.leaves;
         const tStyle = tableStyleOf(element.table);
         const showStt = layout.rowNumberMm > 0;
@@ -869,6 +879,22 @@ export default function ReportDesigner({
           .flatMap((g) => g.mergeColumnKeys ?? []);
         const groupFooterSpan = Math.max(1, Math.min(leaves.length,
           element.table?.groupFooterLabel?.colSpan ?? 1));
+        const numFontStyle = (leaf: typeof leaves[number],
+          text: string, bold = false): React.CSSProperties => {
+          if (!leaf.numeric || leaf.wrapMode === "ELLIPSIS"
+              || leaf.wrapMode === "CLIP") return {};
+          const basePt = leaf.column.cell?.fontSizePt ?? 9;
+          const fit = fitFontSizePt(text, leaf.widthMm, basePt,
+            bold || leaf.column.cell?.bold === true);
+          return fit < basePt ? { fontSize: `${fit}pt` } : {};
+        };
+        // One header row height for every cell (tallest wrapped
+        // label or authored minimum), canvas + Pageless alike.
+        const leafHeaderPx = Math.max(20,
+          6 + Math.max(1, ...leaves.map((leaf) => leaf.headerLines))
+            * 14,
+          (element.table?.rows?.header?.minHeightMm ?? 0)
+            * 96 / 25.4);
         return (
           <span data-display-mode={innermost
               ? displayModeOf(innermost) : undefined}
@@ -892,10 +918,12 @@ export default function ReportDesigner({
               let rowEndMm = 0;
               return (
               <span key={depth} className="rd-table-row rd-table-head"
-                style={{ minHeight: element.table?.rows?.groupHeader
-                    ?.minHeightMm
-                  ? `${element.table.rows.groupHeader.minHeightMm}mm`
-                  : undefined }}>
+                style={{ minHeight: Math.max(
+                  6 + Math.max(1, ...layout.spans
+                    .filter((span) => span.depth === depth)
+                    .map((span) => span.headerLines)) * 14,
+                  (element.table?.rows?.groupHeader?.minHeightMm ?? 0)
+                    * 96 / 25.4) }}>
                 {layout.spans.filter((span) => span.depth === depth)
                   .sort((a, b) => a.xMm - b.xMm)
                   .map((span) => {
@@ -928,10 +956,7 @@ export default function ReportDesigner({
               );
             })}
             <span className="rd-table-row rd-table-head"
-              style={{ minHeight: element.table?.rows?.header
-                  ?.minHeightMm
-                ? `${element.table.rows.header.minHeightMm}mm`
-                : undefined }}>
+              style={{ minHeight: leafHeaderPx }}>
               {showStt && (
                 <span style={{ width: `${percents.rowNumberPct}%`,
                   textAlign: "center", ...headStyle }}>
@@ -1040,9 +1065,7 @@ export default function ReportDesigner({
                       data-merge-continuation={mergeCell?.continuation
                         ? "" : undefined}
                       title={text}
-                      className={(leaf.numeric ? "rd-cell-num"
-                        : leaf.wrap ? "rd-cell-wrap"
-                        : "rd-cell-ellipsis")
+                      className={cellClassOf(leaf)
                         + (mergeCell && mergeCell.span > 1
                           ? " rd-cell-merged" : "")}
                       style={{
@@ -1050,6 +1073,7 @@ export default function ReportDesigner({
                         textAlign: leaf.align.toLowerCase() as
                           "left" | "center" | "right" | "justify",
                         ...tableCellCss(leaf.column, "cell"),
+                        ...numFontStyle(leaf, text),
                       }}>
                       {text}
                     </span>
@@ -1073,11 +1097,12 @@ export default function ReportDesigner({
                 }
                 const groupField = value.dataset.fields.find(
                   (f) => f.key === group?.field);
-                const label = (element.table?.groupFooterLabel?.text
-                    ?? t('reportDesigner.groupSubtotal'))
-                  + (canvasGroups.length > 1 && groupField
-                    ? ` ${sampleValue(groupField,
-                        insert.runPath[insert.level] ?? 0)}` : "");
+                const label = subtotalLabelText(
+                  element.table?.groupFooterLabel?.text
+                    ?? t('reportDesigner.groupSubtotal'),
+                  groupField ? sampleValue(groupField,
+                    insert.runPath[insert.level] ?? 0) : "",
+                  canvasGroups.length > 1);
                 return [(
                   <span key={`gs-${insert.groupKey}-${row}`}
                     data-group-subtotal={insert.groupKey}
@@ -1086,25 +1111,28 @@ export default function ReportDesigner({
                     style={{ background: tStyle.footerBackgroundColor,
                       fontWeight: tStyle.footerBold ? 700 : 400 }}>
                     <span data-col-key="__group_footer_label"
-                      className="rd-cell-ellipsis"
+                      className="rd-cell-wrap" title={label}
                       style={{ width: pct(layout.rowNumberMm + leaves
                         .slice(0, groupFooterSpan)
                         .reduce((sum, leaf) => sum + leaf.widthMm, 0)) }}>
                       {label}
                     </span>
-                    {leaves.slice(groupFooterSpan).map((leaf) => (
+                    {leaves.slice(groupFooterSpan).map((leaf) => {
+                      const text = leaf.column.groupFooterExpression
+                        || leaf.column.footerExpression
+                        ? footerSample(value, leaf.column) : "";
+                      return (
                       <span key={leaf.key} data-col-key={leaf.key}
-                        className={leaf.numeric ? "rd-cell-num"
-                          : "rd-cell-ellipsis"}
+                        className={cellClassOf(leaf)} title={text}
                         style={{ width: pct(leaf.widthMm),
                           textAlign: leaf.align.toLowerCase() as
                             "left" | "center" | "right"
-                            | "justify" }}>
-                        {leaf.column.groupFooterExpression
-                          || leaf.column.footerExpression
-                          ? footerSample(value, leaf.column) : ""}
+                            | "justify",
+                          ...numFontStyle(leaf, text, true) }}>
+                        {text}
                       </span>
-                    ))}
+                      );
+                    })}
                   </span>
                 )];
               }),
@@ -1119,7 +1147,7 @@ export default function ReportDesigner({
                 }}>
                 {footerSpan > 0 ? (
                   <span data-col-key="__footer_label"
-                    className="rd-cell-ellipsis"
+                    className="rd-cell-wrap" title={footerLabel?.text}
                     style={{
                       width: pct(layout.rowNumberMm + leaves
                         .slice(0, footerSpan)
@@ -1137,23 +1165,26 @@ export default function ReportDesigner({
                 ) : showStt && (
                   <span style={{ width: `${percents.rowNumberPct}%` }} />
                 )}
-                {leaves.slice(footerSpan).map((leaf, leafIdx) => (
+                {leaves.slice(footerSpan).map((leaf, leafIdx) => {
+                  const text = leaf.column.footerExpression
+                    ? footerSample(value, leaf.column)
+                    : leafIdx === 0 && footerSpan === 0
+                      ? element.table?.footerLabel?.text
+                        ?? t('reportDesigner.grandTotalLabel') : "";
+                  return (
                   <span key={leaf.key} data-col-key={leaf.key}
-                    className={leaf.numeric ? "rd-cell-num"
-                      : leaf.wrap ? "rd-cell-wrap" : "rd-cell-ellipsis"}
+                    className={cellClassOf(leaf)} title={text}
                     style={{
                       width: pct(leaf.widthMm),
                       textAlign: leaf.align.toLowerCase() as
                         "left" | "center" | "right" | "justify",
                       ...tableCellCss(leaf.column, "footerCell"),
+                      ...numFontStyle(leaf, text, true),
                     }}>
-                    {leaf.column.footerExpression
-                      ? footerSample(value, leaf.column)
-                      : leafIdx === 0 && footerSpan === 0
-                        ? element.table?.footerLabel?.text
-                          ?? t('reportDesigner.grandTotalLabel') : ""}
+                    {text}
                   </span>
-                ))}
+                  );
+                })}
               </span>
             )}
           </span>
@@ -2814,8 +2845,10 @@ export default function ReportDesigner({
                         const ghostLayout = solveTableLayout(table,
                           value.dataset.fields, printable, 0,
                           sampleRows ? contentProfileFromRows(table,
-                            value.dataset.fields, sampleRows)
-                            : undefined);
+                            value.dataset.fields, sampleRows, {
+                              groupFields: (value.groups ?? [])
+                                .map((g) => g.field),
+                            }) : undefined);
                         const ghostPct = layoutPercents(ghostLayout);
                         return (
                           <span className="rd-detail-ghost rd-table"
@@ -3783,6 +3816,78 @@ export default function ReportDesigner({
                         icon: <AlignRightOutlined aria-hidden /> },
                     ]} />
                 </div>
+                {propRow(t("reportTable.columnSizing"), (
+                  <Select size="small" className="rd-grow"
+                    disabled={locked}
+                    aria-label={t("reportTable.columnSizing")}
+                    value={selected.fixed ? "FIXED"
+                      : selected.wrapMode === "SCALE_FONT" ? "SCALE"
+                      : selected.shrinkPriority === 2
+                        && (selected.wrapMode ?? "WRAP") === "WRAP"
+                        ? "WRAP" : "AUTO"}
+                    options={[
+                      { value: "AUTO",
+                        label: t("reportTable.sizingAuto") },
+                      { value: "FIXED",
+                        label: t("reportTable.sizingFixed") },
+                      { value: "WRAP",
+                        label: t("reportTable.sizingWrap") },
+                      { value: "SCALE",
+                        label: t("reportTable.sizingScale") },
+                    ]}
+                    onChange={(sizing: string) => {
+                      // One clear choice over the existing
+                      // contract fields (widthMode + fixed +
+                      // wrapMode + shrinkPriority); no new
+                      // schema field for the server to learn.
+                      if (sizing === "FIXED") {
+                        patchColumn(selectedIndex, { fixed: true });
+                      } else if (sizing === "SCALE") {
+                        patchColumn(selectedIndex, {
+                          fixed: false, wrapMode: "SCALE_FONT",
+                          allowWrap: true });
+                      } else if (sizing === "WRAP") {
+                        patchColumn(selectedIndex, {
+                          fixed: false, wrapMode: "WRAP",
+                          allowWrap: true, shrinkPriority: 2 });
+                      } else {
+                        patchTable({
+                          widthMode: "CONTENT",
+                          columns: columns.map((c, j) =>
+                            j === selectedIndex ? { ...c,
+                              fixed: false, wrapMode: "WRAP" as const,
+                              allowWrap: true,
+                              shrinkPriority: undefined } : c),
+                        });
+                      }
+                    }} />
+                ))}
+                {(() => {
+                  const authoredMm = selected.preferredWidth?.value
+                    ?? selected.width.value;
+                  const minMm = columnContentMinMm(
+                    selected, selectedField);
+                  const fixedNarrow = (selected.fixed
+                      || primary.table.widthMode === "AUTHORED")
+                    && authoredMm < minMm - 0.05;
+                  const numericCut = isFormattedValueColumn(
+                      selected, selectedField)
+                    && (selected.wrapMode === "ELLIPSIS"
+                      || selected.wrapMode === "CLIP");
+                  return (<>
+                    {fixedNarrow && (
+                      <p className="rd-prop-warning" role="alert">
+                        {t("reportTable.fixedTooNarrow",
+                          [minMm.toFixed(0)])}
+                      </p>
+                    )}
+                    {numericCut && (
+                      <p className="rd-prop-warning" role="alert">
+                        {t("reportTable.numericCutWarning")}
+                      </p>
+                    )}
+                  </>);
+                })()}
                 {propRow(t("reportTable.width"), (
                   <InputNumber size="small" className="rd-grow"
                     min={5} max={Math.max(5, usableMm)} step={1}

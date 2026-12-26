@@ -83,10 +83,12 @@ describe("content-aware redistribution (designer mirror)", () => {
     expect(layout.ok).toBe(true);
   });
 
-  it("AUTHORED width mode ignores content", () => {
+  it("AUTHORED width mode keeps geometry, still profiles", () => {
     const element = tableElement("AUTHORED");
     const profile = contentProfileFromRows(element, fields, rows);
-    expect(profile.size).toBe(0);
+    // Profile feeds the CONTENT_UNDERFUNDED warning even when
+    // authored geometry stands still (BE mirror).
+    expect(profile.size).toBeGreaterThan(0);
     const layout = solveTableLayout(element, fields, 273, 0, profile);
     const byKey = new Map(layout.leaves.map((l) => [l.key, l]));
     expect(byKey.get("qty")!.widthMm).toBeGreaterThanOrEqual(29);
