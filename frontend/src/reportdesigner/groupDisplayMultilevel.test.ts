@@ -174,3 +174,45 @@ describe("validateGroupDisplay multilevel", () => {
       .toContain("GROUP_MERGE_COLUMN");
   });
 });
+
+describe("deferred final outer note", () => {
+  it("defers only the last outer note; intermediate and inner notes stay", () => {
+    const plan = buildGroupRowPlan(
+      [master("byCustomer", "customer"), merge("byItem", "item")],
+      [0, 1, 2, 3, 4], valueOf,
+      { ...opts, deferFinalOuterNote: true });
+    const notes = plan.filter((r) => r.kind === "NOTE");
+    expect(notes.filter((r) => r.deferred)).toHaveLength(1);
+    expect(plan[plan.length - 1].kind).toBe("NOTE");
+    expect(plan[plan.length - 1].level).toBe(0);
+    expect(plan[plan.length - 1].deferred).toBe(true);
+    // The row before the deferred note is the outer subtotal of the
+    // final group; the viewer renders the grand total between them.
+    expect(plan[plan.length - 2].kind).toBe("SUBTOTAL");
+    expect(plan[plan.length - 2].level).toBe(0);
+    // Intermediate outer note and every inner note are not deferred.
+    expect(notes.slice(0, -1).every((r) => !r.deferred)).toBe(true);
+    expect(notes.filter((r) => r.level === 1)
+      .every((r) => !r.deferred)).toBe(true);
+  });
+
+  it("predicate can refuse deferral (inferred field note)", () => {
+    const plan = buildGroupRowPlan(
+      [master("byCustomer", "customer")],
+      [0, 4], valueOf,
+      { ...opts, deferFinalOuterNote: () => false });
+    expect(plan.some((r) => r.deferred)).toBe(false);
+  });
+
+  it("incomplete final run is never deferred", () => {
+    const plan = buildGroupRowPlan(
+      [master("byCustomer", "customer")],
+      [0, 4], valueOf, {
+        ...opts,
+        deferFinalOuterNote: true,
+        incompleteRun: (level, runIndex, runCount) =>
+          level === 0 && runIndex === runCount - 1,
+      });
+    expect(plan.some((r) => r.deferred)).toBe(false);
+  });
+});

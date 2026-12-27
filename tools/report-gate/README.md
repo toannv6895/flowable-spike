@@ -47,13 +47,25 @@ QA mắt người và UI Gate chấm điểm đứng sau gate này, không thay 
 | RG-SEC-001 | Giá trị mask thô không lộ mọi format | Salary lộ qua export |
 | RG-SEC-002 | XLSX/CSV formula injection neutralise | `=cmd...` sống trong Excel |
 | RG-SEC-003 | EXPORT ≠ READ, fail-closed; sample data không export thật | Viewer export được, dữ liệu mẫu in thật |
+| RG-HDR-001 | Table xuyên nhiều trang: REPEAT lặp header cột đầu mỗi trang có detail (master mới giữa trang mang header riêng), FIRST chỉ trang detail đầu, NONE không header; XLSX/Pageless đúng một header row; header không chen giữa detail | Header lặp mất ở trang 2 / FIRST vẫn lặp / header duplicate break table |
+| RG-FNT-001 | Font designer thuộc registry đóng gói, PDF embedded, đủ glyph VI, không fallback/tofu lặng; font rộng gây ellipsis vẫn RG-TXT-001/002 | Chọn Arial/Times không bundle, thiếu glyph ơ/ư/dấu, fallback lặng |
 | RG-SEC-004 | Cross-tenant chặn, lỗi không lộ tồn tại | Tenant khác đọc report |
+| RG-CAR-001 | Cộng chuyển trang = luỹ kế detail tới trang đó; Cộng trang trước chuyển sang = luỹ kế trang trước; luỹ kế cuối = oracle tổng; có row carry mà thiếu contract `pageCarry` = fail-closed | Sổ nhiều trang cộng chuyển lệch luỹ kế |
+| RG-BAL-001 | Số dư đầu + phát sinh tăng − giảm = số dư cuối (signed và Nợ/Có S03b: cuối ròng = đầu ròng + Nợ − Có); B01: Tài sản = Nợ phải trả + Vốn chủ sở hữu | S03b/B01 không cân đối |
+| RG-XTB-001 | Crosstab: Σ tổng hàng = Σ tổng cột = grand total; có `cells[][]` thì từng hàng/cột cell khớp margin | Crosstab lệch tổng, cell hoán vị sau margin đúng |
+| RG-AGE-001 | Σ bucket aging (hiện tại/1–30/31–60/…) = tổng phải thu; bucket âm = lỗi | Tuổi nợ cộng không ra phải thu |
+| RG-AMW-001 | Số tiền bằng chữ = cách đọc tiếng Việt chuẩn của tổng số (chấp nhận ngàn/linh/mươi tư, đuôi đồng/đồng chẵn) và amount = oracle tổng | Bằng chữ lệch tổng số trên hoá đơn |
+| RG-QR-001 | QR/barcode decode ngược khớp chứng từ: payload = expected và/hoặc field số hoá đơn/MST/tổng khớp; không decode được = fail-closed | QR in sai tổng/MST, quét không ra |
+| RG-SGN-001 | Khối chữ ký sau Tổng cộng/Ghi chú/bằng chữ, đủ cột ký khai báo, không đè page footer, cột ký không chồng nhau | Thiếu cột Kế toán trưởng, chữ ký đè footer |
+| RG-BRD-001 | Khi khai contract border (`borderMode=CELL`/element `borders`/`columnGroups`): mọi cell header/detail/Cộng/Tổng cộng/carry có border 4 cạnh riêng; group header (Thuế GTGT) không nuốt border/header cột con (Thuế suất, Tiền thuế GTGT) | Header nhóm nuốt border cột con |
+| RG-PRV-001 | Provenance từng mẫu trong `samples[]`: claim designer ⇒ provenance=DESIGNER + save→reload→publish; mẫu tạo qua fixture/API/code claim designer = fail; trace claim designer mà một mẫu không phải designer = fail | Fixture/API giả danh designer proof từng mẫu |
 
 ## Trace contract (adapter phải xuất)
 
 ```json
 {
   "engine": "FLATTEN|NATIVE|DYNAMICJASPER",
+  "headerMode": "REPEAT|FIRST|NONE",
   "format": "PDF|XLSX|DOCX|PAGELESS",
   "usableWidthPt": 527, "solvedWidthPt": 527,
   "expectedRowIds": ["..."], "renderedRowIds": ["..."],
@@ -100,7 +112,66 @@ QA mắt người và UI Gate chấm điểm đứng sau gate này, không thay 
 ```
 
 Role hợp lệ: `PAGE_HEADER, TITLE, MASTER_BLOCK, COLUMN_HEADER,
-DETAIL, GROUP_TOTAL, GRAND_TOTAL, GROUP_NOTE, SUMMARY, PAGE_FOOTER`.
+BROUGHT_FORWARD, DETAIL, CARRY_FORWARD, GROUP_TOTAL, GRAND_TOTAL,
+AMOUNT_IN_WORDS, GROUP_NOTE, SUMMARY, SIGNATURE, PAGE_FOOTER`
+(cộng thêm `COLUMN_GROUP_HEADER` cho header nhóm cột, ngoài flow
+order). Cell bảng mang `columnKey`; cell nhóm mang
+`columnGroupKey`; cell chữ ký mang `signatureColumn`.
+
+### Contract mở rộng mẫu khó (2026-12-27, tương thích ngược)
+
+Mọi section dưới đây **tuỳ chọn**: trace cũ không có section thì
+rule tương ứng không fire (trừ khi element carry/bằng chữ đã render
+mà thiếu contract — fail-closed). Section đã khai mà thiếu field =
+finding, không skip lặng. Số tiền nhận cả dạng máy (`1260000`,
+`1260000.50`) và dạng in VN (`1.260.000`, `1.260.000,50`).
+
+```json
+{
+  "pageCarry": [{"page": 1, "cumulativeDetailTotal": "630000",
+                 "carriedForwardTotal": "630000"},
+                {"page": 2, "broughtForwardTotal": "630000",
+                 "cumulativeDetailTotal": "1260000"}],
+  "balances": [{"key": "111", "openingDebit": "1000000",
+                "openingCredit": "0", "debit": "500000",
+                "credit": "240000", "closingDebit": "1260000",
+                "closingCredit": "0"},
+               {"key": "131", "opening": "0", "increase": "1260000",
+                "decrease": "0", "closing": "1260000"}],
+  "balanceSheet": {"totalAssets": "1260000",
+                   "totalLiabilities": "260000",
+                   "totalEquity": "1000000"},
+  "crosstabs": [{"key": "sales", "cells": [["100000", "110000"]],
+                 "rowTotals": ["210000"],
+                 "columnTotals": ["100000", "110000"],
+                 "grandTotal": "210000"}],
+  "aging": {"buckets": [{"key": "current", "amount": "1000000"},
+                        {"key": "1-30", "amount": "260000"}],
+            "totalReceivable": "1260000"},
+  "amountInWords": {"amount": "1260000",
+                    "words": "Một triệu hai trăm sáu mươi nghìn đồng"},
+  "codes": [{"id": "qr1", "kind": "QR",
+             "decodedPayload": "invoiceNo=HD-001;taxCode=0101234567;total=1260000",
+             "expectedFields": {"invoiceNo": "HD-001",
+                                "taxCode": "0101234567",
+                                "total": "1260000"}}],
+  "signatureBlock": {"columns": [{"key": "preparer"},
+                                 {"key": "chiefAccountant"},
+                                 {"key": "director"}]},
+  "borderMode": "CELL",
+  "columnGroups": [{"key": "vat", "label": "Thuế GTGT",
+                    "childColumnKeys": ["vatRate", "vatAmount"]}],
+  "samples": [{"key": "hoa-don-ban-hang", "provenance": "DESIGNER",
+               "claimsDesignerProof": true,
+               "saveReloadPublish": true, "createdVia": "DESIGNER"}]
+}
+```
+
+`borders` của element: `"ALL"`, list cạnh
+`["top","right","bottom","left"]`, hoặc dict cạnh→bool.
+`decodedPayload` là payload adapter decode ngược từ code đã render
+(JSON object hoặc `k=v;k=v`); `expectedPayload` thay/bổ sung
+`expectedFields` khi payload không cấu trúc.
 Cell cùng hàng logic chung `rowId` + `logicalRowId` (RG-ROW-001: một logical row chỉ một trang, trừ merge continuation/header lặp); cell text mang `sourceText` + `lines[]` (+ `longToken`/`tokenPolicy`) để RG-TXT-003/004 kiểm wrap theo từ; merge dùng `mergeAnchor` /
 `mergeContinuation`; watermark/logo nền khai `layer`.
 Border (RG-BRD-001): cell bảng khai `tableCell` + `borders` đủ 4 cạnh
@@ -152,3 +223,8 @@ Report xuất trace từ JasperPrint cho FLATTEN/NATIVE/DYNAMICJASPER
 `report-gate` trong `ci/pipeline.sh` chạy seeded benchmark + lint
 mọi trace sau module-tests. Pageless/XLSX/DOCX adapter trace là
 carry-over; totals/rows oracle hiện gắn từ fixture đóng băng.
+Rule mẫu khó 2026-12-27 (RG-CAR/BAL/XTB/AGE/AMW/QR/SGN/BRD/PRV-001)
+đã có rule + seeded mutation (benchmark 67 test); adapter xuất các
+section contract mới từ engine/designer là carry-over của đội
+compiler/designer — gate fail-closed khi element đã render mà
+thiếu contract.

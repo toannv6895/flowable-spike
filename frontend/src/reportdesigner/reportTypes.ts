@@ -317,6 +317,7 @@ export type TableStyleProps = {
   /** Cell padding per side (pt); solver + print share the value. */
   cellPaddingPt?: number;
   cellPaddingVerticalPt?: number;
+  fontFamily?: ReportFontFamily | string;
 };
 
 export const DEFAULT_TABLE_FONT_PT = 9;
@@ -337,6 +338,7 @@ export const DEFAULT_TABLE_STYLE: Required<TableStyleProps> = {
   footerSpacingMm: 0,
   cellPaddingPt: 4,
   cellPaddingVerticalPt: 2,
+  fontFamily: "Report Sans",
 };
 
 export function tableStyleOf(
@@ -559,8 +561,25 @@ export type ReportVariable = {
  *  Anything else is rejected by both validators: a free-form
  *  family would silently fall back at print time. */
 export const REPORT_FONT_FAMILIES = [
-  "Report Sans", "DejaVu Sans", "Noto Emoji",
+  "Report Sans", "DejaVu Sans", "DejaVu Serif",
+  "DejaVu Sans Condensed", "DejaVu Serif Condensed",
+  "DejaVu Sans Mono", "Noto Emoji",
 ] as const;
+/** CSS stack for canvas/Pageless; print embeds the same family. */
+export function reportFontCss(family?: string): string {
+  switch (family) {
+    case "DejaVu Serif":
+    case "DejaVu Serif Condensed":
+      return `'${family}', 'Times New Roman', Times, serif`;
+    case "DejaVu Sans Mono":
+      return `'${family}', 'Courier New', Courier, monospace`;
+    case "DejaVu Sans":
+    case "DejaVu Sans Condensed":
+      return `'${family}', Arial, Helvetica, sans-serif`;
+    default:
+      return `'DejaVu Sans', Arial, Helvetica, sans-serif`;
+  }
+}
 export type ReportFontFamily = typeof REPORT_FONT_FAMILIES[number];
 
 export type ReportStyle = {
@@ -668,6 +687,7 @@ export type ReportDefinition = {
   groups?: ReportGroup[];
   variables?: ReportVariable[];
   styles?: ReportStyle[];
+  defaultFontFamily?: ReportFontFamily | string;
   bands: ReportBand[];
   permissions?: ReportPermissions;
   /** Canonical flow-layout marker (server migration writes it;

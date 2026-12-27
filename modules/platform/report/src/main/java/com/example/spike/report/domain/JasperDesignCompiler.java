@@ -295,7 +295,8 @@ public final class JasperDesignCompiler {
         design.setSummaryWithPageHeaderAndFooter(true);
         applyPage(design, map(definition.get("page")),
                 landscapeFlip(definition));
-        addStyles(design, list(definition.get("styles")));
+        addStyles(design, list(definition.get("styles")),
+                str(definition.get("defaultFontFamily")));
         Map<String, Object> dataset = map(definition.get("dataset"));
         addFields(design, dataset, graph);
         addSortFields(design, definition, dataset);
@@ -384,13 +385,14 @@ public final class JasperDesignCompiler {
         design.setColumnWidth(width - left - right);
     }
 
-    private void addStyles(JasperDesign design, List<Map<String, Object>> styles)
+    private void addStyles(JasperDesign design,
+            List<Map<String, Object>> styles, String defaultFontFamily)
             throws JRException {
         JRDesignStyle base = new JRDesignStyle();
         base.setName("base");
-        base.setFontName(FONT_FAMILY);
+        base.setFontName(ReportFonts.resolve(defaultFontFamily));
         base.setFontSize(10f);
-        base.setPdfFontName(FONT_FAMILY);
+        base.setPdfFontName(ReportFonts.resolve(defaultFontFamily));
         base.setPdfEncoding("UTF-8");
         design.addStyle(base);
         for (Map<String, Object> style : styles) {
@@ -399,12 +401,9 @@ public final class JasperDesignCompiler {
             // Bundled-font allowlist (validator rejects the rest):
             // an authored family must print, not silently fall
             // back to the default set.
-            String fontFamily = str(style.get("fontFamily"));
-            if (fontFamily == null || !java.util.Set.of(
-                    FONT_FAMILY, "DejaVu Sans",
-                    "Noto Emoji").contains(fontFamily)) {
-                fontFamily = FONT_FAMILY;
-            }
+            String fontFamily = ReportFonts.resolve(
+                    str(style.get("fontFamily")),
+                    defaultFontFamily);
             jr.setFontName(fontFamily);
             jr.setPdfFontName(fontFamily);
             jr.setPdfEncoding("UTF-8");
@@ -863,7 +862,7 @@ public final class JasperDesignCompiler {
                     if (shouldDeferFinalNote(ctx, table)
                             && isOutermostGroup(ctx,
                                     str(band.get("groupKey")))) {
-                        suppressFinalGroupNote(footer);
+                        suppressFinalGroupNote(ctx, table, footer);
                     }
                     ((JRDesignSection) groups
                             .get(str(band.get("groupKey")))
@@ -887,8 +886,13 @@ public final class JasperDesignCompiler {
             JRDesignBand summary = tableFooterBand(ctx, table,
                     false, null);
             JRDesignBand note = deferredFinalNoteBand(ctx, table);
-            design.setSummary(note == null ? summary
-                    : mergeBelow(summary, note));
+            if (note == null) {
+                design.setSummary(summary);
+            } else {
+                JRDesignBand merged = mergeBelow(summary, note);
+                merged.setSplitType(SplitTypeEnum.STRETCH);
+                design.setSummary(merged);
+            }
         }
         if (table != null && !"NONE".equals(footerMode(table))
                 && hasFooter(table, "groupFooterExpression")) {
@@ -1994,7 +1998,8 @@ public final class JasperDesignCompiler {
                               Color footerBackground, boolean footerBold,
                               double footerSpacingMm,
                               int cellPaddingPt,
-                              int cellPaddingVerticalPt) {
+                              int cellPaddingVerticalPt,
+                              String fontFamily) {
     }
 
     private TableStyle tableStyle(Map<String, Object> tableElement) {
@@ -2036,7 +2041,8 @@ public final class JasperDesignCompiler {
                 !Boolean.FALSE.equals(style.get("footerBold")),
                 number(style.get("footerSpacingMm"), 0),
                 paddingPt(style.get("cellPaddingPt"), 4, 12),
-                paddingPt(style.get("cellPaddingVerticalPt"), 2, 8));
+                paddingPt(style.get("cellPaddingVerticalPt"), 2, 8),
+                ReportFonts.resolve(str(style.get("fontFamily"))));
     }
 
     private static Color color(Object raw, String fallback) {
@@ -2209,6 +2215,8 @@ public final class JasperDesignCompiler {
         if (cellDef.get("bold") instanceof Boolean bold) {
             cell.setBold(bold);
         }
+        cell.setFontName(ReportFonts.resolve(
+                str(cellDef.get("fontFamily")), style.fontFamily()));
     }
 
     private VerticalTextAlignEnum verticalAlign(String align) {
@@ -3220,7 +3228,15 @@ public final class JasperDesignCompiler {
         JRDesignBand note = deferredFinalNoteBand(ctx, table);
         JRDesignBand closing = note == null ? footer
                 : mergeBelow(footer, note);
-        return mergeAuthoredBelow(closing, existing);
+        JRDesignBand merged = mergeAuthoredBelow(closing,
+                existing);
+        if (note != null) {
+            // Deferred note is free text below the grand total:
+            // let it stretch/flow instead of a PREVENT summary
+            // band dropping its wrapped tail.
+            merged.setSplitType(SplitTypeEnum.STRETCH);
+        }
+        return merged;
     }
 
     /** Closing-order contract (2026-12-27): an authored
@@ -3250,8 +3266,12 @@ public final class JasperDesignCompiler {
         Map<String, Object> noteBand = groupBand(
                 list(ctx.definition().get("bands")),
                 "GROUP_FOOTER", str(groups.get(0).get("key")));
-        if (noteBand == null
-                || list(noteBand.get("elements")).isEmpty()) {
+        if (noteBand == null) {
+            return false;
+        }
+        List<Map<String, Object>> notes =
+                groupNoteElements(ctx, table, noteBand);
+        if (notes.isEmpty()) {
             return false;
         }
         if (!staticOnly) {
@@ -3260,12 +3280,126 @@ public final class JasperDesignCompiler {
         // Native summary runs on the empty main row: only a
         // static note can move there without printing blank.
         // Field-reading notes stay in the native group cell.
-        return list(noteBand.get("elements")).stream().allMatch(
+        return notes.stream().allMatch(
                 element -> ("TEXT".equals(str(element.get("type")))
                         && !ReportPlaceholder.hasPlaceholder(
                                 str(element.get("text"))))
                         || "PAGE_NUMBER".equals(
                                 str(element.get("type"))));
+    }
+
+    /** Authored GROUP_FOOTER elements that are the group note
+     *  (Ghi chú), as opposed to the Cộng label/value authored in
+     *  the same band. Only the note moves after the grand total;
+     *  an authored subtotal label (e.g. SUBTOTALX) must stay with
+     *  its subtotal value, and the final Cộng row must not be
+     *  suppressed or duplicated below Tổng cộng. */
+    private List<Map<String, Object>> groupNoteElements(
+            Ctx ctx, Map<String, Object> table,
+            Map<String, Object> noteBand) {
+        List<Map<String, Object>> elements =
+                list(noteBand.get("elements"));
+        if (elements.isEmpty()) {
+            return List.of();
+        }
+        double minY = elements.stream()
+                .mapToDouble(e -> lengthMm(map(e.get("y"))))
+                .min().orElse(0);
+        String subtotalLabel = str(map(table.get(
+                "groupFooterLabel")).get("text"));
+        boolean hasSubtotal = hasFooter(table,
+                "groupFooterExpression");
+        List<Map<String, Object>> notes = new ArrayList<>();
+        for (Map<String, Object> element : elements) {
+            if (isGroupNoteElement(element, minY, subtotalLabel,
+                    hasSubtotal, elements.size())) {
+                notes.add(element);
+            }
+        }
+        return notes;
+    }
+
+    private boolean isGroupNoteElement(
+            Map<String, Object> element, double minY,
+            String subtotalLabel, boolean hasSubtotal,
+            int elementCount) {
+        String type = str(element.get("type"));
+        if (!java.util.Set.of("TEXT", "RICH_TEXT", "FIELD")
+                .contains(type)) {
+            return false;
+        }
+        String text = str(element.get("text"));
+        String normalized = text == null ? ""
+                : text.strip().toLowerCase(
+                        java.util.Locale.ROOT);
+        if (subtotalLabel != null && !subtotalLabel.isBlank()
+                && normalized.equals(subtotalLabel.strip()
+                        .toLowerCase(java.util.Locale.ROOT))) {
+            return false;
+        }
+        if (normalized.startsWith("ghi chú")
+                || normalized.startsWith("ghi chu")
+                || normalized.startsWith("note:")
+                || normalized.startsWith("note :")
+                || normalized.startsWith("remark")) {
+            return true;
+        }
+        java.util.Set<String> refs = new java.util.LinkedHashSet<>(
+                ReportPlaceholder.fields(text));
+        collectExpressionFieldRefs(
+                map(element.get("expression")), refs);
+        if (refs.stream().anyMatch(JasperDesignCompiler
+                ::isNoteFieldKey)) {
+            return true;
+        }
+        double y = lengthMm(map(element.get("y")));
+        if (y > minY + 0.1) {
+            // Below the authored Cộng row: free closing text.
+            // A FIELD variable total authored there is still a
+            // total, not a note.
+            return !"FIELD".equals(type)
+                    || !refs.isEmpty();
+        }
+        // Sole authored footer text with no synthetic subtotal:
+        // it is the closing note/content, unless it reads as a
+        // total label.
+        return elementCount == 1 && !hasSubtotal
+                && ("TEXT".equals(type)
+                        || "RICH_TEXT".equals(type))
+                && !normalized.startsWith("cộng")
+                && !normalized.startsWith("tổng")
+                && !normalized.startsWith("subtotal")
+                && !normalized.startsWith("grand total");
+    }
+
+    private static boolean isNoteFieldKey(String key) {
+        if (key == null) {
+            return false;
+        }
+        String normalized = key.toLowerCase(java.util.Locale.ROOT)
+                .replace("_", "").replace("-", "");
+        return normalized.equals("note")
+                || normalized.equals("ghichu")
+                || normalized.equals("remark")
+                || normalized.endsWith("note")
+                || normalized.endsWith("ghichu")
+                || normalized.endsWith("remark");
+    }
+
+    private static void collectExpressionFieldRefs(
+            Map<String, Object> expression,
+            java.util.Set<String> refs) {
+        if (expression == null || expression.isEmpty()) {
+            return;
+        }
+        if ("FIELD".equals(str(expression.get("kind")))
+                && str(expression.get("ref")) != null) {
+            refs.add(str(expression.get("ref")));
+        }
+        for (Map<String, Object> arg
+                : list(expression.get("args"))) {
+            collectExpressionFieldRefs(arg, refs);
+        }
     }
 
     private JRDesignBand deferredFinalNoteBand(
@@ -3284,14 +3418,146 @@ public final class JasperDesignCompiler {
         Map<String, Object> noteBand = groupBand(
                 list(ctx.definition().get("bands")),
                 "GROUP_FOOTER", str(groups.get(0).get("key")));
-        return band(ctx, noteBand);
+        List<Map<String, Object>> notes =
+                groupNoteElements(ctx, table, noteBand);
+        double minY = notes.stream()
+                .mapToDouble(e -> lengthMm(map(e.get("y"))))
+                .min().orElse(0);
+        double maxBottom = notes.stream()
+                .mapToDouble(e -> lengthMm(map(e.get("y")))
+                        + lengthMm(map(e.get("height"))))
+                .max().orElse(minY + 6);
+        Map<String, Object> filtered =
+                new LinkedHashMap<>(noteBand);
+        List<Map<String, Object>> shifted = new ArrayList<>();
+        for (Map<String, Object> element : notes) {
+            Map<String, Object> copy =
+                    new LinkedHashMap<>(element);
+            copy.put("y", Map.of("value",
+                    Math.max(0, lengthMm(map(element.get("y")))
+                            - minY),
+                    "unit", "mm"));
+            shifted.add(copy);
+        }
+        filtered.put("elements", shifted);
+        filtered.put("height", Map.of("value",
+                Math.max(1, maxBottom - minY), "unit", "mm"));
+        JRDesignBand deferred = band(ctx, filtered);
+        deferred.setSplitType(SplitTypeEnum.STRETCH);
+        // A long deferred note must fund its wrapped height in the
+        // summary band itself: unlike the intermediate group footer,
+        // a PREVENT summary band drops a stretched element whose
+        // bottom passes the authored band height (long-note oracle
+        // 2026-12-27: final Ghi chú vanished after Tổng cộng).
+        // Placeholder values are measured through the content
+        // profile when the field is profiled; otherwise reserve
+        // wrapped lines and let the STRETCH band flow.
+        int index = 0;
+        for (Map<String, Object> element : notes) {
+            if (index >= deferred.getElements().length) {
+                break;
+            }
+            JRDesignElement jr = (JRDesignElement)
+                    deferred.getElements()[index++];
+            jr.setPositionType(PositionTypeEnum.FLOAT);
+            if (jr instanceof JRDesignTextField field) {
+                field.setTextAdjust(
+                        net.sf.jasperreports.engine.type
+                                .TextAdjustEnum.STRETCH_HEIGHT);
+            }
+            String text = str(element.get("text"));
+            double widthMm = Math.max(1,
+                    lengthMm(map(element.get("width"))));
+            int lines = text == null || text.isBlank() ? 1
+                    : ReportColumnLayout.headerLines(text, widthMm);
+            java.util.Set<String> refs =
+                    new java.util.LinkedHashSet<>(
+                            ReportPlaceholder.fields(text));
+            collectExpressionFieldRefs(
+                    map(element.get("expression")), refs);
+            for (String ref : refs) {
+                double desiredMm = ctx.contentProfile().values()
+                        .stream()
+                        .map(profile -> profile.get(ref))
+                        .filter(java.util.Objects::nonNull)
+                        .mapToDouble(ReportContentProfile
+                                .ColumnContent::desiredMm)
+                        .max().orElse(0);
+                if (desiredMm > 0) {
+                    lines = Math.max(lines, (int) Math.ceil(
+                            desiredMm / widthMm));
+                } else if (isNoteFieldKey(ref)) {
+                    lines = Math.max(lines, 3);
+                }
+            }
+            // 6mm authored height rounds to 17pt; one point of
+            // slack keeps grand total + final note on the same
+            // page when the closing rows exactly fill it.
+            int lineHeight = Math.max(12, jr.getHeight() - 1);
+            int needed = jr.getY() + lines * lineHeight;
+            jr.setHeight(lines * lineHeight);
+            if (needed > deferred.getHeight()) {
+                deferred.setHeight(needed);
+            }
+        }
+        return deferred;
     }
 
-    private void suppressFinalGroupNote(JRDesignBand footer) {
+    /** Suppress only the final group's note elements in place;
+     *  the authored Cộng label/value and synthetic subtotal stay
+     *  before the grand total. */
+    private void suppressFinalGroupNote(Ctx ctx,
+            Map<String, Object> table, JRDesignBand footer) {
+        List<Map<String, Object>> groups =
+                list(ctx.definition().get("groups"));
+        if (groups.isEmpty()) {
+            return;
+        }
+        Map<String, Object> noteBand = groupBand(
+                list(ctx.definition().get("bands")),
+                "GROUP_FOOTER", str(groups.get(0).get("key")));
+        if (noteBand == null) {
+            return;
+        }
+        java.util.Set<String> fragments =
+                new java.util.LinkedHashSet<>();
+        for (Map<String, Object> element
+                : groupNoteElements(ctx, table, noteBand)) {
+            String text = str(element.get("text"));
+            if (text != null && !text.isBlank()
+                    && !ReportPlaceholder.hasPlaceholder(text)) {
+                fragments.add(literal(text));
+            }
+            java.util.Set<String> refs =
+                    new java.util.LinkedHashSet<>(
+                            ReportPlaceholder.fields(text));
+            collectExpressionFieldRefs(
+                    map(element.get("expression")), refs);
+            for (String ref : refs) {
+                fragments.add("$F{" + ref + "}");
+            }
+            if (text != null) {
+                String prefix = text.split("\\{\\{", 2)[0]
+                        .strip();
+                if (prefix.length() >= 4) {
+                    fragments.add("\"" + prefix);
+                }
+            }
+        }
+        if (fragments.isEmpty()) {
+            return;
+        }
         for (Object element : footer.getElements()) {
             JRDesignElement jr = (JRDesignElement) element;
             if (jr.getKey() != null
                     && jr.getKey().startsWith("gsubtotal:")) {
+                continue;
+            }
+            String expressionText = jr instanceof JRDesignTextField
+                    field && field.getExpression() != null
+                    ? field.getExpression().getText() : null;
+            if (expressionText == null || fragments.stream()
+                    .noneMatch(expressionText::contains)) {
                 continue;
             }
             jr.setPrintWhenExpression(expression(
@@ -4817,7 +5083,8 @@ public final class JasperDesignCompiler {
                     .findFirst().orElse(Map.of());
             String groupField = str(groupDef.get("field"));
             boolean generic = labelText.isBlank()
-                    || java.util.Set.of("cộng", "subtotal",
+                    || java.util.Set.of("cộng", "cộng nhóm",
+                                    "subtotal", "group subtotal",
                                     "tổng nhóm")
                             .contains(labelText.trim()
                                     .toLowerCase(
@@ -4891,6 +5158,15 @@ public final class JasperDesignCompiler {
                                               Map<String, Object> table,
                                               Map<String, Object> band,
                                               NativeNode node) {
+        return nativeAuthoredBandCell(ctx, table, band, node,
+                false);
+    }
+
+    private DesignCell nativeAuthoredBandCell(Ctx ctx,
+                                              Map<String, Object> table,
+                                              Map<String, Object> band,
+                                              NativeNode node,
+                                              boolean collapseWhenBlank) {
         if (band.get("printWhen") != null) {
             throw new IllegalArgumentException(
                     "REPORT_NATIVE_TABLE: printWhen dải nhóm chưa"
@@ -4899,7 +5175,13 @@ public final class JasperDesignCompiler {
         int height = Math.max(1,
                 pt(lengthMm(map(band.get("height")))));
         DesignCell cell = new DesignCell();
-        cell.setHeight(height);
+        // Deferred final note: the authored cell must collapse
+        // when its element is suppressed on the last group, or a
+        // blank note-height gap sits between Cộng and Tổng cộng
+        // (and can push the deferred note to the next page).
+        // Intermediate notes stretch the 1pt cell to element
+        // height at fill time.
+        cell.setHeight(collapseWhenBlank ? 1 : height);
         cell.setStyleNameReference("base");
         double tableXMm = lengthMm(map(table.get("x")));
         for (Map<String, Object> element
@@ -4919,6 +5201,18 @@ public final class JasperDesignCompiler {
             copy.put("x", Map.of("value", Math.max(0, xMm),
                     "unit", "mm"));
             addElement(ctx, cell::addElement, copy);
+        }
+        if (collapseWhenBlank) {
+            for (Object element : cell.getElements()) {
+                JRDesignElement jr = (JRDesignElement) element;
+                jr.setY(0);
+                jr.setHeight(1);
+                if (jr instanceof JRDesignTextField text) {
+                    text.setTextAdjust(
+                            net.sf.jasperreports.engine.type
+                                    .TextAdjustEnum.STRETCH_HEIGHT);
+                }
+            }
         }
         return cell;
     }
@@ -4982,6 +5276,32 @@ public final class JasperDesignCompiler {
         }
     }
 
+    /** One outermost group beside a grand total would print the
+     *  same money twice. Suppress only the subtotal cells (label,
+     *  values and blanks) when the renderer reports one group;
+     *  the authored note cell keeps its own row and closing order.
+     *  Without a grand total the Cộng row is the only total and
+     *  must stay. */
+    private void nativeSuppressOneGroupSubtotal(Ctx ctx,
+            Map<String, Object> table, DesignCell cell,
+            String resetGroupKey) {
+        if (resetGroupKey == null
+                || !isOutermostGroup(ctx, resetGroupKey)
+                || !hasFooter(table, "footerExpression")
+                || "NONE".equals(footerMode(table))) {
+            return;
+        }
+        for (Object element : cell.getElements()) {
+            JRDesignElement jr = (JRDesignElement) element;
+            jr.setPrintWhenExpression(expression(
+                    "$P{" + groupCountParameter(resetGroupKey)
+                    + "} == null || $P{"
+                    + groupCountParameter(resetGroupKey)
+                    + "}.intValue() > 1"));
+            jr.setRemoveLineWhenBlank(true);
+        }
+    }
+
     private void nativeAssignFooter(Ctx ctx,
                                     Map<String, Object> table,
                                     TableStyle style, NativeNode node,
@@ -4996,6 +5316,8 @@ public final class JasperDesignCompiler {
                     style, node, leafCount, groupFooter,
                     resetGroupKey);
             if (groupFooter) {
+                nativeSuppressOneGroupSubtotal(ctx, table, cell,
+                        resetGroupKey);
                 node.column().addGroupFooter(new StandardGroupCell(
                         resetGroupKey, cell));
             } else if ("PAGE".equals(footerMode(table))) {
@@ -5009,6 +5331,8 @@ public final class JasperDesignCompiler {
             DesignCell cell = nativeFooterCell(ctx, table, style,
                     node, leafCount, groupFooter, resetGroupKey);
             if (groupFooter) {
+                nativeSuppressOneGroupSubtotal(ctx, table, cell,
+                        resetGroupKey);
                 node.column().addGroupFooter(new StandardGroupCell(
                         resetGroupKey, cell));
             } else if ("PAGE".equals(footerMode(table))) {
@@ -5254,22 +5578,19 @@ public final class JasperDesignCompiler {
                 }
                 if (footerBand != null && root != null) {
                     DesignCell noteCell = nativeAuthoredBandCell(
-                            ctx, table, footerBand, root);
+                            ctx, table, footerBand, root,
+                            shouldDeferFinalNote(ctx, table, true)
+                                    && isOutermostGroup(ctx,
+                                            groupKey));
                     if (shouldDeferFinalNote(ctx, table, true)
                             && isOutermostGroup(ctx, groupKey)) {
+                        JRDesignBand wrapper = new JRDesignBand();
                         for (Object element
                                 : noteCell.getElements()) {
-                            JRDesignElement jr =
-                                    (JRDesignElement) element;
-                            jr.setPrintWhenExpression(expression(
-                                    "$P{" + TOTAL_ROWS_PARAMETER
-                                            + "} == null"
-                                            + " || $V{REPORT_COUNT}"
-                                            + ".intValue() < $P{"
-                                            + TOTAL_ROWS_PARAMETER
-                                            + "}.intValue()"));
-                            jr.setRemoveLineWhenBlank(true);
+                            wrapper.addElement(
+                                    (JRDesignElement) element);
                         }
+                        suppressFinalGroupNote(ctx, table, wrapper);
                     }
                     root.column().addGroupFooter(
                             new StandardGroupCell(groupKey,

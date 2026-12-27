@@ -53,10 +53,15 @@ public final class ReportGateTrace {
     public static Map<String, Object> fromPrint(JasperPrint print,
             String engine, List<String> expectedRowIds,
             String oracleGrandTotal) {
-        // Absent table style defaults to GRID in the designer
-        // compiler, so the trace declares GRID unless told else.
         return fromPrint(print, engine, expectedRowIds,
-                oracleGrandTotal, "GRID", null);
+                oracleGrandTotal, "GRID", "REPEAT");
+    }
+
+    public static Map<String, Object> fromPrint(JasperPrint print,
+            String engine, List<String> expectedRowIds,
+            String oracleGrandTotal, String headerMode) {
+        return fromPrint(print, engine, expectedRowIds,
+                oracleGrandTotal, "GRID", headerMode);
     }
 
     /** Border/provenance contract (RG-BRD-001/RG-DES-001): the
@@ -70,6 +75,8 @@ public final class ReportGateTrace {
             String headerMode) {
         Map<String, Object> trace = new LinkedHashMap<>();
         trace.put("engine", engine);
+        trace.put("headerMode", headerMode == null
+                ? "REPEAT" : headerMode);
         trace.put("format", "PDF");
         Map<String, Object> table = new LinkedHashMap<>();
         table.put("borderPreset",
@@ -256,6 +263,11 @@ public final class ReportGateTrace {
         if ("PAGE_FOOTER".equals(t.bandType())
                 || "LAST_PAGE_FOOTER".equals(t.bandType())) {
             return "PAGE_FOOTER";
+        }
+        // Column header lives in page-header (REPEAT flat),
+        // title (FIRST) or group-header bands: label wins.
+        if (HEADER_LABELS.contains(text)) {
+            return "COLUMN_HEADER";
         }
         if ("PAGE_HEADER".equals(t.bandType())) {
             return "PAGE_HEADER";

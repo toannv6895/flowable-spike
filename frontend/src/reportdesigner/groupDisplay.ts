@@ -129,6 +129,10 @@ export type GroupPlanRow = {
   runPath: number[];
   incomplete: boolean;
   merge: Record<string, MergeSegmentCell>;
+  /** Final outermost group note held back so the viewer can
+   *  render it after the grand total: detail -> Cộng ->
+   *  Tổng cộng -> Ghi chú. Intermediate notes stay in place. */
+  deferred?: boolean;
 };
 
 export type GroupPlanOptions = {
@@ -140,6 +144,11 @@ export type GroupPlanOptions = {
     runCount: number, rowIndices: number[]) => boolean;
   mergeValueOf?: (rowIndex: number, columnKey: string,
     group: ReportGroup) => unknown;
+  /** Hold the final outermost NOTE out of the group flow.
+   *  A function decides per final run (e.g. authored band note
+   *  only, never an inferred field note). */
+  deferFinalOuterNote?: boolean | ((group: ReportGroup,
+    rowIndices: number[]) => boolean);
 };
 
 /** Flatten nested groups into rendered rows with merge segments.
@@ -164,6 +173,7 @@ export function buildGroupRowPlan(
     }));
   }
   const runCounters = groups.map(() => -1);
+  let deferredNote: GroupPlanRow | null = null;
   // Segments already emitted inside the current run of each
   // level; reset when that level starts a new run.
   const segmentCounts = groups.map(() => 0);
@@ -267,15 +277,27 @@ export function buildGroupRowPlan(
       }
       if (options.hasNote
           && options.hasNote(level, group, run.rows)) {
-        out.push({
+        const note: GroupPlanRow = {
           kind: "NOTE", level, groupKey: group.key,
           rowIndices: run.rows, runPath: path,
           incomplete: runIncomplete, merge: {},
-        });
+        };
+        const defer = level === 0
+          && runIndex === runs.length - 1
+          && !runIncomplete
+          && (typeof options.deferFinalOuterNote === "function"
+            ? options.deferFinalOuterNote(group, run.rows)
+            : options.deferFinalOuterNote === true);
+        if (defer) {
+          deferredNote = { ...note, deferred: true };
+        } else {
+          out.push(note);
+        }
       }
     });
   };
   walk(0, [...rowIndices], [], false);
+  if (deferredNote) out.push(deferredNote);
   return out;
 }
 

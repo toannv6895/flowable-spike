@@ -1890,6 +1890,9 @@ public final class JasperReportRenderer {
                     // frames to their children at absolute
                     // coordinates so the grid matches the print
                     // geometry (same cells PDF/XLSX already see).
+                    // Only leaf cell frames unwrap: unwrapping
+                    // container/band frames lost the last detail
+                    // row of a group at a page break in DOCX.
                     unwrapPrintFramesForDocx(print);
                     JRDocxExporter exporter = new JRDocxExporter();
                     exporter.setExporterInput(
@@ -1951,7 +1954,9 @@ public final class JasperReportRenderer {
             int offsetY, List<JRPrintElement> out) {
         for (JRPrintElement element : elements) {
             if (element instanceof JRPrintFrame frame
-                    && isBorderlessTransparent(frame)) {
+                    && isBorderlessTransparent(frame)
+                    && frame.getElements().stream().noneMatch(
+                            e -> e instanceof JRPrintFrame)) {
                 unwrapElements(frame.getElements(),
                         offsetX + frame.getX(),
                         offsetY + frame.getY(), out);

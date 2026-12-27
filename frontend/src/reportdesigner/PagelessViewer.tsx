@@ -33,7 +33,8 @@ import {
   type AggregateKind,
 } from "./elementRender";
 import {
-  mm, printableWidthMm, tableBorderCss, tableCellCss, tableStyleOf,
+  mm, printableWidthMm, reportFontCss, tableBorderCss, tableCellCss,
+  tableStyleOf,
   type DatasetField, type ReportBand, type ReportDefinition,
   type ReportElement,
 } from "./reportTypes";
@@ -958,6 +959,12 @@ export default function PagelessViewer({ value, parameters = {},
     const hasFooter = leaves.some(
       (leaf) => leaf.column.footerExpression)
       && table?.footerMode !== "NONE";
+    const hasGrandFooter = leaves.some(
+      (leaf) => leaf.column.footerExpression)
+      && (table?.footerMode ?? "SUMMARY") === "SUMMARY";
+    const hasGroupSubtotal = leaves.some(
+      (leaf) => leaf.column.groupFooterExpression)
+      && table?.footerMode !== "NONE";
     const footerLabel = table?.footerLabel;
     const footerSpan = footerLabel?.text
       ? Math.max(1, Math.min(leaves.length,
@@ -1248,12 +1255,18 @@ export default function PagelessViewer({ value, parameters = {},
           className="rd-pl-group-subtotal"
           data-group-subtotal={group.key}
           data-group-level={groups.indexOf(group)}
+          style={{ height: table?.rows?.groupFooter?.minHeightMm
+            ? `${table.rows.groupFooter.minHeightMm}mm`
+            : undefined }}
           title={incomplete
             ? t('reportPanels.pagelessGroupPartial') : undefined}>
           <td colSpan={labelSpan + (showStt ? 1 : 0)}
             className="rd-cell-wrap" title={label}
             style={{ background: style.footerBackgroundColor,
-              fontWeight: style.footerBold ? 700 : 400 }}>
+              fontWeight: style.footerBold ? 700 : 400,
+              height: table?.rows?.groupFooter?.minHeightMm
+                ? `${table.rows.groupFooter.minHeightMm}mm`
+                : undefined }}>
             {label}
           </td>
           {leaves.slice(labelSpan).map((leaf) => {
@@ -1264,7 +1277,10 @@ export default function PagelessViewer({ value, parameters = {},
               style={{ background: style.footerBackgroundColor,
                 fontWeight: style.footerBold ? 700 : 400,
                 ...tableCellCss(leaf.column, "footerCell"),
-                ...numFontStyle(leaf, text, style.footerBold) }}>
+                ...numFontStyle(leaf, text, style.footerBold),
+                height: table?.rows?.groupFooter?.minHeightMm
+                  ? `${table.rows.groupFooter.minHeightMm}mm`
+                  : undefined }}>
               {text}
             </td>
             );
@@ -1288,21 +1304,52 @@ export default function PagelessViewer({ value, parameters = {},
     const outerRunCount = grouped
       ? groupRuns(visibleIndices,
           (i) => rawOf(i, groups[0].field)).length : 0;
-    const groupedRows = grouped
+    const groupedPlan = grouped
       ? buildGroupRowPlan(planGroups, visibleIndices,
           (i, field) => rawOf(i, field), {
-            hasSubtotal: (level) => !(level === 0
-              && outerRunCount <= 1 && hasFooter
-              && !(real && feedState.nextCursor)),
+            hasSubtotal: (level) => hasGroupSubtotal
+              && !(level === 0
+                && outerRunCount <= 1 && hasFooter
+                && !(real && feedState.nextCursor)),
             hasNote: (_level, group, runRows) =>
               !!groupNoteText(group, runRows),
             incompleteRun: (level, runIndex, runCount) =>
               real && !!feedState.nextCursor && level === 0
                 && runIndex === runCount - 1,
+            // Closing order detail -> Cộng -> Tổng cộng ->
+            // Ghi chú: only an authored GROUP_FOOTER note of
+            // the final outermost group moves after the grand
+            // total, and only once the feed is complete. An
+            // inferred note/ghiChu field note stays with its
+            // group, matching the print compilers.
+            deferFinalOuterNote: (group, runRows) =>
+              hasGrandFooter
+              && !(real && feedState.nextCursor)
+              && !!bandGroupText("GROUP_FOOTER", group, runRows),
             mergeValueOf: (i, key, group) => rawOf(i,
               leaves.find((leaf) => leaf.key === key)
                 ?.column.expression.ref ?? group.field),
-          }).map((row) => {
+          })
+      : [];
+    const deferredNoteRow = groupedPlan.find(
+      (row) => row.deferred);
+    const groupNoteRow = (
+      row: typeof groupedPlan[number]) => {
+      const group = groups[row.level];
+      return (
+        <tr key={`gn-${group.key}-${row.rowIndices[0]}`}
+          className="rd-pl-group-note"
+          data-group-note={group.key}
+          data-group-level={row.level}
+          data-deferred-note={row.deferred ? "" : undefined}>
+          <td colSpan={colSpanAll}>
+            {groupNoteText(group, row.rowIndices)}
+          </td>
+        </tr>);
+    };
+    const groupedRows = grouped
+      ? groupedPlan.filter((row) => !row.deferred)
+          .map((row) => {
             const group = groups[row.level];
             switch (row.kind) {
               case "MASTER_HEADER": {
@@ -1326,15 +1373,7 @@ export default function PagelessViewer({ value, parameters = {},
                 return subtotalRow(group, row.rowIndices,
                   row.incomplete);
               case "NOTE":
-                return (
-                  <tr key={`gn-${group.key}-${row.rowIndices[0]}`}
-                    className="rd-pl-group-note"
-                    data-group-note={group.key}
-                    data-group-level={row.level}>
-                    <td colSpan={colSpanAll}>
-                      {groupNoteText(group, row.rowIndices)}
-                    </td>
-                  </tr>);
+                return groupNoteRow(row);
               default:
                 return null;
             }
@@ -1359,6 +1398,7 @@ export default function PagelessViewer({ value, parameters = {},
               `${style.cellPaddingPt}pt`,
             ["--rd-cell-pad-y" as string]:
               `${style.cellPaddingVerticalPt}pt`,
+            fontFamily: reportFontCss(style.fontFamily),
           }}>
           <colgroup>
             {showStt && <col style={{
@@ -1501,7 +1541,10 @@ export default function PagelessViewer({ value, parameters = {},
           </tbody>
           {hasFooter && (totalRows > 0 || real) && (
             <tfoot>
-              <tr>
+              <tr style={{
+                height: table?.rows?.footer?.minHeightMm
+                  ? `${table.rows.footer.minHeightMm}mm`
+                  : undefined }}>
                 {footerSpan > 0 ? (
                   <td data-col-key="__footer_label"
                     title={footerLabel?.text}
@@ -1513,6 +1556,9 @@ export default function PagelessViewer({ value, parameters = {},
                     style={{
                       background: style.footerBackgroundColor,
                       fontWeight: style.footerBold ? 700 : 400,
+                      height: table?.rows?.footer?.minHeightMm
+                        ? `${table.rows.footer.minHeightMm}mm`
+                        : undefined,
                     }}>
                     {footerLabel?.text}
                   </td>
@@ -1547,6 +1593,8 @@ export default function PagelessViewer({ value, parameters = {},
                   );
                 })}
               </tr>
+              {deferredNoteRow && hasGrandFooter
+                && groupNoteRow(deferredNoteRow)}
             </tfoot>
           )}
         </table>
