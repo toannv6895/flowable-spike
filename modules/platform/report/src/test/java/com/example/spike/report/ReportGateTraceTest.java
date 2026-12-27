@@ -154,7 +154,7 @@ class ReportGateTraceTest {
                                 "text",
                                 "Khách hàng: {{customer}}")))),
                 band("detail", "DETAIL", null, 6, List.of(tableEl)),
-                band("gf", "GROUP_FOOTER", "byCustomer", 7, List.of(
+                band("gf", "SUMMARY", null, 7, List.of(
                         el("gn", "TEXT", 0, 0, 186, 6, Map.of(
                                 "text",
                                 "Ghi chú: giao trong giờ hành"

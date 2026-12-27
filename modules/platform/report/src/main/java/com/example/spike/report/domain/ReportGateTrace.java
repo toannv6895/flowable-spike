@@ -158,6 +158,9 @@ public final class ReportGateTrace {
         if (text.startsWith("Khách hàng")) {
             return "MASTER_BLOCK";
         }
+        if (text.startsWith("CÔNG TY") || text.startsWith("BẢNG KÊ")) {
+            return "TITLE";
+        }
         if ("PAGE_FOOTER".equals(t.bandType())
                 || "LAST_PAGE_FOOTER".equals(t.bandType())) {
             return "PAGE_FOOTER";
