@@ -1203,6 +1203,256 @@ class S8S11OrphanParityGateTest(unittest.TestCase):
         self.assertNotIn("RG-PAR-003", rules(t))
 
 
+
+def two_table_trace(engine="NATIVE", fmt="PDF", mode_b="REPEAT"):
+    """Clean 2-table trace: A detail p1, B detail p2 (+p3 when the
+    format paginates and B repeats). Global lists are the union."""
+    trace = clean_trace(engine)
+    trace["format"] = fmt
+    trace["expectedRowIds"] = ["a1", "a2", "b1", "b2"]
+    trace["renderedRowIds"] = ["a1", "a2", "b1", "b2"]
+    trace["tables"] = [
+        {"key": "A", "headerMode": "REPEAT",
+         "expectedRowIds": ["a1", "a2"],
+         "renderedRowIds": ["a1", "a2"],
+         "expectedPrintWhen": [{"owner": "detail",
+                                "expression": "$F{qty} > 0"}],
+         "printWhen": [{"owner": "detail",
+                        "expression": "$F{qty} > 0"}],
+         "expectedRowSpan": {"detail:customer": 2},
+         "rowSpan": {"detail:customer": 2}},
+        {"key": "B", "headerMode": mode_b,
+         "expectedRowIds": ["b1", "b2"],
+         "renderedRowIds": ["b1", "b2"],
+         "expectedColSpan": {"detail:note": 2},
+         "colSpan": {"detail:note": 2}}]
+    paginated = fmt in ("PDF", "DOCX")
+    pages = [
+        {"number": 1, "heightPt": 800, "elements": [
+            el("ph", "PAGE_HEADER", 0, "CT", h=16),
+            el("ha", "COLUMN_HEADER", 40, "A", row="hdrA", w=527,
+               tableId="A"),
+            el("da1", "DETAIL", 56, "a1", row="ra1", w=527,
+               tableId="A", logicalRowId="ra1"),
+            el("da2", "DETAIL", 72, "a2", row="ra2", w=527,
+               tableId="A", logicalRowId="ra2"),
+            el("pf", "PAGE_FOOTER", 784, "1", h=16)]},
+        {"number": 2, "heightPt": 800, "elements": [
+            el("ph2", "PAGE_HEADER", 0, "CT", h=16),
+            el("db1", "DETAIL", 56, "b1", row="rb1", w=527,
+               tableId="B", logicalRowId="rb1"),
+            el("pf2", "PAGE_FOOTER", 784, "2", h=16)]}]
+    if mode_b != "NONE":
+        pages[1]["elements"].insert(
+            1, el("hb", "COLUMN_HEADER", 40, "B", row="hdrB", w=527,
+                  tableId="B"))
+    if paginated:
+        page3 = {"number": 3, "heightPt": 800, "elements": [
+            el("db2", "DETAIL", 56, "b2", row="rb2", w=527,
+               tableId="B", logicalRowId="rb2")]}
+        if mode_b == "REPEAT":
+            page3["elements"].insert(
+                0, el("hb3", "COLUMN_HEADER", 40, "B", row="hdrB3",
+                      w=527, tableId="B"))
+        pages.append(page3)
+    else:
+        pages[1]["elements"].insert(
+            3 if mode_b != "NONE" else 2,
+            el("db2", "DETAIL", 72, "b2", row="rb2", w=527,
+               tableId="B", logicalRowId="rb2"))
+    if fmt == "PAGELESS":
+        els = [el("ph", "PAGE_HEADER", 0, "CT", h=16),
+               el("ha", "COLUMN_HEADER", 40, "A", row="hdrA", w=527,
+                  tableId="A"),
+               el("da1", "DETAIL", 56, "a1", row="ra1", w=527,
+                  tableId="A", logicalRowId="ra1"),
+               el("da2", "DETAIL", 72, "a2", row="ra2", w=527,
+                  tableId="A", logicalRowId="ra2")]
+        y = 88
+        if mode_b != "NONE":
+            els.append(el("hb", "COLUMN_HEADER", y, "B", row="hdrB",
+                          w=527, tableId="B")); y += 16
+        els += [el("db1", "DETAIL", y, "b1", row="rb1", w=527,
+                   tableId="B", logicalRowId="rb1"),
+                el("db2", "DETAIL", y + 16, "b2", row="rb2", w=527,
+                   tableId="B", logicalRowId="rb2"),
+                el("pf", "PAGE_FOOTER", 784, "1", h=16)]
+        pages = [{"number": 1, "heightPt": 800, "elements": els}]
+    trace["pages"] = pages
+    trace["jrxml"] = {
+        "engine": engine, "tags": NATIVE_TAGS,
+        "tableComponentCount": 2, "expectedTableComponentCount": 2,
+        "datasetCount": 2, "datasetRunCount": 2,
+        "expectedPrintWhen": [{"owner": "A/detail",
+                               "expression": "$F{qty} > 0"}],
+        "printWhen": [{"owner": "A/detail",
+                       "expression": "$F{qty} > 0"}],
+        "expectedRowSpan": {"A/detail:customer": 2},
+        "rowSpan": {"A/detail:customer": 2}}
+    if engine == "FLATTEN":
+        trace["jrxml"].update(explicitFallback=True, tags=[],
+                              tableComponentCount=0)
+        trace["jrxml"].pop("datasetCount")
+        trace["jrxml"].pop("datasetRunCount")
+    return trace
+
+
+class PerTableGateTest(unittest.TestCase):
+    """RG-TBL-001 (S17): per-table row-id/span/printWhen/role-page.
+
+    Seeded from the S17 probe: 11/12 of these mutations passed the
+    global-only gate green at 6c8a9d0e."""
+
+    def mutate(self, fn, **kw):
+        trace = two_table_trace(**kw)
+        fn(trace)
+        return trace
+
+    def test_clean_two_tables_all_engines_formats_modes(self):
+        ran = 0
+        for engine in ("FLATTEN", "NATIVE", "DYNAMICJASPER"):
+            for fmt in ("PDF", "XLSX", "DOCX", "PAGELESS"):
+                for mode_b in ("REPEAT", "FIRST", "NONE"):
+                    with self.subTest(engine=engine, fmt=fmt,
+                                      mode_b=mode_b):
+                        trace = two_table_trace(engine, fmt, mode_b)
+                        if fmt in ("XLSX", "PAGELESS") \
+                                and mode_b == "NONE":
+                            pass  # zero headers is legal for NONE
+                        self.assertEqual([], lint(trace))
+                        ran += 1
+        self.assertEqual(36, ran)  # pairwise/3-wise clean denominator
+
+    def test_row_bleed_global_unchanged(self):
+        def fn(t):
+            t["tables"][0]["renderedRowIds"] = ["a1", "b1"]
+            t["tables"][1]["renderedRowIds"] = ["a2", "b2"]
+        self.assertIn("RG-TBL-001", rules(self.mutate(fn)))
+
+    def test_wrong_table_header_repeat(self):
+        def fn(t):
+            t["pages"][1]["elements"][1]["tableId"] = "A"
+        self.assertIn("RG-TBL-001", rules(self.mutate(fn)))
+
+    def test_printwhen_expression_inverted_owner_kept(self):
+        def fn(t):
+            t["jrxml"]["printWhen"][0]["expression"] = "$F{qty} <= 0"
+        self.assertIn("RG-JRX-001", rules(self.mutate(fn)))
+        def fn2(t):
+            t["tables"][0]["printWhen"][0]["expression"] = "false"
+        self.assertIn("RG-TBL-001", rules(self.mutate(fn2)))
+
+    def test_unqualified_span_owner_multi_table(self):
+        def fn(t):
+            t["jrxml"]["expectedRowSpan"] = {"detail:customer": 2}
+            t["jrxml"]["rowSpan"] = {"detail:customer": 2}
+        self.assertIn("RG-TBL-001", rules(self.mutate(fn)))
+
+    def test_second_table_lost(self):
+        def fn(t):
+            t["tables"] = t["tables"][:1]
+            t["pages"] = t["pages"][:1]
+            t["expectedRowIds"] = t["renderedRowIds"] = ["a1", "a2"]
+        self.assertIn("RG-TBL-001", rules(self.mutate(fn)))
+
+    def test_multi_table_count_without_tables_oracle(self):
+        trace = jrxml_trace({"engine": "NATIVE", "tags": NATIVE_TAGS,
+                             "tableComponentCount": 2,
+                             "expectedTableComponentCount": 2,
+                             "datasetCount": 2, "datasetRunCount": 2})
+        self.assertIn("RG-TBL-001", rules(trace))
+
+    def test_total_before_own_table_detail(self):
+        def fn(t):
+            t["pages"][0]["elements"].insert(
+                4, el("gtb", "GROUP_TOTAL", 88, "Cộng B", row="gtB",
+                      w=527, tableId="B", groupKey="B"))
+        self.assertIn("RG-TBL-001", rules(self.mutate(fn)))
+
+    def test_rowid_collision_across_tables(self):
+        def fn(t):
+            t["pages"][1]["elements"][2].update(rowId="ra1",
+                                                logicalRowId="ra1")
+        self.assertIn("RG-TBL-001", rules(self.mutate(fn)))
+
+    def test_per_table_first_repeats(self):
+        trace = two_table_trace(mode_b="FIRST")
+        trace["pages"][2]["elements"].insert(
+            0, el("hb3", "COLUMN_HEADER", 40, "B", row="hdrB3",
+                  w=527, tableId="B"))
+        self.assertIn("RG-TBL-001", rules(trace))
+
+    def test_unknown_and_missing_table_id(self):
+        def fn(t):
+            t["pages"][1]["elements"][2]["tableId"] = "C"
+        self.assertIn("RG-TBL-001", rules(self.mutate(fn)))
+        def fn2(t):
+            del t["pages"][1]["elements"][2]["tableId"]
+        self.assertIn("RG-TBL-001", rules(self.mutate(fn2)))
+
+    def test_duplicate_table_key_and_duplicate_owner(self):
+        def fn(t):
+            t["tables"][1]["key"] = "A"
+        self.assertIn("RG-TBL-001", rules(self.mutate(fn)))
+        def fn2(t):
+            t["jrxml"]["printWhen"] = ["A/detail", "A/detail"]
+            t["jrxml"]["expectedPrintWhen"] = ["A/detail"]
+        self.assertIn("RG-JRX-001", rules(self.mutate(fn2)))
+
+    def test_per_table_span_dropped_or_invented(self):
+        def fn(t):
+            t["tables"][0]["rowSpan"] = {"detail:customer": 1}
+        self.assertIn("RG-TBL-001", rules(self.mutate(fn)))
+        def fn2(t):
+            t["tables"][1]["colSpan"] = {"detail:note": 2,
+                                         "detail:x": 3}
+        self.assertIn("RG-TBL-001", rules(self.mutate(fn2)))
+
+    def test_detail_after_grand_total_own_table(self):
+        def fn(t):
+            t["pages"][0]["elements"].append(
+                el("ga", "GRAND_TOTAL", 88, "Tổng A", row="gA",
+                   w=527, tableId="A"))
+            t["pages"][1]["elements"].append(
+                el("da3", "DETAIL", 72, "a3", row="ra3", w=527,
+                   tableId="A", logicalRowId="ra3"))
+        self.assertIn("RG-TBL-001", rules(self.mutate(fn)))
+
+    def test_threewise_mutation_matrix(self):
+        """3-wise high-risk: format x headerMode(B) x mutation class.
+        Denominator 3x3x3=27, every cell must be caught."""
+        def bleed(t):
+            t["tables"][1]["renderedRowIds"] = ["a1", "b2"]
+            t["tables"][0]["renderedRowIds"] = ["b1", "a2"]
+        def wrong_header(t):
+            for page in t["pages"]:
+                for e in page["elements"]:
+                    if e.get("tableId") == "B" and \
+                            e["role"] == "COLUMN_HEADER":
+                        e["tableId"] = "A"
+                        return
+            # NONE: inventing B's header is the defect instead.
+            t["pages"][0]["elements"].insert(
+                1, el("hbX", "COLUMN_HEADER", 200, "B", row="hdrBX",
+                      w=527, tableId="B"))
+        def early_total(t):
+            t["pages"][0]["elements"].insert(
+                4, el("gtb", "GROUP_TOTAL", 88, "Cộng B", row="gtB",
+                      w=527, tableId="B", groupKey="B"))
+        ran = caught = 0
+        for fmt in ("PDF", "XLSX", "PAGELESS"):
+            for mode_b in ("REPEAT", "FIRST", "NONE"):
+                for mutation in (bleed, wrong_header, early_total):
+                    trace = two_table_trace(fmt=fmt, mode_b=mode_b)
+                    mutation(trace)
+                    ran += 1
+                    if "RG-TBL-001" in rules(trace):
+                        caught += 1
+                    else:
+                        self.fail(f"false green fmt={fmt} "
+                                  f"mode={mode_b} {mutation.__name__}")
+        self.assertEqual((27, 27), (ran, caught))
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -1270,10 +1520,22 @@ class S4S7StructureTest(unittest.TestCase):
         t["authoredSpans"] = [{"owner": "footerLabel",
                                "colSpan": 2, "renderedColSpan": 2,
                                "coveredColumnsRendered": True}]
-        t["tables"] = [{"key": "t1", "expectedRowIds": ["a"],
-                        "formatRowIds": {"PDF": ["a"]},
+        # S17 RG-TBL-001: a declared tables[] must carry the
+        # per-table oracle (rendered ids = global union) and
+        # every table cell must be attributed via tableId.
+        row_ids = list(t["expectedRowIds"])
+        t["tables"] = [{"key": "t1", "headerMode": "REPEAT",
+                        "expectedRowIds": row_ids,
+                        "renderedRowIds": list(row_ids),
+                        "formatRowIds": {"PDF": list(row_ids)},
                         "oracleTotal": "1",
                         "formatTotals": {"PDF": "1"}}]
+        for page in t["pages"]:
+            for element in page["elements"]:
+                if element["role"] in (
+                        "COLUMN_HEADER", "DETAIL", "GROUP_TOTAL",
+                        "GRAND_TOTAL"):
+                    element["tableId"] = "t1"
         t["subreports"] = [{"key": "child",
                             "expectedRowIds": ["a"],
                             "renderedRowIds": ["a"],

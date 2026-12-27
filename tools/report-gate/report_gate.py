@@ -161,7 +161,11 @@ def check_order_and_boundaries(trace: dict[str, Any],
                     + " -> ".join(e["role"] for e in items), page_no))
 
         for el in els:
-            if el["role"] == "MASTER_BLOCK" and scope:
+            new_table = el.get("tableId") and scope and any(
+                e.get("tableId") and e["tableId"] != el["tableId"]
+                for e in scope) and el["role"] in (
+                    "MASTER_BLOCK", "COLUMN_HEADER", "TITLE")
+            if scope and (el["role"] == "MASTER_BLOCK" or new_table):
                 flush(scope)
                 scope = []
             scope.append(el)
@@ -914,6 +918,8 @@ def check_header_repeat(trace: dict[str, Any],
     on any page. Grouped reports are out of scope here: group
     header repeat semantics belong to the group rules.
     """
+    if isinstance(trace.get("tables"), list) and trace["tables"]:
+        return  # RG-TBL-001 checks header per table
     table = trace.get("table") or {}
     mode = str(table.get("headerMode")
                or trace.get("headerMode") or "").upper()
@@ -975,6 +981,8 @@ def check_header_mode(trace: dict[str, Any],
     Row loss/duplication at the break stays RG-DAT-001; a header
     row split across pages stays RG-ROW-001.
     """
+    if isinstance(trace.get("tables"), list) and trace["tables"]:
+        return  # RG-TBL-001 checks header per table
     mode = str(trace.get("headerMode")
                or (trace.get("table") or {}).get("headerMode")
                or "REPEAT").upper()
@@ -1829,17 +1837,19 @@ def _jrxml_owners(value: Any, label: str,
         return {}
     owners: dict[str, Any] = {}
     for owner, item in entries:
+        if owner in owners:
+            # Same owner twice (even identical) is how two tables'
+            # unqualified printWhen/span collapse into one entry.
+            out.append(Finding(
+                "RG-JRX-001", "major",
+                f"jrxml.{label} owner {owner!r} declared twice "
+                "(duplicate owner; qualify per table, fail-closed)"))
+            continue
         if not owner.strip():
             out.append(Finding(
                 "RG-JRX-001", "major",
                 f"jrxml.{label} entry with blank owner "
                 "(fail-closed)"))
-            continue
-        if owner in owners and owners[owner] != item:
-            out.append(Finding(
-                "RG-JRX-001", "major",
-                f"jrxml.{label} owner {owner!r} declared twice "
-                "with different values (fail-closed)"))
             continue
         owners[owner] = item
     return owners
@@ -2018,6 +2028,19 @@ def check_jrxml_native(trace: dict[str, Any],
                 f"Authored printWhen dropped in JRXML lowering: "
                 f"{owner!r} (expectedPrintWhen has it, "
                 "jrxml.printWhen does not)"))
+        for owner in sorted(set(expected_pw) & actual_owners):
+            want, got = expected_pw[owner], (actual_pw or {})[owner]
+            for field in ("expression", "scope"):
+                wv = want.get(field) if isinstance(want, dict) else None
+                gv = got.get(field) if isinstance(got, dict) else None
+                norm = lambda v: " ".join(str(v).split()) \
+                    if v is not None else None
+                if wv is not None and norm(wv) != norm(gv):
+                    out.append(Finding(
+                        "RG-JRX-001", "major",
+                        f"Authored printWhen {field} changed in "
+                        f"lowering for {owner!r}: expected {wv!r}, "
+                        f"actual {gv!r} (owner kept, semantics lost)"))
         for owner in sorted(actual_owners - set(expected_pw)):
             out.append(Finding(
                 "RG-JRX-001", "major",
@@ -2237,6 +2260,380 @@ def check_orphan_and_parity(trace: dict[str, Any],
             f"{parity['pagelessHeaderCount']!r}"))
 
 
+
+PER_TABLE_CELL_ROLES = {"COLUMN_HEADER", "COLUMN_GROUP_HEADER",
+                        "DETAIL", "GROUP_TOTAL", "GRAND_TOTAL",
+                        "CARRY_FORWARD", "BROUGHT_FORWARD"}
+
+
+def _table_key(table: dict[str, Any]) -> str | None:
+    key = table.get("key") or table.get("id") or table.get("tableId")
+    return str(key) if key and str(key).strip() else None
+
+
+def _row_id_list(table: dict[str, Any], field: str, key: str,
+                 out: list[Finding]) -> list[str] | None:
+    raw = table.get(field)
+    if not isinstance(raw, list) or any(
+            not isinstance(r, (str, int)) or isinstance(r, bool)
+            for r in raw):
+        out.append(Finding(
+            "RG-TBL-001", "critical",
+            f"table {key}: {field} missing/not a row-id list "
+            "(per-table oracle required, fail-closed)"))
+        return None
+    return [str(r) for r in raw]
+
+
+def check_per_table(trace: dict[str, Any],
+                    out: list[Finding]) -> None:
+    """RG-TBL-001: multi-table traces are verified per table.
+
+    The global contract (expectedRowIds, headerMode, jrxml owners)
+    cannot see row bleed between tables, a header repeated for the
+    wrong table, a total printed before its own table's detail, or
+    unqualified printWhen/span owners colliding across tables: all
+    passed green before S17 (probe 11/12 false-green). Contract:
+    tables[] {key, headerMode?, expectedRowIds, renderedRowIds,
+    printWhen/expectedPrintWhen?, rowSpan/colSpan + expected*?} and
+    every table-cell element carries tableId. Declared tables, any
+    element tableId, or a JRXML table count > 1 activates the rule
+    fail-closed; legacy single-table traces without tables[] are
+    untouched. JRXML printWhen/span owners in a multi-table trace
+    must be table-qualified "<tableKey>/<owner>".
+    """
+    jrxml = trace.get("jrxml") if isinstance(
+        trace.get("jrxml"), dict) else {}
+    declared_count = None
+    jrxml_engine = str(jrxml.get("engine") or trace.get("engine")
+                       or "NATIVE").upper()
+    count_fields = ("expectedTableComponentCount",
+                    "expectedTableCount") + (
+        ("tableComponentCount",) if jrxml_engine == "NATIVE" else ())
+    for field in count_fields:
+        if field in jrxml:
+            declared_count = _jrxml_count(jrxml[field])
+            if declared_count is not None:
+                break
+    tables = trace.get("tables")
+    element_tables = {str(el["tableId"]) for _, el in elements(trace)
+                      if el.get("tableId")}
+    if tables is None:
+        if element_tables:
+            out.append(Finding(
+                "RG-TBL-001", "critical",
+                "Elements carry tableId "
+                f"{sorted(element_tables)} but trace declares no "
+                "tables[] per-table oracle (fail-closed)"))
+        elif declared_count is not None and declared_count > 1:
+            out.append(Finding(
+                "RG-TBL-001", "critical",
+                f"JRXML declares {declared_count} tables but trace "
+                "has no tables[] per-table row-id/header oracle: "
+                "a whole table can be lost or bleed rows unseen "
+                "(fail-closed)"))
+        return
+    if not isinstance(tables, list) or not tables or any(
+            not isinstance(t, dict) for t in tables):
+        out.append(Finding(
+            "RG-TBL-001", "critical",
+            "tables[] must be a non-empty list of table objects "
+            "(fail-closed)"))
+        return
+    keys: list[str] = []
+    for table in tables:
+        key = _table_key(table)
+        if key is None:
+            out.append(Finding(
+                "RG-TBL-001", "critical",
+                "tables[] entry without key/id (fail-closed)"))
+        elif key in keys:
+            out.append(Finding(
+                "RG-TBL-001", "critical",
+                f"tables[] key {key!r} declared twice: one table "
+                "shadows the other (fail-closed)"))
+        else:
+            keys.append(key)
+    if declared_count is not None and declared_count != len(tables):
+        out.append(Finding(
+            "RG-TBL-001", "critical",
+            f"tables[] declares {len(tables)} table(s) but JRXML "
+            f"table count is {declared_count}: a table is lost, "
+            "collapsed or invented between definition and trace"))
+    key_set = set(keys)
+
+    # Per-table row-id oracle + cross-table bleed + global union.
+    rendered_by_table: dict[str, list[str]] = {}
+    for table in tables:
+        key = _table_key(table)
+        if key is None:
+            continue
+        expected = _row_id_list(table, "expectedRowIds", key, out)
+        rendered = _row_id_list(table, "renderedRowIds", key, out)
+        if expected is None or rendered is None:
+            continue
+        rendered_by_table[key] = rendered
+        if rendered != expected:
+            out.append(Finding(
+                "RG-TBL-001", "critical",
+                f"table {key}: rendered row ids differ from its "
+                f"oracle (missing="
+                f"{[r for r in expected if r not in rendered][:5]} "
+                f"extra={[r for r in rendered if r not in expected][:5]}"
+                f" orderMatches={rendered == expected}); global "
+                "row-id equality cannot excuse per-table bleed"))
+        dupes = sorted({r for r in rendered
+                        if rendered.count(r) > 1})
+        if dupes:
+            out.append(Finding(
+                "RG-TBL-001", "critical",
+                f"table {key}: row ids duplicated {dupes[:5]}"))
+    owner_of_row: dict[str, str] = {}
+    for key, rendered in rendered_by_table.items():
+        for row in rendered:
+            if row in owner_of_row and owner_of_row[row] != key:
+                out.append(Finding(
+                    "RG-TBL-001", "critical",
+                    f"row id {row!r} rendered by both table "
+                    f"{owner_of_row[row]} and table {key} "
+                    "(cross-table row bleed)"))
+            owner_of_row[row] = key
+    for field, per_table in (
+            ("expectedRowIds", [t.get("expectedRowIds")
+                                for t in tables]),
+            ("renderedRowIds", list(rendered_by_table.values()))):
+        global_ids = trace.get(field)
+        if isinstance(global_ids, list) and all(
+                isinstance(v, list) for v in per_table):
+            union = sorted(str(r) for v in per_table for r in v)
+            if union != sorted(str(r) for r in global_ids):
+                out.append(Finding(
+                    "RG-TBL-001", "critical",
+                    f"global {field} is not the union of per-table "
+                    f"{field}: rows exist globally that no table "
+                    "owns, or a table owns rows the global oracle "
+                    "never declared"))
+
+    # Element attribution + rowId/logicalRowId collision across tables.
+    by_table: dict[str, list[tuple[int, dict[str, Any]]]] = {
+        k: [] for k in keys}
+    row_owner: dict[str, str] = {}
+    for page_no, el in elements(trace):
+        role = el.get("role")
+        table_id = el.get("tableId")
+        if role in PER_TABLE_CELL_ROLES:
+            if not table_id:
+                out.append(Finding(
+                    "RG-TBL-001", "major",
+                    f"Table cell {el.get('id')} ({role}) has no "
+                    "tableId in a multi-table trace: unattributed "
+                    "cells hide bleed/header defects",
+                    page_no, str(el.get("id"))))
+                continue
+            if str(table_id) not in key_set:
+                out.append(Finding(
+                    "RG-TBL-001", "major",
+                    f"Table cell {el.get('id')} ({role}) tableId "
+                    f"{table_id!r} is not a declared table "
+                    f"{sorted(key_set)}",
+                    page_no, str(el.get("id"))))
+                continue
+            by_table[str(table_id)].append((page_no, el))
+        elif table_id and str(table_id) not in key_set:
+            out.append(Finding(
+                "RG-TBL-001", "major",
+                f"Element {el.get('id')} tableId {table_id!r} is "
+                "not a declared table", page_no, str(el.get("id"))))
+        if table_id:
+            for field in ("rowId", "logicalRowId"):
+                value = el.get(field)
+                if not value:
+                    continue
+                slot = f"{field}:{value}"
+                if slot in row_owner and \
+                        row_owner[slot] != str(table_id):
+                    out.append(Finding(
+                        "RG-TBL-001", "major",
+                        f"{field} {value!r} shared by table "
+                        f"{row_owner[slot]} and table {table_id}: "
+                        "geometry/overlap checks merge the two "
+                        "tables' rows", page_no, str(el.get("id"))))
+                row_owner[slot] = str(table_id)
+
+    fmt = str(trace.get("format", "PDF")).upper()
+    for table in tables:
+        key = _table_key(table)
+        if key is None or key not in by_table:
+            continue
+        cells = sorted(by_table[key],
+                       key=lambda item: (item[0], bbox(item[1])[1],
+                                         bbox(item[1])[0]))
+        # Role/page order inside this table only.
+        seen_detail = False
+        grand_seen = False
+        for page_no, el in cells:
+            role = el.get("role")
+            if role == "DETAIL":
+                if grand_seen:
+                    out.append(Finding(
+                        "RG-TBL-001", "major",
+                        f"table {key}: DETAIL rendered after its "
+                        "GRAND_TOTAL", page_no, str(el.get("id"))))
+                seen_detail = True
+            elif role in ("GROUP_TOTAL", "GRAND_TOTAL",
+                          "CARRY_FORWARD"):
+                if not seen_detail:
+                    out.append(Finding(
+                        "RG-TBL-001", "major",
+                        f"table {key}: {role} rendered before any "
+                        "DETAIL of its own table (role/page order "
+                        "is per table, another table's detail or "
+                        "master block cannot excuse it)",
+                        page_no, str(el.get("id"))))
+                if role == "GRAND_TOTAL":
+                    grand_seen = True
+            elif role == "COLUMN_HEADER" and grand_seen:
+                out.append(Finding(
+                    "RG-TBL-001", "major",
+                    f"table {key}: COLUMN_HEADER after GRAND_TOTAL",
+                    page_no, str(el.get("id"))))
+        # Header mode is per table, not global.
+        mode = str(table.get("headerMode")
+                   or trace.get("headerMode") or "REPEAT").upper()
+        if mode not in ("REPEAT", "FIRST", "NONE"):
+            out.append(Finding(
+                "RG-TBL-001", "major",
+                f"table {key}: unknown headerMode {mode!r}"))
+            continue
+        detail_pages = sorted({pg for pg, el in cells
+                               if el.get("role") == "DETAIL"})
+        header_rows = {(pg, str(el.get("rowId") or el.get("id")))
+                       for pg, el in cells
+                       if el.get("role") == "COLUMN_HEADER"}
+        header_pages = {pg for pg, _ in header_rows}
+        if not detail_pages:
+            if rendered_by_table.get(key):
+                out.append(Finding(
+                    "RG-TBL-001", "critical",
+                    f"table {key}: declares rendered rows but no "
+                    "DETAIL element is attributed to it"))
+            continue
+        if mode == "NONE":
+            if header_rows:
+                out.append(Finding(
+                    "RG-TBL-001", "major",
+                    f"table {key}: headerMode=NONE but its header "
+                    f"renders on page(s) {sorted(header_pages)}"))
+        elif fmt in ("XLSX", "PAGELESS", "CSV"):
+            if len(header_rows) != 1:
+                out.append(Finding(
+                    "RG-TBL-001", "major",
+                    f"table {key}: {fmt} headerMode={mode} must "
+                    f"render exactly one header row, found "
+                    f"{len(header_rows)}"))
+        elif mode == "FIRST":
+            if detail_pages[0] not in header_pages:
+                out.append(Finding(
+                    "RG-TBL-001", "major",
+                    f"table {key}: headerMode=FIRST but no header "
+                    f"of this table on its first detail page "
+                    f"{detail_pages[0]}", detail_pages[0]))
+            extra = sorted(header_pages - {detail_pages[0]})
+            if extra:
+                out.append(Finding(
+                    "RG-TBL-001", "major",
+                    f"table {key}: headerMode=FIRST but its header "
+                    f"repeats on page(s) {extra}", extra[0]))
+        else:  # REPEAT
+            for page_no in detail_pages:
+                if page_no not in header_pages:
+                    out.append(Finding(
+                        "RG-TBL-001", "major",
+                        f"table {key}: headerMode=REPEAT but page "
+                        f"{page_no} carries its detail without its "
+                        "own repeated header (another table's "
+                        "header does not count)", page_no))
+        # Per-table printWhen / spans, when declared on the table.
+        _check_table_semantics(table, key, out)
+
+    # JRXML owners must be table-qualified in a multi-table trace.
+    if len(keys) > 1 and jrxml:
+        sections = [("printWhen", jrxml.get("printWhen")),
+                    ("expectedPrintWhen",
+                     jrxml.get("expectedPrintWhen"))]
+        for field in ("rowSpan", "colSpan"):
+            sections.append((field, jrxml.get(field)
+                             or jrxml.get(field + "s")))
+            sections.append((f"expected{field}",
+                             jrxml.get(f"expected{field[0].upper()}"
+                                       f"{field[1:]}")))
+        for label, raw in sections:
+            owners = _jrxml_owners(raw, label, out)
+            for owner in sorted(owners or {}):
+                prefix = owner.split("/", 1)[0] \
+                    if "/" in owner else None
+                if prefix not in key_set:
+                    out.append(Finding(
+                        "RG-TBL-001", "major",
+                        f"jrxml.{label} owner {owner!r} is not "
+                        "table-qualified as '<tableKey>/<owner>' "
+                        f"with tableKey in {sorted(key_set)}: in a "
+                        "multi-table report an unqualified owner "
+                        "cannot prove which table kept its "
+                        "printWhen/span"))
+
+
+def _check_table_semantics(table: dict[str, Any], key: str,
+                           out: list[Finding]) -> None:
+    """Per-table printWhen (owner+expression) and rowSpan/colSpan."""
+    actual_pw = _jrxml_owners(table.get("printWhen"),
+                              f"tables[{key}].printWhen", out)
+    expected_pw = _jrxml_owners(table.get("expectedPrintWhen"),
+                                f"tables[{key}].expectedPrintWhen",
+                                out)
+    if expected_pw is not None:
+        for owner in sorted(set(expected_pw) - set(actual_pw or {})):
+            out.append(Finding(
+                "RG-TBL-001", "major",
+                f"table {key}: authored printWhen dropped: "
+                f"{owner!r}"))
+        for owner in sorted(set(actual_pw or {}) - set(expected_pw)):
+            out.append(Finding(
+                "RG-TBL-001", "major",
+                f"table {key}: printWhen invented: {owner!r}"))
+        for owner in sorted(set(expected_pw) & set(actual_pw or {})):
+            want, got = expected_pw[owner], actual_pw[owner]
+            wv = want.get("expression") if isinstance(want, dict) \
+                else None
+            gv = got.get("expression") if isinstance(got, dict) \
+                else None
+            if wv is not None and " ".join(str(wv).split()) != \
+                    " ".join(str(gv).split()):
+                out.append(Finding(
+                    "RG-TBL-001", "major",
+                    f"table {key}: printWhen expression changed "
+                    f"for {owner!r}: expected {wv!r}, actual {gv!r}"))
+    for field in ("rowSpan", "colSpan"):
+        actual = _jrxml_spans(table, field, out)
+        expected = _jrxml_expected_spans(table, field, out)
+        if expected is None:
+            continue
+        actual = actual or {}
+        for owner, span in sorted(expected.items()):
+            if actual.get(owner) != span:
+                out.append(Finding(
+                    "RG-TBL-001", "major",
+                    f"table {key}: authored {field}={span} for "
+                    f"{owner!r} not rendered (actual "
+                    f"{actual.get(owner, 1)})"))
+        for owner, span in sorted(actual.items()):
+            if owner not in expected:
+                out.append(Finding(
+                    "RG-TBL-001", "major",
+                    f"table {key}: {field}={span} for {owner!r} "
+                    "invented in lowering"))
+
+
 CHECKS = (check_row_geometry, check_overlap, check_order_and_boundaries,
           check_merge, check_text_and_width, check_rows_and_totals,
           check_provenance_and_anchor, check_security,
@@ -2246,7 +2643,8 @@ CHECKS = (check_row_geometry, check_overlap, check_order_and_boundaries,
           check_aging, check_amount_in_words, check_codes,
           check_signature, check_cell_borders,
           check_sample_provenance, check_jrxml_native,
-          check_s4s7_structure, check_orphan_and_parity)
+          check_s4s7_structure, check_orphan_and_parity,
+          check_per_table)
 
 
 def lint(trace: dict[str, Any]) -> list[Finding]:

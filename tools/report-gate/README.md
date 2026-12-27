@@ -68,6 +68,7 @@ QA mắt người và UI Gate chấm điểm đứng sau gate này, không thay 
 | RG-SUB-001 | Subreport cạnh bảng: dòng con bind đúng nguồn (non-empty khi oracle có), tổng con khớp, một dãy số trang | Báo cáo con 70 dòng rỗng, tổng 0, số trang đôi (B5) |
 | RG-ENG-001 | Engine stamp nhất quán capability tại save: NATIVE + reason chưa hỗ trợ = stale stamp, phải re-stamp FLATTEN tường minh hoặc chặn save | Bật MERGE_ROWS/thêm crosstab trên bảng NATIVE, save qua export chết (B2/D-01) |
 | RG-MRG-001 (mở rộng) | Null/rỗng/whitespace gom một anchor `(Không có giá trị)` mỗi segment | null×2 + rỗng×2 thành 4 placeholder (B2) |
+| RG-TBL-001 | Trace nhiều bảng kiểm **theo từng bảng**: `tables[]` {key, headerMode riêng, expected/renderedRowIds riêng, printWhen owner+expression, rowSpan/colSpan} + mọi table-cell mang `tableId`; row bleed/swap giữa bảng, header repeat của bảng khác, Cộng/Tổng trước detail của chính bảng, detail sau grand total, rowId/logicalRowId trùng giữa bảng, bảng mất so với JRXML count, owner printWhen/span không qualify `<tableKey>/<owner>` khi >1 bảng đều fail; khai tables/element tableId/JRXML count>1 mà thiếu oracle per-table = fail-closed; header global RG-HDR-001 nhường RG-TBL-001 khi có tables[] (XLSX 2 bảng = 2 header row hợp lệ) | S17 probe 2026-12-27: 11/12 mutation per-table qua gate global xanh giả ở 6c8a9d0e |
 
 ## Trace contract (adapter phải xuất)
 
@@ -228,6 +229,29 @@ Owner đặt tên ổn định theo element/group/band key (`table:<key>`,
 FLATTEN↔NATIVE so được từng owner. Oracle differential slice A:
 `report-native-a-20261227/QA-ORACLE.md` (ngoài repo).
 
+Per-table (RG-TBL-001, S17): report nhiều bảng adapter phải xuất
+`tables[]` và `tableId` trên mọi table-cell; trace một bảng legacy
+không khai `tables[]` không đổi. JRXML count > 1 mà không có
+`tables[]` là fail-closed (bảng thứ hai mất/bleed không ai thấy).
+printWhen so cả `expression`/`scope`, không chỉ owner; owner trùng
+kể cả giống hệt là fail (hai bảng unqualified collapse thành một).
+
+```json
+{"tables": [{"key": "lines", "headerMode": "REPEAT",
+  "expectedRowIds": ["a1", "a2"], "renderedRowIds": ["a1", "a2"],
+  "expectedPrintWhen": [{"owner": "detail",
+                         "expression": "$F{qty} > 0"}],
+  "printWhen": [{"owner": "detail", "expression": "$F{qty} > 0"}],
+  "expectedRowSpan": {"detail:customer": 2},
+  "rowSpan": {"detail:customer": 2}}],
+ "pages": [{"number": 1, "elements": [
+   {"id": "d1", "role": "DETAIL", "tableId": "lines",
+    "rowId": "r1", "logicalRowId": "r1"}]}]}
+```
+
+Owner trong `jrxml.printWhen/rowSpan/colSpan` của trace nhiều bảng
+phải qualify `"<tableKey>/<owner>"` (vd `lines/detail:customer`).
+
 ## Chạy gate
 
 ```bash
@@ -263,3 +287,9 @@ Rule mẫu khó 2026-12-27 (RG-CAR/BAL/XTB/AGE/AMW/QR/SGN/BRD/PRV-001)
 section contract mới từ engine/designer là carry-over của đội
 compiler/designer — gate fail-closed khi element đã render mà
 thiếu contract.
+S17 2026-12-27: RG-TBL-001 + printWhen expression + duplicate-owner
+fail-closed (benchmark 128 test; clean 3 engine×4 format×3 headerMode
+=36, 3-wise mutation format×mode×class=27/27). Adapter
+`ReportGateTrace` chưa xuất `tables[]`/`tableId`/jrxml semantics và
+chưa có designer trace JSON nào để lint — carry-over adapter/designer,
+gate contract đã fail-closed khi count>1 khai trong trace.
