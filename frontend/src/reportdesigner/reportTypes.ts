@@ -369,6 +369,8 @@ export type TableProps = {
   /** CONTENT (default): widths redistribute by measured data;
    *  AUTHORED: canvas widths print as authored. */
   widthMode?: "CONTENT" | "AUTHORED";
+  /** Table lowering engine; absent = FLATTEN (incumbent). */
+  engine?: "FLATTEN" | "NATIVE" | "DYNAMICJASPER";
   headerMode?: TableHeaderMode;
   /** SUMMARY grand total once (default), PAGE repeats the footer
    *  row on every page, NONE leaves totals to authored bands. */

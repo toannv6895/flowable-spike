@@ -1550,10 +1550,10 @@ public final class ReportDefinitionValidator {
                     "Cách xử lý tràn cột không thuộc danh sách cho phép");
         }
         if (table.containsKey("engine")
-                && !Set.of("FLATTEN", "NATIVE")
+                && !Set.of("FLATTEN", "NATIVE", "DYNAMICJASPER")
                         .contains(String.valueOf(table.get("engine")))) {
             ctx.error("REPORT_TABLE_PROPS", path + ".table.engine",
-                    "Bảng chỉ nhận engine flatten hoặc native");
+                    "Cách dựng bảng không thuộc danh sách cho phép");
         }
         if (table.containsKey("widthMode")
                 && !Set.of("CONTENT", "AUTHORED")

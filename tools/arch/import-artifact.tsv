@@ -97,3 +97,4 @@ com.lowagie	com.github.librepdf:openpdf	report test PDF parsing (pre-existing un
 com.lowagie	com.github.librepdf:openpdf	report test PDF parse (OpenPDF giu package com.lowagie)
 net.fortuna.ical4j	org.mnode.ical4j:ical4j	RRULE RFC 5545 adapter (schedule, BSD-3-Clause)
 com.lowagie.text	com.github.librepdf:openpdf	report PDF test parse (pre-existing unmapped on main, khai bo sung de generate-poms chay)
+ar.com.fdvs.dj	ar.com.fdvs:DynamicJasper	report table lowering adapter (LGPL-3.0; JasperReports stays pinned 7.1.1)

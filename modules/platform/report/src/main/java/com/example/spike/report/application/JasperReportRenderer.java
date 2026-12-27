@@ -26,6 +26,8 @@ import com.example.spike.report.domain.ReportContentProfile;
 import com.example.spike.report.domain.ReportFlowLayout;
 import com.example.spike.report.domain.ReportGroupMerge;
 import com.example.spike.report.domain.ReportExpressionEvaluator;
+import com.example.spike.report.domain.DynamicJasperReportCompiler;
+import com.example.spike.report.domain.ReportTableEngine;
 
 import net.sf.jasperreports.engine.DefaultJasperReportsContext;
 import net.sf.jasperreports.engine.JRException;
@@ -225,8 +227,13 @@ public final class JasperReportRenderer {
     private static final java.util.concurrent.locks.ReentrantLock
             COMPILE_LOCK = new java.util.concurrent.locks
                     .ReentrantLock();
+    private record CompiledReport(JasperReport report,
+                                  Map<String, Object>
+                                          fillParameters) {
+    }
+
     private static final java.util.concurrent.ConcurrentHashMap<String,
-            JasperReport> COMPILE_CACHE =
+            CompiledReport> COMPILE_CACHE =
             new java.util.concurrent.ConcurrentHashMap<>();
 
     public JasperReportRenderer() {
@@ -348,6 +355,11 @@ public final class JasperReportRenderer {
         return fileName.startsWith("jasperreports")
                 || fileName.startsWith("spike-report-")
                 || fileName.startsWith("jfreechart")
+                // DynamicJasper adapter: generated expressions call
+                // the server AST CustomExpression (spike-report jar)
+                // whose interface lives in the DynamicJasper jar.
+                || fileName.startsWith("DynamicJasper-")
+                || fileName.startsWith("commons-beanutils-")
                 // ZXing core artifact name is plain "core-<version>.jar".
                 || fileName.matches("core-3\\..*\\.jar");
     }
@@ -836,10 +848,13 @@ public final class JasperReportRenderer {
                         rows == null ? 0 : rows.size());
             }
         }
-        JasperReport report = compiledReport(definition, format,
-                maskedFieldKeys, depth > 0,
+        int outermostGroupCount = outermostGroupCount(definition,
+                rows);
+        CompiledReport compiled = compiledReportInternal(definition,
+                format, maskedFieldKeys, depth > 0,
                 ReportContentProfile.profile(definition, rows,
-                        maskedFieldKeys));
+                        maskedFieldKeys), outermostGroupCount);
+        JasperReport report = compiled.report();
         Map<String, Object> bound = ReportParameters.bind(
                 definition, parameters);
         Map<String, Object> params = new HashMap<>(bound);
@@ -891,14 +906,23 @@ public final class JasperReportRenderer {
                     groupDefs.get(0).get("key"));
             String groupField = String.valueOf(
                     groupDefs.get(0).get("field"));
-            long distinct = rows == null ? 0 : rows.stream()
-                    .map(row -> row.get(groupField))
-                    .distinct().count();
+            long distinct = outermostGroupCount;
             params.put(com.example.spike.report.domain
                     .JasperDesignCompiler
                     .groupCountParameter(groupKey),
                     (int) Math.min(Integer.MAX_VALUE, distinct));
         }
+        // Renderer-owned DynamicJasper CustomExpression objects;
+        // merged after client parameters so they cannot be
+        // overridden, but locale/timezone stay renderer-owned too:
+        // DynamicJasper registers its own REPORT_LOCALE (JVM
+        // default) into that map, which would print vi-VN money
+        // with comma grouping in footer variables.
+        params.putAll(compiled.fillParameters());
+        params.put(JRParameter.REPORT_LOCALE,
+                Locale.forLanguageTag(locale));
+        params.put(JRParameter.REPORT_TIME_ZONE,
+                TimeZone.getTimeZone("Asia/Ho_Chi_Minh"));
         @SuppressWarnings("unchecked")
         Collection<Map<String, ?>> data =
                 (Collection<Map<String, ?>>) (Collection<?>) rows;
@@ -926,12 +950,20 @@ public final class JasperReportRenderer {
             params.put(JasperDesignCompiler
                     .nativeRowsParameter(nativeTable), nativeRows);
         }
+        boolean dynamicJasper = ReportTableEngine.uses(definition,
+                ReportTableEngine.DYNAMICJASPER);
+        @SuppressWarnings("unchecked")
+        Collection<Map<String, ?>> fillData = dynamicJasper
+                ? (Collection<Map<String, ?>>) (Collection<?>)
+                        dynamicJasperRows(definition, rows,
+                                maskedFieldKeys)
+                : data;
         try {
             JasperPrint print = JasperFillManager.fillReport(
                     report, params,
                     nativeTable != null
                             ? new JREmptyDataSource(1)
-                            : new JRMapCollectionDataSource(data));
+                            : new JRMapCollectionDataSource(fillData));
             // MERGE_ROWS rowspan stretch + continuation repeat;
             // no-op for master-detail prints (no merge anchors).
             ReportGroupMerge.applyToPrint(print);
@@ -1200,13 +1232,30 @@ public final class JasperReportRenderer {
             Map<String, Map<String, ReportContentProfile
                     .ColumnContent>> contentProfile)
             throws JRException {
+        return compiledReportInternal(definition, format,
+                maskedFieldKeys, asSubreport, contentProfile, -1)
+                .report();
+    }
+
+    private CompiledReport compiledReportInternal(
+            Map<String, Object> definition, Format format,
+            java.util.Set<String> maskedFieldKeys,
+            boolean asSubreport,
+            Map<String, Map<String, ReportContentProfile
+                    .ColumnContent>> contentProfile,
+            int outermostGroupCount)
+            throws JRException {
         // Content geometry is part of the compiled design: the
         // cache key carries the rounded profile, so two datasets
         // with different money magnitudes never share a layout.
+        boolean dynamicJasper = ReportTableEngine.uses(definition,
+                ReportTableEngine.DYNAMICJASPER);
         String cacheKey = compileCacheKey(definition, format,
                 maskedFieldKeys) + (asSubreport ? ":sub" : "")
-                + ":content=" + contentProfile;
-        JasperReport cached = COMPILE_CACHE.get(cacheKey);
+                + ":content=" + contentProfile
+                + (dynamicJasper
+                        ? ":dj:groups=" + outermostGroupCount : "");
+        CompiledReport cached = COMPILE_CACHE.get(cacheKey);
         if (cached != null) {
             return cached;
         }
@@ -1215,6 +1264,36 @@ public final class JasperReportRenderer {
         // across definitions leaks that state into the next compile
         // (variable referenced but never added) and races under
         // concurrent renders. Masked keys flow into the DAG taint gate.
+        if (dynamicJasper) {
+            if (asSubreport) {
+                throw new InvalidDefinition(List.of(
+                        new ReportValidationError(
+                                "REPORT_DYNAMICJASPER_UNSUPPORTED",
+                                "$.bands",
+                                "Cách dựng bảng tự động chưa hỗ trợ "
+                                        + "báo cáo con")));
+            }
+            DynamicJasperReportCompiler.Compiled djCompiled;
+            COMPILE_LOCK.lock();
+            try {
+                djCompiled = new DynamicJasperReportCompiler()
+                        .compileWithParameters(definition,
+                                maskedFieldKeys, contentProfile,
+                                outermostGroupCount);
+            } catch (JasperDesignCompiler.MaskedDependency masked) {
+                throw maskedDependency(masked);
+            } finally {
+                COMPILE_LOCK.unlock();
+            }
+            applyGovernorProperties(djCompiled.report(), format);
+            CompiledReport compiled = new CompiledReport(
+                    djCompiled.report(), djCompiled.fillParameters());
+            if (COMPILE_CACHE.size() >= COMPILE_CACHE_MAX) {
+                COMPILE_CACHE.clear();
+            }
+            COMPILE_CACHE.put(cacheKey, compiled);
+            return compiled;
+        }
         JasperDesign design;
         try {
             design = new JasperDesignCompiler()
@@ -1288,11 +1367,176 @@ public final class JasperReportRenderer {
         report.getPropertiesMap().setProperty(
                 TimeoutGovernor.PROPERTY_TIMEOUT,
                 String.valueOf(limits.timeoutMillis()));
+        CompiledReport compiled = new CompiledReport(report,
+                Map.of());
         if (COMPILE_CACHE.size() >= COMPILE_CACHE_MAX) {
             COMPILE_CACHE.clear();
         }
-        COMPILE_CACHE.put(cacheKey, report);
-        return report;
+        COMPILE_CACHE.put(cacheKey, compiled);
+        return compiled;
+    }
+
+    private InvalidDefinition maskedDependency(
+            JasperDesignCompiler.MaskedDependency masked) {
+        return new InvalidDefinition(List.of(new ReportValidationError(
+                "REPORT_MASKED_AGGREGATE", "$.bands",
+                "Dữ liệu bị che quyền đang nuôi tổng hợp/nhóm/biểu đồ "
+                        + masked.nodeIds()
+                        + "; báo cáo bị từ chối thay vì lộ giá trị "
+                        + "qua tổng hoặc tỷ lệ")));
+    }
+
+    private void applyGovernorProperties(JasperReport report,
+                                         Format format) {
+        int maxPages = effectiveMaxPages(format);
+        report.getPropertiesMap().setProperty(
+                MaxPagesGovernor.PROPERTY_MAX_PAGES_ENABLED,
+                String.valueOf(maxPages > 0));
+        report.getPropertiesMap().setProperty(
+                MaxPagesGovernor.PROPERTY_MAX_PAGES,
+                String.valueOf(Math.max(maxPages, 1)));
+        report.getPropertiesMap().setProperty(
+                TimeoutGovernor.PROPERTY_TIMEOUT_ENABLED, "true");
+        report.getPropertiesMap().setProperty(
+                TimeoutGovernor.PROPERTY_TIMEOUT,
+                String.valueOf(limits.timeoutMillis()));
+    }
+
+    /** Distinct outermost groups (null/blank coalesced to one). */
+    private int outermostGroupCount(Map<String, Object> definition,
+                                    List<Map<String, Object>> rows) {
+        java.util.List<java.util.Map<String, Object>> groups =
+                definition.get("groups") instanceof java.util.List<?> raw
+                        ? raw.stream()
+                                .filter(java.util.Map.class::isInstance)
+                                .map(m -> (java.util.Map<String, Object>) m)
+                                .toList()
+                        : java.util.List.of();
+        if (groups.isEmpty() || rows == null) {
+            return -1;
+        }
+        String field = String.valueOf(groups.get(0).get("field"));
+        long distinct = rows.stream()
+                .map(row -> {
+                    Object value = row.get(field);
+                    return value == null
+                            || String.valueOf(value).isBlank()
+                            ? null : value;
+                })
+                .distinct().count();
+        return (int) Math.min(Integer.MAX_VALUE, distinct);
+    }
+
+    /**
+     * DynamicJasper fill rows: authorised rows copied with masked
+     * fields stripped (defence in depth behind the compiler taint
+     * gate), stable-sorted group-first then dataset sort, with the
+     * synthetic row-number field injected when the table enables it.
+     */
+    private List<Map<String, Object>> dynamicJasperRows(
+            Map<String, Object> definition,
+            List<Map<String, Object>> rows,
+            java.util.Set<String> maskedFieldKeys) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        if (rows != null) {
+            for (Map<String, Object> row : rows) {
+                Map<String, Object> copy = new HashMap<>(row);
+                if (maskedFieldKeys != null) {
+                    maskedFieldKeys.forEach(copy::remove);
+                }
+                out.add(copy);
+            }
+        }
+        java.util.List<java.util.Map<String, Object>> groups =
+                definition.get("groups") instanceof java.util.List<?> raw
+                        ? raw.stream()
+                                .filter(java.util.Map.class::isInstance)
+                                .map(m -> (java.util.Map<String, Object>) m)
+                                .toList()
+                        : java.util.List.of();
+        java.util.Map<String, Object> dataset =
+                definition.get("dataset") instanceof java.util.Map<?, ?> ds
+                        ? (java.util.Map<String, Object>) ds
+                        : java.util.Map.of();
+        java.util.List<java.util.Map<String, Object>> sorts =
+                dataset.get("sort") instanceof java.util.List<?> raw
+                        ? raw.stream()
+                                .filter(java.util.Map.class::isInstance)
+                                .map(m -> (java.util.Map<String, Object>) m)
+                                .toList()
+                        : java.util.List.of();
+        out.sort((a, b) -> {
+            for (java.util.Map<String, Object> group : groups) {
+                int cmp = compareValues(
+                        a.get(String.valueOf(group.get("field"))),
+                        b.get(String.valueOf(group.get("field"))));
+                if (cmp != 0) {
+                    return cmp;
+                }
+            }
+            for (java.util.Map<String, Object> sort : sorts) {
+                int cmp = compareValues(
+                        a.get(String.valueOf(sort.get("field"))),
+                        b.get(String.valueOf(sort.get("field"))));
+                if (cmp != 0) {
+                    return "DESC".equals(
+                            String.valueOf(sort.get("direction")))
+                            ? -cmp : cmp;
+                }
+            }
+            return 0;
+        });
+        Map<String, Object> tableElement = ReportTableEngine
+                .tableElement(definition,
+                        ReportTableEngine.DYNAMICJASPER);
+        java.util.Map<String, Object> table = tableElement == null
+                ? java.util.Map.of()
+                : (java.util.Map<String, Object>) tableElement
+                        .getOrDefault("table", java.util.Map.of());
+        java.util.Map<String, Object> rowNumber =
+                table.get("rowNumber") instanceof java.util.Map<?, ?> rn
+                        ? (java.util.Map<String, Object>) rn
+                        : java.util.Map.of();
+        if (Boolean.TRUE.equals(rowNumber.get("enabled"))) {
+            boolean groupScope = "GROUP".equals(
+                    String.valueOf(rowNumber.get("scope")))
+                    && !groups.isEmpty();
+            String groupField = groupScope
+                    ? String.valueOf(groups.get(0).get("field")) : null;
+            int counter = 0;
+            Object previous = null;
+            boolean first = true;
+            for (Map<String, Object> row : out) {
+                Object current = groupScope
+                        ? row.get(groupField) : null;
+                if (first || (groupScope
+                        && !java.util.Objects.equals(previous,
+                                current))) {
+                    counter = 0;
+                    first = false;
+                }
+                previous = current;
+                row.put(DynamicJasperReportCompiler
+                        .ROW_NUMBER_FIELD, ++counter);
+            }
+        }
+        return out;
+    }
+
+    private int compareValues(Object a, Object b) {
+        if (a == null || String.valueOf(a).isBlank()) {
+            return b == null || String.valueOf(b).isBlank() ? 0 : -1;
+        }
+        if (b == null || String.valueOf(b).isBlank()) {
+            return 1;
+        }
+        if (a instanceof Comparable<?> comparable
+                && a.getClass().isInstance(b)) {
+            @SuppressWarnings("unchecked")
+            int cmp = ((Comparable<Object>) comparable).compareTo(b);
+            return cmp;
+        }
+        return String.valueOf(a).compareTo(String.valueOf(b));
     }
 
     private String compileCacheKey(Map<String, Object> definition,
