@@ -839,6 +839,7 @@ public final class JasperReportRenderer {
         // stable group-first order before profile, totals, catalog
         // aggregates and fill all see the same row sequence.
         rows = ReportGroupMerge.sortedRows(definition, rows);
+        guardDynamicJasperCrosstab(definition, rows);
         if (format != Format.XLSX && limits.maxPages() > 0) {
             int estimated = estimatePages(definition,
                     rows == null ? 0 : rows.size());
@@ -1433,6 +1434,46 @@ public final class JasperReportRenderer {
      * gate), stable-sorted group-first then dataset sort, with the
      * synthetic row-number field injected when the table enables it.
      */
+    /**
+     * DynamicJasper crosstab silently drops column buckets past
+     * what fits the page (QA 2026-12-27 F2: 60 buckets in, 10 out,
+     * no error). Fail closed past the proven fit instead of
+     * printing a partial matrix.
+     */
+    private void guardDynamicJasperCrosstab(
+            Map<String, Object> definition,
+            List<Map<String, Object>> rows) {
+        if (!ReportTableEngine.uses(definition,
+                ReportTableEngine.DYNAMICJASPER)
+                || rows == null) {
+            return;
+        }
+        for (Map<String, Object> element
+                : JasperDesignCompiler.allElements(definition)) {
+            if (!"CROSSTAB".equals(
+                    String.valueOf(element.get("type")))) {
+                continue;
+            }
+            Map<String, Object> spec = element.get("crosstab")
+                    instanceof Map<?, ?> raw
+                    ? (Map<String, Object>) raw : Map.of();
+            String columnField = String.valueOf(
+                    spec.get("columnField"));
+            long buckets = rows.stream()
+                    .map(row -> row.get(columnField))
+                    .distinct().count();
+            if (buckets > 10) {
+                throw new InvalidDefinition(List.of(
+                        new ReportValidationError(
+                                "REPORT_DYNAMICJASPER_UNSUPPORTED",
+                                "$.bands",
+                                "Bảng chéo quá nhiều cột cho cách "
+                                        + "dựng tự động; chọn cách "
+                                        + "dựng chuẩn")));
+            }
+        }
+    }
+
     private List<Map<String, Object>> dynamicJasperRows(
             Map<String, Object> definition,
             List<Map<String, Object>> rows,

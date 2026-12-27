@@ -353,6 +353,12 @@ public final class DynamicJasperReportCompiler {
         JasperReport report = DynamicJasperHelper
                 .generateJasperReport(builder.build(),
                         new SupplementLayoutManager(), fillParameters);
+        // DynamicJasper registers REPORT_LOCALE (JVM default) and
+        // REPORT_RESOURCE_BUNDLE into this map; only the adapter's
+        // own CustomExpression objects may travel to fill, or the
+        // definition locale/persona is silently overridden.
+        fillParameters.keySet().removeIf(
+                key -> key.startsWith("REPORT_"));
         return new Compiled(report,
                 Map.copyOf(fillParameters));
     }
@@ -722,7 +728,7 @@ public final class DynamicJasperReportCompiler {
                 if (dj == null) {
                     continue;
                 }
-                DJCalculation calculation = calculation(footer, masked);
+                DJCalculation calculation = calculation(footer, masked, column);
                 DJGroupLabel label = !labelPending ? null
                         : new DJGroupLabel(new LabelExpression(
                                 labelText + " ", field,
@@ -777,15 +783,39 @@ public final class DynamicJasperReportCompiler {
                 throw unsupported("tổng cuối bảng trên cột ẩn");
             }
             builder.addGlobalFooterVariable(dj,
-                    calculation(footer, masked),
+                    calculation(footer, masked, column),
                     footerStyle(table, column));
         }
     }
 
     private DJCalculation calculation(Map<String, Object> expression,
-                                      Set<String> masked) {
+                                      Set<String> masked,
+                                      Map<String, Object> column) {
         if (!"FUNCTION".equals(str(expression.get("kind")))) {
             throw unsupported("tổng hợp không phải hàm tổng hợp");
+        }
+        // DynamicJasper aggregates the column it is attached to and
+        // ignores the authored argument: SUM(qty) declared on the
+        // amount column would silently total amount instead of qty
+        // (QA 2026-12-27 F3). Only an argument that is exactly the
+        // column's own field keeps flatten semantics; anything else
+        // fails closed, including aggregates over computed/masked
+        // columns.
+        Map<String, Object> columnExpr = map(column.get("expression"));
+        List<Map<String, Object>> args = list(expression.get("args"));
+        boolean matches = args.size() == 1
+                && "FIELD".equals(str(args.get(0).get("kind")))
+                && "FIELD".equals(str(columnExpr.get("kind")))
+                && str(args.get(0).get("ref")) != null
+                && str(args.get(0).get("ref"))
+                        .equals(str(columnExpr.get("ref")));
+        if (!matches) {
+            throw unsupported(
+                    "tổng hợp không khớp trường của cột");
+        }
+        if (masked.contains(str(columnExpr.get("ref")))) {
+            throw new JasperDesignCompiler.MaskedDependency(
+                    List.of("subtotal:masked"));
         }
         if (expressionRefs(expression).stream()
                 .anyMatch(masked::contains)) {
@@ -1012,7 +1042,10 @@ public final class DynamicJasperReportCompiler {
                                         : str(spec.get("aggregation")),
                                 "args", List.of(Map.of("kind", "FIELD",
                                         "ref", measureField))),
-                                masked),
+                                masked,
+                                Map.of("expression", Map.of(
+                                        "kind", "FIELD",
+                                        "ref", measureField))),
                         format == null ? "#,##0" : format, cell)
                 .setHeaderStyle(header)
                 .setCellDimension(90, 18)
@@ -1284,7 +1317,9 @@ public final class DynamicJasperReportCompiler {
         return out.toString()
                 .replace("$P{", "$\u200bP{")
                 .replace("$F{", "$\u200bF{")
-                .replace("$V{", "$\u200bV{");
+                .replace("$V{", "$\u200bV{")
+                .replace("$R{", "$\u200bR{")
+                .replace("$X{", "$\u200bX{");
     }
 
     // ---------------------------------------------------------------

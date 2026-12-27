@@ -378,6 +378,27 @@ class ReportDynamicJasperEngineTest {
     }
 
     @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> bandsOf(
+            Map<String, Object> def) {
+        return (List<Map<String, Object>>) def.get("bands");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> elementsOf(
+            Map<String, Object> band) {
+        return (List<Map<String, Object>>) band.get("elements");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> mapOf(Object value) {
+        return (Map<String, Object>) value;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> listOf(Object value) {
+        return (List<Map<String, Object>>) value;
+    }
+
     private static Map<String, Object> withEngine(
             Map<String, Object> def, String engine) {
         Map<String, Object> copy =
@@ -664,6 +685,52 @@ class ReportDynamicJasperEngineTest {
     }
 
     @Test
+    void footerAggregateMismatchFailsClosed() {
+        Map<String, Object> def = withEngine(masterDef(),
+                "DYNAMICJASPER");
+        // SUM(qty) declared on the amount column: DynamicJasper
+        // would silently total amount; the adapter must refuse.
+        for (Map<String, Object> band : bandsOf(def)) {
+            for (Map<String, Object> element
+                    : elementsOf(band)) {
+                if (!"TABLE".equals(element.get("type"))) {
+                    continue;
+                }
+                Map<String, Object> table = mapOf(
+                        element.get("table"));
+                for (Map<String, Object> column
+                        : listOf(table.get("columns"))) {
+                    if ("amount".equals(column.get("key"))) {
+                        column.put("footerExpression", Map.of(
+                                "kind", "FUNCTION",
+                                "function", "SUM",
+                                "args", List.of(Map.of(
+                                        "kind", "FIELD",
+                                        "ref", "qty"))));
+                    }
+                }
+            }
+        }
+        assertThrows(Exception.class, () -> renderer.fill(def,
+                masterRows(2, 3), Map.of()));
+    }
+
+    @Test
+    void crosstabBucketOverflowFailsClosed() {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (int i = 0; i < 60; i++) {
+            Map<String, Object> r = row("Khách A", "Hàng " + i,
+                    "SKU-" + i, "1", "10000", "");
+            r.put("region", "Miền Bắc");
+            r.put("month", "M" + i);
+            rows.add(r);
+        }
+        assertThrows(Exception.class, () -> renderer.fill(
+                withEngine(crosstabDef(), "DYNAMICJASPER"),
+                rows, Map.of()));
+    }
+
+    @Test
     void mergeRowsFailsClosed() {
         IllegalArgumentException error = assertThrows(
                 IllegalArgumentException.class,
@@ -689,8 +756,8 @@ class ReportDynamicJasperEngineTest {
                 (List<Map<String, Object>>) title.get("elements");
         Map<String, Object> company = new LinkedHashMap<>(
                 elements.get(0));
-        company.put("text", "Công ty \"A\" \\ $P{evil} $F{amount}\n"
-                + "dòng hai");
+        company.put("text", "Công ty \"A\" \\ $P{evil} $F{amount} "
+                + "$R{evil} $X{evil}\n" + "dòng hai");
         elements.set(0, company);
         JasperPrint print = renderer.fill(def, masterRows(1, 2),
                 Map.of());
