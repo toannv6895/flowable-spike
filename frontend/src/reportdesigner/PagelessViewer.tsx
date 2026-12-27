@@ -926,8 +926,10 @@ export default function PagelessViewer({ value, parameters = {},
     }
   };
 
-  const renderDetailTable = (band: ReportBand) => {
-    const element = band.elements.find((e) => e.type === "TABLE");
+  const renderDetailTable = (band: ReportBand,
+      tableElement?: ReportElement) => {
+    const element = tableElement
+      ?? band.elements.find((e) => e.type === "TABLE");
     const table = element?.table;
     const style = tableStyleOf(table);
     const fields = allDatasetFields(value);
@@ -1677,14 +1679,22 @@ export default function PagelessViewer({ value, parameters = {},
                   return null;
                 }
                 if (band.type === "DETAIL") {
+                  // S5 multi-table parity: every table renders
+                  // in authored order, not only the first.
+                  const tables = band.elements
+                    .filter((e) => e.type === "TABLE");
                   return (
                     <div key={band.key}>
-                      {band.elements
-                        .filter((e) => e.type !== "TABLE")
-                        .map((e) => (
-                          <div key={e.key}>{renderElement(e)}</div>
-                        ))}
-                      {renderDetailTable(band)}
+                      {band.elements.map((e) => e.type === "TABLE"
+                        ? <div key={e.key}
+                            data-pageless-table={e.key}>
+                            {renderDetailTable(band, e)}
+                          </div>
+                        : <div key={e.key}>
+                            {renderElement(e)}
+                          </div>)}
+                      {tables.length === 0
+                        && renderDetailTable(band)}
                     </div>
                   );
                 }
@@ -1701,9 +1711,14 @@ export default function PagelessViewer({ value, parameters = {},
                       ? "rd-pl-band rd-pl-group-boundary"
                       : "rd-pl-band"}
                     data-page-break-policy={groupPolicy}>
-                    {band.elements.map((e) => (
-                      <div key={e.key}>{renderElement(e)}</div>
-                    ))}
+                    {band.elements.map((e) => e.type === "TABLE"
+                      ? <div key={e.key}
+                          data-pageless-table={e.key}>
+                          {renderDetailTable(band, e)}
+                        </div>
+                      : <div key={e.key}>
+                          {renderElement(e)}
+                        </div>)}
                   </div>
                 );
               })}

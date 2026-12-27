@@ -33,27 +33,29 @@ describe("buildGroupRowPlan multilevel merge", () => {
       rows.map((_, i) => i), valueOf, opts);
     const detail = plan.filter((r) => r.kind === "DETAIL");
     // Customer segment = one item run, never crossing Cộng.
+    // S7: null customer rows merge; the whitespace customer
+    // is the same placeholder group, reprinted as a
+    // continuation after the inner Cộng.
+    // Inner named groups sort before the placeholder item
+    // run, so the whitespace-customer row renders first.
     expect(detail.map((r) => r.merge.customer.span))
-      .toEqual([2, 0, 2, 0, 1, 1, 1, 1]);
+      .toEqual([2, 0, 2, 0, 1, 1, 2, 0]);
     expect(detail.map((r) => r.merge.customer.continuation))
       .toEqual([false, false, true, false, false, false,
-        false, false]);
+        true, false]);
     // Same item under another customer is a new anchor.
     expect(detail.map((r) => r.merge.item.span))
-      .toEqual([2, 0, 2, 0, 1, 1, 1, 1]);
+      .toEqual([2, 0, 2, 0, 1, 1, 2, 0]);
     expect(detail[4].merge.item.continuation).toBe(false);
-    // Null/blank never merge.
-    expect(detail.slice(5).every((r) =>
-      !r.merge.customer.hidden && !r.merge.item.hidden)).toBe(true);
     const kinds = plan.map((r) => `${r.kind}:${r.level}`);
     expect(kinds).toEqual([
       "DETAIL:1", "DETAIL:1", "SUBTOTAL:1", "NOTE:1",
       "DETAIL:1", "DETAIL:1", "SUBTOTAL:1", "NOTE:1",
       "SUBTOTAL:0", "NOTE:0",
       "DETAIL:1", "SUBTOTAL:1", "NOTE:1", "SUBTOTAL:0", "NOTE:0",
+      "DETAIL:1", "SUBTOTAL:1", "NOTE:1",
       "DETAIL:1", "DETAIL:1", "SUBTOTAL:1", "NOTE:1",
       "SUBTOTAL:0", "NOTE:0",
-      "DETAIL:1", "SUBTOTAL:1", "NOTE:1", "SUBTOTAL:0", "NOTE:0",
     ]);
     // Cộng strictly before Ghi chú at every level.
     plan.forEach((row, i) => {

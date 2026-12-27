@@ -2050,6 +2050,18 @@ const NATIVE_UNSUPPORTED_MESSAGE_KEYS:
   Record<string, ModelMessageKey> = {
   MERGE_ROWS_GROUP:
     "reportDesigner.nativeUnsupportedMergeRowsGroup",
+  DETAIL_COL_SPAN:
+    "reportDesigner.nativeUnsupportedDetailColSpan",
+  DETAIL_ROW_SPAN:
+    "reportDesigner.nativeUnsupportedDetailRowSpan",
+  TABLE_PLACEMENT:
+    "reportDesigner.nativeUnsupportedTablePlacement",
+  CROSSTAB_PLACEMENT:
+    "reportDesigner.nativeUnsupportedCrosstabPlacement",
+  MATRIX_PLACEMENT:
+    "reportDesigner.nativeUnsupportedMatrixPlacement",
+  SUBREPORT_PLACEMENT:
+    "reportDesigner.nativeUnsupportedSubreportPlacement",
   MAP_COORDINATE:
     "reportDesigner.nativeUnsupportedMapCoordinate",
   SPARKLINE_EXPRESSION:
@@ -2074,6 +2086,38 @@ export function nativeUnsupportedReasons(
   }
   if (!hasTable) return [];
   const reasons: string[] = [];
+  // S4/S7 mirror: detail span fail-closes (wrapper dropped
+  // covered columns); table/aggregate in a repeating band
+  // stamps FLATTEN (placement matrix).
+  for (const band of def.bands) {
+    const repeatBand = band.type.startsWith("PAGE_")
+      || band.type.startsWith("GROUP_")
+      || band.type === "NO_DATA";
+    for (const element of band.elements) {
+      if (repeatBand && element.type === "TABLE"
+        && !reasons.includes("TABLE_PLACEMENT")) {
+        reasons.push("TABLE_PLACEMENT");
+      }
+      if ((repeatBand || band.type === "DETAIL")
+        && ["MATRIX", "CROSSTAB", "SUBREPORT"]
+          .includes(element.type)) {
+        const reason = `${element.type}_PLACEMENT`;
+        if (!reasons.includes(reason)) reasons.push(reason);
+      }
+      if (element.type === "TABLE") {
+        for (const column of element.table?.columns ?? []) {
+          if ((column.colSpan ?? 1) > 1
+            && !reasons.includes("DETAIL_COL_SPAN")) {
+            reasons.push("DETAIL_COL_SPAN");
+          }
+          if ((column.rowSpan ?? 1) > 1
+            && !reasons.includes("DETAIL_ROW_SPAN")) {
+            reasons.push("DETAIL_ROW_SPAN");
+          }
+        }
+      }
+    }
+  }
   for (const band of def.bands) {
     for (const element of band.elements) {
       if (element.type === "MAP"
@@ -2136,8 +2180,14 @@ export function migrateFlowLayout(
         // Native Jasper table is default inside its capability
         // gate; outside it the absent engine stamps explicit
         // FLATTEN. An authored engine is never rewritten.
-        element.table.engine ??=
-          nativeSupported ? "NATIVE" : "FLATTEN";
+        // S7 re-stamp mirror: default-NATIVE mutated outside
+        // the gate becomes explicit FLATTEN at save;
+        // DYNAMICJASPER is an authored choice, kept.
+        if (nativeSupported) {
+          element.table.engine ??= "NATIVE";
+        } else if (element.table.engine !== "DYNAMICJASPER") {
+          element.table.engine = "FLATTEN";
+        }
         element.table.widthMode ??= "CONTENT";
       }
     }
@@ -2319,6 +2369,23 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
   // explicit NATIVE outside the native capability gate is an
   // error naming the reasons — never a silent FLATTEN fallback.
   // An absent engine is migration's call, not judged here.
+  // S4: detail colSpan/rowSpan > 1 fail-closed at save in
+  // every engine (no merged detail cell; header spans use
+  // column groups, footer spans use the footer label).
+  for (const band of def.bands) {
+    for (const element of band.elements) {
+      if (element.type !== "TABLE" || !element.table) continue;
+      if ((element.table.columns ?? []).some(
+        (c) => (c.colSpan ?? 1) !== 1
+          || (c.rowSpan ?? 1) !== 1)) {
+        issues.push({ code: "REPORT_TABLE_SPAN_UNSUPPORTED",
+          severity: "error", bandKey: band.key,
+          elementKey: element.key, property: "table",
+          message: modelT(
+            "reportDesigner.validateDetailSpan") });
+      }
+    }
+  }
   let nativeGateReported = false;
   for (const band of def.bands) {
     for (const element of band.elements) {
@@ -2974,7 +3041,9 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
         }
         case "SUBREPORT": {
           const sub = element.subreport;
-          if (!sub?.reportKey?.trim()) {
+          if (!sub?.reportKey?.trim()
+            || !/^[a-z][a-z0-9_-]{1,63}$/
+              .test(sub.reportKey.trim())) {
             issues.push({ code: "SUBREPORT_KEY", severity: "error", ...at,
               property: "subreport",
               message: modelT("reportDesigner.validateSubreportKey") });

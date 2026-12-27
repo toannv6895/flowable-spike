@@ -663,7 +663,12 @@ public final class ReportFlowLayout {
         // shape: an absent table engine stamps NATIVE only when
         // the table component can express the definition, else
         // explicit FLATTEN so the stored definition says which
-        // fallback prints. Explicit engines are never rewritten.
+        // fallback prints. S7 re-stamp: a table created NATIVE
+        // by default and later mutated into an unsupported
+        // shape (MERGE_ROWS, span, placement) re-stamps
+        // FLATTEN at save/migrate instead of saving clean and
+        // dying at export; FLATTEN/DYNAMICJASPER are authored
+        // choices and are never rewritten.
         boolean nativeSupported = ReportTableEngine
                 .nativeUnsupportedReasons(out).isEmpty();
         for (Map<String, Object> group : list(out.get("groups"))) {
@@ -709,12 +714,18 @@ public final class ReportFlowLayout {
         // Native Jasper table is the default print path inside
         // its capability gate. Stamp an absent engine explicitly
         // (NATIVE when supported, FLATTEN when the component
-        // cannot express the definition); an authored engine —
-        // FLATTEN fallback, NATIVE or DYNAMICJASPER — is never
-        // rewritten, so an explicit NATIVE outside the gate
-        // reaches the validator as authored and errors there.
-        table.putIfAbsent("engine",
-                nativeSupported ? "NATIVE" : "FLATTEN");
+        // cannot express the definition) and re-stamp a
+        // default-NATIVE table mutated outside the gate to
+        // FLATTEN (S7); the validator still refuses an
+        // explicit NATIVE that reaches it without migration.
+        if (nativeSupported) {
+            table.putIfAbsent("engine", "NATIVE");
+        } else if (!"DYNAMICJASPER".equals(
+                str(table.get("engine")))) {
+            // Re-stamp (S7): absent or default-NATIVE outside
+            // the gate becomes explicit FLATTEN at save.
+            table.put("engine", "FLATTEN");
+        }
         table.putIfAbsent("widthMode", "CONTENT");
         Map<String, Object> style = new LinkedHashMap<>(
                 map(table.get("style")));

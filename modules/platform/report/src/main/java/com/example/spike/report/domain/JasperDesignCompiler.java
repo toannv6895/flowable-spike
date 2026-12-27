@@ -180,6 +180,10 @@ public final class JasperDesignCompiler {
      *  rewrites FIELD refs in {@link #nativeFirstRowFields} to
      *  their first-row parameter. Group/table cells keep $F. */
     private boolean nativeFreeBand;
+    /** True when compiling a child report: the parent owns
+     *  page numbering, so PAGE_NUMBER elements print nothing
+     *  instead of a second "Trang x/y" sequence (S6). */
+    private boolean asSubreport;
     private final Map<String, String> nativeFooterVariables =
             new LinkedHashMap<>();
     /** Solved native footer row heights keyed "grand" /
@@ -302,6 +306,7 @@ public final class JasperDesignCompiler {
                 ? java.util.Set.of()
                 : nativeFirstRowFields(definition);
         nativeFreeBand = false;
+        this.asSubreport = asSubreport;
         nativeDefinition = null;
         nativeDesign = null;
         nativeDataset = null;
@@ -1355,6 +1360,10 @@ public final class JasperDesignCompiler {
                 group.accept(field);
             }
             case "PAGE_NUMBER" -> {
+                if (asSubreport) {
+                    // Parent page footer owns numbering (S6).
+                    break;
+                }
                 String mode = str(map(element.get("pageNumber")).get("mode"));
                 if ("CURRENT_TOTAL".equals(mode)) {
                     int currentWidth = Math.max(1, width * 3 / 5);
@@ -1516,6 +1525,12 @@ public final class JasperDesignCompiler {
                 sub.setExpression(expression("$P{__sub_" + key + "}"));
                 sub.setDataSourceExpression(
                         expression("$P{__subdata_" + key + "}"));
+                // S6: renderer-owned child parameters (native
+                // rows, first-row, final totals, catalog data)
+                // travel as one map; authored mappings below
+                // still override by name.
+                sub.setParametersMapExpression(
+                        expression("$P{__subparams_" + key + "}"));
                 for (Map<String, Object> mapping
                         : list(map(element.get("subreport"))
                                 .get("parameters"))) {
@@ -2555,7 +2570,7 @@ public final class JasperDesignCompiler {
             if (mergeGroup != null) {
                 // MERGE_ROWS anchor: value prints on the first
                 // detail row of each segment (one innermost run)
-                // and on every blank row (blanks never merge),
+                // null/blank rows coalesce into one placeholder anchor (S7),
                 // no top/bottom pen inside the span; the print
                 // post-process stretches it over the segment
                 // rows, suffixes continuations and closes the
@@ -2567,13 +2582,10 @@ public final class JasperDesignCompiler {
                         + mergeLevel);
                 field.setPrintRepeatedValues(true);
                 if (mergeSegmentVariable != null) {
-                    String blank = "(" + expressionText + " == null"
-                            + " || String.valueOf(" + expressionText
-                            + ").isBlank())";
                     field.setPrintWhenExpression(expression(
                             "$V{" + mergeSegmentVariable + "} == null"
                             + " || $V{" + mergeSegmentVariable
-                            + "}.intValue() <= 1 || " + blank));
+                            + "}.intValue() <= 1"));
                 } else {
                     field.setPrintRepeatedValues(false);
                 }
@@ -4067,6 +4079,8 @@ public final class JasperDesignCompiler {
                         net.sf.jasperreports.engine.JasperReport.class);
                 addHidden(design, "__subdata_" + key,
                         net.sf.jasperreports.engine.JRDataSource.class);
+                addHidden(design, "__subparams_" + key,
+                        java.util.Map.class);
             }
         }
     }
@@ -5218,13 +5232,10 @@ public final class JasperDesignCompiler {
                     + mergeLevel);
             field.setPrintRepeatedValues(true);
             if (mergeSegmentVariable != null) {
-                String blank = "(" + expressionText + " == null"
-                        + " || String.valueOf(" + expressionText
-                        + ").isBlank())";
                 field.setPrintWhenExpression(expression(
                         "$V{" + mergeSegmentVariable + "} == null"
                                 + " || $V{" + mergeSegmentVariable
-                                + "}.intValue() <= 1 || " + blank));
+                                + "}.intValue() <= 1"));
             } else {
                 field.setPrintRepeatedValues(false);
             }
@@ -5237,18 +5248,14 @@ public final class JasperDesignCompiler {
         DesignCell cell = nativeCell(field, height);
         if (column.get("rowSpan") instanceof Number n
                 && n.intValue() > 1) {
-            // Static authored rowSpan: Jasper validates
-            // DesignCell.rowSpan against defined section rows
-            // (detail defines one), so a data-row span lowers
-            // to print-once-per-block;
-            // dynamic MERGE_ROWS stays supplement (mục B).
-            int span = n.intValue();
-            if (field.getPrintWhenExpression() == null) {
-                field.setPrintWhenExpression(expression(
-                        "($V{REPORT_COUNT} == null ? 1"
-                                + " : $V{REPORT_COUNT}.intValue())"
-                                + " % " + span + " == 1"));
-            }
+            // S4 fail-closed: print-once-per-block is not a
+            // merged cell (no rowspan border/merge in any
+            // format); refuse instead of silently hiding
+            // values on the covered rows.
+            throw new IllegalArgumentException(
+                    "REPORT_TABLE_SPAN_UNSUPPORTED: gộp hàng"
+                            + " ô chi tiết chưa hỗ trợ; dùng"
+                            + " nhóm gom dòng hoặc nhóm cột");
         }
         return cell;
     }
@@ -5748,6 +5755,15 @@ public final class JasperDesignCompiler {
                             instanceof Number n) {
                 span = Math.max(1, n.intValue());
             }
+            if (span > 1) {
+                // S4 fail-closed even when compile() is called
+                // without the validator: the wrapper dropped
+                // covered columns' values silently.
+                throw new IllegalArgumentException(
+                        "REPORT_TABLE_SPAN_UNSUPPORTED: gộp cột"
+                                + " ô chi tiết chưa hỗ trợ; dùng"
+                                + " nhóm cột hoặc nhãn chân bảng");
+            }
             if (span <= 1 || i + span > top.size()) {
                 out.add(node);
                 i++;
@@ -6075,6 +6091,12 @@ public final class JasperDesignCompiler {
      *  without a table keep the shared flow band lowering. */
     private JRDesignBand nativeBand(Ctx ctx,
                                     Map<String, Object> band) {
+        return nativeBand(ctx, band, null);
+    }
+
+    private JRDesignBand nativeBand(Ctx ctx,
+                                    Map<String, Object> band,
+                                    Map<String, Object> only) {
         boolean hasTable = list(band.get("elements")).stream()
                 .anyMatch(e -> "TABLE".equals(str(e.get("type")))
                         && ReportTableEngine.ofTable(
@@ -6106,6 +6128,9 @@ public final class JasperDesignCompiler {
         int cursor = 0;
         for (Map<String, Object> element
                 : list(band.get("elements"))) {
+            if (only != null && element != only) {
+                continue;
+            }
             if ("TABLE".equals(str(element.get("type")))
                     && ReportTableEngine.ofTable(
                             map(element.get("table")))
@@ -6114,6 +6139,13 @@ public final class JasperDesignCompiler {
                 var component = nativeTableComponent(ctx,
                         ctx.definition(), element);
                 component.setY(cursor);
+                // S5: a filled table stretches far beyond its
+                // authored height; everything stacked below it
+                // in this band must float by that stretch or
+                // the second table/crosstab/subreport prints
+                // under (overlapped by) the first table.
+                component.setPositionType(
+                        PositionTypeEnum.FLOAT);
                 jr.addElement(component);
                 cursor += Math.max(1, component.getHeight());
                 continue;
@@ -6132,6 +6164,8 @@ public final class JasperDesignCompiler {
                 int bottom = cursor;
                 for (JRDesignElement jrElement : added) {
                     jrElement.setY(cursor + jrElement.getY());
+                    jrElement.setPositionType(
+                            PositionTypeEnum.FLOAT);
                     jr.addElement(jrElement);
                     bottom = Math.max(bottom,
                             jrElement.getY()
@@ -6177,8 +6211,26 @@ public final class JasperDesignCompiler {
                         nativeBand(ctx, band));
                 case "DETAIL" -> {
                     detailSeen = true;
-                    ((JRDesignSection) design.getDetailSection())
-                            .addBand(nativeBand(ctx, band));
+                    // S5: one JR band per authored element.
+                    // Two table components in one band lose the
+                    // second table's first rows when the first
+                    // splits across pages (FLOAT shift is
+                    // computed inside the split segment);
+                    // sequential detail bands each stretch and
+                    // split independently, in authored order.
+                    List<Map<String, Object>> elements =
+                            list(band.get("elements"));
+                    if (elements.isEmpty()) {
+                        ((JRDesignSection) design
+                                .getDetailSection())
+                                .addBand(nativeBand(ctx, band));
+                    }
+                    for (Map<String, Object> element : elements) {
+                        ((JRDesignSection) design
+                                .getDetailSection())
+                                .addBand(nativeBand(ctx, band,
+                                        element));
+                    }
                 }
                 case "GROUP_HEADER", "GROUP_FOOTER" -> {
                     // Mapped into native group rows by

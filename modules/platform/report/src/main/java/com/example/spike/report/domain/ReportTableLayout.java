@@ -402,8 +402,7 @@ public final class ReportTableLayout {
             Object raw = column.get(span);
             if (raw != null && (!(raw instanceof Number n)
                     || n.doubleValue() != Math.floor(n.doubleValue())
-                    || n.doubleValue() < 1 || n.doubleValue() > 12
-                    || (!nativeSpan && n.doubleValue() != 1))) {
+                    || n.doubleValue() != 1)) {
                 diagnostics.add(new ReportColumnLayout.Diagnostic(
                         "SPAN_UNSUPPORTED", -1, true,
                         "Gộp ô chi tiết theo cột/hàng chưa hỗ trợ; "

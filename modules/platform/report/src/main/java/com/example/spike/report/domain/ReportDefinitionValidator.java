@@ -1794,17 +1794,16 @@ public final class ReportDefinitionValidator {
             }
             for (String spanProp : List.of("colSpan", "rowSpan")) {
                 Object rawSpan = column.get(spanProp);
-                boolean nativeSpan = !"FLATTEN".equals(
-                        str(table.get("engine")))
-                        && !"DYNAMICJASPER".equals(
-                                str(table.get("engine")));
+                // S4 fail-closed: detail span > 1 is not a
+                // merged cell in any engine (native wrapper
+                // dropped covered columns, rowSpan printed
+                // once); refuse at save for every engine.
+                // Header spans use columnGroups, footer spans
+                // use footerLabel/groupFooterLabel.
                 if (rawSpan != null && (!(rawSpan instanceof Number n)
                         || n.doubleValue()
                                 != Math.floor(n.doubleValue())
-                        || n.doubleValue() < 1
-                        || n.doubleValue() > 12
-                        || (!nativeSpan
-                                && n.doubleValue() != 1))) {
+                        || n.doubleValue() != 1)) {
                     ctx.error("REPORT_TABLE_SPAN_UNSUPPORTED",
                             path + ".table.columns",
                             "Gộp ô chi tiết chưa hỗ trợ; dùng nhóm cột "

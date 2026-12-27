@@ -2153,12 +2153,96 @@ public final class JasperReportRenderer {
                                             input.definition(),
                                             input.rows(),
                                             input.maskedFields())));
-                    @SuppressWarnings("unchecked")
-                    Collection<Map<String, ?>> data =
-                            (Collection<Map<String, ?>>)
-                                    (Collection<?>) input.rows();
-                    params.put("__subdata_" + key,
-                            new JRMapCollectionDataSource(data));
+                    // S6 binding: a native child fills its main
+                    // dataset with one empty row and reads rows
+                    // only through __native_rows_* parameters,
+                    // exactly like a top-level native report.
+                    // Passing child rows as the main datasource
+                    // repeated the (empty) table once per row.
+                    Map<String, Object> childDef =
+                            ReportFlowLayout.migrate(
+                                    input.definition());
+                    java.util.List<Map<String, Object>> childRows =
+                            com.example.spike.report.domain
+                                    .ReportGroupMerge.sortedRows(
+                                            childDef, input.rows());
+                    java.util.Set<String> childMasked =
+                            input.maskedFields() == null
+                                    ? java.util.Set.of()
+                                    : input.maskedFields();
+                    Map<String, Object> childParams =
+                            new HashMap<>();
+                    String childLocale = String.valueOf(
+                            childDef.getOrDefault("locale",
+                                    "vi-VN"));
+                    childParams.put(JRParameter.REPORT_LOCALE,
+                            Locale.forLanguageTag(childLocale));
+                    childParams.put(JRParameter.REPORT_TIME_ZONE,
+                            TimeZone.getTimeZone(
+                                    "Asia/Ho_Chi_Minh"));
+                    if (format == Format.XLSX) {
+                        childParams.put(
+                                JRParameter.IS_IGNORE_PAGINATION,
+                                true);
+                    }
+                    addCatalogParameters(childParams, childDef,
+                            childRows, subreports, sampleSource,
+                            depth + 1,
+                            new java.util.HashSet<>(chain),
+                            format);
+                    childParams.putAll(ReportFinalTotals.compute(
+                            childDef, childRows, Map.of(),
+                            childMasked));
+                    java.util.Map<String, Object> childNative =
+                            JasperDesignCompiler
+                                    .nativeTableElement(childDef);
+                    if (childNative != null) {
+                        java.util.List<Map<String, Object>>
+                                nativeRows = new ArrayList<>();
+                        if (childRows != null) {
+                            for (Map<String, Object> row
+                                    : childRows) {
+                                Map<String, Object> copy =
+                                        new HashMap<>(row);
+                                childMasked.forEach(copy::remove);
+                                nativeRows.add(copy);
+                            }
+                        }
+                        for (Map<String, Object> table
+                                : JasperDesignCompiler
+                                        .nativeTableElements(
+                                                childDef)) {
+                            childParams.put(JasperDesignCompiler
+                                    .nativeRowsParameter(table),
+                                    nativeRows);
+                        }
+                        Map<String, Object> firstRow =
+                                childRows == null
+                                        || childRows.isEmpty()
+                                        ? null : childRows.get(0);
+                        for (String field : JasperDesignCompiler
+                                .nativeFirstRowFields(childDef)) {
+                            childParams.put(JasperDesignCompiler
+                                    .nativeFirstRowParameter(field),
+                                    firstRow == null
+                                            || childMasked.contains(
+                                                    field)
+                                            ? null
+                                            : firstRow.get(field));
+                        }
+                    }
+                    params.put("__subparams_" + key, childParams);
+                    if (childNative != null) {
+                        params.put("__subdata_" + key,
+                                new JREmptyDataSource(1));
+                    } else {
+                        @SuppressWarnings("unchecked")
+                        Collection<Map<String, ?>> data =
+                                (Collection<Map<String, ?>>)
+                                        (Collection<?>) childRows;
+                        params.put("__subdata_" + key,
+                                new JRMapCollectionDataSource(data));
+                    }
                 }
                 default -> {
                 }

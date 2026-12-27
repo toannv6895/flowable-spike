@@ -22,8 +22,10 @@ import type {
  *
  * Equality is NFC-normalised, never trimmed and case-sensitive, so
  * "Xi măng", "xi măng" and "Xi măng " stay three groups (silent
- * trim/casefold would merge different items). null, "" and "   "
- * are three distinct groups too. */
+ * trim/casefold would merge different items). Null/empty/
+ * whitespace are one placeholder group (S7): they display
+ * identically as "(Không có giá trị)", so separate anchors
+ * only duplicated the placeholder. */
 
 export function displayModeOf(
   group: ReportGroup | undefined,
@@ -35,10 +37,10 @@ export function displayModeOf(
 }
 
 export function groupValueKey(value: unknown): string {
-  // null and empty string are one group (BE mirror): two
-  // identical "(Khong co gia tri)" subtotals in different order
-  // per surface was the QA defect. Whitespace stays distinct.
-  if (value === null || value === undefined || value === "") {
+  // Null/empty/whitespace are one placeholder group (BE
+  // mirror, S7).
+  if (value === null || value === undefined
+    || (typeof value === "string" && value.trim() === "")) {
     return "empty:";
   }
   if (typeof value === "string") return `s:${value.normalize("NFC")}`;
@@ -46,12 +48,10 @@ export function groupValueKey(value: unknown): string {
   return `${typeof value}:${String(value)}`;
 }
 
-/** Empty-ish values never merge: a blank rowspan hides how many
- * rows carry no item name, and null/empty/whitespace are distinct
- * groups that must stay individually traceable. */
-export function isMergeableValue(value: unknown): boolean {
-  return value !== null && value !== undefined
-    && !(typeof value === "string" && value.trim() === "");
+/** Every value merges over its equal run, including the
+ * null/empty/whitespace placeholder group (S7, BE mirror). */
+export function isMergeableValue(_value: unknown): boolean {
+  return true;
 }
 
 export type GroupRun<T> = {
@@ -157,7 +157,7 @@ export type GroupPlanOptions = {
  * never cross an inner master header, Cộng or Ghi chú row, and
  * the following segment of the same outer run is a continuation.
  * Equality stays NFC / no-trim / case-sensitive via groupRuns,
- * and null/empty/whitespace values never merge (span 1 each). */
+ * and null/empty/whitespace values merge as one placeholder. */
 export function buildGroupRowPlan(
   groups: readonly ReportGroup[],
   rowIndices: readonly number[],

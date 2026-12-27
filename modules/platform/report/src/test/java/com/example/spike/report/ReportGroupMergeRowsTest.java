@@ -583,9 +583,9 @@ class ReportGroupMergeRowsTest {
         JasperPrint print = renderer.fill(mergeDef(), uglyRows(),
                 Map.of());
         List<JRPrintText> anchors = anchors(print);
-        // Null rows never merge (one placeholder anchor each):
-        // 2 null + But bi + Giay A4 + May in.
-        assertEquals(5, anchors.size(),
+        // S7: null rows merge into one placeholder anchor:
+        // placeholder + But bi + Giay A4 + May in.
+        assertEquals(4, anchors.size(),
                 () -> anchors.stream()
                         .map(JRPrintText::getFullText).toList()
                         .toString());
