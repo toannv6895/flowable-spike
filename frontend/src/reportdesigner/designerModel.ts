@@ -2027,7 +2027,7 @@ export function bandFlowRows(band: ReportBand): {
 }
 
 /**
- * Native capability gate (exact mirror of the server
+ * Native capability gate (mirror of the server
  * ReportTableEngine.nativeUnsupportedReasons): stable reason
  * codes for every authored shape the JasperReports table
  * component cannot express, fixed order, de-duplicated. Empty
@@ -2035,45 +2035,33 @@ export function bandFlowRows(band: ReportBand): {
  * with no table returns empty. Migration stamps an absent
  * engine by this gate and local validation refuses an explicit
  * NATIVE outside it, same as the server.
+ *
+ * IR->native slice A (2026-12-27): the shapes that used to be
+ * refused here are now lowered natively by the server adapter
+ * (each table gets its own generated subDataset), so they no
+ * longer produce reasons: multiple tables, a table that is not
+ * the sole detail element, MATRIX/CROSSTAB/SUBREPORT beside a
+ * table, detail colSpan/rowSpan, non-text group-band elements,
+ * and printWhen on the table or on a group band. The one
+ * remaining refusal is MERGE_ROWS_GROUP: vertically merged
+ * group rows have no native table-cell mapping yet.
  */
 const NATIVE_UNSUPPORTED_MESSAGE_KEYS:
   Record<string, ModelMessageKey> = {
-  MULTIPLE_TABLES:
-    "reportDesigner.nativeUnsupportedMultipleTables",
-  TABLE_NOT_SOLE_DETAIL_ELEMENT:
-    "reportDesigner.nativeUnsupportedTableNotSoleDetailElement",
-  MATRIX_BESIDE_TABLE:
-    "reportDesigner.nativeUnsupportedMatrixBesideTable",
-  CROSSTAB_BESIDE_TABLE:
-    "reportDesigner.nativeUnsupportedCrosstabBesideTable",
-  SUBREPORT_BESIDE_TABLE:
-    "reportDesigner.nativeUnsupportedSubreportBesideTable",
   MERGE_ROWS_GROUP:
     "reportDesigner.nativeUnsupportedMergeRowsGroup",
-  DETAIL_COL_SPAN:
-    "reportDesigner.nativeUnsupportedDetailColSpan",
-  DETAIL_ROW_SPAN:
-    "reportDesigner.nativeUnsupportedDetailRowSpan",
-  GROUP_BAND_ELEMENT:
-    "reportDesigner.nativeUnsupportedGroupBandElement",
-  TABLE_PRINT_WHEN:
-    "reportDesigner.nativeUnsupportedTablePrintWhen",
-  GROUP_BAND_PRINT_WHEN:
-    "reportDesigner.nativeUnsupportedGroupBandPrintWhen",
+  MAP_COORDINATE:
+    "reportDesigner.nativeUnsupportedMapCoordinate",
+  SPARKLINE_EXPRESSION:
+    "reportDesigner.nativeUnsupportedSparklineExpression",
 };
 
 export function nativeUnsupportedReasons(
   def: ReportDefinition,
 ): string[] {
-  const tables: ReportElement[] = [];
-  const beside = new Set<string>();
+  let hasTable = false;
   const collect = (element: ReportElement) => {
-    if (element.type === "TABLE") {
-      tables.push(element);
-    } else if (["MATRIX", "CROSSTAB", "SUBREPORT"]
-      .includes(element.type)) {
-      beside.add(element.type);
-    }
+    if (element.type === "TABLE") hasTable = true;
     if (element.type === "CONTAINER") {
       const children = element.container?.children?.length
         ? element.container.children
@@ -2084,44 +2072,25 @@ export function nativeUnsupportedReasons(
   for (const band of def.bands) {
     for (const element of band.elements) collect(element);
   }
-  if (tables.length === 0) return [];
+  if (!hasTable) return [];
   const reasons: string[] = [];
-  if (tables.length > 1) {
-    reasons.push("MULTIPLE_TABLES");
-  } else {
-    const detailBands = def.bands
-      .filter((b) => b.type === "DETAIL");
-    const sole = detailBands.length === 1
-      && detailBands[0].elements.length === 1
-      && detailBands[0].elements[0] === tables[0];
-    if (!sole) reasons.push("TABLE_NOT_SOLE_DETAIL_ELEMENT");
-  }
-  for (const type of ["MATRIX", "CROSSTAB", "SUBREPORT"]) {
-    if (beside.has(type)) reasons.push(`${type}_BESIDE_TABLE`);
+  for (const band of def.bands) {
+    for (const element of band.elements) {
+      if (element.type === "MAP"
+        && !element.map?.regionField
+        && !reasons.includes("MAP_COORDINATE")) {
+        reasons.push("MAP_COORDINATE");
+      }
+      if (element.type === "SPARKLINE"
+        && !element.sparkline?.valueField
+        && !reasons.includes("SPARKLINE_EXPRESSION")) {
+        reasons.push("SPARKLINE_EXPRESSION");
+      }
+    }
   }
   if ((def.groups ?? []).some(
     (g) => g.displayMode === "MERGE_ROWS")) {
     reasons.push("MERGE_ROWS_GROUP");
-  }
-  if (tables.some((t) => (t.table?.columns ?? [])
-    .some((c) => (c.colSpan ?? 1) > 1))) {
-    reasons.push("DETAIL_COL_SPAN");
-  }
-  if (tables.some((t) => (t.table?.columns ?? [])
-    .some((c) => (c.rowSpan ?? 1) > 1))) {
-    reasons.push("DETAIL_ROW_SPAN");
-  }
-  const groupBands = def.bands.filter(
-    (b) => b.type === "GROUP_HEADER" || b.type === "GROUP_FOOTER");
-  if (groupBands.some((b) => b.elements.some(
-    (e) => !["TEXT", "FIELD", "PAGE_NUMBER"].includes(e.type)))) {
-    reasons.push("GROUP_BAND_ELEMENT");
-  }
-  if (tables.some((t) => t.printWhen)) {
-    reasons.push("TABLE_PRINT_WHEN");
-  }
-  if (groupBands.some((b) => b.printWhen)) {
-    reasons.push("GROUP_BAND_PRINT_WHEN");
   }
   return reasons;
 }

@@ -8,7 +8,11 @@
  * properties (border preset, header mode REPEAT/FIRST/NONE,
  * footer mode), column group "Thuế" over vat+rate, title font,
  * save / reload / publish, Pageless, PDF/XLSX/DOCX export and
- * JRXML view/download. The API is used ONLY to seed labelled
+ * JRXML view/download, plus (sample A) a JRXML round-trip:
+ * export -> import the downloaded file through the UI -> save
+ * -> publish -> export again, with a differential check of the
+ * two JRXML files and the saved definition. The API is used
+ * ONLY to seed labelled
  * data (record types + rows + EXPORT grant) and as a read-back
  * oracle. No definition is seeded via API/fixture; if a config
  * cannot be done in the UI the step is BLOCKED, never faked.
@@ -533,6 +537,42 @@ async function exportViaUi(tag, format, label, fileName) {
   return path;
 }
 
+// JRXML differential fingerprint: the semantic inventory of a
+// generated JRXML (datasets incl. the generated native
+// subDataset, fields, parameters, groups, static texts and
+// text-field expressions), order-insensitive and blind to
+// generated uuids/whitespace/attribute order. Two exports of
+// the same definition must fingerprint identically.
+function jrxmlFingerprint(text) {
+  const grab = (re) => [...text.matchAll(re)]
+    .map((m) => m[1].trim()).sort();
+  return {
+    datasets: grab(/<dataset name="([^"]+)"/g),
+    fields: grab(/<field name="([^"]+)"/g),
+    parameters: grab(/<parameter name="([^"]+)"/g),
+    groups: grab(/<group name="([^"]+)"/g),
+    variables: grab(/<variable name="([^"]+)"/g),
+    staticTexts: grab(
+      /<text>\s*<!\[CDATA\[([\s\S]*?)\]\]>/g),
+    expressions: grab(
+      /<textFieldExpression[^>]*>\s*<!\[CDATA\[([\s\S]*?)\]\]>/g),
+    tableComponents: (text.match(/<component kind="table"/g)
+      || []).length,
+    datasetRuns: (text.match(/<datasetRun/g) || []).length,
+  };
+}
+function jrxmlDiff(before, after) {
+  const diffs = [];
+  for (const key of Object.keys(before)) {
+    if (JSON.stringify(before[key])
+        !== JSON.stringify(after[key])) {
+      diffs.push(`${key}: ${JSON.stringify(before[key])}`
+        + ` -> ${JSON.stringify(after[key])}`);
+    }
+  }
+  return diffs;
+}
+
 // ---------- output parsers (evidence, not definition) ----------
 async function parsePdf(path) {
   // pdfjs-dist 6.x needs Promise.withResolvers (Node >= 22);
@@ -902,26 +942,132 @@ for (const [format, label, kind] of [["XLSX", "Excel", "xlsx"],
           "<component kind=\"table\""].every((tag) => text.includes(tag)),
       `${text.length} chars`);
     await shot(`${tagA}-16-jrxml`);
+    // Read-only generated subDataset view inside the JRXML modal.
+    const modalText = await dialog.innerText().catch(() => "");
+    step(`[${tagA}] JRXML modal subDataset view`,
+      modalText.includes("__native_table_"),
+      modalText.split("\n").filter((line) =>
+        line.includes("__native_table_")).join(" | "));
     const dlPromise = page.waitForEvent("download",
       { timeout: 30000 }).catch(() => null);
     await dialog.locator("button")
       .filter({ hasText: /Tải JRXML/ }).first().click();
     const dl = await dlPromise;
+    let exportedPath = null;
+    let exportedBody = "";
     if (dl) {
-      const path = `${OUT}/downloads/A-flat-group.jrxml`;
-      await dl.saveAs(path);
-      const body = readFileSync(path, "utf8");
+      exportedPath = `${OUT}/downloads/A-flat-group.jrxml`;
+      await dl.saveAs(exportedPath);
+      exportedBody = readFileSync(exportedPath, "utf8");
       prov(`[${tagA}] JRXML download`, "UI Tải JRXML download");
       step(`[${tagA}] JRXML download native table`,
         ["<dataset name=", "<datasetRun",
           "<element kind=\"component\"",
-          "<component kind=\"table\""].every((tag) => body.includes(tag)),
-        `${body.length} chars`);
+          "<component kind=\"table\""].every((tag) =>
+            exportedBody.includes(tag)),
+        `${exportedBody.length} chars`);
     } else {
       step(`[${tagA}] JRXML download`, false, "no download event");
     }
-    await page.keyboard.press("Escape");
-    await page.waitForTimeout(600);
+    // JRXML round-trip differential: import the file just
+    // exported through the modal file input, save + publish via
+    // UI, export again and diff JRXML fingerprint + definition.
+    const fileInput = dialog.locator('input[type="file"]');
+    if (!exportedPath) {
+      blocked(`[${tagA}] JRXML round-trip`,
+        "no exported JRXML file to re-import");
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(600);
+    } else if (!(await fileInput.count())) {
+      blocked(`[${tagA}] JRXML round-trip`,
+        "no JRXML import file input (ACL manage required)");
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(600);
+    } else {
+      const before = (await oracle(tagA, keyA)).summary;
+      await fileInput.first().setInputFiles(exportedPath);
+      const closed = await page.waitForFunction(
+        () => ![...document.querySelectorAll(".ant-modal")]
+          .some((m) => m.offsetParent !== null),
+        null, { timeout: 20000 }).then(() => true)
+        .catch(() => false);
+      prov(`[${tagA}] JRXML import`,
+        "UI JRXML modal file input <- exported A-flat-group.jrxml");
+      if (!closed) {
+        const notes = await dialog.innerText().catch(() => "");
+        step(`[${tagA}] JRXML import applies definition`, false,
+          notes.replace(/\s+/g, " ").slice(0, 300));
+        await shot(`${tagA}-17-jrxml-import-fail`);
+        await page.keyboard.press("Escape");
+        await page.waitForTimeout(600);
+      } else {
+        step(`[${tagA}] JRXML import applies definition`,
+          (await page.locator("body").innerText())
+            .includes("Tiền thuế GTGT"));
+        await shot(`${tagA}-17-jrxml-imported`);
+        await saveViaUi(tagA);
+        const after = (await oracle(tagA, keyA)).summary;
+        const defKeys = ["source", "fields", "columns",
+          "columnGroups", "engine", "headerMode", "footerMode",
+          "border", "footers"];
+        const defDiffs = defKeys.filter((key) =>
+          JSON.stringify(before[key])
+            !== JSON.stringify(after[key]));
+        step(`[${tagA}] JRXML round-trip definition differential`,
+          defDiffs.length === 0,
+          defDiffs.length
+            ? defDiffs.map((key) => `${key}: `
+              + `${JSON.stringify(before[key])} -> `
+              + `${JSON.stringify(after[key])}`).join("; ")
+            : JSON.stringify(after));
+        await publishViaUi(tagA);
+        // Export again and diff against the first export.
+        const btn2 = page.locator("button")
+          .filter({ hasText: /^JRXML$/ }).first();
+        if (await btn2.count()) {
+          await btn2.click();
+          await page.waitForTimeout(1000);
+          const dialog2 = page.locator(".ant-modal").last();
+          await dialog2.locator("button")
+            .filter({ hasText: /Xem JRXML/ }).first().click();
+          await page.waitForTimeout(3200);
+          const dl2Promise = page.waitForEvent("download",
+            { timeout: 30000 }).catch(() => null);
+          await dialog2.locator("button")
+            .filter({ hasText: /Tải JRXML/ }).first().click();
+          const dl2 = await dl2Promise;
+          if (dl2) {
+            const path2 =
+              `${OUT}/downloads/A-flat-group-roundtrip.jrxml`;
+            await dl2.saveAs(path2);
+            const body2 = readFileSync(path2, "utf8");
+            const diffs = jrxmlDiff(
+              jrxmlFingerprint(exportedBody),
+              jrxmlFingerprint(body2));
+            prov(`[${tagA}] JRXML round-trip export`,
+              "UI JRXML -> Xem/Tải JRXML after import+save+publish");
+            step(`[${tagA}] JRXML round-trip differential`,
+              diffs.length === 0,
+              diffs.length ? diffs.join("; ").slice(0, 600)
+                : `${exportedBody.length} -> ${body2.length} chars, `
+                  + "fingerprint identical");
+            writeFileSync(
+              `${OUT}/downloads/A-jrxml-roundtrip-diff.json`,
+              JSON.stringify({ diffs,
+                before: jrxmlFingerprint(exportedBody),
+                after: jrxmlFingerprint(body2) }, null, 2));
+          } else {
+            step(`[${tagA}] JRXML round-trip differential`, false,
+              "no download event on second export");
+          }
+          await page.keyboard.press("Escape");
+          await page.waitForTimeout(600);
+        } else {
+          blocked(`[${tagA}] JRXML round-trip export`,
+            "no JRXML toolbar button after publish");
+        }
+      }
+    }
   } else {
     blocked(`[${tagA}] JRXML`, "no JRXML toolbar button");
   }

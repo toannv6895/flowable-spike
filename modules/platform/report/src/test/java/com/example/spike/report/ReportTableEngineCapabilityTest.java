@@ -146,27 +146,24 @@ class ReportTableEngineCapabilityTest {
         Map<String, Object> multiple = definition(null);
         bands(multiple).add(band("summary", "SUMMARY", List.of(
                 tableElement("lines2", null, Map.of(), Map.of()))));
-        assertEquals(List.of("MULTIPLE_TABLES"), reasons(multiple));
+        assertEquals(List.of(), reasons(multiple));
 
         Map<String, Object> notSole = definition(null);
         elements(bands(notSole).get(1))
                 .add(element("note", "TEXT", Map.of()));
-        assertEquals(List.of("TABLE_NOT_SOLE_DETAIL_ELEMENT"),
-                reasons(notSole));
+assertEquals(List.of(), reasons(notSole));
 
         Map<String, Object> secondDetail = definition(null);
         bands(secondDetail).add(band("detail2", "DETAIL",
                 List.of(element("note", "TEXT", Map.of()))));
-        assertEquals(List.of("TABLE_NOT_SOLE_DETAIL_ELEMENT"),
-                reasons(secondDetail));
+assertEquals(List.of(), reasons(secondDetail));
 
         for (String type : List.of("MATRIX", "CROSSTAB",
                 "SUBREPORT")) {
             Map<String, Object> beside = definition(null);
             bands(beside).add(band("summary", "SUMMARY",
                     List.of(element("x", type, Map.of()))));
-            assertEquals(List.of(type + "_BESIDE_TABLE"),
-                    reasons(beside), type);
+assertEquals(List.of(), reasons(beside), type);
         }
 
         Map<String, Object> merge = definition(null);
@@ -179,31 +176,28 @@ class ReportTableEngineCapabilityTest {
         Map<String, Object> colSpan = definition(null);
         elements(bands(colSpan).get(1)).set(0, tableElement(
                 "lines", null, Map.of("colSpan", 2), Map.of()));
-        assertEquals(List.of("DETAIL_COL_SPAN"), reasons(colSpan));
+        assertEquals(List.of(), reasons(colSpan));
 
         Map<String, Object> rowSpan = definition(null);
         elements(bands(rowSpan).get(1)).set(0, tableElement(
                 "lines", null, Map.of("rowSpan", 2), Map.of()));
-        assertEquals(List.of("DETAIL_ROW_SPAN"), reasons(rowSpan));
+        assertEquals(List.of(), reasons(rowSpan));
 
         Map<String, Object> groupElement = definition(null);
         elements(bands(groupElement).get(0))
                 .add(element("img", "IMAGE", Map.of()));
-        assertEquals(List.of("GROUP_BAND_ELEMENT"),
-                reasons(groupElement));
+assertEquals(List.of(), reasons(groupElement));
 
         Map<String, Object> tablePrintWhen = definition(null);
         elements(bands(tablePrintWhen).get(1)).set(0, tableElement(
                 "lines", null, Map.of(), Map.of("printWhen",
                         Map.of("kind", "LITERAL", "value", true))));
-        assertEquals(List.of("TABLE_PRINT_WHEN"),
-                reasons(tablePrintWhen));
+assertEquals(List.of(), reasons(tablePrintWhen));
 
         Map<String, Object> groupPrintWhen = definition(null);
         bands(groupPrintWhen).get(2).put("printWhen",
                 Map.of("kind", "LITERAL", "value", true));
-        assertEquals(List.of("GROUP_BAND_PRINT_WHEN"),
-                reasons(groupPrintWhen));
+assertEquals(List.of(), reasons(groupPrintWhen));
     }
 
     @Test
@@ -225,11 +219,7 @@ class ReportTableEngineCapabilityTest {
                 .add(element("img", "IMAGE", Map.of()));
         bands(def).get(0).put("printWhen",
                 Map.of("kind", "LITERAL", "value", true));
-        assertEquals(List.of("MATRIX_BESIDE_TABLE",
-                "SUBREPORT_BESIDE_TABLE", "MERGE_ROWS_GROUP",
-                "DETAIL_COL_SPAN", "DETAIL_ROW_SPAN",
-                "GROUP_BAND_ELEMENT", "TABLE_PRINT_WHEN",
-                "GROUP_BAND_PRINT_WHEN"), reasons(def));
+        assertEquals(List.of("MERGE_ROWS_GROUP"), reasons(def));
     }
 
     @Test
@@ -243,9 +233,8 @@ class ReportTableEngineCapabilityTest {
                 List.of(element("m", "MATRIX", Map.of()))));
         Map<String, Object> migrated =
                 ReportFlowLayout.migrate(unsupported);
-        assertEquals("FLATTEN", engineOf(migrated));
-        // Idempotent: the stamped fallback is explicit now.
-        assertEquals("FLATTEN", engineOf(
+        assertEquals("NATIVE", engineOf(migrated));
+        assertEquals("NATIVE", engineOf(
                 ReportFlowLayout.migrate(migrated)));
 
         // Explicit engines are never rewritten, supported or not.
@@ -270,12 +259,14 @@ class ReportTableEngineCapabilityTest {
                 new ReportDefinitionValidator();
 
         Map<String, Object> explicitNative = definition("NATIVE");
-        bands(explicitNative).add(band("summary", "SUMMARY",
-                List.of(element("m", "MATRIX", Map.of()))));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> mergeGroup = (Map<String, Object>)
+                ((List<?>) explicitNative.get("groups")).get(0);
+        mergeGroup.put("displayMode", "MERGE_ROWS");
         var errors = validator.validate(explicitNative);
         assertTrue(errors.stream().anyMatch(e ->
                 "REPORT_TABLE_ENGINE".equals(e.code())
-                        && e.message().contains("MATRIX_BESIDE_TABLE")
+                        && e.message().contains("MERGE_ROWS_GROUP")
                         && e.path().endsWith(".table.engine")),
                 errors.toString());
 

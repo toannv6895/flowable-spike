@@ -375,7 +375,7 @@ class ReportElementsQaProbeTest {
                 band("detail", "DETAIL", List.of(chart)),
                 band("summary", "SUMMARY", List.of(table))));
         var errors = new ReportDefinitionValidator().validate(def);
-        assertEquals(2, errors.stream()
+        assertEquals(1, errors.stream()
                 .filter(e -> "REPORT_ELEMENT_PLACEMENT"
                         .equals(e.code())).count(), errors.toString());
     }

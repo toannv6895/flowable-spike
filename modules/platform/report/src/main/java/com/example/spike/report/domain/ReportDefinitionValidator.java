@@ -1098,13 +1098,18 @@ public final class ReportDefinitionValidator {
                     "SPARKLINE", "MAP", "TOC", "SUBREPORT")
                     .contains(type);
             if (aggregate && !"TITLE".equals(bandType)
-                    && !"SUMMARY".equals(bandType)) {
+                    && !"SUMMARY".equals(bandType)
+                    && !("DETAIL".equals(bandType)
+                            && Set.of("MATRIX", "CROSSTAB",
+                                    "SUBREPORT").contains(type))) {
                 ctx.error("REPORT_ELEMENT_PLACEMENT", path,
                         "Phần tử tổng hợp chỉ đặt ở dải Tiêu đề hoặc Tổng kết");
             } else if ("TABLE".equals(type)
-                    && !"DETAIL".equals(bandType)) {
+                    && !"DETAIL".equals(bandType)
+                    && "FLATTEN".equals(str(map(
+                            element.get("table")).get("engine")))) {
                 ctx.error("REPORT_ELEMENT_PLACEMENT", path,
-                        "Bảng chỉ đặt ở dải Chi tiết");
+                        "Bảng dự phòng chỉ đặt ở dải Chi tiết");
             } else if ("PAGE_NUMBER".equals(type)
                     && !"PAGE_HEADER".equals(bandType)
                     && !"PAGE_FOOTER".equals(bandType)) {
@@ -1789,8 +1794,17 @@ public final class ReportDefinitionValidator {
             }
             for (String spanProp : List.of("colSpan", "rowSpan")) {
                 Object rawSpan = column.get(spanProp);
+                boolean nativeSpan = !"FLATTEN".equals(
+                        str(table.get("engine")))
+                        && !"DYNAMICJASPER".equals(
+                                str(table.get("engine")));
                 if (rawSpan != null && (!(rawSpan instanceof Number n)
-                        || n.doubleValue() != 1)) {
+                        || n.doubleValue()
+                                != Math.floor(n.doubleValue())
+                        || n.doubleValue() < 1
+                        || n.doubleValue() > 12
+                        || (!nativeSpan
+                                && n.doubleValue() != 1))) {
                     ctx.error("REPORT_TABLE_SPAN_UNSUPPORTED",
                             path + ".table.columns",
                             "Gộp ô chi tiết chưa hỗ trợ; dùng nhóm cột "

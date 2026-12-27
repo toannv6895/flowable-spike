@@ -942,5 +942,197 @@ class HardSampleGateTest(unittest.TestCase):
         self.assertNotIn("RG-JRX-001", rules(t))
 
 
+NATIVE_TAGS = ["dataset", "datasetRun", "componentElement", "table"]
+
+
+def jrxml_trace(jrxml, engine="NATIVE"):
+    trace = clean_trace(engine)
+    trace["jrxml"] = jrxml
+    return trace
+
+
+class JrxmlNativeCountSpanPrintWhenTest(unittest.TestCase):
+    """RG-JRX-001 mở rộng (slice A): count>=1, multiple tables,
+    printWhen/rowSpan/colSpan authored phải sống qua lowering."""
+
+    def test_count_zero_fails_despite_tags(self):
+        t = jrxml_trace({"engine": "NATIVE", "tags": NATIVE_TAGS,
+                         "tableComponentCount": 0})
+        self.assertIn("RG-JRX-001", rules(t))
+
+    def test_count_one_and_multiple_tables_pass(self):
+        for count in (1, 2, 3):
+            with self.subTest(count=count):
+                t = jrxml_trace({
+                    "engine": "NATIVE", "tags": NATIVE_TAGS,
+                    "tableComponentCount": count,
+                    "expectedTableComponentCount": count,
+                    "datasetCount": count,
+                    "datasetRunCount": count})
+                self.assertNotIn("RG-JRX-001", rules(t))
+
+    def test_multiple_tables_collapsed_to_one_fails(self):
+        # 2 bảng authored, JRXML chỉ 1 component: bảng thứ hai mất.
+        t = jrxml_trace({"engine": "NATIVE", "tags": NATIVE_TAGS,
+                         "tableComponentCount": 1,
+                         "expectedTableComponentCount": 2})
+        self.assertIn("RG-JRX-001", rules(t))
+
+    def test_extra_table_component_fails(self):
+        t = jrxml_trace({"engine": "NATIVE", "tags": NATIVE_TAGS,
+                         "tableComponentCount": 2,
+                         "expectedTableComponentCount": 1})
+        self.assertIn("RG-JRX-001", rules(t))
+
+    def test_expected_without_actual_count_fails_closed(self):
+        t = jrxml_trace({"engine": "NATIVE", "tags": NATIVE_TAGS,
+                         "expectedTableComponentCount": 2})
+        self.assertIn("RG-JRX-001", rules(t))
+
+    def test_malformed_counts_fail_closed(self):
+        for bad in ("2", 1.5, -1, True, None):
+            with self.subTest(bad=bad):
+                t = jrxml_trace({"engine": "NATIVE",
+                                 "tags": NATIVE_TAGS,
+                                 "tableComponentCount": bad})
+                self.assertIn("RG-JRX-001", rules(t))
+
+    def test_count_sources_must_agree(self):
+        t = jrxml_trace({"engine": "NATIVE", "tags": NATIVE_TAGS,
+                         "tableComponentCount": 2,
+                         "tableComponents": [{"key": "lines"}]})
+        self.assertIn("RG-JRX-001", rules(t))
+        t = jrxml_trace({"engine": "NATIVE", "tags": NATIVE_TAGS,
+                         "tableComponents": [{"key": "a"},
+                                             {"key": "b"}],
+                         "expectedTableCount": 2})
+        self.assertNotIn("RG-JRX-001", rules(t))
+
+    def test_tables_sharing_one_dataset_run_fails(self):
+        t = jrxml_trace({"engine": "NATIVE", "tags": NATIVE_TAGS,
+                         "tableComponentCount": 2,
+                         "expectedTableComponentCount": 2,
+                         "datasetRunCount": 1})
+        self.assertIn("RG-JRX-001", rules(t))
+
+    def test_unknown_engine_fails_closed(self):
+        t = jrxml_trace({"engine": "NATVE", "tags": NATIVE_TAGS,
+                         "tableComponentCount": 1})
+        self.assertIn("RG-JRX-001", rules(t))
+
+    def test_flatten_with_native_component_is_mislabelled(self):
+        t = jrxml_trace({"engine": "FLATTEN",
+                         "explicitFallback": True,
+                         "tags": NATIVE_TAGS,
+                         "tableComponentCount": 1},
+                        engine="FLATTEN")
+        self.assertIn("RG-JRX-001", rules(t))
+
+    def test_printwhen_table_and_group_survive(self):
+        owners = [{"owner": "table:lines", "scope": "TABLE"},
+                  {"owner": "group:byCustomer", "scope": "GROUP"}]
+        t = jrxml_trace({"engine": "NATIVE", "tags": NATIVE_TAGS,
+                         "tableComponentCount": 1,
+                         "printWhen": owners,
+                         "expectedPrintWhen": owners})
+        self.assertNotIn("RG-JRX-001", rules(t))
+
+    def test_printwhen_dropped_or_invented_fails(self):
+        expected = ["table:lines", "group:byCustomer"]
+        t = jrxml_trace({"engine": "NATIVE", "tags": NATIVE_TAGS,
+                         "tableComponentCount": 1,
+                         "printWhen": ["table:lines"],
+                         "expectedPrintWhen": expected})
+        self.assertIn("RG-JRX-001", rules(t))
+        # Guard nội bộ bị liệt kê như authored = invented.
+        t = jrxml_trace({"engine": "NATIVE", "tags": NATIVE_TAGS,
+                         "tableComponentCount": 1,
+                         "printWhen": expected + ["guard:totalRows"],
+                         "expectedPrintWhen": expected})
+        self.assertIn("RG-JRX-001", rules(t))
+        # Expected khai mà actual vắng hẳn section = dropped.
+        t = jrxml_trace({"engine": "NATIVE", "tags": NATIVE_TAGS,
+                         "tableComponentCount": 1,
+                         "expectedPrintWhen": expected})
+        self.assertIn("RG-JRX-001", rules(t))
+
+    def test_rowspan_static_survives_and_mutations_fail(self):
+        base = {"engine": "NATIVE", "tags": NATIVE_TAGS,
+                "tableComponentCount": 1,
+                "expectedRowSpan": {"detail:customer": 3}}
+        t = jrxml_trace({**base, "rowSpan": {"detail:customer": 3}})
+        self.assertNotIn("RG-JRX-001", rules(t))
+        for actual in ({"detail:customer": 2},
+                       {"detail:customer": 1}, {}, None):
+            with self.subTest(actual=actual):
+                jrxml = dict(base)
+                if actual is not None:
+                    jrxml["rowSpan"] = actual
+                self.assertIn("RG-JRX-001",
+                              rules(jrxml_trace(jrxml)))
+        # Span bịa thêm ở owner khác.
+        t = jrxml_trace({**base, "rowSpan": {"detail:customer": 3,
+                                             "detail:item": 2}})
+        self.assertIn("RG-JRX-001", rules(t))
+
+    def test_colspan_detail_wrapper_survives_and_mutations_fail(self):
+        base = {"engine": "NATIVE", "tags": NATIVE_TAGS,
+                "tableComponentCount": 1,
+                "expectedColSpan": [
+                    {"owner": "detail:note", "colSpan": 2}]}
+        t = jrxml_trace({**base, "colSpans": [
+            {"owner": "detail:note", "colSpan": 2}]})
+        self.assertNotIn("RG-JRX-001", rules(t))
+        t = jrxml_trace({**base, "colSpan": {"detail:note": 1}})
+        self.assertIn("RG-JRX-001", rules(t))
+
+    def test_malformed_spans_fail_closed(self):
+        for field, bad in (("rowSpan", {"detail:x": 0}),
+                           ("rowSpan", {"detail:x": "3"}),
+                           ("colSpan", [{"colSpan": 2}]),
+                           ("printWhen", [{"scope": "TABLE"}]),
+                           ("printWhen", "table:lines")):
+            with self.subTest(field=field, bad=bad):
+                t = jrxml_trace({"engine": "NATIVE",
+                                 "tags": NATIVE_TAGS,
+                                 "tableComponentCount": 1,
+                                 field: bad})
+                self.assertIn("RG-JRX-001", rules(t))
+
+    def test_span_one_is_no_span_not_a_finding(self):
+        # JRXML ghi rowSpan="1" mọi cell: adapter liệt kê cũng
+        # không được thành finding khi không có expected span.
+        t = jrxml_trace({"engine": "NATIVE", "tags": NATIVE_TAGS,
+                         "tableComponentCount": 1,
+                         "rowSpan": {"detail:a": 1, "detail:b": 1},
+                         "colSpan": {"detail:a": 1}})
+        self.assertNotIn("RG-JRX-001", rules(t))
+
+    def test_flatten_fallback_still_keeps_semantics(self):
+        # Fallback tường minh không được nuốt printWhen/span.
+        t = jrxml_trace({"engine": "FLATTEN",
+                         "explicitFallback": True,
+                         "tags": ["jasperReport"],
+                         "tableComponentCount": 0,
+                         "printWhen": [],
+                         "expectedPrintWhen": ["table:lines"],
+                         "rowSpan": {},
+                         "expectedRowSpan": {"detail:customer": 3}},
+                        engine="FLATTEN")
+        self.assertIn("RG-JRX-001", rules(t))
+
+    def test_dynamicjasper_no_native_count_but_spans_checked(self):
+        t = jrxml_trace({"engine": "DYNAMICJASPER",
+                         "tags": ["jasperReport"]},
+                        engine="DYNAMICJASPER")
+        self.assertNotIn("RG-JRX-001", rules(t))
+        t = jrxml_trace({"engine": "DYNAMICJASPER",
+                         "tags": ["jasperReport"],
+                         "colSpan": {},
+                         "expectedColSpan": {"detail:note": 2}},
+                        engine="DYNAMICJASPER")
+        self.assertIn("RG-JRX-001", rules(t))
+
+
 if __name__ == "__main__":
     unittest.main()

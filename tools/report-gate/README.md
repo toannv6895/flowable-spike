@@ -59,7 +59,7 @@ QA mắt người và UI Gate chấm điểm đứng sau gate này, không thay 
 | RG-SGN-001 | Khối chữ ký sau Tổng cộng/Ghi chú/bằng chữ, đủ cột ký khai báo, không đè page footer, cột ký không chồng nhau | Thiếu cột Kế toán trưởng, chữ ký đè footer |
 | RG-BRD-001 | Khi khai contract border (`borderMode=CELL`/element `borders`/`columnGroups`): mọi cell header/detail/Cộng/Tổng cộng/carry có border 4 cạnh riêng; group header (Thuế GTGT) không nuốt border/header cột con (Thuế suất, Tiền thuế GTGT) | Header nhóm nuốt border cột con |
 | RG-PRV-001 | Provenance từng mẫu trong `samples[]`: claim designer ⇒ provenance=DESIGNER + save→reload→publish; mẫu tạo qua fixture/API/code claim designer = fail; trace claim designer mà một mẫu không phải designer = fail | Fixture/API giả danh designer proof từng mẫu |
-| RG-JRX-001 | Native Jasper table là mặc định: JRXML engine NATIVE (hoặc không khai engine) phải có `dataset`+`datasetRun`+`componentElement`+`table` (JR7: element kind=component/component kind=table) thật; FLATTEN chỉ hợp lệ khi `jrxml.explicitFallback=true` khai rõ | JRXML flatten im lặng không có table component (lỗi 2026-12-27) |
+| RG-JRX-001 | Native Jasper table là mặc định: JRXML engine NATIVE (hoặc không khai engine) phải có `dataset`+`datasetRun`+`componentElement`+`table` (JR7: element kind=component/component kind=table) thật và `tableComponentCount>=1` (bằng `expectedTableComponentCount` khi khai — nhiều bảng không được collapse thành một component; mỗi bảng một `dataset`/`datasetRun`); FLATTEN chỉ hợp lệ khi `jrxml.explicitFallback=true` khai rõ và không có native component; engine lạ fail-closed. Semantics authored khai trong trace phải sống qua lowering mọi engine: `jrxml.printWhen[]` owner khớp đúng `expectedPrintWhen[]` (không rớt/không bịa; guard `printWhenExpression` nội bộ không liệt kê), `jrxml.rowSpan`/`colSpan` theo owner khớp `expectedRowSpan`/`expectedColSpan` (span=1 là không span); khai mà malformed = fail-closed, không khai = không kiểm (trace legacy) | JRXML flatten im lặng không có table component (lỗi 2026-12-27); printWhen bảng/nhóm, rowSpan tĩnh, colSpan detail bị nuốt khi lowering native (slice A) |
 
 ## Trace contract (adapter phải xuất)
 
@@ -193,6 +193,32 @@ export; mọi fixture/API/hand-written/seeded phải
 `label: ORACLE_ONLY` + `claimsDesignerProof: false`, gate fail nếu
 thiếu label hoặc claim designer. `saveReloadPublish` legacy một mình
 không còn là evidence.
+JRXML (RG-JRX-001, slice A): adapter xuất section `jrxml` từ JRXML
+thật (đếm `<component kind="table">`, không suy từ definition):
+
+```json
+{"jrxml": {"engine": "NATIVE",
+  "tags": ["dataset", "datasetRun", "componentElement", "table"],
+  "tableComponentCount": 2, "expectedTableComponentCount": 2,
+  "datasetCount": 2, "datasetRunCount": 2,
+  "printWhen": [{"owner": "table:lines", "scope": "TABLE"},
+                {"owner": "group:byCustomer", "scope": "GROUP"}],
+  "expectedPrintWhen": ["table:lines", "group:byCustomer"],
+  "rowSpan": {"detail:customer": 3},
+  "expectedRowSpan": {"detail:customer": 3},
+  "colSpan": {"detail:note": 2},
+  "expectedColSpan": {"detail:note": 2}}}
+```
+
+`expected*` lấy từ definition authored (số TABLE element, printWhen/
+span designer đặt); phần không có tiền tố `expected` đếm/đọc từ JRXML
+đã lowering. `printWhen`/`rowSpan`/`colSpan` nhận list owner string,
+list `{owner, ...}` hoặc map owner→giá trị; `tableComponents[]`/
+`counts.table` là alias của count và phải khớp nhau nếu cùng khai.
+Owner đặt tên ổn định theo element/group/band key (`table:<key>`,
+`group:<key>`, `detail:<columnKey>`, `band:<key>`) để differential
+FLATTEN↔NATIVE so được từng owner. Oracle differential slice A:
+`report-native-a-20261227/QA-ORACLE.md` (ngoài repo).
 
 ## Chạy gate
 

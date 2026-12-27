@@ -168,7 +168,10 @@ public final class ReportTableLayout {
         Map<String, List<String>> dynamicLeaves =
                 new LinkedHashMap<>();
         for (Map<String, Object> column : authored) {
-            checkCellContract(column, diagnostics);
+            checkCellContract(column, diagnostics,
+                    !"FLATTEN".equals(str(table.get("engine")))
+                            && !"DYNAMICJASPER".equals(
+                                    str(table.get("engine"))));
             if (Boolean.TRUE.equals(column.get("dynamic"))) {
                 ReportColumnLayout.Column template =
                         spec(column, sensitiveFields, cellPaddingMm, true,
@@ -381,7 +384,8 @@ public final class ReportTableLayout {
      *  spans), so anything above 1 is a design error here and in
      *  the validator, not a silently misaligned row. */
     private static void checkCellContract(Map<String, Object> column,
-            List<ReportColumnLayout.Diagnostic> diagnostics) {
+            List<ReportColumnLayout.Diagnostic> diagnostics,
+            boolean nativeSpan) {
         if (wrapMode(column) == null) {
             diagnostics.add(new ReportColumnLayout.Diagnostic(
                     "WRAP_MODE", -1, true,
@@ -397,7 +401,9 @@ public final class ReportTableLayout {
         for (String span : List.of("colSpan", "rowSpan")) {
             Object raw = column.get(span);
             if (raw != null && (!(raw instanceof Number n)
-                    || n.doubleValue() != 1)) {
+                    || n.doubleValue() != Math.floor(n.doubleValue())
+                    || n.doubleValue() < 1 || n.doubleValue() > 12
+                    || (!nativeSpan && n.doubleValue() != 1))) {
                 diagnostics.add(new ReportColumnLayout.Diagnostic(
                         "SPAN_UNSUPPORTED", -1, true,
                         "Gộp ô chi tiết theo cột/hàng chưa hỗ trợ; "

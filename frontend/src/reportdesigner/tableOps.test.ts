@@ -3,7 +3,8 @@ import { applyTableWizard, createEmptyReport } from "./designerModel";
 import { mm, type ReportDefinition, type TableColumn } from "./reportTypes";
 import {
   addTableColumn, applyTableStylePreset, deleteTableColumn,
-  moveTableColumn, repairTableReferences, tableOutline,
+  moveTableColumn, nativeSubDatasetName, nativeSubDatasetView,
+  nativeSubDatasetViews, repairTableReferences, tableOutline,
 } from "./tableOps";
 
 /** Invoice-like table: customer | item | qty | amount(+total),
@@ -175,5 +176,82 @@ describe("table column operations (slice G)", () => {
       "column:Khách hàng", "column:Tên hàng",
     ]);
     expect(nodes.find((n) => n.columnKey === "qty")?.depth).toBe(1);
+  });
+
+  it("native subDataset view: generated name, referenced fields"
+    + " only, params and row groups", () => {
+    const def = fixture();
+    def.groups = [{ key: "g_customer", field: "customer" }];
+    def.dataset.sort = [{ field: "customer", direction: "ASC" }];
+    def.parameters = [{ key: "fromDate", label: "Từ ngày",
+      type: "DATE", required: false }];
+    const element = def.bands.find((b) => b.type === "DETAIL")!
+      .elements[0];
+    const view = nativeSubDatasetView(def, element)!;
+    expect(view.name).toBe("__native_table_tbl");
+    // "note" is declared but unreferenced: not in the subDataset.
+    expect(view.fields.map((f) => f.key))
+      .toEqual(["customer", "item", "qty", "amount"]);
+    expect(view.parameters).toEqual([{ key: "fromDate",
+      label: "Từ ngày", type: "DATE" }]);
+    expect(view.groups).toEqual([{ key: "g_customer",
+      field: "customer", label: "Khách hàng" }]);
+    // Name sanitisation mirrors the server adapter.
+    expect(nativeSubDatasetName("tbl-1.x"))
+      .toBe("__native_table_tbl_1_x");
+    // Explicit FLATTEN/DYNAMICJASPER: no generated subDataset.
+    element.table!.engine = "FLATTEN";
+    expect(nativeSubDatasetView(def, element)).toBeNull();
+    element.table!.engine = "DYNAMICJASPER";
+    expect(nativeSubDatasetView(def, element)).toBeNull();
+    element.table!.engine = "NATIVE";
+    expect(nativeSubDatasetView(def, element)?.name)
+      .toBe("__native_table_tbl");
+  });
+
+  it("outline carries row groups + read-only subDataset tree;"
+    + " two tables get two views (slice A)", () => {
+    const def = fixture();
+    def.groups = [{ key: "g_customer", field: "customer" }];
+    def.parameters = [{ key: "fromDate", label: "Từ ngày",
+      type: "DATE", required: false }];
+    const detail = def.bands.find((b) => b.type === "DETAIL")!;
+    const second = JSON.parse(JSON.stringify(detail.elements[0]));
+    second.key = "tbl2";
+    def.bands.find((b) => b.type === "SUMMARY")!
+      .elements.push(second);
+    expect(nativeSubDatasetViews(def).map((v) => v.name))
+      .toEqual(["__native_table_tbl", "__native_table_tbl2"]);
+    const element = detail.elements[0];
+    const view = nativeSubDatasetView(def, element);
+    const nodes = tableOutline(element, {
+      header: "Đầu bảng", detail: "Chi tiết",
+      groupFooter: "Tổng nhóm", footer: "Chân bảng",
+    }, {
+      rowGroups: view!.groups, subDataset: view,
+      subDatasetLabels: { fields: "Trường", parameters: "Tham số" },
+    });
+    const rowGroup = nodes.find((n) => n.kind === "rowGroup");
+    expect(rowGroup).toMatchObject({ label: "Khách hàng",
+      detail: "customer" });
+    expect(rowGroup?.readOnly).toBeUndefined();
+    const subNodes = nodes.filter((n) => n.readOnly);
+    expect(subNodes.map((n) => `${n.kind}:${n.label}`)).toEqual([
+      "subDataset:__native_table_tbl",
+      "subDataset:Trường",
+      "subDatasetField:Khách hàng",
+      "subDatasetField:Tên hàng",
+      "subDatasetField:Số lượng",
+      "subDatasetField:Thành tiền",
+      "subDataset:Tham số",
+      "subDatasetParameter:Từ ngày",
+    ]);
+    expect(subNodes.find((n) => n.label === "Thành tiền")?.detail)
+      .toBe("amount · MONEY");
+    // Without extra the outline is unchanged (no generated nodes).
+    expect(tableOutline(element, {
+      header: "Đầu bảng", detail: "Chi tiết",
+      groupFooter: "Tổng nhóm", footer: "Chân bảng",
+    }).some((n) => n.readOnly)).toBe(false);
   });
 });

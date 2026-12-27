@@ -47,7 +47,7 @@ describe("report designer i18n", () => {
 
 /** Native-default slice 2026-12-27: engine labels name the
  *  default/fallback honestly in both locales, and every native
- *  capability reason has a VI+EN message that the central
+ *  capability reason (MERGE_ROWS_GROUP only after slice A) has a VI+EN message that the central
  *  dictionary actually resolves (no stale inline override). */
 describe("native table engine i18n", () => {
   const vi = messages.vi as Record<string, string>;
@@ -70,17 +70,7 @@ describe("native table engine i18n", () => {
       "reportDesigner.validateTableEngine",
       "reportDesigner.validateTableEngineMerge",
       "reportDesigner.validateTableEngineNative",
-      "reportDesigner.nativeUnsupportedMultipleTables",
-      "reportDesigner.nativeUnsupportedTableNotSoleDetailElement",
-      "reportDesigner.nativeUnsupportedMatrixBesideTable",
-      "reportDesigner.nativeUnsupportedCrosstabBesideTable",
-      "reportDesigner.nativeUnsupportedSubreportBesideTable",
       "reportDesigner.nativeUnsupportedMergeRowsGroup",
-      "reportDesigner.nativeUnsupportedDetailColSpan",
-      "reportDesigner.nativeUnsupportedDetailRowSpan",
-      "reportDesigner.nativeUnsupportedGroupBandElement",
-      "reportDesigner.nativeUnsupportedTablePrintWhen",
-      "reportDesigner.nativeUnsupportedGroupBandPrintWhen",
     ] as const;
     const placeholders = (text: string) =>
       [...text.matchAll(/\{(\d+)\}/g)].map((m) => m[1]).sort();

@@ -159,6 +159,16 @@ public final class JasperDesignCompiler {
     private JasperDesign nativeDesign;
     private JRDesignDataset nativeDataset;
     private String nativeColumnHeaderGroup;
+    /** Per-table native state for multiple tables (mục A): each
+     *  table owns its subdataset, synthetic column-header group
+     *  and merge-segment variable; the scalar fields above are
+     *  swapped to the table currently being lowered. */
+    private final Map<String, JRDesignDataset> nativeDatasets =
+            new LinkedHashMap<>();
+    private final Map<String, String> nativeColumnHeaderGroups =
+            new LinkedHashMap<>();
+    private final Map<String, String> nativeMergeSegments =
+            new LinkedHashMap<>();
     /** Dataset fields read by native free bands (title/page/
      *  summary/no-data FIELD, placeholder and printWhen): the main
      *  report fills one empty row, so those reads bind to
@@ -297,6 +307,10 @@ public final class JasperDesignCompiler {
         nativeDataset = null;
         nativeColumnHeaderGroup = null;
         nativeFooterVariables.clear();
+        nativeFooterRowHeights.clear();
+        nativeDatasets.clear();
+        nativeColumnHeaderGroups.clear();
+        nativeMergeSegments.clear();
         mergeSegmentVariable = null;
         columnHeaderGroupName = null;
         JasperDesign design = new JasperDesign();
@@ -338,7 +352,22 @@ public final class JasperDesignCompiler {
                 finalVariables, new LinkedHashMap<>(),
                 contentProfile == null ? Map.of() : contentProfile);
         if (nativeTableElement != null) {
-            addNativeDataset(ctx, definition, graph);
+            for (Map<String, Object> table
+                    : nativeTableElements(definition)) {
+                nativeTableElement = table;
+                nativeColumnHeaderGroup = null;
+                mergeSegmentVariable = null;
+                addNativeDataset(ctx, definition, graph);
+                nativeDatasets.put(str(table.get("key")),
+                        nativeDataset);
+                nativeColumnHeaderGroups.put(
+                        str(table.get("key")),
+                        nativeColumnHeaderGroup);
+                nativeMergeSegments.put(str(table.get("key")),
+                        mergeSegmentVariable);
+            }
+            nativeTableElement =
+                    nativeTableElements(definition).get(0);
             applyNativeBands(ctx, definition);
         } else {
             applyBands(ctx, definition, groups);
@@ -1826,6 +1855,12 @@ public final class JasperDesignCompiler {
             // would starve it until the end and print nothing.
             dataset.setIncrementType(IncrementTypeEnum.NONE);
             dataset.setResetType(DatasetResetTypeEnum.REPORT);
+            if (nativeTableElement != null && nativeDataset != null) {
+                // Beside a native table the main dataset is one
+                // empty row; collect from the table subdataset's
+                // authorised rows instead (mục A).
+                dataset.setDatasetRun(nativeDatasetRun(false));
+            }
             crosstab.setDataset(dataset);
             crosstab.setRepeatColumnHeaders(true);
             crosstab.setRepeatRowHeaders(true);
@@ -3829,6 +3864,9 @@ public final class JasperDesignCompiler {
             dataset.setIncrementType(IncrementTypeEnum.NONE);
             dataset.setResetType(DatasetResetTypeEnum.REPORT);
             dataset.setDataPreSorted(false);
+            if (nativeTableElement != null && nativeDataset != null) {
+                dataset.setDatasetRun(nativeDatasetRun(false));
+            }
             crosstab.setDataset(dataset);
             crosstab.setRepeatColumnHeaders(true);
             crosstab.setRepeatRowHeaders(true);
@@ -3979,12 +4017,15 @@ public final class JasperDesignCompiler {
         }
         Map<String, Object> nativeTable =
                 nativeTableElement(definition);
+        for (Map<String, Object> table
+                : nativeTableElements(definition)) {
+            addHidden(design, nativeRowsParameter(table),
+                    java.util.Collection.class);
+        }
         if (nativeTable != null) {
             // Renderer-owned authorised rows for the native table
             // subdataset; template authors cannot set hidden
             // parameters (allowlist in ReportParameters).
-            addHidden(design, nativeRowsParameter(nativeTable),
-                    java.util.Collection.class);
             // First-row values for native free bands (invoice
             // customer/invoiceCode in TITLE, grandTotal in
             // SUMMARY): typed like the dataset field they mirror
@@ -4222,9 +4263,11 @@ public final class JasperDesignCompiler {
     // falling back to the flatten compiler.
     // ---------------------------------------------------------------
 
-    public static Map<String, Object> nativeTableElement(
+    /** Every native table element in band order (mục A:
+     *  multiple tables, each with its own subdataset). */
+    public static List<Map<String, Object>> nativeTableElements(
             Map<String, Object> definition) {
-        Map<String, Object> found = null;
+        List<Map<String, Object>> found = new ArrayList<>();
         for (Map<String, Object> band
                 : list(definition == null ? null
                         : definition.get("bands"))) {
@@ -4238,15 +4281,17 @@ public final class JasperDesignCompiler {
                         != ReportTableEngine.NATIVE) {
                     continue;
                 }
-                if (found != null) {
-                    throw new IllegalArgumentException(
-                            "REPORT_NATIVE_TABLE: chỉ một bảng native"
-                                    + " trong một báo cáo ở lát spike");
-                }
-                found = element;
+                found.add(element);
             }
         }
         return found;
+    }
+
+    public static Map<String, Object> nativeTableElement(
+            Map<String, Object> definition) {
+        List<Map<String, Object>> all =
+                nativeTableElements(definition);
+        return all.isEmpty() ? null : all.get(0);
     }
 
     public static boolean isNativeTable(
@@ -4303,6 +4348,21 @@ public final class JasperDesignCompiler {
         }
         for (Map<String, Object> band
                 : list(definition.get("bands"))) {
+            if ("DETAIL".equals(str(band.get("type")))) {
+                // Elements beside a native table and the table
+                // printWhen read the first row like free bands.
+                for (Map<String, Object> element
+                        : list(band.get("elements"))) {
+                    collectDeclaredFieldRefs(
+                            map(element.get("printWhen")),
+                            declared, out);
+                    if (!"TABLE".equals(str(element.get("type")))) {
+                        collectNativeFreeElementFields(element,
+                                declared, out);
+                    }
+                }
+                continue;
+            }
             if (!NATIVE_FREE_BANDS.contains(str(band.get("type")))) {
                 continue;
             }
@@ -4336,15 +4396,16 @@ public final class JasperDesignCompiler {
             java.util.Set<String> declared,
             java.util.Set<String> out) {
         String type = str(element.get("type"));
+        collectDeclaredFieldRefs(map(element.get("printWhen")),
+                declared, out);
         if (java.util.Set.of("TABLE", "MATRIX", "CROSSTAB",
                         "SUBREPORT")
                 .contains(type)) {
-            // Refused by nativeAssertFreeElement; declaring
-            // first-row parameters for them would only mask that.
+            // Aggregate elements read authorised rows through
+            // their own datasetRun/hidden parameters; only their
+            // printWhen binds to the first row.
             return;
         }
-        collectDeclaredFieldRefs(map(element.get("printWhen")),
-                declared, out);
         if ("CONTAINER".equals(type)) {
             List<Map<String, Object>> children =
                     list(map(element.get("container"))
@@ -5173,7 +5234,23 @@ public final class JasperDesignCompiler {
             field.setKey(ReportGroupMerge.DETAIL_KEY_PREFIX
                     + node.key());
         }
-        return nativeCell(field, height);
+        DesignCell cell = nativeCell(field, height);
+        if (column.get("rowSpan") instanceof Number n
+                && n.intValue() > 1) {
+            // Static authored rowSpan: Jasper validates
+            // DesignCell.rowSpan against defined section rows
+            // (detail defines one), so a data-row span lowers
+            // to print-once-per-block;
+            // dynamic MERGE_ROWS stays supplement (mục B).
+            int span = n.intValue();
+            if (field.getPrintWhenExpression() == null) {
+                field.setPrintWhenExpression(expression(
+                        "($V{REPORT_COUNT} == null ? 1"
+                                + " : $V{REPORT_COUNT}.intValue())"
+                                + " % " + span + " == 1"));
+            }
+        }
+        return cell;
     }
 
     private int nativeFooterRowHeight(Ctx ctx,
@@ -5383,11 +5460,8 @@ public final class JasperDesignCompiler {
                                               Map<String, Object> band,
                                               NativeNode node,
                                               boolean collapseWhenBlank) {
-        if (band.get("printWhen") != null) {
-            throw new IllegalArgumentException(
-                    "REPORT_NATIVE_TABLE: printWhen dải nhóm chưa"
-                            + " map được sang bảng native");
-        }
+        // Group-band printWhen maps onto every element of the
+        // native group cell (subdataset row context), mục A.
         // Same canonical flow layout as flatten bands: authored
         // y is row order, rows stack, and the cell grows past
         // the authored band height when flow needs it.
@@ -5420,8 +5494,8 @@ public final class JasperDesignCompiler {
         for (Map<String, Object> element
                 : list(band.get("elements"))) {
             String type = str(element.get("type"));
-            if (!java.util.Set.of("TEXT", "FIELD", "PAGE_NUMBER")
-                    .contains(type)) {
+            if (java.util.Set.of("TABLE", "MATRIX", "CROSSTAB",
+                    "SUBREPORT").contains(type)) {
                 throw new IllegalArgumentException(
                         "REPORT_NATIVE_TABLE: phần tử " + type
                                 + " trong dải nhóm chưa map được"
@@ -5491,6 +5565,17 @@ public final class JasperDesignCompiler {
                 // of being printed over. Same-top elements do
                 // not move, so side-by-side fields keep place.
                 jr.setPositionType(PositionTypeEnum.FLOAT);
+            }
+        }
+        if (band.get("printWhen") != null) {
+            String printWhen = compileExpr(
+                    map(band.get("printWhen")));
+            for (Object element : cell.getElements()) {
+                JRDesignElement jr = (JRDesignElement) element;
+                if (jr.getPrintWhenExpression() == null) {
+                    jr.setPrintWhenExpression(
+                            expression(printWhen));
+                }
             }
         }
         if (collapseWhenBlank) {
@@ -5648,14 +5733,56 @@ public final class JasperDesignCompiler {
         }
     }
 
+    /** Wrap consecutive top leaves covered by an authored
+     *  detail colSpan into one column group whose detail cell
+     *  spans them (header/footer still recurse per leaf). */
+    private List<NativeNode> nativeDetailSpanWrappers(
+            List<NativeNode> top, List<NativeNode> leaves) {
+        List<NativeNode> out = new ArrayList<>();
+        int i = 0;
+        while (i < top.size()) {
+            NativeNode node = top.get(i);
+            int span = 1;
+            if (node.isLeaf() && node.columnDef() != null
+                    && node.columnDef().get("colSpan")
+                            instanceof Number n) {
+                span = Math.max(1, n.intValue());
+            }
+            if (span <= 1 || i + span > top.size()) {
+                out.add(node);
+                i++;
+                continue;
+            }
+            List<NativeNode> covered =
+                    new ArrayList<>(top.subList(i, i + span));
+            if (covered.stream().anyMatch(c -> !c.isLeaf())) {
+                out.add(node);
+                i++;
+                continue;
+            }
+            // StandardColumnGroup has no detail cell in Jasper
+            // 7.1.1, so the wrapper is one StandardColumn of the
+            // summed width carrying header/detail/footer cells
+            // over the spanned leaves (covered leaves' detail
+            // values are the span semantics: not printed).
+            int width = covered.stream()
+                    .mapToInt(NativeNode::widthPt).sum();
+            StandardColumn column = new StandardColumn();
+            column.setWidth(width);
+            out.add(new NativeNode(node.key(), node.start(),
+                    covered.get(covered.size() - 1).end(), width,
+                    column, node.leaf(), node.columnDef(), null,
+                    List.of()));
+            i += span;
+        }
+        return out;
+    }
+
     private JRDesignComponentElement nativeTableComponent(
             Ctx ctx, Map<String, Object> definition,
             Map<String, Object> table) {
-        if (table.get("printWhen") != null) {
-            throw new IllegalArgumentException(
-                    "REPORT_NATIVE_TABLE: printWhen bảng chưa map"
-                            + " được sang bảng native");
-        }
+        // Table printWhen maps to the componentElement
+        // printWhenExpression below (first-row bound), mục A.
         // Dynamic columns need no native special case: the shared
         // ReportTableLayout.parse below already expands the
         // template into one leaf per unbound, non-sensitive dataset
@@ -5664,18 +5791,8 @@ public final class JasperDesignCompiler {
         // stripped), and the native leaves are exactly those
         // expanded columns. Masking a dynamic leaf still prints
         // *** through the field taint in nativeDetailCell.
-        for (Map<String, Object> column
-                : list(map(table.get("table")).get("columns"))) {
-            for (String spanProp : List.of("colSpan", "rowSpan")) {
-                if (column.get(spanProp) instanceof Number n
-                        && n.intValue() > 1) {
-                    throw new IllegalArgumentException(
-                            "REPORT_NATIVE_TABLE: ô chi tiết gộp "
-                                    + spanProp
-                                    + " chưa hỗ trợ ở bảng native");
-                }
-            }
-        }
+        // Detail colSpan -> wrapper column group (below);
+        // static rowSpan -> DesignCell.rowSpan.
         ReportTableLayout.Parsed parsed = tableLayout(ctx, table);
         TableStyle style = tableStyle(table);
         String detailStyle = detailStyleName(ctx, table, style);
@@ -5684,6 +5801,7 @@ public final class JasperDesignCompiler {
         int sttOffset = pt(parsed.rowNumberMm()) > 0 ? 1 : 0;
         List<NativeNode> top = nativeRange(leaves, 0, leafCount,
                 parsed.result().spans(), sttOffset);
+        top = nativeDetailSpanWrappers(top, leaves);
         Map<String, Object> tableSpec = map(table.get("table"));
         // Cộng and Tổng cộng labels keep their own authored
         // colSpan: nested wrappers let the narrower label sit
@@ -5926,7 +6044,106 @@ public final class JasperDesignCompiler {
                         + rowHeightPt(table, "footer")));
         component.setStretchType(StretchTypeEnum.CONTAINER_HEIGHT);
         component.setKey("native-table:" + str(table.get("key")));
+        if (table.get("printWhen") != null) {
+            boolean previous = nativeFreeBand;
+            nativeFreeBand = true;
+            try {
+                component.setPrintWhenExpression(expression(
+                        compileExpr(map(table.get("printWhen")))));
+            } finally {
+                nativeFreeBand = previous;
+            }
+        }
         return component;
+    }
+
+    /** Swap scalar native state to one table (multiple tables). */
+    private void activateNativeTable(Map<String, Object> table) {
+        nativeTableElement = table;
+        nativeDataset = nativeDatasets.get(str(table.get("key")));
+        nativeColumnHeaderGroup =
+                nativeColumnHeaderGroups.get(str(table.get("key")));
+        mergeSegmentVariable =
+                nativeMergeSegments.get(str(table.get("key")));
+        nativeFooterVariables.clear();
+        nativeFooterRowHeights.clear();
+    }
+
+    /** Band containing native table(s) and/or beside elements:
+     *  stack in authored order, table components at solved
+     *  height, other elements as native free elements. Bands
+     *  without a table keep the shared flow band lowering. */
+    private JRDesignBand nativeBand(Ctx ctx,
+                                    Map<String, Object> band) {
+        boolean hasTable = list(band.get("elements")).stream()
+                .anyMatch(e -> "TABLE".equals(str(e.get("type")))
+                        && ReportTableEngine.ofTable(
+                                map(e.get("table")))
+                                == ReportTableEngine.NATIVE);
+        if (!hasTable && !"DETAIL".equals(str(band.get("type")))) {
+            return nativeFreeBand(ctx, band);
+        }
+        for (Map<String, Object> element
+                : list(band.get("elements"))) {
+            if (!"TABLE".equals(str(element.get("type")))) {
+                nativeAssertFreeElement(element);
+            }
+        }
+        JRDesignBand jr = new JRDesignBand();
+        jr.setSplitType(SplitTypeEnum.STRETCH);
+        if (band.get("printWhen") != null) {
+            nativeAssertFirstRowRefs(map(band.get("printWhen")),
+                    "printWhen dải");
+            boolean previous = nativeFreeBand;
+            nativeFreeBand = true;
+            try {
+                jr.setPrintWhenExpression(expression(
+                        compileExpr(map(band.get("printWhen")))));
+            } finally {
+                nativeFreeBand = previous;
+            }
+        }
+        int cursor = 0;
+        for (Map<String, Object> element
+                : list(band.get("elements"))) {
+            if ("TABLE".equals(str(element.get("type")))
+                    && ReportTableEngine.ofTable(
+                            map(element.get("table")))
+                            == ReportTableEngine.NATIVE) {
+                activateNativeTable(element);
+                var component = nativeTableComponent(ctx,
+                        ctx.definition(), element);
+                component.setY(cursor);
+                jr.addElement(component);
+                cursor += Math.max(1, component.getHeight());
+                continue;
+            }
+            // Beside element (text/crosstab/matrix/subreport/…):
+            // aggregate elements collect from the first native
+            // subdataset; field reads bind to the first row.
+            activateNativeTable(
+                    nativeTableElements(ctx.definition()).get(0));
+            boolean previous = nativeFreeBand;
+            nativeFreeBand = true;
+            try {
+                java.util.List<JRDesignElement> added =
+                        new ArrayList<>();
+                addElement(ctx, added::add, element, null);
+                int bottom = cursor;
+                for (JRDesignElement jrElement : added) {
+                    jrElement.setY(cursor + jrElement.getY());
+                    jr.addElement(jrElement);
+                    bottom = Math.max(bottom,
+                            jrElement.getY()
+                                    + jrElement.getHeight());
+                }
+                cursor = Math.max(cursor + 1, bottom);
+            } finally {
+                nativeFreeBand = previous;
+            }
+        }
+        jr.setHeight(Math.max(1, cursor));
+        return jr;
     }
 
     private void applyNativeBands(Ctx ctx,
@@ -5934,60 +6151,34 @@ public final class JasperDesignCompiler {
         JasperDesign design = ctx.design();
         List<Map<String, Object>> bands = list(definition.get("bands"));
         boolean detailSeen = false;
+        activateNativeTable(nativeTableElements(definition).get(0));
         for (Map<String, Object> band : bands) {
             String type = str(band.get("type"));
             switch (type == null ? "" : type) {
                 case "TITLE" -> design.setTitle(
-                        nativeFreeBand(ctx, band));
+                        nativeBand(ctx, band));
                 case "PAGE_HEADER" -> design.setPageHeader(
-                        nativeFreeBand(ctx, band));
+                        nativeBand(ctx, band));
                 case "PAGE_FOOTER" -> design.setPageFooter(
-                        nativeFreeBand(ctx, band));
+                        nativeBand(ctx, band));
                 case "SUMMARY" -> {
                     // Same closing order as FLATTEN: the native
                     // table footer (Cộng) prints inside the
                     // detail component, then the deferred final
                     // group note, then the authored SUMMARY
                     // closing (Tổng/Ghi chú/chữ ký).
-                    JRDesignBand summary = nativeFreeBand(ctx, band);
+                    JRDesignBand summary = nativeBand(ctx, band);
                     JRDesignBand note = deferredFinalNoteBand(ctx,
                             nativeTableElement, true);
                     design.setSummary(note == null ? summary
                             : mergeAuthoredBelow(note, summary));
                 }
                 case "NO_DATA" -> design.setNoData(
-                        nativeFreeBand(ctx, band));
+                        nativeBand(ctx, band));
                 case "DETAIL" -> {
-                    if (detailSeen) {
-                        throw new IllegalArgumentException(
-                                "REPORT_NATIVE_TABLE: nhiều dải"
-                                        + " chi tiết chưa hỗ trợ");
-                    }
                     detailSeen = true;
-                    List<Map<String, Object>> elements =
-                            list(band.get("elements"));
-                    if (elements.size() != 1
-                            || elements.get(0)
-                                    != nativeTableElement) {
-                        throw new IllegalArgumentException(
-                                "REPORT_NATIVE_TABLE: dải chi tiết"
-                                        + " chỉ chứa bảng native ở"
-                                        + " lát spike");
-                    }
-                    JRDesignBand jr = new JRDesignBand();
-                    var component = nativeTableComponent(ctx,
-                            definition, nativeTableElement);
-                    // Band height is the component's own solved
-                    // height (full header stack + detail +
-                    // footer); a single header row here left the
-                    // component reaching outside the band whenever
-                    // column groups or wrapped headers grew it.
-                    jr.setHeight(Math.max(1,
-                            component.getHeight()));
-                    jr.setSplitType(SplitTypeEnum.STRETCH);
-                    jr.addElement(component);
                     ((JRDesignSection) design.getDetailSection())
-                            .addBand(jr);
+                            .addBand(nativeBand(ctx, band));
                 }
                 case "GROUP_HEADER", "GROUP_FOOTER" -> {
                     // Mapped into native group rows by
@@ -5998,9 +6189,12 @@ public final class JasperDesignCompiler {
             }
         }
         if (!detailSeen) {
-            throw new IllegalArgumentException(
-                    "REPORT_NATIVE_TABLE: thiếu dải chi tiết chứa"
-                            + " bảng");
+            // Table(s) may live in title/summary bands (mục A);
+            // the empty main row still needs a detail band.
+            JRDesignBand empty = new JRDesignBand();
+            empty.setHeight(1);
+            ((JRDesignSection) design.getDetailSection())
+                    .addBand(empty);
         }
         if (design.getSummary() == null) {
             JRDesignBand note = deferredFinalNoteBand(ctx,
@@ -6067,14 +6261,14 @@ public final class JasperDesignCompiler {
     private void nativeAssertFreeElement(
             Map<String, Object> element) {
         String type = str(element.get("type"));
-        if (java.util.Set.of("TABLE", "MATRIX", "CROSSTAB",
-                        "SUBREPORT")
-                .contains(type)) {
+        if ("TABLE".equals(type)) {
             throw new IllegalArgumentException(
-                    "REPORT_NATIVE_TABLE: phần tử " + type
-                            + " ngoài bảng native chưa hỗ trợ"
-                            + " ở lát spike");
+                    "REPORT_NATIVE_TABLE: bảng lồng trong container"
+                            + " chưa hỗ trợ");
         }
+        // MATRIX/CROSSTAB collect from the native subdataset
+        // (datasetRun), SUBREPORT reads renderer hidden
+        // parameters: both print beside the table (mục A).
         nativeAssertFirstRowRefs(map(element.get("printWhen")),
                 "printWhen phần tử " + type);
         if ("CONTAINER".equals(type)) {

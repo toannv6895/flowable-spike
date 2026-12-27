@@ -201,7 +201,8 @@ export type TableColumn = {
   /** Header-label wrap, separate from the detail wrapMode;
    *  absent inherits wrapMode (legacy geometry unchanged). */
   headerWrapMode?: TableWrapMode;
-  /** Detail span above 1 is a design error (fail-closed); header
+  /** Detail-cell span (IR->native slice A: lowered natively as
+   *  the table cell columnSpan/rowSpan; absent = 1). Header
    *  spans use columnGroups, footer spans use footerLabel. */
   colSpan?: number;
   rowSpan?: number;

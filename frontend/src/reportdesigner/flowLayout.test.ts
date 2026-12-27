@@ -272,7 +272,11 @@ describe("native capability gate (designer mirror)", () => {
     expect(engineOf(migrateFlowLayout(def))).toBe("NATIVE");
   });
 
-  it("each unsupported shape names its reason", () => {
+  // IR->native slice A: every shape below is now lowered
+  // natively (own generated subDataset per table), so none of
+  // them is a gate reason any more and an absent engine stamps
+  // NATIVE, not FLATTEN.
+  it("slice A shapes are native-supported, stamp NATIVE", () => {
     const cases: [string, (def: ReportDefinition) => void][] = [
       ["MULTIPLE_TABLES", (def) => {
         const second = tableElement(undefined);
@@ -295,10 +299,6 @@ describe("native capability gate (designer mirror)", () => {
       ["SUBREPORT_BESIDE_TABLE", (def) => {
         def.bands.find((b) => b.type === "SUMMARY")!
           .elements.push(el("s", "SUBREPORT"));
-      }],
-      ["MERGE_ROWS_GROUP", (def) => {
-        def.groups = [{ key: "g", field: "item",
-          displayMode: "MERGE_ROWS" } as never];
       }],
       ["DETAIL_COL_SPAN", (def) => {
         def.bands.find((b) => b.type === "DETAIL")!
@@ -324,15 +324,27 @@ describe("native capability gate (designer mirror)", () => {
           printWhen: { kind: "LITERAL", value: true } as never });
       }],
     ];
-    for (const [reason, mutate] of cases) {
+    for (const [shape, mutate] of cases) {
       const def = gateDef();
       mutate(def);
-      expect(nativeUnsupportedReasons(def), reason)
-        .toEqual([reason]);
-      // Absent engine outside the gate stamps explicit FLATTEN.
-      expect(engineOf(migrateFlowLayout(def)), reason)
-        .toBe("FLATTEN");
+      expect(nativeUnsupportedReasons(def), shape).toEqual([]);
+      expect(engineOf(migrateFlowLayout(def)), shape)
+        .toBe("NATIVE");
     }
+  });
+
+  it("MERGE_ROWS_GROUP is the one remaining gate reason", () => {
+    const def = gateDef();
+    def.groups = [{ key: "g", field: "item",
+      displayMode: "MERGE_ROWS" } as never];
+    expect(nativeUnsupportedReasons(def))
+      .toEqual(["MERGE_ROWS_GROUP"]);
+    // Absent engine outside the gate stamps explicit FLATTEN.
+    expect(engineOf(migrateFlowLayout(def))).toBe("FLATTEN");
+    // No table: no native question, even with a merge group.
+    const noTable = createEmptyReport("merge-only", "Merge");
+    noTable.groups = def.groups;
+    expect(nativeUnsupportedReasons(noTable)).toEqual([]);
   });
 
   it("explicit engines are never rewritten by migration", () => {
@@ -355,26 +367,32 @@ describe("native capability gate (designer mirror)", () => {
     const explicit = gateDef();
     explicit.bands.find((b) => b.type === "DETAIL")!
       .elements[0].table!.engine = "NATIVE";
-    explicit.bands.find((b) => b.type === "SUMMARY")!
-      .elements.push(el("m", "MATRIX"));
+    explicit.groups = [{ key: "g", field: "item",
+      displayMode: "MERGE_ROWS" } as never];
     const issues = gateIssues(explicit);
     expect(issues).toHaveLength(1);
     expect(issues[0].severity).toBe("error");
-    expect(issues[0].message).toContain("ma trận cạnh bảng");
+    expect(issues[0].message).toContain("nhóm gom dòng");
     expect(issues[0].message).toContain("Dự phòng");
 
     // Absent (migration's call), explicit FLATTEN and supported
     // explicit NATIVE are not gate errors.
     const absent = gateDef();
-    absent.bands.find((b) => b.type === "SUMMARY")!
-      .elements.push(el("m", "MATRIX"));
+    absent.groups = [{ key: "g", field: "item",
+      displayMode: "MERGE_ROWS" } as never];
     expect(gateIssues(absent)).toEqual([]);
     const flatten = gateDef();
     flatten.bands.find((b) => b.type === "DETAIL")!
       .elements[0].table!.engine = "FLATTEN";
-    flatten.bands.find((b) => b.type === "SUMMARY")!
-      .elements.push(el("m", "MATRIX"));
+    flatten.groups = absent.groups;
     expect(gateIssues(flatten)).toEqual([]);
+    // Slice A: explicit NATIVE beside a matrix is supported now.
+    const beside = gateDef();
+    beside.bands.find((b) => b.type === "DETAIL")!
+      .elements[0].table!.engine = "NATIVE";
+    beside.bands.find((b) => b.type === "SUMMARY")!
+      .elements.push(el("m", "MATRIX"));
+    expect(gateIssues(beside)).toEqual([]);
     const supported = gateDef();
     supported.bands.find((b) => b.type === "DETAIL")!
       .elements[0].table!.engine = "NATIVE";
@@ -447,7 +465,7 @@ describe("native gate order/dedup/fallback-all (FE QA 2026-12-27)", () => {
     .filter((e) => e.type === "TABLE")
     .map((e) => e.table!.engine);
 
-  it("combined shapes: fixed server order, de-duplicated", () => {
+  it("combined slice A shapes + merge: only MERGE_ROWS_GROUP", () => {
     const def = gateDef();
     const detail = def.bands.find((b) => b.type === "DETAIL")!;
     detail.elements[0].table!.columns[0].colSpan = 2;
@@ -465,25 +483,27 @@ describe("native gate order/dedup/fallback-all (FE QA 2026-12-27)", () => {
       groupKey: "g", height: mm(8),
       elements: [el("img", "IMAGE")],
       printWhen: { kind: "LITERAL", value: true } as never });
-    // MULTIPLE_TABLES replaces TABLE_NOT_SOLE_DETAIL_ELEMENT;
-    // the second MATRIX adds no duplicate reason.
-    expect(nativeUnsupportedReasons(def)).toEqual([
-      "MULTIPLE_TABLES", "MATRIX_BESIDE_TABLE",
-      "CROSSTAB_BESIDE_TABLE", "MERGE_ROWS_GROUP",
-      "DETAIL_COL_SPAN", "DETAIL_ROW_SPAN", "GROUP_BAND_ELEMENT",
-      "TABLE_PRINT_WHEN", "GROUP_BAND_PRINT_WHEN",
-    ]);
+    // Slice A shapes (2 tables, matrix x2 + crosstab beside,
+    // spans, group-band element + printWhen, table printWhen)
+    // are all native now; only the merge group refuses, once.
+    expect(nativeUnsupportedReasons(def))
+      .toEqual(["MERGE_ROWS_GROUP"]);
+    // Same combined shape without the merge group: supported,
+    // and migration stamps BOTH absent tables NATIVE.
+    def.groups = [];
+    expect(nativeUnsupportedReasons(def)).toEqual([]);
+    expect(enginesOf(migrateFlowLayout(def)))
+      .toEqual(["NATIVE", "NATIVE"]);
   });
 
-  it("matrix nested in a container still counts as beside", () => {
+  it("matrix nested in a container beside table is native", () => {
     const def = gateDef();
     def.bands.find((b) => b.type === "SUMMARY")!.elements.push(
       el("box", "CONTAINER", { container: {
         children: [el("m", "MATRIX")],
       } }));
-    expect(nativeUnsupportedReasons(def))
-      .toEqual(["MATRIX_BESIDE_TABLE"]);
-    expect(enginesOf(migrateFlowLayout(def))).toEqual(["FLATTEN"]);
+    expect(nativeUnsupportedReasons(def)).toEqual([]);
+    expect(enginesOf(migrateFlowLayout(def))).toEqual(["NATIVE"]);
   });
 
   it("group bands of TEXT/FIELD/PAGE_NUMBER stay native", () => {
@@ -501,16 +521,26 @@ describe("native gate order/dedup/fallback-all (FE QA 2026-12-27)", () => {
     expect(enginesOf(migrateFlowLayout(def))).toEqual(["NATIVE"]);
   });
 
-  it("migration stamps EVERY absent table FLATTEN, idempotent,"
-    + " input untouched", () => {
+  it("migration stamps EVERY absent table NATIVE (slice A),"
+    + " idempotent, input untouched", () => {
     const def = gateDef();
     const second = tableElement(undefined);
     second.key = "t2";
     def.bands.find((b) => b.type === "SUMMARY")!
       .elements.push(second);
     const once = migrateFlowLayout(def);
-    expect(enginesOf(once)).toEqual(["FLATTEN", "FLATTEN"]);
+    expect(enginesOf(once)).toEqual(["NATIVE", "NATIVE"]);
     expect(enginesOf(migrateFlowLayout(once)))
+      .toEqual(["NATIVE", "NATIVE"]);
+    // With a merge group the same two tables stamp FLATTEN.
+    const merged = gateDef();
+    const mergedSecond = tableElement(undefined);
+    mergedSecond.key = "t2";
+    merged.bands.find((b) => b.type === "SUMMARY")!
+      .elements.push(mergedSecond);
+    merged.groups = [{ key: "g", field: "item",
+      displayMode: "MERGE_ROWS" } as never];
+    expect(enginesOf(migrateFlowLayout(merged)))
       .toEqual(["FLATTEN", "FLATTEN"]);
     // Migration clones: the authored definition keeps absent
     // engines until the migrated copy is saved.
@@ -543,8 +573,8 @@ describe("native gate order/dedup/fallback-all (FE QA 2026-12-27)", () => {
       expect(mergeIssues[0].message).toContain("Dự phòng");
     });
 
-  it("explicit NATIVE x2 tables: one gate issue, EN message"
-    + " resolved", () => {
+  it("explicit NATIVE x2 tables + merge: one gate issue, EN"
+    + " message resolved", () => {
     const def = gateDef();
     def.bands.find((b) => b.type === "DETAIL")!
       .elements[0].table!.engine = "NATIVE";
@@ -553,13 +583,15 @@ describe("native gate order/dedup/fallback-all (FE QA 2026-12-27)", () => {
     second.table!.engine = "NATIVE";
     def.bands.find((b) => b.type === "SUMMARY")!
       .elements.push(second);
+    def.groups = [{ key: "g", field: "item",
+      displayMode: "MERGE_ROWS" } as never];
     try {
       setLocale("en");
       const issues = validateLocal(def)
         .filter((i) => i.code === "REPORT_TABLE_ENGINE");
       expect(issues).toHaveLength(1);
       expect(issues[0].message)
-        .toContain("more than one table");
+        .toContain("a merged-rows group");
       expect(issues[0].message).toContain("Fallback");
       expect(issues[0].message).not.toContain("{0}");
     } finally {

@@ -40,7 +40,8 @@ public enum ReportTableEngine {
         }
     }
 
-    /** The single table element using {@code engine}, or null. */
+    /** First table element using {@code engine}, or null
+     *  (multiple native tables are supported, mục A). */
     public static Map<String, Object> tableElement(
             Map<String, Object> definition,
             ReportTableEngine engine) {
@@ -55,12 +56,9 @@ public enum ReportTableEngine {
                 if (ofTable(map(element.get("table"))) != engine) {
                     continue;
                 }
-                if (found != null) {
-                    throw new IllegalArgumentException(
-                            "REPORT_TABLE_ENGINE: chỉ một bảng "
-                                    + engine + " trong một báo cáo");
+                if (found == null) {
+                    found = element;
                 }
-                found = element;
             }
         }
         return found;
@@ -109,15 +107,29 @@ public enum ReportTableEngine {
         if (tables.isEmpty()) {
             return List.of();
         }
+        // Mục A (2026-12-27): printWhen, static rowSpan, detail
+        // colSpan wrapper, group-band elements, multiple tables
+        // and crosstab/matrix/subreport beside the table all lower
+        // to Jasper native now; only dynamic MERGE_ROWS rowspan
+        // (semantics Jasper lacks) stays on the FLATTEN fallback.
         List<String> reasons = new ArrayList<>();
-        if (tables.size() > 1) {
-            reasons.add("MULTIPLE_TABLES");
-        } else if (!isSoleDetailElement(bands, tables.get(0))) {
-            reasons.add("TABLE_NOT_SOLE_DETAIL_ELEMENT");
-        }
-        for (String type : BESIDE_TABLE_TYPES) {
-            if (beside.contains(type)) {
-                reasons.add(type + "_BESIDE_TABLE");
+        for (Map<String, Object> band : bands) {
+            for (Map<String, Object> element
+                    : list(band.get("elements"))) {
+                String type = str(element.get("type"));
+                if ("MAP".equals(type)
+                        && map(element.get("map"))
+                                .get("regionField") == null
+                        && !reasons.contains("MAP_COORDINATE")) {
+                    reasons.add("MAP_COORDINATE");
+                }
+                if ("SPARKLINE".equals(type)
+                        && map(element.get("sparkline"))
+                                .get("valueField") == null
+                        && !reasons.contains(
+                                "SPARKLINE_EXPRESSION")) {
+                    reasons.add("SPARKLINE_EXPRESSION");
+                }
             }
         }
         for (Map<String, Object> group
@@ -126,61 +138,6 @@ public enum ReportTableEngine {
                 reasons.add("MERGE_ROWS_GROUP");
                 break;
             }
-        }
-        boolean colSpan = false;
-        boolean rowSpan = false;
-        boolean tablePrintWhen = false;
-        for (Map<String, Object> table : tables) {
-            if (table.get("printWhen") != null) {
-                tablePrintWhen = true;
-            }
-            for (Map<String, Object> column
-                    : list(map(table.get("table")).get("columns"))) {
-                if (column.get("colSpan") instanceof Number n
-                        && n.doubleValue() > 1) {
-                    colSpan = true;
-                }
-                if (column.get("rowSpan") instanceof Number n
-                        && n.doubleValue() > 1) {
-                    rowSpan = true;
-                }
-            }
-        }
-        if (colSpan) {
-            reasons.add("DETAIL_COL_SPAN");
-        }
-        if (rowSpan) {
-            reasons.add("DETAIL_ROW_SPAN");
-        }
-        boolean groupBandElement = false;
-        boolean groupPrintWhen = false;
-        for (Map<String, Object> band : bands) {
-            String type = str(band.get("type"));
-            if (!"GROUP_HEADER".equals(type)
-                    && !"GROUP_FOOTER".equals(type)) {
-                continue;
-            }
-            if (band.get("printWhen") != null) {
-                groupPrintWhen = true;
-            }
-            for (Map<String, Object> element
-                    : list(band.get("elements"))) {
-                String elementType = str(element.get("type"));
-                if (elementType == null
-                        || !GROUP_BAND_ELEMENT_TYPES.contains(
-                                elementType)) {
-                    groupBandElement = true;
-                }
-            }
-        }
-        if (groupBandElement) {
-            reasons.add("GROUP_BAND_ELEMENT");
-        }
-        if (tablePrintWhen) {
-            reasons.add("TABLE_PRINT_WHEN");
-        }
-        if (groupPrintWhen) {
-            reasons.add("GROUP_BAND_PRINT_WHEN");
         }
         return List.copyOf(reasons);
     }

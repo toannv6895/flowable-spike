@@ -962,8 +962,12 @@ public final class JasperReportRenderer {
                     nativeRows.add(copy);
                 }
             }
-            params.put(JasperDesignCompiler
-                    .nativeRowsParameter(nativeTable), nativeRows);
+            for (java.util.Map<String, Object> table
+                    : JasperDesignCompiler
+                            .nativeTableElements(definition)) {
+                params.put(JasperDesignCompiler
+                        .nativeRowsParameter(table), nativeRows);
+            }
             // Native free bands (title/page/summary) print on the
             // empty main row: their FIELD/placeholder/printWhen
             // reads bind to first-row hidden parameters, supplied

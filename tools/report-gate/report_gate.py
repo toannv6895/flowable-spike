@@ -1722,6 +1722,181 @@ def check_sample_provenance(trace: dict[str, Any],
                 "-> publish evidence"))
 
 
+def _jrxml_count(value: Any) -> int | None:
+    """A declared JRXML count: int >= 0, or None when malformed.
+
+    bool is not a count; a float/string count is a broken adapter,
+    never something to coerce silently (fail-closed)."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if value >= 0 else None
+
+
+def _jrxml_table_count(jrxml: dict[str, Any],
+                       out: list[Finding]) -> int | None:
+    """Native table components actually in the JRXML, when declared.
+
+    Canonical: jrxml.tableComponentCount. Aliases an adapter may
+    emit instead: tableComponents[] (its length), counts.table /
+    tagCounts.table. Several sources must agree; a contradiction
+    is a broken trace, not a choice. None = count not declared
+    (legacy tags-only trace; presence of the table tag then only
+    proves count >= 1, never an exact multiple-table count)."""
+    found: dict[str, int] = {}
+    if "tableComponentCount" in jrxml:
+        count = _jrxml_count(jrxml["tableComponentCount"])
+        if count is None:
+            out.append(Finding(
+                "RG-JRX-001", "major",
+                "jrxml.tableComponentCount is not an int >= 0: "
+                f"{jrxml['tableComponentCount']!r} (fail-closed)"))
+        else:
+            found["tableComponentCount"] = count
+    components = jrxml.get("tableComponents")
+    if isinstance(components, list):
+        found["tableComponents"] = len(components)
+    elif components is not None:
+        count = _jrxml_count(components)
+        if count is None:
+            out.append(Finding(
+                "RG-JRX-001", "major",
+                "jrxml.tableComponents is neither a list nor an "
+                f"int >= 0: {components!r} (fail-closed)"))
+        else:
+            found["tableComponents"] = count
+    for section in ("counts", "tagCounts"):
+        counts = jrxml.get(section)
+        if isinstance(counts, dict) and "table" in counts:
+            count = _jrxml_count(counts["table"])
+            if count is None:
+                out.append(Finding(
+                    "RG-JRX-001", "major",
+                    f"jrxml.{section}.table is not an int >= 0: "
+                    f"{counts['table']!r} (fail-closed)"))
+            else:
+                found[f"{section}.table"] = count
+    if len(set(found.values())) > 1:
+        out.append(Finding(
+            "RG-JRX-001", "major",
+            "JRXML table component count sources disagree: "
+            + ", ".join(f"{k}={v}" for k, v in sorted(found.items()))
+            + " (contradictory trace, fail-closed)"))
+        return None
+    return next(iter(found.values()), None)
+
+
+def _jrxml_owners(value: Any, label: str,
+                  out: list[Finding]) -> dict[str, Any] | None:
+    """Normalize an authored-semantics declaration to owner -> value.
+
+    Accepted shapes (adapter freedom, one meaning): a list of
+    owner strings (value True), a list of {owner|key|id, ...}
+    dicts, or a dict owner -> value. Anything else, an entry
+    without an owner, or one owner declared twice with different
+    values is malformed and fails closed. Returns None when the
+    section is absent (not declared = not checked)."""
+    if value is None:
+        return None
+    entries: list[tuple[str, Any]] = []
+    if isinstance(value, dict):
+        entries = [(str(k), v) for k, v in value.items()]
+    elif isinstance(value, list):
+        for item in value:
+            if isinstance(item, str):
+                entries.append((item, True))
+            elif isinstance(item, dict):
+                owner = item.get("owner") or item.get("key") \
+                    or item.get("id")
+                if not owner:
+                    out.append(Finding(
+                        "RG-JRX-001", "major",
+                        f"jrxml.{label} entry without owner/key/id: "
+                        f"{item!r} (fail-closed)"))
+                    continue
+                entries.append((str(owner), item))
+            else:
+                out.append(Finding(
+                    "RG-JRX-001", "major",
+                    f"jrxml.{label} entry is neither owner string "
+                    f"nor object: {item!r} (fail-closed)"))
+    else:
+        out.append(Finding(
+            "RG-JRX-001", "major",
+            f"jrxml.{label} must be a list or owner map, got "
+            f"{value!r} (fail-closed)"))
+        return {}
+    owners: dict[str, Any] = {}
+    for owner, item in entries:
+        if not owner.strip():
+            out.append(Finding(
+                "RG-JRX-001", "major",
+                f"jrxml.{label} entry with blank owner "
+                "(fail-closed)"))
+            continue
+        if owner in owners and owners[owner] != item:
+            out.append(Finding(
+                "RG-JRX-001", "major",
+                f"jrxml.{label} owner {owner!r} declared twice "
+                "with different values (fail-closed)"))
+            continue
+        owners[owner] = item
+    return owners
+
+
+def _jrxml_spans(jrxml: dict[str, Any], field: str,
+                 out: list[Finding]) -> dict[str, int] | None:
+    """Authored rowSpan/colSpan per owner, spans > 1 only.
+
+    JRXML writes rowSpan="1" on every native cell, so span == 1
+    is the no-span default and normalizes away; an expected span
+    > 1 met by an actual 1 is therefore a missing span. A span
+    that is not an int >= 1 is malformed (fail-closed)."""
+    raw = jrxml.get(field)
+    if raw is None:
+        raw = jrxml.get(field + "s")
+    owners = _jrxml_owners(raw, field, out)
+    if owners is None:
+        return None
+    spans: dict[str, int] = {}
+    for owner, item in owners.items():
+        value = item.get(field) if isinstance(item, dict) else item
+        if isinstance(value, bool) or not isinstance(value, int) \
+                or value < 1:
+            out.append(Finding(
+                "RG-JRX-001", "major",
+                f"jrxml.{field} owner {owner!r} span is not an "
+                f"int >= 1: {value!r} (fail-closed)"))
+            continue
+        if value > 1:
+            spans[owner] = value
+    return spans
+
+
+def _jrxml_expected_spans(jrxml: dict[str, Any], field: str,
+                          out: list[Finding]) -> dict[str, int] | None:
+    expected = {k: v for k, v in jrxml.items()
+                if k.lower() == f"expected{field}".lower()
+                or k.lower() == f"expected{field}s".lower()}
+    if not expected:
+        return None
+    merged: dict[str, Any] = {}
+    for key, value in expected.items():
+        merged.update(_jrxml_owners(value, key, out) or {})
+    spans: dict[str, int] = {}
+    for owner, item in merged.items():
+        value = item.get(field) if isinstance(item, dict) else item
+        if isinstance(value, bool) or not isinstance(value, int) \
+                or value < 1:
+            out.append(Finding(
+                "RG-JRX-001", "major",
+                f"expected {field} owner {owner!r} span is not an "
+                f"int >= 1: {value!r} (fail-closed)"))
+            continue
+        if value > 1:
+            spans[owner] = value
+    return spans
+
+
 def check_jrxml_native(trace: dict[str, Any],
                        out: list[Finding]) -> None:
     """RG-JRX-001: native is the default table engine.
@@ -1729,24 +1904,47 @@ def check_jrxml_native(trace: dict[str, Any],
     A trace carrying a jrxml{} section for engine=NATIVE (or with
     no engine declared, which means NATIVE) must prove the JRXML
     contains a real JasperReports table component:
-    dataset + datasetRun + component(table). FLATTEN
-    JRXML is legal only as an explicitly declared fallback
-    (jrxml.explicitFallback=true); silent flatten fails.
-    """
+    dataset + datasetRun + component(table), and a declared
+    tableComponentCount >= 1 (== expectedTableComponentCount
+    when the definition's table count is declared, so multiple
+    tables cannot collapse into one component). FLATTEN JRXML is
+    legal only as an explicitly declared fallback
+    (jrxml.explicitFallback=true) with no native table component;
+    silent flatten fails. An unknown engine fails closed.
+
+    Authored semantics, when declared in the trace, must survive
+    lowering on every engine: jrxml.printWhen[] owners must
+    match expectedPrintWhen[] exactly (table/group/band/element
+    printWhen neither dropped nor invented; internal JRXML
+    printWhenExpression guards are not authored entries and the
+    adapter must not list them), and jrxml.rowSpan/colSpan per
+    owner must match expectedRowSpan/expectedColSpan exactly
+    (span 1 = no span). Declared-but-malformed fails closed;
+    undeclared sections are not checked (legacy traces)."""
     jrxml = trace.get("jrxml")
     if not isinstance(jrxml, dict):
         return
     engine = str(jrxml.get("engine") or trace.get("engine")
                  or "NATIVE").upper()
     tags = {str(t) for t in jrxml.get("tags", [])}
-    if engine == "FLATTEN":
+    count = _jrxml_table_count(jrxml, out)
+    if engine not in ("NATIVE", "FLATTEN", "DYNAMICJASPER"):
+        out.append(Finding(
+            "RG-JRX-001", "major",
+            f"Unknown JRXML engine {engine!r} "
+            "(NATIVE|FLATTEN|DYNAMICJASPER, fail-closed)"))
+    elif engine == "FLATTEN":
         if not jrxml.get("explicitFallback"):
             out.append(Finding(
                 "RG-JRX-001", "major",
                 "FLATTEN JRXML without explicitFallback=true: "
                 "flatten is fallback-only, native is default"))
-        return
-    if engine == "NATIVE":
+        if count:
+            out.append(Finding(
+                "RG-JRX-001", "major",
+                f"FLATTEN JRXML declares {count} native table "
+                "component(s); engine label contradicts the JRXML"))
+    elif engine == "NATIVE":
         required = {"dataset", "datasetRun",
                     "componentElement", "table"}
         missing = sorted(required - tags)
@@ -1755,6 +1953,95 @@ def check_jrxml_native(trace: dict[str, Any],
                 "RG-JRX-001", "major",
                 "NATIVE JRXML missing table component tags: "
                 + ", ".join(missing)))
+        if count is not None and count < 1:
+            out.append(Finding(
+                "RG-JRX-001", "major",
+                "NATIVE JRXML tableComponentCount="
+                f"{count} (< 1): no native table component, "
+                "whatever the tags claim"))
+        expected = None
+        for key in ("expectedTableComponentCount",
+                    "expectedTableCount"):
+            if key in jrxml:
+                expected = _jrxml_count(jrxml[key])
+                if expected is None:
+                    out.append(Finding(
+                        "RG-JRX-001", "major",
+                        f"jrxml.{key} is not an int >= 0: "
+                        f"{jrxml[key]!r} (fail-closed)"))
+                break
+        if expected is not None:
+            if expected < 1:
+                out.append(Finding(
+                    "RG-JRX-001", "major",
+                    "NATIVE JRXML expectedTableComponentCount="
+                    f"{expected} (< 1): a native table report "
+                    "declares at least one table"))
+            elif count is None:
+                out.append(Finding(
+                    "RG-JRX-001", "major",
+                    "NATIVE JRXML declares expectedTableComponent"
+                    f"Count={expected} but no actual table "
+                    "component count to prove it (fail-closed)"))
+            elif count != expected:
+                out.append(Finding(
+                    "RG-JRX-001", "major",
+                    f"NATIVE JRXML tableComponentCount={count} != "
+                    f"expected {expected}: authored tables "
+                    "collapsed, dropped or duplicated in lowering"))
+        # Each native table runs its own dataset: fewer dataset /
+        # datasetRun than table components means tables share one
+        # row stream (cross-table row bleed).
+        for key in ("datasetCount", "datasetRunCount"):
+            if key in jrxml and count:
+                declared = _jrxml_count(jrxml[key])
+                if declared is None or declared < count:
+                    out.append(Finding(
+                        "RG-JRX-001", "major",
+                        f"NATIVE JRXML {key}={jrxml[key]!r} < "
+                        f"tableComponentCount={count}: each native "
+                        "table needs its own dataset/datasetRun"))
+    # Authored printWhen / spans: checked on every engine when
+    # declared, so an explicit FLATTEN fallback cannot silently
+    # drop semantics the native path would have kept.
+    actual_pw = _jrxml_owners(jrxml.get("printWhen"),
+                              "printWhen", out)
+    expected_pw = _jrxml_owners(jrxml.get("expectedPrintWhen"),
+                                "expectedPrintWhen", out)
+    if expected_pw is not None:
+        actual_owners = set(actual_pw or {})
+        for owner in sorted(set(expected_pw) - actual_owners):
+            out.append(Finding(
+                "RG-JRX-001", "major",
+                f"Authored printWhen dropped in JRXML lowering: "
+                f"{owner!r} (expectedPrintWhen has it, "
+                "jrxml.printWhen does not)"))
+        for owner in sorted(actual_owners - set(expected_pw)):
+            out.append(Finding(
+                "RG-JRX-001", "major",
+                f"JRXML printWhen invented in lowering: {owner!r} "
+                "(not in expectedPrintWhen; internal guards must "
+                "not be listed as authored printWhen)"))
+    for field in ("rowSpan", "colSpan"):
+        actual = _jrxml_spans(jrxml, field, out)
+        expected_spans = _jrxml_expected_spans(jrxml, field, out)
+        if expected_spans is None:
+            continue
+        actual = actual or {}
+        for owner, span in sorted(expected_spans.items()):
+            if actual.get(owner) != span:
+                out.append(Finding(
+                    "RG-JRX-001", "major",
+                    f"Authored {field}={span} for {owner!r} not "
+                    f"in JRXML (actual {actual.get(owner, 1)}): "
+                    "span dropped or resized in lowering"))
+        for owner, span in sorted(actual.items()):
+            if owner not in expected_spans:
+                out.append(Finding(
+                    "RG-JRX-001", "major",
+                    f"JRXML {field}={span} for {owner!r} invented "
+                    "in lowering (not in expected"
+                    f"{field[0].upper() + field[1:]})"))
 
 
 CHECKS = (check_row_geometry, check_overlap, check_order_and_boundaries,

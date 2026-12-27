@@ -1726,6 +1726,10 @@ button.rd-field:disabled { cursor: default; opacity: .65; }
 /* Slice G: table outline nodes, column actions, wizard style presets. */
 .rd-tree-table-node { font-size: 12px; }
 .rd-tree-table-node.hidden-col { opacity: 0.55; }
+.rd-tree-readonly { cursor: default; color: var(--ds-text-muted); }
+.rd-tree-readonly:hover { background: transparent; }
+.rd-subdataset { margin: 8px 0; }
+.rd-subdataset p { margin: 2px 0; overflow-wrap: anywhere; }
 .rd-column-actions {
   display: flex; gap: 2px; align-items: center;
   padding: 2px 0;

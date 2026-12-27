@@ -1,7 +1,8 @@
 import {
   DEFAULT_TABLE_FONT_PT, mm,
-  type ColumnGroup, type ReportDefinition, type ReportElement,
-  type TableColumn, type TableProps, type TableStyleProps,
+  type ColumnGroup, type Expression, type ReportDefinition,
+  type ReportElement, type TableColumn, type TableProps,
+  type TableStyleProps,
 } from "./reportTypes";
 
 /**
@@ -320,7 +321,8 @@ export function moveTableColumn(
 /* ------------------------------------------------------------------ */
 
 export type TableOutlineNode = {
-  kind: "section" | "columnGroup" | "column";
+  kind: "section" | "columnGroup" | "column" | "rowGroup"
+    | "subDataset" | "subDatasetField" | "subDatasetParameter";
   /** Stable node id within the table element. */
   id: string;
   label: string;
@@ -328,7 +330,114 @@ export type TableOutlineNode = {
   section?: "header" | "detail" | "groupFooter" | "footer";
   columnKey?: string;
   hidden?: boolean;
+  /** Secondary text (field key/type, group field, dataset name). */
+  detail?: string;
+  /** Generated structure the designer shows but cannot edit
+   *  (the native subDataset and its fields/parameters). */
+  readOnly?: boolean;
 };
+
+/* ------------------------------------------------------------------ */
+/* Native subDataset view (read-only, IR->native slice A)              */
+/* ------------------------------------------------------------------ */
+
+/** Generated subDataset name for one native table element,
+ *  mirroring the server adapter exactly
+ *  (JasperDesignCompiler.nativeDatasetName): the element key
+ *  with every non [A-Za-z0-9_] character folded to "_". */
+export function nativeSubDatasetName(elementKey: string): string {
+  return `__native_table_${elementKey.replace(/[^A-Za-z0-9_]/g, "_")}`;
+}
+
+export type NativeSubDatasetView = {
+  elementKey: string;
+  /** Generated dataset name, e.g. __native_table_tbl_1. */
+  name: string;
+  /** Dataset fields the table reads (column/footer/group-footer
+   *  expression refs, group fields, sort fields), in dataset
+   *  declaration order. Unreferenced fields are not listed: the
+   *  server only declares required + group fields. */
+  fields: { key: string; label: string; type: string }[];
+  /** Authored report parameters passed into the subDataset. */
+  parameters: { key: string; label: string; type: string }[];
+  /** Row groups lowered into the subDataset, outermost first. */
+  groups: { key: string; label: string; field: string }[];
+};
+
+function collectFieldRefs(
+  expr: Expression | undefined, out: Set<string>,
+): void {
+  if (!expr) return;
+  const node = expr as Expression & { args?: Expression[] };
+  if ((node.kind === "FIELD"
+      || (node.kind as string) === "AGGREGATE") && node.ref) {
+    out.add(node.ref);
+  }
+  for (const arg of node.args ?? []) collectFieldRefs(arg, out);
+}
+
+/** Read-only view of the subDataset the server generates for a
+ *  native table. Null for a non-table element or an explicit
+ *  FLATTEN/DYNAMICJASPER engine (no such generated dataset);
+ *  an absent engine counts as native (migration stamps it). */
+export function nativeSubDatasetView(
+  def: ReportDefinition, element: ReportElement,
+): NativeSubDatasetView | null {
+  const table = element.table;
+  if (element.type !== "TABLE" || !table) return null;
+  if (table.engine !== undefined && table.engine !== "NATIVE") {
+    return null;
+  }
+  const refs = new Set<string>();
+  for (const column of table.columns) {
+    collectFieldRefs(column.expression, refs);
+    collectFieldRefs(column.footerExpression, refs);
+    collectFieldRefs(column.groupFooterExpression, refs);
+  }
+  const groups = (def.groups ?? []).map((group) => ({
+    key: group.key, field: group.field,
+    label: group.label
+      ?? def.dataset.fields.find((f) => f.key === group.field)
+        ?.label ?? group.field,
+  }));
+  for (const group of groups) refs.add(group.field);
+  for (const sort of def.dataset.sort ?? []) refs.add(sort.field);
+  const declared = [...def.dataset.fields,
+    ...(def.dataset.detail?.fields ?? [])];
+  return {
+    elementKey: element.key,
+    name: nativeSubDatasetName(element.key),
+    fields: declared.filter((f) => refs.has(f.key))
+      .map((f) => ({ key: f.key, label: f.label, type: f.type })),
+    parameters: (def.parameters ?? []).map((param) => ({
+      key: param.key, label: param.label, type: param.type,
+    })),
+    groups,
+  };
+}
+
+/** Every native table's subDataset view, in band/element order,
+ *  descending into containers (slice A: multiple tables each
+ *  get their own generated subDataset). */
+export function nativeSubDatasetViews(
+  def: ReportDefinition,
+): NativeSubDatasetView[] {
+  const views: NativeSubDatasetView[] = [];
+  const walk = (element: ReportElement) => {
+    const view = nativeSubDatasetView(def, element);
+    if (view) views.push(view);
+    if (element.type === "CONTAINER") {
+      const children = element.container?.children?.length
+        ? element.container.children
+        : element.container?.elements ?? [];
+      for (const child of children) walk(child);
+    }
+  };
+  for (const band of def.bands) {
+    for (const element of band.elements) walk(element);
+  }
+  return views;
+}
 
 /**
  * Outline nodes for one table element: header/detail/group-footer/
@@ -339,6 +448,13 @@ export type TableOutlineNode = {
 export function tableOutline(
   element: ReportElement,
   sectionLabels: Record<string, string>,
+  extra?: {
+    /** Row groups (def.groups) shown as table children. */
+    rowGroups?: { key: string; label: string; field: string }[];
+    /** Generated native subDataset, shown read-only. */
+    subDataset?: NativeSubDatasetView | null;
+    subDatasetLabels?: { fields: string; parameters: string };
+  },
 ): TableOutlineNode[] {
   const table = element.table;
   if (!table) return [];
@@ -387,6 +503,41 @@ export function tableOutline(
       nodes.push({ kind: "column", id: `column:${column.key}`,
         depth: 0, label: column.label, columnKey: column.key,
         hidden: column.visible === false });
+    }
+  }
+  for (const group of extra?.rowGroups ?? []) {
+    nodes.push({ kind: "rowGroup", id: `rowGroup:${group.key}`,
+      depth: 0, label: group.label, detail: group.field });
+  }
+  const sub = extra?.subDataset;
+  if (sub) {
+    nodes.push({ kind: "subDataset", id: `subDataset:${sub.name}`,
+      depth: 0, label: sub.name, readOnly: true });
+    if (sub.fields.length > 0) {
+      nodes.push({ kind: "subDataset",
+        id: `subDataset:${sub.name}:fields`, depth: 1,
+        label: extra?.subDatasetLabels?.fields ?? sub.name,
+        readOnly: true });
+      for (const field of sub.fields) {
+        nodes.push({ kind: "subDatasetField",
+          id: `subDataset:${sub.name}:field:${field.key}`,
+          depth: 2, label: field.label,
+          detail: `${field.key} · ${field.type}`,
+          readOnly: true });
+      }
+    }
+    if (sub.parameters.length > 0) {
+      nodes.push({ kind: "subDataset",
+        id: `subDataset:${sub.name}:parameters`, depth: 1,
+        label: extra?.subDatasetLabels?.parameters ?? sub.name,
+        readOnly: true });
+      for (const param of sub.parameters) {
+        nodes.push({ kind: "subDatasetParameter",
+          id: `subDataset:${sub.name}:parameter:${param.key}`,
+          depth: 2, label: param.label,
+          detail: `${param.key} · ${param.type}`,
+          readOnly: true });
+      }
     }
   }
   return nodes;

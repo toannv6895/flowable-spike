@@ -62,7 +62,8 @@ import {
 } from "./ReportMedia";
 import { buildGroupRowPlan, displayModeOf } from "./groupDisplay";
 import {
-  addTableColumn, deleteTableColumn, moveTableColumn, tableOutline,
+  addTableColumn, deleteTableColumn, moveTableColumn,
+  nativeSubDatasetView, nativeSubDatasetViews, tableOutline,
   type TableOpResult,
 } from "./tableOps";
 import { parseRichText } from "./elementRender";
@@ -2195,7 +2196,33 @@ export default function ReportDesigner({
                       detail: t("reportTable.outlineDetail"),
                       groupFooter: t("reportTable.outlineGroupFooter"),
                       footer: t("reportTable.outlineFooter"),
-                    }).map((node) => (
+                    }, (() => {
+                      const sub = nativeSubDatasetView(value, element);
+                      return {
+                        rowGroups: (value.groups ?? []).map((g) => ({
+                          key: g.key, field: g.field,
+                          label: g.label ?? fieldLabel(value, g.field),
+                        })),
+                        subDataset: sub,
+                        subDatasetLabels: {
+                          fields: t('reportDesigner.subDatasetFields'),
+                          parameters:
+                            t('reportDesigner.subDatasetParameters'),
+                        },
+                      };
+                    })()).map((node) => node.readOnly ? (
+                    <div key={node.id} role="treeitem"
+                      aria-readonly="true"
+                      className="rd-tree-row rd-tree-table-node rd-tree-readonly"
+                      style={{ paddingLeft: 36 + node.depth * 14 }}
+                      title={node.detail
+                        ? `${node.label} · ${node.detail}`
+                        : node.label}>
+                      <span className="rd-field-name">{node.label}</span>
+                      <small>{node.detail
+                        ?? t('reportDesigner.subDataset')}</small>
+                    </div>
+                  ) : (
                     <button key={node.id} type="button" role="treeitem"
                       aria-selected={active && node.columnKey != null
                         && node.columnKey === tableColumnKey}
@@ -2209,18 +2236,28 @@ export default function ReportDesigner({
                         if (node.columnKey) {
                           setTableColumnKey(node.columnKey);
                           setTableLevel("column");
+                          setPropTab("content");
+                        } else if (node.kind === "rowGroup") {
+                          setTableLevel("table");
+                          setPropTab("layout");
                         } else if (node.section === "header"
                             || node.section === "footer"
                             || node.section === "groupFooter") {
                           setTableLevel("headerFooter");
+                          setPropTab("content");
                         } else {
                           setTableLevel("column");
+                          setPropTab("content");
                         }
-                        setPropTab("content");
                       }}>
                       <span className="rd-field-name">{node.label}</span>
                       {node.kind === "columnGroup" && (
                         <small>{t("reportTable.groups")}</small>
+                      )}
+                      {node.kind === "rowGroup" && (
+                        <small>
+                          {t('reportDesigner.outlineRowGroup')}
+                        </small>
                       )}
                     </button>
                   ))}
@@ -3666,6 +3703,9 @@ export default function ReportDesigner({
                     onChange={(engine) =>
                       patchTable({ engine })} />
                 ))}
+                {expressionRow(t('reportDesigner.printWhen'),
+                  primary.printWhen,
+                  (expr) => patchPrimary({ printWhen: expr }))}
                 <div className="rd-prop-subhead">
                   {t("reportTable.row")}
                 </div>
@@ -3975,6 +4015,26 @@ export default function ReportDesigner({
                     aria-label={t("reportTable.flex")}
                     onChange={(v) => patchColumn(selectedIndex, {
                       flexWeight: v ?? undefined })} />
+                ))}
+                {propRow(t('reportDesigner.columnColSpan'), (
+                  <InputNumber size="small" className="rd-grow"
+                    min={1} step={1} precision={0}
+                    max={Math.max(1,
+                      columns.length - selectedIndex)}
+                    disabled={locked}
+                    value={selected.colSpan ?? 1}
+                    aria-label={t('reportDesigner.columnColSpan')}
+                    onChange={(v) => patchColumn(selectedIndex, {
+                      colSpan: v && v > 1 ? v : undefined })} />
+                ))}
+                {propRow(t('reportDesigner.columnRowSpan'), (
+                  <InputNumber size="small" className="rd-grow"
+                    min={1} max={100} step={1} precision={0}
+                    disabled={locked}
+                    value={selected.rowSpan ?? 1}
+                    aria-label={t('reportDesigner.columnRowSpan')}
+                    onChange={(v) => patchColumn(selectedIndex, {
+                      rowSpan: v && v > 1 ? v : undefined })} />
                 ))}
                 {propRow(t("reportTable.shrinkPriority"), (
                   <Select size="small" className="rd-grow"
@@ -6301,6 +6361,29 @@ export default function ReportDesigner({
           </Button>,
         ]}>
         <p>{t('reportDesigner.jrxmlHint')}</p>
+        {nativeSubDatasetViews(value).map((sub) => (
+          <div key={sub.name} className="rd-subdataset"
+            data-subdataset={sub.name}>
+            <div className="rd-group-title">
+              {t('reportDesigner.subDataset')}: {sub.name}
+            </div>
+            <p className="rd-muted">
+              {t('reportDesigner.subDatasetFields')}:{" "}
+              {sub.fields.length > 0
+                ? sub.fields.map((f) =>
+                  `${f.label} (${f.key} · ${f.type})`).join(", ")
+                : t('reportDesigner.nonePlaceholder')}
+            </p>
+            <p className="rd-muted">
+              {t('reportDesigner.subDatasetParameters')}:{" "}
+              {sub.parameters.length > 0
+                ? sub.parameters.map((param) =>
+                  `${param.label} (${param.key} · ${param.type})`)
+                  .join(", ")
+                : t('reportDesigner.nonePlaceholder')}
+            </p>
+          </div>
+        ))}
         <Input.TextArea readOnly value={jrxmlText} rows={16}
           aria-label={t('reportDesigner.jrxmlTitle')} />
         {jrxmlNotes.map((note) => (

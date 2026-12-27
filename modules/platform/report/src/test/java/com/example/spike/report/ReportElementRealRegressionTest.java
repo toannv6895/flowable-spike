@@ -193,7 +193,7 @@ class ReportElementRealRegressionTest {
                                                         "region"))))))))));
         List<String> codes = validator.validate(def).stream()
                 .map(e -> e.code()).toList();
-        assertEquals(2, codes.stream()
+        assertEquals(1, codes.stream()
                 .filter("REPORT_ELEMENT_PLACEMENT"::equals).count());
 
         Map<String, Object> nested = def(List.of(

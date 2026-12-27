@@ -264,29 +264,25 @@ class ReportJrxmlServiceTest {
     }
 
     @Test
-    void absentEngineOutsideNativeGateExportsFlattenJrxml() {
+    void absentEngineGroupPrintWhenExportsNativeJrxml() {
         var exported = service.exportJrxml(
                 groupPrintWhenDefinition(null));
-        assertEquals("FLATTEN", exported.engine());
-        assertFalse(exported.jrxml().contains(
+        assertEquals("NATIVE", exported.engine());
+        assertTrue(exported.jrxml().contains(
                         "<component kind=\"table\""),
-                "unsupported absent engine lowers as fallback");
+                "group printWhen lowers native (mục A)");
         var imported = service.importJrxml(exported.jrxml());
-        assertEquals("FLATTEN", imported.inventory().get("engine"));
-        assertEquals("FLATTEN", embeddedEngine(imported.definition()));
+        assertEquals("NATIVE", imported.inventory().get("engine"));
+        assertEquals("NATIVE", embeddedEngine(imported.definition()));
     }
 
     @Test
-    void explicitNativeOutsideGateRefusesJrxmlExport() {
-        var refused = assertThrows(
-                ReportJrxmlService.JrxmlRefused.class,
-                () -> service.exportJrxml(
-                        groupPrintWhenDefinition("NATIVE")));
-        assertTrue(refused.errors().stream().anyMatch(e ->
-                "REPORT_TABLE_ENGINE".equals(e.code())
-                        && e.message().contains(
-                                "GROUP_BAND_PRINT_WHEN")),
-                refused.errors().toString());
+    void explicitNativeGroupPrintWhenExportsJrxml() {
+        var exported = service.exportJrxml(
+                groupPrintWhenDefinition("NATIVE"));
+        assertEquals("NATIVE", exported.engine());
+        assertTrue(exported.jrxml().contains(
+                "<component kind=\"table\""));
     }
 
     @Test
@@ -380,16 +376,19 @@ class ReportJrxmlServiceTest {
                 "<component kind=\"table\""),
                 "dynamic native table in JRXML");
 
-        // A native shape the component cannot express (table
-        // printWhen) is a refused design file, not a raw error.
+        // MERGE_ROWS explicit NATIVE is outside the gate: a
+        // refused design file, not a raw error.
         Map<String, Object> unsupported = definition("NATIVE");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> mergeGroup = (Map<String, Object>)
+                ((List<?>) unsupported.get("groups")).get(0);
+        mergeGroup.put("displayMode", "MERGE_ROWS");
         @SuppressWarnings("unchecked")
         Map<String, Object> tableEl = (Map<String, Object>)
                 ((List<Map<String, Object>>)
                         ((List<Map<String, Object>>) unsupported
                                 .get("bands")).get(2)
                                 .get("elements")).get(0);
-        tableEl.put("printWhen", fld("customer"));
         assertThrows(ReportJrxmlService.JrxmlRefused.class,
                 () -> service.exportJrxml(unsupported));
     }
