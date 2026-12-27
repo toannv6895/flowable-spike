@@ -40,12 +40,13 @@ ci/deploy-staging.sh status
 | 3 | credential-scan | fail-closed, không in giá trị; xem mục dưới |
 | 4 | arch-index | `tools/arch/check-index --check` |
 | 5 | module-tests / full-tests | tier `module`: test của các module có test riêng (`-am`); tier `full`/`release`: toàn bộ `mvn test` + tổng hợp surefire |
-| 6 | arch-gate | ratchet + DependencyGraphTest + check-index (script của cây nguồn) |
-| 7 | backend-package | `mvn -pl app -am package -DskipTests` |
-| 8 | frontend-build / frontend-tests | `npm ci` + `vite build`; vitest + ratchet baseline |
-| 9 | artifact + artifact-verify | bundle tgz: `app.jar` + `frontend/dist` + `release.json` + `SHA256SUMS`, kèm `.sha256` sidecar; verify giải nén kiểm cả hai checksum + nội dung bắt buộc |
-| 10 | deploy-staging | symlink release, health `/actuator/health`, tự rollback nếu health fail |
-| 11 | rollback-drill | (tuỳ chọn) deploy bản thứ hai rồi rollback về bản đầu, verify health |
+| 6 | report-gate | seeded benchmark 21 mutation + lint trace oracle FLATTEN/NATIVE/DYNAMICJASPER (`tools/report-gate`, 19 rule RG-*) |
+| 8 | arch-gate | ratchet + DependencyGraphTest + check-index (script của cây nguồn) |
+| 8 | backend-package | `mvn -pl app -am package -DskipTests` |
+| 9 | frontend-build / frontend-tests | `npm ci` + `vite build`; vitest + ratchet baseline |
+| 10 | artifact + artifact-verify | bundle tgz: `app.jar` + `frontend/dist` + `release.json` + `SHA256SUMS`, kèm `.sha256` sidecar; verify giải nén kiểm cả hai checksum + nội dung bắt buộc |
+| 11 | deploy-staging | symlink release, health `/actuator/health`, tự rollback nếu health fail |
+| 12 | rollback-drill | (tuỳ chọn) deploy bản thứ hai rồi rollback về bản đầu, verify health |
 
 Exit code: `0` PASS, `1` cổng FAIL, `2` BLOCKED (môi trường).
 `manifest.json` + `logs/summary.tsv` là bằng chứng của mỗi vòng.
