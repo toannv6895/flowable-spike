@@ -659,6 +659,13 @@ public final class ReportFlowLayout {
         layout.put("version", LAYOUT_VERSION);
         layout.put("mode", "FLOW");
         out.put("layout", layout);
+        // Native capability gate, read once on the authored
+        // shape: an absent table engine stamps NATIVE only when
+        // the table component can express the definition, else
+        // explicit FLATTEN so the stored definition says which
+        // fallback prints. Explicit engines are never rewritten.
+        boolean nativeSupported = ReportTableEngine
+                .nativeUnsupportedReasons(out).isEmpty();
         for (Map<String, Object> group : list(out.get("groups"))) {
             group.put("pageBreakPolicy",
                     effectivePolicy(out, group));
@@ -675,7 +682,7 @@ public final class ReportFlowLayout {
                     element.put("y", mm(y));
                 }
                 if ("TABLE".equals(str(element.get("type")))) {
-                    migrateTable(element);
+                    migrateTable(element, nativeSupported);
                 }
             }
             // Grow to flow content, never shrink: a detail band
@@ -687,7 +694,8 @@ public final class ReportFlowLayout {
         return out;
     }
 
-    private static void migrateTable(Map<String, Object> element) {
+    private static void migrateTable(Map<String, Object> element,
+                                     boolean nativeSupported) {
         Map<String, Object> table = map(element.get("table"));
         if (table.isEmpty()) {
             return;
@@ -698,6 +706,15 @@ public final class ReportFlowLayout {
         // shrinkPriority stays absent when unauthored: the
         // solver derives it from the bound field type, and
         // stamping a derived tier would freeze that derivation.
+        // Native Jasper table is the default print path inside
+        // its capability gate. Stamp an absent engine explicitly
+        // (NATIVE when supported, FLATTEN when the component
+        // cannot express the definition); an authored engine —
+        // FLATTEN fallback, NATIVE or DYNAMICJASPER — is never
+        // rewritten, so an explicit NATIVE outside the gate
+        // reaches the validator as authored and errors there.
+        table.putIfAbsent("engine",
+                nativeSupported ? "NATIVE" : "FLATTEN");
         table.putIfAbsent("widthMode", "CONTENT");
         Map<String, Object> style = new LinkedHashMap<>(
                 map(table.get("style")));

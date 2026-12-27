@@ -1722,6 +1722,41 @@ def check_sample_provenance(trace: dict[str, Any],
                 "-> publish evidence"))
 
 
+def check_jrxml_native(trace: dict[str, Any],
+                       out: list[Finding]) -> None:
+    """RG-JRX-001: native is the default table engine.
+
+    A trace carrying a jrxml{} section for engine=NATIVE (or with
+    no engine declared, which means NATIVE) must prove the JRXML
+    contains a real JasperReports table component:
+    dataset + datasetRun + component(table). FLATTEN
+    JRXML is legal only as an explicitly declared fallback
+    (jrxml.explicitFallback=true); silent flatten fails.
+    """
+    jrxml = trace.get("jrxml")
+    if not isinstance(jrxml, dict):
+        return
+    engine = str(jrxml.get("engine") or trace.get("engine")
+                 or "NATIVE").upper()
+    tags = {str(t) for t in jrxml.get("tags", [])}
+    if engine == "FLATTEN":
+        if not jrxml.get("explicitFallback"):
+            out.append(Finding(
+                "RG-JRX-001", "major",
+                "FLATTEN JRXML without explicitFallback=true: "
+                "flatten is fallback-only, native is default"))
+        return
+    if engine == "NATIVE":
+        required = {"dataset", "datasetRun",
+                    "componentElement", "table"}
+        missing = sorted(required - tags)
+        if missing:
+            out.append(Finding(
+                "RG-JRX-001", "major",
+                "NATIVE JRXML missing table component tags: "
+                + ", ".join(missing)))
+
+
 CHECKS = (check_row_geometry, check_overlap, check_order_and_boundaries,
           check_merge, check_text_and_width, check_rows_and_totals,
           check_provenance_and_anchor, check_security,
@@ -1730,7 +1765,7 @@ CHECKS = (check_row_geometry, check_overlap, check_order_and_boundaries,
           check_carried_forward, check_balances, check_crosstabs,
           check_aging, check_amount_in_words, check_codes,
           check_signature, check_cell_borders,
-          check_sample_provenance)
+          check_sample_provenance, check_jrxml_native)
 
 
 def lint(trace: dict[str, Any]) -> list[Finding]:

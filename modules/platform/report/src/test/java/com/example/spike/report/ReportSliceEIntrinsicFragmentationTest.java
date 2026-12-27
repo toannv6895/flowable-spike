@@ -21,6 +21,7 @@ import com.example.spike.report.domain.ReportFragmentationPlanner.Policy;
 import com.example.spike.report.domain.ReportIntrinsicSizing;
 
 import net.sf.jasperreports.engine.JRPrintElement;
+import net.sf.jasperreports.engine.JRPrintFrame;
 import net.sf.jasperreports.engine.JRPrintText;
 import net.sf.jasperreports.engine.JasperPrint;
 
@@ -249,6 +250,9 @@ class ReportSliceEIntrinsicFragmentationTest {
         tableEl.put("key", "lines"); tableEl.put("type", "TABLE");
         tableEl.put("x", mm(0)); tableEl.put("y", mm(0));
         tableEl.put("width", mm(186)); tableEl.put("height", mm(6));
+        // Fragmentation/pagination oracle is flatten
+        // lowering; absent defaults to NATIVE now.
+        table.putIfAbsent("engine", "FLATTEN");
         tableEl.put("table", table);
         def.put("bands", List.of(
                 band("title", "TITLE", null, 12, List.of(
@@ -302,12 +306,30 @@ class ReportSliceEIntrinsicFragmentationTest {
         return out;
     }
 
+    /** Native table cells live inside JRPrintFrame: recurse
+     *  so content assertions see them under the absent=NATIVE
+     *  default as well as flatten. Frame-child coordinates
+     *  stay frame-relative; geometry oracles stamp FLATTEN
+     *  or accumulate offsets instead. */
+    private static void collectTexts(
+            List<JRPrintElement> elements,
+            List<JRPrintText> out) {
+        for (JRPrintElement element : elements) {
+            if (element instanceof JRPrintText text) {
+                out.add(text);
+            } else if (element instanceof JRPrintFrame frame) {
+                collectTexts(frame.getElements(), out);
+            }
+        }
+    }
+
     private static List<String> markers(JasperPrint print) {
         List<String> out = new ArrayList<>();
         for (var page : print.getPages()) {
-            for (JRPrintElement e : page.getElements()) {
-                if (e instanceof JRPrintText t
-                        && t.getFullText().startsWith("ROW-")) {
+            List<JRPrintText> texts = new ArrayList<>();
+            collectTexts(page.getElements(), texts);
+            for (JRPrintText t : texts) {
+                if (t.getFullText().startsWith("ROW-")) {
                     out.add(t.getFullText().split(" ")[0]);
                 }
             }
@@ -319,12 +341,8 @@ class ReportSliceEIntrinsicFragmentationTest {
         int pairs = 0;
         for (var page : print.getPages()) {
             List<JRPrintText> texts = new ArrayList<>();
-            for (JRPrintElement e : page.getElements()) {
-                if (e instanceof JRPrintText t
-                        && !t.getFullText().isBlank()) {
-                    texts.add(t);
-                }
-            }
+            collectTexts(page.getElements(), texts);
+            texts.removeIf(t -> t.getFullText().isBlank());
             for (int i = 0; i < texts.size(); i++) {
                 for (int j = i + 1; j < texts.size(); j++) {
                     JRPrintText a = texts.get(i);
@@ -361,21 +379,25 @@ class ReportSliceEIntrinsicFragmentationTest {
             assertEquals(0, overlapPairs(print),
                     policy + " overlap phai 0");
             long footers = print.getPages().stream()
-                    .flatMap(p -> p.getElements().stream())
-                    .filter(e -> e instanceof JRPrintText t
-                            && t.getFullText()
-                                    .startsWith("Cộng chứng từ"))
+                    .flatMap(p -> {
+                        List<JRPrintText> texts =
+                                new ArrayList<>();
+                        collectTexts(p.getElements(), texts);
+                        return texts.stream();
+                    })
+                    .filter(t -> t.getFullText()
+                            .startsWith("Cộng chứng từ"))
                     .count();
             assertEquals(2, footers, policy + " du 2 footer master");
             for (var page : print.getPages()) {
-                boolean hasRow = page.getElements().stream()
-                        .anyMatch(e -> e instanceof JRPrintText t
-                                && t.getFullText()
-                                        .startsWith("ROW-"));
-                boolean hasHeader = page.getElements().stream()
-                        .anyMatch(e -> e instanceof JRPrintText t
-                                && t.getFullText()
-                                        .contains("Tên hàng"));
+                List<JRPrintText> pageTexts = new ArrayList<>();
+                collectTexts(page.getElements(), pageTexts);
+                boolean hasRow = pageTexts.stream()
+                        .anyMatch(t -> t.getFullText()
+                                .startsWith("ROW-"));
+                boolean hasHeader = pageTexts.stream()
+                        .anyMatch(t -> t.getFullText()
+                                .contains("Tên hàng"));
                 assertTrue(!hasRow || hasHeader,
                         policy + " trang detail phai lap header cot");
             }

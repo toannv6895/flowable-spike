@@ -390,7 +390,9 @@ export type TableProps = {
   /** CONTENT (default): widths redistribute by measured data;
    *  AUTHORED: canvas widths print as authored. */
   widthMode?: "CONTENT" | "AUTHORED";
-  /** Table lowering engine; absent = FLATTEN (incumbent). */
+  /** Table lowering engine; absent stamps NATIVE when the native
+   *  capability gate supports the definition, else explicit
+   *  FLATTEN at migration. Explicit engines are never rewritten. */
   engine?: "FLATTEN" | "NATIVE" | "DYNAMICJASPER";
   headerMode?: TableHeaderMode;
   /** SUMMARY grand total once (default), PAGE repeats the footer

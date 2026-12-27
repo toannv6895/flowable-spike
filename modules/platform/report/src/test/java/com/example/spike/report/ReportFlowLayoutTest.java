@@ -22,6 +22,7 @@ import com.example.spike.report.domain.ReportDefinitionValidator;
 import com.example.spike.report.domain.ReportFlowLayout;
 
 import net.sf.jasperreports.engine.JRPrintElement;
+import net.sf.jasperreports.engine.JRPrintFrame;
 import net.sf.jasperreports.engine.JRPrintText;
 import net.sf.jasperreports.engine.JasperPrint;
 import tools.jackson.core.type.TypeReference;
@@ -113,16 +114,34 @@ class ReportFlowLayoutTest {
         return rows;
     }
 
+    /** Text with page-absolute origin: native table cells
+     *  are frame-relative, so overlap/order oracles must
+     *  accumulate frame offsets (absent defaults to NATIVE). */
+    private record PlacedText(JRPrintText text, int x, int y) {
+    }
+
+    private static void collectPlaced(
+            List<JRPrintElement> elements, int offsetX,
+            int offsetY, List<PlacedText> out) {
+        for (JRPrintElement element : elements) {
+            int x = offsetX + element.getX();
+            int y = offsetY + element.getY();
+            if (element instanceof JRPrintText text
+                    && text.getFullText() != null
+                    && !text.getFullText().isBlank()) {
+                out.add(new PlacedText(text, x, y));
+            } else if (element instanceof JRPrintFrame frame) {
+                collectPlaced(frame.getElements(), x, y, out);
+            }
+        }
+    }
+
     static List<JRPrintText> texts(JasperPrint print) {
         List<JRPrintText> out = new ArrayList<>();
         for (var page : print.getPages()) {
-            for (JRPrintElement el : page.getElements()) {
-                if (el instanceof JRPrintText t
-                        && t.getFullText() != null
-                        && !t.getFullText().isBlank()) {
-                    out.add(t);
-                }
-            }
+            List<PlacedText> placed = new ArrayList<>();
+            collectPlaced(page.getElements(), 0, 0, placed);
+            placed.forEach(pl -> out.add(pl.text()));
         }
         return out;
     }
@@ -150,27 +169,24 @@ class ReportFlowLayoutTest {
         assertEquals("R120-120", found.get(found.size() - 1));
         // Zero text overlap per page.
         for (var page : print.getPages()) {
-            List<JRPrintText> pageTexts = new ArrayList<>();
-            for (JRPrintElement el : page.getElements()) {
-                if (el instanceof JRPrintText t
-                        && t.getFullText() != null
-                        && !t.getFullText().isBlank()) {
-                    pageTexts.add(t);
-                }
-            }
+            List<PlacedText> pageTexts = new ArrayList<>();
+            collectPlaced(page.getElements(), 0, 0, pageTexts);
             for (int i = 0; i < pageTexts.size(); i++) {
                 for (int j = i + 1; j < pageTexts.size(); j++) {
-                    JRPrintText a = pageTexts.get(i);
-                    JRPrintText b = pageTexts.get(j);
-                    int ox = Math.min(a.getX() + a.getWidth(),
-                            b.getX() + b.getWidth())
-                            - Math.max(a.getX(), b.getX());
-                    int oy = Math.min(a.getY() + a.getHeight(),
-                            b.getY() + b.getHeight())
-                            - Math.max(a.getY(), b.getY());
+                    PlacedText a = pageTexts.get(i);
+                    PlacedText b = pageTexts.get(j);
+                    int ox = Math.min(
+                            a.x() + a.text().getWidth(),
+                            b.x() + b.text().getWidth())
+                            - Math.max(a.x(), b.x());
+                    int oy = Math.min(
+                            a.y() + a.text().getHeight(),
+                            b.y() + b.text().getHeight())
+                            - Math.max(a.y(), b.y());
                     assertFalse(ox > 2 && oy > 2,
-                            "overlap p: " + a.getFullText() + " x "
-                                    + b.getFullText());
+                            "overlap p: " + a.text().getFullText()
+                                    + " x "
+                                    + b.text().getFullText());
                 }
             }
         }

@@ -18,6 +18,7 @@ import com.example.spike.report.domain.DynamicJasperReportCompiler;
 import com.example.spike.report.domain.JasperDesignCompiler;
 import com.example.spike.report.domain.ReportContentHash;
 import com.example.spike.report.domain.ReportDefinitionValidator;
+import com.example.spike.report.domain.ReportFlowLayout;
 import com.example.spike.report.domain.ReportTableEngine;
 
 import net.sf.jasperreports.engine.JRException;
@@ -118,6 +119,16 @@ public final class ReportJrxmlService {
      * the file is the design artifact, not a data export.
      */
     public ExportResult exportJrxml(Map<String, Object> definition) {
+        // Migrate first, like save/render: an absent table engine
+        // stamps NATIVE inside the capability gate or explicit
+        // FLATTEN outside it, so the exported file, its embedded
+        // canonical definition, hash and engine property all say
+        // the same engine that lowered it. An explicit NATIVE
+        // outside the gate is never rewritten and the validator
+        // refuses it below with REPORT_TABLE_ENGINE.
+        if (definition != null) {
+            definition = ReportFlowLayout.migrate(definition);
+        }
         List<ReportValidationError> errors =
                 validator.validate(definition);
         if (!errors.isEmpty()) {
@@ -145,6 +156,17 @@ public final class ReportJrxmlService {
             throw new JrxmlRefused(
                     "Dữ liệu bị che quyền đang nuôi tổng hợp/nhóm: "
                             + masked.nodeIds());
+        } catch (IllegalArgumentException
+                | IllegalStateException unsupported) {
+            // Compiler fail-closed surface (e.g. a native-table
+            // shape the component cannot express): a refused
+            // design file with a friendly message, not a raw
+            // compiler code or a 500.
+            throw new JrxmlRefused(
+                    "Định nghĩa dùng tính năng chưa hỗ trợ xuất"
+                            + " JRXML; hãy điều chỉnh thiết kế hoặc"
+                            + " xuất PDF/Excel/Word",
+                    unsupported);
         } catch (JRException e) {
             throw new JrxmlRefused(
                     "Không tạo được tệp JRXML từ định nghĩa báo cáo");
@@ -341,8 +363,10 @@ public final class ReportJrxmlService {
         }
         if (engine == ReportTableEngine.NATIVE) {
             losses.add("Bảng native dùng subdataset + tham số dòng "
+                    + "(__native_rows_*) và tham số dòng đầu "
+                    + "(__first_*) cho trường ở dải tiêu đề/tổng kết "
                     + "do máy chủ cấp khi fill; chạy JRXML ngoài hệ "
-                    + "thống cần tự cấp tham số đó");
+                    + "thống cần tự cấp các tham số đó");
         }
         return List.copyOf(losses);
     }

@@ -45,6 +45,7 @@ import com.lowagie.text.pdf.PdfReader;
 import com.lowagie.text.pdf.parser.PdfTextExtractor;
 
 import net.sf.jasperreports.engine.JRPrintElement;
+import net.sf.jasperreports.engine.JRPrintFrame;
 import net.sf.jasperreports.engine.JRPrintText;
 import net.sf.jasperreports.engine.JasperPrint;
 
@@ -308,16 +309,60 @@ class ReportGroupMergeRowsTest {
 
     // ---------- parse-back helpers ----------
 
+    /** Native table cells live inside JRPrintFrame: recurse
+     *  so content assertions see them under the absent=NATIVE
+     *  default as well as flatten. Frame-child coordinates
+     *  stay frame-relative; geometry oracles stamp FLATTEN
+     *  or accumulate offsets instead. */
+    private static void collectTexts(
+            List<JRPrintElement> elements,
+            List<JRPrintText> out) {
+        for (JRPrintElement element : elements) {
+            if (element instanceof JRPrintText text) {
+                out.add(text);
+            } else if (element instanceof JRPrintFrame frame) {
+                collectTexts(frame.getElements(), out);
+            }
+        }
+    }
+
     private static List<JRPrintText> texts(JasperPrint print) {
         List<JRPrintText> out = new ArrayList<>();
         for (var page : print.getPages()) {
-            for (JRPrintElement element : page.getElements()) {
-                if (element instanceof JRPrintText text) {
-                    out.add(text);
-                }
-            }
+            collectTexts(page.getElements(), out);
         }
         return out;
+    }
+
+    /** Text with its absolute Y: page offset plus every frame
+     *  offset, since native cell children report frame-relative
+     *  coordinates (all zero) and raw Y cannot order them. */
+    private record PlacedText(JRPrintText text, int y) {
+    }
+
+    private static List<PlacedText> placedTexts(
+            JasperPrint print) {
+        List<PlacedText> out = new ArrayList<>();
+        int pageY = 0;
+        for (var page : print.getPages()) {
+            collectPlaced(page.getElements(), pageY, out);
+            pageY += print.getPageHeight();
+        }
+        return out;
+    }
+
+    private static void collectPlaced(
+            List<JRPrintElement> elements, int offsetY,
+            List<PlacedText> out) {
+        for (JRPrintElement element : elements) {
+            if (element instanceof JRPrintText text) {
+                out.add(new PlacedText(text,
+                        offsetY + text.getY()));
+            } else if (element instanceof JRPrintFrame frame) {
+                collectPlaced(frame.getElements(),
+                        offsetY + frame.getY(), out);
+            }
+        }
     }
 
     private static List<JRPrintText> anchors(JasperPrint print) {
@@ -699,9 +744,10 @@ class ReportGroupMergeRowsTest {
         assertTrue(print.getPages().size() >= 2,
                 "pages=" + print.getPages().size());
         for (var page : print.getPages()) {
-            assertTrue(page.getElements().stream()
-                    .filter(e -> e instanceof JRPrintText)
-                    .map(e -> ((JRPrintText) e).getFullText())
+            List<JRPrintText> pageTexts = new ArrayList<>();
+            collectTexts(page.getElements(), pageTexts);
+            assertTrue(pageTexts.stream()
+                    .map(JRPrintText::getFullText)
                     .anyMatch(t -> t.contains("Tên hàng")),
                     "column header repeats every page");
         }
@@ -793,14 +839,18 @@ class ReportGroupMergeRowsTest {
             JasperPrint print = renderer.fill(def, uglyRows(),
                     Map.of());
             // Every Cong row sits above its Ghi chu row.
+            // Absolute Y: native frame children are
+            // frame-relative, raw Y orders nothing there.
+            List<PlacedText> placed = placedTexts(print);
             List<JRPrintText> all = texts(print);
-            for (JRPrintText note : all) {
-                if (!note.getFullText().startsWith("Ghi chú:")) {
+            for (PlacedText note : placed) {
+                if (!note.text().getFullText()
+                        .startsWith("Ghi chú:")) {
                     continue;
                 }
-                boolean congAbove = all.stream().anyMatch(t -> t
-                        .getFullText().startsWith("Cộng")
-                        && t.getY() < note.getY());
+                boolean congAbove = placed.stream().anyMatch(t -> t
+                        .text().getFullText().startsWith("Cộng")
+                        && t.y() < note.y());
                 assertTrue(congAbove,
                         "Cong truoc Ghi chu, tableSubtotal="
                                 + tableSubtotal);

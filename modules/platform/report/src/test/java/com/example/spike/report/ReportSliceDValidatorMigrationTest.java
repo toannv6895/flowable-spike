@@ -227,6 +227,9 @@ class ReportSliceDValidatorMigrationTest {
         assertEquals(new ObjectMapper().writeValueAsString(twice),
                 new ObjectMapper().writeValueAsString(thrice));
         assertEquals("CONTENT", tableOf(once).get("widthMode"));
+        // Absent engine inside the native capability gate
+        // (sole detail table) stamps NATIVE, never FLATTEN.
+        assertEquals("NATIVE", tableOf(once).get("engine"));
         assertEquals(List.of(), validator.validate(once));
         // Authored AUTHORED survives migration untouched.
         tableOf(def).put("widthMode", "AUTHORED");

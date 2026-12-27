@@ -2,6 +2,7 @@ package com.example.spike.report.domain;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -66,6 +67,24 @@ public final class ReportPlaceholder {
     public static String jasperExpression(
             String text, java.util.Set<String> emptyLabelFields,
             String emptyLabel) {
+        return jasperExpression(text, emptyLabelFields, emptyLabel,
+                field -> "$F{" + field + "}");
+    }
+
+    /**
+     * Same placeholder lowering with a caller-supplied field
+     * reference: the native-table adapter binds free-band
+     * placeholders to first-row hidden parameters
+     * ({@code $P{__first_<field>}}) instead of main-dataset fields,
+     * because the main report fills one empty row there. Literal
+     * text is never rewritten, only the placeholder references.
+     */
+    public static String jasperExpression(
+            String text, java.util.Set<String> emptyLabelFields,
+            String emptyLabel,
+            Function<String, String> fieldReference) {
+        Function<String, String> reference = fieldReference == null
+                ? field -> "$F{" + field + "}" : fieldReference;
         StringBuilder out = new StringBuilder();
         Matcher matcher = PLACEHOLDER.matcher(
                 text == null ? "" : text);
@@ -81,19 +100,20 @@ public final class ReportPlaceholder {
                 first = false;
             }
             String field = matcher.group(1);
+            String ref = reference.apply(field);
             if (emptyLabelFields != null
                     && emptyLabelFields.contains(field)) {
-                out.append(" + ($F{").append(field)
-                        .append("} == null || String.valueOf($F{")
-                        .append(field).append("}).isBlank() ? ")
+                out.append(" + (").append(ref)
+                        .append(" == null || String.valueOf(")
+                        .append(ref).append(").isBlank() ? ")
                         .append(quoted(emptyLabel == null
                                 ? "" : emptyLabel))
-                        .append(" : String.valueOf($F{")
-                        .append(field).append("}))");
+                        .append(" : String.valueOf(")
+                        .append(ref).append("))");
             } else {
-                out.append(" + ($F{").append(field)
-                        .append("} == null ? \"\" : String.valueOf($F{")
-                        .append(field).append("}))");
+                out.append(" + (").append(ref)
+                        .append(" == null ? \"\" : String.valueOf(")
+                        .append(ref).append("))");
             }
             pos = matcher.end();
         }

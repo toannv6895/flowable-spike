@@ -25,6 +25,7 @@ import com.lowagie.text.pdf.PdfReader;
 import com.lowagie.text.pdf.parser.PdfTextExtractor;
 
 import net.sf.jasperreports.engine.JRPrintElement;
+import net.sf.jasperreports.engine.JRPrintFrame;
 import net.sf.jasperreports.engine.JRPrintText;
 import net.sf.jasperreports.engine.JasperPrint;
 
@@ -68,6 +69,9 @@ class ReportHeaderWrapColumnGroupsTest {
         group.put("align", "LEFT");
         group.put("headerWrapMode", "CLIP");
         Map<String, Object> table = new LinkedHashMap<>();
+        // Header-wrap/column-group geometry oracle is the
+        // flatten lowering; absent defaults to NATIVE now.
+        table.put("engine", "FLATTEN");
         table.put("repeatHeader", true);
         table.put("headerMode", "REPEAT");
         table.put("overflowPolicy", "SHRINK_PROPORTIONAL");
@@ -156,6 +160,23 @@ class ReportHeaderWrapColumnGroupsTest {
         return (Map<String, Object>) element.get("table");
     }
 
+    /** Native table cells live inside JRPrintFrame: recurse
+     *  so content assertions see them under the absent=NATIVE
+     *  default as well as flatten. Frame-child coordinates
+     *  stay frame-relative; geometry oracles stamp FLATTEN
+     *  or accumulate offsets instead. */
+    private static void collectTexts(
+            List<JRPrintElement> elements,
+            List<JRPrintText> out) {
+        for (JRPrintElement element : elements) {
+            if (element instanceof JRPrintText text) {
+                out.add(text);
+            } else if (element instanceof JRPrintFrame frame) {
+                collectTexts(frame.getElements(), out);
+            }
+        }
+    }
+
     @Test
     void validatorAcceptsAndRejectsHeaderWrapContract() {
         assertEquals(List.of(), validator.validate(def()).stream()
@@ -240,9 +261,10 @@ class ReportHeaderWrapColumnGroupsTest {
         List<JRPrintText> headers = new ArrayList<>();
         List<JRPrintText> spans = new ArrayList<>();
         for (var page : print.getPages()) {
-            for (JRPrintElement element : page.getElements()) {
-                if (element instanceof JRPrintText text
-                        && text.getKey() != null
+            List<JRPrintText> texts = new ArrayList<>();
+            collectTexts(page.getElements(), texts);
+            for (JRPrintText text : texts) {
+                if (text.getKey() != null
                         && text.getKey().startsWith("thead:")) {
                     if (text.getKey().startsWith("thead:__span")) {
                         spans.add(text);

@@ -27,6 +27,7 @@ import com.lowagie.text.pdf.PdfReader;
 import com.lowagie.text.pdf.parser.PdfTextExtractor;
 
 import net.sf.jasperreports.engine.JRPrintElement;
+import net.sf.jasperreports.engine.JRPrintFrame;
 import net.sf.jasperreports.engine.JRPrintText;
 import net.sf.jasperreports.engine.JasperPrint;
 import net.sf.jasperreports.engine.design.JRDesignBand;
@@ -89,6 +90,9 @@ class ReportTableLayoutGoldenTest {
         table.put("width", mm(186));
         table.put("height", mm(6));
         Map<String, Object> props = new LinkedHashMap<>();
+        // Golden corpus is the flatten lowering oracle:
+        // stamp FLATTEN now that absent defaults to NATIVE.
+        props.put("engine", "FLATTEN");
         props.put("repeatHeader", true);
         props.put("overflowPolicy", "SHRINK_PROPORTIONAL");
         props.put("footerLabel", Map.of("text", "TỔNG CỘNG",
@@ -153,16 +157,47 @@ class ReportTableLayoutGoldenTest {
                 row("R006 Âm", "-1", "-123456789", "=SUM(A1:A9)"));
     }
 
-    private static String allText(JasperPrint print) {
-        StringBuilder out = new StringBuilder();
-        for (int page = 0; page < print.getPages().size(); page++) {
-            for (JRPrintElement element
-                    : print.getPages().get(page).getElements()) {
-                if (element instanceof JRPrintText text) {
-                    out.append(text.getFullText()).append('\n');
+    @SuppressWarnings("unchecked")
+    private static void stampFlatten(Map<String, Object> def) {
+        for (Map<String, Object> band
+                : (List<Map<String, Object>>) def.get("bands")) {
+            for (Map<String, Object> element
+                    : (List<Map<String, Object>>)
+                            band.get("elements")) {
+                if ("TABLE".equals(element.get("type"))) {
+                    ((Map<String, Object>) element.get("table"))
+                            .put("engine", "FLATTEN");
                 }
             }
         }
+    }
+
+    /** Native table cells live inside JRPrintFrame: recurse
+     *  so content assertions see them under the absent=NATIVE
+     *  default as well as flatten. Frame-child coordinates
+     *  stay frame-relative; geometry oracles stamp FLATTEN
+     *  or accumulate offsets instead. */
+    private static void collectTexts(
+            List<JRPrintElement> elements,
+            List<JRPrintText> out) {
+        for (JRPrintElement element : elements) {
+            if (element instanceof JRPrintText text) {
+                out.add(text);
+            } else if (element instanceof JRPrintFrame frame) {
+                collectTexts(frame.getElements(), out);
+            }
+        }
+    }
+
+    private static String allText(JasperPrint print) {
+        StringBuilder out = new StringBuilder();
+        List<JRPrintText> texts = new ArrayList<>();
+        for (int page = 0; page < print.getPages().size(); page++) {
+            collectTexts(print.getPages().get(page).getElements(),
+                    texts);
+        }
+        texts.forEach(text -> out.append(text.getFullText())
+                .append('\n'));
         return out.toString();
     }
 
@@ -331,6 +366,10 @@ class ReportTableLayoutGoldenTest {
                 });
         assertTrue(new ReportDefinitionValidator().validate(def)
                 .isEmpty());
+        // Direct-compile structural oracle (synthetic
+        // __colhdr group, detail cell edges) is flatten
+        // lowering; absent would compile as NATIVE.
+        stampFlatten(def);
         JasperDesign design = new JasperDesignCompiler().compile(def);
         // Master-detail band flow (retest 2026-12-25, split
         // 2026-12-26): the column header sits under the authored

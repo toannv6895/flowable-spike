@@ -1410,6 +1410,7 @@ export function buildTableElement(
     width: mm(printableWidthMm(def)), height: mm(30),
     table: {
       repeatHeader, columns,
+      engine: "NATIVE",
       widthMode: "CONTENT",
       headerMode: repeatHeader ? "REPEAT" : "FIRST",
       style: { borderPreset: "GRID", zebra: false, footerSpacingMm: 0 },
@@ -1485,27 +1486,6 @@ function ensureGroupBands(
 export function effectiveGroupPageBreakPolicy(
   def: ReportDefinition, group: ReportGroup,
 ): "CONTINUOUS" | "NEW_PAGE_PER_GROUP" | "KEEP_TOGETHER" {
-  for (const band of def.bands) {
-    for (const element of band.elements) {
-      if (element.type !== "TABLE" || !element.table) continue;
-      const engine = element.table.engine;
-      if (engine !== undefined
-          && !["FLATTEN", "NATIVE", "DYNAMICJASPER"]
-            .includes(engine)) {
-        issues.push({ code: "TABLE_ENGINE", severity: "error",
-          property: "table",
-          message: modelT("reportDesigner.validateTableEngine") });
-      }
-      if (engine === "DYNAMICJASPER"
-          && (def.groups ?? []).some(
-            (g) => g.displayMode === "MERGE_ROWS")) {
-        issues.push({ code: "TABLE_ENGINE_MERGE",
-          severity: "error", property: "table",
-          message: modelT(
-            "reportDesigner.validateTableEngineMerge") });
-      }
-    }
-  }
   const groups = def.groups ?? [];
   const index = groups.findIndex((g) => g.key === group.key);
   if (group.pageBreakPolicy
@@ -1744,6 +1724,7 @@ export function applyTableWizard(
     table.table = {
       ...prev,
       ...table.table,
+      engine: prev.engine ?? table.table!.engine,
       widthMode: prev.widthMode ?? table.table!.widthMode,
       overflowPolicy: prev.overflowPolicy,
       footerMode: prev.footerMode,
@@ -2045,6 +2026,106 @@ export function bandFlowRows(band: ReportBand): {
   return { yByElementKey, heightMm, rows };
 }
 
+/**
+ * Native capability gate (exact mirror of the server
+ * ReportTableEngine.nativeUnsupportedReasons): stable reason
+ * codes for every authored shape the JasperReports table
+ * component cannot express, fixed order, de-duplicated. Empty
+ * means the native table (Bảng gốc) is supported; a definition
+ * with no table returns empty. Migration stamps an absent
+ * engine by this gate and local validation refuses an explicit
+ * NATIVE outside it, same as the server.
+ */
+const NATIVE_UNSUPPORTED_MESSAGE_KEYS:
+  Record<string, ModelMessageKey> = {
+  MULTIPLE_TABLES:
+    "reportDesigner.nativeUnsupportedMultipleTables",
+  TABLE_NOT_SOLE_DETAIL_ELEMENT:
+    "reportDesigner.nativeUnsupportedTableNotSoleDetailElement",
+  MATRIX_BESIDE_TABLE:
+    "reportDesigner.nativeUnsupportedMatrixBesideTable",
+  CROSSTAB_BESIDE_TABLE:
+    "reportDesigner.nativeUnsupportedCrosstabBesideTable",
+  SUBREPORT_BESIDE_TABLE:
+    "reportDesigner.nativeUnsupportedSubreportBesideTable",
+  MERGE_ROWS_GROUP:
+    "reportDesigner.nativeUnsupportedMergeRowsGroup",
+  DETAIL_COL_SPAN:
+    "reportDesigner.nativeUnsupportedDetailColSpan",
+  DETAIL_ROW_SPAN:
+    "reportDesigner.nativeUnsupportedDetailRowSpan",
+  GROUP_BAND_ELEMENT:
+    "reportDesigner.nativeUnsupportedGroupBandElement",
+  TABLE_PRINT_WHEN:
+    "reportDesigner.nativeUnsupportedTablePrintWhen",
+  GROUP_BAND_PRINT_WHEN:
+    "reportDesigner.nativeUnsupportedGroupBandPrintWhen",
+};
+
+export function nativeUnsupportedReasons(
+  def: ReportDefinition,
+): string[] {
+  const tables: ReportElement[] = [];
+  const beside = new Set<string>();
+  const collect = (element: ReportElement) => {
+    if (element.type === "TABLE") {
+      tables.push(element);
+    } else if (["MATRIX", "CROSSTAB", "SUBREPORT"]
+      .includes(element.type)) {
+      beside.add(element.type);
+    }
+    if (element.type === "CONTAINER") {
+      const children = element.container?.children?.length
+        ? element.container.children
+        : element.container?.elements ?? [];
+      for (const child of children) collect(child);
+    }
+  };
+  for (const band of def.bands) {
+    for (const element of band.elements) collect(element);
+  }
+  if (tables.length === 0) return [];
+  const reasons: string[] = [];
+  if (tables.length > 1) {
+    reasons.push("MULTIPLE_TABLES");
+  } else {
+    const detailBands = def.bands
+      .filter((b) => b.type === "DETAIL");
+    const sole = detailBands.length === 1
+      && detailBands[0].elements.length === 1
+      && detailBands[0].elements[0] === tables[0];
+    if (!sole) reasons.push("TABLE_NOT_SOLE_DETAIL_ELEMENT");
+  }
+  for (const type of ["MATRIX", "CROSSTAB", "SUBREPORT"]) {
+    if (beside.has(type)) reasons.push(`${type}_BESIDE_TABLE`);
+  }
+  if ((def.groups ?? []).some(
+    (g) => g.displayMode === "MERGE_ROWS")) {
+    reasons.push("MERGE_ROWS_GROUP");
+  }
+  if (tables.some((t) => (t.table?.columns ?? [])
+    .some((c) => (c.colSpan ?? 1) > 1))) {
+    reasons.push("DETAIL_COL_SPAN");
+  }
+  if (tables.some((t) => (t.table?.columns ?? [])
+    .some((c) => (c.rowSpan ?? 1) > 1))) {
+    reasons.push("DETAIL_ROW_SPAN");
+  }
+  const groupBands = def.bands.filter(
+    (b) => b.type === "GROUP_HEADER" || b.type === "GROUP_FOOTER");
+  if (groupBands.some((b) => b.elements.some(
+    (e) => !["TEXT", "FIELD", "PAGE_NUMBER"].includes(e.type)))) {
+    reasons.push("GROUP_BAND_ELEMENT");
+  }
+  if (tables.some((t) => t.printWhen)) {
+    reasons.push("TABLE_PRINT_WHEN");
+  }
+  if (groupBands.some((b) => b.printWhen)) {
+    reasons.push("GROUP_BAND_PRINT_WHEN");
+  }
+  return reasons;
+}
+
 /** Legacy definition to flow definition (mirror of the server
  *  migration): explicit layout marker, effective group policies,
  *  reflowed y, band heights grown to content. Idempotent. */
@@ -2066,6 +2147,11 @@ export function migrateFlowLayout(
     if (!supported) return next;
   }
   next.layout = { version: 2, mode: "FLOW" };
+  // Native capability gate on the authored shape (mirror of
+  // server migration): absent engine stamps NATIVE only when
+  // supported, else explicit FLATTEN; explicit never rewritten.
+  const nativeSupported =
+    nativeUnsupportedReasons(next).length === 0;
   for (const group of next.groups ?? []) {
     group.pageBreakPolicy = effectiveGroupPageBreakPolicy(next, group);
     delete group.startNewPage;
@@ -2077,9 +2163,13 @@ export function migrateFlowLayout(
       // makes the stored definition say what prints. AUTHORED
       // is preserved; shrinkPriority stays absent when
       // unauthored so the solver derivation is not frozen.
-      if (element.type === "TABLE" && element.table
-          && element.table.widthMode === undefined) {
-        element.table.widthMode = "CONTENT";
+      if (element.type === "TABLE" && element.table) {
+        // Native Jasper table is default inside its capability
+        // gate; outside it the absent engine stamps explicit
+        // FLATTEN. An authored engine is never rewritten.
+        element.table.engine ??=
+          nativeSupported ? "NATIVE" : "FLATTEN";
+        element.table.widthMode ??= "CONTENT";
       }
     }
     const flow = bandFlowRows(band);
@@ -2254,6 +2344,46 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
                   [issue.columnKey ?? ""]);
     issues.push({ code: issue.code, severity: "error",
       property: "groups", message });
+  }
+  // Table engine gate (mirror of the server validator): unknown
+  // engine and DynamicJasper+MERGE_ROWS fail closed, and an
+  // explicit NATIVE outside the native capability gate is an
+  // error naming the reasons — never a silent FLATTEN fallback.
+  // An absent engine is migration's call, not judged here.
+  let nativeGateReported = false;
+  for (const band of def.bands) {
+    for (const element of band.elements) {
+      if (element.type !== "TABLE" || !element.table) continue;
+      const at = { bandKey: band.key, elementKey: element.key };
+      const engine = element.table.engine;
+      if (engine !== undefined
+          && !["FLATTEN", "NATIVE", "DYNAMICJASPER"]
+            .includes(engine)) {
+        issues.push({ code: "TABLE_ENGINE", severity: "error",
+          ...at, property: "table",
+          message: modelT("reportDesigner.validateTableEngine") });
+      }
+      if (engine === "DYNAMICJASPER"
+          && groups.some((g) => g.displayMode === "MERGE_ROWS")) {
+        issues.push({ code: "TABLE_ENGINE_MERGE",
+          severity: "error", ...at, property: "table",
+          message: modelT(
+            "reportDesigner.validateTableEngineMerge") });
+      }
+      if (engine === "NATIVE" && !nativeGateReported) {
+        const reasons = nativeUnsupportedReasons(def);
+        if (reasons.length > 0) {
+          nativeGateReported = true;
+          issues.push({ code: "REPORT_TABLE_ENGINE",
+            severity: "error", ...at, property: "table",
+            message: modelT(
+              "reportDesigner.validateTableEngineNative",
+              [reasons.map((reason) => modelT(
+                NATIVE_UNSUPPORTED_MESSAGE_KEYS[reason]))
+                .join(", ")]) });
+        }
+      }
+    }
   }
   for (const action of REPORT_PERMISSION_ACTIONS) {
     const groups = def.permissions?.[PERMISSION_GROUPS_KEY[action]];

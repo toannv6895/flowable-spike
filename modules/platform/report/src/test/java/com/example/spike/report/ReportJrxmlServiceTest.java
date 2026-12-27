@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -198,6 +199,199 @@ class ReportJrxmlServiceTest {
                         "native table subdataset inventoried");
             }
         }
+    }
+
+    @Test
+    void absentEngineDefaultsToNativeTableJrxml() {
+        var exported = service.exportJrxml(definition(null));
+        assertEquals("NATIVE", exported.engine());
+        // JasperReports 7 JRXML spelling: <dataset> subdataset,
+        // <element kind="component"> + <component kind="table">
+        // + <datasetRun subDataset=...>.
+        for (String tag : List.of("<dataset name=",
+                "<datasetRun", "subDataset=",
+                "<element kind=\"component\"",
+                "<component kind=\"table\"")) {
+            assertTrue(exported.jrxml().contains(tag),
+                    tag + " missing from native JRXML");
+        }
+        var fallback = service.exportJrxml(definition("FLATTEN"));
+        assertEquals("FLATTEN", fallback.engine());
+        assertFalse(fallback.jrxml().contains(
+                        "<component kind=\"table\""),
+                "explicit FLATTEN fallback stays cell-lowered");
+        // Migrate-first: the embedded canonical definition says
+        // the stamped engine, not the authored absent one.
+        var imported = service.importJrxml(exported.jrxml());
+        assertEquals("NATIVE", embeddedEngine(imported.definition()));
+    }
+
+    /** Group-band printWhen is outside the native gate. */
+    private static Map<String, Object> groupPrintWhenDefinition(
+            String engine) {
+        Map<String, Object> def = definition(engine);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> bands = new ArrayList<>(
+                (List<Map<String, Object>>) def.get("bands"));
+        for (int i = 0; i < bands.size(); i++) {
+            if ("GROUP_FOOTER".equals(bands.get(i).get("type"))) {
+                Map<String, Object> footer =
+                        new LinkedHashMap<>(bands.get(i));
+                footer.put("printWhen", Map.of("kind", "LITERAL",
+                        "value", true));
+                bands.set(i, footer);
+            }
+        }
+        def.put("bands", bands);
+        return def;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static String embeddedEngine(
+            Map<String, Object> definition) {
+        for (Map<String, Object> band : (List<Map<String, Object>>)
+                definition.get("bands")) {
+            for (Map<String, Object> element
+                    : (List<Map<String, Object>>)
+                            band.get("elements")) {
+                if ("TABLE".equals(element.get("type"))) {
+                    return (String) ((Map<String, Object>) element
+                            .get("table")).get("engine");
+                }
+            }
+        }
+        return null;
+    }
+
+    @Test
+    void absentEngineOutsideNativeGateExportsFlattenJrxml() {
+        var exported = service.exportJrxml(
+                groupPrintWhenDefinition(null));
+        assertEquals("FLATTEN", exported.engine());
+        assertFalse(exported.jrxml().contains(
+                        "<component kind=\"table\""),
+                "unsupported absent engine lowers as fallback");
+        var imported = service.importJrxml(exported.jrxml());
+        assertEquals("FLATTEN", imported.inventory().get("engine"));
+        assertEquals("FLATTEN", embeddedEngine(imported.definition()));
+    }
+
+    @Test
+    void explicitNativeOutsideGateRefusesJrxmlExport() {
+        var refused = assertThrows(
+                ReportJrxmlService.JrxmlRefused.class,
+                () -> service.exportJrxml(
+                        groupPrintWhenDefinition("NATIVE")));
+        assertTrue(refused.errors().stream().anyMatch(e ->
+                "REPORT_TABLE_ENGINE".equals(e.code())
+                        && e.message().contains(
+                                "GROUP_BAND_PRINT_WHEN")),
+                refused.errors().toString());
+    }
+
+    @Test
+    void nativeFreeBandFirstRowParametersInJrxml() {
+        // Invoice shape: TITLE FIELD customer/invoiceCode +
+        // placeholder, SUMMARY FIELD grandTotal + placeholder.
+        Map<String, Object> def = definition("NATIVE");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> dataset = new LinkedHashMap<>(
+                (Map<String, Object>) def.get("dataset"));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> fields = new ArrayList<>(
+                (List<Map<String, Object>>) dataset.get("fields"));
+        fields.add(Map.of("key", "invoiceCode",
+                "label", "Số hoá đơn", "type", "STRING"));
+        fields.add(Map.of("key", "grandTotal",
+                "label", "Tổng thanh toán", "type", "MONEY"));
+        dataset.put("fields", fields);
+        def.put("dataset", dataset);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> bands = new ArrayList<>(
+                (List<Map<String, Object>>) def.get("bands"));
+        Map<String, Object> title = new LinkedHashMap<>(
+                bands.get(0));
+        title.put("height", mm(24));
+        title.put("elements", List.of(
+                el("customerField", "FIELD", 0, 0, 90, 7,
+                        Map.of("expression", fld("customer"))),
+                el("invoiceField", "FIELD", 96, 0, 90, 7,
+                        Map.of("expression", fld("invoiceCode"))),
+                el("titlePlaceholder", "TEXT", 0, 8, 186, 7,
+                        Map.of("text", "Khách: {{customer}}"
+                                + " · Số: {{invoiceCode}}"))));
+        bands.set(0, title);
+        bands.add(bands.size() - 1, band("summary", "SUMMARY",
+                null, 16, List.of(
+                        el("grandTotalField", "FIELD", 96, 0, 90, 7,
+                                Map.of("expression",
+                                        fld("grandTotal"),
+                                        "format", "#,##0",
+                                        "align", "RIGHT")),
+                        el("summaryPlaceholder", "TEXT", 0, 8, 186,
+                                7, Map.of("text",
+                                        "Tổng: {{grandTotal}}")))));
+        def.put("bands", bands);
+
+        var exported = service.exportJrxml(def);
+        assertEquals("NATIVE", exported.engine());
+        for (String parameter : List.of("__first_customer",
+                "__first_invoiceCode", "__first_grandTotal")) {
+            assertTrue(exported.jrxml().contains(parameter),
+                    parameter + " parameter missing from JRXML");
+            assertTrue(exported.jrxml().contains(
+                    "$P{" + parameter + "}"),
+                    parameter + " expression missing from JRXML");
+        }
+        assertTrue(exported.losses().stream().anyMatch(
+                loss -> loss.contains("__first_*")),
+                exported.losses().toString());
+        var imported = service.importJrxml(exported.jrxml());
+        @SuppressWarnings("unchecked")
+        List<String> parameters = (List<String>) imported
+                .inventory().get("parameters");
+        assertTrue(parameters.containsAll(List.of(
+                "__first_customer", "__first_invoiceCode",
+                "__first_grandTotal")), parameters.toString());
+
+        // Dynamic columns expand in native JRXML too.
+        Map<String, Object> dynamic = definition("NATIVE");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> dynTable = (Map<String, Object>)
+                ((List<Map<String, Object>>)
+                        ((List<Map<String, Object>>) dynamic
+                                .get("bands")).get(2)
+                                .get("elements")).get(0).get("table");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> dynColumns = new ArrayList<>(
+                (List<Map<String, Object>>) dynTable
+                        .get("columns"));
+        Map<String, Object> dyn = new LinkedHashMap<>(
+                dynColumns.get(0));
+        dyn.put("dynamic", true);
+        dyn.put("expression", fld("*"));
+        dyn.put("width", mm(35));
+        dyn.put("minWidth", mm(18));
+        dynColumns.set(0, dyn);
+        dynTable.put("columns", dynColumns);
+        dynTable.put("overflowPolicy", "SHRINK_PROPORTIONAL");
+        var dynExported = service.exportJrxml(dynamic);
+        assertTrue(dynExported.jrxml().contains(
+                "<component kind=\"table\""),
+                "dynamic native table in JRXML");
+
+        // A native shape the component cannot express (table
+        // printWhen) is a refused design file, not a raw error.
+        Map<String, Object> unsupported = definition("NATIVE");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> tableEl = (Map<String, Object>)
+                ((List<Map<String, Object>>)
+                        ((List<Map<String, Object>>) unsupported
+                                .get("bands")).get(2)
+                                .get("elements")).get(0);
+        tableEl.put("printWhen", fld("customer"));
+        assertThrows(ReportJrxmlService.JrxmlRefused.class,
+                () -> service.exportJrxml(unsupported));
     }
 
     @Test

@@ -272,7 +272,12 @@ class ReportColumnLayoutTest {
         tableElement.put("y", mm(0));
         tableElement.put("width", mm(tableWidth));
         tableElement.put("height", mm(6));
-        tableElement.put("table", table);
+        Map<String, Object> tableProps =
+                new LinkedHashMap<>(table);
+        // Flatten compiler geometry oracle: stamp FLATTEN
+        // explicitly now that absent defaults to NATIVE.
+        tableProps.putIfAbsent("engine", "FLATTEN");
+        tableElement.put("table", tableProps);
         def.put("bands", List.of(Map.of("key", "detail", "type", "DETAIL",
                 "height", mm(8), "elements", List.of(tableElement))));
         return def;
@@ -363,6 +368,9 @@ class ReportColumnLayoutTest {
         assertTrue(design.getPageWidth() > design.getPageHeight());
 
         table.put("overflowPolicy", "SPLIT_HORIZONTAL");
+        // definition() copies the table (stamping FLATTEN), so
+        // rebuild instead of mutating the aliased map.
+        def = definition(table, 186);
         var splitErrors = new ReportDefinitionValidator().validate(def);
         assertTrue(splitErrors.stream().anyMatch(e ->
                 e.code().equals("REPORT_TABLE_SPLIT_UNSUPPORTED")),

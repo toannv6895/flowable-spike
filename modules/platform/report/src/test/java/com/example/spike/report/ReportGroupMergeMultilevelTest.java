@@ -27,6 +27,7 @@ import com.lowagie.text.pdf.PdfReader;
 import com.lowagie.text.pdf.parser.PdfTextExtractor;
 
 import net.sf.jasperreports.engine.JRPrintElement;
+import net.sf.jasperreports.engine.JRPrintFrame;
 import net.sf.jasperreports.engine.JRPrintText;
 import net.sf.jasperreports.engine.JasperPrint;
 
@@ -229,16 +230,36 @@ class ReportGroupMergeMultilevelTest {
                         "MI-01", "987653333345679"));
     }
 
+    /** Native table cells live inside JRPrintFrame: recurse
+     *  so content assertions see them under the absent=NATIVE
+     *  default as well as flatten. Frame-child coordinates
+     *  stay frame-relative; geometry oracles stamp FLATTEN
+     *  or accumulate offsets instead. */
+    private static void collectTexts(
+            List<JRPrintElement> elements,
+            List<JRPrintText> out) {
+        for (JRPrintElement element : elements) {
+            if (element instanceof JRPrintText text) {
+                out.add(text);
+            } else if (element instanceof JRPrintFrame frame) {
+                collectTexts(frame.getElements(), out);
+            }
+        }
+    }
+
     private static List<JRPrintText> texts(JasperPrint print) {
         List<JRPrintText> out = new ArrayList<>();
         for (int p = 0; p < print.getPages().size(); p++) {
-            for (JRPrintElement element
-                    : print.getPages().get(p).getElements()) {
-                if (element instanceof JRPrintText text) {
-                    out.add(text);
-                }
-            }
+            collectTexts(print.getPages().get(p).getElements(),
+                    out);
         }
+        return out;
+    }
+
+    private static List<JRPrintText> textsOfPage(
+            net.sf.jasperreports.engine.JRPrintPage page) {
+        List<JRPrintText> out = new ArrayList<>();
+        collectTexts(page.getElements(), out);
         return out;
     }
 
@@ -379,9 +400,7 @@ class ReportGroupMergeMultilevelTest {
         // Cộng, inner Ghi chú, outer Cộng, outer Ghi chú.
         List<String> closing = new ArrayList<>();
         for (var page : print.getPages()) {
-            page.getElements().stream()
-                    .filter(e -> e instanceof JRPrintText)
-                    .map(e -> (JRPrintText) e)
+            textsOfPage(page).stream()
                     .filter(t -> t.getFullText().startsWith("Cộng ")
                             || t.getFullText()
                                     .startsWith("Ghi chú hàng:")
@@ -517,9 +536,9 @@ class ReportGroupMergeMultilevelTest {
                         .toList().toString());
         // Column header repeats on every page.
         for (var page : print.getPages()) {
-            assertTrue(page.getElements().stream().anyMatch(e ->
-                    e.getKey() != null
-                            && e.getKey().startsWith("thead:")),
+            assertTrue(textsOfPage(page).stream().anyMatch(t ->
+                    t.getKey() != null
+                            && t.getKey().startsWith("thead:")),
                     "repeated column header");
         }
         String all = texts(print).stream()

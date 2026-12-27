@@ -13,6 +13,10 @@ import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 import com.example.spike.report.application.JasperReportRenderer;
+
+import net.sf.jasperreports.engine.JRPrintElement;
+import net.sf.jasperreports.engine.JRPrintFrame;
+import net.sf.jasperreports.engine.JRPrintText;
 import com.example.spike.report.domain.ReportContentProfile;
 import com.example.spike.report.domain.ReportTableLayout;
 
@@ -81,6 +85,9 @@ class ReportIrIntegratorWiringTest {
         tableEl.put("y", mm(0));
         tableEl.put("width", mm(tableMm));
         tableEl.put("height", mm(6));
+        // Fragmentation-estimate wiring oracle is flatten
+        // lowering; absent defaults to NATIVE now.
+        table.putIfAbsent("engine", "FLATTEN");
         tableEl.put("table", table);
         def.put("bands", List.of(
                 band("gh", "GROUP_HEADER", policy == null ? null
@@ -122,6 +129,23 @@ class ReportIrIntegratorWiringTest {
             out.add(r);
         }
         return out;
+    }
+
+    /** Native table cells live inside JRPrintFrame: recurse
+     *  so content assertions see them under the absent=NATIVE
+     *  default as well as flatten. Frame-child coordinates
+     *  stay frame-relative; geometry oracles stamp FLATTEN
+     *  or accumulate offsets instead. */
+    private static void collectTexts(
+            List<JRPrintElement> elements,
+            List<JRPrintText> out) {
+        for (JRPrintElement element : elements) {
+            if (element instanceof JRPrintText text) {
+                out.add(text);
+            } else if (element instanceof JRPrintFrame frame) {
+                collectTexts(frame.getElements(), out);
+            }
+        }
     }
 
     @Test
@@ -180,10 +204,12 @@ class ReportIrIntegratorWiringTest {
                 "estimate van la can duoi: est=" + grouped
                         + " actual=" + print.getPages().size());
         assertEquals(120, print.getPages().stream()
-                .flatMap(p -> p.getElements().stream())
-                .filter(e -> e instanceof
-                        net.sf.jasperreports.engine.JRPrintText t
-                        && t.getFullText().contains("HD-2026"))
+                .flatMap(p -> {
+                    List<JRPrintText> texts = new ArrayList<>();
+                    collectTexts(p.getElements(), texts);
+                    return texts.stream();
+                })
+                .filter(t -> t.getFullText().contains("HD-2026"))
                 .count());
         System.out.println("INTEGRATOR estimate plain=" + plain
                 + " grouped=" + grouped + " actual="

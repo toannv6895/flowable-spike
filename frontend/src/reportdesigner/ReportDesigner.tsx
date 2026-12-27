@@ -3654,12 +3654,12 @@ export default function ReportDesigner({
                 {propRow(t("reportTable.engine"), (
                   <Select size="small" className="rd-grow" disabled={locked}
                     aria-label={t("reportTable.engine")}
-                    value={primary.table.engine ?? "FLATTEN"}
+                    value={primary.table.engine ?? "NATIVE"}
                     options={[
-                      { value: "FLATTEN",
-                        label: t("reportTable.engineFlatten") },
                       { value: "NATIVE",
                         label: t("reportTable.engineNative") },
+                      { value: "FLATTEN",
+                        label: t("reportTable.engineFlatten") },
                       { value: "DYNAMICJASPER",
                         label: t("reportTable.engineDynamic") },
                     ]}

@@ -200,6 +200,31 @@ class ReportSliceAJasperIrTest {
         return "";
     }
 
+    /**
+     * DOCX parse-back text: the exporter writes emoji outside
+     * the print font set as numeric character references
+     * (&#127483;&#127475; for the flag) under the native
+     * table default, which Word renders identically to the
+     * literal codepoints. Decode decimal/hex references so
+     * content assertions judge the text, not the encoding.
+     */
+    private static String decodeXmlRefs(String xml) {
+        Matcher matcher = Pattern
+                .compile("&#(x[0-9a-fA-F]+|\\d+);")
+                .matcher(xml);
+        StringBuilder out = new StringBuilder();
+        while (matcher.find()) {
+            String ref = matcher.group(1);
+            int codePoint = ref.startsWith("x")
+                    ? Integer.parseInt(ref.substring(1), 16)
+                    : Integer.parseInt(ref);
+            matcher.appendReplacement(out, Matcher.quoteReplacement(
+                    new String(Character.toChars(codePoint))));
+        }
+        matcher.appendTail(out);
+        return out.toString();
+    }
+
     private static Map<String, Object> field(String key, String type) {
         return Map.of("key", key, "label", key, "type", type);
     }
@@ -384,9 +409,11 @@ class ReportSliceAJasperIrTest {
         assertFalse(styles.contains("Report Sans"),
                 "xlsx must not name the font set");
         // DOCX: text + emoji + real font family.
-        String document = zipEntry(docx, "word/document.xml");
+        String document = decodeXmlRefs(
+                zipEntry(docx, "word/document.xml"));
         assertTrue(document.contains("Khách hàng:"), "docx customer");
-        assertTrue(document.contains("🇻🇳"), "docx emoji");
+        assertTrue(document.contains(
+                "😀 🇻🇳 👨‍👩‍👧 👍🏽 🫠"), "docx emoji");
         assertTrue(document.contains("987.653.333.345.679"),
                 "docx extreme tail");
         assertFalse(document.contains("Report Sans"),

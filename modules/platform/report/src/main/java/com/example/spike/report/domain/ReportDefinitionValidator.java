@@ -217,6 +217,7 @@ public final class ReportDefinitionValidator {
         validateVariables(ctx, list(definition.get("variables")));
         double printableMm = printableWidthMm(ctx, map(definition.get("page")));
         validateBands(ctx, list(definition.get("bands")), printableMm);
+        validateTableEngine(ctx, definition);
         // Flow-layout placement gate: overlap / band overflow /
         // font-vs-height were invisible to the absolute-band
         // validator, so designer canvas and PDF disagreed silently.
@@ -248,6 +249,48 @@ public final class ReportDefinitionValidator {
             }
         }
         return ctx.errors;
+    }
+
+    /**
+     * Native capability gate: an explicit {@code engine=NATIVE}
+     * on a definition the table component cannot express is a
+     * design error naming every reason, never a silent fallback
+     * to FLATTEN at render time. An absent engine is not judged
+     * here — migration stamps it NATIVE or FLATTEN by the same
+     * gate before save/render/JRXML export.
+     */
+    private void validateTableEngine(Ctx ctx,
+                                     Map<String, Object> definition) {
+        List<String> reasons = ReportTableEngine
+                .nativeUnsupportedReasons(definition);
+        if (reasons.isEmpty()) {
+            return;
+        }
+        List<Map<String, Object>> bands =
+                list(definition.get("bands"));
+        for (int bi = 0; bi < bands.size(); bi++) {
+            List<Map<String, Object>> elements =
+                    list(bands.get(bi).get("elements"));
+            for (int ei = 0; ei < elements.size(); ei++) {
+                Map<String, Object> element = elements.get(ei);
+                if (!"TABLE".equals(str(element.get("type")))) {
+                    continue;
+                }
+                Map<String, Object> table =
+                        map(element.get("table"));
+                if (table == null || !"NATIVE".equals(
+                        str(table.get("engine")))) {
+                    continue;
+                }
+                ctx.error("REPORT_TABLE_ENGINE",
+                        "$.bands[" + bi + "].elements[" + ei
+                                + "].table.engine",
+                        "Cách dựng Bảng gốc chưa hỗ trợ: "
+                                + String.join(", ", reasons)
+                                + "; chọn Dự phòng hoặc Tự động");
+                return;
+            }
+        }
     }
 
     /** Optional flow-layout marker written by migration; absent

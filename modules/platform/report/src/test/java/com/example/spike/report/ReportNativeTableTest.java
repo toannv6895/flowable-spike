@@ -37,7 +37,8 @@ import net.sf.jasperreports.engine.JasperPrint;
 /**
  * Differential oracle for the native Jasper table spike
  * (2026-12-26): the same canonical definition renders through the
- * flatten compiler (default) and through table.engine=NATIVE
+ * flatten compiler (explicit table.engine=FLATTEN arm) and
+ * through table.engine=NATIVE
  * (JasperReports table component over a subdataset). Invariants
  * are semantic (rows, order, totals, header repeat, overlap,
  * exporter parse-back), never byte/bbox equality: native may
@@ -172,6 +173,11 @@ class ReportNativeTableTest {
                         "footerExpression", sum("amount"),
                         "groupFooterExpression", sum("amount")));
         Map<String, Object> table = new LinkedHashMap<>();
+        // Differential FLATTEN arm: absent defaults to
+        // NATIVE now, nativeOf() flips this to NATIVE.
+        // (mergeDef below stays absent on purpose: its
+        // gate test proves absent migrates to FLATTEN.)
+        table.put("engine", "FLATTEN");
         table.put("headerMode", "REPEAT");
         table.put("footerMode", "SUMMARY");
         table.put("footerLabel", Map.of("text", "TỔNG CỘNG",
@@ -256,6 +262,7 @@ class ReportNativeTableTest {
         table.put("footerMode", "SUMMARY");
         table.put("footerLabel", Map.of("text", "TỔNG CỘNG",
                 "colSpan", 2, "align", "RIGHT"));
+        table.put("engine", "FLATTEN");
         table.put("columnGroups", List.of(Map.of(
                 "key", "calc", "label", "Tính toán chi tiết",
                 "children", List.of("qty", "amount"))));
@@ -303,6 +310,101 @@ class ReportNativeTableTest {
         bands.set(0, title);
         def.put("bands", bands);
         return def;
+    }
+
+    /**
+     * Invoice designer shape that used to fail native rendering:
+     * TITLE FIELD customer/invoiceCode, TEXT placeholders, a
+     * printWhen field read, and SUMMARY FIELD grandTotal -- all
+     * document-level reads outside the table.
+     */
+    private static Map<String, Object> invoiceDef() {
+        Map<String, Object> def = baseDef("native-invoice-free");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> dataset = new LinkedHashMap<>(
+                (Map<String, Object>) def.get("dataset"));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> fields = new ArrayList<>(
+                (List<Map<String, Object>>) dataset.get("fields"));
+        fields.add(field("invoiceCode", "STRING"));
+        fields.add(field("grandTotal", "MONEY"));
+        fields.add(field("showNote", "BOOLEAN"));
+        dataset.put("fields", fields);
+        def.put("dataset", dataset);
+        Map<String, Object> showNote = Map.of("kind", "BINARY",
+                "operator", "EQ",
+                "args", List.of(fld("showNote"),
+                        Map.of("kind", "LITERAL", "value", true)));
+        Map<String, Object> table = new LinkedHashMap<>();
+        table.put("headerMode", "REPEAT");
+        table.put("footerMode", "SUMMARY");
+        table.put("footerLabel", Map.of("text", "TỔNG CỘNG",
+                "colSpan", 2, "align", "RIGHT"));
+        table.put("engine", "FLATTEN");
+        table.put("columns", List.of(
+                col("itemName", "Tên hàng", 90, Map.of()),
+                col("qty", "Số lượng", 36, Map.of("align", "RIGHT",
+                        "format", "#,##0.##")),
+                col("amount", "Thành tiền", 60,
+                        Map.of("align", "RIGHT", "format", "#,##0",
+                                "footerExpression",
+                                sum("amount")))));
+        Map<String, Object> tableEl = el("lines", "TABLE", 0, 0,
+                186, 6, Map.of());
+        tableEl.put("table", table);
+        Map<String, Object> pageHeader = band("ph", "PAGE_HEADER",
+                null, 8, List.of(el("phInvoice", "TEXT", 0, 0, 186,
+                        7, Map.of("text",
+                                "Trang hoá đơn {{invoiceCode}}"))));
+        pageHeader.put("printWhen", showNote);
+        Map<String, Object> summaryBox = el("summaryBox",
+                "CONTAINER", 0, 8, 186, 8, Map.of("container",
+                        Map.of("children", List.of(
+                                el("summaryPlaceholder", "TEXT", 0,
+                                        0, 90, 7, Map.of("text",
+                                                "Tổng hoá đơn: "
+                                                        + "{{grandTotal}}")),
+                                el("summaryInvoice", "FIELD", 96, 0,
+                                        90, 7, Map.of("expression",
+                                                fld("invoiceCode")))))));
+        def.put("bands", List.of(
+                band("title", "TITLE", null, 24, List.of(
+                        el("customerField", "FIELD", 0, 0, 90, 7,
+                                Map.of("expression",
+                                        fld("customer"))),
+                        el("invoiceField", "FIELD", 96, 0, 90, 7,
+                                Map.of("expression",
+                                        fld("invoiceCode"))),
+                        el("titlePlaceholder", "TEXT", 0, 8, 186, 7,
+                                Map.of("text", "Khách: {{customer}}"
+                                        + " · Số: {{invoiceCode}}")),
+                        el("invoiceNote", "TEXT", 0, 16, 186, 7,
+                                Map.of("text",
+                                        "Ghi chú hoá đơn đầu tiên",
+                                        "printWhen", showNote)))),
+                pageHeader,
+                band("detail", "DETAIL", null, 6,
+                        List.of(tableEl)),
+                band("summary", "SUMMARY", null, 16, List.of(
+                        el("grandTotalField", "FIELD", 96, 0, 90, 7,
+                                Map.of("expression",
+                                        fld("grandTotal"),
+                                        "format", "#,##0",
+                                        "align", "RIGHT")),
+                        summaryBox)),
+                pageFooterBand()));
+        return def;
+    }
+
+    private static Map<String, Object> invoiceRow(String customer,
+            String invoiceCode, String grandTotal, String item,
+            String amount, boolean showNote) {
+        Map<String, Object> row = row(customer, item, "SKU-INV",
+                "1", amount, null);
+        row.put("invoiceCode", invoiceCode);
+        row.put("grandTotal", new BigDecimal(grandTotal));
+        row.put("showNote", showNote);
+        return row;
     }
 
     private static Map<String, Object> row(String customer,
@@ -593,7 +695,7 @@ class ReportNativeTableTest {
     }
 
     @Test
-    void mergeRowsNativeContinuationAndExporterMerge()
+    void mergeRowsContinuationAndExporterMergeNativeGate()
             throws Exception {
         List<Map<String, Object>> rows = new ArrayList<>();
         for (int i = 0; i < 90; i++) {
@@ -604,8 +706,16 @@ class ReportNativeTableTest {
         rows.add(row("Khách 1", null, "XX-01", "1", "7000", null));
         rows.add(row("Khách 1", "Giấy A4", "GA-01", "1", "5000",
                 null));
-        for (Map<String, Object> def
-                : List.of(mergeDef(), nativeOf(mergeDef()))) {
+        // Capability gate: MERGE_ROWS is outside the native
+        // table component, so an explicit NATIVE is refused by
+        // the validator and the absent engine migrates to the
+        // FLATTEN fallback that prints the merge below.
+        var gateErrors = validator.validate(nativeOf(mergeDef()));
+        assertTrue(gateErrors.stream().anyMatch(e ->
+                "REPORT_TABLE_ENGINE".equals(e.code())
+                        && e.message().contains("MERGE_ROWS_GROUP")),
+                gateErrors.toString());
+        for (Map<String, Object> def : List.of(mergeDef())) {
             assertValid(def);
             JasperPrint print = renderer.fill(def, rows, Map.of());
             String all = allText(print);
@@ -624,9 +734,8 @@ class ReportNativeTableTest {
             assertEquals(0, overlapPairs(texts(print)),
                     "text overlap pairs");
         }
-        for (String arm : List.of("flatten", "native")) {
-            Map<String, Object> def = "native".equals(arm)
-                    ? nativeOf(mergeDef()) : mergeDef();
+        for (String arm : List.of("flatten")) {
+            Map<String, Object> def = mergeDef();
             byte[] xlsx = renderer.render(def, rows, Map.of(),
                     JasperReportRenderer.Format.XLSX);
             byte[] docx = renderer.render(def, rows, Map.of(),
@@ -774,13 +883,16 @@ class ReportNativeTableTest {
         badTable.put("engine", "MAGIC");
         assertTrue(validator.validate(bad).stream()
                 .anyMatch(e -> e.path().endsWith(".table.engine")));
-        // Native fail-closed: dynamic column, free-band field.
-        Map<String, Object> dynamic = nativeOf(masterDef());
+        // Dynamic column: the shared layout expands the template
+        // into unbound, non-sensitive leaves (customer + itemName
+        // here; itemCode/qty/amount/note are explicit, salary is
+        // sensitive) and the native table renders those leaves.
+        Map<String, Object> dynamic = nativeOf(columnGroupDef());
         @SuppressWarnings("unchecked")
         Map<String, Object> dynTable = (Map<String, Object>)
                 ((List<Map<String, Object>>)
                         ((List<Map<String, Object>>) dynamic
-                                .get("bands")).get(2)
+                                .get("bands")).get(1)
                                 .get("elements")).get(0).get("table");
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> dynColumns = new ArrayList<>(
@@ -789,10 +901,31 @@ class ReportNativeTableTest {
         Map<String, Object> dyn = new LinkedHashMap<>(
                 dynColumns.get(0));
         dyn.put("dynamic", true);
+        dyn.put("expression", fld("*"));
+        dyn.put("width", mm(35));
+        dyn.put("minWidth", mm(18));
         dynColumns.set(0, dyn);
         dynTable.put("columns", dynColumns);
-        assertThrows(RuntimeException.class,
-                () -> renderer.fill(dynamic, rows, Map.of()));
+        dynTable.put("overflowPolicy", "SHRINK_PROPORTIONAL");
+        assertValid(dynamic);
+        JasperPrint dynPrint = renderer.fill(dynamic, rows,
+                Map.of());
+        String dynAll = allText(dynPrint);
+        assertTrue(dynAll.contains("Khách hàng 1"), dynAll);
+        assertTrue(texts(dynPrint).stream().anyMatch(
+                b -> "detail:customer".equals(b.key())),
+                "dynamic leaf customer renders");
+        assertTrue(texts(dynPrint).stream().anyMatch(
+                b -> "detail:itemName".equals(b.key())),
+                "dynamic leaf itemName renders");
+        assertFalse(dynAll.contains("777.000"),
+                "sensitive salary never expands: " + dynAll);
+        // Masking a dynamic leaf prints ***, never the raw value.
+        String dynMasked = allText(renderer.fill(dynamic, rows,
+                Map.of(), Set.of("customer")));
+        assertTrue(dynMasked.contains("***"), dynMasked);
+        assertFalse(dynMasked.contains("Khách hàng 1"),
+                dynMasked);
     }
 
     @SuppressWarnings("unchecked")
@@ -810,6 +943,87 @@ class ReportNativeTableTest {
             }
         }
         throw new IllegalStateException("no table");
+    }
+
+    @Test
+    void nativeFreeBandFirstRowFieldPlaceholderAndPrintWhen()
+            throws Exception {
+        Map<String, Object> def = nativeOf(invoiceDef());
+        assertValid(def);
+        List<Map<String, Object>> rows = List.of(
+                invoiceRow("Công ty Hoá Đơn Một", "HD-001",
+                        "1234567", "Hàng một", "1000", true),
+                invoiceRow("Công ty Hoá Đơn Hai", "HD-002",
+                        "9999999", "Hàng hai", "2000", false));
+        String all = allText(renderer.fill(def, rows, Map.of()));
+        // TITLE FIELD + placeholder + printWhen element, PAGE_HEADER
+        // band printWhen + placeholder, SUMMARY FIELD grandTotal and
+        // container placeholder/FIELD: all read the first row.
+        for (String expected : List.of("Công ty Hoá Đơn Một",
+                "HD-001", "Khách: Công ty Hoá Đơn Một · Số: HD-001",
+                "Ghi chú hoá đơn đầu tiên",
+                "Trang hoá đơn HD-001", "1.234.567",
+                "Tổng hoá đơn: 1234567", "Hàng một", "Hàng hai",
+                "3.000")) {
+            assertTrue(all.contains(expected),
+                    expected + " missing:\n" + all);
+        }
+        for (String absent : List.of("Công ty Hoá Đơn Hai",
+                "HD-002", "9.999.999", "9999999")) {
+            assertFalse(all.contains(absent),
+                    absent + " leaked from second row:\n" + all);
+        }
+        // First-row parameters are per fill, never cached with the
+        // compiled design: reversing the rows rebinds the header.
+        String reversed = allText(renderer.fill(def,
+                List.of(rows.get(1), rows.get(0)), Map.of()));
+        assertTrue(reversed.contains("HD-002"), reversed);
+        assertFalse(reversed.contains("HD-001"), reversed);
+        // printWhen field false on the first row hides the note
+        // element and the page-header band, header fields stay.
+        List<Map<String, Object>> hidden = List.of(
+                invoiceRow("Công ty Hoá Đơn Một", "HD-001",
+                        "1234567", "Hàng một", "1000", false),
+                rows.get(1));
+        String hiddenAll = allText(renderer.fill(def, hidden,
+                Map.of()));
+        assertFalse(hiddenAll.contains(
+                "Ghi chú hoá đơn đầu tiên"), hiddenAll);
+        assertFalse(hiddenAll.contains("Trang hoá đơn"),
+                hiddenAll);
+        assertTrue(hiddenAll.contains("HD-001"), hiddenAll);
+        // Empty dataset: first-row values are null (blank header),
+        // never a crash or a stale value.
+        JasperPrint empty = renderer.fill(def, List.of(), Map.of());
+        assertTrue(empty.getPages().size() >= 1);
+        assertFalse(allText(empty).contains("HD-001"),
+                allText(empty));
+        // Masked free-band fields print *** and the raw first-row
+        // values never reach the print; unmasked fields still read.
+        String masked = allText(renderer.fill(def, rows, Map.of(),
+                Set.of("customer", "grandTotal")));
+        assertTrue(masked.contains("***"), masked);
+        assertFalse(masked.contains("Công ty Hoá Đơn Một"),
+                masked);
+        assertFalse(masked.contains("1.234.567"), masked);
+        assertFalse(masked.contains("1234567"), masked);
+        assertTrue(masked.contains("HD-001"), masked);
+        // Masked printWhen field refuses structurally, like flatten.
+        var refused = assertThrows(
+                JasperReportRenderer.InvalidDefinition.class,
+                () -> renderer.fill(def, rows, Map.of(),
+                        Set.of("showNote")));
+        assertTrue(refused.getMessage().contains(
+                "REPORT_MASKED_AGGREGATE"), refused.getMessage());
+        // XLSX carries the same first-row header values as data.
+        String xml = String.join(" ", zipXml(renderer.render(def,
+                rows, Map.of(),
+                JasperReportRenderer.Format.XLSX)).values());
+        assertTrue(xml.contains("HD-001"), xml);
+        assertTrue(xml.contains("1234567"), xml);
+        assertFalse(xml.contains("HD-002"), xml);
+        evidence("invoice-native-free.pdf", renderer.render(def,
+                rows, Map.of(), JasperReportRenderer.Format.PDF));
     }
 
     @Test

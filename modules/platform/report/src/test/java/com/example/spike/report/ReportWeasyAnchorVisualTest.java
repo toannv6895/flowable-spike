@@ -17,6 +17,7 @@ import com.example.spike.report.application.JasperReportRenderer;
 import com.example.spike.report.domain.ReportDefinitionValidator;
 
 import net.sf.jasperreports.engine.JRPrintElement;
+import net.sf.jasperreports.engine.JRPrintFrame;
 import net.sf.jasperreports.engine.JRPrintText;
 import net.sf.jasperreports.engine.JasperPrint;
 
@@ -141,6 +142,9 @@ class ReportWeasyAnchorVisualTest {
                         "expression", Map.of("kind", "FIELD",
                                 "ref", "amount"))));
         Map<String, Object> table = new LinkedHashMap<>();
+        // WeasyPrint visual anchor compares the flatten
+        // lowering; absent defaults to NATIVE now.
+        table.put("engine", "FLATTEN");
         table.put("repeatHeader", true);
         table.put("headerMode", "REPEAT");
         table.put("footerMode", "SUMMARY");
@@ -274,14 +278,31 @@ class ReportWeasyAnchorVisualTest {
 
     private record Placed(int page, JRPrintText text) {}
 
+    /** Native table cells live inside JRPrintFrame: recurse
+     *  so content assertions see them under the absent=NATIVE
+     *  default as well as flatten. Frame-child coordinates
+     *  stay frame-relative; geometry oracles stamp FLATTEN
+     *  or accumulate offsets instead. */
+    private static void collectTexts(
+            List<JRPrintElement> elements,
+            List<JRPrintText> out) {
+        for (JRPrintElement element : elements) {
+            if (element instanceof JRPrintText text) {
+                out.add(text);
+            } else if (element instanceof JRPrintFrame frame) {
+                collectTexts(frame.getElements(), out);
+            }
+        }
+    }
+
     private static List<Placed> placed(JasperPrint print) {
         List<Placed> out = new ArrayList<>();
         for (int p = 0; p < print.getPages().size(); p++) {
-            for (JRPrintElement e
-                    : print.getPages().get(p).getElements()) {
-                if (e instanceof JRPrintText t) {
-                    out.add(new Placed(p, t));
-                }
+            List<JRPrintText> texts = new ArrayList<>();
+            collectTexts(print.getPages().get(p).getElements(),
+                    texts);
+            for (JRPrintText t : texts) {
+                out.add(new Placed(p, t));
             }
         }
         return out;

@@ -97,6 +97,10 @@ class ReportPaginationQa20261225Test {
                                        List<Map<String, Object>> cols) {
         Map<String, Object> t = el("tbl", "TABLE", null, 0, 0, 186, 6);
         Map<String, Object> table = new LinkedHashMap<>();
+        // Pagination QA oracle (visual order/overlap/
+        // estimate) is flatten lowering; absent defaults
+        // to the native component now.
+        table.put("engine", "FLATTEN");
         if (headerMode != null) {
             table.put("headerMode", headerMode);
             table.put("repeatHeader", "REPEAT".equals(headerMode));

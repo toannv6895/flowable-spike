@@ -159,6 +159,17 @@ public final class JasperDesignCompiler {
     private JasperDesign nativeDesign;
     private JRDesignDataset nativeDataset;
     private String nativeColumnHeaderGroup;
+    /** Dataset fields read by native free bands (title/page/
+     *  summary/no-data FIELD, placeholder and printWhen): the main
+     *  report fills one empty row, so those reads bind to
+     *  renderer-supplied first-row hidden parameters instead of
+     *  main-dataset fields. Empty unless a native table exists. */
+    private java.util.Set<String> nativeFirstRowFields =
+            java.util.Set.of();
+    /** True only while lowering a native free band: compileExpr
+     *  rewrites FIELD refs in {@link #nativeFirstRowFields} to
+     *  their first-row parameter. Group/table cells keep $F. */
+    private boolean nativeFreeBand;
     private final Map<String, String> nativeFooterVariables =
             new LinkedHashMap<>();
     /** Solved native footer row heights keyed "grand" /
@@ -277,6 +288,10 @@ public final class JasperDesignCompiler {
         }
         finalVariables = ReportFinalTotals.finalVariableKeys(definition);
         nativeTableElement = nativeTableElement(definition);
+        nativeFirstRowFields = nativeTableElement == null
+                ? java.util.Set.of()
+                : nativeFirstRowFields(definition);
+        nativeFreeBand = false;
         nativeDefinition = null;
         nativeDesign = null;
         nativeDataset = null;
@@ -1228,7 +1243,22 @@ public final class JasperDesignCompiler {
                             ReportPlaceholder.jasperExpression(text,
                                     groupFields,
                                     emptyGroupLabel(
-                                            ctx.definition())),
+                                            ctx.definition()),
+                                    // Native free band: the main
+                                    // row is empty, so a placeholder
+                                    // reads the first authorised row
+                                    // through its hidden parameter.
+                                    // Group/table cells keep $F.
+                                    placeholderField -> nativeFreeBand
+                                            && nativeFirstRowFields
+                                                    .contains(
+                                                            placeholderField)
+                                            ? "$P{"
+                                                    + nativeFirstRowParameter(
+                                                            placeholderField)
+                                                    + "}"
+                                            : "$F{" + placeholderField
+                                                    + "}"),
                             x, y, width, height, style, null,
                             str(element.get("align")), element);
                     group.accept(field);
@@ -3955,6 +3985,22 @@ public final class JasperDesignCompiler {
             // parameters (allowlist in ReportParameters).
             addHidden(design, nativeRowsParameter(nativeTable),
                     java.util.Collection.class);
+            // First-row values for native free bands (invoice
+            // customer/invoiceCode in TITLE, grandTotal in
+            // SUMMARY): typed like the dataset field they mirror
+            // so formats and printWhen comparisons keep the field
+            // contract. The renderer fills them from the first
+            // authorised row, masked fields stripped to null.
+            Map<String, String> fieldTypes = new LinkedHashMap<>();
+            for (Map<String, Object> field : allDatasetFields(
+                    map(definition.get("dataset")))) {
+                fieldTypes.putIfAbsent(str(field.get("key")),
+                        str(field.get("type")));
+            }
+            for (String field : nativeFirstRowFields) {
+                addHidden(design, nativeFirstRowParameter(field),
+                        valueClass(fieldTypes.get(field)));
+            }
         }
         for (Map<String, Object> element : allElements(definition)) {
             String type = str(element.get("type"));
@@ -4071,15 +4117,54 @@ public final class JasperDesignCompiler {
      * denominator is the true report total at any band.
      */
     private String compileExpr(Map<String, Object> expr) {
-        return bindFinalTotals(expressions.compile(expr));
+        return bindFinalTotals(expressions.compile(
+                bindNativeFirstRow(expr)));
     }
 
     private String compileExpr(Map<String, Object> expr,
                                java.util.function.Function<
                                        Map<String, Object>, String>
                                        aggregateResolver) {
-        return bindFinalTotals(
-                expressions.compile(expr, aggregateResolver));
+        return bindFinalTotals(expressions.compile(
+                bindNativeFirstRow(expr), aggregateResolver));
+    }
+
+    /**
+     * Native free bands run on the one empty main row, so a FIELD
+     * reference there (element expression or printWhen) is rebound
+     * to the first-row hidden parameter for that field. Done on
+     * the expression AST, not the compiled string, so an authored
+     * literal containing "$F{...}" is never rewritten. Outside a
+     * native free band the expression is returned untouched:
+     * table/group cells keep reading the subdataset row.
+     */
+    private Map<String, Object> bindNativeFirstRow(
+            Map<String, Object> expr) {
+        if (!nativeFreeBand || expr == null
+                || nativeFirstRowFields.isEmpty()) {
+            return expr;
+        }
+        if ("FIELD".equals(str(expr.get("kind")))
+                && nativeFirstRowFields.contains(
+                        str(expr.get("ref")))) {
+            Map<String, Object> bound =
+                    new LinkedHashMap<>(expr);
+            bound.put("kind", "PARAMETER");
+            bound.put("ref", nativeFirstRowParameter(
+                    str(expr.get("ref"))));
+            return bound;
+        }
+        List<Map<String, Object>> args = list(expr.get("args"));
+        if (args.isEmpty()) {
+            return expr;
+        }
+        Map<String, Object> copy = new LinkedHashMap<>(expr);
+        List<Map<String, Object>> boundArgs = new ArrayList<>();
+        for (Map<String, Object> arg : args) {
+            boundArgs.add(bindNativeFirstRow(arg));
+        }
+        copy.put("args", boundArgs);
+        return copy;
     }
 
     /**
@@ -4128,8 +4213,13 @@ public final class JasperDesignCompiler {
     // title/page/summary bands stay in the main report (one empty
     // main row), group header/footer bands become native group rows,
     // and the content-aware width solver still owns column widths.
-    // Semantics the component cannot express fail closed here
-    // instead of silently falling back to the flatten compiler.
+    // Free bands are document-level: a FIELD, {{placeholder}} or
+    // printWhen field read there (invoice customer/invoiceCode in
+    // TITLE, grandTotal in SUMMARY) binds to a renderer-supplied
+    // first-row hidden parameter (__first_<field>), because the
+    // empty main row would otherwise print blank. Semantics the
+    // component cannot express fail closed here instead of silently
+    // falling back to the flatten compiler.
     // ---------------------------------------------------------------
 
     public static Map<String, Object> nativeTableElement(
@@ -4143,8 +4233,9 @@ public final class JasperDesignCompiler {
                 if (!"TABLE".equals(str(element.get("type")))) {
                     continue;
                 }
-                if (!"NATIVE".equals(str(map(element.get("table"))
-                        .get("engine")))) {
+                if (ReportTableEngine.ofTable(
+                        map(element.get("table")))
+                        != ReportTableEngine.NATIVE) {
                     continue;
                 }
                 if (found != null) {
@@ -4168,6 +4259,122 @@ public final class JasperDesignCompiler {
         return "__native_rows_"
                 + String.valueOf(tableElement.get("key"))
                         .replaceAll("[^A-Za-z0-9_]", "_");
+    }
+
+    /** Hidden parameter carrying one first-row field value into
+     *  native free bands; renderer-filled only. */
+    public static String nativeFirstRowParameter(String fieldKey) {
+        return "__first_" + fieldKey;
+    }
+
+    /** Bands lowered as native free bands on the empty main row. */
+    private static final java.util.Set<String> NATIVE_FREE_BANDS =
+            java.util.Set.of("TITLE", "PAGE_HEADER", "PAGE_FOOTER",
+                    "SUMMARY", "NO_DATA");
+
+    /**
+     * Declared dataset fields read by native free bands, in
+     * first-use order: band/element printWhen, element expression
+     * and TEXT {{placeholder}} references (containers recursed;
+     * chart/sparkline/map aggregate over all rows through their
+     * own renderer data, so only their printWhen counts). Empty
+     * when the definition has no native table. The compiler
+     * declares one hidden parameter per field and rewrites those
+     * reads to it; the renderer supplies the first authorised
+     * row's values, masked fields stripped to null. Undeclared
+     * field references are not collected: nativeFreeBand refuses
+     * them instead of silently printing blank.
+     */
+    public static java.util.Set<String> nativeFirstRowFields(
+            Map<String, Object> definition) {
+        java.util.Set<String> out =
+                new java.util.LinkedHashSet<>();
+        if (definition == null
+                || nativeTableElement(definition) == null) {
+            return out;
+        }
+        java.util.Set<String> declared =
+                new java.util.LinkedHashSet<>();
+        for (Map<String, Object> field : allDatasetFields(
+                map(definition.get("dataset")))) {
+            if (str(field.get("key")) != null) {
+                declared.add(str(field.get("key")));
+            }
+        }
+        for (Map<String, Object> band
+                : list(definition.get("bands"))) {
+            if (!NATIVE_FREE_BANDS.contains(str(band.get("type")))) {
+                continue;
+            }
+            collectDeclaredFieldRefs(map(band.get("printWhen")),
+                    declared, out);
+            for (Map<String, Object> element
+                    : list(band.get("elements"))) {
+                collectNativeFreeElementFields(element, declared,
+                        out);
+            }
+        }
+        return out;
+    }
+
+    private static void collectDeclaredFieldRefs(
+            Map<String, Object> expr,
+            java.util.Set<String> declared,
+            java.util.Set<String> out) {
+        java.util.Set<String> refs =
+                new java.util.LinkedHashSet<>();
+        collectExpressionFieldRefs(expr, refs);
+        for (String ref : refs) {
+            if (declared.contains(ref)) {
+                out.add(ref);
+            }
+        }
+    }
+
+    private static void collectNativeFreeElementFields(
+            Map<String, Object> element,
+            java.util.Set<String> declared,
+            java.util.Set<String> out) {
+        String type = str(element.get("type"));
+        if (java.util.Set.of("TABLE", "MATRIX", "CROSSTAB",
+                        "SUBREPORT")
+                .contains(type)) {
+            // Refused by nativeAssertFreeElement; declaring
+            // first-row parameters for them would only mask that.
+            return;
+        }
+        collectDeclaredFieldRefs(map(element.get("printWhen")),
+                declared, out);
+        if ("CONTAINER".equals(type)) {
+            List<Map<String, Object>> children =
+                    list(map(element.get("container"))
+                            .get("children"));
+            if (children.isEmpty()) {
+                children = list(map(element.get("container"))
+                        .get("elements"));
+            }
+            for (Map<String, Object> child : children) {
+                collectNativeFreeElementFields(child, declared,
+                        out);
+            }
+            return;
+        }
+        if (java.util.Set.of("CHART", "SPARKLINE", "MAP")
+                .contains(type)) {
+            // Aggregate/catalog elements read every authorised row
+            // through renderer-supplied data, never the first row.
+            return;
+        }
+        collectDeclaredFieldRefs(map(element.get("expression")),
+                declared, out);
+        if ("TEXT".equals(type)) {
+            for (String ref : ReportPlaceholder.fields(
+                    str(element.get("text")))) {
+                if (declared.contains(ref)) {
+                    out.add(ref);
+                }
+            }
+        }
     }
 
     private String nativeDatasetName() {
@@ -4264,13 +4471,18 @@ public final class JasperDesignCompiler {
         // Parameters: copy the main design's declared + hidden
         // parameters (final totals, group count, catalog images) so
         // table expressions resolve identically; the rows parameter
-        // itself stays main-only.
+        // and the free-band first-row parameters stay main-only
+        // (table cells read the subdataset row, never row one).
         for (net.sf.jasperreports.engine.JRParameter parameter
                 : ctx.design().getParametersList()) {
             if (parameter.isSystemDefined()
                     || parameter.getName().equals(
                             nativeRowsParameter(
-                                    nativeTableElement))) {
+                                    nativeTableElement))
+                    || (parameter.getName().startsWith("__first_")
+                            && nativeFirstRowFields.contains(
+                                    parameter.getName()
+                                            .substring(8)))) {
                 continue;
             }
             JRDesignParameter copy = new JRDesignParameter();
@@ -4341,8 +4553,11 @@ public final class JasperDesignCompiler {
         for (Map<String, Object> group : groups) {
             JRDesignGroup jr = new JRDesignGroup();
             jr.setName(str(group.get("key")));
-            jr.setExpression(expression(
-                    "$F{" + str(group.get("field")) + "}"));
+            // Same coalesced key as the flatten compiler: null
+            // and blank are one empty group with one subtotal,
+            // never two same-labelled groups.
+            jr.setExpression(expression(groupKeyExpression(
+                    str(group.get("field")))));
             String policy = groupPageBreakPolicy(group, definition,
                     groups);
             jr.setStartNewPage("NEW_PAGE_PER_GROUP".equals(policy));
@@ -4397,7 +4612,8 @@ public final class JasperDesignCompiler {
             JRDesignGroup synthetic = new JRDesignGroup();
             synthetic.setName(name);
             synthetic.setExpression(expression(
-                    "$F{" + str(innermost.get("field")) + "}"));
+                    groupKeyExpression(
+                            str(innermost.get("field")))));
             synthetic.setReprintHeaderOnEachPage(true);
             synthetic.setStartNewPage(false);
             synthetic.setKeepTogether(false);
@@ -5172,17 +5388,34 @@ public final class JasperDesignCompiler {
                     "REPORT_NATIVE_TABLE: printWhen dải nhóm chưa"
                             + " map được sang bảng native");
         }
-        int height = Math.max(1,
-                pt(lengthMm(map(band.get("height")))));
+        // Same canonical flow layout as flatten bands: authored
+        // y is row order, rows stack, and the cell grows past
+        // the authored band height when flow needs it.
+        ReportFlowLayout.BandFlow flow =
+                ReportFlowLayout.bandFlow(band);
+        int height = Math.max(1, Math.max(
+                pt(lengthMm(map(band.get("height")))),
+                pt(flow.heightMm())));
         DesignCell cell = new DesignCell();
-        // Deferred final note: the authored cell must collapse
-        // when its element is suppressed on the last group, or a
-        // blank note-height gap sits between Cộng and Tổng cộng
-        // (and can push the deferred note to the next page).
-        // Intermediate notes stretch the 1pt cell to element
-        // height at fill time.
+        // Deferred final note: only the note elements collapse
+        // when suppressed on the last group, or a blank
+        // note-height gap sits between Cộng and Tổng cộng (and
+        // can push the deferred note to the next page). An
+        // authored Cộng row in the same band (no synthetic
+        // table subtotal) keeps its flow geometry above the
+        // note; collapsing it too printed Cộng and Ghi chú on
+        // top of each other. Intermediate notes stretch their
+        // 1pt slot to element height at fill time.
         cell.setHeight(collapseWhenBlank ? 1 : height);
         cell.setStyleNameReference("base");
+        java.util.Set<String> noteKeys = collapseWhenBlank
+                ? groupNoteElements(ctx, table, band).stream()
+                        .map(e -> str(e.get("key")))
+                        .collect(java.util.stream.Collectors
+                                .toSet())
+                : java.util.Set.of();
+        List<JRDesignElement> noteElements = new ArrayList<>();
+        int nonNoteBottom = 0;
         double tableXMm = lengthMm(map(table.get("x")));
         for (Map<String, Object> element
                 : list(band.get("elements"))) {
@@ -5196,17 +5429,84 @@ public final class JasperDesignCompiler {
             }
             Map<String, Object> copy =
                     new LinkedHashMap<>(element);
-            double xMm = lengthMm(map(element.get("x")))
-                    - tableXMm;
-            copy.put("x", Map.of("value", Math.max(0, xMm),
-                    "unit", "mm"));
-            addElement(ctx, cell::addElement, copy);
+            double xMm = Math.max(0,
+                    lengthMm(map(element.get("x"))) - tableXMm);
+            copy.put("x", Map.of("value", xMm, "unit", "mm"));
+            List<JRDesignElement> added = new ArrayList<>();
+            addElement(ctx, jr -> {
+                added.add(jr);
+                cell.addElement(jr);
+            }, copy);
+            if ("GROUP_FOOTER".equals(str(band.get("type")))) {
+                // At the group footer the running variable
+                // already holds the final group value (the
+                // synthetic subtotal cell evaluates NOW for the
+                // same reason); a deferred GROUP evaluation
+                // inside a table-component cell prints blank.
+                for (JRDesignElement jr : added) {
+                    if (jr instanceof JRDesignTextField text
+                            && text.getEvaluationTime()
+                                    == EvaluationTimeEnum.GROUP) {
+                        text.setEvaluationTime(
+                                EvaluationTimeEnum.NOW);
+                        text.setEvaluationGroup(null);
+                    }
+                }
+            }
+            // Cumulative-edge geometry, same rule as table cells
+            // (geom): addElement rounds x and width separately,
+            // so an element ending exactly at the table's right
+            // edge in mm can land 1pt outside the group cell
+            // (x 130mm + width 56mm -> 369 + 159 > 527pt cell)
+            // and JRValidation rejects the whole design. Round
+            // each edge once from mm, then clip to the cell: a
+            // native group cell cannot exceed the table width,
+            // so authored overflow past the right/bottom edge
+            // is clipped instead of failing validation.
+            double yMm = Math.max(0, flow.yByElementKey()
+                    .getOrDefault(str(element.get("key")),
+                            lengthMm(map(element.get("y")))));
+            int x = Math.min(pt(xMm),
+                    Math.max(0, node.widthPt() - 1));
+            int y = Math.min(pt(yMm), Math.max(0, height - 1));
+            int right = Math.min(node.widthPt(), pt(xMm
+                    + lengthMm(map(element.get("width")))));
+            int bottom = Math.min(height, pt(yMm
+                    + lengthMm(map(element.get("height")))));
+            for (JRDesignElement jr : added) {
+                jr.setX(x);
+                jr.setY(y);
+                jr.setWidth(Math.max(1, right - x));
+                jr.setHeight(Math.max(1, bottom - y));
+                if (noteKeys.contains(str(element.get("key")))) {
+                    noteElements.add(jr);
+                } else if (collapseWhenBlank) {
+                    nonNoteBottom = Math.max(nonNoteBottom,
+                            y + jr.getHeight());
+                }
+                // Float like flatten band elements: a wrapping
+                // master text (long customer name) stretches
+                // past its authored row height at fill, and the
+                // row below (issue date) must move down instead
+                // of being printed over. Same-top elements do
+                // not move, so side-by-side fields keep place.
+                jr.setPositionType(PositionTypeEnum.FLOAT);
+            }
         }
         if (collapseWhenBlank) {
-            for (Object element : cell.getElements()) {
-                JRDesignElement jr = (JRDesignElement) element;
-                jr.setY(0);
+            // Cell height funds the non-note rows (authored
+            // Cộng) plus one 1pt slot per note element, stacked
+            // in authored order below them: a suppressed final
+            // note leaves no gap, an intermediate note stretches
+            // its slot (FLOAT pushes any note below it down).
+            cell.setHeight(Math.max(1,
+                    nonNoteBottom + noteElements.size()));
+            int slot = 0;
+            for (JRDesignElement jr : noteElements) {
+                jr.setY(Math.min(jr.getY(),
+                        nonNoteBottom + slot));
                 jr.setHeight(1);
+                slot++;
                 if (jr instanceof JRDesignTextField text) {
                     text.setTextAdjust(
                             net.sf.jasperreports.engine.type
@@ -5356,13 +5656,16 @@ public final class JasperDesignCompiler {
                     "REPORT_NATIVE_TABLE: printWhen bảng chưa map"
                             + " được sang bảng native");
         }
+        // Dynamic columns need no native special case: the shared
+        // ReportTableLayout.parse below already expands the
+        // template into one leaf per unbound, non-sensitive dataset
+        // field (explicitly bound fields are not re-expanded, the
+        // template footer expressions the validator forbids are
+        // stripped), and the native leaves are exactly those
+        // expanded columns. Masking a dynamic leaf still prints
+        // *** through the field taint in nativeDetailCell.
         for (Map<String, Object> column
                 : list(map(table.get("table")).get("columns"))) {
-            if (Boolean.TRUE.equals(column.get("dynamic"))) {
-                throw new IllegalArgumentException(
-                        "REPORT_NATIVE_TABLE: cột động chưa map"
-                                + " được sang bảng native");
-            }
             for (String spanProp : List.of("colSpan", "rowSpan")) {
                 if (column.get(spanProp) instanceof Number n
                         && n.intValue() > 1) {
@@ -5710,13 +6013,13 @@ public final class JasperDesignCompiler {
 
     private JRDesignBand nativeFreeBand(Ctx ctx,
                                         Map<String, Object> band) {
-        if (band.get("printWhen") != null
-                && nativeExpressionHasField(
-                        map(band.get("printWhen")))) {
-            throw new IllegalArgumentException(
-                    "REPORT_NATIVE_TABLE: printWhen theo trường dữ"
-                            + " liệu ngoài bảng native chưa hỗ trợ");
-        }
+        // Band printWhen field reads bind to the first row like
+        // element reads; an undeclared field has no first-row
+        // parameter and would silently print blank, so it fails
+        // closed (the validator rejects it earlier on the render
+        // and JRXML paths).
+        nativeAssertFirstRowRefs(map(band.get("printWhen")),
+                "printWhen dải");
         for (Map<String, Object> element
                 : list(band.get("elements"))) {
             nativeAssertFreeElement(element);
@@ -5724,14 +6027,43 @@ public final class JasperDesignCompiler {
         // Charts keep their renderer-aggregated __chartdata
         // subdataset (main 9fe6afaf): rewiring them to the table
         // subdataset breaks __category/__value field resolution.
-        return band(ctx, band);
+        boolean previous = nativeFreeBand;
+        nativeFreeBand = true;
+        try {
+            return band(ctx, band);
+        } finally {
+            nativeFreeBand = previous;
+        }
     }
 
-    /** Free bands run on the one empty main row: only parameters,
+    /** Every FIELD ref in a native free-band expression must be a
+     *  declared dataset field, i.e. have a first-row parameter. */
+    private void nativeAssertFirstRowRefs(
+            Map<String, Object> expr, String what) {
+        java.util.Set<String> refs =
+                new java.util.LinkedHashSet<>();
+        collectExpressionFieldRefs(expr, refs);
+        for (String ref : refs) {
+            if (!nativeFirstRowFields.contains(ref)) {
+                throw new IllegalArgumentException(
+                        "REPORT_NATIVE_TABLE: " + what
+                                + " đọc trường chưa khai trong"
+                                + " nguồn dữ liệu: " + ref);
+            }
+        }
+    }
+
+    /** Free bands run on the one empty main row: parameters,
      *  variables (returned from the table dataset), literals, page
-     *  numbers and charts (own aggregated subdataset) may
-     *  read data there. A field reference would silently print
-     *  blank, so it fails closed instead. */
+     *  numbers and charts (own aggregated subdataset) read data
+     *  there as before, and FIELD / {{placeholder}} / printWhen
+     *  field reads bind to first-row hidden parameters. What still
+     *  fails closed: a second table/matrix/crosstab/subreport, an
+     *  undeclared field reference, an expression-form sparkline
+     *  and a coordinate map (both aggregate every row over the
+     *  main dataset, which is empty here; their catalog forms --
+     *  sparkline valueField, map regionField -- keep working
+     *  through renderer-supplied images). */
     private void nativeAssertFreeElement(
             Map<String, Object> element) {
         String type = str(element.get("type"));
@@ -5743,6 +6075,8 @@ public final class JasperDesignCompiler {
                             + " ngoài bảng native chưa hỗ trợ"
                             + " ở lát spike");
         }
+        nativeAssertFirstRowRefs(map(element.get("printWhen")),
+                "printWhen phần tử " + type);
         if ("CONTAINER".equals(type)) {
             List<Map<String, Object>> children =
                     list(map(element.get("container"))
@@ -5759,27 +6093,44 @@ public final class JasperDesignCompiler {
         if ("CHART".equals(type)) {
             return;
         }
-        if (element.get("printWhen") != null
-                && nativeExpressionHasField(
-                        map(element.get("printWhen")))) {
-            throw new IllegalArgumentException(
-                    "REPORT_NATIVE_TABLE: printWhen theo trường dữ"
-                            + " liệu ngoài bảng native chưa hỗ trợ");
+        if ("SPARKLINE".equals(type)) {
+            Map<String, Object> sparkline =
+                    map(element.get("sparkline"));
+            if (sparkline.get("valueField") == null
+                    && (nativeExpressionHasField(map(sparkline
+                                    .get("categoryExpression")))
+                            || nativeExpressionHasField(map(
+                                    sparkline
+                                            .get("valueExpression"))))) {
+                throw new IllegalArgumentException(
+                        "REPORT_NATIVE_TABLE: sparkline theo biểu"
+                                + " thức trường ngoài bảng native"
+                                + " chưa hỗ trợ; dùng valueField");
+            }
+            return;
         }
-        if ("TEXT".equals(type)
-                && ReportPlaceholder.hasPlaceholder(
-                        str(element.get("text")))) {
-            throw new IllegalArgumentException(
-                    "REPORT_NATIVE_TABLE: placeholder trường dữ liệu"
-                            + " ngoài bảng/nhóm chưa hỗ trợ");
+        if ("MAP".equals(type)) {
+            if (map(element.get("map")).get("regionField")
+                    == null) {
+                throw new IllegalArgumentException(
+                        "REPORT_NATIVE_TABLE: bản đồ toạ độ ngoài"
+                                + " bảng native chưa hỗ trợ;"
+                                + " dùng regionField");
+            }
+            return;
         }
-        if (element.get("expression") != null
-                && nativeExpressionHasField(
-                        map(element.get("expression")))) {
-            throw new IllegalArgumentException(
-                    "REPORT_NATIVE_TABLE: phần tử " + type
-                            + " đọc trường dữ liệu ngoài bảng"
-                            + " native chưa hỗ trợ ở lát spike");
+        nativeAssertFirstRowRefs(map(element.get("expression")),
+                "phần tử " + type);
+        if ("TEXT".equals(type)) {
+            for (String ref : ReportPlaceholder.fields(
+                    str(element.get("text")))) {
+                if (!nativeFirstRowFields.contains(ref)) {
+                    throw new IllegalArgumentException(
+                            "REPORT_NATIVE_TABLE: placeholder đọc"
+                                    + " trường chưa khai trong nguồn"
+                                    + " dữ liệu: " + ref);
+                }
+            }
         }
     }
 

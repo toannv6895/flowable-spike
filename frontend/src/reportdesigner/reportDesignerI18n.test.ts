@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { messages } from "../i18n/messages";
 import { designerMessages } from "./messages/designerMessages";
+import { modelMessages } from "./messages/modelMessages";
 
 const tsx = readFileSync(
   "src/reportdesigner/ReportDesigner.tsx", "utf8");
@@ -40,5 +42,72 @@ describe("report designer i18n", () => {
   it("không còn dấu tiếng Việt ngoài comment trong ReportDesigner.tsx", () => {
     const withoutBlockComments = tsx.replace(/\/\*[\s\S]*?\*\//g, "");
     expect(withoutBlockComments).not.toMatch(/[àáảãạăắằẳẵặâấầẩẫậèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵđ]/i);
+  });
+});
+
+/** Native-default slice 2026-12-27: engine labels name the
+ *  default/fallback honestly in both locales, and every native
+ *  capability reason has a VI+EN message that the central
+ *  dictionary actually resolves (no stale inline override). */
+describe("native table engine i18n", () => {
+  const vi = messages.vi as Record<string, string>;
+  const en = messages.en as Record<string, string>;
+
+  it("engine labels: NATIVE is the default, FLATTEN the fallback",
+    () => {
+      expect(vi["reportTable.engineNative"]).toContain("mặc định");
+      expect(vi["reportTable.engineFlatten"]).toBe("Dự phòng");
+      expect(en["reportTable.engineNative"]).toContain("default");
+      expect(en["reportTable.engineFlatten"]).toBe("Fallback");
+      // The old wording presented FLATTEN as the standard path.
+      expect(vi["reportTable.engineFlatten"]).not.toBe("Chuẩn");
+      expect(en["reportTable.engineFlatten"]).not.toBe("Standard");
+    });
+
+  it("every native-gate key exists VI+EN, placeholders match,"
+    + " central dict resolves the fragment text", () => {
+    const keys = [
+      "reportDesigner.validateTableEngine",
+      "reportDesigner.validateTableEngineMerge",
+      "reportDesigner.validateTableEngineNative",
+      "reportDesigner.nativeUnsupportedMultipleTables",
+      "reportDesigner.nativeUnsupportedTableNotSoleDetailElement",
+      "reportDesigner.nativeUnsupportedMatrixBesideTable",
+      "reportDesigner.nativeUnsupportedCrosstabBesideTable",
+      "reportDesigner.nativeUnsupportedSubreportBesideTable",
+      "reportDesigner.nativeUnsupportedMergeRowsGroup",
+      "reportDesigner.nativeUnsupportedDetailColSpan",
+      "reportDesigner.nativeUnsupportedDetailRowSpan",
+      "reportDesigner.nativeUnsupportedGroupBandElement",
+      "reportDesigner.nativeUnsupportedTablePrintWhen",
+      "reportDesigner.nativeUnsupportedGroupBandPrintWhen",
+    ] as const;
+    const placeholders = (text: string) =>
+      [...text.matchAll(/\{(\d+)\}/g)].map((m) => m[1]).sort();
+    for (const key of keys) {
+      const viText = modelMessages.vi[key];
+      const enText = modelMessages.en[key];
+      expect(viText?.trim(), key).toBeTruthy();
+      expect(enText?.trim(), key).toBeTruthy();
+      expect(placeholders(viText), key)
+        .toEqual(placeholders(enText));
+      expect(enText, key).not.toMatch(
+        /[àáảãạăắằẳẵặâấầẩẫậèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵđ]/i);
+      // Spread into messages.ts: t() must return this text, not a
+      // leftover inline copy from before the fragment move.
+      expect(vi[key], key).toBe(viText);
+      expect(en[key], key).toBe(enText);
+    }
+    // Only the gate summary takes the joined reason list.
+    expect(placeholders(
+      modelMessages.vi["reportDesigner.validateTableEngineNative"]))
+      .toEqual(["0"]);
+    // Fallback advice names the fallback label in both locales.
+    expect(modelMessages.vi[
+      "reportDesigner.validateTableEngineNative"])
+      .toContain(vi["reportTable.engineFlatten"]);
+    expect(modelMessages.en[
+      "reportDesigner.validateTableEngineNative"])
+      .toContain(en["reportTable.engineFlatten"]);
   });
 });

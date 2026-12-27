@@ -275,11 +275,12 @@ async function selectSourceViaUi(label, tag) {
       "no 'Nguồn dữ liệu' select in Data panel");
     return false;
   }
+  await page.waitForTimeout(4000);
   await sel.click();
-  await page.waitForTimeout(700);
+  await page.waitForTimeout(2500);
   // Option list is virtualised; type to filter to the source.
   await page.keyboard.type(RUN);
-  await page.waitForTimeout(900);
+  await page.waitForTimeout(2500);
   const opts = await page.locator(".ant-select-item-option")
     .allTextContents();
   console.log("SOURCE OPTIONS", JSON.stringify(opts));
@@ -443,6 +444,7 @@ async function oracle(tag, key) {
     rowGroups: def.groups ?? [],
     columns: (table?.columns ?? []).map((c) => c.key),
     columnGroups: table?.columnGroups ?? [],
+    engine: table?.engine,
     headerMode: table?.headerMode, footerMode: table?.footerMode,
     border: table?.style?.borderPreset,
     borderWidthPt: table?.style?.borderWidthPt,
@@ -798,6 +800,7 @@ await saveViaUi(tagA);
       && summary.columns.join(",")
         === "customer,item,amount,vat,rate"
       && summary.rowGroups.length === 0
+      && summary.engine === "NATIVE"
       && summary.headerMode === "REPEAT"
       && summary.footerMode === "SUMMARY"
       && summary.border === "GRID"
@@ -892,8 +895,11 @@ for (const [format, label, kind] of [["XLSX", "Excel", "xlsx"],
       text || "");
     prov(`[${tagA}] JRXML view`,
       "UI JRXML -> Xem JRXML (branch backend)");
-    step(`[${tagA}] JRXML view returns XML with Thuế`,
-      text.includes("<jasperReport") && text.includes("Thuế"),
+    step(`[${tagA}] JRXML view native table with Thuế`,
+      text.includes("<jasperReport") && text.includes("Thuế")
+        && ["<dataset name=", "<datasetRun",
+          "<element kind=\"component\"",
+          "<component kind=\"table\""].every((tag) => text.includes(tag)),
       `${text.length} chars`);
     await shot(`${tagA}-16-jrxml`);
     const dlPromise = page.waitForEvent("download",
@@ -906,8 +912,11 @@ for (const [format, label, kind] of [["XLSX", "Excel", "xlsx"],
       await dl.saveAs(path);
       const body = readFileSync(path, "utf8");
       prov(`[${tagA}] JRXML download`, "UI Tải JRXML download");
-      step(`[${tagA}] JRXML download XML`,
-        body.includes("<jasperReport"), `${body.length} chars`);
+      step(`[${tagA}] JRXML download native table`,
+        ["<dataset name=", "<datasetRun",
+          "<element kind=\"component\"",
+          "<component kind=\"table\""].every((tag) => body.includes(tag)),
+        `${body.length} chars`);
     } else {
       step(`[${tagA}] JRXML download`, false, "no download event");
     }
@@ -1252,6 +1261,7 @@ async function sampleC() {
         && summary.columns.join(",")
           === "item,amount,vat,rate,total"
         && summary.rowGroups.length === 0
+        && summary.engine === "NATIVE"
         && summary.footerLabel?.text === "Cộng"
         && summary.footers.join(",")
           === "amount:SUM,vat:SUM,total:SUM"
@@ -1284,6 +1294,7 @@ async function sampleC() {
   }
   await gotoDesign();
 
+  let jrxmlTags = [];
   const checkInvoicePdf = async (path, mode) => {
     const parsed = await parsePdf(path);
     const markers = parsed.pages.flatMap((p) =>
@@ -1404,9 +1415,18 @@ async function sampleC() {
         const path = `${OUT}/downloads/C-invoice-first.jrxml`;
         await dl.saveAs(path);
         const body = readFileSync(path, "utf8");
+        jrxmlTags = [["dataset", "<dataset name="],
+          ["datasetRun", "<datasetRun"],
+          ["componentElement", "<element kind=\"component\""],
+          ["table", "<component kind=\"table\""]]
+          .filter(([, needle]) => body.includes(needle))
+          .map(([t]) => t);
         prov(`[${tag}] JRXML FIRST download`, "UI Tai JRXML (FIRST)");
-        step(`[${tag}] FIRST JRXML download XML`,
-          body.includes("<jasperReport"), `${body.length} chars`);
+        step(`[${tag}] FIRST JRXML native table`,
+          ["<dataset name=", "<datasetRun",
+            "<element kind=\"component\"",
+            "<component kind=\"table\""].every((tag) => body.includes(tag)),
+          `${body.length} chars`);
       } else {
         step(`[${tag}] FIRST JRXML download`, false, "no download");
       }
@@ -1422,6 +1442,49 @@ async function sampleC() {
   await saveViaUi(tag);
   prov(`[${tag}] header REPEAT restored`,
     "UI Đầu·chân 'Lặp tiêu đề' -> Lặp mỗi trang");
+  {
+    const btn = page.locator("button")
+      .filter({ hasText: /^JRXML$/ }).first();
+    if (await btn.count()) {
+      await btn.click();
+      await page.waitForTimeout(1000);
+      const dialog = page.locator(".ant-modal").last();
+      await dialog.locator("button")
+        .filter({ hasText: /Xem JRXML/ }).first().click();
+      await page.waitForTimeout(3200);
+      const dlPromise = page.waitForEvent("download",
+        { timeout: 30000 }).catch(() => null);
+      await dialog.locator("button")
+        .filter({ hasText: /Tải JRXML/ }).first().click();
+      const dl = await dlPromise;
+      if (dl) {
+        const path = `${OUT}/downloads/C-invoice-repeat.jrxml`;
+        await dl.saveAs(path);
+        const body = readFileSync(path, "utf8");
+        jrxmlTags = [["dataset", "<dataset name="],
+          ["datasetRun", "<datasetRun"],
+          ["componentElement", "<element kind=\"component\""],
+          ["table", "<component kind=\"table\""]]
+          .filter(([, needle]) => body.includes(needle))
+          .map(([t]) => t);
+        prov(`[${tag}] JRXML REPEAT download`,
+          "UI Tai JRXML (REPEAT, native default)");
+        step(`[${tag}] REPEAT JRXML native table`,
+          ["<dataset name=", "<datasetRun",
+            "<element kind=\"component\"",
+            "<component kind=\"table\""].every((tag) => body.includes(tag)),
+          `${body.length} chars`);
+      } else {
+        step(`[${tag}] REPEAT JRXML download`, false,
+          "no download");
+      }
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(600);
+    } else {
+      blocked(`[${tag}] REPEAT JRXML`,
+        "no JRXML toolbar button");
+    }
+  }
 
   // --- Report Gate trace from the REPEAT PDF parse ---
   if (parsedRepeat) {
@@ -1507,7 +1570,7 @@ if names: print(base64.b64encode(z.read(names[0])).decode())
         + "QR image presence asserted in PDF instead");
     }
     const trace = {
-      engine: "FLATTEN", format: "PDF", headerMode: "REPEAT",
+      engine: "NATIVE", format: "PDF", headerMode: "REPEAT",
       usableWidthPt: 527, solvedWidthPt: 527,
       expectedRowIds: Array.from({ length: 80 }, (_, i) =>
         `HDROW-${String(i + 1).padStart(3, "0")}`),
@@ -1543,6 +1606,7 @@ if names: print(base64.b64encode(z.read(names[0])).decode())
         kind: "QR", decodedPayload: qrDecoded,
         expectedPayload: INVOICE_NO }] } : {}),
       signatureBlock: { columns: [{ key: "seller" }] },
+      jrxml: { engine: "NATIVE", tags: jrxmlTags },
       pages,
     };
     const tracePath = `${OUT}/downloads/C-invoice-gate-trace.json`;

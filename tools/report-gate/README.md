@@ -59,6 +59,7 @@ QA mắt người và UI Gate chấm điểm đứng sau gate này, không thay 
 | RG-SGN-001 | Khối chữ ký sau Tổng cộng/Ghi chú/bằng chữ, đủ cột ký khai báo, không đè page footer, cột ký không chồng nhau | Thiếu cột Kế toán trưởng, chữ ký đè footer |
 | RG-BRD-001 | Khi khai contract border (`borderMode=CELL`/element `borders`/`columnGroups`): mọi cell header/detail/Cộng/Tổng cộng/carry có border 4 cạnh riêng; group header (Thuế GTGT) không nuốt border/header cột con (Thuế suất, Tiền thuế GTGT) | Header nhóm nuốt border cột con |
 | RG-PRV-001 | Provenance từng mẫu trong `samples[]`: claim designer ⇒ provenance=DESIGNER + save→reload→publish; mẫu tạo qua fixture/API/code claim designer = fail; trace claim designer mà một mẫu không phải designer = fail | Fixture/API giả danh designer proof từng mẫu |
+| RG-JRX-001 | Native Jasper table là mặc định: JRXML engine NATIVE (hoặc không khai engine) phải có `dataset`+`datasetRun`+`componentElement`+`table` (JR7: element kind=component/component kind=table) thật; FLATTEN chỉ hợp lệ khi `jrxml.explicitFallback=true` khai rõ | JRXML flatten im lặng không có table component (lỗi 2026-12-27) |
 
 ## Trace contract (adapter phải xuất)
 

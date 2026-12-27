@@ -37,8 +37,14 @@ class ReportContentWidthSolverTest {
     private static Map<String, Object> salesDef() throws Exception {
         Path path = Path.of("..", "..", "..", "contracts", "report",
                 "examples", "sales-invoice-master-detail.report.json");
-        return new ObjectMapper().readValue(Files.readString(path),
+        Map<String, Object> def = new ObjectMapper().readValue(
+                Files.readString(path),
                 new TypeReference<Map<String, Object>>() { });
+        // Solver/header-geometry oracle is the flatten
+        // compiler (see class doc); the absent-engine
+        // fixture would now migrate to NATIVE.
+        tableOf(def).put("engine", "FLATTEN");
+        return def;
     }
 
     @SuppressWarnings("unchecked")

@@ -43,6 +43,8 @@ import com.example.spike.report.domain.ReportDefinitionValidator;
 import com.lowagie.text.pdf.PdfReader;
 import com.lowagie.text.pdf.parser.PdfTextExtractor;
 
+import net.sf.jasperreports.engine.JRPrintElement;
+import net.sf.jasperreports.engine.JRPrintFrame;
 import net.sf.jasperreports.engine.JRPrintPage;
 import net.sf.jasperreports.engine.JRPrintText;
 import net.sf.jasperreports.engine.JasperPrint;
@@ -516,14 +518,23 @@ class ReportMasterDetailTest {
 
     // ---------- render ----------
 
+    /** Native table cells live inside JRPrintFrame: recurse
+     *  so content assertions see them under absent=NATIVE. */
+    private static void collectText(
+            List<JRPrintElement> elements, StringBuilder out) {
+        for (JRPrintElement element : elements) {
+            if (element instanceof JRPrintText text) {
+                out.append(text.getFullText()).append('\n');
+            } else if (element instanceof JRPrintFrame frame) {
+                collectText(frame.getElements(), out);
+            }
+        }
+    }
+
     private static String allText(JasperPrint print) {
         StringBuilder out = new StringBuilder();
         for (JRPrintPage page : print.getPages()) {
-            page.getElements().forEach(element -> {
-                if (element instanceof JRPrintText text) {
-                    out.append(text.getFullText()).append('\n');
-                }
-            });
+            collectText(page.getElements(), out);
         }
         return out.toString();
     }
@@ -627,13 +638,8 @@ class ReportMasterDetailTest {
                         + print.getPages().size());
         for (int i = 0; i < print.getPages().size(); i++) {
             StringBuilder pageText = new StringBuilder();
-            print.getPages().get(i).getElements()
-                    .forEach(element -> {
-                        if (element instanceof JRPrintText t) {
-                            pageText.append(t.getFullText())
-                                    .append('\n');
-                        }
-                    });
+            collectText(print.getPages().get(i).getElements(),
+                    pageText);
             assertTrue(pageText.toString().contains("Trang "
                     + (i + 1)), "footer trang " + (i + 1));
             assertTrue(pageText.toString().contains("HD-LONG"),

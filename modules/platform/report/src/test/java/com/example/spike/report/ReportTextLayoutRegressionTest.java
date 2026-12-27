@@ -1,6 +1,8 @@
 package com.example.spike.report;
 
 import com.example.spike.report.application.JasperReportRenderer;
+import net.sf.jasperreports.engine.JRPrintElement;
+import net.sf.jasperreports.engine.JRPrintFrame;
 import net.sf.jasperreports.engine.JRPrintText;
 import net.sf.jasperreports.engine.JasperPrint;
 import org.junit.jupiter.api.Test;
@@ -77,7 +79,10 @@ class ReportTextLayoutRegressionTest {
         table.put("y", mm(0));
         table.put("width", mm(186));
         table.put("height", mm(6));
-        table.put("table", Map.of("repeatHeader", true, "columns", List.of(
+        // Overlap/clip geometry oracle is flatten lowering;
+        // absent defaults to the native component now.
+        table.put("table", Map.of("engine", "FLATTEN",
+                "repeatHeader", true, "columns", List.of(
                 Map.of("key", "rowId",
                         "label", "Mã dòng định danh duy nhất TAILHDR",
                         "width", mm(164),
@@ -119,13 +124,27 @@ class ReportTextLayoutRegressionTest {
         return def;
     }
 
+    /** Native table cells live inside JRPrintFrame: recurse
+     *  so content assertions see them under the absent=NATIVE
+     *  default as well as flatten. Frame-child coordinates
+     *  stay frame-relative; geometry oracles stamp FLATTEN
+     *  or accumulate offsets instead. */
+    private static void collectTexts(
+            List<JRPrintElement> elements,
+            List<JRPrintText> out) {
+        for (JRPrintElement element : elements) {
+            if (element instanceof JRPrintText text) {
+                out.add(text);
+            } else if (element instanceof JRPrintFrame frame) {
+                collectTexts(frame.getElements(), out);
+            }
+        }
+    }
+
     private static List<JRPrintText> texts(JasperPrint print) {
         List<JRPrintText> out = new ArrayList<>();
-        print.getPages().forEach(page -> page.getElements().forEach(el -> {
-            if (el instanceof JRPrintText t) {
-                out.add(t);
-            }
-        }));
+        print.getPages().forEach(
+                page -> collectTexts(page.getElements(), out));
         return out;
     }
 

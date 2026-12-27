@@ -34,7 +34,7 @@ public final class JasperExpressionCompiler {
         return switch (kind == null ? "" : kind) {
             case "LITERAL" -> literal(expr.get("value"));
             case "FIELD" -> "$F{" + ref(expr) + "}";
-            case "PARAMETER" -> "$P{" + ref(expr) + "}";
+            case "PARAMETER" -> "$P{" + parameterRef(expr) + "}";
             case "VARIABLE" -> "$V{" + ref(expr) + "}";
             case "FUNCTION" -> function(expr, aggregateResolver);
             case "BINARY" -> binary(expr, aggregateResolver);
@@ -150,6 +150,27 @@ public final class JasperExpressionCompiler {
             throw new IllegalArgumentException("Tham chiếu biểu thức không hợp lệ");
         }
         return ref;
+    }
+
+    /**
+     * Authored parameters keep the plain key pattern (the validator
+     * also requires a declared parameter). The one generated name
+     * allowed here is the native free-band first-row parameter
+     * {@code __first_<field>}, produced only by the design
+     * compiler's AST rewrite of a FIELD reference; its value is
+     * the first authorised row's field, masked fields stripped by
+     * the renderer, so naming it directly gains an author nothing
+     * a FIELD element in the same band would not already print.
+     * Other hidden parameters (__native_rows_*, __final_*,
+     * __chartdata_*, __sub_*) stay unnameable.
+     */
+    private String parameterRef(Map<String, Object> expr) {
+        String ref = str(expr.get("ref"));
+        if (ref != null && ref.matches(
+                "^__first_[A-Za-z][A-Za-z0-9_]{0,63}$")) {
+            return ref;
+        }
+        return ref(expr);
     }
 
     @SuppressWarnings("unchecked")

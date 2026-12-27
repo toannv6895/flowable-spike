@@ -17,6 +17,7 @@ import com.example.spike.report.application.JasperReportRenderer;
 import com.example.spike.report.domain.ReportDefinitionValidator;
 
 import net.sf.jasperreports.engine.JRPrintElement;
+import net.sf.jasperreports.engine.JRPrintFrame;
 import net.sf.jasperreports.engine.JRPrintText;
 import net.sf.jasperreports.engine.JasperPrint;
 
@@ -164,16 +165,52 @@ class ReportGroupPageBreakPolicyTest {
         return out;
     }
 
+    /** Native table cells live inside JRPrintFrame: recurse
+     *  so content assertions see them under the absent=NATIVE
+     *  default as well as flatten. Frame-child coordinates
+     *  stay frame-relative; geometry oracles stamp FLATTEN
+     *  or accumulate offsets instead. */
+    private static void collectTexts(
+            List<JRPrintElement> elements,
+            List<JRPrintText> out) {
+        for (JRPrintElement element : elements) {
+            if (element instanceof JRPrintText text) {
+                out.add(text);
+            } else if (element instanceof JRPrintFrame frame) {
+                collectTexts(frame.getElements(), out);
+            }
+        }
+    }
+
+    /** Text with page-absolute origin: native table cells
+     *  are frame-relative, so overlap/order oracles must
+     *  accumulate frame offsets (absent defaults to NATIVE). */
+    private record PlacedText(JRPrintText text, int x, int y) {
+    }
+
+    private static void collectPlaced(
+            List<JRPrintElement> elements, int offsetX,
+            int offsetY, List<PlacedText> out) {
+        for (JRPrintElement element : elements) {
+            int x = offsetX + element.getX();
+            int y = offsetY + element.getY();
+            if (element instanceof JRPrintText text
+                    && text.getFullText() != null
+                    && !text.getFullText().isBlank()) {
+                out.add(new PlacedText(text, x, y));
+            } else if (element instanceof JRPrintFrame frame) {
+                collectPlaced(frame.getElements(), x, y, out);
+            }
+        }
+    }
+
     private static List<List<String>> pages(JasperPrint print) {
         List<List<String>> out = new ArrayList<>();
         for (var page : print.getPages()) {
-            List<String> tx = new ArrayList<>();
-            for (JRPrintElement e : page.getElements()) {
-                if (e instanceof JRPrintText t) {
-                    tx.add(t.getFullText());
-                }
-            }
-            out.add(tx);
+            List<JRPrintText> texts = new ArrayList<>();
+            collectTexts(page.getElements(), texts);
+            out.add(texts.stream().map(JRPrintText::getFullText)
+                    .toList());
         }
         return out;
     }
@@ -294,14 +331,15 @@ class ReportGroupPageBreakPolicyTest {
         for (var page : print.getPages()) {
             Integer customerY = null;
             Integer headerY = null;
-            for (JRPrintElement e : page.getElements()) {
-                if (e instanceof JRPrintText t) {
-                    if (t.getFullText().contains("Khách hàng:")) {
-                        customerY = t.getY();
-                    }
-                    if ("HDRITEM".equals(t.getFullText())) {
-                        headerY = t.getY();
-                    }
+            List<PlacedText> placed = new ArrayList<>();
+            collectPlaced(page.getElements(), 0, 0, placed);
+            for (PlacedText pl : placed) {
+                if (pl.text().getFullText()
+                        .contains("Khách hàng:")) {
+                    customerY = pl.y();
+                }
+                if ("HDRITEM".equals(pl.text().getFullText())) {
+                    headerY = pl.y();
                 }
             }
             if (customerY != null && headerY != null) {

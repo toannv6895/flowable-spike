@@ -40,6 +40,7 @@ import net.sf.jasperreports.engine.JRPrintPage;
 import net.sf.jasperreports.engine.JRLineBox;
 import net.sf.jasperreports.engine.JRPrintElement;
 import net.sf.jasperreports.engine.JRPrintFrame;
+import net.sf.jasperreports.engine.JRPrintRectangle;
 import net.sf.jasperreports.engine.JRPrintText;
 import net.sf.jasperreports.engine.base.JRBasePrintElement;
 import net.sf.jasperreports.engine.type.ModeEnum;
@@ -963,6 +964,32 @@ public final class JasperReportRenderer {
             }
             params.put(JasperDesignCompiler
                     .nativeRowsParameter(nativeTable), nativeRows);
+            // Native free bands (title/page/summary) print on the
+            // empty main row: their FIELD/placeholder/printWhen
+            // reads bind to first-row hidden parameters, supplied
+            // here from the first authorised row in renderer row
+            // order (resolver-sorted, merge-group sorted above).
+            // Masked fields are stripped
+            // to null without being read -- the compiler taint gate
+            // already prints *** for masked values and refuses
+            // masked printWhen, this is defence in depth. Put
+            // after client/catalog parameters so a template or
+            // caller can never override the document header values;
+            // no rows means every first-row value is null (blank
+            // header, printWhen comparisons false), never a crash.
+            Map<String, Object> firstRow =
+                    rows == null || rows.isEmpty()
+                            ? null : rows.get(0);
+            for (String field : JasperDesignCompiler
+                    .nativeFirstRowFields(definition)) {
+                params.put(JasperDesignCompiler
+                                .nativeFirstRowParameter(field),
+                        firstRow == null
+                                || (maskedFieldKeys != null
+                                        && maskedFieldKeys
+                                                .contains(field))
+                                ? null : firstRow.get(field));
+            }
         }
         boolean dynamicJasper = ReportTableEngine.uses(definition,
                 ReportTableEngine.DYNAMICJASPER);
@@ -1949,6 +1976,12 @@ public final class JasperReportRenderer {
         }
     }
 
+    // A frame carrying a rectangle (an authored container's
+    // full-size border) stays wrapped: unwrapping exposes the
+    // rectangle as a grid element spanning every row of the
+    // container, and the DOCX grid exporter then drops text
+    // above it. Native table cell frames carry no rectangle
+    // (borders are line-box pens), so they still unwrap.
     private static void unwrapElements(
             List<JRPrintElement> elements, int offsetX,
             int offsetY, List<JRPrintElement> out) {
@@ -1956,7 +1989,8 @@ public final class JasperReportRenderer {
             if (element instanceof JRPrintFrame frame
                     && isBorderlessTransparent(frame)
                     && frame.getElements().stream().noneMatch(
-                            e -> e instanceof JRPrintFrame)) {
+                            e -> e instanceof JRPrintFrame
+                                    || e instanceof JRPrintRectangle)) {
                 unwrapElements(frame.getElements(),
                         offsetX + frame.getX(),
                         offsetY + frame.getY(), out);

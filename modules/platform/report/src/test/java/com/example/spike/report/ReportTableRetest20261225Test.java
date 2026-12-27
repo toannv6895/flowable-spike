@@ -22,6 +22,7 @@ import com.lowagie.text.pdf.PdfReader;
 import com.lowagie.text.pdf.parser.PdfTextExtractor;
 
 import net.sf.jasperreports.engine.JRPrintElement;
+import net.sf.jasperreports.engine.JRPrintFrame;
 import net.sf.jasperreports.engine.JRPrintPage;
 import net.sf.jasperreports.engine.JRPrintText;
 import net.sf.jasperreports.engine.JasperPrint;
@@ -132,7 +133,12 @@ class ReportTableRetest20261225Test {
         e.put("y", mm(0));
         e.put("width", mm(186));
         e.put("height", mm(6));
-        e.put("table", table);
+        // Clean-oracle geometry/overlap corpus is flatten
+        // lowering; absent defaults to NATIVE now. Copy so
+        // a caller map is never mutated.
+        Map<String, Object> props = new LinkedHashMap<>(table);
+        props.putIfAbsent("engine", "FLATTEN");
+        e.put("table", props);
         return e;
     }
 
@@ -169,16 +175,34 @@ class ReportTableRetest20261225Test {
 
     // ---------- print inspection ----------
 
+    /** Native table cells live inside JRPrintFrame: recurse
+     *  so content assertions see them under the absent=NATIVE
+     *  default as well as flatten. Frame-child coordinates
+     *  stay frame-relative; geometry oracles stamp FLATTEN
+     *  or accumulate offsets instead. */
+    private static void collectTexts(
+            List<JRPrintElement> elements,
+            List<JRPrintText> out) {
+        for (JRPrintElement element : elements) {
+            if (element instanceof JRPrintText text) {
+                out.add(text);
+            } else if (element instanceof JRPrintFrame frame) {
+                collectTexts(frame.getElements(), out);
+            }
+        }
+    }
+
     private record Placed(int page, JRPrintText text) {
     }
 
     private static List<Placed> placed(JasperPrint print) {
         List<Placed> out = new ArrayList<>();
         for (int p = 0; p < print.getPages().size(); p++) {
-            for (JRPrintElement e
-                    : print.getPages().get(p).getElements()) {
-                if (e instanceof JRPrintText t
-                        && t.getFullText() != null
+            List<JRPrintText> texts = new ArrayList<>();
+            collectTexts(print.getPages().get(p).getElements(),
+                    texts);
+            for (JRPrintText t : texts) {
+                if (t.getFullText() != null
                         && !t.getFullText().isBlank()) {
                     out.add(new Placed(p, t));
                 }
@@ -200,9 +224,9 @@ class ReportTableRetest20261225Test {
             StringBuilder detail) {
         int pairs = 0;
         for (JRPrintPage page : print.getPages()) {
-            List<JRPrintText> ts = page.getElements().stream()
-                    .filter(JRPrintText.class::isInstance)
-                    .map(JRPrintText.class::cast)
+            List<JRPrintText> collected = new ArrayList<>();
+            collectTexts(page.getElements(), collected);
+            List<JRPrintText> ts = collected.stream()
                     .filter(t -> t.getFullText() != null
                             && !t.getFullText().isBlank())
                     .toList();

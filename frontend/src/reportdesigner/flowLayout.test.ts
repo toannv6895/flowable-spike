@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   contentProfileFromRows, solveTableLayout,
 } from "./columnLayout";
+import { setLocale } from "../i18n";
 import {
-  applyTableWizard, bandFlowRows, createEmptyReport,
-  migrateFlowLayout,
+  applyTableWizard, bandFlowRows, buildTableElement,
+  createEmptyReport, migrateFlowLayout, nativeUnsupportedReasons,
+  validateLocal,
 } from "./designerModel";
 import { mm, type ReportDefinition, type ReportElement } from "./reportTypes";
 
@@ -200,6 +202,7 @@ describe("integrator mirror (slice D/E/A)", () => {
     const table = migrated.bands.find((b) => b.type === "DETAIL")!
       .elements.find((e) => e.type === "TABLE")!.table!;
     expect(table.widthMode).toBe("CONTENT");
+    expect(table.engine).toBe("NATIVE");
     const authored = createEmptyReport("y", "Y");
     authored.bands.find((b) => b.type === "DETAIL")!
       .elements.push(tableElement("AUTHORED"));
@@ -240,5 +243,327 @@ describe("integrator mirror (slice D/E/A)", () => {
     const layout = solveTableLayout(element, fields, 273, 25, profile);
     expect(layout.diagnostics.some(
       (d) => d.code === "FLOOR_OVERFLOW" && !d.error)).toBe(true);
+  });
+});
+
+describe("native capability gate (designer mirror)", () => {
+  const el = (key: string, type: string,
+    extra: Record<string, unknown> = {}): ReportElement => ({
+    key, type, x: mm(0), y: mm(0), width: mm(60), height: mm(6),
+    ...extra,
+  } as ReportElement);
+
+  function gateDef(): ReportDefinition {
+    const def = createEmptyReport("gate", "Gate");
+    def.dataset.sourceKey = "sale_line";
+    def.dataset.fields = fields;
+    def.bands.find((b) => b.type === "DETAIL")!
+      .elements.push(tableElement(undefined));
+    return def;
+  }
+
+  const engineOf = (def: ReportDefinition) => def.bands
+    .flatMap((b) => b.elements)
+    .find((e) => e.type === "TABLE")!.table!.engine;
+
+  it("supported sole-detail table has no reasons, stamps NATIVE", () => {
+    const def = gateDef();
+    expect(nativeUnsupportedReasons(def)).toEqual([]);
+    expect(engineOf(migrateFlowLayout(def))).toBe("NATIVE");
+  });
+
+  it("each unsupported shape names its reason", () => {
+    const cases: [string, (def: ReportDefinition) => void][] = [
+      ["MULTIPLE_TABLES", (def) => {
+        const second = tableElement(undefined);
+        second.key = "t2";
+        def.bands.find((b) => b.type === "SUMMARY")!
+          .elements.push(second);
+      }],
+      ["TABLE_NOT_SOLE_DETAIL_ELEMENT", (def) => {
+        def.bands.find((b) => b.type === "DETAIL")!
+          .elements.push(el("note", "TEXT", { text: "x" }));
+      }],
+      ["MATRIX_BESIDE_TABLE", (def) => {
+        def.bands.find((b) => b.type === "SUMMARY")!
+          .elements.push(el("m", "MATRIX"));
+      }],
+      ["CROSSTAB_BESIDE_TABLE", (def) => {
+        def.bands.find((b) => b.type === "SUMMARY")!
+          .elements.push(el("c", "CROSSTAB"));
+      }],
+      ["SUBREPORT_BESIDE_TABLE", (def) => {
+        def.bands.find((b) => b.type === "SUMMARY")!
+          .elements.push(el("s", "SUBREPORT"));
+      }],
+      ["MERGE_ROWS_GROUP", (def) => {
+        def.groups = [{ key: "g", field: "item",
+          displayMode: "MERGE_ROWS" } as never];
+      }],
+      ["DETAIL_COL_SPAN", (def) => {
+        def.bands.find((b) => b.type === "DETAIL")!
+          .elements[0].table!.columns[0].colSpan = 2;
+      }],
+      ["DETAIL_ROW_SPAN", (def) => {
+        def.bands.find((b) => b.type === "DETAIL")!
+          .elements[0].table!.columns[0].rowSpan = 2;
+      }],
+      ["GROUP_BAND_ELEMENT", (def) => {
+        def.bands.push({ key: "gh", type: "GROUP_HEADER",
+          groupKey: "g", height: mm(8),
+          elements: [el("img", "IMAGE")] });
+      }],
+      ["TABLE_PRINT_WHEN", (def) => {
+        def.bands.find((b) => b.type === "DETAIL")!
+          .elements[0].printWhen =
+            { kind: "LITERAL", value: true } as never;
+      }],
+      ["GROUP_BAND_PRINT_WHEN", (def) => {
+        def.bands.push({ key: "gf", type: "GROUP_FOOTER",
+          groupKey: "g", height: mm(8), elements: [],
+          printWhen: { kind: "LITERAL", value: true } as never });
+      }],
+    ];
+    for (const [reason, mutate] of cases) {
+      const def = gateDef();
+      mutate(def);
+      expect(nativeUnsupportedReasons(def), reason)
+        .toEqual([reason]);
+      // Absent engine outside the gate stamps explicit FLATTEN.
+      expect(engineOf(migrateFlowLayout(def)), reason)
+        .toBe("FLATTEN");
+    }
+  });
+
+  it("explicit engines are never rewritten by migration", () => {
+    for (const engine of ["FLATTEN", "NATIVE",
+      "DYNAMICJASPER"] as const) {
+      const def = gateDef();
+      def.bands.find((b) => b.type === "DETAIL")!
+        .elements[0].table!.engine = engine;
+      def.bands.find((b) => b.type === "SUMMARY")!
+        .elements.push(el("m", "MATRIX"));
+      expect(engineOf(migrateFlowLayout(def))).toBe(engine);
+    }
+  });
+
+  it("validateLocal refuses explicit NATIVE outside the gate", () => {
+    const gateIssues = (def: ReportDefinition) =>
+      validateLocal(def)
+        .filter((i) => i.code === "REPORT_TABLE_ENGINE");
+
+    const explicit = gateDef();
+    explicit.bands.find((b) => b.type === "DETAIL")!
+      .elements[0].table!.engine = "NATIVE";
+    explicit.bands.find((b) => b.type === "SUMMARY")!
+      .elements.push(el("m", "MATRIX"));
+    const issues = gateIssues(explicit);
+    expect(issues).toHaveLength(1);
+    expect(issues[0].severity).toBe("error");
+    expect(issues[0].message).toContain("ma trận cạnh bảng");
+    expect(issues[0].message).toContain("Dự phòng");
+
+    // Absent (migration's call), explicit FLATTEN and supported
+    // explicit NATIVE are not gate errors.
+    const absent = gateDef();
+    absent.bands.find((b) => b.type === "SUMMARY")!
+      .elements.push(el("m", "MATRIX"));
+    expect(gateIssues(absent)).toEqual([]);
+    const flatten = gateDef();
+    flatten.bands.find((b) => b.type === "DETAIL")!
+      .elements[0].table!.engine = "FLATTEN";
+    flatten.bands.find((b) => b.type === "SUMMARY")!
+      .elements.push(el("m", "MATRIX"));
+    expect(gateIssues(flatten)).toEqual([]);
+    const supported = gateDef();
+    supported.bands.find((b) => b.type === "DETAIL")!
+      .elements[0].table!.engine = "NATIVE";
+    expect(gateIssues(supported)).toEqual([]);
+  });
+});
+
+describe("native default at birth + wizard (FE QA 2026-12-27)", () => {
+  const wizardConfig = {
+    fieldKeys: ["item", "qty", "amount"], groupFieldKeys: [],
+    totals: [], repeatHeader: true,
+  };
+  function wizardDef(engine?: string): ReportDefinition {
+    const def = createEmptyReport("wiz", "Wizard");
+    def.dataset.sourceKey = "sale_line";
+    def.dataset.fields = fields.map((f) => ({ ...f }));
+    if (engine !== "NONE") {
+      const table = tableElement(undefined);
+      if (engine) {
+        table.table!.engine = engine as never;
+      }
+      def.bands.find((b) => b.type === "DETAIL")!
+        .elements.push(table);
+    }
+    return def;
+  }
+  const wizardEngine = (def: ReportDefinition) =>
+    applyTableWizard(def, wizardConfig).def.bands
+      .flatMap((b) => b.elements)
+      .find((e) => e.type === "TABLE")!.table!.engine;
+
+  it("a newly built table is born NATIVE, never absent/FLATTEN", () => {
+    const def = wizardDef("NONE");
+    expect(buildTableElement(def, ["item", "amount"])
+      .table!.engine).toBe("NATIVE");
+  });
+
+  it("fresh wizard table defaults NATIVE", () => {
+    expect(wizardEngine(wizardDef("NONE"))).toBe("NATIVE");
+  });
+
+  it("wizard re-run keeps explicit engine, absent becomes NATIVE", () => {
+    expect(wizardEngine(wizardDef("FLATTEN"))).toBe("FLATTEN");
+    expect(wizardEngine(wizardDef("DYNAMICJASPER")))
+      .toBe("DYNAMICJASPER");
+    expect(wizardEngine(wizardDef("NATIVE"))).toBe("NATIVE");
+    // Legacy absent engine: re-running the wizard must not
+    // resurrect the old FLATTEN default.
+    expect(wizardEngine(wizardDef(undefined))).toBe("NATIVE");
+  });
+});
+
+describe("native gate order/dedup/fallback-all (FE QA 2026-12-27)", () => {
+  const el = (key: string, type: string,
+    extra: Record<string, unknown> = {}): ReportElement => ({
+    key, type, x: mm(0), y: mm(0), width: mm(60), height: mm(6),
+    ...extra,
+  } as ReportElement);
+
+  function gateDef(): ReportDefinition {
+    const def = createEmptyReport("gate2", "Gate 2");
+    def.dataset.sourceKey = "sale_line";
+    def.dataset.fields = fields;
+    def.bands.find((b) => b.type === "DETAIL")!
+      .elements.push(tableElement(undefined));
+    return def;
+  }
+  const enginesOf = (def: ReportDefinition) => def.bands
+    .flatMap((b) => b.elements)
+    .filter((e) => e.type === "TABLE")
+    .map((e) => e.table!.engine);
+
+  it("combined shapes: fixed server order, de-duplicated", () => {
+    const def = gateDef();
+    const detail = def.bands.find((b) => b.type === "DETAIL")!;
+    detail.elements[0].table!.columns[0].colSpan = 2;
+    detail.elements[0].table!.columns[1].rowSpan = 2;
+    detail.elements[0].printWhen =
+      { kind: "LITERAL", value: true } as never;
+    const second = tableElement(undefined);
+    second.key = "t2";
+    const summary = def.bands.find((b) => b.type === "SUMMARY")!;
+    summary.elements.push(second, el("m1", "MATRIX"),
+      el("m2", "MATRIX"), el("c", "CROSSTAB"));
+    def.groups = [{ key: "g", field: "item",
+      displayMode: "MERGE_ROWS" } as never];
+    def.bands.push({ key: "gh", type: "GROUP_HEADER",
+      groupKey: "g", height: mm(8),
+      elements: [el("img", "IMAGE")],
+      printWhen: { kind: "LITERAL", value: true } as never });
+    // MULTIPLE_TABLES replaces TABLE_NOT_SOLE_DETAIL_ELEMENT;
+    // the second MATRIX adds no duplicate reason.
+    expect(nativeUnsupportedReasons(def)).toEqual([
+      "MULTIPLE_TABLES", "MATRIX_BESIDE_TABLE",
+      "CROSSTAB_BESIDE_TABLE", "MERGE_ROWS_GROUP",
+      "DETAIL_COL_SPAN", "DETAIL_ROW_SPAN", "GROUP_BAND_ELEMENT",
+      "TABLE_PRINT_WHEN", "GROUP_BAND_PRINT_WHEN",
+    ]);
+  });
+
+  it("matrix nested in a container still counts as beside", () => {
+    const def = gateDef();
+    def.bands.find((b) => b.type === "SUMMARY")!.elements.push(
+      el("box", "CONTAINER", { container: {
+        children: [el("m", "MATRIX")],
+      } }));
+    expect(nativeUnsupportedReasons(def))
+      .toEqual(["MATRIX_BESIDE_TABLE"]);
+    expect(enginesOf(migrateFlowLayout(def))).toEqual(["FLATTEN"]);
+  });
+
+  it("group bands of TEXT/FIELD/PAGE_NUMBER stay native", () => {
+    const def = gateDef();
+    def.groups = [{ key: "g", field: "item" } as never];
+    def.bands.push(
+      { key: "gh", type: "GROUP_HEADER", groupKey: "g",
+        height: mm(8), elements: [
+          el("label", "TEXT", { text: "Nhóm" }),
+          el("value", "FIELD"),
+        ] },
+      { key: "gf", type: "GROUP_FOOTER", groupKey: "g",
+        height: mm(8), elements: [el("page", "PAGE_NUMBER")] });
+    expect(nativeUnsupportedReasons(def)).toEqual([]);
+    expect(enginesOf(migrateFlowLayout(def))).toEqual(["NATIVE"]);
+  });
+
+  it("migration stamps EVERY absent table FLATTEN, idempotent,"
+    + " input untouched", () => {
+    const def = gateDef();
+    const second = tableElement(undefined);
+    second.key = "t2";
+    def.bands.find((b) => b.type === "SUMMARY")!
+      .elements.push(second);
+    const once = migrateFlowLayout(def);
+    expect(enginesOf(once)).toEqual(["FLATTEN", "FLATTEN"]);
+    expect(enginesOf(migrateFlowLayout(once)))
+      .toEqual(["FLATTEN", "FLATTEN"]);
+    // Migration clones: the authored definition keeps absent
+    // engines until the migrated copy is saved.
+    expect(enginesOf(def)).toEqual([undefined, undefined]);
+  });
+
+  it("no table: no reasons, migration invents no engine", () => {
+    const def = createEmptyReport("empty", "Empty");
+    expect(nativeUnsupportedReasons(def)).toEqual([]);
+    expect(enginesOf(migrateFlowLayout(def))).toEqual([]);
+  });
+
+  it("validateLocal: unknown engine and Dynamic+merge fail closed",
+    () => {
+      const unknown = gateDef();
+      unknown.bands.find((b) => b.type === "DETAIL")!
+        .elements[0].table!.engine = "BOGUS" as never;
+      expect(validateLocal(unknown)
+        .filter((i) => i.code === "TABLE_ENGINE"))
+        .toHaveLength(1);
+
+      const dynamic = gateDef();
+      dynamic.bands.find((b) => b.type === "DETAIL")!
+        .elements[0].table!.engine = "DYNAMICJASPER";
+      dynamic.groups = [{ key: "g", field: "item",
+        displayMode: "MERGE_ROWS" } as never];
+      const mergeIssues = validateLocal(dynamic)
+        .filter((i) => i.code === "TABLE_ENGINE_MERGE");
+      expect(mergeIssues).toHaveLength(1);
+      expect(mergeIssues[0].message).toContain("Dự phòng");
+    });
+
+  it("explicit NATIVE x2 tables: one gate issue, EN message"
+    + " resolved", () => {
+    const def = gateDef();
+    def.bands.find((b) => b.type === "DETAIL")!
+      .elements[0].table!.engine = "NATIVE";
+    const second = tableElement(undefined);
+    second.key = "t2";
+    second.table!.engine = "NATIVE";
+    def.bands.find((b) => b.type === "SUMMARY")!
+      .elements.push(second);
+    try {
+      setLocale("en");
+      const issues = validateLocal(def)
+        .filter((i) => i.code === "REPORT_TABLE_ENGINE");
+      expect(issues).toHaveLength(1);
+      expect(issues[0].message)
+        .toContain("more than one table");
+      expect(issues[0].message).toContain("Fallback");
+      expect(issues[0].message).not.toContain("{0}");
+    } finally {
+      setLocale("vi");
+    }
   });
 });

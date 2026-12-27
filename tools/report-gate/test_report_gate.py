@@ -910,5 +910,37 @@ class HardSampleGateTest(unittest.TestCase):
         self.assertIn("RG-PRV-001", rules(t))
 
 
+    # RG-JRX-001 native default / flatten fallback-only
+    def test_native_jrxml_without_table_component(self):
+        t = self.mutate(lambda t: t.update(
+            engine="NATIVE",
+            jrxml={"engine": "NATIVE", "tags": ["jasperReport"]}))
+        self.assertIn("RG-JRX-001", rules(t))
+
+    def test_absent_engine_jrxml_means_native(self):
+        t = self.mutate(lambda t: (t.pop("engine", None),
+                                   t.update(jrxml={"tags": []})))
+        self.assertIn("RG-JRX-001", rules(t))
+
+    def test_silent_flatten_jrxml_fails(self):
+        t = self.mutate(lambda t: t.update(
+            engine="FLATTEN",
+            jrxml={"engine": "FLATTEN", "tags": ["jasperReport"]}))
+        self.assertIn("RG-JRX-001", rules(t))
+
+    def test_explicit_flatten_fallback_and_native_table_pass(self):
+        t = self.mutate(lambda t: t.update(
+            engine="FLATTEN",
+            jrxml={"engine": "FLATTEN", "explicitFallback": True,
+                   "tags": ["jasperReport"]}))
+        self.assertNotIn("RG-JRX-001", rules(t))
+        t = self.mutate(lambda t: t.update(
+            engine="NATIVE",
+            jrxml={"engine": "NATIVE",
+                   "tags": ["dataset", "datasetRun",
+                            "componentElement", "table"]}))
+        self.assertNotIn("RG-JRX-001", rules(t))
+
+
 if __name__ == "__main__":
     unittest.main()

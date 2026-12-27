@@ -5,6 +5,7 @@ import com.example.spike.report.domain.JasperDesignCompiler;
 import com.example.spike.report.domain.ReportDefinitionValidator;
 import net.sf.jasperreports.engine.JRElement;
 import net.sf.jasperreports.engine.JRPrintElement;
+import net.sf.jasperreports.engine.JRPrintFrame;
 import net.sf.jasperreports.engine.JRPrintText;
 import net.sf.jasperreports.engine.JasperPrint;
 import net.sf.jasperreports.engine.design.JRDesignBand;
@@ -62,6 +63,9 @@ class ReportTableStyleRegressionTest {
         table.put("width", mm(186));
         table.put("height", mm(6));
         Map<String, Object> props = new LinkedHashMap<>(tableProps);
+        // Flatten design-structure oracle (band elements,
+        // zebra/STT cells): absent would default to NATIVE.
+        props.putIfAbsent("engine", "FLATTEN");
         props.put("columns", List.of(
                 Map.of("key", "code", "label", "HDRCODE", "width", mm(100),
                         "expression", fld("code")),
@@ -97,14 +101,29 @@ class ReportTableStyleRegressionTest {
         return rows;
     }
 
-    private static List<String> texts(JasperPrint print, int page) {
-        List<String> out = new ArrayList<>();
-        for (JRPrintElement e : print.getPages().get(page).getElements()) {
-            if (e instanceof JRPrintText t) {
-                out.add(t.getFullText());
+    /** Native table cells live inside JRPrintFrame: recurse
+     *  so content assertions see them under the absent=NATIVE
+     *  default as well as flatten. Frame-child coordinates
+     *  stay frame-relative; geometry oracles stamp FLATTEN
+     *  or accumulate offsets instead. */
+    private static void collectTexts(
+            List<JRPrintElement> elements,
+            List<JRPrintText> out) {
+        for (JRPrintElement element : elements) {
+            if (element instanceof JRPrintText text) {
+                out.add(text);
+            } else if (element instanceof JRPrintFrame frame) {
+                collectTexts(frame.getElements(), out);
             }
         }
-        return out;
+    }
+
+    private static List<String> texts(JasperPrint print, int page) {
+        List<JRPrintText> texts = new ArrayList<>();
+        collectTexts(print.getPages().get(page).getElements(),
+                texts);
+        return texts.stream().map(JRPrintText::getFullText)
+                .toList();
     }
 
     @Test

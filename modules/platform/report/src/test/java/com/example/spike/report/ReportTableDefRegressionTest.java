@@ -28,6 +28,7 @@ import com.lowagie.text.pdf.parser.PdfTextExtractor;
 
 import net.sf.jasperreports.engine.JRElement;
 import net.sf.jasperreports.engine.JRPrintElement;
+import net.sf.jasperreports.engine.JRPrintFrame;
 import net.sf.jasperreports.engine.JRPrintText;
 import net.sf.jasperreports.engine.JasperPrint;
 import net.sf.jasperreports.engine.design.JRDesignBand;
@@ -142,6 +143,9 @@ class ReportTableDefRegressionTest {
         table.put("width", mm(186));
         table.put("height", mm(6));
         Map<String, Object> props = new LinkedHashMap<>(tableProps);
+        // Flatten structural/golden oracle: stamp FLATTEN
+        // explicitly now that absent defaults to NATIVE.
+        props.putIfAbsent("engine", "FLATTEN");
         props.putIfAbsent("repeatHeader", true);
         props.put("columns", columns);
         table.put("table", props);
@@ -172,14 +176,27 @@ class ReportTableDefRegressionTest {
         return row;
     }
 
-    private static List<JRPrintText> texts(JasperPrint print, int page) {
-        List<JRPrintText> out = new ArrayList<>();
-        for (JRPrintElement element
-                : print.getPages().get(page).getElements()) {
+    /** Native table cells live inside JRPrintFrame: recurse
+     *  so content assertions see them under the absent=NATIVE
+     *  default as well as flatten. Frame-child coordinates
+     *  stay frame-relative; geometry oracles stamp FLATTEN
+     *  or accumulate offsets instead. */
+    private static void collectTexts(
+            List<JRPrintElement> elements,
+            List<JRPrintText> out) {
+        for (JRPrintElement element : elements) {
             if (element instanceof JRPrintText text) {
                 out.add(text);
+            } else if (element instanceof JRPrintFrame frame) {
+                collectTexts(frame.getElements(), out);
             }
         }
+    }
+
+    private static List<JRPrintText> texts(JasperPrint print, int page) {
+        List<JRPrintText> out = new ArrayList<>();
+        collectTexts(print.getPages().get(page).getElements(),
+                out);
         return out;
     }
 
@@ -540,6 +557,10 @@ class ReportTableDefRegressionTest {
                 });
         assertTrue(new ReportDefinitionValidator().validate(def)
                 .isEmpty());
+        // Blank bordered-cell oracle below is flatten
+        // lowering; the absent-engine sales fixture would
+        // now migrate to the native table component.
+        stampFlatten(def);
         List<Map<String, Object>> rows = new ArrayList<>();
         rows.add(masterRow("HD-001", "Sản phẩm A", "2", "1000000",
                 "2000", "1002000", false));
@@ -580,6 +601,21 @@ class ReportTableDefRegressionTest {
                                 + t.getY() + " " + t.getWidth() + "x"
                                 + t.getHeight()).toList()
                         + ": " + text);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void stampFlatten(Map<String, Object> def) {
+        for (Map<String, Object> band
+                : (List<Map<String, Object>>) def.get("bands")) {
+            for (Map<String, Object> element
+                    : (List<Map<String, Object>>)
+                            band.get("elements")) {
+                if ("TABLE".equals(element.get("type"))) {
+                    ((Map<String, Object>) element.get("table"))
+                            .put("engine", "FLATTEN");
+                }
+            }
+        }
     }
 
     private static Map<String, Object> masterRow(String code,
