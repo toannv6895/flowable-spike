@@ -193,7 +193,35 @@ class ReportGateTraceTest {
             JasperPrint print = renderer.fill(masterDef(engine),
                     rows, Map.of());
             Map<String, Object> trace = ReportGateTrace.fromPrint(
-                    print, engine, expected, "30000");
+                    print, engine, expected, "30000", "GRID",
+                    "REPEAT");
+            // RG-BRD-001/RG-DES-001 trace contract: preset +
+            // header mode declared, oracle provenance labelled,
+            // every element carries borders per edge and each
+            // page carries divider segments.
+            Map<?, ?> table = (Map<?, ?>) trace.get("table");
+            assertEquals("GRID", table.get("borderPreset"), engine);
+            assertEquals("REPEAT", table.get("headerMode"), engine);
+            Map<?, ?> proof = (Map<?, ?>) trace.get("proof");
+            assertEquals("ORACLE_ONLY", proof.get("label"), engine);
+            assertEquals(false, proof.get("claimsDesignerProof"),
+                    engine);
+            for (Object pageObj : (List<?>) trace.get("pages")) {
+                Map<?, ?> page = (Map<?, ?>) pageObj;
+                assertTrue(page.get("dividers") instanceof List,
+                        engine);
+                for (Object elObj : (List<?>) page.get(
+                        "elements")) {
+                    Map<?, ?> el = (Map<?, ?>) elObj;
+                    Map<?, ?> borders = (Map<?, ?>) el.get(
+                            "borders");
+                    assertTrue(borders != null
+                            && borders.keySet().containsAll(
+                                    List.of("top", "right",
+                                            "bottom", "left")),
+                            engine + " borders " + el.get("id"));
+                }
+            }
             assertEquals(expected, trace.get("renderedRowIds"),
                     engine + " rendered rows must match oracle");
             Path file = out.resolve(

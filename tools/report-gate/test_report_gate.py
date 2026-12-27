@@ -10,9 +10,20 @@ import unittest
 from report_gate import lint
 
 
+def grid_borders(**over):
+    borders = {edge: {"present": True, "widthPt": 0.5}
+               for edge in ("top", "right", "bottom", "left")}
+    for edge, present in over.items():
+        borders[edge] = {"present": present, "widthPt": 0.5}
+    return borders
+
+
 def el(id_, role, y, text="", row=None, x=0, w=100, h=14, **extra):
     item = {"id": id_, "role": role, "x": x, "y": y, "width": w,
             "height": h, "text": text}
+    if role in ("COLUMN_HEADER", "DETAIL", "GROUP_TOTAL",
+                "GRAND_TOTAL", "SUMMARY"):
+        item["borders"] = grid_borders()
     if row:
         item["rowId"] = row
     item.update(extra)
@@ -34,7 +45,14 @@ def clean_trace(engine="FLATTEN"):
             {"key": "KH-B", "oracleTotal": "1050000",
              "renderedTotal": "1050000"}],
         "proof": {"claimsDesignerProof": True, "provenance": "DESIGNER",
-                  "saveReloadPublish": True},
+                  "evidence": {
+                      "browser": "Chromium",
+                      "chromiumDesignerCreate": True,
+                      "chromiumDesignerConfigure": True,
+                      "saveReload": True, "publish": True,
+                      "pageless": True,
+                      "exportFormats": ["PDF", "XLSX", "DOCX"]}},
+        "table": {"borderPreset": "GRID", "grouped": True},
         "visualAnchor": {"masterAboveColumnHeader": True,
                          "continuousTableBorder": True,
                          "headerDistinct": True},
@@ -264,6 +282,255 @@ class SeededDefectTest(unittest.TestCase):
         found = rules(self.mutate(fn))
         self.assertIn("RG-GEO-001", found)
         self.assertIn("RG-GEO-003", found)
+
+
+
+def vat_trace(fmt="PDF", preset="GRID"):
+    """Column-group header: span 'Thuế GTGT' over leaf cells
+    'Tiền thuế GTGT' | 'Thuế suất', detail + Cộng footer."""
+    def cell(id_, role, y, text, row, x, w, **extra):
+        item = el(id_, role, y, text, row=row, x=x, w=w, **extra)
+        if preset == "NONE":
+            item["borders"] = grid_borders(
+                top=False, right=False, bottom=False, left=False)
+        elif preset == "HORIZONTAL":
+            item["borders"] = grid_borders(left=False, right=False)
+        return item
+    return {
+        "engine": "FLATTEN", "format": fmt,
+        "proof": {"claimsDesignerProof": False,
+                  "provenance": "ORACLE_FIXTURE",
+                  "label": "ORACLE_ONLY"},
+        "table": {"borderPreset": preset,
+                  "columns": ["item", "vatAmount", "vatRate"],
+                  "columnGroups": [{"key": "vat",
+                                    "label": "Thuế GTGT",
+                                    "children": ["vatAmount",
+                                                 "vatRate"]}]},
+        "pages": [{"number": 1, "heightPt": 800, "elements": [
+            cell("h-item", "COLUMN_HEADER", 40, "Tên hàng", "hdr0",
+                 0, 200, columnKey="item", columnStart=0,
+                 headerLevel=0),
+            cell("h-vat", "COLUMN_HEADER", 40, "Thuế GTGT", "hdr0",
+                 200, 200, columnGroupKey="vat", columnStart=1,
+                 columnEnd=2, colSpan=2, headerLevel=0,
+                 internalDividers=[False]),
+            cell("h-item-leaf", "COLUMN_HEADER", 54, "Tên hàng",
+                 "hdr1", 0, 200, columnKey="item", columnStart=0,
+                 headerLevel=1),
+            cell("h-amt", "COLUMN_HEADER", 54, "Tiền thuế GTGT",
+                 "hdr1", 200, 120, columnKey="vatAmount",
+                 columnStart=1, headerLevel=1),
+            cell("h-rate", "COLUMN_HEADER", 54, "Thuế suất",
+                 "hdr1", 320, 80, columnKey="vatRate",
+                 columnStart=2, headerLevel=1),
+            cell("d-item", "DETAIL", 68, "Hàng A", "r1", 0, 200,
+                 columnKey="item", columnStart=0,
+                 logicalRowId="r1"),
+            cell("d-amt", "DETAIL", 68, "10.000", "r1", 200, 120,
+                 columnKey="vatAmount", columnStart=1),
+            cell("d-rate", "DETAIL", 68, "10%", "r1", 320, 80,
+                 columnKey="vatRate", columnStart=2),
+            cell("f-label", "GROUP_TOTAL", 82, "Cộng", "ft", 0, 200,
+                 columnStart=0),
+            cell("f-amt", "GROUP_TOTAL", 82, "10.000", "ft",
+                 200, 120, columnStart=1),
+            cell("f-rate", "GROUP_TOTAL", 82, "", "ft", 320, 80,
+                 columnStart=2),
+        ]}],
+    }
+
+
+def by_id(trace, id_):
+    return next(e for e in trace["pages"][0]["elements"]
+                if e["id"] == id_)
+
+
+class BorderGateTest(unittest.TestCase):
+    def test_legitimate_span_grid_passes(self):
+        # Divider absent only inside the span; leaf divider below.
+        self.assertEqual([], lint(vat_trace()))
+
+    def test_missing_vat_divider(self):
+        t = vat_trace()
+        by_id(t, "h-amt")["borders"] = grid_borders(right=False)
+        by_id(t, "h-rate")["borders"] = grid_borders(left=False)
+        found = [f for f in lint(t) if f.rule == "RG-BRD-001"]
+        self.assertTrue(found)
+        self.assertTrue(any("Tiền thuế GTGT" in f.message
+                            and "Thuế suất" in f.message
+                            for f in found))
+
+    def test_span_swallows_leaf_divider(self):
+        t = vat_trace()
+        els = t["pages"][0]["elements"]
+        els.remove(by_id(t, "h-rate"))
+        amt = by_id(t, "h-amt")
+        amt.update(width=200, columnEnd=2, colSpan=2)
+        self.assertIn("RG-BRD-001", rules(t))
+
+    def test_leaf_divider_below_span_missing_in_detail(self):
+        t = vat_trace()
+        by_id(t, "d-amt")["borders"] = grid_borders(right=False)
+        by_id(t, "d-rate")["borders"] = grid_borders(left=False)
+        self.assertIn("RG-BRD-001", rules(t))
+
+    def test_divider_inside_span(self):
+        t = vat_trace()
+        by_id(t, "h-vat")["internalDividers"] = [True]
+        self.assertIn("RG-BRD-001", rules(t))
+
+    def test_group_swallows_leaf_header_cell(self):
+        t = vat_trace()
+        t["pages"][0]["elements"].remove(by_id(t, "h-rate"))
+        self.assertIn("RG-BRD-001", rules(t))
+
+    def test_footer_missing_divider(self):
+        t = vat_trace()
+        by_id(t, "f-amt")["borders"] = grid_borders(right=False)
+        by_id(t, "f-rate")["borders"] = grid_borders(left=False)
+        found = [f for f in lint(t) if f.rule == "RG-BRD-001"]
+        self.assertTrue(any("GROUP_TOTAL" in f.message
+                            for f in found))
+
+    def test_cell_without_own_borders(self):
+        t = vat_trace()
+        del by_id(t, "d-amt")["borders"]
+        self.assertIn("RG-BRD-001", rules(t))
+
+    def test_cell_without_geometry(self):
+        t = vat_trace()
+        by_id(t, "d-amt")["width"] = 0
+        self.assertIn("RG-BRD-001", rules(t))
+
+    def test_no_border_preset_passes(self):
+        self.assertEqual([], lint(vat_trace(preset="NONE")))
+
+    def test_none_preset_with_border_fails(self):
+        t = vat_trace(preset="NONE")
+        by_id(t, "d-amt")["borders"] = grid_borders()
+        self.assertIn("RG-BRD-001", rules(t))
+
+    def test_horizontal_preset_semantics(self):
+        self.assertEqual([], lint(vat_trace(preset="HORIZONTAL")))
+        t = vat_trace(preset="HORIZONTAL")
+        by_id(t, "d-amt")["borders"] = grid_borders(left=False)
+        self.assertIn("RG-BRD-001", rules(t))
+
+    def test_divider_segment_satisfies_grid(self):
+        t = vat_trace()
+        by_id(t, "h-amt")["borders"] = grid_borders(right=False)
+        by_id(t, "h-rate")["borders"] = grid_borders(left=False)
+        t["pages"][0]["dividers"] = [
+            {"x": 320, "y": 54, "width": 0, "height": 14}]
+        self.assertNotIn("RG-BRD-001", rules(t))
+
+    def test_pageless_and_canvas_traces_checked(self):
+        for fmt in ("PAGELESS", "CANVAS"):
+            with self.subTest(fmt=fmt):
+                self.assertEqual([], lint(vat_trace(fmt=fmt)))
+                t = vat_trace(fmt=fmt)
+                by_id(t, "d-amt")["borders"] = grid_borders(
+                    right=False)
+                by_id(t, "d-rate")["borders"] = grid_borders(
+                    left=False)
+                self.assertIn("RG-BRD-001", rules(t))
+
+    def test_merged_region_borders_all_cells(self):
+        for fmt in ("XLSX", "DOCX"):
+            with self.subTest(fmt=fmt):
+                t = vat_trace(fmt=fmt)
+                cells = [{"row": r, "col": c,
+                          "borders": grid_borders()}
+                         for r in range(2) for c in range(2)]
+                t["mergedRegions"] = [{"id": "m1", "rowSpan": 2,
+                                       "colSpan": 2,
+                                       "cells": cells}]
+                self.assertEqual([], lint(t))
+                # Anchor-only borders: the classic XLSX/DOCX bug.
+                cells[3]["borders"] = grid_borders(
+                    top=False, right=False, bottom=False,
+                    left=False)
+                self.assertIn("RG-BRD-001", rules(t))
+                t["mergedRegions"][0]["cells"] = cells[:1]
+                self.assertIn("RG-BRD-001", rules(t))
+
+
+class ProvenanceGateTest(unittest.TestCase):
+    def test_oracle_labelled_fixture_passes(self):
+        self.assertEqual([], lint(vat_trace()))
+
+    def test_fixture_without_oracle_label_fails(self):
+        t = vat_trace()
+        del t["proof"]["label"]
+        self.assertIn("RG-DES-001", rules(t))
+
+    def test_api_provenance_claiming_designer_fails(self):
+        t = vat_trace()
+        t["proof"].update(provenance="API",
+                          claimsDesignerProof=True)
+        self.assertIn("RG-DES-001", rules(t))
+
+    def test_designer_claim_without_evidence_fields_fails(self):
+        t = clean_trace()
+        t["proof"] = {"claimsDesignerProof": True,
+                      "provenance": "DESIGNER",
+                      "saveReloadPublish": True}
+        found = [f for f in lint(t) if f.rule == "RG-DES-001"]
+        self.assertTrue(found)
+        self.assertIn("chromiumDesignerCreate", found[0].message)
+        self.assertIn("pageless", found[0].message)
+
+    def test_designer_claim_missing_export_fails(self):
+        t = clean_trace()
+        del t["proof"]["evidence"]["exportFormats"]
+        self.assertIn("RG-DES-001", rules(t))
+
+
+def flat_trace(mode, header_pages):
+    pages = []
+    for number in (1, 2, 3):
+        els = []
+        if number in header_pages:
+            els.append(el(f"h{number}", "COLUMN_HEADER", 40,
+                          "Tên hàng", row=f"hdr{number}", x=0,
+                          w=200))
+            els.append(el(f"h{number}b", "COLUMN_HEADER", 40,
+                          "Thành tiền", row=f"hdr{number}", x=200,
+                          w=200))
+        els.append(el(f"d{number}", "DETAIL", 54, "Hàng",
+                      row=f"r{number}", x=0, w=200,
+                      logicalRowId=f"r{number}"))
+        els.append(el(f"d{number}b", "DETAIL", 54, "1.000",
+                      row=f"r{number}", x=200, w=200))
+        pages.append({"number": number, "heightPt": 800,
+                      "elements": els})
+    return {"engine": "FLATTEN", "format": "PDF",
+            "proof": {"claimsDesignerProof": False,
+                      "provenance": "ORACLE_FIXTURE",
+                      "label": "ORACLE_ONLY"},
+            "table": {"borderPreset": "GRID", "headerMode": mode},
+            "pages": pages}
+
+
+class HeaderRepeatGateTest(unittest.TestCase):
+    def test_flat_repeat_first_none_pass(self):
+        self.assertEqual([], lint(flat_trace("REPEAT", {1, 2, 3})))
+        self.assertEqual([], lint(flat_trace("FIRST", {1})))
+        self.assertEqual([], lint(flat_trace("NONE", set())))
+
+    def test_flat_repeat_missing_page_header_fails(self):
+        self.assertIn("RG-HDR-001",
+                      rules(flat_trace("REPEAT", {1, 3})))
+
+    def test_flat_first_repeated_header_fails(self):
+        self.assertIn("RG-HDR-001",
+                      rules(flat_trace("FIRST", {1, 2})))
+
+    def test_flat_none_with_header_fails(self):
+        self.assertIn("RG-HDR-001",
+                      rules(flat_trace("NONE", {1})))
+
 
 if __name__ == "__main__":
     unittest.main()

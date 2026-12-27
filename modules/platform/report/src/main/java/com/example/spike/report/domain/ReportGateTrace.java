@@ -6,8 +6,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import net.sf.jasperreports.engine.JRLineBox;
+import net.sf.jasperreports.engine.JRPen;
 import net.sf.jasperreports.engine.JRPrintElement;
 import net.sf.jasperreports.engine.JRPrintFrame;
+import net.sf.jasperreports.engine.JRPrintLine;
+import net.sf.jasperreports.engine.JRPrintRectangle;
 import net.sf.jasperreports.engine.JRPrintPage;
 import net.sf.jasperreports.engine.JRPrintText;
 import net.sf.jasperreports.engine.JasperPrint;
@@ -29,21 +33,55 @@ public final class ReportGateTrace {
 
     private static final Set<String> HEADER_LABELS = Set.of(
             "Tên hàng", "Mã hàng", "Số lượng", "Thành tiền",
-            "Ghi chú dòng", "Đơn giá", "Đơn vị tính", "STT");
+            "Ghi chú dòng", "Đơn giá", "Đơn vị tính", "STT",
+            "Thuế GTGT", "Tiền thuế GTGT", "Thuế suất");
 
     private ReportGateTrace() {
     }
 
     private record Placed(String text, int x, int y, int width,
-            int height, String bandType, List<String> lines) {
+            int height, String bandType, List<String> lines,
+            Map<String, Object> borders) {
+        boolean hasBorder() {
+            return borders.values().stream().anyMatch(
+                    v -> Boolean.TRUE.equals(
+                            ((Map<?, ?>) v).get("present")));
+        }
     }
 
     public static Map<String, Object> fromPrint(JasperPrint print,
             String engine, List<String> expectedRowIds,
             String oracleGrandTotal) {
+        // Absent table style defaults to GRID in the designer
+        // compiler, so the trace declares GRID unless told else.
+        return fromPrint(print, engine, expectedRowIds,
+                oracleGrandTotal, "GRID", null);
+    }
+
+    /** Border/provenance contract (RG-BRD-001/RG-DES-001): the
+     *  trace declares the table preset + header mode, every cell
+     *  carries borders per edge, free-standing lines/frames are
+     *  divider segments, and a JasperPrint oracle trace is
+     *  labelled ORACLE_ONLY — never designer proof. */
+    public static Map<String, Object> fromPrint(JasperPrint print,
+            String engine, List<String> expectedRowIds,
+            String oracleGrandTotal, String borderPreset,
+            String headerMode) {
         Map<String, Object> trace = new LinkedHashMap<>();
         trace.put("engine", engine);
         trace.put("format", "PDF");
+        Map<String, Object> table = new LinkedHashMap<>();
+        table.put("borderPreset",
+                borderPreset == null ? "GRID" : borderPreset);
+        if (headerMode != null) {
+            table.put("headerMode", headerMode);
+        }
+        trace.put("table", table);
+        Map<String, Object> proof = new LinkedHashMap<>();
+        proof.put("claimsDesignerProof", false);
+        proof.put("provenance", "ORACLE_FIXTURE");
+        proof.put("label", "ORACLE_ONLY");
+        trace.put("proof", proof);
         trace.put("expectedRowIds", expectedRowIds);
         trace.put("oracleGrandTotal", oracleGrandTotal);
         List<String> rendered = new ArrayList<>();
@@ -52,12 +90,16 @@ public final class ReportGateTrace {
                 ? List.of() : print.getPages();
         for (int p = 0; p < printPages.size(); p++) {
             List<Placed> placed = new ArrayList<>();
-            collect(printPages.get(p).getElements(), 0, 0, placed);
-            placed.removeIf(t -> t.text() == null
-                    || t.text().isBlank());
+            List<Map<String, Object>> dividers = new ArrayList<>();
+            collect(printPages.get(p).getElements(), 0, 0, placed,
+                    dividers);
+            // Blank cells stay when they carry borders: an empty
+            // leaf cell is still a logical cell (RG-BRD-001).
+            placed.removeIf(t -> (t.text() == null
+                    || t.text().isBlank()) && !t.hasBorder());
             for (Placed t : placed) {
                 for (String id : expectedRowIds) {
-                    if (t.text().contains(id)
+                    if (t.text() != null && t.text().contains(id)
                             && !rendered.contains(id)) {
                         rendered.add(id);
                     }
@@ -65,12 +107,13 @@ public final class ReportGateTrace {
             }
             // renderedRowIds must reflect render order, not oracle
             // order: rebuild from placed sequence per page.
-            pages.add(pageMap(print, p, placed));
+            pages.add(pageMap(print, p, placed, dividers));
         }
         List<String> ordered = new ArrayList<>();
         for (int p = 0; p < printPages.size(); p++) {
             List<Placed> placed = new ArrayList<>();
-            collect(printPages.get(p).getElements(), 0, 0, placed);
+            collect(printPages.get(p).getElements(), 0, 0, placed,
+                    new ArrayList<>());
             List<Placed> sorted = new ArrayList<>(placed);
             sorted.sort((a, b) -> a.y() != b.y()
                     ? Integer.compare(a.y(), b.y())
@@ -80,7 +123,7 @@ public final class ReportGateTrace {
                     continue;
                 }
                 for (String id : expectedRowIds) {
-                    if (t.text().contains(id)
+                    if (t.text() != null && t.text().contains(id)
                             && !ordered.contains(id)) {
                         ordered.add(id);
                     }
@@ -93,7 +136,8 @@ public final class ReportGateTrace {
     }
 
     private static Map<String, Object> pageMap(JasperPrint print,
-            int pageIndex, List<Placed> placed) {
+            int pageIndex, List<Placed> placed,
+            List<Map<String, Object>> dividers) {
         // Cluster into logical rows by y proximity (<=3pt): cells of
         // one Cộng/header/detail row share a rowId even when a
         // lowering emits unequal heights — that is the defect
@@ -127,9 +171,18 @@ public final class ReportGateTrace {
             el.put("y", t.y());
             el.put("width", t.width());
             el.put("height", t.height());
-            el.put("text", t.text());
+            el.put("text", t.text() == null ? "" : t.text());
             el.put("logicalRowId", rowIds.get(t));
-            el.put("sourceText", t.text());
+            el.put("borders", t.borders());
+            String role = (String) el.get("role");
+            boolean blank = t.text() == null || t.text().isBlank();
+            el.put("tableCell", Set.of("COLUMN_HEADER", "DETAIL",
+                    "GROUP_TOTAL", "GRAND_TOTAL", "SUMMARY")
+                    .contains(role) && (!blank
+                    || Set.of("DETAIL", "COLUMN_HEADER",
+                            "GROUP_FOOTER", "SUMMARY")
+                            .contains(String.valueOf(t.bandType()))));
+            el.put("sourceText", t.text() == null ? "" : t.text());
             el.put("lines", t.lines());
             if (isMoneyText(t.text())) {
                 el.put("valueType", "MONEY");
@@ -140,6 +193,7 @@ public final class ReportGateTrace {
         page.put("number", pageIndex + 1);
         page.put("heightPt", print.getPageHeight());
         page.put("elements", elements);
+        page.put("dividers", dividers);
         return page;
     }
 
@@ -148,13 +202,13 @@ public final class ReportGateTrace {
     private static List<String> lines(JRPrintText text) {
         String full = text.getFullText() == null
                 ? "" : text.getFullText();
-        float[] offsets = text.getLineBreakOffsets();
+        short[] offsets = text.getLineBreakOffsets();
         if (offsets == null || offsets.length == 0) {
             return full.isBlank() ? List.of() : List.of(full);
         }
         List<String> out = new ArrayList<>();
         int start = 0;
-        for (float offset : offsets) {
+        for (short offset : offsets) {
             int end = Math.min(full.length(), (int) offset);
             if (end > start) {
                 out.add(full.substring(start, end).strip());
@@ -168,7 +222,7 @@ public final class ReportGateTrace {
     }
 
     private static String role(Placed t, List<Placed> rowCells) {
-        String text = t.text().strip();
+        String text = t.text() == null ? "" : t.text().strip();
         boolean rowGrand = rowCells.stream().anyMatch(
                 c -> c.text().contains("TỔNG CỘNG"));
         boolean rowGroupTotal = rowCells.stream().anyMatch(
@@ -198,6 +252,9 @@ public final class ReportGateTrace {
         if ("TITLE".equals(t.bandType())) {
             return "TITLE";
         }
+        if ("COLUMN_HEADER".equals(t.bandType())) {
+            return "COLUMN_HEADER";
+        }
         if (HEADER_LABELS.contains(text)) {
             return "COLUMN_HEADER";
         }
@@ -209,8 +266,76 @@ public final class ReportGateTrace {
                 && text.strip().matches("-?[0-9][0-9.]*([.,][0-9]+)?");
     }
 
+    private static Map<String, Object> borders(JRLineBox box) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (box == null) {
+            for (String edge : List.of("top", "right", "bottom",
+                    "left")) {
+                out.put(edge, edge(false, 0));
+            }
+            return out;
+        }
+        out.put("top", edge(box.getTopPen()));
+        out.put("right", edge(box.getRightPen()));
+        out.put("bottom", edge(box.getBottomPen()));
+        out.put("left", edge(box.getLeftPen()));
+        return out;
+    }
+
+    private static float penWidth(JRPen pen) {
+        return pen == null || pen.getLineWidth() == null
+                ? 0 : pen.getLineWidth();
+    }
+
+    private static Map<String, Object> edge(JRPen pen) {
+        float width = penWidth(pen);
+        return edge(width > 0, width);
+    }
+
+    private static Map<String, Object> edge(boolean present,
+            float widthPt) {
+        Map<String, Object> edge = new LinkedHashMap<>();
+        edge.put("present", present);
+        edge.put("widthPt", widthPt);
+        return edge;
+    }
+
+    private static void divider(List<Map<String, Object>> out,
+            int x, int y, int width, int height) {
+        Map<String, Object> seg = new LinkedHashMap<>();
+        seg.put("x", x);
+        seg.put("y", y);
+        seg.put("width", width);
+        seg.put("height", height);
+        out.add(seg);
+    }
+
+    /** Frame/rectangle borders become divider segments on their
+     *  geometry, so a native-table cell whose pens live on the
+     *  frame still proves its divider (RG-BRD-001). */
+    private static void frameDividers(JRLineBox box, int x, int y,
+            int width, int height,
+            List<Map<String, Object>> out) {
+        if (box == null) {
+            return;
+        }
+        if (penWidth(box.getTopPen()) > 0) {
+            divider(out, x, y, width, 0);
+        }
+        if (penWidth(box.getBottomPen()) > 0) {
+            divider(out, x, y + height, width, 0);
+        }
+        if (penWidth(box.getLeftPen()) > 0) {
+            divider(out, x, y, 0, height);
+        }
+        if (penWidth(box.getRightPen()) > 0) {
+            divider(out, x + width, y, 0, height);
+        }
+    }
+
     private static void collect(List<JRPrintElement> elements,
-            int offsetX, int offsetY, List<Placed> out) {
+            int offsetX, int offsetY, List<Placed> out,
+            List<Map<String, Object>> dividers) {
         for (JRPrintElement element : elements) {
             if (element instanceof JRPrintText text) {
                 String band = text.getOrigin() == null
@@ -220,10 +345,31 @@ public final class ReportGateTrace {
                 out.add(new Placed(text.getFullText(),
                         offsetX + text.getX(), offsetY + text.getY(),
                         text.getWidth(), text.getHeight(), band,
-                        lines(text)));
+                        lines(text), borders(text.getLineBox())));
             } else if (element instanceof JRPrintFrame frame) {
+                frameDividers(frame.getLineBox(),
+                        offsetX + frame.getX(),
+                        offsetY + frame.getY(), frame.getWidth(),
+                        frame.getHeight(), dividers);
                 collect(frame.getElements(), offsetX + frame.getX(),
-                        offsetY + frame.getY(), out);
+                        offsetY + frame.getY(), out, dividers);
+            } else if (element instanceof JRPrintLine line) {
+                if (penWidth(line.getLinePen()) > 0) {
+                    divider(dividers, offsetX + line.getX(),
+                            offsetY + line.getY(), line.getWidth(),
+                            line.getHeight());
+                }
+            } else if (element instanceof JRPrintRectangle rect) {
+                if (penWidth(rect.getLinePen()) > 0) {
+                    int x = offsetX + rect.getX();
+                    int y = offsetY + rect.getY();
+                    divider(dividers, x, y, rect.getWidth(), 0);
+                    divider(dividers, x, y + rect.getHeight(),
+                            rect.getWidth(), 0);
+                    divider(dividers, x, y, 0, rect.getHeight());
+                    divider(dividers, x + rect.getWidth(), y, 0,
+                            rect.getHeight());
+                }
             }
         }
     }
