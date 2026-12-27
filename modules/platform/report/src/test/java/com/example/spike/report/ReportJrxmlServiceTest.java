@@ -13,6 +13,10 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Base64;
+import java.nio.charset.StandardCharsets;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.Test;
 
@@ -427,5 +431,117 @@ class ReportJrxmlServiceTest {
         broken.put("schemaVersion", 99);
         assertThrows(ReportJrxmlService.JrxmlRefused.class,
                 () -> service.exportJrxml(broken));
+    }
+
+    private static String replaceProperty(String jrxml, String name,
+                                          String value) {
+        return jrxml.replaceAll(
+                "(<property name=\"" + Pattern.quote(name)
+                        + "\" value=\")[^\"]*(\"/>)",
+                "$1" + Matcher.quoteReplacement(value) + "$2");
+    }
+
+    @Test
+    void tamperedHashEngineDuplicateAndScriptletBlockDefinition() {
+        var exported = service.exportJrxml(definition("FLATTEN"));
+        // Legit file: authored permissions were stripped before
+        // hashing, so the declared hash verifies on import.
+        var legit = service.importJrxml(exported.jrxml());
+        assertNotNull(legit.definition());
+        assertEquals(exported.contentHash(),
+                legit.inventory().get("contentHash"));
+
+        var badHash = service.importJrxml(replaceProperty(
+                exported.jrxml(),
+                "orchestrate.report.contentHash", "sha256:deadbeef"));
+        assertNull(badHash.definition(), "hash mismatch blocks");
+        assertTrue(badHash.findings().stream()
+                .anyMatch(f -> f.contains("contentHash")),
+                badHash.findings().toString());
+
+        var noHash = service.importJrxml(exported.jrxml().replaceAll(
+                "<property name=\"orchestrate\\.report\\.contentHash\"[^>]*/>",
+                ""));
+        assertNull(noHash.definition(), "missing hash blocks");
+
+        var badEngine = service.importJrxml(replaceProperty(
+                exported.jrxml(),
+                "orchestrate.report.tableEngine", "NATIVE"));
+        assertNull(badEngine.definition(), "engine mismatch blocks");
+        assertTrue(badEngine.findings().stream()
+                .anyMatch(f -> f.contains("tableEngine")),
+                badEngine.findings().toString());
+
+        String definitionProperty = exported.jrxml().lines()
+                .filter(line -> line.contains(
+                        "orchestrate.report.definition"))
+                .findFirst().orElseThrow();
+        var duplicate = service.importJrxml(exported.jrxml()
+                .replace(definitionProperty,
+                        definitionProperty + "\n" + definitionProperty));
+        assertNull(duplicate.definition(),
+                "duplicate definition property blocks");
+        assertTrue(duplicate.findings().stream()
+                .anyMatch(f -> f.contains("trùng")),
+                duplicate.findings().toString());
+
+        var scriptlet = service.importJrxml(exported.jrxml()
+                .replace("<jasperReport",
+                        "<jasperReport scriptletClass=\"com.example.Evil\""));
+        assertNull(scriptlet.definition(), "scriptlet blocks");
+        assertTrue(scriptlet.findings().stream()
+                .anyMatch(f -> f.contains("scriptlet")),
+                scriptlet.findings().toString());
+
+        var query = service.importJrxml(exported.jrxml().replace(
+                "<style",
+                "<query language=\"sql\">select 1</query><style"));
+        assertNull(query.definition(), "query blocks");
+    }
+
+    @Test
+    void embeddedPermissionsAreStrippedNotSynced() {
+        var exported = service.exportJrxml(definition("FLATTEN"));
+        Matcher matcher = Pattern.compile(
+                "orchestrate\\.report\\.definition\" value=\"([^\"]+)\"")
+                .matcher(exported.jrxml());
+        assertTrue(matcher.find());
+        String json = new String(Base64.getUrlDecoder()
+                .decode(matcher.group(1)), StandardCharsets.UTF_8);
+        String crafted = "{\"permissions\":{\"exportGroups\":"
+                + "[\"evil-group\"]}," + json.substring(1);
+        String encoded = Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(
+                        crafted.getBytes(StandardCharsets.UTF_8));
+        var imported = service.importJrxml(replaceProperty(
+                exported.jrxml(),
+                "orchestrate.report.definition", encoded));
+        assertNotNull(imported.definition(),
+                imported.findings().toString());
+        assertFalse(imported.definition().containsKey("permissions"),
+                "permissions never return from import");
+        assertTrue(imported.losses().stream()
+                .anyMatch(loss -> loss.contains("permissions")),
+                imported.losses().toString());
+    }
+
+    @Test
+    void labelMentioningForbiddenWordsExportsAndImports() {
+        Map<String, Object> def = definition("FLATTEN");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> bands = new ArrayList<>(
+                (List<Map<String, Object>>) def.get("bands"));
+        Map<String, Object> title = new LinkedHashMap<>(bands.get(0));
+        title.put("elements", List.of(el("doc", "TEXT", 0, 0, 186, 7,
+                Map.of("text", "System.getenv java.net.URL "
+                        + "new java.io.File <import x>"))));
+        bands.set(0, title);
+        def.put("bands", bands);
+        var exported = service.exportJrxml(def);
+        var imported = service.importJrxml(exported.jrxml());
+        assertNotNull(imported.definition(),
+                imported.findings().toString());
+        assertTrue(imported.findings().isEmpty(),
+                imported.findings().toString());
     }
 }

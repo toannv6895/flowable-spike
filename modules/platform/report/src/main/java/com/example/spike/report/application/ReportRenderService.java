@@ -1130,6 +1130,29 @@ public class ReportRenderService {
         return errors;
     }
 
+    /**
+     * Audit a JRXML design-file export/import (QA5-02): category
+     * REPORT, action report.jrxml.export / report.jrxml.import,
+     * hash + engine + findings count in detail, never the file or
+     * definition body. Returns false when the audit write failed;
+     * callers fail closed (no file out, no definition in).
+     */
+    public boolean auditJrxml(String tenant, String user,
+                              String reportKey, String action,
+                              String contentHash, String engine,
+                              int findingsCount, String outcome) {
+        long started = System.nanoTime();
+        Long id = audit(tenant, user,
+                reportKey == null || reportKey.isBlank()
+                        ? "report" : reportKey,
+                action, null, findingsCount, findingsCount,
+                false, false, contentHash, List.of(), null, started,
+                outcome, null, "jrxml", engine,
+                "findings=" + findingsCount
+                        + " engine=" + token(engine));
+        return id != null;
+    }
+
     private String reportKey(Map<String, Object> definition) {
         Object key = definition == null ? null
                 : definition.get("key");

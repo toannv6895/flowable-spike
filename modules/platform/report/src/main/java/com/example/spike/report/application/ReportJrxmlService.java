@@ -13,6 +13,14 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
 
+import javax.xml.XMLConstants;
+import javax.xml.parsers.DocumentBuilderFactory;
+
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
+import org.w3c.dom.Node;
+import org.w3c.dom.NodeList;
+
 import com.example.spike.report.api.ReportValidationError;
 import com.example.spike.report.domain.DynamicJasperReportCompiler;
 import com.example.spike.report.domain.JasperDesignCompiler;
@@ -23,6 +31,7 @@ import com.example.spike.report.domain.ReportTableEngine;
 
 import net.sf.jasperreports.engine.JRException;
 import net.sf.jasperreports.engine.JasperCompileManager;
+import net.sf.jasperreports.engine.design.JRDesignDataset;
 import net.sf.jasperreports.engine.design.JasperDesign;
 import net.sf.jasperreports.engine.xml.JRXmlLoader;
 import net.sf.jasperreports.engine.xml.JRXmlWriter;
@@ -68,11 +77,21 @@ public final class ReportJrxmlService {
     private static final Pattern CREDENTIAL_KEY = Pattern.compile(
             "(?i)(password|passwd|secret|token|credential|api[-_]?key"
                     + "|private[-_]?key|access[-_]?key)");
-    private static final List<String> FORBIDDEN_MARKERS = List.of(
-            "<query", "<queryString", "<scriptlet", "scriptletClass",
-            "<template", "<import", "<!DOCTYPE", "<!ENTITY",
-            "java.net.URL", "new java.io.File",
-            "System.getenv", "System.getProperty");
+    /** Code surfaces forbidden inside expression elements only;
+     *  the same words as a static text label are inert literal
+     *  text and must not trip the fence (QA5-03). Structural
+     *  surfaces (query/scriptlet/template/import elements,
+     *  scriptletClass attribute) are matched by element/attribute
+     *  name in {@link #structuralFindings(String)}. */
+    private static final List<String> FORBIDDEN_EXPRESSION_MARKERS =
+            List.of("java.net.URL", "new java.io.File",
+                    "System.getenv", "System.getProperty",
+                    "Runtime.getRuntime", "ProcessBuilder");
+    private static final Set<String> FORBIDDEN_ELEMENTS = Set.of(
+            "query", "queryString", "scriptlet", "template",
+            "import");
+    private static final List<String> ORCHESTRATE_PROPERTIES = List.of(
+            DEFINITION_PROPERTY, ENGINE_PROPERTY, HASH_PROPERTY);
 
     private final ReportDefinitionValidator validator =
             new ReportDefinitionValidator();
@@ -181,7 +200,7 @@ public final class ReportJrxmlService {
                     "Tệp JRXML tạo ra không biên dịch được", e);
         }
         return new ExportResult(jrxml, engine.name(),
-                ReportContentHash.of(definition),
+                ReportContentHash.of(cleanedDefinition(definition)),
                 exportLosses(definition, engine));
     }
 
@@ -214,28 +233,74 @@ public final class ReportJrxmlService {
         List<String> findings = securityFindings(jrxml, design);
         Map<String, Object> inventory = inventory(design);
         List<String> losses = new ArrayList<>();
-        Map<String, Object> definition = embeddedDefinition(design);
-        if (definition == null) {
+        Map<String, Object> embedded = embeddedDefinition(design);
+        Map<String, Object> definition = null;
+        if (embedded == null) {
             losses.add("JRXML không chứa định nghĩa designer gốc: "
                     + "chỉ kiểm kê được cấu trúc, không khôi phục "
                     + "được định nghĩa canonical (nguồn dữ liệu, "
                     + "quyền, Pageless, width solver, merge semantics "
                     + "không có trong JRXML)");
         } else {
-            List<ReportValidationError> errors =
-                    validator.validate(definition);
-            if (!errors.isEmpty()) {
-                throw new JrxmlRefused(errors);
+            // Permissions/ACL never travel in a design file: strip
+            // before hash/validate/return so a crafted embedded
+            // definition cannot grant groups when the admin later
+            // saves (save syncs definition.permissions to the ACL
+            // store). The report's current ACL stays untouched.
+            boolean strippedPermissions =
+                    embedded.containsKey("permissions");
+            Map<String, Object> cleaned = cleanedDefinition(embedded);
+            if (strippedPermissions) {
+                losses.add("Quyền (permissions) nhúng trong JRXML đã "
+                        + "bị loại bỏ; quyền hiện tại của báo cáo "
+                        + "được giữ nguyên, không đồng bộ từ tệp");
             }
-            losses.add("Định nghĩa designer được khôi phục từ thuộc "
-                    + "tính nhúng trong JRXML; sửa JRXML bằng công cụ "
-                    + "ngoài (Studio/iReport) không tự phản ánh vào "
-                    + "định nghĩa này");
+            // Hash + engine are claims about the embedded
+            // definition; both must verify or nothing is applied.
+            // Export hashes the cleaned canonical definition, so a
+            // legitimate file verifies even though the authored
+            // definition carried permissions/sample rows.
+            String declaredHash = design.getProperty(HASH_PROPERTY);
+            if (declaredHash == null || declaredHash.isBlank()) {
+                findings.add("Thiếu contentHash của định nghĩa nhúng");
+            } else if (!ReportContentHash.matches(cleaned,
+                    declaredHash.trim())) {
+                findings.add("contentHash không khớp định nghĩa "
+                        + "nhúng: tệp đã bị sửa ngoài hệ thống");
+            }
+            Map<String, Object> migrated =
+                    ReportFlowLayout.migrate(cleaned);
+            String declaredEngine =
+                    design.getProperty(ENGINE_PROPERTY);
+            if (declaredEngine == null || declaredEngine.isBlank()) {
+                findings.add("Thiếu tableEngine của định nghĩa nhúng");
+            } else if (!engineOf(migrated).name()
+                    .equals(declaredEngine.trim())) {
+                findings.add("tableEngine không khớp định nghĩa "
+                        + "nhúng: " + declaredEngine.trim());
+            }
+            List<ReportValidationError> errors =
+                    validator.validate(migrated);
+            for (ReportValidationError error : errors) {
+                findings.add("Định nghĩa nhúng không hợp lệ: "
+                        + error.message());
+            }
+            if (findings.isEmpty()) {
+                definition = migrated;
+                losses.add("Định nghĩa designer được khôi phục từ "
+                        + "thuộc tính nhúng trong JRXML; sửa JRXML "
+                        + "bằng công cụ ngoài (Studio/iReport) không "
+                        + "tự phản ánh vào định nghĩa này");
+            }
         }
         if (!findings.isEmpty()) {
-            losses.add("JRXML chứa bề mặt bị cấm trong hệ thống "
-                    + "(query/scriptlet/template/URL): chỉ kiểm kê, "
-                    + "không biên dịch/chạy");
+            // Any security/integrity finding blocks the definition:
+            // preview shows inventory/loss/findings only, apply is
+            // impossible from this result.
+            definition = null;
+            losses.add("JRXML có phát hiện bảo mật/toàn vẹn: chỉ "
+                    + "kiểm kê, không khôi phục định nghĩa, không "
+                    + "biên dịch/chạy");
         }
         return new ImportResult(definition, inventory,
                 List.copyOf(losses), List.copyOf(findings));
@@ -270,6 +335,12 @@ public final class ReportJrxmlService {
         design.setScriptletClass(null);
         design.getMainDesignDataset().setQuery(null);
         design.getMainDesignDataset().setScriptletClass(null);
+        for (var dataset : design.getDatasetsList()) {
+            if (dataset instanceof JRDesignDataset designDataset) {
+                designDataset.setQuery(null);
+                designDataset.setScriptletClass(null);
+            }
+        }
         for (String name : design.getPropertiesMap()
                 .getOwnPropertyNames()) {
             if (CREDENTIAL_KEY.matcher(name).find()
@@ -279,8 +350,10 @@ public final class ReportJrxmlService {
             }
         }
         design.setProperty(ENGINE_PROPERTY, engine.name());
-        design.setProperty(HASH_PROPERTY,
-                ReportContentHash.of(definition));
+        // Hash the cleaned canonical definition that actually
+        // travels in the file, so import can verify it exactly.
+        design.setProperty(HASH_PROPERTY, ReportContentHash.of(
+                cleanedDefinition(definition)));
         design.setProperty(DEFINITION_PROPERTY,
                 Base64.getUrlEncoder().withoutPadding().encodeToString(
                         canonicalJson(definition)
@@ -288,9 +361,16 @@ public final class ReportJrxmlService {
         return design;
     }
 
+    /** Definition without ACL/sample/credential keys (root). */
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> cleanedDefinition(
+            Map<String, Object> definition) {
+        return (Map<String, Object>) clean(definition, true);
+    }
+
     /** Canonical definition JSON without ACL/sample/credential keys. */
     private String canonicalJson(Map<String, Object> definition) {
-        Object cleaned = clean(definition, true);
+        Object cleaned = cleanedDefinition(definition);
         try {
             return objectMapper.writeValueAsString(cleaned);
         } catch (RuntimeException e) {
@@ -335,14 +415,107 @@ public final class ReportJrxmlService {
     }
 
     private void fence(String jrxml) {
-        for (String marker : FORBIDDEN_MARKERS) {
-            if (jrxml.contains(marker)) {
-                throw new JrxmlRefused(
-                        "JRXML tạo ra chứa bề mặt bị cấm: " + marker);
-            }
+        List<String> findings = structuralFindings(jrxml);
+        if (!findings.isEmpty()) {
+            throw new JrxmlRefused(
+                    "JRXML tạo ra chứa bề mặt bị cấm: " + findings);
         }
         if (jrxml.length() > MAX_JRXML_BYTES) {
             throw new JrxmlRefused("Tệp JRXML vượt giới hạn 2MB");
+        }
+    }
+
+    /**
+     * Structural security scan: forbidden element/attribute names
+     * anywhere in the tree (main + subdatasets), forbidden code
+     * markers inside expression elements only, credential-shaped
+     * property names, and duplicated orchestrate properties
+     * (a second definition/engine/hash property would make which
+     * definition applies parser-dependent). Static text/CDATA
+     * labels are inert and never scanned, so a label mentioning
+     * e.g. System.getenv exports fine (QA5-03). The embedded
+     * definition property value is base64 and likewise unscanned.
+     */
+    private List<String> structuralFindings(String jrxml) {
+        Document document;
+        try {
+            DocumentBuilderFactory factory =
+                    DocumentBuilderFactory.newInstance();
+            factory.setFeature(
+                    "http://apache.org/xml/features/disallow-doctype-decl",
+                    true);
+            factory.setFeature(
+                    "http://xml.org/sax/features/external-general-entities",
+                    false);
+            factory.setFeature(
+                    "http://xml.org/sax/features/external-parameter-entities",
+                    false);
+            factory.setAttribute(
+                    XMLConstants.ACCESS_EXTERNAL_DTD, "");
+            factory.setAttribute(
+                    XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
+            factory.setXIncludeAware(false);
+            factory.setExpandEntityReferences(false);
+            document = factory.newDocumentBuilder().parse(
+                    new ByteArrayInputStream(
+                            jrxml.getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception e) {
+            return List.of("Không quét được cấu trúc JRXML");
+        }
+        List<String> findings = new ArrayList<>();
+        Map<String, Integer> propertyCounts = new LinkedHashMap<>();
+        scanElement(document.getDocumentElement(), findings,
+                propertyCounts);
+        for (String property : ORCHESTRATE_PROPERTIES) {
+            if (propertyCounts.getOrDefault(property, 0) > 1) {
+                findings.add("Thuộc tính nhúng bị trùng: " + property);
+            }
+        }
+        return findings;
+    }
+
+    private void scanElement(Element element, List<String> findings,
+                             Map<String, Integer> propertyCounts) {
+        String tag = element.getTagName();
+        String local = tag.contains(":")
+                ? tag.substring(tag.indexOf(':') + 1) : tag;
+        if (FORBIDDEN_ELEMENTS.contains(local)) {
+            findings.add("Chứa bề mặt bị cấm: <" + local + ">");
+        }
+        if (element.hasAttribute("scriptletClass")) {
+            findings.add("Chứa bề mặt bị cấm: scriptletClass");
+        }
+        if ("property".equals(local)) {
+            String name = element.getAttribute("name");
+            if (ORCHESTRATE_PROPERTIES.contains(name)) {
+                propertyCounts.merge(name, 1, Integer::sum);
+            }
+            if (CREDENTIAL_KEY.matcher(name).find()) {
+                findings.add("Thuộc tính giống credential: " + name);
+            }
+        }
+        if (local.endsWith("Expression")
+                || "expression".equals(local)) {
+            String text = element.getTextContent();
+            if (text != null) {
+                // Quoted literals are inert label text even inside
+                // an expression ("System.getenv" + $F{x}).
+                text = text.replaceAll(
+                        "\"(?:\\\\.|[^\"\\\\])*\"", "\"\"");
+                for (String marker : FORBIDDEN_EXPRESSION_MARKERS) {
+                    if (text.contains(marker)) {
+                        findings.add("Biểu thức chứa bề mặt bị cấm: "
+                                + marker);
+                    }
+                }
+            }
+        }
+        NodeList children = element.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            Node child = children.item(i);
+            if (child instanceof Element childElement) {
+                scanElement(childElement, findings, propertyCounts);
+            }
         }
     }
 
@@ -394,11 +567,20 @@ public final class ReportJrxmlService {
 
     private List<String> securityFindings(String jrxml,
                                           JasperDesign design) {
-        List<String> findings = new ArrayList<>();
-        for (String marker : FORBIDDEN_MARKERS) {
-            if (jrxml.contains(marker)) {
-                findings.add("Chứa bề mặt bị cấm: " + marker);
-            }
+        List<String> findings =
+                new ArrayList<>(structuralFindings(jrxml));
+        if (design.getQuery() != null
+                && findings.stream().noneMatch(
+                        f -> f.contains("<query"))) {
+            findings.add("Có query trong JRXML");
+        }
+        if (design.getScriptletClass() != null
+                && findings.stream().noneMatch(
+                        f -> f.contains("scriptletClass"))) {
+            findings.add("Có scriptletClass trong JRXML");
+        }
+        return findings;
+    }
         }
         if (design.getQuery() != null) {
             findings.add("Có query trong JRXML");

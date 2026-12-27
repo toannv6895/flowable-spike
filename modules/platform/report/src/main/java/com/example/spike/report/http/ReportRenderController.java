@@ -143,16 +143,33 @@ public class ReportRenderController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups,
             @RequestBody(required = false) byte[] rawBody) {
-        identity(user, tenant, groups);
+        var identity = identity(user, tenant, groups);
         JsonNode body = parseBody(rawBody);
         Map<String, Object> definition = definition(body);
         ReportJrxmlService.ExportResult result;
         try {
             result = jrxmlService.exportJrxml(definition);
         } catch (ReportJrxmlService.JrxmlRefused refused) {
+            service.auditJrxml(identity.effectiveTenant(),
+                    identity.userId(),
+                    String.valueOf(definition.getOrDefault(
+                            "key", "report")),
+                    "jrxml.export", null, null, 0, "INVALID");
             throw new ResponseStatusException(
                     HttpStatus.UNPROCESSABLE_ENTITY,
                     refused.getMessage());
+        }
+        // Design file leaving the system: audit before bytes,
+        // fail closed when the audit write fails (QA5-02).
+        if (!service.auditJrxml(identity.effectiveTenant(),
+                identity.userId(),
+                String.valueOf(definition.getOrDefault(
+                        "key", "report")),
+                "jrxml.export", result.contentHash(),
+                result.engine(), 0, "SUCCESS")) {
+            throw new ResponseStatusException(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    "Không ghi được nhật ký kiểm toán");
         }
         String fileName = sanitizeFileName(String.valueOf(
                 definition.getOrDefault("key", "bao-cao")))
@@ -198,9 +215,32 @@ public class ReportRenderController {
         try {
             result = jrxmlService.importJrxml(jrxml);
         } catch (ReportJrxmlService.JrxmlRefused refused) {
+            service.auditJrxml(identity.effectiveTenant(),
+                    identity.userId(), "report", "jrxml.import",
+                    null, null, 0, "INVALID");
             throw new ResponseStatusException(
                     HttpStatus.UNPROCESSABLE_ENTITY,
                     refused.getMessage());
+        }
+        // Definition entering the system: audit before it is
+        // returned, fail closed when the audit write fails.
+        Object importedKey = result.definition() == null ? null
+                : result.definition().get("key");
+        if (!service.auditJrxml(identity.effectiveTenant(),
+                identity.userId(),
+                importedKey == null ? "report"
+                        : String.valueOf(importedKey),
+                "jrxml.import",
+                String.valueOf(result.inventory()
+                        .get("contentHash")),
+                String.valueOf(result.inventory().get("engine")),
+                result.findings().size(),
+                result.findings().isEmpty()
+                        && result.definition() != null
+                        ? "SUCCESS" : "DENIED")) {
+            throw new ResponseStatusException(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    "Không ghi được nhật ký kiểm toán");
         }
         Map<String, Object> payload = new java.util.LinkedHashMap<>();
         payload.put("definition", result.definition());

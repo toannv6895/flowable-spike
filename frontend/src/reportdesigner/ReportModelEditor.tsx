@@ -383,9 +383,15 @@ export function ReportModelEditor({ identity, model, saveTabId,
       onLoadVersions={() => fetchReportVersions(identity, definition.key)}
       onLoadJrxml={(def) => exportReportJrxml(identity, def)}
       onImportJrxml={canManageReportAcl ? async (jrxml) => {
+        // Preview only: the designer shows inventory/loss/findings
+        // and applies on explicit confirm (with undo). Permissions
+        // are stripped again client-side so an imported definition
+        // can never reach syncAcl on save/publish.
         const result = await importReportJrxml(identity, jrxml);
-        if (result.definition) {
-          setDefinition(result.definition);
+        if (result.definition?.permissions) {
+          const { permissions: _stripped, ...rest } =
+            result.definition;
+          return { ...result, definition: rest };
         }
         return result;
       } : undefined}
