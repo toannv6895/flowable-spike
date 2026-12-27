@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.TreeMap;
 
 import net.sf.jasperreports.engine.JRPrintElement;
+import net.sf.jasperreports.engine.JRPrintFrame;
 import net.sf.jasperreports.engine.JRPrintPage;
 import net.sf.jasperreports.engine.JRPrintText;
 import net.sf.jasperreports.engine.JasperPrint;
@@ -401,10 +402,83 @@ public final class ReportGroupMerge {
         }
         // Open span per merge column key carried over a page break:
         // the anchor to clone when the next page starts mid-group.
+        boolean anyMerge = print.getPages().stream()
+                .anyMatch(page -> containsMergeAnchor(
+                        page.getElements()));
+        if (!anyMerge) {
+            return;
+        }
         Map<String, JRPrintText> openAnchor = new LinkedHashMap<>();
         for (JRPrintPage page : print.getPages()) {
+            // Native table component prints its cells inside
+            // frames; flatten table-cell frames (absolute
+            // coordinates preserved) so the segment logic and
+            // the XLSX/DOCX merge detection see the same
+            // top-level geometry as the flatten compiler.
+            // Continuation pages carry no anchor of their own,
+            // so every page of a merge report flattens, not
+            // only pages with an anchor. Frames without table
+            // keys (crosstab, container) stay untouched.
+            page.setElements(flattenMergeFrames(
+                    page.getElements(), 0, 0));
             applyToPage(page, openAnchor);
         }
+    }
+
+    private static List<JRPrintElement> flattenMergeFrames(
+            List<JRPrintElement> elements, int offsetX,
+            int offsetY) {
+        List<JRPrintElement> out = new ArrayList<>();
+        for (JRPrintElement element : elements) {
+            if (element instanceof JRPrintFrame frame
+                    && containsTableKey(frame.getElements())) {
+                out.addAll(flattenMergeFrames(frame.getElements(),
+                        offsetX + frame.getX(),
+                        offsetY + frame.getY()));
+            } else {
+                if (offsetX != 0 || offsetY != 0) {
+                    element.setX(element.getX() + offsetX);
+                    element.setY(element.getY() + offsetY);
+                }
+                out.add(element);
+            }
+        }
+        return out;
+    }
+
+    private static boolean containsMergeAnchor(
+            List<JRPrintElement> elements) {
+        for (JRPrintElement element : elements) {
+            if (element.getKey() != null
+                    && element.getKey()
+                            .startsWith(MERGE_KEY_PREFIX)) {
+                return true;
+            }
+            if (element instanceof JRPrintFrame frame
+                    && containsMergeAnchor(frame.getElements())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean containsTableKey(
+            List<JRPrintElement> elements) {
+        for (JRPrintElement element : elements) {
+            String key = element.getKey();
+            if (key != null && (key.startsWith(MERGE_KEY_PREFIX)
+                    || key.startsWith(DETAIL_KEY_PREFIX)
+                    || key.startsWith("thead:")
+                    || key.startsWith("tfoot:")
+                    || key.startsWith("gsubtotal:"))) {
+                return true;
+            }
+            if (element instanceof JRPrintFrame frame
+                    && containsTableKey(frame.getElements())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void applyToPage(JRPrintPage page,

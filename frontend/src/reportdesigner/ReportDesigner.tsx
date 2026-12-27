@@ -3617,6 +3617,21 @@ export default function ReportDesigner({
                     onChange={(widthMode) =>
                       patchTable({ widthMode })} />
                 ))}
+                {propRow(t("reportTable.engine"), (
+                  <Select size="small" className="rd-grow" disabled={locked}
+                    aria-label={t("reportTable.engine")}
+                    value={primary.table.engine ?? "FLATTEN"}
+                    options={[
+                      { value: "FLATTEN",
+                        label: t("reportTable.engineFlatten") },
+                      { value: "NATIVE",
+                        label: t("reportTable.engineNative") },
+                      { value: "DYNAMICJASPER",
+                        label: t("reportTable.engineDynamic") },
+                    ]}
+                    onChange={(engine) =>
+                      patchTable({ engine })} />
+                ))}
                 <div className="rd-prop-subhead">
                   {t("reportTable.row")}
                 </div>
