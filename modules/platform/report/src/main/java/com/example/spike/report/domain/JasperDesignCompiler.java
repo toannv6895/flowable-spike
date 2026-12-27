@@ -5023,14 +5023,15 @@ public final class JasperDesignCompiler {
                 : list(band.get("elements"))) {
             nativeAssertFreeElement(element);
         }
-        JRDesignBand jr = band(ctx, band);
-        nativeRewireCharts(jr.getElements());
-        return jr;
+        // Charts keep their renderer-aggregated __chartdata
+        // subdataset (main 9fe6afaf): rewiring them to the table
+        // subdataset breaks __category/__value field resolution.
+        return band(ctx, band);
     }
 
     /** Free bands run on the one empty main row: only parameters,
      *  variables (returned from the table dataset), literals, page
-     *  numbers and charts (rewired to the table subdataset) may
+     *  numbers and charts (own aggregated subdataset) may
      *  read data there. A field reference would silently print
      *  blank, so it fails closed instead. */
     private void nativeAssertFreeElement(
@@ -5100,27 +5101,6 @@ public final class JasperDesignCompiler {
         return false;
     }
 
-    private void nativeRewireCharts(
-            net.sf.jasperreports.engine.JRElement[] elements) {
-        if (elements == null) {
-            return;
-        }
-        for (net.sf.jasperreports.engine.JRElement element
-                : elements) {
-            if (element instanceof JRDesignChart chart
-                    && chart.getDataset()
-                            instanceof JRDesignElementDataset dataset) {
-                // P&L chart + table: the chart reads the same
-                // authorised rows through the table subdataset,
-                // never the empty main row.
-                dataset.setDatasetRun(nativeDatasetRun(false));
-                dataset.setIncrementType(IncrementTypeEnum.NONE);
-                dataset.setResetType(DatasetResetTypeEnum.NONE);
-            } else if (element instanceof JRDesignFrame frame) {
-                nativeRewireCharts(frame.getElements());
-            }
-        }
-    }
 
     private int nativeGroupLevel(Ctx ctx, String groupKey) {
         List<Map<String, Object>> groups =
