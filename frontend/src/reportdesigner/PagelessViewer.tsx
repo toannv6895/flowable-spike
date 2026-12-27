@@ -18,7 +18,7 @@ import {
   elementStyle, sampleValue, subtotalLabelText,
 } from "./designerModel";
 import {
-  aggregateGroupValues, buildGroupRowPlan, displayModeOf,
+  aggregateGroupDecimal, buildGroupRowPlan, displayModeOf,
   distinctValues, groupRuns, parseNumericValue, sanitizeDisplayText,
   type GroupAggregate, type MergeSegmentCell,
 } from "./groupDisplay";
@@ -29,9 +29,11 @@ import {
 } from "./pagelessWindow";
 import { ELEMENT_LABEL } from "./designerUi";
 import {
-  categoryTotals, parseRichText, pivotRows,
+  categoryTotals, parseRichText, pivotRowsDecimal,
   type AggregateKind,
 } from "./elementRender";
+import { formatDecimalPattern } from "./decimal";
+import type { Expression } from "./reportTypes";
 import {
   mm, printableWidthMm, reportFontCss, tableBorderCss, tableCellCss,
   tableStyleOf,
@@ -356,6 +358,46 @@ export default function PagelessViewer({ value, parameters = {},
   const fmtNum = (v: number | null): string => v == null ? "—"
     : new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 })
       .format(v);
+  /** S10 printWhen parity: PDF hides band/element/table when
+   *  printWhen is false; Pageless ignored it (QA1 P0-3/C2).
+   *  Field reads bind to the given row (first row for free
+   *  bands, matching the compiler), parameters and variable
+   *  totals resolve, a masked field fails closed (visibility
+   *  must not become a masking oracle), and an unevaluable
+   *  expression stays visible rather than silently dropping
+   *  content the PDF might print. */
+  const printWhenVisible = (
+    expr: Expression | undefined, rowIndex = 0,
+  ): boolean => {
+    if (!expr) return true;
+    const refs: string[] = [];
+    const collect = (e: Expression | undefined) => {
+      if (!e) return;
+      if (e.kind === "FIELD" && e.ref) refs.push(e.ref);
+      (e.args ?? []).forEach(collect);
+    };
+    collect(expr);
+    if (refs.some((ref) => isMaskedField(ref))) return false;
+    const row = elementRows[rowIndex] ?? elementRows[0] ?? {};
+    const withVars: Record<string, unknown> = { ...row };
+    for (const variable of value.variables ?? []) {
+      const totalKey = variable.expression?.ref;
+      if (totalKey && feedState.totals[totalKey] != null) {
+        withVars[`__var_${variable.key}`] =
+          feedState.totals[totalKey];
+      }
+    }
+    const rewrite = (e: Expression): Expression =>
+      e.kind === "VARIABLE" && e.ref
+        ? { kind: "FIELD", ref: `__var_${e.ref}` }
+        : { ...e, args: e.args?.map(rewrite) };
+    const result = evalRowValue(rewrite(expr), withVars, {
+      ...Object.fromEntries((value.parameters ?? [])
+        .map((param) => [param.key, param.defaultValue])),
+      ...parameters,
+    });
+    return result === undefined ? true : Boolean(result);
+  };
   const exprRaw = (element: ReportElement, row = 0): unknown => {
     const evalExpr = (
       expr: ReportElement["expression"],
@@ -407,15 +449,22 @@ export default function PagelessViewer({ value, parameters = {},
           textDecoration: seg.underline ? "underline" : undefined,
         }}>{seg.text}</span>
       ));
+  const fmtDecimal = (v: string | null): string => v == null
+    ? "—" : formatDecimalPattern(v, "#,##0.##") ?? v;
   const pivotTable = (
     rowKey: string, colKey: string, measureKey: string,
     kind: AggregateKind, showTotals: boolean,
+    rowOrder?: string[], colOrder?: string[],
   ) => {
     if (elementRows.length === 0) {
       return <div className="rd-pl-muted">{t('reportPanels.pagelessNoData')}</div>;
     }
-    const pivot = pivotRows(elementRows, rowKey, colKey, measureKey,
-      kind, numericOf, labelOf);
+    // S8 domain-ordered axes + S10 exact decimal cells.
+    const pivot = pivotRowsDecimal(elementRows, rowKey, colKey,
+      measureKey, kind,
+      (v) => parseNumericValue(v,
+        { canonical: real, locale: value.locale }),
+      labelOf, rowOrder, colOrder);
     return (
       <div className="rd-pl-pivot-wrap">
         <table className="rd-pl-table rd-pl-pivot">
@@ -429,11 +478,11 @@ export default function PagelessViewer({ value, parameters = {},
               <tr key={r}><td>{r}</td>
                 {pivot.cols.map((c) => (
                   <td key={c} className="num">
-                    {fmtNum(pivot.cell(r, c))}</td>
+                    {fmtDecimal(pivot.cell(r, c))}</td>
                 ))}
                 {showTotals && (
                   <td className="num"><strong>
-                    {fmtNum(pivot.rowTotal(r))}</strong></td>
+                    {fmtDecimal(pivot.rowTotal(r))}</strong></td>
                 )}
               </tr>
             ))}
@@ -441,9 +490,9 @@ export default function PagelessViewer({ value, parameters = {},
           {showTotals && (
             <tfoot><tr><td>{t('reportPanels.pagelessTotal')}</td>
               {pivot.cols.map((c) => (
-                <td key={c} className="num">{fmtNum(pivot.colTotal(c))}</td>
+                <td key={c} className="num">{fmtDecimal(pivot.colTotal(c))}</td>
               ))}
-              <td className="num">{fmtNum(pivot.grand)}</td>
+              <td className="num">{fmtDecimal(pivot.grand)}</td>
             </tr></tfoot>
           )}
         </table>
@@ -453,6 +502,7 @@ export default function PagelessViewer({ value, parameters = {},
   };
 
   const renderElement = (element: ReportElement, row = 0) => {
+    if (!printWhenVisible(element.printWhen, row)) return null;
     switch (element.type) {
       case "TEXT": {
         const st = elementStyle(value, element);
@@ -745,7 +795,8 @@ export default function PagelessViewer({ value, parameters = {},
             {t('reportPanels.pagelessMasked')}</div>;
         }
         return pivotTable(m.rowField, m.colField,
-          m.valueExpression?.ref ?? "", m.aggregation, true);
+          m.valueExpression?.ref ?? "", m.aggregation, true,
+          m.rowOrder, m.colOrder);
       }
       case "CROSSTAB": {
         const c = element.crosstab;
@@ -756,7 +807,8 @@ export default function PagelessViewer({ value, parameters = {},
             {t('reportPanels.pagelessMasked')}</div>;
         }
         return pivotTable(c.rowField, c.columnField, c.measureField,
-          c.aggregation, c.showTotals !== false);
+          c.aggregation, c.showTotals !== false,
+          c.rowOrder, c.columnOrder);
       }
       case "MAP": {
         const m = element.map;
@@ -1091,6 +1143,8 @@ export default function PagelessViewer({ value, parameters = {},
       const elements = [...band.elements].sort((a, b) =>
         a.y.value - b.y.value || a.x.value - b.x.value);
       for (const el of elements) {
+        if (!printWhenVisible(el.printWhen,
+            rowIndices[0] ?? 0)) continue;
         if (el.type === "TEXT" && el.text) {
           if (bandType === "GROUP_FOOTER"
             && el.text.includes(subtotalText)) continue;
@@ -1241,7 +1295,7 @@ export default function PagelessViewer({ value, parameters = {},
         const argExpr = expr.args?.[0] ?? variable?.expression;
         const ref = argExpr?.ref ?? leaf.column.expression.ref;
         if (isMaskedField(ref)) return "•••";
-        const total = aggregateGroupValues(
+        const total = aggregateGroupDecimal(
           rowIndices.map((i) => argExpr
             && argExpr.kind !== "FIELD"
             ? parseNumericValue(
@@ -1353,8 +1407,14 @@ export default function PagelessViewer({ value, parameters = {},
       ? groupedPlan.filter((row) => !row.deferred)
           .map((row) => {
             const group = groups[row.level];
+            const groupBandOf = (type: string) =>
+              value.bands.find((b) => b.type === type
+                && b.groupKey === group.key);
             switch (row.kind) {
               case "MASTER_HEADER": {
+                if (!printWhenVisible(
+                    groupBandOf("GROUP_HEADER")?.printWhen,
+                    row.rowIndices[0] ?? 0)) return null;
                 const header = bandGroupText(
                     "GROUP_HEADER", group, row.rowIndices)
                   || `${fieldOf(group.field)?.label
@@ -1372,10 +1432,17 @@ export default function PagelessViewer({ value, parameters = {},
               case "DETAIL":
                 return detailRow(row.detailIndex!, row.merge);
               case "SUBTOTAL":
-                return subtotalRow(group, row.rowIndices,
-                  row.incomplete);
+                return printWhenVisible(
+                    groupBandOf("GROUP_FOOTER")?.printWhen,
+                    row.rowIndices[0] ?? 0)
+                  ? subtotalRow(group, row.rowIndices,
+                      row.incomplete)
+                  : null;
               case "NOTE":
-                return groupNoteRow(row);
+                return printWhenVisible(
+                    groupBandOf("GROUP_FOOTER")?.printWhen,
+                    row.rowIndices[0] ?? 0)
+                  ? groupNoteRow(row) : null;
               default:
                 return null;
             }
@@ -1411,7 +1478,10 @@ export default function PagelessViewer({ value, parameters = {},
               }} />
             ))}
           </colgroup>
-          {headerMode !== "NONE" && (
+          {/* S10: headerMode NONE = no repeated print header;
+              Pageless/XLSX still show exactly one header row
+              (gate RG-HDR-001), never a headless table. */}
+          {(
           <thead>
             {Array.from({ length: groupDepths }, (_, depth) => (
               <tr key={depth} className="rd-pl-group-head">
@@ -1678,18 +1748,23 @@ export default function PagelessViewer({ value, parameters = {},
                   && detailTableEl && !maskedGroup) {
                   return null;
                 }
+                if (!printWhenVisible(band.printWhen)) return null;
                 if (band.type === "DETAIL") {
                   // S5 multi-table parity: every table renders
                   // in authored order, not only the first.
+                  // S8: a table whose printWhen is false is
+                  // suppressed, like other elements.
                   const tables = band.elements
                     .filter((e) => e.type === "TABLE");
                   return (
                     <div key={band.key}>
                       {band.elements.map((e) => e.type === "TABLE"
-                        ? <div key={e.key}
-                            data-pageless-table={e.key}>
-                            {renderDetailTable(band, e)}
-                          </div>
+                        ? (printWhenVisible(e.printWhen)
+                          ? <div key={e.key}
+                              data-pageless-table={e.key}>
+                              {renderDetailTable(band, e)}
+                            </div>
+                          : null)
                         : <div key={e.key}>
                             {renderElement(e)}
                           </div>)}
@@ -1712,10 +1787,12 @@ export default function PagelessViewer({ value, parameters = {},
                       : "rd-pl-band"}
                     data-page-break-policy={groupPolicy}>
                     {band.elements.map((e) => e.type === "TABLE"
-                      ? <div key={e.key}
-                          data-pageless-table={e.key}>
-                          {renderDetailTable(band, e)}
-                        </div>
+                      ? (printWhenVisible(e.printWhen)
+                        ? <div key={e.key}
+                            data-pageless-table={e.key}>
+                            {renderDetailTable(band, e)}
+                          </div>
+                        : null)
                       : <div key={e.key}>
                           {renderElement(e)}
                         </div>)}

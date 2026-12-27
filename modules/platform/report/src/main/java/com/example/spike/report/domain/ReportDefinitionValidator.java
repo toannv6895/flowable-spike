@@ -2281,7 +2281,8 @@ public final class ReportDefinitionValidator {
             return;
         }
         checkUnknownKeys(ctx, matrix,
-                Set.of("rowField", "colField", "valueExpression", "aggregation"),
+                Set.of("rowField", "colField", "valueExpression", "aggregation",
+                        "rowOrder", "colOrder"),
                 path + ".matrix", "REPORT_MATRIX_PROPS");
         String rowField = str(matrix.get("rowField"));
         String colField = str(matrix.get("colField"));
@@ -2301,6 +2302,10 @@ public final class ReportDefinitionValidator {
             ctx.error("REPORT_MATRIX_PROPS", path + ".matrix.aggregation",
                     "Phép tổng hợp ma trận phải là SUM, COUNT hoặc AVERAGE");
         }
+        validateOrderList(ctx, matrix, "rowOrder",
+                path + ".matrix", "REPORT_MATRIX_PROPS");
+        validateOrderList(ctx, matrix, "colOrder",
+                path + ".matrix", "REPORT_MATRIX_PROPS");
         requireNestedExpression(ctx, matrix, "valueExpression",
                 path + ".matrix", "REPORT_MATRIX_PROPS");
         if (!"COUNT".equals(str(matrix.get("aggregation")))) {
@@ -2308,6 +2313,29 @@ public final class ReportDefinitionValidator {
                     path + ".matrix.valueExpression",
                     "REPORT_MATRIX_PROPS", Set.of("NUMBER", "MONEY"),
                     "Giá trị ma trận phải là biểu thức số");
+        }
+    }
+
+    /** S8 domain order list: <=64 unique non-blank strings. */
+    private void validateOrderList(Ctx ctx, Map<String, Object> spec,
+                                   String key, String path,
+                                   String code) {
+        if (!spec.containsKey(key) || spec.get(key) == null) {
+            return;
+        }
+        Object raw = spec.get(key);
+        boolean ok = raw instanceof List<?> list
+                && list.size() <= 64
+                && list.stream().allMatch(item ->
+                        item instanceof String text
+                                && !text.isBlank()
+                                && text.length() <= 200)
+                && new java.util.HashSet<>(list).size()
+                        == list.size();
+        if (!ok) {
+            ctx.error(code, path + "." + key,
+                    "Thứ tự miền phải là danh sách chữ duy nhất"
+                            + " tối đa 64 mục");
         }
     }
 
@@ -2320,7 +2348,8 @@ public final class ReportDefinitionValidator {
         }
         checkUnknownKeys(ctx, spec, Set.of("rowField", "columnField",
                 "measureField", "aggregation", "rowLabel", "format",
-                "showTotals"), path + ".crosstab",
+                "showTotals", "rowOrder", "columnOrder"),
+                path + ".crosstab",
                 "REPORT_CROSSTAB_PROPS");
         for (String field : List.of("rowField", "columnField",
                 "measureField")) {
@@ -2375,6 +2404,10 @@ public final class ReportDefinitionValidator {
                     path + ".crosstab.rowLabel",
                     "Nhãn hàng bảng chéo phải là chữ tối đa 200 ký tự");
         }
+        validateOrderList(ctx, spec, "rowOrder",
+                path + ".crosstab", "REPORT_CROSSTAB_PROPS");
+        validateOrderList(ctx, spec, "columnOrder",
+                path + ".crosstab", "REPORT_CROSSTAB_PROPS");
         String format = str(spec.get("format"));
         if (spec.containsKey("format")
                 && !in(NUMBER_FORMATS, format)) {

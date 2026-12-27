@@ -709,7 +709,10 @@ public final class JasperDesignCompiler {
                 // without at least one detail row under it.
                 synthetic.setMinHeightToStartNewPage(
                         rowHeightPt(table, "header")
-                                + bandHeightPt(detail, 6));
+                                + Math.max(1, rowCount(table,
+                                        "detail",
+                                        "minRowsAtPageStart", 1))
+                                        * bandHeightPt(detail, 6));
                 design.addGroup(synthetic);
                 byKey.put(name, synthetic);
                 columnHeaderGroupName = name;
@@ -850,7 +853,9 @@ public final class JasperDesignCompiler {
                 ? headerGroupKey(definition, bands) : null;
         if (table != null && "REPEAT".equals(headerMode)
                 && headerGroupKey == null && !hasPageHeader) {
-            design.setPageHeader(tableHeaderBand(ctx, table));
+            JRDesignBand header = tableHeaderBand(ctx, table);
+            suppressHeaderOnSummaryOnlyPage(header);
+            design.setPageHeader(header);
         }
         if (table != null && "FIRST".equals(headerMode) && !hasTitle) {
             // First page only: the title band prints once, unlike the
@@ -939,7 +944,7 @@ public final class JasperDesignCompiler {
                 design.setSummary(summary);
             } else {
                 JRDesignBand merged = mergeBelow(summary, note);
-                merged.setSplitType(SplitTypeEnum.STRETCH);
+                applySummaryKeep(ctx, merged, null);
                 design.setSummary(merged);
             }
         }
@@ -1883,7 +1888,8 @@ public final class JasperDesignCompiler {
             JRDesignCrosstabRowGroup rowGroup = new JRDesignCrosstabRowGroup();
             rowGroup.setName("row");
             rowGroup.setWidth(rowHeaderWidth);
-            rowGroup.setBucket(bucket(ctx, rowField));
+            rowGroup.setBucket(bucket(ctx, rowField,
+                    orderValues(matrix.get("rowOrder")), "row"));
             rowGroup.setHeader(cellContents(
                     textField("$V{row}", 0, 0, rowHeaderWidth, cellHeight,
                             "base", null, null, null), true));
@@ -1895,7 +1901,8 @@ public final class JasperDesignCompiler {
             JRDesignCrosstabColumnGroup colGroup = new JRDesignCrosstabColumnGroup();
             colGroup.setName("col");
             colGroup.setHeight(headerHeight);
-            colGroup.setBucket(bucket(ctx, colField));
+            colGroup.setBucket(bucket(ctx, colField,
+                    orderValues(matrix.get("colOrder")), "col"));
             colGroup.setHeader(cellContents(
                     textField("$V{col}", 0, 0, cellWidth, headerHeight,
                             "base", null, "CENTER", null), true));
@@ -1937,11 +1944,69 @@ public final class JasperDesignCompiler {
     }
 
     private JRDesignCrosstabBucket bucket(Ctx ctx, String field) {
+        return bucket(ctx, field, List.of(), null);
+    }
+
+    /**
+     * S8 crosstab domain order (QA4-01/D-06): a Jasper bucket
+     * with no order prints columns in first-seen order, so
+     * shuffled input rows shuffled months/aging buckets.
+     * Default is now ASCENDING (chronological ISO months,
+     * numeric buckets); an authored rowOrder/columnOrder list
+     * wins through an order-by rank expression, with unlisted
+     * values last (never first, never dropped).
+     */
+    private JRDesignCrosstabBucket bucket(Ctx ctx, String field,
+                                          List<String> order,
+                                          String groupName) {
         JRDesignCrosstabBucket bucket = new JRDesignCrosstabBucket();
         bucket.setExpression(expression("$F{" + field + "}"));
         bucket.setValueClassName(
                 valueClass(ctx.fieldTypes().get(field)).getName());
+        bucket.setOrder(net.sf.jasperreports.engine.analytics
+                .dataset.BucketOrder.ASCENDING);
+        if (order != null && !order.isEmpty()) {
+            StringBuilder list = new StringBuilder(
+                    "java.util.Arrays.asList(");
+            for (int i = 0; i < order.size(); i++) {
+                if (i > 0) {
+                    list.append(", ");
+                }
+                list.append('"').append(order.get(i)
+                        .replace("\\", "\\\\")
+                        .replace("\"", "\\\"")).append('"');
+            }
+            list.append(')');
+            // Order-by evaluates in the crosstab dataset scope,
+            // where main-dataset fields are not declared; the
+            // bucket value is the group variable.
+            String rank = list + ".indexOf(String.valueOf($V{"
+                    + groupName + "}))";
+            bucket.setOrderByExpression(expression(
+                    "Integer.valueOf(" + rank + " < 0 ? 1000000 : "
+                            + rank + ")"));
+        }
         return bucket;
+    }
+
+    /** Authored domain order: strings only, de-duplicated,
+     *  capped; anything else is ignored (validator rejects). */
+    static List<String> orderValues(Object raw) {
+        if (!(raw instanceof List<?> list)) {
+            return List.of();
+        }
+        java.util.LinkedHashSet<String> out =
+                new java.util.LinkedHashSet<>();
+        for (Object item : list) {
+            if (item instanceof String text && !text.isBlank()
+                    && text.length() <= 200) {
+                out.add(text);
+            }
+            if (out.size() >= 64) {
+                break;
+            }
+        }
+        return List.copyOf(out);
     }
 
     private JRDesignCrosstabCell matrixCell(int width, int height,
@@ -3160,7 +3225,59 @@ public final class JasperDesignCompiler {
         if (table == null) {
             return existing;
         }
-        return mergeBelow(existing, tableHeaderBand(ctx, table));
+        JRDesignBand header = tableHeaderBand(ctx, table);
+        // Authored page header still repeats on the summary
+        // page; only the column-header cells suppress there.
+        for (Object element : header.getElements()) {
+            JRDesignElement jr = (JRDesignElement) element;
+            jr.setPrintWhenExpression(
+                    expression(headerPrintWhen()));
+            jr.setRemoveLineWhenBlank(true);
+        }
+        return mergeBelow(existing, header);
+    }
+
+    /**
+     * S9 header suppress (QA4-06/D-03): a REPEAT column header
+     * in the page header reprinted above a summary/crosstab-
+     * only page. At page-header evaluation REPORT_COUNT is
+     * the detail rows already printed, so count == total
+     * means no detail follows on this page. Zero-row reports
+     * keep the header (no-data page still identifies columns).
+     */
+    private String headerPrintWhen() {
+        return "$P{" + TOTAL_ROWS_PARAMETER + "} == null"
+                + " || $P{" + TOTAL_ROWS_PARAMETER
+                + "}.intValue() == 0"
+                + " || $V{REPORT_COUNT}.intValue() < $P{"
+                + TOTAL_ROWS_PARAMETER + "}.intValue()";
+    }
+
+    private void suppressHeaderOnSummaryOnlyPage(
+            JRDesignBand header) {
+        header.setPrintWhenExpression(
+                expression(headerPrintWhen()));
+    }
+
+    /**
+     * S9 summary keep (QA4-06/B4): a small closing summary
+     * (grand-total label + value + note/signature) must not
+     * split across pages. PREVENT only when the merged band
+     * fits comfortably on one page and the author did not
+     * declare a split policy; a tall crosstab/chart summary
+     * keeps STRETCH so it can paginate.
+     */
+    private void applySummaryKeep(Ctx ctx, JRDesignBand merged,
+                                  Map<String, Object> authored) {
+        if (authored != null && authored.get("splitType") != null) {
+            return;
+        }
+        int usable = ctx.design().getPageHeight()
+                - ctx.design().getTopMargin()
+                - ctx.design().getBottomMargin();
+        if (merged.getHeight() <= Math.max(1, usable / 2)) {
+            merged.setSplitType(SplitTypeEnum.PREVENT);
+        }
     }
 
     /** Stacks {@code below} under {@code existing} without overlap. */
@@ -3307,12 +3424,10 @@ public final class JasperDesignCompiler {
                 : mergeBelow(footer, note);
         JRDesignBand merged = mergeAuthoredBelow(closing,
                 existing);
-        if (note != null) {
-            // Deferred note is free text below the grand total:
-            // let it stretch/flow instead of a PREVENT summary
-            // band dropping its wrapped tail.
-            merged.setSplitType(SplitTypeEnum.STRETCH);
-        }
+        // S9: footer + deferred note + authored closing keep
+        // together when they fit half a page (label/value
+        // split B4); taller closings still stretch/paginate.
+        applySummaryKeep(ctx, merged, null);
         return merged;
     }
 
@@ -3887,7 +4002,8 @@ public final class JasperDesignCompiler {
                     new JRDesignCrosstabRowGroup();
             rowGroup.setName("rowGroup");
             rowGroup.setWidth(rowHeaderWidth);
-            rowGroup.setBucket(bucket(ctx, str(spec.get("rowField"))));
+            rowGroup.setBucket(bucket(ctx, str(spec.get("rowField")),
+                    orderValues(spec.get("rowOrder")), "rowGroup"));
             rowGroup.setHeader(cellContents(
                     textField("$V{rowGroup}", 0, 0, rowHeaderWidth,
                             cellHeight, "base", null, null, null),
@@ -3905,7 +4021,9 @@ public final class JasperDesignCompiler {
             colGroup.setName("columnGroup");
             colGroup.setHeight(headerHeight);
             colGroup.setBucket(bucket(ctx,
-                    str(spec.get("columnField"))));
+                    str(spec.get("columnField")),
+                    orderValues(spec.get("columnOrder")),
+                    "columnGroup"));
             colGroup.setHeader(cellContents(
                     textField("$V{columnGroup}", 0, 0, cellWidth,
                             headerHeight, "base", null, "CENTER",
@@ -4025,8 +4143,9 @@ public final class JasperDesignCompiler {
             addHidden(design,
                     groupCountParameter(str(groups.get(0).get("key"))),
                     Integer.class);
-            addHidden(design, TOTAL_ROWS_PARAMETER, Integer.class);
         }
+        // S9 header suppress reads it even without groups.
+        addHidden(design, TOTAL_ROWS_PARAMETER, Integer.class);
         Map<String, Object> nativeTable =
                 nativeTableElement(definition);
         for (Map<String, Object> table
@@ -4615,6 +4734,51 @@ public final class JasperDesignCompiler {
                     : SortOrderEnum.ASCENDING);
             dataset.addSortField(jr);
         }
+        // S8: the subdataset re-sorts authorised rows; without a
+        // tie-breaker equal declared keys shuffle away from the
+        // resolver order Pageless/XLSX show. Code-like then
+        // createdAt fields already in the subdataset break ties
+        // the same way the resolver does. The sort runs on a
+        // hidden alias field (renderer copies the value): a
+        // sort field named like a table column makes Jasper
+        // draw its interactive sort header over our header
+        // cell (duplicate label + glyph overlap).
+        for (Map<String, Object> field
+                : allDatasetFields(datasetDef)) {
+            String key = str(field.get("key"));
+            if (key == null || emitted.contains(key)
+                    || !dataset.getFieldsMap().containsKey(key)
+                    || !ReportDatasetOrder.isCodeLike(key)) {
+                continue;
+            }
+            emitted.add(key);
+            addTieSortField(dataset, key);
+            break;
+        }
+        if (dataset.getFieldsMap().containsKey("createdAt")
+                && emitted.add("createdAt")) {
+            addTieSortField(dataset, "createdAt");
+        }
+    }
+
+    private void addTieSortField(JRDesignDataset dataset,
+                                 String key) throws JRException {
+        String alias = "__tie_" + key;
+        if (dataset.getFieldsMap().containsKey(alias)) {
+            alias = "__tie2_" + key;
+        }
+        if (!dataset.getFieldsMap().containsKey(alias)) {
+            JRDesignField field = new JRDesignField();
+            field.setName(alias);
+            field.setValueClass(dataset.getFieldsMap().get(key)
+                    .getValueClass());
+            dataset.addField(field);
+        }
+        JRDesignSortField jr = new JRDesignSortField();
+        jr.setName(alias);
+        jr.setType(SortFieldTypeEnum.FIELD);
+        jr.setOrder(SortOrderEnum.ASCENDING);
+        dataset.addSortField(jr);
     }
 
     private void addNativeGroups(JRDesignDataset dataset,
@@ -4654,15 +4818,40 @@ public final class JasperDesignCompiler {
                                             && !Boolean.FALSE.equals(
                                                     group.get(
                                                             "repeatHeader")))));
-            jr.setPreventOrphanFooter(footerBand == null
+            boolean keepWithPrevious = footerBand == null
                     || !Boolean.FALSE.equals(
-                            footerBand.get("keepWithPrevious")));
-            int minHeight = bandHeightPt(headerBand, 0)
-                    + rowHeightPt(nativeTableElement, "detail");
-            if (headerBand != null
-                    && !Boolean.FALSE.equals(
+                            footerBand.get("keepWithPrevious"));
+            jr.setPreventOrphanFooter(keepWithPrevious);
+            // S9 native orphan keep (QA4-06/B1): the flatten
+            // compiler reserved header + orphan rows + footer;
+            // native reserved only authored header + 1 detail,
+            // so a group header could strand at a page bottom
+            // once the column header and subtotal row printed.
+            // Reserve every row that must start together, even
+            // without an authored header band (subtotal-only
+            // groups still must not strand one detail row).
+            if (headerBand == null
+                    || !Boolean.FALSE.equals(
                             headerBand.get("keepWithNext"))) {
-                jr.setMinHeightToStartNewPage(Math.max(1, minHeight));
+                int orphanRows = Math.max(1, rowCount(
+                        nativeTableElement, "detail",
+                        "minRowsAtPageStart", 1));
+                int minHeight = bandHeightPt(headerBand, 0)
+                        + ("REPEAT".equals(headerMode(
+                                nativeTableElement))
+                                ? rowHeightPt(nativeTableElement,
+                                        "header") : 0)
+                        + orphanRows * rowHeightPt(
+                                nativeTableElement, "detail")
+                        + (keepWithPrevious
+                                ? Math.max(bandHeightPt(
+                                                footerBand, 0),
+                                        rowHeightPt(
+                                                nativeTableElement,
+                                                "groupFooter"))
+                                : 0);
+                jr.setMinHeightToStartNewPage(
+                        Math.max(1, minHeight));
             }
             dataset.addGroup(jr);
         }
@@ -4695,8 +4884,12 @@ public final class JasperDesignCompiler {
             synthetic.setPreventOrphanFooter(false);
             synthetic.setMinHeightToStartNewPage(
                     rowHeightPt(nativeTableElement, "header")
-                            + rowHeightPt(nativeTableElement,
-                                    "detail"));
+                            + Math.max(1, rowCount(
+                                    nativeTableElement, "detail",
+                                    "minRowsAtPageStart", 1))
+                                    * rowHeightPt(
+                                            nativeTableElement,
+                                            "detail"));
             dataset.addGroup(synthetic);
             nativeColumnHeaderGroup = name;
         }
@@ -5960,6 +6153,11 @@ public final class JasperDesignCompiler {
             nativeTable.setColumnHeader(new StandardRow());
             ((StandardRow) nativeTable.getColumnHeader())
                     .setSplitType(rowSplitType(table, "header"));
+            // S9: no column header above a footer-only page
+            // fragment (B2: header lặp + Tổng alone).
+            ((StandardRow) nativeTable.getColumnHeader())
+                    .setPrintWhenExpression(
+                            expression(headerPrintWhen()));
         } else if ("FIRST".equals(headerMode)) {
             nativeTable.setTableHeader(new StandardRow());
             ((StandardRow) nativeTable.getTableHeader()).setSplitType(
@@ -6204,8 +6402,11 @@ public final class JasperDesignCompiler {
                     JRDesignBand summary = nativeBand(ctx, band);
                     JRDesignBand note = deferredFinalNoteBand(ctx,
                             nativeTableElement, true);
-                    design.setSummary(note == null ? summary
-                            : mergeAuthoredBelow(note, summary));
+                    JRDesignBand mergedSummary = note == null
+                            ? summary
+                            : mergeAuthoredBelow(note, summary);
+                    applySummaryKeep(ctx, mergedSummary, band);
+                    design.setSummary(mergedSummary);
                 }
                 case "NO_DATA" -> design.setNoData(
                         nativeBand(ctx, band));

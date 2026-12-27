@@ -1134,6 +1134,75 @@ class JrxmlNativeCountSpanPrintWhenTest(unittest.TestCase):
         self.assertIn("RG-JRX-001", rules(t))
 
 
+class S8S11OrphanParityGateTest(unittest.TestCase):
+    """Seeded S8-S10 defects: orphan, header on summary-only
+    page, Pageless differential, NONE pageless header."""
+
+    def test_group_header_orphan_at_page_bottom(self):
+        t = copy.deepcopy(clean_trace())
+        t["pages"].append({"number": 2, "heightPt": 800, "elements": [
+            el("d9", "DETAIL", 40, "row", row="r9", x=0, w=300),
+            el("master2", "MASTER_BLOCK", 700, "Khach KH-B", h=16),
+            el("pf2", "PAGE_FOOTER", 784, "Trang 2", h=16),
+        ]})
+        self.assertIn("RG-ORD-004", rules(t))
+
+    def test_group_total_orphan_at_page_top(self):
+        t = copy.deepcopy(clean_trace())
+        t["pages"].append({"number": 2, "heightPt": 800, "elements": [
+            el("gt9", "GROUP_TOTAL", 40, "Cong", row="gt9",
+               x=0, w=300),
+            el("pf2", "PAGE_FOOTER", 784, "Trang 2", h=16),
+        ]})
+        self.assertIn("RG-ORD-004", rules(t))
+
+    def test_header_repeated_on_summary_only_page(self):
+        t = copy.deepcopy(clean_trace())
+        t["pages"].append({"number": 2, "heightPt": 800, "elements": [
+            el("h9", "COLUMN_HEADER", 40, "Ten hang", row="hdr9",
+               x=0, w=300),
+            el("grand9", "GRAND_TOTAL", 56, "TONG", row="grand9",
+               x=0, w=300),
+            el("pf2", "PAGE_FOOTER", 784, "Trang 2", h=16),
+        ]})
+        self.assertIn("RG-HDR-002", rules(t))
+
+    def test_grand_total_alone_on_closing_page_is_clean(self):
+        t = copy.deepcopy(clean_trace())
+        t["pages"].append({"number": 2, "heightPt": 800, "elements": [
+            el("grand9", "GRAND_TOTAL", 40, "TONG", row="grand9",
+               x=0, w=300),
+            el("pf2", "PAGE_FOOTER", 784, "Trang 2", h=16),
+        ]})
+        self.assertNotIn("RG-HDR-002", rules(t))
+        self.assertNotIn("RG-ORD-004", rules(t))
+
+    def test_pageless_differential_divergence(self):
+        t = copy.deepcopy(clean_trace())
+        t["parity"] = {
+            "pdfRowIds": ["r1", "r2"],
+            "pagelessRowIds": ["r2", "r1"],
+            "pdfCrosstabColumns": ["0-30", "31-60", ">90"],
+            "pagelessCrosstabColumns": [">90", "0-30", "31-60"],
+            "printWhenHiddenPdf": ["note"],
+            "printWhenHiddenPageless": [],
+            "pdfTotal": "987653461680111.61",
+            "pagelessTotal": "987653461680111.6",
+            "headerMode": "NONE", "pagelessHeaderCount": 0,
+        }
+        self.assertIn("RG-PAR-003", rules(t))
+
+    def test_pageless_differential_match_is_clean(self):
+        t = copy.deepcopy(clean_trace())
+        t["parity"] = {
+            "pdfRowIds": ["r1", "r2"],
+            "pagelessRowIds": ["r1", "r2"],
+            "pdfTotal": "100.00", "pagelessTotal": "100",
+            "headerMode": "NONE", "pagelessHeaderCount": 1,
+        }
+        self.assertNotIn("RG-PAR-003", rules(t))
+
+
 if __name__ == "__main__":
     unittest.main()
 

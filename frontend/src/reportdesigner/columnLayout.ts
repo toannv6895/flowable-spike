@@ -1,4 +1,5 @@
 import { modelT } from "./messages/modelT";
+import { formatDecimalPattern } from "./decimal";
 import type {
   ColumnGroup, DatasetField, Expression, OverflowPolicy, ReportElement,
   TableColumn, TableWrapMode,
@@ -375,23 +376,16 @@ export function formatCellValue(
       || (!pattern && field?.type === "DATETIME");
     return withTime ? `${date} ${m[4] ?? "00"}:${m[5] ?? "00"}` : date;
   }
-  const n = Number(value);
-  if (Number.isFinite(n)
-      && (isNumericField(field) || (pattern && NUMBER_FORMATS.has(pattern))
-        || pattern?.includes("#") || pattern?.includes("%"))) {
-    if (pattern?.includes("%")) {
-      const digits = pattern.includes(".0") ? 1 : 0;
-      return `${new Intl.NumberFormat("vi-VN", {
-        minimumFractionDigits: digits, maximumFractionDigits: digits,
-      }).format(n * 100)}%`;
+  // S10: exact decimal formatting. Number(value) rounded
+  // totals beyond 2^53 (987.653.461.680.111,61 -> ...,6).
+  if ((isNumericField(field)
+        || (pattern && NUMBER_FORMATS.has(pattern))
+        || pattern?.includes("#") || pattern?.includes("%"))
+      && pattern) {
+    const text = formatDecimalPattern(value, pattern);
+    if (text !== null) {
+      return pattern.includes("₫") ? `${text} ₫` : text;
     }
-    const digits = pattern?.includes(".00") ? 2
-      : pattern?.includes(".##") ? 2 : 0;
-    const text = new Intl.NumberFormat("vi-VN", {
-      minimumFractionDigits: pattern?.includes(".00") ? 2 : 0,
-      maximumFractionDigits: digits,
-    }).format(n);
-    return pattern?.includes("₫") ? `${text} ₫` : text;
   }
   return String(value);
 }
@@ -526,21 +520,38 @@ export function shrinkPriorityOf(
  * Aggregates/variables/parameters return undefined (footer
  * totals are profiled separately below).
  */
+/** PrintWhen comparisons: server compares typed values, the
+ *  feed carries decimal strings; "5" must equal literal 5. */
+function looseEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (a == null || b == null) return false;
+  const na = Number(a);
+  const nb = Number(b);
+  if (Number.isFinite(na) && Number.isFinite(nb)
+      && String(a).trim() !== "" && String(b).trim() !== "") {
+    return na === nb;
+  }
+  return String(a) === String(b);
+}
+
 export function evalRowValue(
   expr: Expression | undefined, row: Record<string, unknown>,
+  parameters: Record<string, unknown> = {},
 ): unknown {
   if (!expr) return undefined;
   switch (expr.kind) {
     case "FIELD": return expr.ref ? row[expr.ref] : undefined;
+    case "PARAMETER":
+      return expr.ref ? parameters[expr.ref] : undefined;
     case "LITERAL": return expr.value ?? undefined;
     case "BINARY": {
       const args = expr.args ?? [];
       if (expr.operator === "NOT") {
-        const v = evalRowValue(args[0], row);
+        const v = evalRowValue(args[0], row, parameters);
         return v === undefined ? undefined : !v;
       }
-      const a = evalRowValue(args[0], row);
-      const b = evalRowValue(args[1], row);
+      const a = evalRowValue(args[0], row, parameters);
+      const b = evalRowValue(args[1], row, parameters);
       if (a === undefined || b === undefined) return undefined;
       switch (expr.operator) {
         case "ADD": return Number(a) + Number(b);
@@ -548,8 +559,8 @@ export function evalRowValue(
         case "MULTIPLY": return Number(a) * Number(b);
         case "DIVIDE": return Number(b) ? Number(a) / Number(b)
           : undefined;
-        case "EQ": return a === b;
-        case "NE": return a !== b;
+        case "EQ": return looseEqual(a, b);
+        case "NE": return !looseEqual(a, b);
         case "GT": return Number(a) > Number(b);
         case "GTE": return Number(a) >= Number(b);
         case "LT": return Number(a) < Number(b);
@@ -563,13 +574,13 @@ export function evalRowValue(
       const args = expr.args ?? [];
       if (expr.function === "COALESCE") {
         for (const arg of args) {
-          const v = evalRowValue(arg, row);
+          const v = evalRowValue(arg, row, {});
           if (v !== undefined && v !== null && v !== "") return v;
         }
         return undefined;
       }
       if (expr.function === "ABS" || expr.function === "ROUND") {
-        const v = evalRowValue(args[0], row);
+        const v = evalRowValue(args[0], row, parameters);
         if (typeof v !== "number" || !Number.isFinite(v)) {
           return undefined;
         }
@@ -579,9 +590,9 @@ export function evalRowValue(
     }
     case "CONDITIONAL": {
       const args = expr.args ?? [];
-      const cond = evalRowValue(args[0], row);
+      const cond = evalRowValue(args[0], row, parameters);
       if (cond === undefined) return undefined;
-      return evalRowValue(cond ? args[1] : args[2], row);
+      return evalRowValue(cond ? args[1] : args[2], row, parameters);
     }
     default: return undefined;
   }
@@ -600,7 +611,7 @@ function aggregateForProfile(
     ? expr.args[0] : detail;
   const values: number[] = [];
   for (const row of rows) {
-    const v = evalRowValue(arg, row);
+    const v = evalRowValue(arg, row, {});
     const n = typeof v === "number" ? v
       : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
     if (Number.isFinite(n)) values.push(n);

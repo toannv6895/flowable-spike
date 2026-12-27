@@ -100,6 +100,9 @@ export type MatrixProps = {
   colField: string;
   valueExpression?: Expression;
   aggregation: MatrixAggregation;
+  /** S8 domain order for bucket values; unlisted sort last. */
+  rowOrder?: string[];
+  colOrder?: string[];
 };
 
 export type ContainerProps = {
@@ -121,6 +124,9 @@ export type CrosstabProps = {
   rowLabel?: string;
   format?: string;
   showTotals?: boolean;
+  /** S8 domain order (aging buckets, month labels). */
+  rowOrder?: string[];
+  columnOrder?: string[];
 };
 
 export type SubreportProps = {

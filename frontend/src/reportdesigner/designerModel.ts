@@ -108,15 +108,46 @@ export function createEmptyReport(key: string, name: string): ReportDefinition {
 
 const fieldExpr = (ref: string): Expression => ({ kind: "FIELD", ref });
 
-/** First dataset field of one of the given types, else the first field. */
+/** S11 strict default binding: first field of a requested
+ *  type, else "" (unbound, flagged by validation) -- never
+ *  the first field regardless of type. Binding IMAGE to a
+ *  customer name or CHECKBOX to a money field made export
+ *  die silently (QA1 P0-2). Empty types = any field. */
 function pickField(
   def: ReportDefinition,
   types: DatasetField["type"][],
   fallback?: string,
 ): string {
   const fields = def.dataset.fields;
-  return fields.find((f) => types.includes(f.type))?.key
-    ?? fallback ?? fields[0]?.key ?? "";
+  if (types.length === 0) {
+    if (fallback) {
+      return fields.some((f) => f.key === fallback) ? fallback : "";
+    }
+    return fields[0]?.key ?? "";
+  }
+  const typed = fields.find((f) => types.includes(f.type));
+  if (typed) return typed.key;
+  const fb = fields.find((f) => f.key === fallback);
+  return fb && types.includes(fb.type) ? fb.key : "";
+}
+
+/** Code-like field (itemCode/sku/maHang/soChungTu/businessKey):
+ *  the deterministic default sort column and the only safe
+ *  CODE128 default. Mirrors server ReportDatasetOrder. */
+export function isCodeLikeField(key: string): boolean {
+  return /(code|sku|barcode|businesskey|externalid)$/i.test(key)
+    || /(ma|so)[_A-Z0-9]/.test(key)
+    || /[_](ma|so)$/i.test(key)
+    || /(No|Key)$/.test(key)
+    || /^(code|sku|ma|so|key|no)$/i.test(key);
+}
+
+export function defaultSortField(
+  def: ReportDefinition, among?: string[],
+): string | undefined {
+  const fields = def.dataset.fields.filter((f) =>
+    !f.sensitive && (!among || among.includes(f.key)));
+  return fields.find((f) => isCodeLikeField(f.key))?.key;
 }
 
 export function defaultElement(
@@ -143,11 +174,13 @@ export function defaultElement(
         ...base, width: w(50), height: mm(6),
         expression: fieldExpr(anyField),
       };
-    case "IMAGE":
+    case "IMAGE": {
+      const imageField = pickField(def, ["IMAGE_REF"], firstFieldKey);
       return {
         ...base, width: w(40), height: mm(30),
-        expression: fieldExpr(pickField(def, ["IMAGE_REF"], firstFieldKey)),
+        expression: imageField ? fieldExpr(imageField) : undefined,
       };
+    }
     case "LINE":
       return { ...base, width: mm(width), height: mm(1),
         direction: "HORIZONTAL" };
@@ -174,7 +207,9 @@ export function defaultElement(
         ...base, width: w(150), height: mm(42),
         matrix: {
           rowField, colField,
-          valueExpression: fieldExpr(numberField), aggregation: "SUM",
+          valueExpression: numberField
+            ? fieldExpr(numberField) : undefined,
+          aggregation: "SUM",
         },
       };
     }
@@ -197,8 +232,10 @@ export function defaultElement(
         ...base, width: w(130), height: mm(72),
         chart: {
           chartType: "COLUMN",
-          categoryExpression: fieldExpr(textField),
-          valueExpression: fieldExpr(numberField),
+          categoryExpression: textField
+            ? fieldExpr(textField) : undefined,
+          valueExpression: numberField
+            ? fieldExpr(numberField) : undefined,
           title: modelT("reportDesigner.elementChart"),
         },
       };
@@ -206,20 +243,23 @@ export function defaultElement(
       return {
         ...base, width: w(60), height: mm(14),
         sparkline: {
-          categoryExpression: fieldExpr(textField),
-          valueExpression: fieldExpr(numberField),
+          categoryExpression: textField
+            ? fieldExpr(textField) : undefined,
+          valueExpression: numberField
+            ? fieldExpr(numberField) : undefined,
         },
       };
     case "GAUGE":
       return {
         ...base, width: w(56), height: mm(40),
-        expression: fieldExpr(numberField),
+        expression: numberField ? fieldExpr(numberField) : undefined,
         gauge: { min: 0, max: 100, label: modelT("reportDesigner.gaugeLabel") },
       };
     case "MAP": {
       const numberFields = def.dataset.fields.filter((f) => f.type === "NUMBER");
-      const lat = numberFields.find((f) => /lat/i.test(f.key))?.key ?? numberFields[0]?.key ?? "";
-      const lng = numberFields.find((f) => f.key !== lat && /lng|lon/i.test(f.key))?.key ?? numberFields.find((f) => f.key !== lat)?.key ?? "";
+      // S11: never guess coordinates from the first numbers.
+      const lat = numberFields.find((f) => /lat/i.test(f.key))?.key ?? "";
+      const lng = numberFields.find((f) => f.key !== lat && /lng|lon/i.test(f.key))?.key ?? "";
       return {
         ...base, width: w(130), height: mm(72),
         map: { latitudeField: lat, longitudeField: lng, labelField: textField || undefined },
@@ -230,27 +270,31 @@ export function defaultElement(
       // code-like field (itemCode/sku/ma...) instead of the first
       // text field, which made export fail on real data.
       const codeField = def.dataset.fields.find((f) =>
-        /code|sku|barcode|maHang|ma_hang/i.test(f.key))?.key
-        ?? def.dataset.fields.find((f) => f.type === "STRING")?.key
-        ?? anyField;
+        !f.sensitive && isCodeLikeField(f.key))?.key;
       return {
         ...base, width: w(64), height: mm(22),
-        expression: fieldExpr(codeField),
+        expression: codeField ? fieldExpr(codeField) : undefined,
         barcode: { symbology: "CODE128", showText: true },
       };
     }
-    case "QR_CODE":
+    case "QR_CODE": {
+      const qrField = def.dataset.fields.find((f) =>
+        !f.sensitive && isCodeLikeField(f.key))?.key
+        ?? pickField(def, ["STRING"], firstFieldKey);
       return {
         ...base, width: w(32), height: mm(32),
-        expression: fieldExpr(anyField),
+        expression: qrField ? fieldExpr(qrField) : undefined,
         barcode: { symbology: "QR", showText: false },
       };
-    case "CHECKBOX":
+    }
+    case "CHECKBOX": {
+      const boolField = pickField(def, ["BOOLEAN"], firstFieldKey);
       return {
         ...base, width: w(56), height: mm(7),
-        expression: fieldExpr(pickField(def, ["BOOLEAN"], firstFieldKey)),
+        expression: boolField ? fieldExpr(boolField) : undefined,
         checkbox: { label: modelT("reportDesigner.seedCheckboxLabel") },
       };
+    }
     case "SIGNATURE":
       return { ...base, width: w(64), height: mm(26), text: modelT("reportDesigner.seedSigner") };
     case "HYPERLINK":
@@ -317,6 +361,31 @@ export function placementBandKey(
   return def.bands.find((b) => b.type === "SUMMARY")?.key
     ?? def.bands.find((b) => b.type === "TITLE")?.key
     ?? "summary";
+}
+
+/** S11 placement notice: aggregate elements redirect to
+ *  SUMMARY/TITLE; the designer must say so instead of moving
+ *  the element silently (QA1 P0-1). */
+export type PlacementNotice = {
+  redirected: boolean;
+  fromBandKey: string;
+  toBandKey: string;
+  fromBandType?: string;
+  toBandType?: string;
+};
+
+export function placementNotice(
+  def: ReportDefinition, bandKey: string, type: ElementType,
+): PlacementNotice {
+  const toBandKey = placementBandKey(def, bandKey, type);
+  return {
+    redirected: toBandKey !== bandKey,
+    fromBandKey: bandKey,
+    toBandKey,
+    fromBandType: def.bands.find((b) => b.key === bandKey)?.type,
+    toBandType: def.bands.find((b) => b.key === toBandKey)?.type
+      ?? (toBandKey === "summary" ? "SUMMARY" : undefined),
+  };
 }
 
 export function addElement(
@@ -1532,6 +1601,15 @@ export function setGroups(
     ...(sortField && !fields.includes(sortField)
       ? [{ field: sortField, direction: sortDirection }] : []),
   ];
+  // S8 tie-breaker: equal group/sort keys order by the code
+  // column within the 3-key dataset sort cap, matching the
+  // resolver default so designer intent is visible in the
+  // definition instead of relying on server fallback alone.
+  const tie = defaultSortField(def);
+  if (tie && sort.length > 0 && sort.length < 3
+      && !sort.some((s) => s.field === tie)) {
+    sort.push({ field: tie, direction: "ASC" as const });
+  }
   const withSort: ReportDefinition = {
     ...def,
     dataset: { ...def.dataset, sort: sort.length ? sort : undefined },
@@ -1698,8 +1776,12 @@ export function applyTableWizard(
   const fieldKeys = config.fieldKeys.filter(
     (key) => def.dataset.fields.some((f) => f.key === key));
   if (fieldKeys.length === 0) return { def, ref: null };
+  // S8 wizard default sort: first code-like selected column
+  // when the user picked no sort (QA4-01/D-02).
+  const wizardSort = config.sortField
+    ?? defaultSortField(def, fieldKeys);
   let next = setGroups(def, config.groupFieldKeys,
-    config.sortField, config.sortDirection ?? "ASC");
+    wizardSort, config.sortDirection ?? "ASC");
   const groupTotals = config.totals
     .filter((t) => t.scope === "GROUP" && fieldKeys.includes(t.fieldKey))
     .map((t) => ({
@@ -2856,8 +2938,17 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
           }
           break;
         case "IMAGE":
+          checkExpr(element.expression, modelT("reportDesigner.whatDataField"));
+          // PARAMETER = static logo; FIELD must be IMAGE_REF.
+          if (element.expression?.kind === "FIELD") {
+            checkExprType(element.expression, ["IMAGE_REF"],
+              modelT("reportDesigner.whatDataField"));
+          }
+          break;
         case "QR_CODE":
           checkExpr(element.expression, modelT("reportDesigner.whatDataField"));
+          checkExprType(element.expression, ["STRING", "NUMBER"],
+            modelT("reportDesigner.whatDataField"));
           break;
         case "DATE_TIME":
           // No expression = print time (server contract).
@@ -2978,6 +3069,7 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
           checkExpr(element.expression, modelT("reportDesigner.whatDataField"));
           break;
         case "CHECKBOX":
+          checkExpr(element.expression, modelT("reportDesigner.whatDataField"));
           checkExprType(element.expression, ["BOOLEAN"],
             modelT("reportDesigner.whatDataField"));
           if (!element.checkbox?.label?.trim()) {

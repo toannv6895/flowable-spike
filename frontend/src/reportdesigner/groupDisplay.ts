@@ -1,6 +1,7 @@
 import type {
   GroupDisplayMode, ReportDefinition, ReportGroup, TableColumn,
 } from "./reportTypes";
+import { aggregateDecimal } from "./decimal";
 
 /** Group display contract (groups[].displayMode / mergeColumnKeys).
  *
@@ -399,6 +400,17 @@ export function aggregateGroupValues(
       return toNumber(scaled.reduce((a, b) => (b > a ? b : a)));
     default: return null;
   }
+}
+
+/** S10 exact group subtotal as a canonical decimal string.
+ *  aggregateGroupValues returns Number and loses cents beyond
+ *  2^53; Pageless rendering uses this string end to end. */
+export function aggregateGroupDecimal(
+  values: readonly unknown[], aggregate: GroupAggregate,
+): string | null {
+  return aggregateDecimal(
+    values.map((v) => parseNumericValue(v, { canonical: true })),
+    aggregate);
 }
 
 /** Distinct note values in first-seen order (NFC equality). A group
