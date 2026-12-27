@@ -475,11 +475,15 @@ class ReportSliceDValidatorMigrationTest {
 
         Map<String, Object> span = base();
         columnsOf(span).get(0).put("colSpan", 2);
-        // Native/absent span lowers via wrapper (mục A);
-        // explicit FLATTEN still refuses.
-        assertFalse(codes(span)
+        // S4 fail-closed: detail span > 1 is refused at save
+        // for every engine (native wrapper dropped covered
+        // columns); header spans use columnGroups instead.
+        assertTrue(codes(span)
                 .contains("REPORT_TABLE_SPAN_UNSUPPORTED"));
         tableOf(span).put("engine", "FLATTEN");
+        assertTrue(codes(span)
+                .contains("REPORT_TABLE_SPAN_UNSUPPORTED"));
+        tableOf(span).put("engine", "NATIVE");
         assertTrue(codes(span)
                 .contains("REPORT_TABLE_SPAN_UNSUPPORTED"));
     }
