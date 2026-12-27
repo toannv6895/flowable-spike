@@ -1,6 +1,7 @@
 package com.example.spike.report;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
@@ -10,10 +11,17 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 
 import org.junit.jupiter.api.Test;
 
 import com.example.spike.report.application.JasperReportRenderer;
+import com.example.spike.report.application.ReportJrxmlService;
+import com.example.spike.report.domain.ReportDefinitionValidator;
+import com.example.spike.report.domain.ReportFonts;
 import com.example.spike.report.domain.ReportGateTrace;
 
 import net.sf.jasperreports.engine.JasperPrint;
@@ -205,5 +213,242 @@ class ReportGateTraceTest {
                     + " trace=" + file + " pages="
                     + print.getPages().size());
         }
+    }
+
+    /** RG-HDR-001 oracle (2026-12-27): table xuyên nhiều trang,
+     *  header REPEAT lặp đầu mỗi trang có detail / FIRST chỉ trang
+     *  đầu / NONE không header, grouped master-detail + flat,
+     *  FLATTEN/NATIVE/DYNAMICJASPER; row-id không mất/trùng/đổi
+     *  thứ tự tại ngắt trang; XLSX/DOCX parse-back giữ row-id. */
+    @Test
+    void headerModesMultiPageAllEngines() throws Exception {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        List<String> expected = new ArrayList<>();
+        for (int g = 1; g <= 3; g++) {
+            for (int i = 1; i <= 40; i++) {
+                String code = String.format("SKU-%03d-%03d", g, i);
+                expected.add(code);
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("customer", "Khách hàng " + g);
+                row.put("itemName", "Hàng hoá " + i);
+                row.put("itemCode", code);
+                row.put("qty", new BigDecimal("2"));
+                row.put("amount", new BigDecimal("1000"));
+                row.put("note", "giao đợt " + i);
+                rows.add(row);
+            }
+        }
+        Path out = Path.of("target", "report-gate");
+        Files.createDirectories(out);
+        ObjectMapper json = new ObjectMapper();
+        for (boolean grouped : List.of(true, false)) {
+            for (String engine : List.of("FLATTEN", "NATIVE",
+                    "DYNAMICJASPER")) {
+                for (String mode : List.of("REPEAT", "FIRST",
+                        "NONE")) {
+                    Map<String, Object> def = masterDef(engine);
+                    if (!grouped) {
+                        def = flatDef(def);
+                    }
+                    tableOf(def).put("headerMode", mode);
+                    JasperPrint print = renderer.fill(def, rows,
+                            Map.of());
+                    String label = (grouped ? "grouped" : "flat")
+                            + "/" + engine + "/" + mode;
+                    assertTrue(print.getPages().size() >= 3,
+                            label + " must span pages, got "
+                                    + print.getPages().size());
+                    Map<String, Object> trace = ReportGateTrace
+                            .fromPrint(print, engine, expected,
+                                    "120000", mode);
+                    assertEquals(expected,
+                            trace.get("renderedRowIds"),
+                            label + " row oracle at page breaks");
+                    List<Integer> headerPages = new ArrayList<>();
+                    List<Integer> detailPages = new ArrayList<>();
+                    for (Object rawPage : (List<?>) trace.get(
+                            "pages")) {
+                        Map<?, ?> page = (Map<?, ?>) rawPage;
+                        int number = ((Number) page.get("number"))
+                                .intValue();
+                        boolean header = false;
+                        boolean detail = false;
+                        for (Object rawEl : (List<?>) page.get(
+                                "elements")) {
+                            Map<?, ?> el = (Map<?, ?>) rawEl;
+                            if ("COLUMN_HEADER".equals(
+                                    el.get("role"))) {
+                                header = true;
+                            }
+                            if ("DETAIL".equals(el.get("role"))
+                                    && String.valueOf(el.get("text"))
+                                            .contains("SKU-")) {
+                                detail = true;
+                            }
+                        }
+                        if (header) {
+                            headerPages.add(number);
+                        }
+                        if (detail) {
+                            detailPages.add(number);
+                        }
+                    }
+                    switch (mode) {
+                        case "REPEAT" -> assertEquals(detailPages,
+                                headerPages, label
+                                        + " header every detail page");
+                        case "FIRST" -> assertEquals(
+                                List.of(detailPages.get(0)),
+                                headerPages, label
+                                        + " header first page only");
+                        default -> assertEquals(List.of(),
+                                headerPages, label + " no header");
+                    }
+                    Files.writeString(out.resolve("header-"
+                            + (grouped ? "grouped-" : "flat-")
+                            + engine.toLowerCase() + "-"
+                            + mode.toLowerCase() + "-trace.json"),
+                            json.writeValueAsString(trace));
+                    // XLSX/DOCX parse-back: every row-id once,
+                    // header label present unless NONE.
+                    for (JasperReportRenderer.Format format
+                            : List.of(
+                                    JasperReportRenderer.Format.XLSX,
+                                    JasperReportRenderer.Format.DOCX)) {
+                        String text = zipText(renderer.render(def,
+                                rows, Map.of(), format));
+                        for (String code : expected) {
+                            assertTrue(text.contains(code),
+                                    label + " " + format
+                                            + " lost " + code);
+                        }
+                        assertEquals(!"NONE".equals(mode),
+                                text.contains("Tên hàng"),
+                                label + " " + format + " header");
+                    }
+                    System.out.println("[report-gate] " + label
+                            + " pages=" + print.getPages().size()
+                            + " headerPages=" + headerPages);
+                }
+            }
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> tableOf(
+            Map<String, Object> def) {
+        for (Map<String, Object> band
+                : (List<Map<String, Object>>) def.get("bands")) {
+            for (Map<String, Object> element
+                    : (List<Map<String, Object>>) band.get(
+                            "elements")) {
+                if ("TABLE".equals(element.get("type"))) {
+                    return (Map<String, Object>) element.get(
+                            "table");
+                }
+            }
+        }
+        throw new IllegalStateException("no table");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> flatDef(
+            Map<String, Object> grouped) {
+        Map<String, Object> def = new LinkedHashMap<>(grouped);
+        def.remove("groups");
+        List<Map<String, Object>> bands = new ArrayList<>();
+        for (Map<String, Object> band
+                : (List<Map<String, Object>>) grouped.get(
+                        "bands")) {
+            if (!"GROUP_HEADER".equals(band.get("type"))
+                    && !"GROUP_FOOTER".equals(band.get("type"))) {
+                bands.add(new LinkedHashMap<>(band));
+            }
+        }
+        def.put("bands", bands);
+        Map<String, Object> table = tableOf(def);
+        table.remove("groupFooterLabel");
+        List<Map<String, Object>> columns = new ArrayList<>();
+        for (Map<String, Object> column
+                : (List<Map<String, Object>>) table.get(
+                        "columns")) {
+            Map<String, Object> copy = new LinkedHashMap<>(column);
+            copy.remove("groupFooterExpression");
+            columns.add(copy);
+        }
+        table.put("columns", columns);
+        return def;
+    }
+
+    private static String zipText(byte[] zip) throws Exception {
+        StringBuilder text = new StringBuilder();
+        try (ZipInputStream in = new ZipInputStream(
+                new ByteArrayInputStream(zip))) {
+            ZipEntry entry;
+            while ((entry = in.getNextEntry()) != null) {
+                if (entry.getName().endsWith(".xml")) {
+                    text.append(new String(in.readAllBytes(),
+                            StandardCharsets.UTF_8));
+                }
+            }
+        }
+        return text.toString();
+    }
+
+    /** Font registry (2026-12-27): table font DejaVu Serif +
+     *  element style DejaVu Sans Mono + report default, VI glyphs,
+     *  PDF embedded / XLSX / DOCX / JRXML carry the family;
+     *  unregistered Arial (DynamicJasper-core-fonts) rejected. */
+    @Test
+    void fontRegistryAllEngines() throws Exception {
+        assertTrue(ReportFonts.isRegistered("DejaVu Serif"));
+        assertFalse(ReportFonts.isRegistered("Arial"));
+        List<Map<String, Object>> rows = List.of(Map.of(
+                "customer", "Khách hàng Ơ",
+                "itemName", "Hợp đồng ươm mầm",
+                "itemCode", "SKU-001-001",
+                "qty", new BigDecimal("2"),
+                "amount", new BigDecimal("1000"),
+                "note", "ghi chú"));
+        for (String engine : List.of("FLATTEN", "NATIVE",
+                "DYNAMICJASPER")) {
+            Map<String, Object> def = masterDef(engine);
+            def.put("defaultFontFamily", "DejaVu Sans Condensed");
+            tableOf(def).put("style", Map.of(
+                    "fontFamily", "DejaVu Serif"));
+            def.put("styles", List.of(Map.of("key", "company",
+                    "bold", true, "fontSizePt", 14,
+                    "fontFamily", "DejaVu Sans Mono")));
+            assertEquals(List.of(), new ReportDefinitionValidator()
+                    .validate(def).stream()
+                    .filter(e -> e.code().contains("FONT"))
+                    .toList(), engine + " registered fonts valid");
+            byte[] pdf = renderer.render(def, rows, Map.of(),
+                    JasperReportRenderer.Format.PDF);
+            String pdfRaw = new String(pdf,
+                    StandardCharsets.ISO_8859_1);
+            assertTrue(pdfRaw.contains("DejaVuSerif"),
+                    engine + " PDF embeds DejaVu Serif");
+            for (JasperReportRenderer.Format format : List.of(
+                    JasperReportRenderer.Format.XLSX,
+                    JasperReportRenderer.Format.DOCX)) {
+                String text = zipText(renderer.render(def, rows,
+                        Map.of(), format));
+                assertTrue(text.contains("DejaVu Serif"),
+                        engine + " " + format + " font family");
+                assertTrue(text.contains("SKU-001-001"),
+                        engine + " " + format + " rows");
+            }
+            String jrxml = new ReportJrxmlService()
+                    .exportJrxml(def).jrxml();
+            assertTrue(jrxml.contains("DejaVu Serif"),
+                    engine + " JRXML font family: " + jrxml);
+        }
+        Map<String, Object> bad = masterDef("FLATTEN");
+        tableOf(bad).put("style", Map.of("fontFamily", "Arial"));
+        assertTrue(new ReportDefinitionValidator().validate(bad)
+                .stream().anyMatch(e -> e.code()
+                        .equals("REPORT_STYLE_FONT_FAMILY")),
+                "unregistered Arial rejected fail-closed");
     }
 }

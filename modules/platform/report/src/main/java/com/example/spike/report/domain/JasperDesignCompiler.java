@@ -161,6 +161,11 @@ public final class JasperDesignCompiler {
     private String nativeColumnHeaderGroup;
     private final Map<String, String> nativeFooterVariables =
             new LinkedHashMap<>();
+    /** Solved native footer row heights keyed "grand" /
+     *  "group:<groupKey>": label, value and blank cells of one
+     *  footer row share exactly this height. */
+    private final Map<String, Integer> nativeFooterRowHeights =
+            new LinkedHashMap<>();
 
     private record Ctx(JasperDesign design, Map<String, String> fieldTypes,
                        Map<String, Object> definition,
@@ -290,7 +295,8 @@ public final class JasperDesignCompiler {
         design.setSummaryWithPageHeaderAndFooter(true);
         applyPage(design, map(definition.get("page")),
                 landscapeFlip(definition));
-        addStyles(design, list(definition.get("styles")));
+        addStyles(design, list(definition.get("styles")),
+                str(definition.get("defaultFontFamily")));
         Map<String, Object> dataset = map(definition.get("dataset"));
         addFields(design, dataset, graph);
         addSortFields(design, definition, dataset);
@@ -379,13 +385,14 @@ public final class JasperDesignCompiler {
         design.setColumnWidth(width - left - right);
     }
 
-    private void addStyles(JasperDesign design, List<Map<String, Object>> styles)
+    private void addStyles(JasperDesign design,
+            List<Map<String, Object>> styles, String defaultFontFamily)
             throws JRException {
         JRDesignStyle base = new JRDesignStyle();
         base.setName("base");
-        base.setFontName(FONT_FAMILY);
+        base.setFontName(ReportFonts.resolve(defaultFontFamily));
         base.setFontSize(10f);
-        base.setPdfFontName(FONT_FAMILY);
+        base.setPdfFontName(ReportFonts.resolve(defaultFontFamily));
         base.setPdfEncoding("UTF-8");
         design.addStyle(base);
         for (Map<String, Object> style : styles) {
@@ -394,12 +401,9 @@ public final class JasperDesignCompiler {
             // Bundled-font allowlist (validator rejects the rest):
             // an authored family must print, not silently fall
             // back to the default set.
-            String fontFamily = str(style.get("fontFamily"));
-            if (fontFamily == null || !java.util.Set.of(
-                    FONT_FAMILY, "DejaVu Sans",
-                    "Noto Emoji").contains(fontFamily)) {
-                fontFamily = FONT_FAMILY;
-            }
+            String fontFamily = ReportFonts.resolve(
+                    str(style.get("fontFamily")),
+                    defaultFontFamily);
             jr.setFontName(fontFamily);
             jr.setPdfFontName(fontFamily);
             jr.setPdfEncoding("UTF-8");
@@ -849,13 +853,21 @@ public final class JasperDesignCompiler {
                                         tableHeaderBand(ctx, table));
                     }
                 }
-                case "GROUP_FOOTER" -> ((JRDesignSection) groups
-                        .get(str(band.get("groupKey"))).getGroupFooterSection()).addBand(
-                                table != null && !"NONE".equals(
-                                        footerMode(table))
-                                        ? mergeGroupFooter(ctx, jr, table,
-                                                str(band.get("groupKey")))
-                                        : jr);
+                case "GROUP_FOOTER" -> {
+                    JRDesignBand footer = table != null
+                            && !"NONE".equals(footerMode(table))
+                            ? mergeGroupFooter(ctx, jr, table,
+                                    str(band.get("groupKey")))
+                            : jr;
+                    if (shouldDeferFinalNote(ctx, table)
+                            && isOutermostGroup(ctx,
+                                    str(band.get("groupKey")))) {
+                        suppressFinalGroupNote(ctx, table, footer);
+                    }
+                    ((JRDesignSection) groups
+                            .get(str(band.get("groupKey")))
+                            .getGroupFooterSection()).addBand(footer);
+                }
                 default -> throw new IllegalArgumentException(
                         "Loại dải không hỗ trợ: " + band.get("type"));
             }
@@ -871,8 +883,16 @@ public final class JasperDesignCompiler {
         if (table != null && !hasSummary
                 && "SUMMARY".equals(footerMode(table))
                 && hasFooter(table, "footerExpression")) {
-            design.setSummary(tableFooterBand(ctx, table, false,
-                    null));
+            JRDesignBand summary = tableFooterBand(ctx, table,
+                    false, null);
+            JRDesignBand note = deferredFinalNoteBand(ctx, table);
+            if (note == null) {
+                design.setSummary(summary);
+            } else {
+                JRDesignBand merged = mergeBelow(summary, note);
+                merged.setSplitType(SplitTypeEnum.STRETCH);
+                design.setSummary(merged);
+            }
         }
         if (table != null && !"NONE".equals(footerMode(table))
                 && hasFooter(table, "groupFooterExpression")) {
@@ -1978,7 +1998,8 @@ public final class JasperDesignCompiler {
                               Color footerBackground, boolean footerBold,
                               double footerSpacingMm,
                               int cellPaddingPt,
-                              int cellPaddingVerticalPt) {
+                              int cellPaddingVerticalPt,
+                              String fontFamily) {
     }
 
     private TableStyle tableStyle(Map<String, Object> tableElement) {
@@ -2020,7 +2041,8 @@ public final class JasperDesignCompiler {
                 !Boolean.FALSE.equals(style.get("footerBold")),
                 number(style.get("footerSpacingMm"), 0),
                 paddingPt(style.get("cellPaddingPt"), 4, 12),
-                paddingPt(style.get("cellPaddingVerticalPt"), 2, 8));
+                paddingPt(style.get("cellPaddingVerticalPt"), 2, 8),
+                ReportFonts.resolve(str(style.get("fontFamily"))));
     }
 
     private static Color color(Object raw, String fallback) {
@@ -2061,11 +2083,9 @@ public final class JasperDesignCompiler {
                                        String role) {
         Map<String, Object> row = ReportTableLayout.rowDef(
                 map(tableElement.get("table")), role);
-        if (Boolean.TRUE.equals(row.get("keepTogether"))) {
-            return SplitTypeEnum.PREVENT;
-        }
-        return "ALLOW".equals(str(row.get("splitPolicy")))
-                ? SplitTypeEnum.STRETCH : SplitTypeEnum.PREVENT;
+        // Report Gate RG-ROW-001: rows never break across pages;
+        // legacy splitPolicy=ALLOW is normalized to PREVENT.
+        return SplitTypeEnum.PREVENT;
     }
 
     private int rowCount(Map<String, Object> tableElement, String role,
@@ -2195,6 +2215,8 @@ public final class JasperDesignCompiler {
         if (cellDef.get("bold") instanceof Boolean bold) {
             cell.setBold(bold);
         }
+        cell.setFontName(ReportFonts.resolve(
+                str(cellDef.get("fontFamily")), style.fontFamily()));
     }
 
     private VerticalTextAlignEnum verticalAlign(String align) {
@@ -2756,6 +2778,16 @@ public final class JasperDesignCompiler {
                 var profile = ctx.contentProfile().getOrDefault(
                         str(tableElement.get("key")), Map.of());
                 double groupMm = 0;
+                var synthetic = profile.get(
+                        "__group_label:" + resetGroupKey);
+                if (synthetic != null) {
+                    // Synthetic profile already includes the
+                    // authored label prefix and cell padding.
+                    int profileLines = (int) Math.ceil(
+                            synthetic.desiredMm()
+                                    / Math.max(1, labelWidthMm));
+                    labelLines = Math.max(labelLines, profileLines);
+                }
                 for (Map<String, Object> column : byKey.values()) {
                     Map<String, Object> expr = map(
                             column.get("expression"));
@@ -2824,6 +2856,13 @@ public final class JasperDesignCompiler {
             if (labelExpression != null) {
                 label.setBold(style.footerBold());
             }
+            // One footer row, one height: the solved height above
+            // already funds the wrapped label lines, so CUT_TEXT
+            // keeps label/value/blank cells on shared top/bottom
+            // instead of STRETCH_HEIGHT shrinking short cells.
+            label.setTextAdjust(
+                    net.sf.jasperreports.engine.type.TextAdjustEnum
+                            .CUT_TEXT);
             label.setKey(footerKeyPrefix + "__label");
             applyTableCell(label, style, CellRole.FOOTER, true,
                     labelSpan >= leaves.size());
@@ -3124,8 +3163,350 @@ public final class JasperDesignCompiler {
         // from its grand-total row: footer first, then the
         // authored summary aggregate. Plain authored summary
         // text keeps its authored order before the footer.
-        return aggregate ? mergeBelow(footer, existing)
-                : mergeBelow(existing, footer);
+        // The deferred final group note always sits immediately
+        // after the grand total: Cộng -> Tổng cộng -> Ghi chú.
+        JRDesignBand note = deferredFinalNoteBand(ctx, table);
+        JRDesignBand closing = note == null ? footer
+                : mergeBelow(footer, note);
+        JRDesignBand merged = aggregate
+                ? mergeBelow(closing, existing)
+                : mergeBelow(existing, closing);
+        if (note != null) {
+            // The deferred note is free text below the grand-total
+            // row, not a table row: let it stretch/flow instead of
+            // a PREVENT summary band dropping its wrapped tail.
+            merged.setSplitType(SplitTypeEnum.STRETCH);
+        }
+        return merged;
+    }
+
+    /** Closing-order contract (2026-12-27): an authored
+     *  GROUP_FOOTER note repeats after each intermediate group,
+     *  but the final outermost group's note must not sit between
+     *  its Cộng row and the grand total. It is deferred to the
+     *  summary, immediately below Tổng cộng. Only applies when
+     *  a SUMMARY grand total actually prints. */
+    private boolean shouldDeferFinalNote(Ctx ctx,
+                                         Map<String, Object> table) {
+        return shouldDeferFinalNote(ctx, table, false);
+    }
+
+    private boolean shouldDeferFinalNote(Ctx ctx,
+                                         Map<String, Object> table,
+                                         boolean staticOnly) {
+        if (table == null
+                || !"SUMMARY".equals(footerMode(table))
+                || !hasFooter(table, "footerExpression")) {
+            return false;
+        }
+        List<Map<String, Object>> groups =
+                list(ctx.definition().get("groups"));
+        if (groups.isEmpty()) {
+            return false;
+        }
+        Map<String, Object> noteBand = groupBand(
+                list(ctx.definition().get("bands")),
+                "GROUP_FOOTER", str(groups.get(0).get("key")));
+        if (noteBand == null) {
+            return false;
+        }
+        List<Map<String, Object>> notes =
+                groupNoteElements(ctx, table, noteBand);
+        if (notes.isEmpty()) {
+            return false;
+        }
+        if (!staticOnly) {
+            return true;
+        }
+        // Native summary runs on the empty main row: only a
+        // static note can move there without printing blank.
+        // Field-reading notes stay in the native group cell.
+        return notes.stream().allMatch(
+                element -> "TEXT".equals(str(element.get("type")))
+                        && !ReportPlaceholder.hasPlaceholder(
+                                str(element.get("text"))));
+    }
+
+    /** Authored GROUP_FOOTER elements that are the group note
+     *  (Ghi chú), as opposed to the Cộng label/value authored in
+     *  the same band. Only the note moves after the grand total;
+     *  an authored subtotal label (e.g. SUBTOTALX) must stay with
+     *  its subtotal value, and the final Cộng row must not be
+     *  suppressed or duplicated below Tổng cộng. */
+    private List<Map<String, Object>> groupNoteElements(
+            Ctx ctx, Map<String, Object> table,
+            Map<String, Object> noteBand) {
+        List<Map<String, Object>> elements =
+                list(noteBand.get("elements"));
+        if (elements.isEmpty()) {
+            return List.of();
+        }
+        double minY = elements.stream()
+                .mapToDouble(e -> lengthMm(map(e.get("y"))))
+                .min().orElse(0);
+        String subtotalLabel = str(map(table.get(
+                "groupFooterLabel")).get("text"));
+        boolean hasSubtotal = hasFooter(table,
+                "groupFooterExpression");
+        List<Map<String, Object>> notes = new ArrayList<>();
+        for (Map<String, Object> element : elements) {
+            if (isGroupNoteElement(element, minY, subtotalLabel,
+                    hasSubtotal, elements.size())) {
+                notes.add(element);
+            }
+        }
+        return notes;
+    }
+
+    private boolean isGroupNoteElement(
+            Map<String, Object> element, double minY,
+            String subtotalLabel, boolean hasSubtotal,
+            int elementCount) {
+        String type = str(element.get("type"));
+        if (!java.util.Set.of("TEXT", "RICH_TEXT", "FIELD")
+                .contains(type)) {
+            return false;
+        }
+        String text = str(element.get("text"));
+        String normalized = text == null ? ""
+                : text.strip().toLowerCase(
+                        java.util.Locale.ROOT);
+        if (subtotalLabel != null && !subtotalLabel.isBlank()
+                && normalized.equals(subtotalLabel.strip()
+                        .toLowerCase(java.util.Locale.ROOT))) {
+            return false;
+        }
+        if (normalized.startsWith("ghi chú")
+                || normalized.startsWith("ghi chu")
+                || normalized.startsWith("note:")
+                || normalized.startsWith("note :")
+                || normalized.startsWith("remark")) {
+            return true;
+        }
+        java.util.Set<String> refs = new java.util.LinkedHashSet<>(
+                ReportPlaceholder.fields(text));
+        collectExpressionFieldRefs(
+                map(element.get("expression")), refs);
+        if (refs.stream().anyMatch(JasperDesignCompiler
+                ::isNoteFieldKey)) {
+            return true;
+        }
+        double y = lengthMm(map(element.get("y")));
+        if (y > minY + 0.1) {
+            // Below the authored Cộng row: free closing text.
+            // A FIELD variable total authored there is still a
+            // total, not a note.
+            return !"FIELD".equals(type)
+                    || !refs.isEmpty();
+        }
+        // Sole authored footer text with no synthetic subtotal:
+        // it is the closing note/content, unless it reads as a
+        // total label.
+        return elementCount == 1 && !hasSubtotal
+                && ("TEXT".equals(type)
+                        || "RICH_TEXT".equals(type))
+                && !normalized.startsWith("cộng")
+                && !normalized.startsWith("tổng")
+                && !normalized.startsWith("subtotal")
+                && !normalized.startsWith("grand total");
+    }
+
+    private static boolean isNoteFieldKey(String key) {
+        if (key == null) {
+            return false;
+        }
+        String normalized = key.toLowerCase(java.util.Locale.ROOT)
+                .replace("_", "").replace("-", "");
+        return normalized.equals("note")
+                || normalized.equals("ghichu")
+                || normalized.equals("remark")
+                || normalized.endsWith("note")
+                || normalized.endsWith("ghichu")
+                || normalized.endsWith("remark");
+    }
+
+    private static void collectExpressionFieldRefs(
+            Map<String, Object> expression,
+            java.util.Set<String> refs) {
+        if (expression == null || expression.isEmpty()) {
+            return;
+        }
+        if ("FIELD".equals(str(expression.get("kind")))
+                && str(expression.get("ref")) != null) {
+            refs.add(str(expression.get("ref")));
+        }
+        for (Map<String, Object> arg
+                : list(expression.get("args"))) {
+            collectExpressionFieldRefs(arg, refs);
+        }
+    }
+
+    private JRDesignBand deferredFinalNoteBand(
+            Ctx ctx, Map<String, Object> table) {
+        return deferredFinalNoteBand(ctx, table, false);
+    }
+
+    private JRDesignBand deferredFinalNoteBand(
+            Ctx ctx, Map<String, Object> table,
+            boolean staticOnly) {
+        if (!shouldDeferFinalNote(ctx, table, staticOnly)) {
+            return null;
+        }
+        List<Map<String, Object>> groups =
+                list(ctx.definition().get("groups"));
+        Map<String, Object> noteBand = groupBand(
+                list(ctx.definition().get("bands")),
+                "GROUP_FOOTER", str(groups.get(0).get("key")));
+        List<Map<String, Object>> notes =
+                groupNoteElements(ctx, table, noteBand);
+        double minY = notes.stream()
+                .mapToDouble(e -> lengthMm(map(e.get("y"))))
+                .min().orElse(0);
+        double maxBottom = notes.stream()
+                .mapToDouble(e -> lengthMm(map(e.get("y")))
+                        + lengthMm(map(e.get("height"))))
+                .max().orElse(minY + 6);
+        Map<String, Object> filtered =
+                new LinkedHashMap<>(noteBand);
+        List<Map<String, Object>> shifted = new ArrayList<>();
+        for (Map<String, Object> element : notes) {
+            Map<String, Object> copy =
+                    new LinkedHashMap<>(element);
+            copy.put("y", Map.of("value",
+                    Math.max(0, lengthMm(map(element.get("y")))
+                            - minY),
+                    "unit", "mm"));
+            shifted.add(copy);
+        }
+        filtered.put("elements", shifted);
+        filtered.put("height", Map.of("value",
+                Math.max(1, maxBottom - minY), "unit", "mm"));
+        JRDesignBand deferred = band(ctx, filtered);
+        deferred.setSplitType(SplitTypeEnum.STRETCH);
+        // A long deferred note must fund its wrapped height in the
+        // summary band itself: unlike the intermediate group footer,
+        // a PREVENT summary band drops a stretched element whose
+        // bottom passes the authored band height (long-note oracle
+        // 2026-12-27: final Ghi chú vanished after Tổng cộng).
+        // Placeholder values are measured through the content
+        // profile when the field is profiled; otherwise reserve
+        // wrapped lines and let the STRETCH band flow.
+        int index = 0;
+        for (Map<String, Object> element : notes) {
+            if (index >= deferred.getElements().length) {
+                break;
+            }
+            JRDesignElement jr = (JRDesignElement)
+                    deferred.getElements()[index++];
+            jr.setPositionType(PositionTypeEnum.FLOAT);
+            if (jr instanceof JRDesignTextField field) {
+                field.setTextAdjust(
+                        net.sf.jasperreports.engine.type
+                                .TextAdjustEnum.STRETCH_HEIGHT);
+            }
+            String text = str(element.get("text"));
+            double widthMm = Math.max(1,
+                    lengthMm(map(element.get("width"))));
+            int lines = text == null || text.isBlank() ? 1
+                    : ReportColumnLayout.headerLines(text, widthMm);
+            java.util.Set<String> refs =
+                    new java.util.LinkedHashSet<>(
+                            ReportPlaceholder.fields(text));
+            collectExpressionFieldRefs(
+                    map(element.get("expression")), refs);
+            for (String ref : refs) {
+                double desiredMm = ctx.contentProfile().values()
+                        .stream()
+                        .map(profile -> profile.get(ref))
+                        .filter(java.util.Objects::nonNull)
+                        .mapToDouble(ReportContentProfile
+                                .ColumnContent::desiredMm)
+                        .max().orElse(0);
+                if (desiredMm > 0) {
+                    lines = Math.max(lines, (int) Math.ceil(
+                            desiredMm / widthMm));
+                } else if (isNoteFieldKey(ref)) {
+                    lines = Math.max(lines, 3);
+                }
+            }
+            // 6mm authored height rounds to 17pt; one point of
+            // slack keeps grand total + final note on the same
+            // page when the closing rows exactly fill it.
+            int lineHeight = Math.max(12, jr.getHeight() - 1);
+            int needed = jr.getY() + lines * lineHeight;
+            jr.setHeight(lines * lineHeight);
+            if (needed > deferred.getHeight()) {
+                deferred.setHeight(needed);
+            }
+        }
+        return deferred;
+    }
+
+    /** Suppress only the final group's note elements in place;
+     *  the authored Cộng label/value and synthetic subtotal stay
+     *  before the grand total. */
+    private void suppressFinalGroupNote(Ctx ctx,
+            Map<String, Object> table, JRDesignBand footer) {
+        List<Map<String, Object>> groups =
+                list(ctx.definition().get("groups"));
+        if (groups.isEmpty()) {
+            return;
+        }
+        Map<String, Object> noteBand = groupBand(
+                list(ctx.definition().get("bands")),
+                "GROUP_FOOTER", str(groups.get(0).get("key")));
+        if (noteBand == null) {
+            return;
+        }
+        java.util.Set<String> fragments =
+                new java.util.LinkedHashSet<>();
+        for (Map<String, Object> element
+                : groupNoteElements(ctx, table, noteBand)) {
+            String text = str(element.get("text"));
+            if (text != null && !text.isBlank()
+                    && !ReportPlaceholder.hasPlaceholder(text)) {
+                fragments.add(literal(text));
+            }
+            java.util.Set<String> refs =
+                    new java.util.LinkedHashSet<>(
+                            ReportPlaceholder.fields(text));
+            collectExpressionFieldRefs(
+                    map(element.get("expression")), refs);
+            for (String ref : refs) {
+                fragments.add("$F{" + ref + "}");
+            }
+            if (text != null) {
+                String prefix = text.split("\\{\\{", 2)[0]
+                        .strip();
+                if (prefix.length() >= 4) {
+                    fragments.add("\"" + prefix);
+                }
+            }
+        }
+        if (fragments.isEmpty()) {
+            return;
+        }
+        for (Object element : footer.getElements()) {
+            JRDesignElement jr = (JRDesignElement) element;
+            if (jr.getKey() != null
+                    && jr.getKey().startsWith("gsubtotal:")) {
+                continue;
+            }
+            String expressionText = jr instanceof JRDesignTextField
+                    field && field.getExpression() != null
+                    ? field.getExpression().getText() : null;
+            if (expressionText == null || fragments.stream()
+                    .noneMatch(expressionText::contains)) {
+                continue;
+            }
+            jr.setPrintWhenExpression(expression(
+                    "$P{" + TOTAL_ROWS_PARAMETER + "} == null"
+                            + " || $V{REPORT_COUNT}.intValue() < $P{"
+                            + TOTAL_ROWS_PARAMETER
+                            + "}.intValue()"));
+            jr.setRemoveLineWhenBlank(true);
+            jr.setPositionType(PositionTypeEnum.FLOAT);
+        }
     }
 
     private JRDesignBand mergeGroupFooter(Ctx ctx, JRDesignBand existing,
@@ -3453,6 +3834,12 @@ public final class JasperDesignCompiler {
         return cell;
     }
 
+    /** Renderer-owned total authorised row count. Group-footer
+     *  closing order uses it to recognise the final outermost
+     *  group: detail -> Cộng -> Tổng cộng -> Ghi chú, while
+     *  intermediate group notes stay with their own group. */
+    public static final String TOTAL_ROWS_PARAMETER = "__total_rows";
+
     public static String groupCountParameter(String groupKey) {
         return "__group_count_"
                 + String.valueOf(groupKey)
@@ -3497,6 +3884,7 @@ public final class JasperDesignCompiler {
             addHidden(design,
                     groupCountParameter(str(groups.get(0).get("key"))),
                     Integer.class);
+            addHidden(design, TOTAL_ROWS_PARAMETER, Integer.class);
         }
         Map<String, Object> nativeTable =
                 nativeTableElement(definition);
@@ -4208,7 +4596,8 @@ public final class JasperDesignCompiler {
         applyTableCell(blank, style, role, first, last,
                 column == null ? null
                         : str(column.get("verticalAlign")), column);
-        return nativeCell(blank, height);
+        return nativeCell(blank, role == CellRole.FOOTER
+                ? height + pt(style.footerSpacingMm()) : height);
     }
 
     private String nativeFooterVariable(Ctx ctx,
@@ -4479,6 +4868,47 @@ public final class JasperDesignCompiler {
         return nativeCell(field, height);
     }
 
+    private int nativeFooterRowHeight(Ctx ctx,
+                                      Map<String, Object> table,
+                                      boolean groupFooter,
+                                      String resetGroupKey,
+                                      int labelWidthPt) {
+        String key = groupFooter ? "group:" + resetGroupKey
+                : "grand";
+        Integer cached = nativeFooterRowHeights.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        int base = rowHeightPt(table,
+                groupFooter ? "groupFooter" : "footer");
+        int height = base;
+        if (labelWidthPt > 0) {
+            Map<String, Object> footerLabel = map(map(
+                    table.get("table")).get(groupFooter
+                            ? "groupFooterLabel" : "footerLabel"));
+            String labelText = footerLabel == null ? null
+                    : str(footerLabel.get("text"));
+            double labelWidthMm = labelWidthPt * 25.4 / 72.0;
+            String estimate = (labelText == null ? "" : labelText)
+                    + (groupFooter ? " 12345678901234567890" : "");
+            int lines = ReportColumnLayout.headerLines(estimate,
+                    labelWidthMm, 2.8);
+            if (groupFooter && resetGroupKey != null) {
+                var synthetic = ctx.contentProfile().getOrDefault(
+                        str(table.get("key")), Map.of())
+                        .get("__group_label:" + resetGroupKey);
+                if (synthetic != null) {
+                    lines = Math.max(lines, (int) Math.ceil(
+                            synthetic.desiredMm()
+                                    / Math.max(1, labelWidthMm)));
+                }
+            }
+            height = Math.max(base, lines * base);
+        }
+        nativeFooterRowHeights.put(key, height);
+        return height;
+    }
+
     private DesignCell nativeFooterCell(Ctx ctx,
                                         Map<String, Object> table,
                                         TableStyle style,
@@ -4486,15 +4916,14 @@ public final class JasperDesignCompiler {
                                         int leafCount,
                                         boolean groupFooter,
                                         String resetGroupKey) {
-        int height = rowHeightPt(table,
-                groupFooter ? "groupFooter" : "footer");
+        int height = nativeFooterRowHeight(ctx, table, groupFooter,
+                resetGroupKey, 0);
         String prop = groupFooter
                 ? "groupFooterExpression" : "footerExpression";
         if (node.leaf() == null || node.columnDef() == null
                 || node.columnDef().get(prop) == null) {
             return nativeBlankCell(ctx, table, style, CellRole.FOOTER,
-                    node.widthPt(),
-                    height + pt(style.footerSpacingMm()),
+                    node.widthPt(), height,
                     node.start() == 0,
                     node.end() >= leafCount, node.columnDef());
         }
@@ -4545,8 +4974,8 @@ public final class JasperDesignCompiler {
                                              int leafCount,
                                              boolean groupFooter,
                                              String resetGroupKey) {
-        int height = rowHeightPt(table,
-                groupFooter ? "groupFooter" : "footer");
+        int height = nativeFooterRowHeight(ctx, table, groupFooter,
+                resetGroupKey, node.widthPt());
         Map<String, Object> footerLabel = map(map(
                 table.get("table")).get(groupFooter
                         ? "groupFooterLabel" : "footerLabel"));
@@ -4562,7 +4991,8 @@ public final class JasperDesignCompiler {
                     .findFirst().orElse(Map.of());
             String groupField = str(groupDef.get("field"));
             boolean generic = labelText.isBlank()
-                    || java.util.Set.of("cộng", "subtotal",
+                    || java.util.Set.of("cộng", "cộng nhóm",
+                                    "subtotal", "group subtotal",
                                     "tổng nhóm")
                             .contains(labelText.trim()
                                     .toLowerCase(
@@ -4607,12 +5037,9 @@ public final class JasperDesignCompiler {
                 || str(footerLabel.get("align")) == null
                 ? "LEFT" : str(footerLabel.get("align"));
         int spacing = pt(style.footerSpacingMm());
-        String estimate = (labelText == null ? "" : labelText)
-                + (labelExpression == null ? ""
-                        : " 12345678901234567890");
-        int labelLines = ReportColumnLayout.headerLines(estimate,
-                node.widthPt() * 25.4 / 72.0, 2.8);
-        int labelHeight = Math.max(height, labelLines * height);
+        // Height already solved from the real group-label
+        // profile; every cell of this footer row shares it.
+        int labelHeight = height;
         JRDesignTextField label = labelExpression == null
                 ? stretchText(labelText == null ? "" : labelText,
                         0, spacing, node.widthPt(), labelHeight,
@@ -4623,6 +5050,9 @@ public final class JasperDesignCompiler {
         if (labelExpression != null) {
             label.setBold(style.footerBold());
         }
+        label.setTextAdjust(
+                net.sf.jasperreports.engine.type.TextAdjustEnum
+                        .CUT_TEXT);
         label.setKey((groupFooter
                 ? "gsubtotal:" + resetGroupKey + ":"
                         + nativeGroupLevel(ctx, resetGroupKey) + ":"
@@ -4636,6 +5066,15 @@ public final class JasperDesignCompiler {
                                               Map<String, Object> table,
                                               Map<String, Object> band,
                                               NativeNode node) {
+        return nativeAuthoredBandCell(ctx, table, band, node,
+                false);
+    }
+
+    private DesignCell nativeAuthoredBandCell(Ctx ctx,
+                                              Map<String, Object> table,
+                                              Map<String, Object> band,
+                                              NativeNode node,
+                                              boolean collapseWhenBlank) {
         if (band.get("printWhen") != null) {
             throw new IllegalArgumentException(
                     "REPORT_NATIVE_TABLE: printWhen dải nhóm chưa"
@@ -4644,7 +5083,13 @@ public final class JasperDesignCompiler {
         int height = Math.max(1,
                 pt(lengthMm(map(band.get("height")))));
         DesignCell cell = new DesignCell();
-        cell.setHeight(height);
+        // Deferred final note: the authored cell must collapse
+        // when its element is suppressed on the last group, or a
+        // blank note-height gap sits between Cộng and Tổng cộng
+        // (and can push the deferred note to the next page).
+        // Intermediate notes stretch the 1pt cell to element
+        // height at fill time.
+        cell.setHeight(collapseWhenBlank ? 1 : height);
         cell.setStyleNameReference("base");
         double tableXMm = lengthMm(map(table.get("x")));
         for (Map<String, Object> element
@@ -4664,6 +5109,18 @@ public final class JasperDesignCompiler {
             copy.put("x", Map.of("value", Math.max(0, xMm),
                     "unit", "mm"));
             addElement(ctx, cell::addElement, copy);
+        }
+        if (collapseWhenBlank) {
+            for (Object element : cell.getElements()) {
+                JRDesignElement jr = (JRDesignElement) element;
+                jr.setY(0);
+                jr.setHeight(1);
+                if (jr instanceof JRDesignTextField text) {
+                    text.setTextAdjust(
+                            net.sf.jasperreports.engine.type
+                                    .TextAdjustEnum.STRETCH_HEIGHT);
+                }
+            }
         }
         return cell;
     }
@@ -4710,16 +5167,48 @@ public final class JasperDesignCompiler {
         }
     }
 
+    /** One outermost group beside a grand total would print the
+     *  same money twice. Suppress only the subtotal cells (label,
+     *  values and blanks) when the renderer reports one group;
+     *  the authored note cell keeps its own row and closing order.
+     *  Without a grand total the Cộng row is the only total and
+     *  must stay. */
+    private void nativeSuppressOneGroupSubtotal(Ctx ctx,
+            Map<String, Object> table, DesignCell cell,
+            String resetGroupKey) {
+        if (resetGroupKey == null
+                || !isOutermostGroup(ctx, resetGroupKey)
+                || !hasFooter(table, "footerExpression")
+                || "NONE".equals(footerMode(table))) {
+            return;
+        }
+        for (Object element : cell.getElements()) {
+            JRDesignElement jr = (JRDesignElement) element;
+            jr.setPrintWhenExpression(expression(
+                    "$P{" + groupCountParameter(resetGroupKey)
+                    + "} == null || $P{"
+                    + groupCountParameter(resetGroupKey)
+                    + "}.intValue() > 1"));
+            jr.setRemoveLineWhenBlank(true);
+        }
+    }
+
     private void nativeAssignFooter(Ctx ctx,
                                     Map<String, Object> table,
                                     TableStyle style, NativeNode node,
                                     int leafCount, boolean groupFooter,
                                     String resetGroupKey) {
-        if ("__footer_label".equals(node.key())) {
+        if ("__footer_label".equals(node.key())
+                || (groupFooter
+                        && "__footer_label_group".equals(node.key()))
+                || (!groupFooter
+                        && "__footer_label_grand".equals(node.key()))) {
             DesignCell cell = nativeFooterLabelCell(ctx, table,
                     style, node, leafCount, groupFooter,
                     resetGroupKey);
             if (groupFooter) {
+                nativeSuppressOneGroupSubtotal(ctx, table, cell,
+                        resetGroupKey);
                 node.column().addGroupFooter(new StandardGroupCell(
                         resetGroupKey, cell));
             } else if ("PAGE".equals(footerMode(table))) {
@@ -4733,6 +5222,8 @@ public final class JasperDesignCompiler {
             DesignCell cell = nativeFooterCell(ctx, table, style,
                     node, leafCount, groupFooter, resetGroupKey);
             if (groupFooter) {
+                nativeSuppressOneGroupSubtotal(ctx, table, cell,
+                        resetGroupKey);
                 node.column().addGroupFooter(new StandardGroupCell(
                         resetGroupKey, cell));
             } else if ("PAGE".equals(footerMode(table))) {
@@ -4782,15 +5273,22 @@ public final class JasperDesignCompiler {
         List<NativeNode> top = nativeRange(leaves, 0, leafCount,
                 parsed.result().spans(), sttOffset);
         Map<String, Object> tableSpec = map(table.get("table"));
-        int labelSpan = 0;
-        for (String labelKey : List.of("footerLabel",
-                "groupFooterLabel")) {
-            Map<String, Object> label = map(tableSpec.get(labelKey));
-            if (label != null
-                    && label.get("colSpan") instanceof Number n) {
-                labelSpan = Math.max(labelSpan, n.intValue());
-            }
-        }
+        // Cộng and Tổng cộng labels keep their own authored
+        // colSpan: nested wrappers let the narrower label sit
+        // inside the wider one instead of forcing both rows to
+        // the maximum span.
+        int grandSpan = hasFooter(table, "footerExpression")
+                && !"NONE".equals(footerMode(table))
+                && map(tableSpec.get("footerLabel")) != null
+                && map(tableSpec.get("footerLabel"))
+                        .get("colSpan") instanceof Number n
+                ? Math.max(0, n.intValue()) : 0;
+        int groupSpan = hasFooter(table, "groupFooterExpression")
+                && map(tableSpec.get("groupFooterLabel")) != null
+                && map(tableSpec.get("groupFooterLabel"))
+                        .get("colSpan") instanceof Number n
+                ? Math.max(0, n.intValue()) : 0;
+        int labelSpan = Math.max(grandSpan, groupSpan);
         if (labelSpan > 0) {
             int labelEnd = Math.min(leafCount,
                     sttOffset + labelSpan);
@@ -4808,10 +5306,67 @@ public final class JasperDesignCompiler {
                 }
             }
             if (!inside.isEmpty()) {
+                NativeNode labelNode;
+                if (grandSpan > 0 && groupSpan > 0
+                        && grandSpan != groupSpan) {
+                    int innerSpan = Math.min(grandSpan, groupSpan);
+                    int innerEnd = Math.min(leafCount,
+                            sttOffset + innerSpan);
+                    List<NativeNode> inner = new ArrayList<>();
+                    List<NativeNode> mid = new ArrayList<>();
+                    for (NativeNode node : inside) {
+                        if (node.end() <= innerEnd) {
+                            inner.add(node);
+                        } else if (node.start() >= innerEnd) {
+                            mid.add(node);
+                        } else {
+                            throw new IllegalArgumentException(
+                                    "REPORT_NATIVE_TABLE: nhãn"
+                                            + " chân bảng cắt ngang"
+                                            + " nhóm cột");
+                        }
+                    }
+                    String innerKey = groupSpan < grandSpan
+                            ? "__footer_label_group"
+                            : "__footer_label_grand";
+                    String outerKey = groupSpan < grandSpan
+                            ? "__footer_label_grand"
+                            : "__footer_label_group";
+                    List<NativeNode> outerChildren =
+                            new ArrayList<>();
+                    outerChildren.add(nativeWrap(innerKey, inner));
+                    outerChildren.addAll(mid);
+                    labelNode = nativeWrap(outerKey, outerChildren);
+                } else {
+                    String key = grandSpan > 0 && groupSpan == 0
+                            ? "__footer_label_grand"
+                            : groupSpan > 0 && grandSpan == 0
+                                    ? "__footer_label_group"
+                                    : "__footer_label";
+                    labelNode = nativeWrap(key, inside);
+                }
                 List<NativeNode> wrapped = new ArrayList<>();
-                wrapped.add(nativeWrap("__footer_label", inside));
+                wrapped.add(labelNode);
                 wrapped.addAll(outside);
                 top = wrapped;
+            }
+        }
+        // Solve both footer row heights before any cell is built
+        // so label/value/blank share one height per row.
+        if (grandSpan > 0) {
+            int width = leaves.subList(0, Math.min(leafCount,
+                    sttOffset + grandSpan)).stream()
+                    .mapToInt(NativeNode::widthPt).sum();
+            nativeFooterRowHeight(ctx, table, false, null, width);
+        }
+        if (groupSpan > 0) {
+            int width = leaves.subList(0, Math.min(leafCount,
+                    sttOffset + groupSpan)).stream()
+                    .mapToInt(NativeNode::widthPt).sum();
+            for (Map<String, Object> group
+                    : list(definition.get("groups"))) {
+                nativeFooterRowHeight(ctx, table, true,
+                        str(group.get("key")), width);
             }
         }
         List<Map<String, Object>> bands = list(definition.get("bands"));
@@ -4910,10 +5465,24 @@ public final class JasperDesignCompiler {
                     }
                 }
                 if (footerBand != null && root != null) {
+                    DesignCell noteCell = nativeAuthoredBandCell(
+                            ctx, table, footerBand, root,
+                            shouldDeferFinalNote(ctx, table, true)
+                                    && isOutermostGroup(ctx,
+                                            groupKey));
+                    if (shouldDeferFinalNote(ctx, table, true)
+                            && isOutermostGroup(ctx, groupKey)) {
+                        JRDesignBand wrapper = new JRDesignBand();
+                        for (Object element
+                                : noteCell.getElements()) {
+                            wrapper.addElement(
+                                    (JRDesignElement) element);
+                        }
+                        suppressFinalGroupNote(ctx, table, wrapper);
+                    }
                     root.column().addGroupFooter(
                             new StandardGroupCell(groupKey,
-                                    nativeAuthoredBandCell(ctx, table,
-                                            footerBand, root)));
+                                    noteCell));
                 }
             }
         }
@@ -4958,8 +5527,13 @@ public final class JasperDesignCompiler {
                         nativeFreeBand(ctx, band));
                 case "PAGE_FOOTER" -> design.setPageFooter(
                         nativeFreeBand(ctx, band));
-                case "SUMMARY" -> design.setSummary(
-                        nativeFreeBand(ctx, band));
+                case "SUMMARY" -> {
+                    JRDesignBand summary = nativeFreeBand(ctx, band);
+                    JRDesignBand note = deferredFinalNoteBand(ctx,
+                            nativeTableElement, true);
+                    design.setSummary(note == null ? summary
+                            : mergeBelow(note, summary));
+                }
                 case "NO_DATA" -> design.setNoData(
                         nativeFreeBand(ctx, band));
                 case "DETAIL" -> {
@@ -5007,6 +5581,13 @@ public final class JasperDesignCompiler {
             throw new IllegalArgumentException(
                     "REPORT_NATIVE_TABLE: thiếu dải chi tiết chứa"
                             + " bảng");
+        }
+        if (design.getSummary() == null) {
+            JRDesignBand note = deferredFinalNoteBand(ctx,
+                    nativeTableElement, true);
+            if (note != null) {
+                design.setSummary(note);
+            }
         }
     }
 

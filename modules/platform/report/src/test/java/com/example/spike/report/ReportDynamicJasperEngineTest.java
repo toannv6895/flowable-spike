@@ -17,11 +17,17 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
+import java.util.HashMap;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
+import javax.xml.parsers.DocumentBuilderFactory;
+
 import org.junit.jupiter.api.Test;
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
+import org.w3c.dom.NodeList;
 
 import com.example.spike.report.application.JasperReportRenderer;
 import com.example.spike.report.domain.DynamicJasperReportCompiler;
@@ -465,13 +471,66 @@ class ReportDynamicJasperEngineTest {
         return String.join("\n", pageTexts(print));
     }
 
+    private record PageText(int page, PlacedText placed) {
+    }
+
+    private static List<PageText> placedByPage(JasperPrint print) {
+        List<PageText> out = new ArrayList<>();
+        for (int page = 0; page < print.getPages().size(); page++) {
+            List<PlacedText> texts = new ArrayList<>();
+            collectPlaced(print.getPages().get(page).getElements(),
+                    0, 0, texts);
+            for (PlacedText text : texts) {
+                if (text.text() != null && !text.text().isBlank()) {
+                    out.add(new PageText(page, text));
+                }
+            }
+        }
+        out.sort(java.util.Comparator
+                .comparingInt(PageText::page)
+                .thenComparingInt(p -> p.placed().y())
+                .thenComparingInt(p -> p.placed().x()));
+        return out;
+    }
+
+    private static PageText findPlaced(List<PageText> texts,
+                                       String needle) {
+        return texts.stream()
+                .filter(p -> p.placed().text().contains(needle))
+                .findFirst().orElseThrow(() -> new AssertionError(
+                        "missing placed text: " + needle + " in "
+                                + texts));
+    }
+
+    private static void assertSameFooterRow(String engine,
+                                            PageText label,
+                                            PageText value) {
+        assertEquals(label.page(), value.page(),
+                engine + " footer label/value page");
+        assertTrue(Math.abs(label.placed().y()
+                        - value.placed().y()) <= 1,
+                engine + " footer y label=" + label + " value="
+                        + value);
+        assertTrue(Math.abs(label.placed().height()
+                        - value.placed().height()) <= 1,
+                engine + " footer height label=" + label
+                        + " value=" + value);
+        assertTrue(Math.abs(label.placed().y()
+                        + label.placed().height()
+                        - value.placed().y()
+                        - value.placed().height()) <= 1,
+                engine + " footer bottom label=" + label
+                        + " value=" + value);
+    }
+
     private static long countOccurrences(String text, String needle) {
         return Pattern.compile(Pattern.quote(needle))
                 .matcher(text).results().count();
     }
 
-    private static int overlapPairs(JasperPrint print) {
-        int pairs = 0;
+    private static List<String> overlappingPairs(
+            JasperPrint print) {
+        List<String> pairs = new ArrayList<>();
         for (var page : print.getPages()) {
             List<PlacedText> texts = new ArrayList<>();
             collectPlaced(page.getElements(), 0, 0, texts);
@@ -491,12 +550,18 @@ class ReportDynamicJasperEngineTest {
                             b.y() + b.height())
                             - Math.max(a.y(), b.y());
                     if (overlapX > 2 && overlapY > 2) {
-                        pairs++;
+                        pairs.add(a + " <> " + b
+                                + " overlap=" + overlapX + "x"
+                                + overlapY);
                     }
                 }
             }
         }
         return pairs;
+    }
+
+    private static int overlapPairs(JasperPrint print) {
+        return overlappingPairs(print).size();
     }
 
     private static String pdfText(byte[] pdf) throws Exception {
@@ -525,6 +590,220 @@ class ReportDynamicJasperEngineTest {
             }
         }
         return sb.toString();
+    }
+
+
+    private record XlsxCell(int row, int column, String ref,
+                            String text) {
+    }
+
+    private record XlsxRow(int index, double height,
+                           List<XlsxCell> cells) {
+        boolean contains(String needle) {
+            return cells.stream().anyMatch(
+                    c -> c.text() != null
+                            && c.text().contains(needle));
+        }
+    }
+
+    private record DocxRow(List<String> texts,
+                           List<Integer> gridSpans, int height) {
+        boolean contains(String needle) {
+            return texts.stream().anyMatch(
+                    t -> t != null && t.contains(needle));
+        }
+    }
+
+    private static Map<String, String> zipEntries(byte[] zip)
+            throws Exception {
+        Map<String, String> out = new HashMap<>();
+        try (ZipInputStream in = new ZipInputStream(
+                new ByteArrayInputStream(zip))) {
+            ZipEntry entry;
+            while ((entry = in.getNextEntry()) != null) {
+                if (entry.getName().endsWith(".xml")) {
+                    out.put(entry.getName(), new String(
+                            in.readAllBytes(),
+                            StandardCharsets.UTF_8));
+                }
+            }
+        }
+        return out;
+    }
+
+    private static Document xml(String text) throws Exception {
+        DocumentBuilderFactory factory =
+                DocumentBuilderFactory.newInstance();
+        factory.setNamespaceAware(true);
+        factory.setFeature(
+                "http://apache.org/xml/features/disallow-doctype-decl",
+                true);
+        return factory.newDocumentBuilder().parse(
+                new ByteArrayInputStream(
+                        text.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    private static String elementText(Element element) {
+        StringBuilder out = new StringBuilder();
+        NodeList texts = element.getElementsByTagNameNS("*", "t");
+        for (int i = 0; i < texts.getLength(); i++) {
+            out.append(texts.item(i).getTextContent());
+        }
+        return out.toString();
+    }
+
+    private static int columnIndex(String ref) {
+        int column = 0;
+        for (char c : ref.toCharArray()) {
+            if (!Character.isLetter(c)) {
+                break;
+            }
+            column = column * 26 + (Character.toUpperCase(c) - 'A' + 1);
+        }
+        return column;
+    }
+
+    private static List<XlsxRow> xlsxRows(byte[] xlsx)
+            throws Exception {
+        Map<String, String> entries = zipEntries(xlsx);
+        List<String> shared = new ArrayList<>();
+        String sharedXml = entries.get("xl/sharedStrings.xml");
+        if (sharedXml != null) {
+            NodeList items = xml(sharedXml)
+                    .getElementsByTagNameNS("*", "si");
+            for (int i = 0; i < items.getLength(); i++) {
+                shared.add(elementText((Element) items.item(i)));
+            }
+        }
+        String sheetName = entries.keySet().stream()
+                .filter(name -> name.startsWith("xl/worksheets/")
+                        && name.endsWith(".xml"))
+                .sorted().findFirst().orElseThrow();
+        Document sheet = xml(entries.get(sheetName));
+        List<XlsxRow> rows = new ArrayList<>();
+        NodeList rowNodes = sheet.getElementsByTagNameNS("*", "row");
+        for (int i = 0; i < rowNodes.getLength(); i++) {
+            Element row = (Element) rowNodes.item(i);
+            int index = Integer.parseInt(row.getAttribute("r"));
+            double height = row.hasAttribute("ht")
+                    ? Double.parseDouble(row.getAttribute("ht")) : 0;
+            List<XlsxCell> cells = new ArrayList<>();
+            NodeList cellNodes =
+                    row.getElementsByTagNameNS("*", "c");
+            for (int j = 0; j < cellNodes.getLength(); j++) {
+                Element cell = (Element) cellNodes.item(j);
+                String ref = cell.getAttribute("r");
+                String type = cell.getAttribute("t");
+                String text = "";
+                NodeList values =
+                        cell.getElementsByTagNameNS("*", "v");
+                if ("inlineStr".equals(type)) {
+                    text = elementText(cell);
+                } else if (values.getLength() > 0) {
+                    String raw = values.item(0).getTextContent();
+                    text = "s".equals(type)
+                            ? shared.get(Integer.parseInt(raw))
+                            : raw;
+                }
+                cells.add(new XlsxCell(index, columnIndex(ref),
+                        ref, text));
+            }
+            rows.add(new XlsxRow(index, height, cells));
+        }
+        return rows;
+    }
+
+    private static List<String> xlsxMerges(byte[] xlsx)
+            throws Exception {
+        Map<String, String> entries = zipEntries(xlsx);
+        String sheetName = entries.keySet().stream()
+                .filter(name -> name.startsWith("xl/worksheets/")
+                        && name.endsWith(".xml"))
+                .sorted().findFirst().orElseThrow();
+        NodeList merges = xml(entries.get(sheetName))
+                .getElementsByTagNameNS("*", "mergeCell");
+        List<String> out = new ArrayList<>();
+        for (int i = 0; i < merges.getLength(); i++) {
+            out.add(((Element) merges.item(i))
+                    .getAttribute("ref"));
+        }
+        return out;
+    }
+
+    private static int mergeSpan(String ref) {
+        String[] parts = ref.split(":");
+        return parts.length == 2
+                ? columnIndex(parts[1]) - columnIndex(parts[0]) + 1
+                : 1;
+    }
+
+    private static List<DocxRow> docxRows(byte[] docx)
+            throws Exception {
+        String document = zipEntries(docx).get("word/document.xml");
+        Document xml = xml(document);
+        List<DocxRow> rows = new ArrayList<>();
+        NodeList rowNodes = xml.getElementsByTagNameNS("*", "tr");
+        for (int i = 0; i < rowNodes.getLength(); i++) {
+            Element row = (Element) rowNodes.item(i);
+            int height = 0;
+            NodeList heights =
+                    row.getElementsByTagNameNS("*", "trHeight");
+            if (heights.getLength() > 0) {
+                String val = ((Element) heights.item(0))
+                        .getAttributeNS(
+                                "http://schemas.openxmlformats.org/"
+                                        + "wordprocessingml/2006/main",
+                                "val");
+                if (val == null || val.isBlank()) {
+                    val = ((Element) heights.item(0))
+                            .getAttribute("w:val");
+                }
+                if (val != null && !val.isBlank()) {
+                    height = Integer.parseInt(val);
+                }
+            }
+            List<String> texts = new ArrayList<>();
+            List<Integer> spans = new ArrayList<>();
+            NodeList cells = row.getElementsByTagNameNS("*", "tc");
+            for (int j = 0; j < cells.getLength(); j++) {
+                Element cell = (Element) cells.item(j);
+                // Nested tables repeat cells in descendant search;
+                // footer rows are top-level in these exports.
+                texts.add(elementText(cell));
+                int span = 1;
+                NodeList gridSpans =
+                        cell.getElementsByTagNameNS("*", "gridSpan");
+                if (gridSpans.getLength() > 0) {
+                    String val = ((Element) gridSpans.item(0))
+                            .getAttributeNS(
+                                    "http://schemas.openxmlformats.org/"
+                                            + "wordprocessingml/2006/main",
+                                    "val");
+                    if (val == null || val.isBlank()) {
+                        val = ((Element) gridSpans.item(0))
+                                .getAttribute("w:val");
+                    }
+                    if (val != null && !val.isBlank()) {
+                        span = Integer.parseInt(val);
+                    }
+                }
+                spans.add(span);
+            }
+            rows.add(new DocxRow(texts, spans, height));
+        }
+        return rows;
+    }
+
+    private static Map<String, Object> tableOf(
+            Map<String, Object> def) {
+        for (Map<String, Object> band : bandsOf(def)) {
+            for (Map<String, Object> element : elementsOf(band)) {
+                if ("TABLE".equals(element.get("type"))) {
+                    return mapOf(element.get("table"));
+                }
+            }
+        }
+        throw new AssertionError("no table in " + def);
     }
 
     // ---------- oracle ----------
@@ -565,7 +844,7 @@ class ReportDynamicJasperEngineTest {
                     engine + " grand total");
             assertTrue(text.contains("TỔNG CỘNG"), engine);
             assertEquals(0, overlapPairs(print),
-                    engine + " overlap");
+                    engine + " overlap " + overlappingPairs(print));
             // Column header repeats on every page.
             for (String page : pageTexts(print)) {
                 assertTrue(page.contains("Tên hàng"),
@@ -662,6 +941,383 @@ class ReportDynamicJasperEngineTest {
                 renderer.render(withEngine(plDef(), "DYNAMICJASPER"),
                         rows, Map.of(),
                         JasperReportRenderer.Format.PDF));
+    }
+
+    @Test
+    void footerRowGeometryAndClosingOrderDifferential()
+            throws Exception {
+        List<Map<String, Object>> rows = masterRows(3, 4);
+        // Long final customer forces the Cộng label to wrap; every
+        // footer cell must still share one row height/geometry.
+        for (Map<String, Object> row : rows) {
+            if ("Khách hàng 3".equals(row.get("customer"))) {
+                row.put("customer",
+                        "Khách hàng 3 với tên rất dài để nhãn Cộng"
+                                + " phải xuống dòng trong ô chân bảng");
+            }
+        }
+        for (String engine : List.of("FLATTEN", "NATIVE",
+                "DYNAMICJASPER")) {
+            Map<String, Object> def = withEngine(plDef(), engine);
+            JasperPrint print = renderer.fill(def, rows, Map.of());
+            List<PageText> placed = placedByPage(print);
+            PageText lastDetail = findPlaced(placed, "SKU-003-004");
+            PageText subtotalLabel = findPlaced(placed,
+                    "Cộng Khách hàng 3");
+            PageText grandLabel = findPlaced(placed, "TỔNG CỘNG");
+            List<PageText> notes = placed.stream()
+                    .filter(p -> p.placed().text().contains(
+                            "Ghi chú: giao trong giờ hành chính"))
+                    .toList();
+            assertEquals(3, notes.size(), engine + " notes " + notes);
+            PageText finalNote = notes.get(notes.size() - 1);
+            int detailAt = placed.indexOf(lastDetail);
+            int subtotalAt = placed.indexOf(subtotalLabel);
+            int grandAt = placed.indexOf(grandLabel);
+            int noteAt = placed.indexOf(finalNote);
+            assertTrue(detailAt < subtotalAt
+                            && subtotalAt < grandAt
+                            && grandAt < noteAt,
+                    engine + " closing order detail=" + detailAt
+                            + " subtotal=" + subtotalAt
+                            + " grand=" + grandAt + " note=" + noteAt
+                            + " placed=" + placed);
+            // Intermediate group notes stay with their own group.
+            PageText firstSubtotal = findPlaced(placed,
+                    "Cộng Khách hàng 1");
+            PageText secondMaster = placed.stream()
+                    .filter(p -> p.placed().text().contains(
+                            "Khách hàng 2")
+                            && !p.placed().text().contains("Cộng"))
+                    .findFirst().orElseThrow();
+            assertTrue(placed.indexOf(firstSubtotal)
+                            < placed.indexOf(notes.get(0))
+                            && placed.indexOf(notes.get(0))
+                            < placed.indexOf(secondMaster),
+                    engine + " intermediate note order " + placed);
+            PageText subtotalValue = placed.stream()
+                    .filter(p -> p.page() == subtotalLabel.page()
+                            && Math.abs(p.placed().y()
+                                    - subtotalLabel.placed().y())
+                                    <= 2
+                            && p.placed().x()
+                                    > subtotalLabel.placed().x()
+                            && p.placed().text().contains("10.000"))
+                    .findFirst().orElseThrow(() -> new AssertionError(
+                            engine + " subtotal value beside label: "
+                                    + placed));
+            PageText grandValue = placed.stream()
+                    .filter(p -> p.page() == grandLabel.page()
+                            && Math.abs(p.placed().y()
+                                    - grandLabel.placed().y()) <= 2
+                            && p.placed().x()
+                                    > grandLabel.placed().x()
+                            && p.placed().text().contains("30.000"))
+                    .findFirst().orElseThrow(() -> new AssertionError(
+                            engine + " grand value beside label: "
+                                    + placed));
+            assertSameFooterRow(engine, subtotalLabel, subtotalValue);
+            assertSameFooterRow(engine, grandLabel, grandValue);
+            assertEquals(grandLabel.page(), finalNote.page(),
+                    engine + " final note same page as grand total"
+                            + " grand=" + grandLabel
+                            + " note=" + finalNote);
+            assertTrue(finalNote.placed().y()
+                            - (grandLabel.placed().y()
+                                    + grandLabel.placed().height())
+                            <= 4,
+                    engine + " no blank row between grand total"
+                            + " and final note grand=" + grandLabel
+                            + " note=" + finalNote);
+            assertEquals(0, overlapPairs(print),
+                    engine + " overlap " + overlappingPairs(print));
+
+            byte[] pdfBytes = renderer.render(def, rows, Map.of(),
+                    JasperReportRenderer.Format.PDF);
+            String pdf = pdfText(pdfBytes);
+            assertTrue(pdf.lastIndexOf("Cộng Khách hàng 3")
+                            < pdf.indexOf("TỔNG CỘNG")
+                            && pdf.indexOf("TỔNG CỘNG")
+                            < pdf.lastIndexOf(
+                                    "Ghi chú: giao trong giờ"),
+                    engine + " PDF closing order: " + pdf);
+            byte[] xlsxBytes = renderer.render(def, rows, Map.of(),
+                    JasperReportRenderer.Format.XLSX);
+            List<XlsxRow> xlsxRows = xlsxRows(xlsxBytes);
+            XlsxRow xlsxDetail = xlsxRows.stream()
+                    .filter(r -> r.contains("SKU-003-004"))
+                    .findFirst().orElseThrow();
+            XlsxRow xlsxSubtotal = xlsxRows.stream()
+                    .filter(r -> r.contains("Cộng Khách hàng 3"))
+                    .findFirst().orElseThrow();
+            XlsxRow xlsxGrand = xlsxRows.stream()
+                    .filter(r -> r.contains("TỔNG CỘNG"))
+                    .findFirst().orElseThrow();
+            XlsxRow xlsxNote = xlsxRows.stream()
+                    .filter(r -> r.contains(
+                            "Ghi chú: giao trong giờ"))
+                    .reduce((a, b) -> b).orElseThrow();
+            assertTrue(xlsxDetail.index() < xlsxSubtotal.index()
+                            && xlsxSubtotal.index()
+                                    < xlsxGrand.index()
+                            && xlsxGrand.index() < xlsxNote.index(),
+                    engine + " XLSX closing row order detail="
+                            + xlsxDetail + " subtotal=" + xlsxSubtotal
+                            + " grand=" + xlsxGrand
+                            + " note=" + xlsxNote);
+            assertTrue(xlsxSubtotal.contains("10000")
+                            || xlsxSubtotal.contains("10.000"),
+                    engine + " XLSX subtotal label/value same row "
+                            + xlsxSubtotal);
+            assertTrue(xlsxGrand.contains("30000")
+                            || xlsxGrand.contains("30.000"),
+                    engine + " XLSX grand label/value same row "
+                            + xlsxGrand);
+            assertTrue(xlsxSubtotal.height()
+                            >= xlsxGrand.height() + 8,
+                    engine + " XLSX wrapped subtotal row height "
+                            + xlsxSubtotal + " grand=" + xlsxGrand);
+            List<String> merges = xlsxMerges(xlsxBytes);
+            assertTrue(merges.stream().anyMatch(ref ->
+                            ref.startsWith(xlsxSubtotal.cells()
+                                    .stream()
+                                    .filter(c -> c.text() != null
+                                            && c.text().contains(
+                                                    "Cộng Khách hàng 3"))
+                                    .findFirst().orElseThrow().ref()
+                                    + ":")
+                                    && mergeSpan(ref) >= 3),
+                    engine + " XLSX subtotal label merge " + merges);
+            assertTrue(merges.stream().anyMatch(ref ->
+                            ref.startsWith(xlsxGrand.cells().stream()
+                                    .filter(c -> c.text() != null
+                                            && c.text().contains(
+                                                    "TỔNG CỘNG"))
+                                    .findFirst().orElseThrow().ref()
+                                    + ":")
+                                    && mergeSpan(ref) >= 3),
+                    engine + " XLSX grand label merge " + merges);
+
+            byte[] docxBytes = renderer.render(def, rows, Map.of(),
+                    JasperReportRenderer.Format.DOCX);
+            String docx = zipText(docxBytes);
+            assertTrue(docx.lastIndexOf("Cộng Khách hàng 3")
+                            < docx.indexOf("TỔNG CỘNG")
+                            && docx.indexOf("TỔNG CỘNG")
+                            < docx.lastIndexOf(
+                                    "Ghi chú: giao trong giờ"),
+                    engine + " DOCX closing order");
+            List<DocxRow> docxRows = docxRows(docxBytes);
+            // DOCX exporter nests a table per native-table cell, so
+            // descendant rows include single-cell sub-rows; the
+            // footer row is the one carrying label and value.
+            int docxDetail = -1;
+            int docxSubtotal = -1;
+            int docxGrand = -1;
+            int docxNote = -1;
+            for (int i = 0; i < docxRows.size(); i++) {
+                DocxRow row = docxRows.get(i);
+                if (row.contains("SKU-003-004")) {
+                    docxDetail = i;
+                }
+                if (row.contains("Cộng Khách hàng 3")
+                        && (row.contains("10.000")
+                                || row.contains("10000"))) {
+                    docxSubtotal = i;
+                }
+                if (row.contains("TỔNG CỘNG")
+                        && (row.contains("30.000")
+                                || row.contains("30000"))) {
+                    docxGrand = i;
+                }
+                if (row.contains("Ghi chú: giao trong giờ")) {
+                    docxNote = i;
+                }
+            }
+            assertTrue(docxDetail >= 0
+                            && docxDetail < docxSubtotal
+                            && docxSubtotal < docxGrand
+                            && docxGrand < docxNote,
+                    engine + " DOCX closing row order detail="
+                            + docxDetail + " subtotal=" + docxSubtotal
+                            + " grand=" + docxGrand + " note="
+                            + docxNote + " rows=" + docxRows);
+            assertTrue(docxRows.get(docxSubtotal).contains("10.000")
+                            || docxRows.get(docxSubtotal)
+                                    .contains("10000"),
+                    engine + " DOCX subtotal label/value same row "
+                            + docxRows.get(docxSubtotal));
+            assertTrue(docxRows.get(docxGrand).contains("30.000")
+                            || docxRows.get(docxGrand)
+                                    .contains("30000"),
+                    engine + " DOCX grand label/value same row "
+                            + docxRows.get(docxGrand));
+            assertTrue(docxRows.get(docxSubtotal).gridSpans()
+                            .stream().anyMatch(span -> span >= 2),
+                    engine + " DOCX subtotal label gridSpan "
+                            + docxRows.get(docxSubtotal));
+            assertTrue(docxRows.get(docxGrand).gridSpans()
+                            .stream().anyMatch(span -> span >= 2),
+                    engine + " DOCX grand label gridSpan "
+                            + docxRows.get(docxGrand));
+            Path evidence = Path.of("target",
+                    "dynamicjasper-evidence");
+            Files.createDirectories(evidence);
+            String slug = engine.toLowerCase(java.util.Locale.ROOT);
+            Files.write(evidence.resolve(
+                    "footer-fixed-" + slug + ".pdf"), pdfBytes);
+            Files.write(evidence.resolve(
+                    "footer-fixed-" + slug + ".xlsx"), xlsxBytes);
+            Files.write(evidence.resolve(
+                    "footer-fixed-" + slug + ".docx"), docxBytes);
+        }
+    }
+
+
+    @Test
+    void oneGroupFooterDifferential() throws Exception {
+        List<Map<String, Object>> rows = masterRows(1, 4);
+        for (String engine : List.of("FLATTEN", "NATIVE",
+                "DYNAMICJASPER")) {
+            JasperPrint print = renderer.fill(
+                    withEngine(masterDef(), engine), rows, Map.of());
+            String text = allText(print);
+            assertFalse(text.contains("Cộng Khách hàng 1"),
+                    engine + " one-group duplicate subtotal: " + text);
+            List<PageText> placed = placedByPage(print);
+            PageText grand = findPlaced(placed, "TỔNG CỘNG");
+            PageText note = findPlaced(placed,
+                    "Ghi chú: giao trong giờ hành chính");
+            assertTrue(placed.indexOf(grand)
+                            < placed.indexOf(note),
+                    engine + " one-group grand before note " + placed);
+            assertEquals(0, overlapPairs(print),
+                    engine + " one-group overlap "
+                            + overlappingPairs(print));
+
+            Map<String, Object> noGrand = withEngine(masterDef(),
+                    engine);
+            for (Map<String, Object> column
+                    : listOf(tableOf(noGrand).get("columns"))) {
+                column.remove("footerExpression");
+            }
+            JasperPrint noGrandPrint = renderer.fill(noGrand, rows,
+                    Map.of());
+            String noGrandText = allText(noGrandPrint);
+            assertTrue(noGrandText.contains("Cộng Khách hàng 1"),
+                    engine + " subtotal without grand total: "
+                            + noGrandText);
+            assertFalse(noGrandText.contains("TỔNG CỘNG"),
+                    engine + " unexpected grand total: "
+                            + noGrandText);
+            assertEquals(0, overlapPairs(noGrandPrint),
+                    engine + " no-grand overlap "
+                            + overlappingPairs(noGrandPrint));
+        }
+    }
+
+    @Test
+    void footerSpacingSpanAndLongNoteDifferential()
+            throws Exception {
+        List<Map<String, Object>> rows = masterRows(2, 4);
+        for (Map<String, Object> row : rows) {
+            if ("Khách hàng 2".equals(row.get("customer"))) {
+                row.put("customer",
+                        "Khách hàng 2 với tên rất dài để nhãn Cộng"
+                                + " phải xuống dòng trong ô chân bảng");
+            }
+        }
+        String longNote = "Ghi chú: giao trong giờ hành chính,"
+                + " kiểm tra đủ chứng từ, ký nhận từng kiện hàng"
+                + " và báo lại ngay nếu số lượng thực nhận khác"
+                + " với bảng kê này trước khi xe rời kho.";
+        for (String engine : List.of("FLATTEN", "NATIVE",
+                "DYNAMICJASPER")) {
+            Map<String, Object> def = withEngine(masterDef(), engine);
+            Map<String, Object> table = tableOf(def);
+            table.put("style", Map.of("footerSpacingMm", 3));
+            table.put("rows", Map.of(
+                    "groupFooter", Map.of("minHeightMm", 9),
+                    "footer", Map.of("minHeightMm", 9)));
+            table.put("groupFooterLabel", Map.of("text", "Cộng",
+                    "colSpan", 2, "align", "LEFT"));
+            table.put("footerLabel", Map.of("text", "TỔNG CỘNG",
+                    "colSpan", 2, "align", "LEFT"));
+            for (Map<String, Object> band : bandsOf(def)) {
+                if ("GROUP_FOOTER".equals(band.get("type"))) {
+                    elementsOf(band).get(0).put("text", longNote);
+                }
+            }
+            JasperPrint print = renderer.fill(def, rows, Map.of());
+            List<PageText> placed = placedByPage(print);
+            PageText subtotal = findPlaced(placed,
+                    "Cộng Khách hàng 2");
+            PageText grand = findPlaced(placed, "TỔNG CỘNG");
+            List<PageText> notes = placed.stream()
+                    .filter(p -> p.placed().text().contains(
+                            "Ghi chú: giao trong giờ"))
+                    .toList();
+            assertEquals(2, notes.size(),
+                    engine + " long notes " + notes
+                            + " placed=" + placed);
+            assertTrue(placed.indexOf(subtotal)
+                            < placed.indexOf(grand)
+                            && placed.indexOf(grand)
+                                    < placed.indexOf(
+                                            notes.get(1)),
+                    engine + " spacing/span closing order " + placed);
+            PageText subtotalValue = placed.stream()
+                    .filter(p -> p.page() == subtotal.page()
+                            && Math.abs(p.placed().y()
+                                    - subtotal.placed().y()) <= 2
+                            && p.placed().text().contains("10.000"))
+                    .findFirst().orElseThrow();
+            PageText grandValue = placed.stream()
+                    .filter(p -> p.page() == grand.page()
+                            && Math.abs(p.placed().y()
+                                    - grand.placed().y()) <= 2
+                            && p.placed().text().contains("20.000"))
+                    .findFirst().orElseThrow();
+            assertSameFooterRow(engine, subtotal, subtotalValue);
+            assertSameFooterRow(engine, grand, grandValue);
+            assertEquals(0, overlapPairs(print),
+                    engine + " spacing/span/long-note overlap "
+                            + overlappingPairs(print));
+        }
+    }
+
+    @Test
+    void footerClosingOrderAcrossPagesDifferential()
+            throws Exception {
+        List<Map<String, Object>> rows = masterRows(3, 30);
+        for (String engine : List.of("FLATTEN", "NATIVE",
+                "DYNAMICJASPER")) {
+            JasperPrint print = renderer.fill(
+                    withEngine(masterDef(), engine), rows, Map.of());
+            List<PageText> placed = placedByPage(print);
+            PageText detail = findPlaced(placed, "SKU-003-030");
+            PageText subtotal = findPlaced(placed,
+                    "Cộng Khách hàng 3");
+            PageText grand = findPlaced(placed, "TỔNG CỘNG");
+            List<PageText> notes = placed.stream()
+                    .filter(p -> p.placed().text().contains(
+                            "Ghi chú: giao trong giờ"))
+                    .toList();
+            assertEquals(3, notes.size(),
+                    engine + " page-break notes " + notes);
+            assertTrue(placed.indexOf(detail)
+                            < placed.indexOf(subtotal)
+                            && placed.indexOf(subtotal)
+                                    < placed.indexOf(grand)
+                            && placed.indexOf(grand)
+                                    < placed.indexOf(
+                                            notes.get(2)),
+                    engine + " page-break closing order pages="
+                            + print.getPages().size() + " " + placed);
+            assertEquals(0, overlapPairs(print),
+                    engine + " page-break overlap "
+                            + overlappingPairs(print));
+        }
     }
 
     @Test

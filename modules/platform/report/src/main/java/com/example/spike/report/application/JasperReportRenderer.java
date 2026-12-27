@@ -912,6 +912,9 @@ public final class JasperReportRenderer {
                     .JasperDesignCompiler
                     .groupCountParameter(groupKey),
                     (int) Math.min(Integer.MAX_VALUE, distinct));
+            params.put(com.example.spike.report.domain
+                    .JasperDesignCompiler.TOTAL_ROWS_PARAMETER,
+                    rows == null ? 0 : rows.size());
         }
         // Renderer-owned DynamicJasper CustomExpression objects;
         // merged after client parameters so they cannot be
@@ -920,6 +923,11 @@ public final class JasperReportRenderer {
         // default) into that map, which would print vi-VN money
         // with comma grouping in footer variables.
         params.putAll(compiled.fillParameters());
+        if (!groupDefs.isEmpty()) {
+            params.put(com.example.spike.report.domain
+                    .JasperDesignCompiler.TOTAL_ROWS_PARAMETER,
+                    rows == null ? 0 : rows.size());
+        }
         params.put(JRParameter.REPORT_LOCALE,
                 Locale.forLanguageTag(locale));
         params.put(JRParameter.REPORT_TIME_ZONE,

@@ -212,6 +212,50 @@ public final class ReportContentProfile {
                                 masked, groups, variables));
             }
         }
+        // Footer label geometry: "Cộng <group value>" wraps inside
+        // its authored colSpan, so every compiler needs the widest
+        // real group value even when the group field is not itself
+        // a table column. Synthetic profile entries keep that
+        // measurement in the same content contract; masked group
+        // fields profile as *** only.
+        Map<String, Object> groupLabel = map(
+                table.get("groupFooterLabel"));
+        String labelText = str(groupLabel.get("text"));
+        for (Map<String, Object> group : groups) {
+            String groupKey = str(group.get("key"));
+            String field = str(group.get("field"));
+            if (groupKey == null || field == null) {
+                continue;
+            }
+            double desired = 0;
+            if (masked.contains(field)) {
+                desired = ReportTextMetrics.widthMm(
+                        (labelText == null ? "" : labelText + " ")
+                                + "***", true, FONT_PT)
+                        + paddingMm;
+            } else {
+                for (Map<String, Object> row : sample) {
+                    Object value = row.get(field);
+                    String text = value == null
+                            || String.valueOf(value).isBlank()
+                            ? "(Không có giá trị)"
+                            : String.valueOf(value);
+                    String label = labelText == null ? text
+                            : labelText.contains("{group}")
+                                    ? labelText.replace("{group}",
+                                            text)
+                                    : labelText + " " + text;
+                    desired = Math.max(desired,
+                            ReportTextMetrics.widthMm(label, true,
+                                    FONT_PT) + paddingMm);
+                }
+            }
+            if (desired > 0) {
+                byColumn.put("__group_label:" + groupKey,
+                        new ColumnContent(round1(desired),
+                                round1(desired), false));
+            }
+        }
         out.put(str(element.get("key")), byColumn);
     }
 

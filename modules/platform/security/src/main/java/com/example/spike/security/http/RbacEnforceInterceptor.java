@@ -225,7 +225,11 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
                         List.of("design:model:update"));
             }
             if (path.endsWith("/preview/sample")
-                    || path.endsWith("/validate")) {
+                    || path.endsWith("/validate")
+                    || path.contains("/jrxml/")) {
+                // JRXML la tep thiet ke (cau truc/expression), khong
+                // phai du lieu: quyen designer update; import con
+                // khoa admin o controller.
                 return new Route(RbacSurface.DESIGN,
                         "report:report:update", designWrite,
                         "access-modeling-write",

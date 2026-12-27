@@ -76,7 +76,8 @@ import {
   REPORT_FONT_FAMILIES, REPORT_PERMISSION_ACTIONS,
   VARIABLE_CALCULATIONS, VARIABLE_EVALUATION_TIMES,
   VARIABLE_SCOPES,
-  mm, pageSizeMm, printableHeightMm, printableWidthMm, tableCellCss,
+  mm, pageSizeMm, printableHeightMm, printableWidthMm,
+  reportFontCss, tableCellCss,
   tableStyleOf,
   type ElementType, type Expression, type ReportBand,
   type ColumnGroup, type ReportDefinition, type ReportElement,
@@ -154,6 +155,14 @@ export type ReportDesignerProps = {
   /** Version history from the report store (server RBAC/audit);
    *  absent hides the history button. Read-only: no restore here. */
   onLoadVersions?: () => Promise<{ version: number; status: string }[]>;
+  /** Generated JasperReports JRXML for the current definition. */
+  onLoadJrxml?: (def: ReportDefinition) => Promise<string>;
+  /** Admin JRXML import preview; host applies any returned
+   *  canonical definition. */
+  onImportJrxml?: (jrxml: string) => Promise<{
+    definition: ReportDefinition | null;
+    losses: string[]; findings: string[];
+  }>;
 };
 
 type Mode = "design" | "pageless" | "preview";
@@ -210,7 +219,7 @@ function footerSample(def: ReportDefinition, column: {
 
 export default function ReportDesigner({
   value, onChange, onPreview, onSamplePreview, onExport, onPrint, onSave,
-  onPublish,
+  onPublish, onLoadJrxml, onImportJrxml,
   dirty = false, saving = false, readOnly = false,
   permissionDenied = false,
   previewUrl = null, previewLoading = false, previewError = null,
@@ -283,6 +292,10 @@ export default function ReportDesigner({
   const [exportFormat, setExportFormat] =
     useState<ReportExportFormat>("PDF");
   const [exportOpen, setExportOpen] = useState(false);
+  const [jrxmlOpen, setJrxmlOpen] = useState(false);
+  const [jrxmlText, setJrxmlText] = useState("");
+  const [jrxmlNotes, setJrxmlNotes] = useState<string[]>([]);
+  const [jrxmlBusy, setJrxmlBusy] = useState(false);
   const [sampleText, setSampleText] = useState("");
   const [sampleRows, setSampleRows] =
     useState<Record<string, unknown>[] | null>(null);
@@ -1579,6 +1592,13 @@ export default function ReportDesigner({
           onClick={() => setExportOpen(true)}>
           {t('reportDesigner.export')}
         </Button>
+        {onLoadJrxml && (
+          <Button size="small" icon={<FileTextOutlined aria-hidden />}
+            disabled={permissionDenied}
+            onClick={() => { setJrxmlOpen(true); setJrxmlNotes([]); }}>
+            {t('reportDesigner.jrxml')}
+          </Button>
+        )}
         {onLoadVersions && iconBtn(
           t('reportDesigner.versionHistory'),
           <HistoryOutlined aria-hidden />, () => {
@@ -3584,6 +3604,18 @@ export default function ReportDesigner({
                     onChange={(v) => patchTableStyle({
                       cellPaddingVerticalPt: v ?? 2 })} />
                 ))}
+                {propRow(t('reportDesigner.fontFamily'), (
+                  <Select size="small" className="rd-grow"
+                    disabled={locked}
+                    aria-label={t('reportDesigner.fontFamily')}
+                    value={tStyle.fontFamily}
+                    options={REPORT_FONT_FAMILIES.map((family) => ({
+                      value: family, label: family,
+                      style: { fontFamily: reportFontCss(family) },
+                    }))}
+                    onChange={(fontFamily) =>
+                      patchTableStyle({ fontFamily })} />
+                ))}
                 <div className="rd-prop-subhead">
                   {t("reportTable.structure")}
                 </div>
@@ -3656,8 +3688,6 @@ export default function ReportDesigner({
                     options={[
                       { value: "PREVENT",
                         label: t("reportTable.rowSplitPrevent") },
-                      { value: "ALLOW",
-                        label: t("reportTable.rowSplitAllow") },
                     ]}
                     onChange={(splitPolicy) => patchTable({ rows: {
                       ...primary.table!.rows,
@@ -6234,6 +6264,67 @@ export default function ReportDesigner({
             </p>
           )}
         </div>
+      </Modal>
+      <Modal centered width={760} open={jrxmlOpen}
+        title={t('reportDesigner.jrxmlTitle')}
+        onCancel={() => setJrxmlOpen(false)}
+        footer={[
+          <Button key="close" onClick={() => setJrxmlOpen(false)}>
+            {t('reportDesigner.cancel')}
+          </Button>,
+          <Button key="view" loading={jrxmlBusy}
+            onClick={() => {
+              if (!onLoadJrxml) return;
+              setJrxmlBusy(true);
+              onLoadJrxml(value).then(setJrxmlText)
+                .catch(() => setJrxmlNotes([
+                  t('reportDesigner.jrxmlHint')]))
+                .finally(() => setJrxmlBusy(false));
+            }}>
+            {t('reportDesigner.jrxmlView')}
+          </Button>,
+          <Button key="download" type="primary"
+            icon={<DownloadOutlined aria-hidden />}
+            disabled={!jrxmlText}
+            onClick={() => {
+              const url = URL.createObjectURL(new Blob(
+                [jrxmlText], { type: "application/xml" }));
+              const link = document.createElement("a");
+              link.href = url;
+              link.download = `${value.key}.jrxml`;
+              link.click();
+              window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+            }}>
+            {t('reportDesigner.jrxmlDownload')}
+          </Button>,
+        ]}>
+        <p>{t('reportDesigner.jrxmlHint')}</p>
+        <Input.TextArea readOnly value={jrxmlText} rows={16}
+          aria-label={t('reportDesigner.jrxmlTitle')} />
+        {jrxmlNotes.map((note) => (
+          <p key={note} role="note">{note}</p>
+        ))}
+        {onImportJrxml && (
+          <label>
+            <span>{t('reportDesigner.jrxmlImport')}</span>
+            <input type="file" accept=".jrxml,.xml" disabled={jrxmlBusy}
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (!file) return;
+                setJrxmlBusy(true);
+                file.text()
+                  .then((text) => onImportJrxml(text))
+                  .then((result) => {
+                    setJrxmlNotes([
+                      ...result.losses, ...result.findings]);
+                    if (result.definition) setJrxmlOpen(false);
+                  })
+                  .catch(() => setJrxmlNotes([
+                    t('reportDesigner.jrxmlHint')]))
+                  .finally(() => setJrxmlBusy(false));
+              }} />
+          </label>
+        )}
       </Modal>
       <Modal open={templatePending != null} title={t('reportDesigner.applyTemplate')}
         okText={t('reportDesigner.apply')} cancelText={t('reportDesigner.cancel')}

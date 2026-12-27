@@ -191,7 +191,7 @@ public final class ReportDefinitionValidator {
                 "schemaVersion", "key", "name", "description",
                 "locale", "page", "dataset", "parameters",
                 "styles", "groups", "variables", "bands",
-                "layout", "views", "permissions", "version",
+                "layout", "views", "permissions", "version", "defaultFontFamily",
                 "status", "contentHash"), "$",
                 "REPORT_DEFINITION_PROPS");
         validateLayout(ctx, definition);
@@ -201,6 +201,13 @@ public final class ReportDefinitionValidator {
         }
         collectKeys(ctx, list(definition.get("styles")), "$.styles", ctx.styles);
         validateStyles(ctx, list(definition.get("styles")));
+        Object defaultFont = definition.get("defaultFontFamily");
+        if (defaultFont != null
+                && !ReportFonts.isRegistered(str(defaultFont))) {
+            ctx.error("REPORT_STYLE_FONT_FAMILY",
+                    "$.defaultFontFamily",
+                    "Kiểu chữ không thuộc danh sách phông đóng gói cho phép");
+        }
         validatePermissions(ctx, definition.get("permissions"));
         validateDataset(ctx, map(definition.get("dataset")));
         validateParameters(ctx, list(definition.get("parameters")));
@@ -435,9 +442,8 @@ public final class ReportDefinitionValidator {
             // Bundled fonts only: a free-form family has no glyphs
             // at print time and would silently fall back.
             Object fontFamily = style.get("fontFamily");
-            if (fontFamily != null && !Set.of(
-                    "Report Sans", "DejaVu Sans", "Noto Emoji")
-                    .contains(str(fontFamily))) {
+            if (fontFamily != null
+                    && !ReportFonts.isRegistered(str(fontFamily))) {
                 ctx.error("REPORT_STYLE_FONT_FAMILY",
                         path + ".fontFamily",
                         "Kiểu chữ không thuộc danh sách phông đóng gói cho phép");
@@ -1385,7 +1391,7 @@ public final class ReportDefinitionValidator {
                             "headerColor", "headerBold", "zebra",
                             "oddRowColor", "evenRowColor",
                             "footerBackgroundColor", "footerBold",
-                            "footerSpacingMm", "cellPaddingPt",
+                            "footerSpacingMm", "cellPaddingPt", "fontFamily",
                             "cellPaddingVerticalPt"),
                     path + ".table.style", "REPORT_TABLE_PROPS");
             String preset = str(style.get("borderPreset"));
@@ -1394,6 +1400,13 @@ public final class ReportDefinitionValidator {
                 ctx.error("REPORT_TABLE_PROPS",
                         path + ".table.style.borderPreset",
                         "Kiểu viền bảng không thuộc danh sách cho phép");
+            }
+            Object tableFont = style.get("fontFamily");
+            if (tableFont != null
+                    && !ReportFonts.isRegistered(str(tableFont))) {
+                ctx.error("REPORT_STYLE_FONT_FAMILY",
+                        path + ".table.style.fontFamily",
+                        "Kiểu chữ không thuộc danh sách phông đóng gói cho phép");
             }
             String borderStyle = str(style.get("borderStyle"));
             if (borderStyle != null && !Set.of("SOLID", "DASHED", "DOTTED",
@@ -1869,10 +1882,12 @@ public final class ReportDefinitionValidator {
             }
             String split = str(row.get("splitPolicy"));
             if (row.containsKey("splitPolicy")
-                    && (split == null || !Set.of("PREVENT", "ALLOW")
-                            .contains(split))) {
+                    && !"PREVENT".equals(split)) {
+                // Report Gate RG-ROW-001: a table row (header
+                // included) never breaks across pages.
                 ctx.error("REPORT_TABLE_PROPS", rowPath + ".splitPolicy",
-                        "Hàng chỉ nhận giữ nguyên hoặc cho tách trang");
+                        "Hàng bảng không được tách qua trang "
+                                + "(chỉ PREVENT)");
             }
             if (row.containsKey("keepTogether")
                     && !(row.get("keepTogether") instanceof Boolean)) {

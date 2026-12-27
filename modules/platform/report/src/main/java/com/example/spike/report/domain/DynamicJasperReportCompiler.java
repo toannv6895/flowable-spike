@@ -6,6 +6,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -19,6 +20,7 @@ import ar.com.fdvs.dj.core.DynamicJasperHelper;
 import ar.com.fdvs.dj.core.layout.ClassicLayoutManager;
 import ar.com.fdvs.dj.domain.AutoText;
 import ar.com.fdvs.dj.domain.CustomExpression;
+import ar.com.fdvs.dj.domain.DynamicReport;
 import ar.com.fdvs.dj.domain.DJCalculation;
 import ar.com.fdvs.dj.domain.DJChart;
 import ar.com.fdvs.dj.domain.DJGroupLabel;
@@ -41,7 +43,16 @@ import ar.com.fdvs.dj.domain.entities.columns.AbstractColumn;
 import ar.com.fdvs.dj.domain.entities.columns.PropertyColumn;
 import net.sf.jasperreports.engine.JRException;
 import net.sf.jasperreports.engine.JasperReport;
+import net.sf.jasperreports.engine.design.JRDesignBand;
+import net.sf.jasperreports.engine.design.JRDesignElement;
+import net.sf.jasperreports.engine.design.JRDesignExpression;
 import net.sf.jasperreports.engine.design.JRDesignGroup;
+import net.sf.jasperreports.engine.design.JRDesignSection;
+import net.sf.jasperreports.engine.design.JRDesignStaticText;
+import net.sf.jasperreports.engine.design.JRDesignTextField;
+import net.sf.jasperreports.engine.type.HorizontalTextAlignEnum;
+import net.sf.jasperreports.engine.type.PositionTypeEnum;
+import net.sf.jasperreports.engine.type.SplitTypeEnum;
 import net.sf.jasperreports.engine.type.TextAdjustEnum;
 
 /**
@@ -135,12 +146,19 @@ public final class DynamicJasperReportCompiler {
         private static final long serialVersionUID = 1L;
         private final String prefix;
         private final String field;
+        private final String suffix;
         private final String emptyLabel;
 
         public LabelExpression(String prefix, String field,
                                String emptyLabel) {
+            this(prefix, field, "", emptyLabel);
+        }
+
+        public LabelExpression(String prefix, String field,
+                               String suffix, String emptyLabel) {
             this.prefix = prefix == null ? "" : prefix;
             this.field = field;
+            this.suffix = suffix == null ? "" : suffix;
             this.emptyLabel = emptyLabel == null ? "" : emptyLabel;
         }
 
@@ -148,13 +166,13 @@ public final class DynamicJasperReportCompiler {
         public Object evaluate(Map fields, Map variables,
                                Map parameters) {
             if (field == null) {
-                return prefix;
+                return prefix + suffix;
             }
             Object value = fields == null ? null : fields.get(field);
             String text = value == null
                     || String.valueOf(value).isBlank()
                     ? emptyLabel : String.valueOf(value);
-            return prefix + text;
+            return prefix + text + suffix;
         }
 
         @Override
@@ -175,6 +193,63 @@ public final class DynamicJasperReportCompiler {
      */
     public record Compiled(JasperReport report,
                            Map<String, Object> fillParameters) {
+    }
+
+    /** JRXML text plus renderer-owned fill parameters. The JRXML
+     *  alone cannot fill computed/masked columns: those expressions
+     *  read server CustomExpression objects from the parameter map,
+     *  which is exactly the supplement the IR keeps server-side. */
+    public record JrxmlCompiled(String jrxml,
+                                Map<String, Object> fillParameters) {
+    }
+
+    /** Solved footer geometry handed to the supplement layout
+     *  manager. DynamicJasper owns variable registration, but the
+     *  canonical IR owns the table geometry: every label, value
+     *  and blank cell of one footer row shares y/height/bottom,
+     *  and the final outermost group note closes after the grand
+     *  total instead of sitting between Cộng and Tổng cộng. */
+    private record FooterColumn(int x, int width, String key) {
+    }
+
+    private record FooterRowGeometry(int height, int labelColumns,
+                                     String labelAlign,
+                                     Set<Integer> valueColumns,
+                                     boolean hasLabel) {
+        int labelWidth(List<FooterColumn> columns) {
+            int width = 0;
+            for (int i = 0; i < Math.min(labelColumns,
+                    columns.size()); i++) {
+                width += columns.get(i).width();
+            }
+            return width;
+        }
+    }
+
+    private record GroupFooterGeometry(FooterRowGeometry row,
+                                       int noteHeight,
+                                       String noteText,
+                                       boolean suppressSubtotal,
+                                       boolean deferFinalNote) {
+    }
+
+    private record FooterGeometry(List<FooterColumn> columns,
+                                  int totalWidth, int spacing,
+                                  Map<String, GroupFooterGeometry>
+                                          groups,
+                                  FooterRowGeometry grand,
+                                  boolean hasGrand,
+                                  String grandLabelText,
+                                  String deferredNoteText,
+                                  int deferredNoteHeight,
+                                  Style footerStyle,
+                                  Style noteStyle) {
+    }
+
+    private record BuiltReport(DynamicReport report,
+                               FooterGeometry geometry,
+                               String headerMode,
+                               java.util.Set<String> headerLabels) {
     }
 
     public JasperReport compile(Map<String, Object> definition,
@@ -206,6 +281,51 @@ public final class DynamicJasperReportCompiler {
     }
 
     public Compiled compileWithParameters(
+            Map<String, Object> definition,
+            Set<String> maskedFieldKeys,
+            Map<String, Map<String, ReportContentProfile
+                    .ColumnContent>> contentProfile,
+            int outermostGroupCount) throws JRException {
+        BuiltReport built = buildDynamicReport(definition,
+                maskedFieldKeys, contentProfile, outermostGroupCount);
+        Map<String, Object> fillParameters = new HashMap<>();
+        JasperReport report = DynamicJasperHelper
+                .generateJasperReport(built.report(),
+                        new SupplementLayoutManager(built.geometry(),
+                        built.headerMode(), built.headerLabels()),
+                        fillParameters);
+        // DynamicJasper registers REPORT_LOCALE (JVM default) and
+        // REPORT_RESOURCE_BUNDLE into this map; only the adapter's
+        // own CustomExpression objects may travel to fill, or the
+        // definition locale/persona is silently overridden.
+        fillParameters.keySet().removeIf(
+                key -> key.startsWith("REPORT_"));
+        return new Compiled(report, Map.copyOf(fillParameters));
+    }
+
+    /** Designer JRXML for the DynamicJasper lowering, generated by
+     *  DynamicJasper itself (generateJRXML) so the file is the real
+     *  engine artifact, not a re-serialisation guess. */
+    public JrxmlCompiled compileJrxmlWithParameters(
+            Map<String, Object> definition,
+            Set<String> maskedFieldKeys,
+            Map<String, Map<String, ReportContentProfile
+                    .ColumnContent>> contentProfile,
+            int outermostGroupCount) throws JRException {
+        BuiltReport built = buildDynamicReport(definition,
+                maskedFieldKeys, contentProfile, outermostGroupCount);
+        Map<String, Object> fillParameters = new HashMap<>();
+        String jrxml = DynamicJasperHelper.generateJRXML(
+                built.report(),
+                new SupplementLayoutManager(built.geometry(),
+                        built.headerMode(), built.headerLabels()),
+                fillParameters, "UTF-8");
+        fillParameters.keySet().removeIf(
+                key -> key.startsWith("REPORT_"));
+        return new JrxmlCompiled(jrxml, Map.copyOf(fillParameters));
+    }
+
+    private BuiltReport buildDynamicReport(
             Map<String, Object> definition,
             Set<String> maskedFieldKeys,
             Map<String, Map<String, ReportContentProfile
@@ -263,6 +383,11 @@ public final class DynamicJasperReportCompiler {
         Style headerStyle = headerStyle(table, null);
         Style detailStyle = detailStyle(table, null);
         Style footerStyle = footerStyle(table, null);
+        Style noteStyle = style("djGroupNote", 9, false, null, null,
+                "LEFT", table);
+        FooterGeometry geometry = footerGeometry(definition, table,
+                tableElement, parsed, profile, outermostGroupCount,
+                footerStyle, noteStyle);
         builder.setDefaultStyles(titleStyle, subtitleStyle,
                 headerStyle, detailStyle);
         builder.setGrandTotalLegendStyle(footerStyle);
@@ -274,16 +399,20 @@ public final class DynamicJasperReportCompiler {
                 .max().orElse(1));
         builder.setHeaderHeight(ReportFlowLayout.tableRowHeightPt(
                 tableElement, "header") * headerLines);
-        builder.setFooterVariablesHeight(
-                ReportFlowLayout.tableRowHeightPt(tableElement,
-                        "footer"));
+        builder.setFooterVariablesHeight(geometry.grand().height());
+        builder.setGlobalFooterVariableHeight(
+                geometry.grand().height());
         String headerMode = str(table.get("headerMode"));
         if (headerMode == null) {
+            // Legacy repeatHeader=false means header on the first
+            // page only (same contract as FLATTEN/NATIVE), not
+            // no header at all.
             headerMode = Boolean.FALSE.equals(
-                    table.get("repeatHeader")) ? "NONE" : "REPEAT";
+                    table.get("repeatHeader")) ? "FIRST" : "REPEAT";
         }
-        if ("FIRST".equals(headerMode)) {
-            throw unsupported("tiêu đề cột chỉ trang đầu");
+        if (!java.util.Set.of("REPEAT", "FIRST", "NONE")
+                .contains(headerMode)) {
+            throw unsupported("chế độ tiêu đề cột " + headerMode);
         }
         // With groups, column headers belong under each master
         // block (GroupLayout VALUE_IN_HEADER_WITH_HEADERS...), not
@@ -304,6 +433,16 @@ public final class DynamicJasperReportCompiler {
                 : list(definition.get("parameters"))) {
             builder.addParameter(str(parameter.get("key")),
                     parameterClass(str(parameter.get("type"))));
+        }
+        if (!list(definition.get("groups")).isEmpty()) {
+            // Renderer-owned authorised row count: the supplement
+            // suppresses the final outermost group note in the
+            // group footer and reprints it after the grand total.
+            // The renderer injects the value after fillParameters,
+            // so a template/client parameter cannot override it.
+            builder.addParameter(
+                    JasperDesignCompiler.TOTAL_ROWS_PARAMETER,
+                    Integer.class.getName());
         }
 
         // Visible leaf columns in solved order.
@@ -340,27 +479,35 @@ public final class DynamicJasperReportCompiler {
         Map<String, DJGroup> djGroups = new LinkedHashMap<>();
         for (int i = 0; i < groups.size(); i++) {
             Map<String, Object> group = groups.get(i);
+            GroupFooterGeometry groupGeometry = geometry.groups()
+                    .get("dj_" + str(group.get("key")));
             DJGroup djGroup = group(definition, group, table,
                     tableElement, djByKey, fieldByKey, masked,
-                    i == 0 && outermostGroupCount == 1);
+                    geometry, groupGeometry, groups.size() > 1);
             djGroups.put(str(group.get("key")), djGroup);
             builder.addGroup(djGroup);
         }
-        applyFooter(builder, table, parsed, djByKey, masked);
+        applyFooter(builder, table, parsed, djByKey, masked,
+                geometry);
         applyBands(builder, definition, table, djByKey, djGroups,
                 fieldByKey, masked);
-        Map<String, Object> fillParameters = new HashMap<>();
-        JasperReport report = DynamicJasperHelper
-                .generateJasperReport(builder.build(),
-                        new SupplementLayoutManager(), fillParameters);
-        // DynamicJasper registers REPORT_LOCALE (JVM default) and
-        // REPORT_RESOURCE_BUNDLE into this map; only the adapter's
-        // own CustomExpression objects may travel to fill, or the
-        // definition locale/persona is silently overridden.
-        fillParameters.keySet().removeIf(
-                key -> key.startsWith("REPORT_"));
-        return new Compiled(report,
-                Map.copyOf(fillParameters));
+        java.util.Set<String> headerLabels =
+                new java.util.LinkedHashSet<>();
+        headerLabels.add("STT");
+        for (Map<String, Object> column
+                : list(table.get("columns"))) {
+            if (str(column.get("label")) != null) {
+                headerLabels.add(str(column.get("label")));
+            }
+        }
+        for (Map<String, Object> cg
+                : list(table.get("columnGroups"))) {
+            if (str(cg.get("label")) != null) {
+                headerLabels.add(str(cg.get("label")));
+            }
+        }
+        return new BuiltReport(builder.build(), geometry,
+                headerMode, headerLabels);
     }
 
     // ---------------------------------------------------------------
@@ -625,6 +772,245 @@ public final class DynamicJasperReportCompiler {
     // Groups / footer
     // ---------------------------------------------------------------
 
+    private FooterGeometry footerGeometry(
+            Map<String, Object> definition,
+            Map<String, Object> table,
+            Map<String, Object> tableElement,
+            ReportTableLayout.Parsed parsed,
+            Map<String, ReportContentProfile.ColumnContent> profile,
+            int outermostGroupCount,
+            Style footerStyle, Style noteStyle) {
+        int offset = rowNumberEnabled(table) ? 1 : 0;
+        List<FooterColumn> columns = new ArrayList<>();
+        int x = 0;
+        if (offset > 0) {
+            int width = Math.max(1, (int) Math.round(
+                    parsed.rowNumberMm() * MM_TO_PT));
+            columns.add(new FooterColumn(x, width, "__stt"));
+            x += width;
+        }
+        Map<String, Map<String, Object>> columnByKey =
+                new LinkedHashMap<>();
+        for (Map<String, Object> column : parsed.columns()) {
+            columnByKey.putIfAbsent(str(column.get("key")), column);
+        }
+        for (ReportColumnLayout.Leaf leaf : parsed.result().leaves()) {
+            int width = Math.max(1, (int) Math.round(
+                    leaf.widthMm() * MM_TO_PT));
+            columns.add(new FooterColumn(x, width, leaf.key()));
+            x += width;
+        }
+        int totalWidth = x;
+        Map<String, Object> style = map(table.get("style"));
+        double spacingMm = style.get("footerSpacingMm")
+                instanceof Number n && Double.isFinite(n.doubleValue())
+                ? Math.max(0, Math.min(20, n.doubleValue())) : 0;
+        int spacing = (int) Math.round(spacingMm * MM_TO_PT);
+        String footerMode = footerMode(table);
+        boolean hasGrand = "SUMMARY".equals(footerMode)
+                && hasFooterExpression(parsed, columnByKey,
+                        "footerExpression");
+        boolean hasGroupSubtotal = !"NONE".equals(footerMode)
+                && hasFooterExpression(parsed, columnByKey,
+                        "groupFooterExpression");
+        FooterRowGeometry grand = footerRowGeometry(table,
+                tableElement, parsed, columns, columnByKey,
+                "footerLabel", "footerExpression", "footer",
+                null, null, false);
+        List<Map<String, Object>> groups =
+                list(definition.get("groups"));
+        Map<String, GroupFooterGeometry> groupGeometries =
+                new LinkedHashMap<>();
+        String deferredNoteText = null;
+        int deferredNoteHeight = 0;
+        for (int i = 0; i < groups.size(); i++) {
+            Map<String, Object> group = groups.get(i);
+            boolean suppress = !hasGroupSubtotal
+                    || (i == 0 && outermostGroupCount == 1
+                            && hasGrand);
+            FooterRowGeometry row = footerRowGeometry(table,
+                    tableElement, parsed, columns, columnByKey,
+                    "groupFooterLabel", "groupFooterExpression",
+                    "groupFooter", str(group.get("key")), profile,
+                    groups.size() > 1);
+            if (suppress) {
+                row = new FooterRowGeometry(0, row.labelColumns(),
+                        row.labelAlign(), row.valueColumns(),
+                        row.hasLabel());
+            }
+            String note = groupFooterNote(definition, group);
+            int noteHeight = note == null ? 0
+                    : noteHeight(definition, group, tableElement,
+                            note, totalWidth, parsed);
+            boolean defer = i == 0 && hasGrand && note != null;
+            if (defer) {
+                deferredNoteText = note;
+                deferredNoteHeight = noteHeight;
+            }
+            groupGeometries.put("dj_" + str(group.get("key")),
+                    new GroupFooterGeometry(row, noteHeight, note,
+                            suppress, defer));
+        }
+        String grandLabel = hasGrand && grand.hasLabel()
+                ? str(map(table.get("footerLabel")).get("text"))
+                : null;
+        return new FooterGeometry(List.copyOf(columns), totalWidth,
+                spacing, Map.copyOf(groupGeometries), grand,
+                hasGrand, grandLabel, deferredNoteText,
+                deferredNoteHeight, footerStyle, noteStyle);
+    }
+
+    private FooterRowGeometry footerRowGeometry(
+            Map<String, Object> table,
+            Map<String, Object> tableElement,
+            ReportTableLayout.Parsed parsed,
+            List<FooterColumn> columns,
+            Map<String, Map<String, Object>> columnByKey,
+            String labelKey, String expressionKey, String role,
+            String groupKey,
+            Map<String, ReportContentProfile.ColumnContent> profile,
+            boolean multiLevel) {
+        int offset = rowNumberEnabled(table) ? 1 : 0;
+        Set<Integer> values = new LinkedHashSet<>();
+        List<ReportColumnLayout.Leaf> leaves =
+                parsed.result().leaves();
+        for (int i = 0; i < leaves.size(); i++) {
+            Map<String, Object> column =
+                    columnByKey.get(leaves.get(i).key());
+            if (column != null
+                    && !map(column.get(expressionKey)).isEmpty()) {
+                values.add(offset + i);
+            }
+        }
+        Map<String, Object> labelMap = map(table.get(labelKey));
+        String labelText = str(labelMap.get("text"));
+        int span = labelMap.get("colSpan") instanceof Number n
+                ? Math.max(0, Math.min(leaves.size(), n.intValue()))
+                : labelText == null ? 0 : 1;
+        if (!values.isEmpty()) {
+            int firstValueLeaf = values.stream()
+                    .mapToInt(v -> v - offset).min().orElse(0);
+            if (span > firstValueLeaf) {
+                throw unsupported(
+                        "nhãn chân bảng che cột tổng");
+            }
+        }
+        int labelColumns = span == 0 ? 0 : offset + span;
+        int labelWidthPt = 0;
+        for (int i = 0; i < Math.min(labelColumns,
+                columns.size()); i++) {
+            labelWidthPt += columns.get(i).width();
+        }
+        double labelWidthMm = labelWidthPt / MM_TO_PT;
+        int base = ReportFlowLayout.tableRowHeightPt(
+                tableElement, role);
+        int lines = 1;
+        if (labelText != null && labelWidthMm > 0) {
+            boolean appends = groupKey != null
+                    && groupLabelAppendsValue(labelText, multiLevel);
+            String estimate = appends && !labelText.contains(
+                    "{group}")
+                    ? labelText + " 12345678901234567890"
+                    : labelText.replace("{group}",
+                            "12345678901234567890");
+            lines = ReportColumnLayout.headerLines(estimate,
+                    labelWidthMm, parsed.cellPaddingMm());
+            if (groupKey != null && profile != null) {
+                var synthetic = profile.get(
+                        "__group_label:" + groupKey);
+                if (synthetic != null) {
+                    lines = Math.max(lines, (int) Math.ceil(
+                            synthetic.desiredMm()
+                                    / Math.max(1, labelWidthMm)));
+                }
+            }
+        }
+        int height = Math.max(base, lines * base);
+        String align = str(labelMap.get("align"));
+        return new FooterRowGeometry(height, labelColumns,
+                align == null ? "LEFT" : align,
+                Set.copyOf(values), labelText != null && span > 0);
+    }
+
+    private boolean hasFooterExpression(
+            ReportTableLayout.Parsed parsed,
+            Map<String, Map<String, Object>> columnByKey,
+            String expressionKey) {
+        return parsed.result().leaves().stream().anyMatch(leaf -> {
+            Map<String, Object> column = columnByKey.get(leaf.key());
+            return column != null
+                    && !map(column.get(expressionKey)).isEmpty();
+        });
+    }
+
+    private int noteHeight(Map<String, Object> definition,
+                           Map<String, Object> group,
+                           Map<String, Object> tableElement,
+                           String note, int totalWidthPt,
+                           ReportTableLayout.Parsed parsed) {
+        int base = ReportFlowLayout.tableRowHeightPt(
+                tableElement, "groupFooter");
+        double widthMm = Math.max(1, totalWidthPt / MM_TO_PT);
+        int lines = ReportColumnLayout.headerLines(note, widthMm,
+                parsed.cellPaddingMm());
+        int height = Math.max(base, lines * base);
+        for (Map<String, Object> band
+                : list(definition.get("bands"))) {
+            if ("GROUP_FOOTER".equals(str(band.get("type")))
+                    && str(group.get("key")).equals(
+                            str(band.get("groupKey")))) {
+                int authored = (int) Math.round(
+                        ReportTableLayout.lengthMm(
+                                map(band.get("height"))) * MM_TO_PT);
+                height = Math.max(height, authored);
+            }
+        }
+        return height;
+    }
+
+    private String footerMode(Map<String, Object> table) {
+        String mode = str(table.get("footerMode"));
+        return mode == null ? "SUMMARY" : mode;
+    }
+
+    private boolean groupLabelAppendsValue(String labelText,
+                                           boolean multiLevel) {
+        if (labelText == null) {
+            return false;
+        }
+        if (labelText.contains("{group}") || multiLevel) {
+            return true;
+        }
+        return Set.of("", "cộng", "cộng nhóm", "subtotal",
+                        "group subtotal", "tổng nhóm")
+                .contains(labelText.trim()
+                        .toLowerCase(Locale.ROOT));
+    }
+
+    private LabelExpression groupLabelExpression(
+            Map<String, Object> definition,
+            Map<String, Object> group, String labelText,
+            boolean multiLevel) {
+        String field = str(group.get("field"));
+        String empty = emptyGroupLabel(definition);
+        if (labelText.contains("{group}")) {
+            String[] parts = labelText.split(
+                    Pattern.quote("{group}"), -1);
+            if (parts.length != 2) {
+                throw unsupported(
+                        "nhãn Cộng chứa nhiều {group}");
+            }
+            return new LabelExpression(parts[0], field, parts[1],
+                    empty);
+        }
+        if (groupLabelAppendsValue(labelText, multiLevel)) {
+            return new LabelExpression(
+                    labelText.isBlank() ? "" : labelText + " ",
+                    field, "", empty);
+        }
+        return new LabelExpression(labelText, null, "", empty);
+    }
+
     private DJGroup group(Map<String, Object> definition,
                           Map<String, Object> group,
                           Map<String, Object> table,
@@ -632,7 +1018,9 @@ public final class DynamicJasperReportCompiler {
                           Map<String, AbstractColumn> djByKey,
                           Map<String, Map<String, Object>> fieldByKey,
                           Set<String> masked,
-                          boolean suppressSubtotal) {
+                          FooterGeometry footerGeometry,
+                          GroupFooterGeometry geometry,
+                          boolean multiLevel) {
         String field = str(group.get("field"));
         if (masked.contains(field)) {
             throw new JasperDesignCompiler.MaskedDependency(
@@ -698,25 +1086,22 @@ public final class DynamicJasperReportCompiler {
                         tableElement, "groupHeader"), true)
                 // DynamicJasper stacks a footer-variable label above
                 // its value instead of beside it; the supplement
-                // layout manager moves label + value onto one row
-                // (label spanning the columns before the value), so
-                // the band is subtotal row + authored note row.
-                .setFooterVariablesHeight(
-                        ReportFlowLayout.tableRowHeightPt(
-                                tableElement, "groupFooter"))
-                .setFooterHeight(ReportFlowLayout.tableRowHeightPt(
-                        tableElement, "groupFooter")
-                        + (groupFooterNote(definition, group) == null
-                                ? 0
-                                : ReportFlowLayout.tableRowHeightPt(
-                                        tableElement, "groupFooter")),
-                        true)
-                .setDefaultFooterVariableStyle(footerStyle(table, null));
-        if (!suppressSubtotal) {
+                // layout manager moves label + value + blanks onto
+                // the solved footer row, then the authored note
+                // below it. A suppressed one-group subtotal leaves
+                // no empty Cộng row behind.
+                .setFooterVariablesHeight(geometry.row().height())
+                .setFooterHeight((geometry.row().height() > 0
+                        ? footerGeometry.spacing()
+                                + geometry.row().height() : 0)
+                        + geometry.noteHeight(), true)
+                .setDefaultFooterVariableStyle(
+                        footerStyle(table, null));
+        if (!geometry.suppressSubtotal()) {
             Map<String, Object> labelMap =
                     map(table.get("groupFooterLabel"));
             String labelText = str(labelMap.get("text"));
-            boolean labelPending = labelText != null;
+            boolean labelPending = geometry.row().hasLabel();
             for (Map<String, Object> column
                     : list(table.get("columns"))) {
                 Map<String, Object> footer = map(
@@ -730,9 +1115,9 @@ public final class DynamicJasperReportCompiler {
                 }
                 DJCalculation calculation = calculation(footer, masked, column);
                 DJGroupLabel label = !labelPending ? null
-                        : new DJGroupLabel(new LabelExpression(
-                                labelText + " ", field,
-                                emptyGroupLabel(definition)),
+                        : new DJGroupLabel(groupLabelExpression(
+                                definition, group, labelText,
+                                multiLevel),
                                 footerStyle(table, null),
                                 LabelPosition.LEFT);
                 labelPending = false;
@@ -740,7 +1125,7 @@ public final class DynamicJasperReportCompiler {
                         footerStyle(table, column), null, label);
             }
         }
-        String note = groupFooterNote(definition, group);
+        String note = geometry.noteText();
         if (note != null) {
             builder.setFooterLabel(new DJGroupLabel(
                     new LabelExpression(note, null, ""),
@@ -755,8 +1140,9 @@ public final class DynamicJasperReportCompiler {
                              Map<String, Object> table,
                              ReportTableLayout.Parsed parsed,
                              Map<String, AbstractColumn> djByKey,
-                             Set<String> masked) {
-        String footerMode = str(table.get("footerMode"));
+                             Set<String> masked,
+                             FooterGeometry geometry) {
+        String footerMode = footerMode(table);
         boolean anyFooter = list(table.get("columns")).stream()
                 .anyMatch(c -> !map(c.get("footerExpression"))
                         .isEmpty());
@@ -767,12 +1153,15 @@ public final class DynamicJasperReportCompiler {
             }
             return;
         }
+        if (!geometry.hasGrand()) {
+            return;
+        }
         Map<String, Object> labelMap = map(table.get("footerLabel"));
         String label = str(labelMap.get("text"));
-        if (label != null) {
+        if (label != null && geometry.grand().hasLabel()) {
             builder.setGrandTotalLegend(literal(label));
         }
-        for (Map<String, Object> column : list(table.get("columns"))) {
+        for (Map<String, Object> column : parsed.columns()) {
             Map<String, Object> footer =
                     map(column.get("footerExpression"));
             if (footer.isEmpty()) {
@@ -1182,7 +1571,8 @@ public final class DynamicJasperReportCompiler {
                         Map<String, Object> table) {
         Style style = new Style(name);
         style.setFont(new Font(fontSize,
-                JasperDesignCompiler.FONT_FAMILY, bold));
+                ReportFonts.resolve(str(map(table.get("style"))
+                        .get("fontFamily"))), bold));
         style.setHorizontalAlign(switch (align == null ? "LEFT" : align) {
             case "RIGHT" -> HorizontalAlign.RIGHT;
             case "CENTER" -> HorizontalAlign.CENTER;
@@ -1203,6 +1593,16 @@ public final class DynamicJasperReportCompiler {
                 || name.startsWith("djSubtitle")
                 || name.startsWith("djGroupNote")) {
             style.setBorder(Border.NO_BORDER());
+            if (name.startsWith("djGroupNote")) {
+                // A long authored note wraps inside its solved
+                // height; without stretch it clips or overlaps
+                // the grand total below it.
+                style.setStretchWithOverflow(true);
+                style.setPaddingLeft(4);
+                style.setPaddingRight(4);
+                style.setPaddingTop(2);
+                style.setPaddingBottom(2);
+            }
             return style;
         }
         Map<String, Object> tableStyle = map(table.get("style"));
@@ -1485,56 +1885,594 @@ public final class DynamicJasperReportCompiler {
     }
 
     /**
-     * IR supplement for DynamicJasper layout gaps in the group
-     * footer: DynamicJasper stacks the subtotal label above its
-     * value in the value column (narrow, wrapping) instead of
-     * spanning the columns before it like the canonical footer
-     * geometry. Move label + value onto the subtotal row, label
-     * spanning from the left edge to the first value column; the
-     * authored note (BOTTOM group label) then sits exactly one row
-     * below, giving detail -&gt; Cong -&gt; note with no overlap.
+     * IR supplement for DynamicJasper footer geometry. DynamicJasper
+     * stacks a subtotal label above its value, omits blank footer
+     * cells, and prints the final group note inside the last group
+     * footer. The canonical geometry instead is one footer row with
+     * shared y/height/bottom for label/value/blank cells, then
+     * detail -> Cộng -> Tổng cộng -> final Ghi chú. This layout
+     * manager normalises the generated Jasper design at design time
+     * (never by swapping printed text), so pagination and
+     * PDF/XLSX/DOCX exporters all see the same closing order.
      */
     static final class SupplementLayoutManager
             extends ClassicLayoutManager {
+        private static final String BLANK_KEY =
+                "__dj_footer_blank:";
+        private static final String DEFERRED_NOTE_KEY =
+                "__dj_deferred_note";
+
+        private final FooterGeometry geometry;
+        private final String headerMode;
+        private final java.util.Set<String> headerLabels;
+
+        SupplementLayoutManager(FooterGeometry geometry,
+                String headerMode,
+                java.util.Set<String> headerLabels) {
+            this.geometry = geometry;
+            this.headerMode = headerMode == null
+                    ? "REPEAT" : headerMode;
+            this.headerLabels = headerLabels == null
+                    ? java.util.Set.of() : headerLabels;
+        }
+
         @Override
         protected void layoutGroupVariables(DJGroup group,
                 JRDesignGroup jrGroup, int yOffset) {
             super.layoutGroupVariables(group, jrGroup, yOffset);
+            GroupFooterGeometry groupGeometry =
+                    geometry.groups().get(group.getName());
+            if (groupGeometry != null) {
+                normalizeGroupFooter(jrGroup, groupGeometry);
+            }
+        }
+
+        @Override
+        protected void endLayout() {
+            super.endLayout();
+            normalizeHeaderMode();
+            normalizeGroupFooters();
+            normalizeSummary();
+        }
+
+
+        /** RG-HDR-001 supplement: DynamicJasper only knows
+         *  printColumnNames (every page) and group headers with
+         *  column names under each master. FIRST moves the
+         *  ungrouped column header from the page header into the
+         *  title band (first page only) and puts grouped column
+         *  headers in their own group-header band printed only
+         *  on page 1, so continuation pages and later masters
+         *  carry no repeated header and no blank header row.
+         *  NONE removes column-header elements everywhere. */
+        private void normalizeHeaderMode() {
+            if ("REPEAT".equals(headerMode) || getDesign() == null
+                    || headerLabels.isEmpty()) {
+                return;
+            }
+            // Ungrouped: column names live in the page header
+            // or the dedicated column-header band. FIRST keeps
+            // them in place (below the title, which DynamicJasper
+            // lays out after endLayout) but prints only on page 1;
+            // NONE removes them.
+            for (Object bandRaw : new Object[] {
+                    getDesign().getPageHeader(),
+                    getDesign().getColumnHeader()}) {
+                if (!(bandRaw instanceof JRDesignBand ph)) {
+                    continue;
+                }
+                List<JRDesignElement> headers = headerElements(ph);
+                if (headers.isEmpty()) {
+                    continue;
+                }
+                if ("NONE".equals(headerMode)) {
+                    int top = headers.stream()
+                            .mapToInt(JRDesignElement::getY).min()
+                            .orElse(0);
+                    int bottom = headers.stream().mapToInt(
+                            e -> e.getY() + e.getHeight()).max()
+                            .orElse(top);
+                    headers.forEach(ph::removeElement);
+                    ph.setHeight(Math.max(0, ph.getHeight()
+                            - (bottom - top)));
+                } else {
+                    for (JRDesignElement e : headers) {
+                        e.setPrintWhenExpression(
+                                new JRDesignExpression(
+                                        "$V{PAGE_NUMBER} == 1"));
+                        e.setRemoveLineWhenBlank(true);
+                    }
+                    if (elements(ph).size() == headers.size()) {
+                        ph.setPrintWhenExpression(
+                                new JRDesignExpression(
+                                        "$V{PAGE_NUMBER} == 1"));
+                    }
+                }
+            }
+            // Grouped: column names under each master block.
+            for (Object raw : getDesign().getGroupsList()) {
+                if (!(raw instanceof JRDesignGroup jrGroup)) {
+                    continue;
+                }
+                JRDesignSection section = (JRDesignSection)
+                        jrGroup.getGroupHeaderSection();
+                for (Object bandRaw : List.of(section.getBands())) {
+                    if (!(bandRaw instanceof JRDesignBand band)) {
+                        continue;
+                    }
+                    List<JRDesignElement> headers =
+                            headerElements(band);
+                    if (headers.isEmpty()) {
+                        continue;
+                    }
+                    int top = headers.stream()
+                            .mapToInt(JRDesignElement::getY).min()
+                            .orElse(0);
+                    int bottom = headers.stream().mapToInt(
+                            e -> e.getY() + e.getHeight()).max()
+                            .orElse(top);
+                    headers.forEach(band::removeElement);
+                    band.setHeight(Math.max(1, band.getHeight()
+                            - (bottom - top)));
+                    if ("FIRST".equals(headerMode)) {
+                        JRDesignBand headerBand = new JRDesignBand();
+                        headerBand.setHeight(bottom - top);
+                        headerBand.setSplitType(
+                                SplitTypeEnum.PREVENT);
+                        headerBand.setPrintWhenExpression(
+                                new JRDesignExpression(
+                                        "$V{PAGE_NUMBER} == 1"));
+                        for (JRDesignElement e : headers) {
+                            e.setY(e.getY() - top);
+                            headerBand.addElement(e);
+                        }
+                        section.addBand(headerBand);
+                    }
+                }
+            }
+        }
+
+        private List<JRDesignElement> headerElements(
+                JRDesignBand band) {
+            List<JRDesignElement> out = new ArrayList<>();
+            for (JRDesignElement e : elements(band)) {
+                String text = null;
+                if (e instanceof JRDesignStaticText staticText) {
+                    text = staticText.getText();
+                } else if (e instanceof JRDesignTextField field
+                        && field.getExpression() != null) {
+                    // DynamicJasper column titles are literal
+                    // text-field expressions: "Tên hàng".
+                    String expr = field.getExpression().getText();
+                    if (expr != null && expr.length() >= 2
+                            && expr.startsWith("\"")
+                            && expr.endsWith("\"")) {
+                        text = expr.substring(1, expr.length() - 1);
+                    }
+                }
+                if (text != null && headerLabels.contains(
+                        text.strip())) {
+                    out.add(e);
+                }
+            }
+            return out;
+        }
+
+        private void normalizeGroupFooters() {
+            if (getDesign() == null) {
+                return;
+            }
+            for (Object raw : getDesign().getGroupsList()) {
+                if (raw instanceof JRDesignGroup jrGroup) {
+                    GroupFooterGeometry groupGeometry =
+                            geometry.groups().get(jrGroup.getName());
+                    if (groupGeometry != null) {
+                        normalizeGroupFooter(jrGroup,
+                                groupGeometry);
+                    }
+                }
+            }
+        }
+
+        private void normalizeGroupFooter(JRDesignGroup jrGroup,
+                GroupFooterGeometry groupGeometry) {
             if (jrGroup.getGroupFooterSection().getBands().length
                     == 0) {
                 return;
             }
-            var band = (net.sf.jasperreports.engine.design
-                    .JRDesignBand) jrGroup.getGroupFooterSection()
-                    .getBands()[0];
-            net.sf.jasperreports.engine.design.JRDesignTextField
-                    label = null;
-            int firstValueX = Integer.MAX_VALUE;
-            for (var element : band.getElements()) {
-                if (!(element instanceof net.sf.jasperreports.engine
-                        .design.JRDesignTextField field)
-                        || field.getExpression() == null) {
-                    continue;
-                }
-                String text = field.getExpression().getText();
-                if (text == null
-                        || !text.contains("variable-footer")) {
-                    continue;
-                }
-                if (text.contains("_labelExpression")) {
-                    label = field;
-                } else {
-                    field.setY(yOffset);
-                    firstValueX = Math.min(firstValueX,
-                            field.getX());
+            JRDesignBand band = (JRDesignBand) jrGroup
+                    .getGroupFooterSection().getBands()[0];
+            int closingBottom = normalizeFooterBand(band,
+                    groupGeometry.row(), groupGeometry.noteText(),
+                    groupGeometry.noteHeight(),
+                    groupGeometry.deferFinalNote(), "group");
+            band.setHeight(Math.max(1, closingBottom));
+            band.setSplitType(SplitTypeEnum.PREVENT);
+        }
+
+        private void normalizeSummary() {
+            if (!geometry.hasGrand()
+                    && geometry.deferredNoteText() == null) {
+                return;
+            }
+            if (getDesign() == null) {
+                return;
+            }
+            JRDesignBand summary =
+                    (JRDesignBand) getDesign().getSummary();
+            if (summary == null) {
+                summary = new JRDesignBand();
+                getDesign().setSummary(summary);
+            }
+            int closingBottom = normalizeFooterBand(summary,
+                    geometry.grand(), null, 0, false, "grand");
+            if (geometry.deferredNoteText() != null) {
+                JRDesignTextField note = deferredNoteElement(summary);
+                // Grand row may live in the global-variables group
+                // footer, not the summary band: then closingBottom
+                // is 0 and the note starts the summary. Assuming
+                // spacing+grandHeight here printed a blank footer
+                // row between Tổng cộng and Ghi chú.
+                int noteY = closingBottom;
+                note.setX(0);
+                note.setY(noteY);
+                note.setWidth(geometry.totalWidth());
+                note.setHeight(geometry.deferredNoteHeight());
+                note.setTextAdjust(TextAdjustEnum.STRETCH_HEIGHT);
+                note.setPrintWhenExpression(null);
+                note.setRemoveLineWhenBlank(false);
+                note.setPositionType(
+                        PositionTypeEnum.FIX_RELATIVE_TO_TOP);
+                closingBottom = Math.max(closingBottom,
+                        noteY + geometry.deferredNoteHeight());
+            }
+            shiftOtherSummaryElements(summary, closingBottom);
+            int bottom = closingBottom;
+            for (JRDesignElement element : elements(summary)) {
+                bottom = Math.max(bottom,
+                        element.getY() + element.getHeight());
+            }
+            summary.setHeight(Math.max(1, bottom));
+        }
+
+        private JRDesignTextField deferredNoteElement(
+                JRDesignBand summary) {
+            for (JRDesignElement element : elements(summary)) {
+                if (DEFERRED_NOTE_KEY.equals(element.getKey())
+                        && element instanceof JRDesignTextField field) {
+                    return field;
                 }
             }
+            JRDesignTextField template = outermostNoteTemplate();
+            JRDesignTextField note;
+            if (template != null) {
+                note = (JRDesignTextField) template.clone();
+            } else {
+                note = new JRDesignTextField();
+                note.setExpression(new JRDesignExpression(
+                        "\"" + literal(geometry.deferredNoteText())
+                                + "\""));
+                addStyleToDesign(geometry.noteStyle());
+                applyStyleToElement(geometry.noteStyle(), note);
+            }
+            note.setKey(DEFERRED_NOTE_KEY);
+            summary.addElement(note);
+            return note;
+        }
+
+        private JRDesignTextField outermostNoteTemplate() {
+            if (getDesign() == null) {
+                return null;
+            }
+            for (Object raw : getDesign().getGroupsList()) {
+                if (!(raw instanceof JRDesignGroup jrGroup)) {
+                    continue;
+                }
+                GroupFooterGeometry groupGeometry =
+                        geometry.groups().get(jrGroup.getName());
+                if (groupGeometry == null
+                        || !groupGeometry.deferFinalNote()
+                        || jrGroup.getGroupFooterSection()
+                                .getBands().length == 0) {
+                    continue;
+                }
+                JRDesignBand band = (JRDesignBand) jrGroup
+                        .getGroupFooterSection().getBands()[0];
+                for (JRDesignElement element : elements(band)) {
+                    if (element instanceof JRDesignTextField field
+                            && isNoteField(field,
+                                    groupGeometry.noteText())) {
+                        return field;
+                    }
+                }
+            }
+            return null;
+        }
+
+        private int normalizeFooterBand(JRDesignBand band,
+                FooterRowGeometry row, String noteText,
+                int noteHeight, boolean deferNote, String scope) {
+            JRDesignTextField label = null;
+            List<JRDesignTextField> values = new ArrayList<>();
+            JRDesignTextField note = null;
+            Map<String, JRDesignElement> blanks =
+                    new LinkedHashMap<>();
+            for (JRDesignElement element : elements(band)) {
+                String key = element.getKey();
+                if (key != null && key.startsWith(BLANK_KEY)) {
+                    blanks.put(key, element);
+                    continue;
+                }
+                if (DEFERRED_NOTE_KEY.equals(key)) {
+                    continue;
+                }
+                if (element instanceof JRDesignTextField field) {
+                    String text = expressionText(field);
+                    if (text != null
+                            && text.contains("variable-footer")) {
+                        if (text.contains("_labelExpression")) {
+                            label = field;
+                        } else {
+                            values.add(field);
+                        }
+                        continue;
+                    }
+                    if (noteText != null
+                            && isNoteField(field, noteText)) {
+                        note = field;
+                        continue;
+                    }
+                    if ("grand".equals(scope) && row.hasLabel()
+                            && label == null
+                            && isGrandLabel(field)) {
+                        label = field;
+                    }
+                } else if ("grand".equals(scope) && row.hasLabel()
+                        && label == null
+                        && element instanceof JRDesignStaticText text
+                        && geometry.grandLabelText() != null
+                        && geometry.grandLabelText().equals(
+                                text.getText())) {
+                    // Grand legend as static text: wrap it in the
+                    // same geometry pass through a text field clone
+                    // is unnecessary; static text shares the row.
+                    text.setX(0);
+                    text.setY(geometry.spacing());
+                    text.setWidth(row.labelWidth(
+                            geometry.columns()));
+                    text.setHeight(row.height());
+                    text.setHorizontalTextAlign(
+                            horizontalAlign(row.labelAlign()));
+                    text.setPrintWhenExpression(null);
+                    text.setRemoveLineWhenBlank(false);
+                    text.setPositionType(
+                            PositionTypeEnum.FIX_RELATIVE_TO_TOP);
+                    label = new JRDesignTextField();
+                    label.setKey("__dj_grand_static_label");
+                }
+            }
+            int rowY = row.height() > 0 ? geometry.spacing() : 0;
             if (label != null
-                    && firstValueX != Integer.MAX_VALUE) {
+                    && !"__dj_grand_static_label".equals(
+                            label.getKey())) {
                 label.setX(0);
-                label.setY(yOffset);
-                label.setWidth(firstValueX);
+                label.setY(rowY);
+                label.setWidth(row.labelWidth(geometry.columns()));
+                label.setHeight(row.height());
+                label.setTextAdjust(TextAdjustEnum.CUT_TEXT);
+                label.setHorizontalTextAlign(
+                        horizontalAlign(row.labelAlign()));
+                label.setPrintWhenExpression(null);
+                label.setRemoveLineWhenBlank(false);
+                label.setPositionType(
+                        PositionTypeEnum.FIX_RELATIVE_TO_TOP);
             }
+            values.sort(java.util.Comparator.comparingInt(
+                    JRDesignElement::getX));
+            List<Integer> valueColumns = new ArrayList<>(
+                    row.valueColumns());
+            valueColumns.sort(Integer::compareTo);
+            for (int i = 0; i < Math.min(values.size(),
+                    valueColumns.size()); i++) {
+                FooterColumn column = geometry.columns()
+                        .get(valueColumns.get(i));
+                JRDesignTextField value = values.get(i);
+                value.setX(column.x());
+                value.setY(rowY);
+                value.setWidth(column.width());
+                value.setHeight(row.height());
+                value.setTextAdjust(TextAdjustEnum.CUT_TEXT);
+                value.setPrintWhenExpression(null);
+                value.setRemoveLineWhenBlank(false);
+                value.setPositionType(
+                        PositionTypeEnum.FIX_RELATIVE_TO_TOP);
+            }
+            boolean rowPresent = label != null || !values.isEmpty()
+                    || !"grand".equals(scope);
+            if (row.height() > 0 && rowPresent) {
+                JRDesignElement template = label != null
+                        && !"__dj_grand_static_label".equals(
+                                label.getKey()) ? label
+                        : values.isEmpty() ? null : values.get(0);
+                if (label == null && row.labelColumns() > 0) {
+                    ensureBlank(band, blanks, scope + ":label",
+                            template, 0, rowY,
+                            row.labelWidth(geometry.columns()),
+                            row.height());
+                }
+                for (int i = row.labelColumns();
+                        i < geometry.columns().size(); i++) {
+                    if (row.valueColumns().contains(i)) {
+                        continue;
+                    }
+                    FooterColumn column = geometry.columns().get(i);
+                    ensureBlank(band, blanks, scope + ":" + i,
+                            template, column.x(), rowY,
+                            column.width(), row.height());
+                }
+            }
+            int closingBottom = row.height() > 0 && rowPresent
+                    ? rowY + row.height() : 0;
+            if (note != null && noteText != null) {
+                int noteY = closingBottom;
+                note.setX(0);
+                note.setY(noteY);
+                note.setWidth(geometry.totalWidth());
+                note.setHeight(noteHeight);
+                note.setTextAdjust(TextAdjustEnum.STRETCH_HEIGHT);
+                if (deferNote) {
+                    note.setPrintWhenExpression(
+                            new JRDesignExpression(
+                                    "$P{" + JasperDesignCompiler
+                                            .TOTAL_ROWS_PARAMETER
+                                            + "} == null || $V{"
+                                            + "REPORT_COUNT}"
+                                            + ".intValue() < $P{"
+                                            + JasperDesignCompiler
+                                                    .TOTAL_ROWS_PARAMETER
+                                            + "}.intValue()"));
+                    note.setRemoveLineWhenBlank(true);
+                    note.setPositionType(PositionTypeEnum.FLOAT);
+                } else {
+                    note.setPrintWhenExpression(null);
+                    note.setRemoveLineWhenBlank(false);
+                    note.setPositionType(
+                            PositionTypeEnum.FIX_RELATIVE_TO_TOP);
+                }
+                closingBottom = noteY + noteHeight;
+            }
+            return closingBottom;
+        }
+
+        private void ensureBlank(JRDesignBand band,
+                Map<String, JRDesignElement> blanks, String suffix,
+                JRDesignElement template, int x, int y, int width,
+                int height) {
+            String key = BLANK_KEY + suffix;
+            JRDesignElement blank = blanks.get(key);
+            if (blank == null) {
+                if (template instanceof JRDesignTextField field) {
+                    JRDesignTextField copy =
+                            (JRDesignTextField) field.clone();
+                    copy.setExpression(
+                            new JRDesignExpression("\"\""));
+                    copy.setPattern(null);
+                    blank = copy;
+                } else if (template instanceof JRDesignStaticText text) {
+                    JRDesignStaticText copy =
+                            (JRDesignStaticText) text.clone();
+                    copy.setText("");
+                    blank = copy;
+                } else {
+                    JRDesignStaticText text =
+                            new JRDesignStaticText();
+                    text.setText("");
+                    addStyleToDesign(geometry.footerStyle());
+                    applyStyleToElement(geometry.footerStyle(),
+                            text);
+                    blank = text;
+                }
+                blank.setKey(key);
+                band.addElement(blank);
+                blanks.put(key, blank);
+            }
+            blank.setX(x);
+            blank.setY(y);
+            blank.setWidth(width);
+            blank.setHeight(height);
+            blank.setPrintWhenExpression(null);
+            blank.setRemoveLineWhenBlank(false);
+            blank.setPositionType(
+                    PositionTypeEnum.FIX_RELATIVE_TO_TOP);
+            if (blank instanceof JRDesignTextField field) {
+                field.setTextAdjust(TextAdjustEnum.CUT_TEXT);
+            }
+        }
+
+        private void shiftOtherSummaryElements(JRDesignBand summary,
+                int closingBottom) {
+            List<JRDesignElement> other = new ArrayList<>();
+            for (JRDesignElement element : elements(summary)) {
+                String key = element.getKey();
+                if (key != null && (key.startsWith(BLANK_KEY)
+                        || DEFERRED_NOTE_KEY.equals(key))) {
+                    continue;
+                }
+                if (element instanceof JRDesignTextField field) {
+                    String text = expressionText(field);
+                    if (text != null
+                            && text.contains("variable-footer")) {
+                        continue;
+                    }
+                    if (isGrandLabel(field)) {
+                        continue;
+                    }
+                }
+                if (element instanceof JRDesignStaticText text
+                        && geometry.grandLabelText() != null
+                        && geometry.grandLabelText().equals(
+                                text.getText())) {
+                    continue;
+                }
+                other.add(element);
+            }
+            if (other.isEmpty()) {
+                return;
+            }
+            int minY = other.stream()
+                    .mapToInt(JRDesignElement::getY).min()
+                    .orElse(closingBottom);
+            if (minY >= closingBottom) {
+                return;
+            }
+            int delta = closingBottom - minY;
+            for (JRDesignElement element : other) {
+                element.setY(element.getY() + delta);
+                element.setPositionType(PositionTypeEnum.FLOAT);
+            }
+        }
+
+        private boolean isNoteField(JRDesignTextField field,
+                String noteText) {
+            String text = expressionText(field);
+            return text != null && !text.contains("variable-footer")
+                    && (text.contains("_labelExpression")
+                            || (noteText != null
+                                    && text.contains(noteText)));
+        }
+
+        private boolean isGrandLabel(JRDesignTextField field) {
+            String text = expressionText(field);
+            return text != null
+                    && geometry.grandLabelText() != null
+                    && text.contains(geometry.grandLabelText());
+        }
+
+        private String expressionText(JRDesignTextField field) {
+            return field.getExpression() == null ? null
+                    : field.getExpression().getText();
+        }
+
+        private HorizontalTextAlignEnum horizontalAlign(
+                String align) {
+            return switch (align == null ? "LEFT" : align) {
+                case "RIGHT" -> HorizontalTextAlignEnum.RIGHT;
+                case "CENTER" -> HorizontalTextAlignEnum.CENTER;
+                case "JUSTIFY" -> HorizontalTextAlignEnum.JUSTIFIED;
+                default -> HorizontalTextAlignEnum.LEFT;
+            };
+        }
+
+        private List<JRDesignElement> elements(JRDesignBand band) {
+            List<JRDesignElement> out = new ArrayList<>();
+            if (band.getElements() != null) {
+                for (Object element : band.getElements()) {
+                    if (element instanceof JRDesignElement design) {
+                        out.add(design);
+                    }
+                }
+            }
+            return out;
         }
     }
 }

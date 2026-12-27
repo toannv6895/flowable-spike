@@ -34,6 +34,10 @@ QA mắt người và UI Gate chấm điểm đứng sau gate này, không thay 
 | RG-TXT-001 | NUMBER/MONEY/DATE không ellipsis/clip, kể cả cấu hình wrapMode | Thành tiền `2.423.783...` |
 | RG-TXT-002 | Không mất đuôi (sentinel), không clipped im lặng | Tiền cực lớn mất digit cuối |
 | RG-WID-001 | Width solver fund cột tiền từ cột text thưa; underfunded phải warning được acknowledge; tổng solved ≤ usable | Solver cap ×1,35 + pool 0 cắt tiền lặng |
+| RG-ROW-001 | Row logic (kể cả header) không break/cắt đôi qua trang; `splitPolicy=ALLOW` bị cấm | Row bị cắt giữa hai trang |
+| RG-TXT-003 | Text wrap theo từ: "hợp đồng" → hợp/đồng, cấm hợp đồ/ng; lines tái tạo đúng source | `overflow-wrap:anywhere` break giữa từ |
+| RG-TXT-004 | Token dài một từ phải khai `tokenPolicy`: EXPAND_COLUMN / SCALE_FONT / BREAK_TOKEN tường minh | Mã dài bị break/cắt lặng |
+| RG-WID-002 | Số/tiền ưu tiên mở rộng cột trước text; solved ≥ required, không ellipsis/clip/mất đuôi | Cột tiền hẹp trong khi cột text được nới |
 | RG-DAT-001 | Row-id render = oracle: không mất/trùng/đổi thứ tự (1k/10k/100k) | Ngắt trang mất/trùng dòng |
 | RG-DAT-002 | Tổng nhóm + tổng cuối khớp oracle ở PDF/XLSX/DOCX/Pageless | Export lệch tổng, Cộng sai ×100 thập phân |
 | RG-DES-001 | Claim designer proof ⇒ provenance=DESIGNER + save→reload→publish | Template fixture code giả danh designer |
@@ -41,6 +45,8 @@ QA mắt người và UI Gate chấm điểm đứng sau gate này, không thay 
 | RG-SEC-001 | Giá trị mask thô không lộ mọi format | Salary lộ qua export |
 | RG-SEC-002 | XLSX/CSV formula injection neutralise | `=cmd...` sống trong Excel |
 | RG-SEC-003 | EXPORT ≠ READ, fail-closed; sample data không export thật | Viewer export được, dữ liệu mẫu in thật |
+| RG-HDR-001 | Table xuyên nhiều trang: REPEAT lặp header cột đầu mỗi trang có detail (master mới giữa trang mang header riêng), FIRST chỉ trang detail đầu, NONE không header; XLSX/Pageless đúng một header row; header không chen giữa detail | Header lặp mất ở trang 2 / FIRST vẫn lặp / header duplicate break table |
+| RG-FNT-001 | Font designer thuộc registry đóng gói, PDF embedded, đủ glyph VI, không fallback/tofu lặng; font rộng gây ellipsis vẫn RG-TXT-001/002 | Chọn Arial/Times không bundle, thiếu glyph ơ/ư/dấu, fallback lặng |
 | RG-SEC-004 | Cross-tenant chặn, lỗi không lộ tồn tại | Tenant khác đọc report |
 
 ## Trace contract (adapter phải xuất)
@@ -48,6 +54,7 @@ QA mắt người và UI Gate chấm điểm đứng sau gate này, không thay 
 ```json
 {
   "engine": "FLATTEN|NATIVE|DYNAMICJASPER",
+  "headerMode": "REPEAT|FIRST|NONE",
   "format": "PDF|XLSX|DOCX|PAGELESS",
   "usableWidthPt": 527, "solvedWidthPt": 527,
   "expectedRowIds": ["..."], "renderedRowIds": ["..."],
@@ -61,6 +68,9 @@ QA mắt người và UI Gate chấm điểm đứng sau gate này, không thay 
   "access": {"exportWithoutPermission": "DENIED",
              "crossTenant": "DENIED", "sampleDataExport": "DENIED"},
   "maskedRawValues": ["<giá trị thô chỉ dùng trong test>"],
+  "columns": [{"key": "amount", "valueType": "MONEY",
+               "authoredWidthPt": 120, "solvedWidthPt": 227,
+               "requiredWidthPt": 200}],
   "solverWarnings": [{"code": "CONTENT_UNDERFUNDED", "column": "amount",
                       "acknowledged": false}],
   "pages": [{"number": 1, "heightPt": 800, "elements": [
@@ -72,7 +82,7 @@ QA mắt người và UI Gate chấm điểm đứng sau gate này, không thay 
 
 Role hợp lệ: `PAGE_HEADER, TITLE, MASTER_BLOCK, COLUMN_HEADER,
 DETAIL, GROUP_TOTAL, GRAND_TOTAL, GROUP_NOTE, SUMMARY, PAGE_FOOTER`.
-Cell cùng hàng logic chung `rowId`; merge dùng `mergeAnchor` /
+Cell cùng hàng logic chung `rowId` + `logicalRowId` (RG-ROW-001: một logical row chỉ một trang, trừ merge continuation/header lặp); cell text mang `sourceText` + `lines[]` (+ `longToken`/`tokenPolicy`) để RG-TXT-003/004 kiểm wrap theo từ; merge dùng `mergeAnchor` /
 `mergeContinuation`; watermark/logo nền khai `layer`.
 
 ## Chạy gate
