@@ -276,7 +276,7 @@ describe("native capability gate (designer mirror)", () => {
   // natively (own generated subDataset per table), so none of
   // them is a gate reason any more and an absent engine stamps
   // NATIVE, not FLATTEN.
-  it("slice A shapes are native-supported, stamp NATIVE", () => {
+  it("slice A shapes native except detail span (S4)", () => {
     const cases: [string, (def: ReportDefinition) => void][] = [
       ["MULTIPLE_TABLES", (def) => {
         const second = tableElement(undefined);
@@ -327,9 +327,19 @@ describe("native capability gate (designer mirror)", () => {
     for (const [shape, mutate] of cases) {
       const def = gateDef();
       mutate(def);
-      expect(nativeUnsupportedReasons(def), shape).toEqual([]);
-      expect(engineOf(migrateFlowLayout(def)), shape)
-        .toBe("NATIVE");
+      // S4: detail span is outside the gate and stamps
+      // FLATTEN (validator then refuses the span itself).
+      if (shape.startsWith("DETAIL_")) {
+        expect(nativeUnsupportedReasons(def), shape)
+          .toEqual([shape]);
+        expect(engineOf(migrateFlowLayout(def)), shape)
+          .toBe("FLATTEN");
+      } else {
+        expect(nativeUnsupportedReasons(def), shape)
+          .toEqual([]);
+        expect(engineOf(migrateFlowLayout(def)), shape)
+          .toBe("NATIVE");
+      }
     }
   });
 
@@ -483,17 +493,16 @@ describe("native gate order/dedup/fallback-all (FE QA 2026-12-27)", () => {
       groupKey: "g", height: mm(8),
       elements: [el("img", "IMAGE")],
       printWhen: { kind: "LITERAL", value: true } as never });
-    // Slice A shapes (2 tables, matrix x2 + crosstab beside,
-    // spans, group-band element + printWhen, table printWhen)
-    // are all native now; only the merge group refuses, once.
+    // S4/S7: spans + merge group refuse; the rest is native.
     expect(nativeUnsupportedReasons(def))
-      .toEqual(["MERGE_ROWS_GROUP"]);
-    // Same combined shape without the merge group: supported,
-    // and migration stamps BOTH absent tables NATIVE.
+      .toEqual(["DETAIL_COL_SPAN", "DETAIL_ROW_SPAN",
+        "MERGE_ROWS_GROUP"]);
+    // Without the merge group the spans still stamp FLATTEN.
     def.groups = [];
-    expect(nativeUnsupportedReasons(def)).toEqual([]);
+    expect(nativeUnsupportedReasons(def))
+      .toEqual(["DETAIL_COL_SPAN", "DETAIL_ROW_SPAN"]);
     expect(enginesOf(migrateFlowLayout(def)))
-      .toEqual(["NATIVE", "NATIVE"]);
+      .toEqual(["FLATTEN", "FLATTEN"]);
   });
 
   it("matrix nested in a container beside table is native", () => {

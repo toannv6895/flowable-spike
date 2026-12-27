@@ -2044,6 +2044,112 @@ def check_jrxml_native(trace: dict[str, Any],
                     f"{field[0].upper() + field[1:]})"))
 
 
+
+def check_s4s7_structure(trace: dict[str, Any],
+                         out: list[Finding]) -> None:
+    """RG-SPN-001 / RG-DAT-003 / RG-SUB-001 / RG-ENG-001 (S4-S7).
+
+    Optional trace sections, fail-closed when declared:
+    - authoredSpans[]: detail span > 1 must render as the same
+      span with covered columns still rendered; a wrapper that
+      drops a covered column (QA C2) fails.
+    - tables[]: per-table row ids and totals must match the
+      oracle in every declared format (multi-table parity;
+      counting JRXML components alone false-greened B3).
+    - subreports[]: child row ids/total must match the oracle
+      and be non-empty when expected; one page-number sequence.
+    - engineStamp: a saved NATIVE engine with native
+      unsupported reasons is a stale stamp (save must re-stamp
+      FLATTEN or refuse), never export-time death.
+    - mergePlaceholders: null/empty/whitespace merge into one
+      placeholder anchor per segment.
+    """
+    for span in trace.get("authoredSpans") or []:
+        if not isinstance(span, dict):
+            out.append(Finding("RG-SPN-001", "critical",
+                               "authoredSpans entry malformed"))
+            continue
+        for field, rendered_field in (
+                ("colSpan", "renderedColSpan"),
+                ("rowSpan", "renderedRowSpan")):
+            authored = span.get(field)
+            if isinstance(authored, (int, float)) and authored > 1:
+                if span.get(rendered_field) != authored:
+                    out.append(Finding(
+                        "RG-SPN-001", "critical",
+                        f"Span {span.get('owner')} {field}="
+                        f"{authored} rendered as "
+                        f"{span.get(rendered_field)}"))
+                if span.get("coveredColumnsRendered") is False:
+                    out.append(Finding(
+                        "RG-SPN-001", "critical",
+                        f"Span {span.get('owner')} dropped a "
+                        "covered column"))
+    for table in trace.get("tables") or []:
+        if not isinstance(table, dict):
+            out.append(Finding("RG-DAT-003", "critical",
+                               "tables entry malformed"))
+            continue
+        expected = table.get("expectedRowIds")
+        for fmt, ids in (table.get("formatRowIds") or {}).items():
+            if expected is not None and list(ids or []) != list(expected):
+                out.append(Finding(
+                    "RG-DAT-003", "critical",
+                    f"Table {table.get('key')} {fmt} row ids "
+                    f"{ids} != oracle {expected}"))
+        oracle = dec(table.get("oracleTotal"))
+        for fmt, total in (table.get("formatTotals") or {}).items():
+            if oracle is not None and dec(total) != oracle:
+                out.append(Finding(
+                    "RG-DAT-003", "critical",
+                    f"Table {table.get('key')} {fmt} total "
+                    f"{total} != oracle {table.get('oracleTotal')}"))
+    for sub in trace.get("subreports") or []:
+        if not isinstance(sub, dict):
+            out.append(Finding("RG-SUB-001", "critical",
+                               "subreports entry malformed"))
+            continue
+        expected = sub.get("expectedRowIds")
+        rendered = sub.get("renderedRowIds")
+        if expected is not None and list(rendered or []) != list(expected):
+            out.append(Finding(
+                "RG-SUB-001", "critical",
+                f"Subreport {sub.get('key')} row ids "
+                f"{rendered} != oracle {expected}"))
+        oracle = dec(sub.get("oracleTotal"))
+        if oracle is not None and dec(sub.get("renderedTotal")) != oracle:
+            out.append(Finding(
+                "RG-SUB-001", "critical",
+                f"Subreport {sub.get('key')} total "
+                f"{sub.get('renderedTotal')} != oracle "
+                f"{sub.get('oracleTotal')}"))
+        sequences = sub.get("pageNumberSequences")
+        if isinstance(sequences, (int, float)) and sequences > 1:
+            out.append(Finding(
+                "RG-SUB-001", "major",
+                f"Subreport {sub.get('key')} prints "
+                f"{sequences} page-number sequences"))
+    stamp = trace.get("engineStamp")
+    if isinstance(stamp, dict):
+        reasons = stamp.get("nativeUnsupportedReasons") or []
+        if reasons and stamp.get("savedEngine") == "NATIVE":
+            out.append(Finding(
+                "RG-ENG-001", "critical",
+                f"Saved engine NATIVE with unsupported "
+                f"reasons {reasons}; save must re-stamp "
+                "FLATTEN or refuse"))
+    merge = trace.get("mergePlaceholders")
+    if isinstance(merge, dict):
+        expected = merge.get("expectedAnchors")
+        actual = merge.get("anchors")
+        if expected is not None and actual != expected:
+            out.append(Finding(
+                "RG-MRG-001", "major",
+                f"Merge placeholder anchors {actual} != "
+                f"expected {expected} (null/empty/whitespace "
+                "coalesce into one anchor per segment)"))
+
+
 CHECKS = (check_row_geometry, check_overlap, check_order_and_boundaries,
           check_merge, check_text_and_width, check_rows_and_totals,
           check_provenance_and_anchor, check_security,
@@ -2052,7 +2158,8 @@ CHECKS = (check_row_geometry, check_overlap, check_order_and_boundaries,
           check_carried_forward, check_balances, check_crosstabs,
           check_aging, check_amount_in_words, check_codes,
           check_signature, check_cell_borders,
-          check_sample_provenance, check_jrxml_native)
+          check_sample_provenance, check_jrxml_native,
+          check_s4s7_structure)
 
 
 def lint(trace: dict[str, Any]) -> list[Finding]:

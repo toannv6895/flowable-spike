@@ -107,12 +107,66 @@ public enum ReportTableEngine {
         if (tables.isEmpty()) {
             return List.of();
         }
-        // Mục A (2026-12-27): printWhen, static rowSpan, detail
-        // colSpan wrapper, group-band elements, multiple tables
-        // and crosstab/matrix/subreport beside the table all lower
-        // to Jasper native now; only dynamic MERGE_ROWS rowspan
-        // (semantics Jasper lacks) stays on the FLATTEN fallback.
+        // Mục A (2026-12-27) + S4-S7 re-audit: printWhen,
+        // group-band elements, multiple tables and
+        // crosstab/matrix/subreport in TITLE/SUMMARY/DETAIL
+        // lower to Jasper native. Detail colSpan/rowSpan do
+        // NOT: the wrapper silently dropped covered columns
+        // and rowSpan was print-once, not a merged cell
+        // (QA C2 data loss), so span fail-closes in the
+        // validator for every engine and stamps FLATTEN here.
+        // Dynamic MERGE_ROWS rowspan stays FLATTEN. A table
+        // or aggregate in a page/group/no-data band would
+        // repeat per page/group, so that placement stamps
+        // FLATTEN (placement matrix, S7).
         List<String> reasons = new ArrayList<>();
+        for (Map<String, Object> band : bands) {
+            String bandType = str(band.get("type"));
+            boolean repeatBand = bandType != null
+                    && (bandType.startsWith("PAGE_")
+                            || bandType.startsWith("GROUP_")
+                            || "NO_DATA".equals(bandType));
+            for (Map<String, Object> element
+                    : list(band.get("elements"))) {
+                String type = str(element.get("type"));
+                if (repeatBand && "TABLE".equals(type)
+                        && !reasons.contains("TABLE_PLACEMENT")) {
+                    reasons.add("TABLE_PLACEMENT");
+                }
+                // Placement matrix (S7): crosstab/matrix/
+                // subreport beside a native table lower in
+                // TITLE/SUMMARY only (the designer redirects
+                // aggregates there); in DETAIL they would
+                // repeat per row / float past the stretched
+                // table, so they stamp FLATTEN.
+                if ((repeatBand || "DETAIL".equals(bandType))
+                        && type != null
+                        && BESIDE_TABLE_TYPES.contains(type)) {
+                    String reason = type + "_PLACEMENT";
+                    if (!reasons.contains(reason)) {
+                        reasons.add(reason);
+                    }
+                }
+                if ("TABLE".equals(type)) {
+                    for (Map<String, Object> column : list(
+                            map(element.get("table"))
+                                    .get("columns"))) {
+                        if (column.get("colSpan") instanceof Number n
+                                && n.doubleValue() > 1
+                                && !reasons.contains(
+                                        "DETAIL_COL_SPAN")) {
+                            reasons.add("DETAIL_COL_SPAN");
+                        }
+                        if (column.get("rowSpan") instanceof Number n
+                                && n.doubleValue() > 1
+                                && !reasons.contains(
+                                        "DETAIL_ROW_SPAN")) {
+                            reasons.add("DETAIL_ROW_SPAN");
+                        }
+                    }
+                }
+            }
+        }
         for (Map<String, Object> band : bands) {
             for (Map<String, Object> element
                     : list(band.get("elements"))) {

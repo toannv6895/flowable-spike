@@ -223,6 +223,18 @@ public final class ReportGroupMerge {
             boolean ascending =
                     declaredDirection.getOrDefault(field, true);
             Comparator<Map<String, Object>> byField = (a, b) -> {
+                // S7: null/empty/whitespace are one placeholder
+                // group, so they sort together and merge into
+                // one anchor instead of four placeholders.
+                boolean blankA = isBlank(a.get(field));
+                boolean blankB = isBlank(b.get(field));
+                if (blankA && blankB) {
+                    return 0;
+                }
+                if (blankA || blankB) {
+                    int compared = blankA ? -1 : 1;
+                    return ascending ? compared : -compared;
+                }
                 int compared = compareValues(a.get(field), b.get(field));
                 return ascending ? compared : -compared;
             };
@@ -295,8 +307,8 @@ public final class ReportGroupMerge {
      * group field equal), so the same Tên hàng under two customers
      * never merges across the customer boundary, and an outer
      * segment breaks at each inner Cộng with the next segment
-     * marked continuation. Null/blank values never merge: each
-     * row is its own span-1 anchor. openEnded marks a segment
+     * marked continuation. Null/empty/whitespace coalesce into one
+     * placeholder anchor (S7). openEnded marks a segment
      * touching the page end while more pages exist. Rows must
      * already be group-first ordered.
      */
@@ -321,16 +333,13 @@ public final class ReportGroupMerge {
             int segmentInRun = 0;
             int start = 0;
             while (start < rows.size()) {
-                boolean blank = isBlank(rows.get(start).get(field));
                 int end = start + 1;
-                if (!blank) {
-                    while (end < rows.size()
-                            && sameTuple(rows.get(start), rows.get(end),
-                                groupFields)) {
-                        end++;
-                    }
+                while (end < rows.size()
+                        && sameTuple(rows.get(start), rows.get(end),
+                            groupFields)) {
+                    end++;
                 }
-                boolean continuation = !blank && segmentInRun > 0;
+                boolean continuation = segmentInRun > 0;
                 for (int i = start; i < end; i++) {
                     @SuppressWarnings("unchecked")
                     Map<String, Object> annotation = rows.get(i)
@@ -344,7 +353,7 @@ public final class ReportGroupMerge {
                     span.put("rowSpan", i == start ? end - start : 0);
                     span.put("continuation",
                             i == start && continuation);
-                    span.put("openEnded", !blank && morePages
+                    span.put("openEnded", morePages
                             && end == rows.size());
                     annotation.put(merge.getKey(), span);
                     rows.get(i).put("__merge", annotation);
@@ -378,8 +387,8 @@ public final class ReportGroupMerge {
     }
 
     private static boolean sameGroupValue(Object a, Object b) {
-        if (a == null || b == null) {
-            return a == b;
+        if (isBlank(a) || isBlank(b)) {
+            return isBlank(a) && isBlank(b);
         }
         BigDecimal numberA = asNumber(a);
         BigDecimal numberB = asNumber(b);
@@ -673,7 +682,6 @@ public final class ReportGroupMerge {
             JRPrintText b) {
         String textA = baseAnchorText(a);
         return textA != null && !textA.isBlank()
-                && !isEmptyPlaceholder(textA)
                 && textA.equals(baseAnchorText(b));
     }
 

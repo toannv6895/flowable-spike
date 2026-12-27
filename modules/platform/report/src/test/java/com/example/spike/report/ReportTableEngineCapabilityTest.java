@@ -173,15 +173,20 @@ assertEquals(List.of(), reasons(beside), type);
         group.put("displayMode", "MERGE_ROWS");
         assertEquals(List.of("MERGE_ROWS_GROUP"), reasons(merge));
 
+        // S4: detail span is outside the gate (wrapper dropped
+        // covered columns); it stamps FLATTEN and the validator
+        // then refuses the span itself.
         Map<String, Object> colSpan = definition(null);
         elements(bands(colSpan).get(1)).set(0, tableElement(
                 "lines", null, Map.of("colSpan", 2), Map.of()));
-        assertEquals(List.of(), reasons(colSpan));
+        assertEquals(List.of("DETAIL_COL_SPAN"),
+                reasons(colSpan));
 
         Map<String, Object> rowSpan = definition(null);
         elements(bands(rowSpan).get(1)).set(0, tableElement(
                 "lines", null, Map.of("rowSpan", 2), Map.of()));
-        assertEquals(List.of(), reasons(rowSpan));
+        assertEquals(List.of("DETAIL_ROW_SPAN"),
+                reasons(rowSpan));
 
         Map<String, Object> groupElement = definition(null);
         elements(bands(groupElement).get(0))
@@ -219,7 +224,9 @@ assertEquals(List.of(), reasons(groupPrintWhen));
                 .add(element("img", "IMAGE", Map.of()));
         bands(def).get(0).put("printWhen",
                 Map.of("kind", "LITERAL", "value", true));
-        assertEquals(List.of("MERGE_ROWS_GROUP"), reasons(def));
+        assertEquals(List.of("DETAIL_COL_SPAN",
+                "DETAIL_ROW_SPAN", "MERGE_ROWS_GROUP"),
+                reasons(def));
     }
 
     @Test

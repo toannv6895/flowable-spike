@@ -1136,3 +1136,84 @@ class JrxmlNativeCountSpanPrintWhenTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class S4S7StructureTest(unittest.TestCase):
+    """Seeded S4-S7: span drop, multi-table parity, subreport
+    binding, stale engine stamp, merge placeholder coalesce."""
+
+    def rules(self, trace):
+        return {f.rule for f in lint(trace)}
+
+    def test_span_dropped_column_fails(self):
+        t = clean_trace()
+        t["authoredSpans"] = [{"owner": "detail:item",
+                               "colSpan": 2, "renderedColSpan": 1,
+                               "coveredColumnsRendered": False}]
+        self.assertIn("RG-SPN-001", self.rules(t))
+
+    def test_multi_table_format_parity(self):
+        t = clean_trace()
+        t["tables"] = [
+            {"key": "t1", "expectedRowIds": ["a", "b"],
+             "formatRowIds": {"PDF": ["a", "b"],
+                              "XLSX": ["a", "b"],
+                              "DOCX": ["a", "b"],
+                              "PAGELESS": ["a", "b"]},
+             "oracleTotal": "300",
+             "formatTotals": {"PDF": "300", "XLSX": "300",
+                              "DOCX": "300", "PAGELESS": "300"}},
+            {"key": "t2", "expectedRowIds": ["a", "b"],
+             "formatRowIds": {"PDF": ["a", "b"], "XLSX": ["a"],
+                              "DOCX": ["a", "b"],
+                              "PAGELESS": ["a"]},
+             "oracleTotal": "300",
+             "formatTotals": {"PDF": "300", "XLSX": "100"}}]
+        self.assertIn("RG-DAT-003", self.rules(t))
+
+    def test_subreport_empty_binding_and_double_page(self):
+        t = clean_trace()
+        t["subreports"] = [{"key": "child",
+                            "expectedRowIds": ["a", "b"],
+                            "renderedRowIds": [],
+                            "oracleTotal": "300",
+                            "renderedTotal": "0",
+                            "pageNumberSequences": 2}]
+        self.assertIn("RG-SUB-001", self.rules(t))
+
+    def test_stale_native_stamp_fails(self):
+        t = clean_trace()
+        t["engineStamp"] = {
+            "savedEngine": "NATIVE",
+            "nativeUnsupportedReasons": ["MERGE_ROWS_GROUP"]}
+        self.assertIn("RG-ENG-001", self.rules(t))
+        t["engineStamp"]["savedEngine"] = "FLATTEN"
+        self.assertNotIn("RG-ENG-001", self.rules(t))
+
+    def test_merge_placeholder_coalesce(self):
+        t = clean_trace()
+        t["mergePlaceholders"] = {"anchors": 4,
+                                  "expectedAnchors": 1}
+        self.assertIn("RG-MRG-001", self.rules(t))
+
+    def test_s4s7_clean_sections_pass(self):
+        t = clean_trace()
+        t["authoredSpans"] = [{"owner": "footerLabel",
+                               "colSpan": 2, "renderedColSpan": 2,
+                               "coveredColumnsRendered": True}]
+        t["tables"] = [{"key": "t1", "expectedRowIds": ["a"],
+                        "formatRowIds": {"PDF": ["a"]},
+                        "oracleTotal": "1",
+                        "formatTotals": {"PDF": "1"}}]
+        t["subreports"] = [{"key": "child",
+                            "expectedRowIds": ["a"],
+                            "renderedRowIds": ["a"],
+                            "oracleTotal": "1",
+                            "renderedTotal": "1",
+                            "pageNumberSequences": 1}]
+        t["engineStamp"] = {"savedEngine": "FLATTEN",
+                            "nativeUnsupportedReasons":
+                                ["MERGE_ROWS_GROUP"]}
+        t["mergePlaceholders"] = {"anchors": 1,
+                                  "expectedAnchors": 1}
+        self.assertEqual([], lint(t))

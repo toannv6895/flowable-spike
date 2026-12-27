@@ -341,13 +341,13 @@ class ReportGroupMergeMultilevelTest {
                 "TH-02", "XM-01", "XM-02", "XM-09"), codes);
         java.util.function.Function<Integer, Map<?, ?>> mergeAt =
                 i -> (Map<?, ?>) rows.get(i).get("__merge");
-        // Null customer/item: span 1 each, never merged.
-        for (int i : List.of(0, 1)) {
-            Map<?, ?> customer = (Map<?, ?>) mergeAt.apply(i)
-                    .get("customer");
-            assertEquals(1, customer.get("rowSpan"));
-            assertEquals(Boolean.FALSE, customer.get("continuation"));
-        }
+        // S7: null customer rows merge into one placeholder
+        // segment (span 2 at the anchor, hidden after).
+        Map<?, ?> nullCustomer = (Map<?, ?>) mergeAt.apply(0)
+                .get("customer");
+        assertEquals(2, nullCustomer.get("rowSpan"));
+        assertEquals(Boolean.FALSE,
+                nullCustomer.get("continuation"));
         // Ánh Dương: Thép segment then Xi măng continuation.
         Map<?, ?> first = (Map<?, ?>) mergeAt.apply(4).get("customer");
         Map<?, ?> second = (Map<?, ?>) mergeAt.apply(6).get("customer");
@@ -370,9 +370,9 @@ class ReportGroupMergeMultilevelTest {
                 Map.of());
         List<JRPrintText> customer = anchors(print, "customer");
         List<JRPrintText> item = anchors(print, "itemName");
-        assertEquals(7, customer.size(), () -> customer.stream()
+        assertEquals(6, customer.size(), () -> customer.stream()
                 .map(JRPrintText::getFullText).toList().toString());
-        assertEquals(7, item.size(), () -> item.stream()
+        assertEquals(6, item.size(), () -> item.stream()
                 .map(JRPrintText::getFullText).toList().toString());
         assertEquals(1, customer.stream().filter(t -> t.getFullText()
                 .equals("Công ty Ánh Dương (tiếp)")).count(),
@@ -382,9 +382,9 @@ class ReportGroupMergeMultilevelTest {
         assertEquals(2, item.stream().filter(t -> t.getFullText()
                 .equals("Xi măng PCB40")).count(),
                 "same item under two customers anchors twice");
-        assertEquals(3, customer.stream().filter(t -> t.getFullText()
+        assertEquals(2, customer.stream().filter(t -> t.getFullText()
                 .equals("(Không có giá trị)")).count(),
-                "null/blank customer prints per row, never merged");
+                "S7 placeholder anchors: one per inner segment");
         int detailHeight = texts(print).stream()
                 .filter(t -> "detail:itemCode".equals(t.getKey()))
                 .mapToInt(JRPrintText::getHeight).min().orElse(0);
@@ -434,7 +434,7 @@ class ReportGroupMergeMultilevelTest {
         JasperPrint masterMerge = renderer.fill(
                 def("MASTER_DETAIL", "MERGE_ROWS"), uglyRows(),
                 Map.of());
-        assertEquals(7, anchors(masterMerge, "itemName").size());
+        assertEquals(6, anchors(masterMerge, "itemName").size());
         String allA = texts(masterMerge).stream()
                 .map(JRPrintText::getFullText)
                 .reduce("", (a, b) -> a + "\n" + b);
@@ -446,7 +446,7 @@ class ReportGroupMergeMultilevelTest {
                 Map.of());
         List<JRPrintText> customer = anchors(mergeMaster,
                 "customer");
-        assertEquals(7, customer.size(), () -> customer.stream()
+        assertEquals(6, customer.size(), () -> customer.stream()
                 .map(JRPrintText::getFullText).toList().toString());
         assertEquals(1, customer.stream().filter(t -> t.getFullText()
                 .equals("Công ty Ánh Dương (tiếp)")).count());

@@ -13,10 +13,10 @@ describe("group equality (NFC, no trim, case-sensitive)", () => {
     const runs = groupRuns(
       [nfc, nfd, "cà phê", `${nfc} `, null, "", "   ", null],
       (v) => v);
-    // null + empty string are one group (BE mirror); whitespace
-    // and a later non-consecutive null stay separate runs.
+    // S7: null/empty/whitespace are one placeholder group
+    // (BE mirror), including the later null in the same run.
     expect(runs.map((r) => r.rows.length))
-      .toEqual([2, 1, 1, 2, 1, 1]);
+      .toEqual([2, 1, 1, 4]);
   });
 
   it("non-consecutive repeats stay split runs (no silent re-sort)", () => {
@@ -39,11 +39,13 @@ describe("mergeCellPlan", () => {
     expect(plan.map((p) => p.unit.span)).toEqual([2, 0, 1, 1]);
   });
 
-  it("null/empty/whitespace never merge", () => {
+  it("null/empty/whitespace merge into one placeholder", () => {
     const plan = mergeCellPlan(
       [{ n: null }, { n: null }, { n: "" }, { n: "" },
         { n: "  " }, { n: "  " }], ["n"]);
-    expect(plan.every((p) => p.n.span === 1 && !p.n.hidden)).toBe(true);
+    expect(plan.map((p) => p.n.span)).toEqual([6, 0, 0, 0, 0, 0]);
+    expect(plan.map((p) => p.n.hidden))
+      .toEqual([false, true, true, true, true, true]);
   });
 });
 

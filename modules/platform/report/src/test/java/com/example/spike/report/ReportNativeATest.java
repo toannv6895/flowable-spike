@@ -159,7 +159,9 @@ class ReportNativeATest {
                                 col("amount", 90, Map.of())),
                         Map.of("printWhen", Map.of("kind",
                                 "LITERAL", "value", true)))))));
-        assertEquals(List.of(),
+        // S4: detail span stamps FLATTEN / fail-closes.
+        assertEquals(List.of("DETAIL_COL_SPAN",
+                        "DETAIL_ROW_SPAN"),
                 ReportTableEngine.nativeUnsupportedReasons(def));
     }
 
@@ -208,6 +210,8 @@ class ReportNativeATest {
                         "measureField", "amount",
                         "aggregation", "SUM",
                         "format", "#,##0")));
+        // Placement matrix (S7): crosstab beside native tables
+        // lowers in SUMMARY (designer placement), not DETAIL.
         Map<String, Object> def = def(List.of(
                 band("detail", "DETAIL", null, 6, List.of(
                         tableEl("t1", List.of(
@@ -219,8 +223,9 @@ class ReportNativeATest {
                                 col("customer", 90, Map.of()),
                                 col("amount", 90, Map.of(
                                         "format", "#,##0"))),
-                                Map.of()), 7),
-                        crosstab))));
+                                Map.of()), 7))),
+                band("summary", "SUMMARY", null, 30,
+                        List.of(crosstab))));
         JasperDesign design =
                 new JasperDesignCompiler().compile(def);
         assertEquals(2, design.getDatasetsList().size());
@@ -266,7 +271,7 @@ class ReportNativeATest {
     }
 
     @Test
-    void detailColSpanAndRowSpanCompile() throws Exception {
+    void detailColSpanAndRowSpanFailClosed() throws Exception {
         Map<String, Object> def = def(List.of(band("detail",
                 "DETAIL", null, 6, List.of(tableEl("t1",
                         List.of(col("itemName", 60,
@@ -276,9 +281,10 @@ class ReportNativeATest {
                                 col("amount", 60, Map.of(
                                         "format", "#,##0"))),
                         Map.of())))));
-        String all = allText(renderer.fill(def, rows(),
-                Map.of()));
-        assertTrue(all.contains("SKU-1"), all);
+        // S4: span must not silently drop the covered column.
+        org.junit.jupiter.api.Assertions.assertThrows(
+                Exception.class,
+                () -> renderer.fill(def, rows(), Map.of()));
     }
 
     @Test
