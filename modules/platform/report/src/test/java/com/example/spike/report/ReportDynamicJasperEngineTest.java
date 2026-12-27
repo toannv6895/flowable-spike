@@ -465,6 +465,58 @@ class ReportDynamicJasperEngineTest {
         return String.join("\n", pageTexts(print));
     }
 
+    private record PageText(int page, PlacedText placed) {
+    }
+
+    private static List<PageText> placedByPage(JasperPrint print) {
+        List<PageText> out = new ArrayList<>();
+        for (int page = 0; page < print.getPages().size(); page++) {
+            List<PlacedText> texts = new ArrayList<>();
+            collectPlaced(print.getPages().get(page).getElements(),
+                    0, 0, texts);
+            for (PlacedText text : texts) {
+                if (text.text() != null && !text.text().isBlank()) {
+                    out.add(new PageText(page, text));
+                }
+            }
+        }
+        out.sort(java.util.Comparator
+                .comparingInt(PageText::page)
+                .thenComparingInt(p -> p.placed().y())
+                .thenComparingInt(p -> p.placed().x()));
+        return out;
+    }
+
+    private static PageText findPlaced(List<PageText> texts,
+                                       String needle) {
+        return texts.stream()
+                .filter(p -> p.placed().text().contains(needle))
+                .findFirst().orElseThrow(() -> new AssertionError(
+                        "missing placed text: " + needle + " in "
+                                + texts));
+    }
+
+    private static void assertSameFooterRow(String engine,
+                                            PageText label,
+                                            PageText value) {
+        assertEquals(label.page(), value.page(),
+                engine + " footer label/value page");
+        assertTrue(Math.abs(label.placed().y()
+                        - value.placed().y()) <= 1,
+                engine + " footer y label=" + label + " value="
+                        + value);
+        assertTrue(Math.abs(label.placed().height()
+                        - value.placed().height()) <= 1,
+                engine + " footer height label=" + label
+                        + " value=" + value);
+        assertTrue(Math.abs(label.placed().y()
+                        + label.placed().height()
+                        - value.placed().y()
+                        - value.placed().height()) <= 1,
+                engine + " footer bottom label=" + label
+                        + " value=" + value);
+    }
+
     private static long countOccurrences(String text, String needle) {
         return Pattern.compile(Pattern.quote(needle))
                 .matcher(text).results().count();
@@ -662,6 +714,103 @@ class ReportDynamicJasperEngineTest {
                 renderer.render(withEngine(plDef(), "DYNAMICJASPER"),
                         rows, Map.of(),
                         JasperReportRenderer.Format.PDF));
+    }
+
+    @Test
+    void footerRowGeometryAndClosingOrderDifferential()
+            throws Exception {
+        List<Map<String, Object>> rows = masterRows(3, 4);
+        // Long final customer forces the Cộng label to wrap; every
+        // footer cell must still share one row height/geometry.
+        for (Map<String, Object> row : rows) {
+            if ("Khách hàng 3".equals(row.get("customer"))) {
+                row.put("customer",
+                        "Khách hàng 3 với tên rất dài để nhãn Cộng"
+                                + " phải xuống dòng trong ô chân bảng");
+            }
+        }
+        for (String engine : List.of("FLATTEN", "NATIVE",
+                "DYNAMICJASPER")) {
+            Map<String, Object> def = withEngine(plDef(), engine);
+            JasperPrint print = renderer.fill(def, rows, Map.of());
+            List<PageText> placed = placedByPage(print);
+            PageText lastDetail = findPlaced(placed, "SKU-003-004");
+            PageText subtotalLabel = findPlaced(placed,
+                    "Cộng Khách hàng 3");
+            PageText grandLabel = findPlaced(placed, "TỔNG CỘNG");
+            List<PageText> notes = placed.stream()
+                    .filter(p -> p.placed().text().contains(
+                            "Ghi chú: giao trong giờ hành chính"))
+                    .toList();
+            assertEquals(3, notes.size(), engine + " notes " + notes);
+            PageText finalNote = notes.get(notes.size() - 1);
+            int detailAt = placed.indexOf(lastDetail);
+            int subtotalAt = placed.indexOf(subtotalLabel);
+            int grandAt = placed.indexOf(grandLabel);
+            int noteAt = placed.indexOf(finalNote);
+            assertTrue(detailAt < subtotalAt
+                            && subtotalAt < grandAt
+                            && grandAt < noteAt,
+                    engine + " closing order detail=" + detailAt
+                            + " subtotal=" + subtotalAt
+                            + " grand=" + grandAt + " note=" + noteAt
+                            + " placed=" + placed);
+            // Intermediate group notes stay with their own group.
+            PageText firstSubtotal = findPlaced(placed,
+                    "Cộng Khách hàng 1");
+            PageText secondMaster = placed.stream()
+                    .filter(p -> p.placed().text().contains(
+                            "Khách hàng 2")
+                            && !p.placed().text().contains("Cộng"))
+                    .findFirst().orElseThrow();
+            assertTrue(placed.indexOf(firstSubtotal)
+                            < placed.indexOf(notes.get(0))
+                            && placed.indexOf(notes.get(0))
+                            < placed.indexOf(secondMaster),
+                    engine + " intermediate note order " + placed);
+            PageText subtotalValue = placed.stream()
+                    .filter(p -> p.page() == subtotalLabel.page()
+                            && Math.abs(p.placed().y()
+                                    - subtotalLabel.placed().y())
+                                    <= 2
+                            && p.placed().x()
+                                    > subtotalLabel.placed().x()
+                            && p.placed().text().contains("10.000"))
+                    .findFirst().orElseThrow(() -> new AssertionError(
+                            engine + " subtotal value beside label: "
+                                    + placed));
+            PageText grandValue = placed.stream()
+                    .filter(p -> p.page() == grandLabel.page()
+                            && Math.abs(p.placed().y()
+                                    - grandLabel.placed().y()) <= 2
+                            && p.placed().x()
+                                    > grandLabel.placed().x()
+                            && p.placed().text().contains("30.000"))
+                    .findFirst().orElseThrow(() -> new AssertionError(
+                            engine + " grand value beside label: "
+                                    + placed));
+            assertSameFooterRow(engine, subtotalLabel, subtotalValue);
+            assertSameFooterRow(engine, grandLabel, grandValue);
+            assertEquals(0, overlapPairs(print),
+                    engine + " overlap");
+
+            String pdf = pdfText(renderer.render(def, rows, Map.of(),
+                    JasperReportRenderer.Format.PDF));
+            assertTrue(pdf.lastIndexOf("Cộng Khách hàng 3")
+                            < pdf.indexOf("TỔNG CỘNG")
+                            && pdf.indexOf("TỔNG CỘNG")
+                            < pdf.lastIndexOf(
+                                    "Ghi chú: giao trong giờ"),
+                    engine + " PDF closing order: " + pdf);
+            String docx = zipText(renderer.render(def, rows,
+                    Map.of(), JasperReportRenderer.Format.DOCX));
+            assertTrue(docx.lastIndexOf("Cộng Khách hàng 3")
+                            < docx.indexOf("TỔNG CỘNG")
+                            && docx.indexOf("TỔNG CỘNG")
+                            < docx.lastIndexOf(
+                                    "Ghi chú: giao trong giờ"),
+                    engine + " DOCX closing order");
+        }
     }
 
     @Test

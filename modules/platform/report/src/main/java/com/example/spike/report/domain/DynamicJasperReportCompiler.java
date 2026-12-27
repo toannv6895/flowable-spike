@@ -1560,10 +1560,17 @@ public final class DynamicJasperReportCompiler {
                         || !text.contains("variable-footer")) {
                     continue;
                 }
+                // Report Gate RG-GEO-001/003: one footer row, one
+                // height — label and value share y + height and
+                // never overlap the last detail row above.
+                int rowHeight = group.getFooterVariablesHeight();
+                field.setY(yOffset);
+                if (rowHeight > 0) {
+                    field.setHeight(rowHeight);
+                }
                 if (text.contains("_labelExpression")) {
                     label = field;
                 } else {
-                    field.setY(yOffset);
                     firstValueX = Math.min(firstValueX,
                             field.getX());
                 }
@@ -1573,6 +1580,10 @@ public final class DynamicJasperReportCompiler {
                 label.setX(0);
                 label.setY(yOffset);
                 label.setWidth(firstValueX);
+                if (group.getFooterVariablesHeight() > 0) {
+                    label.setHeight(
+                            group.getFooterVariablesHeight());
+                }
             }
         }
     }

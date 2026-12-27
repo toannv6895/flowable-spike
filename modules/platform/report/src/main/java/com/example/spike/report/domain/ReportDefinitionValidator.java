@@ -1869,10 +1869,12 @@ public final class ReportDefinitionValidator {
             }
             String split = str(row.get("splitPolicy"));
             if (row.containsKey("splitPolicy")
-                    && (split == null || !Set.of("PREVENT", "ALLOW")
-                            .contains(split))) {
+                    && !"PREVENT".equals(split)) {
+                // Report Gate RG-ROW-001: a table row (header
+                // included) never breaks across pages.
                 ctx.error("REPORT_TABLE_PROPS", rowPath + ".splitPolicy",
-                        "Hàng chỉ nhận giữ nguyên hoặc cho tách trang");
+                        "Hàng bảng không được tách qua trang "
+                                + "(chỉ PREVENT)");
             }
             if (row.containsKey("keepTogether")
                     && !(row.get("keepTogether") instanceof Boolean)) {

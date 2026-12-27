@@ -42,6 +42,13 @@ def clean_trace(engine="FLATTEN"):
                    "crossTenant": "DENIED",
                    "sampleDataExport": "DENIED"},
         "maskedRawValues": ["987654321"],
+        "columns": [
+            {"key": "item", "valueType": "TEXT",
+             "authoredWidthPt": 320, "solvedWidthPt": 300,
+             "requiredWidthPt": 180},
+            {"key": "amount", "valueType": "MONEY",
+             "authoredWidthPt": 120, "solvedWidthPt": 227,
+             "requiredWidthPt": 200}],
         "pages": [{"number": 1, "heightPt": 800, "elements": [
             el("ph", "PAGE_HEADER", 0, "CÔNG TY", h=16),
             el("master", "MASTER_BLOCK", 20, "Khách hàng: KH-A", h=16),
@@ -49,8 +56,9 @@ def clean_trace(engine="FLATTEN"):
                x=0, w=300),
             el("h2", "COLUMN_HEADER", 40, "Thành tiền", row="hdr",
                x=300, w=227, valueType="MONEY"),
-            el("d1", "DETAIL", 56, "Bút bi", row="r1", x=0, w=300,
-               mergeAnchor=True),
+            el("d1", "DETAIL", 56, "hợp đồng", row="r1", x=0, w=300,
+               mergeAnchor=True, logicalRowId="r1",
+               sourceText="hợp đồng", lines=["hợp", "đồng"]),
             el("d2", "DETAIL", 56, "210.000", row="r1", x=300, w=227,
                valueType="MONEY", sentinel="210.000"),
             el("gt1", "GROUP_TOTAL", 72, "Cộng KH-A", row="gt",
@@ -194,6 +202,68 @@ class SeededDefectTest(unittest.TestCase):
                         .update(crossTenant="ALLOWED"))
         self.assertIn("RG-SEC-004", rules(t))
 
+    def test_row_split_across_pages(self):
+        def fn(t):
+            t["pages"].append({"number": 2, "heightPt": 800,
+                               "elements": [el(
+                                   "d1b", "DETAIL", 40, "tiếp",
+                                   row="r1b", logicalRowId="r1")]})
+        self.assertIn("RG-ROW-001", rules(self.mutate(fn)))
+
+    def test_row_fragment_flag(self):
+        t = self.mutate(lambda t: t["pages"][0]["elements"][4]
+                        .update(splitAcrossPages=True))
+        self.assertIn("RG-ROW-001", rules(t))
+
+    def test_word_wrap_inside_word(self):
+        # "hợp đồng" must wrap hợp/đồng, never hợp đồ/ng.
+        t = self.mutate(lambda t: t["pages"][0]["elements"][4]
+                        .update(lines=["hợp đồ", "ng"]))
+        self.assertIn("RG-TXT-003", rules(t))
+
+    def test_long_token_without_policy(self):
+        t = self.mutate(lambda t: t["pages"][0]["elements"][4]
+                        .update(longToken=True,
+                                sourceText="HD20261227XXXX",
+                                lines=["HD2026", "1227XXXX"]))
+        self.assertIn("RG-TXT-004", rules(t))
+
+    def test_long_token_break_policy_ok(self):
+        t = self.mutate(lambda t: t["pages"][0]["elements"][4]
+                        .update(longToken=True,
+                                tokenPolicy="BREAK_TOKEN",
+                                sourceText="HD20261227XXXX",
+                                lines=["HD2026", "1227XXXX"]))
+        self.assertNotIn("RG-TXT-003", rules(t))
+        self.assertNotIn("RG-TXT-004", rules(t))
+
+    def test_money_column_not_expanded(self):
+        t = self.mutate(lambda t: t["columns"][1]
+                        .update(solvedWidthPt=120))
+        self.assertIn("RG-WID-002", rules(t))
+
+    def test_text_expanded_before_money(self):
+        def fn(t):
+            t["columns"][0].update(solvedWidthPt=360)
+            t["columns"][1].update(solvedWidthPt=120)
+        self.assertIn("RG-WID-002", rules(self.mutate(fn)))
+
+    def test_header_row_height_uniform(self):
+        # Header is a row too: one height for every header cell.
+        t = self.mutate(lambda t: t["pages"][0]["elements"][2]
+                        .update(height=28))
+        self.assertIn("RG-GEO-001", rules(t))
+
+    def test_footer_overlaps_last_detail(self):
+        # Cộng label box taller than its row, overlapping the
+        # last detail row (user screenshot 2026-12-27).
+        def fn(t):
+            els = t["pages"][0]["elements"]
+            els[6].update(y=62, height=24)   # Cộng label
+            els[7].update(height=14)         # Thành tiền value
+        found = rules(self.mutate(fn))
+        self.assertIn("RG-GEO-001", found)
+        self.assertIn("RG-GEO-003", found)
 
 if __name__ == "__main__":
     unittest.main()

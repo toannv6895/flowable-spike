@@ -354,9 +354,103 @@ def check_security(trace: dict[str, Any], out: list[Finding]) -> None:
             "Sample-data definition exported as a real report"))
 
 
+def check_table_invariants(trace: dict[str, Any],
+                           out: list[Finding]) -> None:
+    """RG-ROW-001 + RG-TXT-003/004 + RG-WID-002.
+
+    A logical table row (header included) is never split/cut across
+    pages; long cell content expands the column or wraps at word
+    boundaries ("hợp đồng" -> "hợp"/"đồng", never "hợp đồ"/"ng");
+    a single long token needs an explicit tokenPolicy; number/money
+    columns are funded first by expanding, never ellipsis/clip.
+    Uniform row height itself is RG-GEO-001.
+    """
+    pages_of: dict[str, set[int]] = {}
+    for page_no, el in elements(trace):
+        logical = el.get("logicalRowId")
+        if logical and not el.get("mergeContinuation") \
+                and el.get("role") != "COLUMN_HEADER":
+            pages_of.setdefault(str(logical), set()).add(page_no)
+        if el.get("splitAcrossPages") or int(
+                el.get("rowFragment", 1) or 1) > 1:
+            out.append(Finding(
+                "RG-ROW-001", "major",
+                "Table row split/cut across pages: "
+                + str(el.get("logicalRowId") or el.get("id")),
+                page_no, str(el.get("id"))))
+        lines = [str(x) for x in el.get("lines", [])]
+        source = str(el.get("sourceText", ""))
+        policy = el.get("tokenPolicy")
+        if el.get("longToken") and policy not in (
+                "EXPAND_COLUMN", "SCALE_FONT", "BREAK_TOKEN"):
+            out.append(Finding(
+                "RG-TXT-004", "major",
+                "Long token without explicit tokenPolicy "
+                "(EXPAND_COLUMN|SCALE_FONT|BREAK_TOKEN): "
+                + source[:60], page_no, str(el.get("id"))))
+        if len(lines) > 1 and source:
+            joined = "".join(lines).replace(" ", "")
+            if joined != source.replace(" ", "").replace("\n", ""):
+                out.append(Finding(
+                    "RG-TXT-003", "major",
+                    "Wrapped lines do not reconstruct source text: "
+                    + repr(lines)[:80], page_no, str(el.get("id"))))
+            elif policy != "BREAK_TOKEN":
+                # A boundary inside a word: previous line ends and
+                # next line starts alphanumeric while the source has
+                # no whitespace at that junction.
+                pos = 0
+                flat = source.replace("\n", " ")
+                for line in lines[:-1]:
+                    idx = flat.find(line.strip(), pos)
+                    if idx < 0:
+                        break
+                    end = idx + len(line.strip())
+                    pos = end
+                    if (end < len(flat) and not flat[end].isspace()
+                            and line.strip()
+                            and line.strip()[-1].isalnum()
+                            and flat[end].isalnum()):
+                        out.append(Finding(
+                            "RG-TXT-003", "major",
+                            "Text wrapped inside a word: "
+                            + repr(lines)[:80],
+                            page_no, str(el.get("id"))))
+                        break
+    for logical, pages in pages_of.items():
+        if len(pages) > 1:
+            out.append(Finding(
+                "RG-ROW-001", "major",
+                f"Logical row {logical} rendered on pages "
+                f"{sorted(pages)} (row break across pages)"))
+    columns = trace.get("columns", [])
+    numeric_under = [c for c in columns
+                     if str(c.get("valueType", "")).upper()
+                     in NUMERIC_TYPES
+                     and float(c.get("requiredWidthPt", 0) or 0)
+                     > float(c.get("solvedWidthPt", 0) or 0) + EPS]
+    for col in numeric_under:
+        out.append(Finding(
+            "RG-WID-002", "major",
+            "Number/money column not expanded to required width "
+            f"(priority over text): {col.get('key')} required="
+            f"{col.get('requiredWidthPt')} solved="
+            f"{col.get('solvedWidthPt')}"))
+    if numeric_under and any(
+            str(c.get("valueType", "")).upper() not in NUMERIC_TYPES
+            and float(c.get("solvedWidthPt", 0) or 0)
+            > float(c.get("authoredWidthPt", 0) or 0) + EPS
+            for c in columns):
+        out.append(Finding(
+            "RG-WID-002", "major",
+            "Text column expanded while a number/money column is "
+            "underfunded (numeric expansion has priority)"))
+
+
 CHECKS = (check_row_geometry, check_overlap, check_order_and_boundaries,
           check_merge, check_text_and_width, check_rows_and_totals,
-          check_provenance_and_anchor, check_security)
+          check_provenance_and_anchor, check_security,
+          check_table_invariants)
 
 
 def lint(trace: dict[str, Any]) -> list[Finding]:

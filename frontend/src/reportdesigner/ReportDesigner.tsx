@@ -3675,8 +3675,6 @@ export default function ReportDesigner({
                     options={[
                       { value: "PREVENT",
                         label: t("reportTable.rowSplitPrevent") },
-                      { value: "ALLOW",
-                        label: t("reportTable.rowSplitAllow") },
                     ]}
                     onChange={(splitPolicy) => patchTable({ rows: {
                       ...primary.table!.rows,
