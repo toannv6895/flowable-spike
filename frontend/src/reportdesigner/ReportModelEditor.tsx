@@ -17,9 +17,10 @@ import {
   permissionsFromAclEntries,
 } from "./designerModel";
 import {
-  downloadBlob, fetchPagelessRows, fetchReportAcl,
+  downloadBlob, exportReportJrxml, fetchPagelessRows, fetchReportAcl,
   fetchReportDataset, fetchReportVersions, parseReportDefinition,
-  printBlob, publishReport, renderReport, renderReportWithMeta,
+  importReportJrxml, printBlob, publishReport, renderReport,
+  renderReportWithMeta,
   replaceReportAcl, saveReportDraft,
 } from "./reportApi";
 import { sampleValue } from "./designerModel";
@@ -380,6 +381,14 @@ export function ReportModelEditor({ identity, model, saveTabId,
       onSave={() => void save().catch(() => undefined)}
       onPublish={() => void publish()}
       onLoadVersions={() => fetchReportVersions(identity, definition.key)}
+      onLoadJrxml={(def) => exportReportJrxml(identity, def)}
+      onImportJrxml={canManageReportAcl ? async (jrxml) => {
+        const result = await importReportJrxml(identity, jrxml);
+        if (result.definition) {
+          setDefinition(result.definition);
+        }
+        return result;
+      } : undefined}
       dirty={dirty}
       saving={saving}
       onPreview={(def, parameters) => void preview(def, parameters)}

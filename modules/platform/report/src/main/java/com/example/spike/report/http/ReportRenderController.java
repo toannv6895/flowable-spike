@@ -24,6 +24,7 @@ import org.springframework.web.server.ResponseStatusException;
 import com.example.spike.kernel.http.ApiHeaders;
 import com.example.spike.report.application.JasperReportRenderer;
 import com.example.spike.report.application.ReportDatasetResolver;
+import com.example.spike.report.application.ReportJrxmlService;
 import com.example.spike.report.application.ReportRenderService;
 import com.example.spike.web.api.HeaderAccessService;
 
@@ -54,6 +55,8 @@ public class ReportRenderController {
     static final int MAX_DEFINITION_BYTES = 256 * 1024;
 
     private final ReportRenderService service;
+    private final ReportJrxmlService jrxmlService =
+            new ReportJrxmlService();
     private final HeaderAccessService access;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -124,6 +127,89 @@ public class ReportRenderController {
         }
         return render(user, tenant, groups, body, parsed, "export",
                 true);
+    }
+
+    /**
+     * Designer JRXML file for the current definition (design
+     * artifact, no rows). RBAC route gate maps /jrxml/* to
+     * report:report:update: a viewer must not download the design.
+     */
+    @PostMapping("/jrxml/export")
+    public ResponseEntity<byte[]> exportJrxml(
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups,
+            @RequestBody(required = false) byte[] rawBody) {
+        identity(user, tenant, groups);
+        JsonNode body = parseBody(rawBody);
+        Map<String, Object> definition = definition(body);
+        ReportJrxmlService.ExportResult result;
+        try {
+            result = jrxmlService.exportJrxml(definition);
+        } catch (ReportJrxmlService.JrxmlRefused refused) {
+            throw new ResponseStatusException(
+                    HttpStatus.UNPROCESSABLE_ENTITY,
+                    refused.getMessage());
+        }
+        String fileName = sanitizeFileName(String.valueOf(
+                definition.getOrDefault("key", "bao-cao")))
+                + ".jrxml";
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(
+                        "application/xml;charset=UTF-8"))
+                .cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment()
+                                .filename(fileName).build().toString())
+                .header("X-Report-Table-Engine", result.engine())
+                .header("X-Report-Hash", result.contentHash())
+                .body(result.jrxml().getBytes(
+                        java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    /**
+     * Admin JRXML import preview: inventory/loss/findings plus the
+     * embedded canonical definition when present. Foreign JRXML is
+     * never compiled or filled here.
+     */
+    @PostMapping("/jrxml/import")
+    public ResponseEntity<Map<String, Object>> importJrxml(
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups,
+            @RequestBody(required = false) byte[] rawBody) {
+        var identity = identity(user, tenant, groups);
+        boolean admin = identity.groups() != null
+                && identity.groups().contains("admin");
+        if (!admin) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Chỉ quản trị viên mới nhập JRXML");
+        }
+        JsonNode body = parseBody(rawBody);
+        String jrxml = body.path("jrxml").isTextual()
+                ? body.path("jrxml").asText() : null;
+        ReportJrxmlService.ImportResult result;
+        try {
+            result = jrxmlService.importJrxml(jrxml);
+        } catch (ReportJrxmlService.JrxmlRefused refused) {
+            throw new ResponseStatusException(
+                    HttpStatus.UNPROCESSABLE_ENTITY,
+                    refused.getMessage());
+        }
+        Map<String, Object> payload = new java.util.LinkedHashMap<>();
+        payload.put("definition", result.definition());
+        payload.put("inventory", result.inventory());
+        payload.put("losses", result.losses());
+        payload.put("findings", result.findings());
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(payload);
     }
 
     @PostMapping("/validate")

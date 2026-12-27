@@ -334,3 +334,38 @@ export function printBlob(blob: Blob): void {
   };
   document.body.appendChild(frame);
 }
+
+/** Designer JRXML file (design artifact, no rows; server RBAC
+ *  report:report:update). */
+export async function exportReportJrxml(
+  identity: Identity, definition: ReportDefinition,
+): Promise<string> {
+  const response = await reportFetch(identity, "/jrxml/export", {
+    method: "POST", body: JSON.stringify({ definition }),
+  });
+  return response.text();
+}
+
+export type ReportJrxmlImport = {
+  definition: ReportDefinition | null;
+  inventory: Record<string, unknown>;
+  losses: string[];
+  findings: string[];
+};
+
+/** Admin JRXML import preview: inventory/loss/findings, plus the
+ *  embedded canonical definition when the file came from here. */
+export async function importReportJrxml(
+  identity: Identity, jrxml: string,
+): Promise<ReportJrxmlImport> {
+  const response = await reportFetch(identity, "/jrxml/import", {
+    method: "POST", body: JSON.stringify({ jrxml }),
+  });
+  const body = await response.json() as Partial<ReportJrxmlImport>;
+  return {
+    definition: body.definition ?? null,
+    inventory: body.inventory ?? {},
+    losses: body.losses ?? [],
+    findings: body.findings ?? [],
+  };
+}
