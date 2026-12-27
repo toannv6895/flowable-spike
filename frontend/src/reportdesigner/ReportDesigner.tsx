@@ -157,10 +157,11 @@ export type ReportDesignerProps = {
   onLoadVersions?: () => Promise<{ version: number; status: string }[]>;
   /** Generated JasperReports JRXML for the current definition. */
   onLoadJrxml?: (def: ReportDefinition) => Promise<string>;
-  /** Admin JRXML import preview; host applies any returned
-   *  canonical definition. */
+  /** Admin JRXML import preview only; the designer shows
+   *  inventory/loss/findings and applies on explicit confirm. */
   onImportJrxml?: (jrxml: string) => Promise<{
     definition: ReportDefinition | null;
+    inventory: Record<string, unknown>;
     losses: string[]; findings: string[];
   }>;
 };
@@ -296,6 +297,12 @@ export default function ReportDesigner({
   const [jrxmlText, setJrxmlText] = useState("");
   const [jrxmlNotes, setJrxmlNotes] = useState<string[]>([]);
   const [jrxmlBusy, setJrxmlBusy] = useState(false);
+  const [jrxmlPreview, setJrxmlPreview] = useState<{
+    definition: ReportDefinition | null;
+    inventory: Record<string, unknown>;
+    losses: string[]; findings: string[];
+  } | null>(null);
+  const [jrxmlApplied, setJrxmlApplied] = useState(false);
   const [sampleText, setSampleText] = useState("");
   const [sampleRows, setSampleRows] =
     useState<Record<string, unknown>[] | null>(null);
@@ -1598,7 +1605,10 @@ export default function ReportDesigner({
         {onLoadJrxml && (
           <Button size="small" icon={<FileTextOutlined aria-hidden />}
             disabled={permissionDenied}
-            onClick={() => { setJrxmlOpen(true); setJrxmlNotes([]); }}>
+            onClick={() => {
+              setJrxmlOpen(true); setJrxmlNotes([]);
+              setJrxmlPreview(null); setJrxmlApplied(false);
+            }}>
             {t('reportDesigner.jrxml')}
           </Button>
         )}
@@ -6395,20 +6405,108 @@ export default function ReportDesigner({
             <input type="file" accept=".jrxml,.xml" disabled={jrxmlBusy}
               onChange={(event) => {
                 const file = event.target.files?.[0];
+                event.target.value = "";
                 if (!file) return;
                 setJrxmlBusy(true);
+                setJrxmlPreview(null);
+                setJrxmlApplied(false);
                 file.text()
                   .then((text) => onImportJrxml(text))
                   .then((result) => {
-                    setJrxmlNotes([
-                      ...result.losses, ...result.findings]);
-                    if (result.definition) setJrxmlOpen(false);
+                    // Preview first: never apply or close here.
+                    setJrxmlPreview(result);
+                    setJrxmlNotes([]);
                   })
                   .catch(() => setJrxmlNotes([
                     t('reportDesigner.jrxmlHint')]))
                   .finally(() => setJrxmlBusy(false));
               }} />
           </label>
+        )}
+        {jrxmlPreview && (
+          <div data-jrxml-preview="true">
+            <div className="rd-group-title">
+              {t('reportDesigner.jrxmlPreview')}
+            </div>
+            <p className="rd-muted">
+              {t('reportDesigner.jrxmlInventory', [
+                [
+                  jrxmlPreview.inventory.name,
+                  jrxmlPreview.inventory.engine,
+                  jrxmlPreview.inventory.contentHash,
+                  `fields=${Array.isArray(
+                    jrxmlPreview.inventory.fields)
+                    ? jrxmlPreview.inventory.fields.join(",") : ""}`,
+                  `parameters=${Array.isArray(
+                    jrxmlPreview.inventory.parameters)
+                    ? jrxmlPreview.inventory.parameters.join(",")
+                    : ""}`,
+                  `groups=${Array.isArray(
+                    jrxmlPreview.inventory.groups)
+                    ? jrxmlPreview.inventory.groups.join(",") : ""}`,
+                  `subdatasets=${Array.isArray(
+                    jrxmlPreview.inventory.subdatasets)
+                    ? jrxmlPreview.inventory.subdatasets.join(",")
+                    : ""}`,
+                ].filter(Boolean).join(" · "),
+              ])}
+            </p>
+            {jrxmlPreview.losses.length > 0 && (
+              <>
+                <div className="rd-group-title">
+                  {t('reportDesigner.jrxmlLosses')}
+                </div>
+                {jrxmlPreview.losses.map((loss) => (
+                  <p key={loss} role="note">{loss}</p>
+                ))}
+              </>
+            )}
+            {jrxmlPreview.findings.length > 0 && (
+              <>
+                <div className="rd-group-title">
+                  {t('reportDesigner.jrxmlFindings')}
+                </div>
+                {jrxmlPreview.findings.map((finding) => (
+                  <p key={finding} role="alert">{finding}</p>
+                ))}
+              </>
+            )}
+            {(!jrxmlPreview.definition
+              || jrxmlPreview.findings.length > 0) && (
+              <p role="alert">{t('reportDesigner.jrxmlBlocked')}</p>
+            )}
+            {jrxmlApplied ? (
+              <>
+                <p role="status">
+                  {t('reportDesigner.jrxmlApplied')}
+                </p>
+                <Button onClick={() => {
+                  undo();
+                  setJrxmlApplied(false);
+                }}>
+                  {t('reportDesigner.jrxmlUndo')}
+                </Button>
+              </>
+            ) : (
+              <Button type="primary"
+                disabled={!jrxmlPreview.definition
+                  || jrxmlPreview.findings.length > 0 || locked}
+                onClick={() => {
+                  if (!jrxmlPreview.definition) return;
+                  // Imported permissions never apply: keep the
+                  // current report's permissions/ACL untouched.
+                  const { permissions: _imported, ...rest } =
+                    jrxmlPreview.definition;
+                  emit(value.permissions
+                    ? { ...rest, permissions: value.permissions }
+                    : rest);
+                  setSelection([]);
+                  setJrxmlApplied(true);
+                }}>
+                {t('reportDesigner.jrxmlApply')}
+              </Button>
+            )}
+          </div>
         )}
       </Modal>
       <Modal open={templatePending != null} title={t('reportDesigner.applyTemplate')}
