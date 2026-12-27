@@ -1485,6 +1485,27 @@ function ensureGroupBands(
 export function effectiveGroupPageBreakPolicy(
   def: ReportDefinition, group: ReportGroup,
 ): "CONTINUOUS" | "NEW_PAGE_PER_GROUP" | "KEEP_TOGETHER" {
+  for (const band of def.bands) {
+    for (const element of band.elements) {
+      if (element.type !== "TABLE" || !element.table) continue;
+      const engine = element.table.engine;
+      if (engine !== undefined
+          && !["FLATTEN", "NATIVE", "DYNAMICJASPER"]
+            .includes(engine)) {
+        issues.push({ code: "TABLE_ENGINE", severity: "error",
+          property: "table",
+          message: modelT("reportDesigner.validateTableEngine") });
+      }
+      if (engine === "DYNAMICJASPER"
+          && (def.groups ?? []).some(
+            (g) => g.displayMode === "MERGE_ROWS")) {
+        issues.push({ code: "TABLE_ENGINE_MERGE",
+          severity: "error", property: "table",
+          message: modelT(
+            "reportDesigner.validateTableEngineMerge") });
+      }
+    }
+  }
   const groups = def.groups ?? [];
   const index = groups.findIndex((g) => g.key === group.key);
   if (group.pageBreakPolicy
