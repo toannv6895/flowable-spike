@@ -164,7 +164,9 @@ describe("header mode config (FE-owned)", () => {
   });
 
   it("Pageless honours NONE and legacy repeatHeader=false", () => {
-    expect(pageless).toContain('headerMode !== "NONE"');
+    // S10/QA4-05: NONE suppresses repeated print header only;
+    // Pageless still renders exactly one header row.
+    expect(pageless).not.toContain('headerMode !== "NONE"');
     expect(pageless).toContain(
       'table?.repeatHeader === false ? "FIRST" : "REPEAT"');
     expect(pageless).toContain("data-header-mode={headerMode}");

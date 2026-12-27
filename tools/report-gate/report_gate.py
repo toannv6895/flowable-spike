@@ -1026,19 +1026,21 @@ def check_header_mode(trace: dict[str, Any],
     if not detail_pages:
         return
     header_pages = {pg for pg, _, _ in header_rows}
+    if fmt in ("XLSX", "PAGELESS", "CSV"):
+        # S10: NONE suppresses the repeated print header only;
+        # unpaginated formats keep exactly one header row.
+        if len(header_rows) != 1:
+            out.append(Finding(
+                "RG-HDR-001", "major",
+                f"{fmt} headerMode={mode} must render exactly one "
+                f"header row, found {len(header_rows)}"))
+        return
     if mode == "NONE":
         if header_rows:
             out.append(Finding(
                 "RG-HDR-001", "major",
                 "headerMode=NONE but column header rendered on "
                 f"page(s) {sorted(header_pages)}"))
-        return
-    if fmt in ("XLSX", "PAGELESS", "CSV"):
-        if len(header_rows) != 1:
-            out.append(Finding(
-                "RG-HDR-001", "major",
-                f"{fmt} headerMode={mode} must render exactly one "
-                f"header row, found {len(header_rows)}"))
         return
     first = detail_pages[0]
     if mode == "FIRST":
@@ -2044,6 +2046,92 @@ def check_jrxml_native(trace: dict[str, Any],
                     f"{field[0].upper() + field[1:]})"))
 
 
+def check_orphan_and_parity(trace: dict[str, Any],
+                            out: list[Finding]) -> None:
+    """S8-S10 gate: RG-ORD-004 orphan, RG-HDR-002 header on a
+    no-detail page, RG-PAR-003 Pageless<->PDF differential.
+
+    Orphan: a master/group header stranded as the last flow
+    element of a page, or a group total opening a page with
+    no detail above it. A grand total/summary alone on the
+    closing page is legal; a column header above it is not.
+    Differential fields live under trace["parity"] and are
+    only checked when the adapter emitted them.
+    """
+    fmt = str(trace.get("format", "PDF")).upper()
+    if fmt == "PDF":
+        for page in trace.get("pages", []):
+            page_no = int(page.get("number", 0))
+            els = sorted(
+                (e for e in page.get("elements", [])
+                 if e.get("role") in ROLE_ORDER
+                 or e.get("role") in ("GROUP_HEADER", "CROSSTAB")),
+                key=lambda e: (bbox(e)[1], bbox(e)[0]))
+            roles = [e.get("role") for e in els]
+            flow = [r for r in roles
+                    if r not in ("PAGE_HEADER", "PAGE_FOOTER")]
+            if flow and flow[-1] in ("MASTER_BLOCK",
+                                     "GROUP_HEADER"):
+                out.append(Finding(
+                    "RG-ORD-004", "major",
+                    "Group/master header orphaned at page "
+                    "bottom with no detail row below it",
+                    page_no))
+            if flow and flow[0] == "GROUP_TOTAL":
+                out.append(Finding(
+                    "RG-ORD-004", "major",
+                    "Group total orphaned at page top with no "
+                    "detail row above it", page_no))
+            if ("COLUMN_HEADER" in roles
+                    and "DETAIL" not in roles
+                    and any(r in ("SUMMARY", "GRAND_TOTAL",
+                                  "CROSSTAB", "GROUP_TOTAL")
+                            for r in roles)):
+                out.append(Finding(
+                    "RG-HDR-002", "major",
+                    "Column header repeated on a summary/"
+                    "crosstab-only page with no detail rows",
+                    page_no))
+    parity = trace.get("parity") or {}
+    if not isinstance(parity, dict):
+        return
+    pairs = (
+        ("pdfRowIds", "pagelessRowIds", "row order/id set"),
+        ("pdfCrosstabColumns", "pagelessCrosstabColumns",
+         "crosstab column domain order"),
+        ("pdfCrosstabRows", "pagelessCrosstabRows",
+         "crosstab row domain order"),
+        ("printWhenHiddenPdf", "printWhenHiddenPageless",
+         "printWhen hidden elements"),
+    )
+    for pdf_key, pageless_key, label in pairs:
+        if pdf_key in parity and pageless_key in parity \
+                and parity[pdf_key] != parity[pageless_key]:
+            out.append(Finding(
+                "RG-PAR-003", "major",
+                f"Pageless {label} diverges from PDF: "
+                f"{parity[pageless_key]!r} != "
+                f"{parity[pdf_key]!r}"))
+    if "pdfTotal" in parity and "pagelessTotal" in parity:
+        pdf_total = dec(parity["pdfTotal"])
+        pageless_total = dec(parity["pagelessTotal"])
+        if pdf_total is None or pageless_total is None \
+                or pdf_total != pageless_total:
+            out.append(Finding(
+                "RG-PAR-003", "major",
+                "Pageless total diverges from PDF total: "
+                f"{parity['pagelessTotal']!r} != "
+                f"{parity['pdfTotal']!r}"))
+    if parity.get("headerMode") == "NONE" \
+            and "pagelessHeaderCount" in parity \
+            and parity["pagelessHeaderCount"] != 1:
+        out.append(Finding(
+            "RG-PAR-003", "major",
+            "headerMode=NONE Pageless must show exactly one "
+            f"header row, found "
+            f"{parity['pagelessHeaderCount']!r}"))
+
+
 CHECKS = (check_row_geometry, check_overlap, check_order_and_boundaries,
           check_merge, check_text_and_width, check_rows_and_totals,
           check_provenance_and_anchor, check_security,
@@ -2052,7 +2140,8 @@ CHECKS = (check_row_geometry, check_overlap, check_order_and_boundaries,
           check_carried_forward, check_balances, check_crosstabs,
           check_aging, check_amount_in_words, check_codes,
           check_signature, check_cell_borders,
-          check_sample_provenance, check_jrxml_native)
+          check_sample_provenance, check_jrxml_native,
+          check_orphan_and_parity)
 
 
 def lint(trace: dict[str, Any]) -> list[Finding]:

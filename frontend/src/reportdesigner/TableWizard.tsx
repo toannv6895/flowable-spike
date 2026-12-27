@@ -7,7 +7,8 @@ import {
   DeleteOutlined, HolderOutlined, LockOutlined, PlusOutlined,
 } from "@ant-design/icons";
 import {
-  AGGREGATES, AGGREGATE_LABEL, applyTableWizard, fieldLabel,
+  AGGREGATES, AGGREGATE_LABEL, applyTableWizard, defaultSortField,
+  fieldLabel,
   type Aggregate, type ElementRef, type TableWizardConfig,
   type TotalSpec,
 } from "./designerModel";
@@ -53,14 +54,18 @@ export function TableWizard({ open, def, onCancel, onOk }: {
     const existing = def.bands.find((b) => b.type === "DETAIL")
       ?.elements.find((e) => e.type === "TABLE");
     setShowSystem(false);
-    setColumns(existing?.table?.columns.map((c) => c.key)
+    const initialColumns = existing?.table?.columns.map((c) => c.key)
       ?? def.dataset.fields
         .filter((f) => !f.sensitive && !SYSTEM_FIELD_KEYS.has(f.key))
-        .slice(0, 5).map((f) => f.key));
+        .slice(0, 5).map((f) => f.key);
+    setColumns(initialColumns);
     setGroups((def.groups ?? []).map((g) => g.field));
     const sort = (def.dataset.sort ?? [])
       .find((s) => !(def.groups ?? []).some((g) => g.field === s.field));
-    setSortField(sort?.field);
+    // S8: wizard opens with the code column as default sort,
+    // visible and changeable, never an implicit shuffle.
+    setSortField(sort?.field
+      ?? defaultSortField(def, initialColumns));
     setSortDir(sort?.direction ?? "ASC");
     setRepeatHeader(existing?.table?.repeatHeader ?? true);
     setStylePreset(existing ? "keep" : "grid");

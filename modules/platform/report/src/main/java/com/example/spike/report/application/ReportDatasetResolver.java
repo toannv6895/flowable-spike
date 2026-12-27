@@ -341,8 +341,10 @@ public final class ReportDatasetResolver {
         Set<String> masked = maskedFields(fields, catalogFields,
                 tainted, compiled, operation);
         assertFieldsUsable(fields, catalogFields, masked);
-        List<RecordQuery.SortKey> sort = sort(dataset, fields,
-                catalogFields, masked, compiled);
+        List<RecordQuery.SortKey> sort = deterministicSort(
+                sort(dataset, fields, catalogFields, masked,
+                        compiled),
+                fields, catalogFields, masked, compiled);
         // QA gate 2026-12-26 F3: definition sort by a field
         // without an index is a request error (400, same as the
         // pageless path), not a permission failure discovered
@@ -487,8 +489,10 @@ public final class ReportDatasetResolver {
                         masked, compiled)
                 : sort(dataset, fields, catalogFields, masked,
                         compiled);
-        sort = mergeGroupSort(definition, fields, catalogFields,
-                masked, sort);
+        sort = deterministicSort(
+                mergeGroupSort(definition, fields, catalogFields,
+                        masked, sort),
+                fields, catalogFields, masked, compiled);
         sort.forEach(key -> assertSortable(key.field(),
                 catalogFields));
         List<RecordQuery.FilterNode> nodes = new ArrayList<>();
@@ -1066,6 +1070,69 @@ public final class ReportDatasetResolver {
             throw refusedFrom(e,
                     "Không đọc được nguồn dữ liệu báo cáo");
         }
+    }
+
+    /**
+     * S8 deterministic order (QA4-01): an undeclared sort used to
+     * reach the recordstore empty, which orders by the random
+     * record id alone -- stable across runs but meaningless
+     * (SKU-000002, 7, 9...), and a declared sort had no
+     * tie-breaker, so equal keys shuffled by id too. Now: no
+     * declared sort defaults to the first code-like sortable
+     * field (the wizard column), else insertion order
+     * (createdAt); a declared/runtime/group sort gains the
+     * code field then createdAt as tie-breakers within the
+     * recordstore 3-key cap. The store still appends id ASC as
+     * the final key, so the total order is deterministic.
+     * Masked/reference/non-sortable fields are never chosen:
+     * ordering by a hidden value would leak it (oracle).
+     */
+    private List<RecordQuery.SortKey> deterministicSort(
+            List<RecordQuery.SortKey> sort,
+            List<DatasetField> fields,
+            Map<String, FieldDef> catalog, Set<String> masked,
+            CompiledAccess compiled) {
+        List<RecordQuery.SortKey> out = new ArrayList<>(sort);
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        out.forEach(key -> seen.add(key.field()));
+        String code = codeSortField(fields, catalog, masked);
+        if (out.isEmpty()) {
+            String first = code != null ? code : "createdAt";
+            out.add(new RecordQuery.SortKey(first, true));
+            seen.add(first);
+        }
+        if (code != null && out.size() < 3 && seen.add(code)) {
+            assertQueryable(compiled, code);
+            out.add(new RecordQuery.SortKey(code, true));
+        }
+        if (out.size() < 3 && seen.add("createdAt")) {
+            out.add(new RecordQuery.SortKey("createdAt", true));
+        }
+        return out.size() > 3 ? out.subList(0, 3) : out;
+    }
+
+    /** First declared code-like field that may legally order
+     *  rows: sortable, unmasked, not a reference display name. */
+    private String codeSortField(List<DatasetField> fields,
+                                 Map<String, FieldDef> catalog,
+                                 Set<String> masked) {
+        for (DatasetField field : fields) {
+            if (masked.contains(field.key())
+                    || isReference(catalog, field)
+                    || !sortable(field.source(), catalog)) {
+                continue;
+            }
+            if (isCodeLike(field.key())
+                    || isCodeLike(field.source())) {
+                return field.source();
+            }
+        }
+        return null;
+    }
+
+    static boolean isCodeLike(String name) {
+        return com.example.spike.report.domain
+                .ReportDatasetOrder.isCodeLike(name);
     }
 
     private List<RecordQuery.SortKey> runtimeSort(

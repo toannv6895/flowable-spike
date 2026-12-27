@@ -49,6 +49,16 @@ const ALLOWLIST: { file: string; text: string; reason: string }[] = [
     file: "elementCatalog.ts", text: "đ",
     reason: "catalog search strips đ when folding search text",
   },
+  {
+    file: "elementRender.ts",
+    text: "^(?:tháng|thang|t)s*(d{1,2})(?:s*[-/](d{4}))?$",
+    reason: "S8 domain-order matches user month labels, not UI text",
+  },
+  {
+    file: "elementRender.ts",
+    text: "^(?:>|≥|>=)?s*(d+)s*(?:[-–]s*(d+)|+)?s*(?:ngày|ngay|days?)?$",
+    reason: "S8 domain-order matches user aging labels, not UI text",
+  },
 ];
 
 function isAllowlisted(finding: Finding): boolean {

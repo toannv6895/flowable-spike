@@ -1,0 +1,148 @@
+/** Exact decimal arithmetic for Pageless totals (S10).
+ *
+ * Server totals arrive as decimal strings (BigDecimal); a
+ * float round-trip silently rounded 987.653.461.680.111,61
+ * to ...,6 (QA4). Everything here is scaled-BigInt: parse,
+ * sum/min/max/average and pattern formatting never touch
+ * Number for the value itself. */
+
+export type DecimalParts = { scaled: bigint; scale: number };
+
+export function parseDecimalParts(
+  text: string,
+): DecimalParts | null {
+  const match = /^(-?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/
+    .exec(text.trim());
+  if (!match) return null;
+  const frac = match[3] ?? "";
+  let scaled = BigInt(match[2] + frac);
+  let scale = frac.length;
+  const exp = Number(match[4] ?? 0);
+  if (exp > 0) {
+    if (exp >= scale) {
+      scaled *= 10n ** BigInt(exp - scale);
+      scale = 0;
+    } else scale -= exp;
+  } else if (exp < 0) scale += -exp;
+  return { scaled: match[1] ? -scaled : scaled, scale };
+}
+
+export function decimalText(parts: DecimalParts): string {
+  const { scaled, scale } = parts;
+  const sign = scaled < 0n ? "-" : "";
+  const digits = (scaled < 0n ? -scaled : scaled).toString()
+    .padStart(scale + 1, "0");
+  if (scale === 0) return sign + digits;
+  const intPart = digits.slice(0, -scale);
+  const frac = digits.slice(-scale).replace(/0+$/, "");
+  return sign + intPart + (frac ? `.${frac}` : "");
+}
+
+/** Canonical decimal string for a raw value, or null. Numbers
+ *  already lost precision upstream; strings stay exact. */
+export function canonicalDecimal(
+  value: unknown,
+): string | null {
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? String(value) : null;
+  }
+  if (typeof value !== "string") return null;
+  const parts = parseDecimalParts(value);
+  return parts ? decimalText(parts) : null;
+}
+
+export type DecimalAggregate =
+  "SUM" | "COUNT" | "AVERAGE" | "MIN" | "MAX";
+
+/** Aggregate canonical decimal strings exactly. COUNT counts
+ *  present values; an all-null set yields null (dash, never a
+ *  fabricated 0). AVERAGE keeps 10 fractional digits, trimmed. */
+export function aggregateDecimal(
+  values: readonly (string | number | null | undefined)[],
+  kind: DecimalAggregate,
+): string | null {
+  const texts = values
+    .map((v) => canonicalDecimal(v))
+    .filter((v): v is string => v !== null);
+  if (kind === "COUNT") {
+    return values.some((v) => v !== null && v !== undefined)
+      ? String(texts.length) : null;
+  }
+  if (texts.length === 0) return null;
+  const parts = texts.map((t) => parseDecimalParts(t)!);
+  const scale = Math.max(...parts.map((p) => p.scale));
+  const scaled = parts.map((p) =>
+    p.scaled * 10n ** BigInt(scale - p.scale));
+  const sum = scaled.reduce((a, b) => a + b, 0n);
+  switch (kind) {
+    case "SUM":
+      return decimalText({ scaled: sum, scale });
+    case "MIN":
+      return decimalText({
+        scaled: scaled.reduce((a, b) => (b < a ? b : a)), scale,
+      });
+    case "MAX":
+      return decimalText({
+        scaled: scaled.reduce((a, b) => (b > a ? b : a)), scale,
+      });
+    case "AVERAGE": {
+      const count = BigInt(texts.length);
+      const avgScale = scale + 10;
+      const numerator = sum * 10n ** 10n;
+      let quotient = numerator / count;
+      const remainder = numerator % count;
+      const absRem = remainder < 0n ? -remainder : remainder;
+      if (absRem * 2n >= count) {
+        quotient += numerator < 0n ? -1n : 1n;
+      }
+      return decimalText({ scaled: quotient, scale: avgScale });
+    }
+  }
+}
+
+/** Format a canonical decimal with a Jasper-style pattern
+ *  (#,##0 / #,##0.00 / #,##0.## / percent) in vi-VN grouping,
+ *  rounding half-up at the pattern digits, exactly. */
+export function formatDecimalPattern(
+  value: unknown, pattern: string,
+): string | null {
+  const canonical = canonicalDecimal(value);
+  if (canonical === null) return null;
+  let parts = parseDecimalParts(canonical)!;
+  const percent = pattern.includes("%");
+  if (percent) {
+    parts = { scaled: parts.scaled * 100n, scale: parts.scale };
+  }
+  const dot = pattern.indexOf(".");
+  const fracPattern = dot >= 0
+    ? pattern.slice(dot + 1).replace(/[^0#]/g, "") : "";
+  const maxDigits = fracPattern.length;
+  const minDigits = (fracPattern.match(/0/g) ?? []).length;
+  let { scaled, scale } = parts;
+  if (scale > maxDigits) {
+    const drop = 10n ** BigInt(scale - maxDigits);
+    let quotient = scaled / drop;
+    const remainder = scaled % drop;
+    const absRem = remainder < 0n ? -remainder : remainder;
+    if (absRem * 2n >= drop) {
+      quotient += scaled < 0n ? -1n : 1n;
+    }
+    scaled = quotient;
+    scale = maxDigits;
+  } else if (scale < minDigits) {
+    scaled *= 10n ** BigInt(minDigits - scale);
+    scale = minDigits;
+  }
+  const sign = scaled < 0n ? "-" : "";
+  const digits = (scaled < 0n ? -scaled : scaled).toString()
+    .padStart(scale + 1, "0");
+  const intPart = scale === 0 ? digits : digits.slice(0, -scale);
+  let frac = scale === 0 ? "" : digits.slice(-scale);
+  while (frac.length > minDigits && frac.endsWith("0")) {
+    frac = frac.slice(0, -1);
+  }
+  const grouped = intPart.replace(/^0+(?=\d)/, "")
+    .replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  return sign + grouped + (frac ? `,${frac}` : "")
+    + (percent ? "%" : "");
+}

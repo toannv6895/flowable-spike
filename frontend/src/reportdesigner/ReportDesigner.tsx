@@ -31,7 +31,8 @@ import {
   applyTemplate, defaultElement, duplicateElements, elementDisplayName,
   elementStyle, expressionLabel, fieldLabel, moveElements,
   ensurePagelessView, moveBand, normalizeSearch, patchElementStyle,
-  parseSampleJson, placementBandKey, previewExpression, removeBand,
+  parseSampleJson, placementBandKey, placementNotice,
+  previewExpression, removeBand,
   setPagelessEnabled,
   removeElements, removeTotal, resetElementStyle, resizeElement,
   effectiveGroupPageBreakPolicy, patchVariable, sampleValue,
@@ -278,6 +279,8 @@ export default function ReportDesigner({
   const [dropBandKey, setDropBandKey] = useState<string | null>(null);
   const [dropElementKey, setDropElementKey] = useState<string | null>(null);
   const [dropStatus, setDropStatus] = useState("");
+  const [designerNotice, setDesignerNotice] =
+    useState<string | null>(null);
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [versions, setVersions] = useState<
     { version: number; status: string }[] | null>(null);
@@ -406,11 +409,29 @@ export default function ReportDesigner({
       type, value, fieldKey ?? value.dataset.fields[0]?.key);
     // Aggregate elements (chart/matrix/...) belong in
     // Title/Summary; addElement redirects, selection follows.
-    const placedBand = placementBandKey(value, targetBand, type);
+    // S11: the redirect and an unbound default binding are
+    // announced, never silent (QA1 P0-1/P0-2).
+    const notice = placementNotice(value, targetBand, type);
+    const placedBand = notice.toBandKey;
     emit(addElement(value, targetBand, element));
     setSelection([{ bandKey: placedBand, elementKey: element.key }]);
     setBandKey(placedBand);
     setPropTab("content");
+    const unbound = ["IMAGE", "BARCODE", "QR_CODE", "CHECKBOX",
+      "GAUGE"].includes(type) && !element.expression;
+    const message = notice.redirected
+      ? t('reportDesigner.placementRedirected', [
+          ELEMENT_LABEL[type],
+          notice.toBandType
+            ? BAND_LABEL[notice.toBandType as never] : placedBand,
+          notice.fromBandType
+            ? BAND_LABEL[notice.fromBandType as never] : targetBand,
+        ])
+      : unbound
+        ? t('reportDesigner.bindingUnbound', [ELEMENT_LABEL[type]])
+        : null;
+    setDesignerNotice(message);
+    setDropStatus(message ?? "");
   };
 
   const patchPrimary = (patch: Partial<ReportElement>) => {
@@ -459,6 +480,23 @@ export default function ReportDesigner({
     }
     emit(next);
     setSelection(refs);
+    const redirected = clipboardRef.current
+      .map((item) => placementNotice(value, activeBandKey,
+        item.type))
+      .find((n) => n.redirected);
+    if (redirected) {
+      const message = t('reportDesigner.placementRedirected', [
+        ELEMENT_LABEL[clipboardRef.current[0].type],
+        redirected.toBandType
+          ? BAND_LABEL[redirected.toBandType as never]
+          : redirected.toBandKey,
+        redirected.fromBandType
+          ? BAND_LABEL[redirected.fromBandType as never]
+          : activeBandKey,
+      ]);
+      setDesignerNotice(message);
+      setDropStatus(message);
+    }
   }, [activeBandKey, emit, printable, value]);
 
   const alignSelection = (where: "left" | "center" | "right"
@@ -6191,6 +6229,19 @@ export default function ReportDesigner({
     <div className={`rd-root${resizingLeft ? " rd-resizing" : ""}`}
       data-region="report.designer">
       {toolbar}
+      {designerNotice && (
+        <div className="rd-designer-notice" role="status"
+          data-designer-notice>
+          <WarningOutlined aria-hidden />
+          <span>{designerNotice}</span>
+          <button type="button" className="rd-notice-close"
+            aria-label={t('reportDesigner.noticeDismiss')}
+            title={t('reportDesigner.noticeDismiss')}
+            onClick={() => setDesignerNotice(null)}>
+            ×
+          </button>
+        </div>
+      )}
       <div ref={workspaceRef}
         style={workspaceStyle}
         className={`rd-workspace${permissionDenied

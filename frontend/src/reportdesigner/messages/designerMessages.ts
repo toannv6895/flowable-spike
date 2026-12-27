@@ -8,6 +8,9 @@ export const designerMessages = {
   vi: {
     'reportDesigner.add': "Thêm",
     'reportDesigner.addElementToBand': "Thêm {0} vào dải đang chọn",
+    'reportDesigner.placementRedirected': "{0} chỉ đặt được ở dải Tiêu đề/Tổng kết — đã thêm vào {1} thay vì {2}.",
+    'reportDesigner.bindingUnbound': "{0} chưa gắn trường dữ liệu phù hợp — chọn trường ở panel thuộc tính trước khi xuất.",
+    'reportDesigner.noticeDismiss': "Đóng thông báo",
     'reportDesigner.addFieldJump': "Thêm trường {0}",
     'reportDesigner.addFieldNamed': "Thêm {0}",
     'reportDesigner.addFieldToBand': "Thêm trường vào dải",
@@ -508,6 +511,9 @@ export const designerMessages = {
   en: {
     'reportDesigner.add': "Add",
     'reportDesigner.addElementToBand': "Add {0} to the selected band",
+    'reportDesigner.placementRedirected': "{0} can only live in the Title/Summary band — added to {1} instead of {2}.",
+    'reportDesigner.bindingUnbound': "{0} has no suitable data field yet — pick one in the properties panel before exporting.",
+    'reportDesigner.noticeDismiss': "Dismiss notice",
     'reportDesigner.addFieldJump': "Add field {0}",
     'reportDesigner.addFieldNamed': "Add {0}",
     'reportDesigner.addFieldToBand': "Add field to band",

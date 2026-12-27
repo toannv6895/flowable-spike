@@ -1,3 +1,5 @@
+import { aggregateDecimal, parseDecimalParts } from "./decimal";
+
 /** Pure helpers shared by canvas mock and Pageless rendering so
  * both show the same content the print renderer produces:
  * rich text limited to b/i/u/br (server sanitizer allowlist) and
@@ -106,11 +108,139 @@ export function pivotRows(
     return aggregateValues(allValues, kind);
   };
   return {
-    rows: rowLabels, cols: colLabels,
+    rows: sortDomainLabels(rowLabels),
+    cols: sortDomainLabels(colLabels),
     cell: (r, c) => aggregateValues(buckets.get(keyOf(r, c)) ?? [], kind),
     rowTotal: (r) => aggregateValues(rowBuckets.get(r) ?? [], kind),
     colTotal: (c) => aggregateValues(colBuckets.get(c) ?? [], kind),
     grand: all(() => true),
+  };
+}
+
+/** S8 domain order for crosstab/matrix bucket labels.
+ *  Authored order wins (unlisted last, stable); otherwise
+ *  chronological/natural: ISO dates and yyyy-MM, dd/MM/yyyy,
+ *  month labels (Tháng 1..12 / T1..T12 / Jan..Dec), aging
+ *  buckets by lower bound (0-30, 31-60, 61-90, >90 / 90+),
+ *  plain numbers numerically, then locale text. First-seen
+ *  order shuffled columns whenever input rows shuffled. */
+export function compareDomainLabel(
+  a: string, b: string, order?: readonly string[],
+): number {
+  if (order && order.length) {
+    const ia = order.indexOf(a);
+    const ib = order.indexOf(b);
+    if (ia >= 0 || ib >= 0) {
+      return (ia < 0 ? order.length : ia)
+        - (ib < 0 ? order.length : ib);
+    }
+  }
+  const ka = domainKey(a);
+  const kb = domainKey(b);
+  if (ka && kb && ka.kind === kb.kind) {
+    return ka.value - kb.value
+      || a.localeCompare(b, "vi", { numeric: true });
+  }
+  return a.localeCompare(b, "vi", { numeric: true });
+}
+
+function domainKey(
+  label: string,
+): { kind: string; value: number } | null {
+  const text = label.trim();
+  let m = /^(\d{4})[-/](\d{1,2})(?:[-/](\d{1,2}))?$/.exec(text);
+  if (m) {
+    return { kind: "date", value: Number(m[1]) * 372
+      + Number(m[2]) * 31 + Number(m[3] ?? 0) };
+  }
+  m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text);
+  if (m) {
+    return { kind: "date", value: Number(m[3]) * 372
+      + Number(m[2]) * 31 + Number(m[1]) };
+  }
+  m = /^(?:tháng|thang|t)\s*(\d{1,2})(?:\s*[-/](\d{4}))?$/i
+    .exec(text);
+  if (m) {
+    return { kind: "month", value: Number(m[2] ?? 0) * 12
+      + Number(m[1]) };
+  }
+  const months: Record<string, number> = {
+    jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7,
+    aug: 8, sep: 9, oct: 10, nov: 11, dec: 12,
+  };
+  m = /^([a-z]{3})[a-z]*(?:\s+(\d{4}))?$/i.exec(text);
+  if (m && months[m[1].toLowerCase()]) {
+    return { kind: "month", value: Number(m[2] ?? 0) * 12
+      + months[m[1].toLowerCase()] };
+  }
+  m = /^(?:>|≥|>=)?\s*(\d+)\s*(?:[-–]\s*(\d+)|\+)?\s*(?:ngày|ngay|days?)?$/i
+    .exec(text);
+  if (m && /[-–+>]/.test(text)) {
+    return { kind: "bucket", value: Number(m[1]) };
+  }
+  const decimal = parseDecimalParts(text.replace(/,/g, "."));
+  if (decimal) {
+    return { kind: "number",
+      value: Number(decimal.scaled) / 10 ** decimal.scale };
+  }
+  return null;
+}
+
+export function sortDomainLabels(
+  labels: string[], order?: readonly string[],
+): string[] {
+  return [...labels].sort((a, b) =>
+    compareDomainLabel(a, b, order));
+}
+
+export type DecimalPivot = {
+  rows: string[]; cols: string[];
+  cell: (row: string, col: string) => string | null;
+  rowTotal: (row: string) => string | null;
+  colTotal: (col: string) => string | null;
+  grand: string | null;
+};
+
+/** S8+S10 pivot: domain-ordered axes, exact decimal cells. */
+export function pivotRowsDecimal(
+  rows: Record<string, unknown>[],
+  rowKey: string, colKey: string, measureKey: string,
+  kind: AggregateKind,
+  numeric: (value: unknown) => string | null,
+  label: (value: unknown) => string,
+  rowOrder?: readonly string[],
+  colOrder?: readonly string[],
+): DecimalPivot {
+  const rowLabels = new Set<string>();
+  const colLabels = new Set<string>();
+  const buckets = new Map<string, (string | null)[]>();
+  const rowBuckets = new Map<string, (string | null)[]>();
+  const colBuckets = new Map<string, (string | null)[]>();
+  const allValues: (string | null)[] = [];
+  const push = (map: Map<string, (string | null)[]>,
+      k: string, v: string | null) => {
+    const bucket = map.get(k);
+    if (bucket) bucket.push(v); else map.set(k, [v]);
+  };
+  for (const row of rows) {
+    const r = label(row[rowKey]);
+    const c = label(row[colKey]);
+    rowLabels.add(r);
+    colLabels.add(c);
+    const v = numeric(row[measureKey]);
+    push(buckets, r + "\u0000" + c, v);
+    push(rowBuckets, r, v);
+    push(colBuckets, c, v);
+    allValues.push(v);
+  }
+  return {
+    rows: sortDomainLabels([...rowLabels], rowOrder),
+    cols: sortDomainLabels([...colLabels], colOrder),
+    cell: (r, c) => aggregateDecimal(
+      buckets.get(r + "\u0000" + c) ?? [], kind),
+    rowTotal: (r) => aggregateDecimal(rowBuckets.get(r) ?? [], kind),
+    colTotal: (c) => aggregateDecimal(colBuckets.get(c) ?? [], kind),
+    grand: aggregateDecimal(allValues, kind),
   };
 }
 

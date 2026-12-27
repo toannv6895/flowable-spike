@@ -8,6 +8,7 @@ import { Document, Page, pdfjs } from "react-pdf";
 import "react-pdf/dist/Page/AnnotationLayer.css";
 import "react-pdf/dist/Page/TextLayer.css";
 import { t, useLocale } from "../i18n";
+import { thumbWindow } from "./previewThumbs";
 
 /**
  * Real PDF preview (server-rendered, same renderer as export) through
@@ -44,10 +45,14 @@ export default function PreviewPane({ url, loading, error, onRetry }: {
   const [boxWidth, setBoxWidth] = useState(0);
   const docRef = useRef<PdfDoc | null>(null);
   const boxRef = useRef<HTMLDivElement>(null);
+  const thumbsRef = useRef<HTMLDivElement>(null);
+  const [thumbScroll, setThumbScroll] = useState(
+    { top: 0, viewport: 0 });
 
   useEffect(() => {
     setNumPages(0);
-    setPage(1);
+    // S11: keep the reader position across preview refreshes;
+    // onLoadSuccess clamps to the new page count.
     setMatches([]);
     setFailed(false);
     docRef.current = null;
@@ -185,9 +190,27 @@ export default function PreviewPane({ url, loading, error, onRetry }: {
         }}
         onLoadError={() => setFailed(true)}>
         <div className="rd-preview-body">
-          {numPages > 1 && (
-            <div className="rd-thumbs" aria-label={t('reportPanels.previewPages')}>
-              {Array.from({ length: numPages }, (_, i) => i + 1).map((n) => (
+          {numPages > 1 && (() => {
+            // S11 virtualized thumbnails: only the window
+            // around scroll/current page mounts a pdf canvas.
+            const win = thumbWindow(numPages, page,
+              thumbScroll.top, thumbScroll.viewport);
+            const pages = Array.from(
+              { length: Math.max(0, win.end - win.start + 1) },
+              (_, i) => win.start + i);
+            return (
+            <div className="rd-thumbs" ref={thumbsRef}
+              aria-label={t('reportPanels.previewPages')}
+              data-thumb-window={`${win.start}-${win.end}`}
+              onScroll={(e) => setThumbScroll({
+                top: e.currentTarget.scrollTop,
+                viewport: e.currentTarget.clientHeight,
+              })}>
+              {win.topSpacer > 0 && (
+                <div aria-hidden style={{
+                  height: win.topSpacer, flex: "none" }} />
+              )}
+              {pages.map((n) => (
                 <button key={n} type="button"
                   className={`rd-thumb${n === page ? " active" : ""}`}
                   aria-label={t('reportPanels.previewPageN', [n])} aria-current={n === page}
@@ -197,8 +220,13 @@ export default function PreviewPane({ url, loading, error, onRetry }: {
                   <span>{n}</span>
                 </button>
               ))}
+              {win.bottomSpacer > 0 && (
+                <div aria-hidden style={{
+                  height: win.bottomSpacer, flex: "none" }} />
+              )}
             </div>
-          )}
+            );
+          })()}
           <div className="rd-preview-scroll" ref={boxRef}>
             {numPages > 0 && (
               <div className="rd-preview-sheet">

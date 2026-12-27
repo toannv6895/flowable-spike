@@ -48,6 +48,9 @@ QA mắt người và UI Gate chấm điểm đứng sau gate này, không thay 
 | RG-SEC-002 | XLSX/CSV formula injection neutralise | `=cmd...` sống trong Excel |
 | RG-SEC-003 | EXPORT ≠ READ, fail-closed; sample data không export thật | Viewer export được, dữ liệu mẫu in thật |
 | RG-HDR-001 | Table xuyên nhiều trang: REPEAT lặp header cột đầu mỗi trang có detail (master mới giữa trang mang header riêng), FIRST chỉ trang detail đầu, NONE không header; XLSX/Pageless đúng một header row; header không chen giữa detail | Header lặp mất ở trang 2 / FIRST vẫn lặp / header duplicate break table |
+| RG-ORD-004 | Orphan: group/master header không đứng một mình cuối trang, group total không mở đầu trang khi không có detail phía trên | Header nhóm cuối trang, Cộng đầu trang sau |
+| RG-HDR-002 | Column header không lặp trên trang summary/crosstab-only (không detail); grand total một mình trang cuối hợp lệ | Header + Tổng một mình trang cuối |
+| RG-PAR-003 | Differential Pageless↔PDF qua trace.parity: row order, crosstab domain order, printWhen hidden, total decimal exact, headerMode NONE Pageless đúng 1 header | Pageless xáo thứ tự/mất printWhen/lệch tổng 0,01/mất header NONE |
 | RG-FNT-001 | Font designer thuộc registry đóng gói, PDF embedded, đủ glyph VI, không fallback/tofu lặng; font rộng gây ellipsis vẫn RG-TXT-001/002 | Chọn Arial/Times không bundle, thiếu glyph ơ/ư/dấu, fallback lặng |
 | RG-SEC-004 | Cross-tenant chặn, lỗi không lộ tồn tại | Tenant khác đọc report |
 | RG-CAR-001 | Cộng chuyển trang = luỹ kế detail tới trang đó; Cộng trang trước chuyển sang = luỹ kế trang trước; luỹ kế cuối = oracle tổng; có row carry mà thiếu contract `pageCarry` = fail-closed | Sổ nhiều trang cộng chuyển lệch luỹ kế |

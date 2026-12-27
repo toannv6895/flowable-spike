@@ -929,11 +929,10 @@ public final class JasperReportRenderer {
         // default) into that map, which would print vi-VN money
         // with comma grouping in footer variables.
         params.putAll(compiled.fillParameters());
-        if (!groupDefs.isEmpty()) {
-            params.put(com.example.spike.report.domain
-                    .JasperDesignCompiler.TOTAL_ROWS_PARAMETER,
-                    rows == null ? 0 : rows.size());
-        }
+        // S9 header suppress: total rows always, grouped or not.
+        params.put(com.example.spike.report.domain
+                .JasperDesignCompiler.TOTAL_ROWS_PARAMETER,
+                rows == null ? 0 : rows.size());
         params.put(JRParameter.REPORT_LOCALE,
                 Locale.forLanguageTag(locale));
         params.put(JRParameter.REPORT_TIME_ZONE,
@@ -958,6 +957,19 @@ public final class JasperReportRenderer {
                             new HashMap<>(row);
                     if (maskedFieldKeys != null) {
                         maskedFieldKeys.forEach(copy::remove);
+                    }
+                    // S8 hidden tie-breaker aliases for the
+                    // native subdataset sort (compiler
+                    // addTieSortField); masked values were
+                    // removed above, so no ordering oracle.
+                    for (java.util.Map.Entry<String, Object> e
+                            : new ArrayList<>(copy.entrySet())) {
+                        if (!e.getKey().startsWith("__")) {
+                            copy.put("__tie_" + e.getKey(),
+                                    e.getValue());
+                            copy.put("__tie2_" + e.getKey(),
+                                    e.getValue());
+                        }
                     }
                     nativeRows.add(copy);
                 }

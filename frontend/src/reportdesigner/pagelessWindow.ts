@@ -2,6 +2,7 @@ import { formatNumber, intlLocale } from "../i18n";
 import { liveArray, modelT } from "./messages/modelT";
 import { modelMessages } from "./messages/modelMessages";
 import type { DatasetField, Expression } from "./reportTypes";
+import { aggregateDecimal, formatDecimalPattern } from "./decimal";
 
 /** Pure windowing/filter/footer math for the pageless (continuous scroll)
  * viewer. Kept free of React/DOM so the large-data behaviour (bounded DOM
@@ -86,10 +87,11 @@ function sampleNumeric(
   field: DatasetField,
   row: number,
   valueOf: (field: DatasetField, row: number) => string,
-): number {
-  const raw = valueOf(field, row).replace(/\./g, "").replace(",", ".");
-  const n = Number(raw);
-  return Number.isFinite(n) ? n : 0;
+): string {
+  // Locale sample text (1.250.000,50) -> canonical decimal.
+  const raw = valueOf(field, row).trim()
+    .replace(/\s/g, "").replace(/\./g, "").replace(",", ".");
+  return /^-?\d+(\.\d+)?$/.test(raw) ? raw : "0";
 }
 
 /** Footer aggregate over the currently filtered sample rows, mirroring
@@ -112,20 +114,16 @@ export function pagelessFooterValue(
   // Tong mau tren truong nhay cam: che, khong hien 0 gay hieu
   // nham la tong that bang khong.
   if (field.sensitive) return "•••";
-  let sum = 0;
-  let min = Number.POSITIVE_INFINITY;
-  let max = Number.NEGATIVE_INFINITY;
-  for (const row of rows) {
-    const n = sampleNumeric(field, row, valueOf);
-    sum += n;
-    if (n < min) min = n;
-    if (n > max) max = n;
-  }
-  const value = expr.function === "SUM" ? sum
-    : expr.function === "AVERAGE" ? sum / rows.length
-      : expr.function === "MIN" ? min : max;
-  return new Intl.NumberFormat(locale, { maximumFractionDigits: 2 })
-    .format(value);
+  // S10 exact decimal footer (no float round-trip).
+  const kind = expr.function === "SUM" ? "SUM"
+    : expr.function === "AVERAGE" ? "AVERAGE"
+      : expr.function === "MIN" ? "MIN" : "MAX";
+  const value = aggregateDecimal(
+    rows.map((row) => sampleNumeric(field, row, valueOf)), kind);
+  if (value === null) return "—";
+  return locale.startsWith("en")
+    ? formatDecimalLocale(value, locale)
+    : formatDecimalPattern(value, "#,##0.##") ?? value;
 }
 
 /** Server row feed contract (POST /pageless/rows): cursor keyset,
