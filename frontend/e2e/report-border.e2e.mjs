@@ -1366,7 +1366,56 @@ async function sampleC() {
   await saveViaUi(tag);
   const pdfFirst = await exportViaUi(tag, "PDF", "PDF",
     "C-invoice-first.pdf");
-  if (pdfFirst) await checkInvoicePdf(pdfFirst, "FIRST");
+  let parsedFirst = null;
+  if (pdfFirst) parsedFirst = await checkInvoicePdf(pdfFirst, "FIRST");
+  // FIRST mode: Pageless + XLSX/DOCX + JRXML via UI (header only p1).
+  await gotoPageless(tag);
+  await shot(`${tag}-13-pageless-first`);
+  prov(`[${tag}] Pageless FIRST`, "UI Pageless after headerMode FIRST");
+  await gotoDesign();
+  for (const [format, label, kind] of [["XLSX", "Excel", "xlsx"],
+    ["DOCX", "Word", "docx"]]) {
+    const path = await exportViaUi(tag, format, label,
+      `C-invoice-first.${kind}`);
+    if (path) {
+      const info = parseOffice(path, kind);
+      console.log("OFFICE C FIRST", format, JSON.stringify(info));
+      step(`[${tag}] FIRST ${format} invoice text+borders`,
+        info.borderStyles > 0 && info.chars > 1000,
+        JSON.stringify(info));
+    }
+  }
+  {
+    const btn = page.locator("button")
+      .filter({ hasText: /^JRXML$/ }).first();
+    if (await btn.count()) {
+      await btn.click();
+      await page.waitForTimeout(1000);
+      const dialog = page.locator(".ant-modal").last();
+      await dialog.locator("button")
+        .filter({ hasText: /Xem JRXML/ }).first().click();
+      await page.waitForTimeout(3200);
+      const dlPromise = page.waitForEvent("download",
+        { timeout: 30000 }).catch(() => null);
+      await dialog.locator("button")
+        .filter({ hasText: /Tải JRXML/ }).first().click();
+      const dl = await dlPromise;
+      if (dl) {
+        const path = `${OUT}/downloads/C-invoice-first.jrxml`;
+        await dl.saveAs(path);
+        const body = readFileSync(path, "utf8");
+        prov(`[${tag}] JRXML FIRST download`, "UI Tai JRXML (FIRST)");
+        step(`[${tag}] FIRST JRXML download XML`,
+          body.includes("<jasperReport"), `${body.length} chars`);
+      } else {
+        step(`[${tag}] FIRST JRXML download`, false, "no download");
+      }
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(600);
+    } else {
+      blocked(`[${tag}] FIRST JRXML`, "no JRXML toolbar button");
+    }
+  }
   await selectTable(tag);
   await tableLevel("Đầu · chân");
   await selectByLabel("Lặp tiêu đề", "Lặp mỗi trang");
@@ -1517,6 +1566,52 @@ if names: print(base64.b64encode(z.read(names[0])).decode())
         gateOut);
       step(`[${tag}] Report Gate lint`, false,
         gateOut.slice(0, 500));
+    }
+    // FIRST-mode gate trace: header COLUMN_HEADER only on page 1.
+    if (parsedFirst) {
+      const pagesFirst = parsedFirst.pages.map((p) => ({
+        number: p.page, heightPt: Math.round(p.heightPt),
+        elements: p.items.flatMap((item, i) => {
+          const role = roleOf(item.str);
+          if (!role) return [];
+          const marker = item.str.match(/HDROW-(\d{3})/);
+          return [{ id: `${role.toLowerCase()}-first-${p.page}-${i}`,
+            role, x: Math.round(item.x), y: Math.round(item.y),
+            width: Math.max(1, Math.round(item.width)),
+            height: Math.max(1, Math.round(item.height)),
+            text: item.str,
+            ...(marker ? { rowId: `HDROW-${marker[1]}` } : {}),
+            ...(role === "SIGNATURE"
+              ? { signatureColumn: "seller" } : {}) }];
+        }),
+      }));
+      const traceFirst = { ...trace, headerMode: "FIRST",
+        pages: pagesFirst,
+        renderedRowIds: parsedFirst.pages.flatMap((p) =>
+          [...p.text.matchAll(/HDROW-(\d{3})/g)]
+            .map((m) => `HDROW-${m[1]}`)) };
+      const traceFirstPath =
+        `${OUT}/downloads/C-invoice-first-gate-trace.json`;
+      writeFileSync(traceFirstPath,
+        JSON.stringify(traceFirst, null, 2));
+      prov(`[${tag}] report gate trace FIRST`,
+        "pdfjs geometry from UI-exported FIRST PDF");
+      try {
+        const out = execFileSync("python3",
+          ["../tools/report-gate/report_gate.py", "--json",
+            traceFirstPath], { encoding: "utf8" });
+        console.log("REPORT GATE FIRST", out.slice(0, 2000));
+        writeFileSync(
+          `${OUT}/downloads/C-invoice-first-gate-result.json`, out);
+        step(`[${tag}] Report Gate lint FIRST`, true, "exit 0");
+      } catch (e) {
+        const out = `${e.stdout ?? ""}${e.stderr ?? ""}`;
+        console.log("REPORT GATE FIRST FAIL", out.slice(0, 3000));
+        writeFileSync(
+          `${OUT}/downloads/C-invoice-first-gate-result.json`, out);
+        step(`[${tag}] Report Gate lint FIRST`, false,
+          out.slice(0, 500));
+      }
     }
   }
 }
