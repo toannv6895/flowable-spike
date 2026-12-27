@@ -35,7 +35,7 @@ public final class ReportGateTrace {
     }
 
     private record Placed(String text, int x, int y, int width,
-            int height, String bandType) {
+            int height, String bandType, List<String> lines) {
     }
 
     public static Map<String, Object> fromPrint(JasperPrint print,
@@ -128,6 +128,9 @@ public final class ReportGateTrace {
             el.put("width", t.width());
             el.put("height", t.height());
             el.put("text", t.text());
+            el.put("logicalRowId", rowIds.get(t));
+            el.put("sourceText", t.text());
+            el.put("lines", t.lines());
             if (isMoneyText(t.text())) {
                 el.put("valueType", "MONEY");
             }
@@ -138,6 +141,30 @@ public final class ReportGateTrace {
         page.put("heightPt", print.getPageHeight());
         page.put("elements", elements);
         return page;
+    }
+
+    /** Rendered lines from Jasper line-break offsets, so
+     *  RG-TXT-003 can prove word-boundary wrapping. */
+    private static List<String> lines(JRPrintText text) {
+        String full = text.getFullText() == null
+                ? "" : text.getFullText();
+        short[] offsets = text.getLineBreakOffsets();
+        if (offsets == null || offsets.length == 0) {
+            return full.isBlank() ? List.of() : List.of(full);
+        }
+        List<String> out = new ArrayList<>();
+        int start = 0;
+        for (short offset : offsets) {
+            int end = Math.min(full.length(), offset);
+            if (end > start) {
+                out.add(full.substring(start, end).strip());
+            }
+            start = end;
+        }
+        if (start < full.length()) {
+            out.add(full.substring(start).strip());
+        }
+        return out;
     }
 
     private static String role(Placed t, List<Placed> rowCells) {
@@ -192,7 +219,8 @@ public final class ReportGateTrace {
                         : text.getOrigin().getBandType().name();
                 out.add(new Placed(text.getFullText(),
                         offsetX + text.getX(), offsetY + text.getY(),
-                        text.getWidth(), text.getHeight(), band));
+                        text.getWidth(), text.getHeight(), band,
+                        lines(text)));
             } else if (element instanceof JRPrintFrame frame) {
                 collect(frame.getElements(), offsetX + frame.getX(),
                         offsetY + frame.getY(), out);

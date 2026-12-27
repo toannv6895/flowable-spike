@@ -112,10 +112,11 @@ describe("pageless CSS wrap/sticky", () => {
   const viewer = readFileSync(
     "src/reportdesigner/PagelessViewer.tsx", "utf8");
 
-  it("ô bảng wrap thay vì nowrap + cuộn ngang", () => {
+  it("ô bảng wrap theo từ (không break giữa từ) thay vì nowrap", () => {
     const cell = css.slice(css.indexOf(".rd-pl-table th, .rd-pl-table td {"),
       css.indexOf("}", css.indexOf(".rd-pl-table th, .rd-pl-table td {")));
-    expect(cell).toContain("overflow-wrap: anywhere");
+    expect(cell).toContain("overflow-wrap: break-word");
+    expect(cell).not.toContain("overflow-wrap: anywhere");
     expect(cell).not.toContain("white-space: nowrap");
     // overflow-x:auto trên wrap tạo scroll container riêng, làm
     // header sticky không dính theo vùng cuộn ngoài.
