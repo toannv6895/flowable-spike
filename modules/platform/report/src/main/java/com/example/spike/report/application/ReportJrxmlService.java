@@ -579,18 +579,11 @@ public final class ReportJrxmlService {
                         f -> f.contains("scriptletClass"))) {
             findings.add("Có scriptletClass trong JRXML");
         }
-        return findings;
-    }
-        }
-        if (design.getQuery() != null) {
-            findings.add("Có query trong JRXML");
-        }
-        if (design.getScriptletClass() != null) {
-            findings.add("Có scriptletClass trong JRXML");
-        }
         for (String name : design.getPropertiesMap()
                 .getOwnPropertyNames()) {
-            if (CREDENTIAL_KEY.matcher(name).find()) {
+            if (CREDENTIAL_KEY.matcher(name).find()
+                    && findings.stream().noneMatch(
+                            f -> f.contains(name))) {
                 findings.add("Thuộc tính giống credential: " + name);
             }
         }
