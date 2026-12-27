@@ -76,7 +76,8 @@ import {
   REPORT_FONT_FAMILIES, REPORT_PERMISSION_ACTIONS,
   VARIABLE_CALCULATIONS, VARIABLE_EVALUATION_TIMES,
   VARIABLE_SCOPES,
-  mm, pageSizeMm, printableHeightMm, printableWidthMm, tableCellCss,
+  mm, pageSizeMm, printableHeightMm, printableWidthMm,
+  reportFontCss, tableCellCss,
   tableStyleOf,
   type ElementType, type Expression, type ReportBand,
   type ColumnGroup, type ReportDefinition, type ReportElement,
@@ -3602,6 +3603,18 @@ export default function ReportDesigner({
                     value={tStyle.cellPaddingVerticalPt} addonAfter="pt"
                     onChange={(v) => patchTableStyle({
                       cellPaddingVerticalPt: v ?? 2 })} />
+                ))}
+                {propRow(t('reportDesigner.fontFamily'), (
+                  <Select size="small" className="rd-grow"
+                    disabled={locked}
+                    aria-label={t('reportDesigner.fontFamily')}
+                    value={tStyle.fontFamily}
+                    options={REPORT_FONT_FAMILIES.map((family) => ({
+                      value: family, label: family,
+                      style: { fontFamily: reportFontCss(family) },
+                    }))}
+                    onChange={(fontFamily) =>
+                      patchTableStyle({ fontFamily })} />
                 ))}
                 <div className="rd-prop-subhead">
                   {t("reportTable.structure")}

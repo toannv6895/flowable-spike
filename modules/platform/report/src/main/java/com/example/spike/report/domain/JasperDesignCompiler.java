@@ -295,7 +295,8 @@ public final class JasperDesignCompiler {
         design.setSummaryWithPageHeaderAndFooter(true);
         applyPage(design, map(definition.get("page")),
                 landscapeFlip(definition));
-        addStyles(design, list(definition.get("styles")));
+        addStyles(design, list(definition.get("styles")),
+                str(definition.get("defaultFontFamily")));
         Map<String, Object> dataset = map(definition.get("dataset"));
         addFields(design, dataset, graph);
         addSortFields(design, definition, dataset);
@@ -384,13 +385,14 @@ public final class JasperDesignCompiler {
         design.setColumnWidth(width - left - right);
     }
 
-    private void addStyles(JasperDesign design, List<Map<String, Object>> styles)
+    private void addStyles(JasperDesign design,
+            List<Map<String, Object>> styles, String defaultFontFamily)
             throws JRException {
         JRDesignStyle base = new JRDesignStyle();
         base.setName("base");
-        base.setFontName(FONT_FAMILY);
+        base.setFontName(ReportFonts.resolve(defaultFontFamily));
         base.setFontSize(10f);
-        base.setPdfFontName(FONT_FAMILY);
+        base.setPdfFontName(ReportFonts.resolve(defaultFontFamily));
         base.setPdfEncoding("UTF-8");
         design.addStyle(base);
         for (Map<String, Object> style : styles) {
@@ -399,12 +401,9 @@ public final class JasperDesignCompiler {
             // Bundled-font allowlist (validator rejects the rest):
             // an authored family must print, not silently fall
             // back to the default set.
-            String fontFamily = str(style.get("fontFamily"));
-            if (fontFamily == null || !java.util.Set.of(
-                    FONT_FAMILY, "DejaVu Sans",
-                    "Noto Emoji").contains(fontFamily)) {
-                fontFamily = FONT_FAMILY;
-            }
+            String fontFamily = ReportFonts.resolve(
+                    str(style.get("fontFamily")),
+                    defaultFontFamily);
             jr.setFontName(fontFamily);
             jr.setPdfFontName(fontFamily);
             jr.setPdfEncoding("UTF-8");
@@ -1999,7 +1998,8 @@ public final class JasperDesignCompiler {
                               Color footerBackground, boolean footerBold,
                               double footerSpacingMm,
                               int cellPaddingPt,
-                              int cellPaddingVerticalPt) {
+                              int cellPaddingVerticalPt,
+                              String fontFamily) {
     }
 
     private TableStyle tableStyle(Map<String, Object> tableElement) {
@@ -2041,7 +2041,8 @@ public final class JasperDesignCompiler {
                 !Boolean.FALSE.equals(style.get("footerBold")),
                 number(style.get("footerSpacingMm"), 0),
                 paddingPt(style.get("cellPaddingPt"), 4, 12),
-                paddingPt(style.get("cellPaddingVerticalPt"), 2, 8));
+                paddingPt(style.get("cellPaddingVerticalPt"), 2, 8),
+                ReportFonts.resolve(str(style.get("fontFamily"))));
     }
 
     private static Color color(Object raw, String fallback) {
@@ -2214,6 +2215,8 @@ public final class JasperDesignCompiler {
         if (cellDef.get("bold") instanceof Boolean bold) {
             cell.setBold(bold);
         }
+        cell.setFontName(ReportFonts.resolve(
+                str(cellDef.get("fontFamily")), style.fontFamily()));
     }
 
     private VerticalTextAlignEnum verticalAlign(String align) {

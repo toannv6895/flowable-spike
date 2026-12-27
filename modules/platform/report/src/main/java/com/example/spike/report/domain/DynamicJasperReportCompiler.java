@@ -47,6 +47,7 @@ import net.sf.jasperreports.engine.design.JRDesignBand;
 import net.sf.jasperreports.engine.design.JRDesignElement;
 import net.sf.jasperreports.engine.design.JRDesignExpression;
 import net.sf.jasperreports.engine.design.JRDesignGroup;
+import net.sf.jasperreports.engine.design.JRDesignSection;
 import net.sf.jasperreports.engine.design.JRDesignStaticText;
 import net.sf.jasperreports.engine.design.JRDesignTextField;
 import net.sf.jasperreports.engine.type.HorizontalTextAlignEnum;
@@ -246,7 +247,9 @@ public final class DynamicJasperReportCompiler {
     }
 
     private record BuiltReport(DynamicReport report,
-                               FooterGeometry geometry) {
+                               FooterGeometry geometry,
+                               String headerMode,
+                               java.util.Set<String> headerLabels) {
     }
 
     public JasperReport compile(Map<String, Object> definition,
@@ -288,7 +291,8 @@ public final class DynamicJasperReportCompiler {
         Map<String, Object> fillParameters = new HashMap<>();
         JasperReport report = DynamicJasperHelper
                 .generateJasperReport(built.report(),
-                        new SupplementLayoutManager(built.geometry()),
+                        new SupplementLayoutManager(built.geometry(),
+                        built.headerMode(), built.headerLabels()),
                         fillParameters);
         // DynamicJasper registers REPORT_LOCALE (JVM default) and
         // REPORT_RESOURCE_BUNDLE into this map; only the adapter's
@@ -313,7 +317,8 @@ public final class DynamicJasperReportCompiler {
         Map<String, Object> fillParameters = new HashMap<>();
         String jrxml = DynamicJasperHelper.generateJRXML(
                 built.report(),
-                new SupplementLayoutManager(built.geometry()),
+                new SupplementLayoutManager(built.geometry(),
+                        built.headerMode(), built.headerLabels()),
                 fillParameters, "UTF-8");
         fillParameters.keySet().removeIf(
                 key -> key.startsWith("REPORT_"));
@@ -399,11 +404,15 @@ public final class DynamicJasperReportCompiler {
                 geometry.grand().height());
         String headerMode = str(table.get("headerMode"));
         if (headerMode == null) {
+            // Legacy repeatHeader=false means header on the first
+            // page only (same contract as FLATTEN/NATIVE), not
+            // no header at all.
             headerMode = Boolean.FALSE.equals(
-                    table.get("repeatHeader")) ? "NONE" : "REPEAT";
+                    table.get("repeatHeader")) ? "FIRST" : "REPEAT";
         }
-        if ("FIRST".equals(headerMode)) {
-            throw unsupported("tiêu đề cột chỉ trang đầu");
+        if (!java.util.Set.of("REPEAT", "FIRST", "NONE")
+                .contains(headerMode)) {
+            throw unsupported("chế độ tiêu đề cột " + headerMode);
         }
         // With groups, column headers belong under each master
         // block (GroupLayout VALUE_IN_HEADER_WITH_HEADERS...), not
@@ -482,7 +491,23 @@ public final class DynamicJasperReportCompiler {
                 geometry);
         applyBands(builder, definition, table, djByKey, djGroups,
                 fieldByKey, masked);
-        return new BuiltReport(builder.build(), geometry);
+        java.util.Set<String> headerLabels =
+                new java.util.LinkedHashSet<>();
+        headerLabels.add("STT");
+        for (Map<String, Object> column
+                : list(table.get("columns"))) {
+            if (str(column.get("label")) != null) {
+                headerLabels.add(str(column.get("label")));
+            }
+        }
+        for (Map<String, Object> cg
+                : list(table.get("columnGroups"))) {
+            if (str(cg.get("label")) != null) {
+                headerLabels.add(str(cg.get("label")));
+            }
+        }
+        return new BuiltReport(builder.build(), geometry,
+                headerMode, headerLabels);
     }
 
     // ---------------------------------------------------------------
@@ -1546,7 +1571,8 @@ public final class DynamicJasperReportCompiler {
                         Map<String, Object> table) {
         Style style = new Style(name);
         style.setFont(new Font(fontSize,
-                JasperDesignCompiler.FONT_FAMILY, bold));
+                ReportFonts.resolve(str(map(table.get("style"))
+                        .get("fontFamily"))), bold));
         style.setHorizontalAlign(switch (align == null ? "LEFT" : align) {
             case "RIGHT" -> HorizontalAlign.RIGHT;
             case "CENTER" -> HorizontalAlign.CENTER;
@@ -1877,9 +1903,17 @@ public final class DynamicJasperReportCompiler {
                 "__dj_deferred_note";
 
         private final FooterGeometry geometry;
+        private final String headerMode;
+        private final java.util.Set<String> headerLabels;
 
-        SupplementLayoutManager(FooterGeometry geometry) {
+        SupplementLayoutManager(FooterGeometry geometry,
+                String headerMode,
+                java.util.Set<String> headerLabels) {
             this.geometry = geometry;
+            this.headerMode = headerMode == null
+                    ? "REPEAT" : headerMode;
+            this.headerLabels = headerLabels == null
+                    ? java.util.Set.of() : headerLabels;
         }
 
         @Override
@@ -1896,8 +1930,132 @@ public final class DynamicJasperReportCompiler {
         @Override
         protected void endLayout() {
             super.endLayout();
+            normalizeHeaderMode();
             normalizeGroupFooters();
             normalizeSummary();
+        }
+
+
+        /** RG-HDR-001 supplement: DynamicJasper only knows
+         *  printColumnNames (every page) and group headers with
+         *  column names under each master. FIRST moves the
+         *  ungrouped column header from the page header into the
+         *  title band (first page only) and puts grouped column
+         *  headers in their own group-header band printed only
+         *  on page 1, so continuation pages and later masters
+         *  carry no repeated header and no blank header row.
+         *  NONE removes column-header elements everywhere. */
+        private void normalizeHeaderMode() {
+            if ("REPEAT".equals(headerMode) || getDesign() == null
+                    || headerLabels.isEmpty()) {
+                return;
+            }
+            // Ungrouped: column names live in the page header
+            // or the dedicated column-header band. FIRST keeps
+            // them in place (below the title, which DynamicJasper
+            // lays out after endLayout) but prints only on page 1;
+            // NONE removes them.
+            for (Object bandRaw : new Object[] {
+                    getDesign().getPageHeader(),
+                    getDesign().getColumnHeader()}) {
+                if (!(bandRaw instanceof JRDesignBand ph)) {
+                    continue;
+                }
+                List<JRDesignElement> headers = headerElements(ph);
+                if (headers.isEmpty()) {
+                    continue;
+                }
+                if ("NONE".equals(headerMode)) {
+                    int top = headers.stream()
+                            .mapToInt(JRDesignElement::getY).min()
+                            .orElse(0);
+                    int bottom = headers.stream().mapToInt(
+                            e -> e.getY() + e.getHeight()).max()
+                            .orElse(top);
+                    headers.forEach(ph::removeElement);
+                    ph.setHeight(Math.max(0, ph.getHeight()
+                            - (bottom - top)));
+                } else {
+                    for (JRDesignElement e : headers) {
+                        e.setPrintWhenExpression(
+                                new JRDesignExpression(
+                                        "$V{PAGE_NUMBER} == 1"));
+                        e.setRemoveLineWhenBlank(true);
+                    }
+                    if (elements(ph).size() == headers.size()) {
+                        ph.setPrintWhenExpression(
+                                new JRDesignExpression(
+                                        "$V{PAGE_NUMBER} == 1"));
+                    }
+                }
+            }
+            // Grouped: column names under each master block.
+            for (Object raw : getDesign().getGroupsList()) {
+                if (!(raw instanceof JRDesignGroup jrGroup)) {
+                    continue;
+                }
+                JRDesignSection section = (JRDesignSection)
+                        jrGroup.getGroupHeaderSection();
+                for (Object bandRaw : List.of(section.getBands())) {
+                    if (!(bandRaw instanceof JRDesignBand band)) {
+                        continue;
+                    }
+                    List<JRDesignElement> headers =
+                            headerElements(band);
+                    if (headers.isEmpty()) {
+                        continue;
+                    }
+                    int top = headers.stream()
+                            .mapToInt(JRDesignElement::getY).min()
+                            .orElse(0);
+                    int bottom = headers.stream().mapToInt(
+                            e -> e.getY() + e.getHeight()).max()
+                            .orElse(top);
+                    headers.forEach(band::removeElement);
+                    band.setHeight(Math.max(1, band.getHeight()
+                            - (bottom - top)));
+                    if ("FIRST".equals(headerMode)) {
+                        JRDesignBand headerBand = new JRDesignBand();
+                        headerBand.setHeight(bottom - top);
+                        headerBand.setSplitType(
+                                SplitTypeEnum.PREVENT);
+                        headerBand.setPrintWhenExpression(
+                                new JRDesignExpression(
+                                        "$V{PAGE_NUMBER} == 1"));
+                        for (JRDesignElement e : headers) {
+                            e.setY(e.getY() - top);
+                            headerBand.addElement(e);
+                        }
+                        section.addBand(headerBand);
+                    }
+                }
+            }
+        }
+
+        private List<JRDesignElement> headerElements(
+                JRDesignBand band) {
+            List<JRDesignElement> out = new ArrayList<>();
+            for (JRDesignElement e : elements(band)) {
+                String text = null;
+                if (e instanceof JRDesignStaticText staticText) {
+                    text = staticText.getText();
+                } else if (e instanceof JRDesignTextField field
+                        && field.getExpression() != null) {
+                    // DynamicJasper column titles are literal
+                    // text-field expressions: "Tên hàng".
+                    String expr = field.getExpression().getText();
+                    if (expr != null && expr.length() >= 2
+                            && expr.startsWith("\"")
+                            && expr.endsWith("\"")) {
+                        text = expr.substring(1, expr.length() - 1);
+                    }
+                }
+                if (text != null && headerLabels.contains(
+                        text.strip())) {
+                    out.add(e);
+                }
+            }
+            return out;
         }
 
         private void normalizeGroupFooters() {

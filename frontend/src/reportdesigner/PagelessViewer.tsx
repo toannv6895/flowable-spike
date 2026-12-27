@@ -33,7 +33,8 @@ import {
   type AggregateKind,
 } from "./elementRender";
 import {
-  mm, printableWidthMm, tableCellCss, tableStyleOf,
+  mm, printableWidthMm, reportFontCss, tableCellCss,
+  tableStyleOf,
   type DatasetField, type ReportBand, type ReportDefinition,
   type ReportElement,
 } from "./reportTypes";
@@ -1397,6 +1398,7 @@ export default function PagelessViewer({ value, parameters = {},
               `${style.cellPaddingPt}pt`,
             ["--rd-cell-pad-y" as string]:
               `${style.cellPaddingVerticalPt}pt`,
+            fontFamily: reportFontCss(style.fontFamily),
           }}>
           <colgroup>
             {showStt && <col style={{

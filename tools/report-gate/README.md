@@ -45,6 +45,8 @@ QA mắt người và UI Gate chấm điểm đứng sau gate này, không thay 
 | RG-SEC-001 | Giá trị mask thô không lộ mọi format | Salary lộ qua export |
 | RG-SEC-002 | XLSX/CSV formula injection neutralise | `=cmd...` sống trong Excel |
 | RG-SEC-003 | EXPORT ≠ READ, fail-closed; sample data không export thật | Viewer export được, dữ liệu mẫu in thật |
+| RG-HDR-001 | Table xuyên nhiều trang: REPEAT lặp header cột đầu mỗi trang có detail (master mới giữa trang mang header riêng), FIRST chỉ trang detail đầu, NONE không header; XLSX/Pageless đúng một header row; header không chen giữa detail | Header lặp mất ở trang 2 / FIRST vẫn lặp / header duplicate break table |
+| RG-FNT-001 | Font designer thuộc registry đóng gói, PDF embedded, đủ glyph VI, không fallback/tofu lặng; font rộng gây ellipsis vẫn RG-TXT-001/002 | Chọn Arial/Times không bundle, thiếu glyph ơ/ư/dấu, fallback lặng |
 | RG-SEC-004 | Cross-tenant chặn, lỗi không lộ tồn tại | Tenant khác đọc report |
 
 ## Trace contract (adapter phải xuất)
@@ -52,6 +54,7 @@ QA mắt người và UI Gate chấm điểm đứng sau gate này, không thay 
 ```json
 {
   "engine": "FLATTEN|NATIVE|DYNAMICJASPER",
+  "headerMode": "REPEAT|FIRST|NONE",
   "format": "PDF|XLSX|DOCX|PAGELESS",
   "usableWidthPt": 527, "solvedWidthPt": 527,
   "expectedRowIds": ["..."], "renderedRowIds": ["..."],

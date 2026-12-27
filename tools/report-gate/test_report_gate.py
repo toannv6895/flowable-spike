@@ -21,7 +21,9 @@ def el(id_, role, y, text="", row=None, x=0, w=100, h=14, **extra):
 
 def clean_trace(engine="FLATTEN"):
     return {
-        "engine": engine, "format": "PDF",
+        "engine": engine, "format": "PDF", "headerMode": "REPEAT",
+        "fonts": [{"family": "DejaVu Serif", "embedded": True,
+                   "missingGlyphs": []}],
         "usableWidthPt": 527, "solvedWidthPt": 527,
         "expectedRowIds": ["HD-001-1", "HD-001-2", "HD-002-1"],
         "renderedRowIds": ["HD-001-1", "HD-001-2", "HD-002-1"],
@@ -264,6 +266,114 @@ class SeededDefectTest(unittest.TestCase):
         found = rules(self.mutate(fn))
         self.assertIn("RG-GEO-001", found)
         self.assertIn("RG-GEO-003", found)
+
+def multipage_trace(mode="REPEAT", fmt="PDF"):
+    """3 printed pages of detail; header placement per mode."""
+    pages = []
+    for pg in (1, 2, 3):
+        els = [el(f"pf{pg}", "PAGE_FOOTER", 784, f"Trang {pg}", h=16)]
+        y = 40
+        if mode == "REPEAT" or (mode == "FIRST" and pg == 1):
+            els.append(el(f"h{pg}a", "COLUMN_HEADER", y, "Tên hàng",
+                          row=f"hdr{pg}", x=0, w=300))
+            els.append(el(f"h{pg}b", "COLUMN_HEADER", y, "Thành tiền",
+                          row=f"hdr{pg}", x=300, w=227,
+                          valueType="MONEY"))
+            y += 16
+        for i in range(3):
+            rid = f"HD-{pg}-{i}"
+            els.append(el(f"d{pg}{i}a", "DETAIL", y, rid,
+                          row=f"r{pg}{i}", x=0, w=300,
+                          logicalRowId=f"r{pg}{i}"))
+            els.append(el(f"d{pg}{i}b", "DETAIL", y, "210.000",
+                          row=f"r{pg}{i}", x=300, w=227,
+                          valueType="MONEY"))
+            y += 16
+        pages.append({"number": pg, "heightPt": 800, "elements": els})
+    trace = clean_trace()
+    trace.update(headerMode=mode, format=fmt, pages=pages)
+    return trace
+
+
+class HeaderModeTest(unittest.TestCase):
+    def test_repeat_first_none_clean_all_engines(self):
+        for engine in ("FLATTEN", "NATIVE", "DYNAMICJASPER"):
+            for mode in ("REPEAT", "FIRST", "NONE"):
+                with self.subTest(engine=engine, mode=mode):
+                    t = multipage_trace(mode)
+                    t["engine"] = engine
+                    self.assertNotIn("RG-HDR-001", rules(t))
+
+    def test_repeat_missing_header_page2(self):
+        t = multipage_trace("REPEAT")
+        t["pages"][1]["elements"] = [
+            e for e in t["pages"][1]["elements"]
+            if e["role"] != "COLUMN_HEADER"]
+        self.assertIn("RG-HDR-001", rules(t))
+
+    def test_first_repeats_on_page2(self):
+        t = multipage_trace("REPEAT")
+        t["headerMode"] = "FIRST"
+        self.assertIn("RG-HDR-001", rules(t))
+
+    def test_none_still_renders_header(self):
+        t = multipage_trace("FIRST")
+        t["headerMode"] = "NONE"
+        self.assertIn("RG-HDR-001", rules(t))
+
+    def test_header_duplicated_between_details(self):
+        t = multipage_trace("REPEAT")
+        els = t["pages"][0]["elements"]
+        els.append(el("hx", "COLUMN_HEADER", 80, "Tên hàng",
+                      row="hdrx", x=0, w=300))
+        self.assertIn("RG-HDR-001", rules(t))
+
+    def test_header_split_across_pages(self):
+        t = multipage_trace("REPEAT")
+        t["pages"][1]["elements"].append(
+            el("h1c", "COLUMN_HEADER", 24, "Tên hàng", row="hdr1",
+               x=0, w=300, splitAcrossPages=True))
+        self.assertIn("RG-ROW-001", rules(t))
+
+    def test_lost_row_at_page_break(self):
+        t = multipage_trace("REPEAT")
+        t["renderedRowIds"] = t["expectedRowIds"][:-1]
+        self.assertIn("RG-DAT-001", rules(t))
+
+    def test_xlsx_and_pageless_single_header(self):
+        for fmt in ("XLSX", "PAGELESS"):
+            with self.subTest(fmt=fmt):
+                self.assertNotIn(
+                    "RG-HDR-001",
+                    rules(multipage_trace("FIRST", fmt)))
+                self.assertIn(
+                    "RG-HDR-001",
+                    rules(multipage_trace("REPEAT", fmt)))
+
+
+class FontGateTest(unittest.TestCase):
+    def test_unregistered_font(self):
+        t = clean_trace()
+        t["fonts"] = [{"family": "Arial", "embedded": True}]
+        self.assertIn("RG-FNT-001", rules(t))
+
+    def test_missing_vietnamese_glyphs(self):
+        t = clean_trace()
+        t["fonts"] = [{"family": "DejaVu Serif", "embedded": True,
+                       "missingGlyphs": list("ơưảạ")}]
+        self.assertIn("RG-FNT-001", rules(t))
+
+    def test_not_embedded_and_fallback(self):
+        t = clean_trace()
+        t["fonts"] = [{"family": "DejaVu Sans Mono",
+                       "embedded": False,
+                       "fallbackUsed": "Courier New"}]
+        self.assertIn("RG-FNT-001", rules(t))
+
+    def test_tofu_in_output(self):
+        t = clean_trace()
+        t["pages"][0]["elements"][4]["text"] = "h\ufffdp đồng"
+        self.assertIn("RG-FNT-001", rules(t))
 
 if __name__ == "__main__":
     unittest.main()

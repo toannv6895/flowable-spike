@@ -447,10 +447,153 @@ def check_table_invariants(trace: dict[str, Any],
             "underfunded (numeric expansion has priority)"))
 
 
+def check_header_mode(trace: dict[str, Any],
+                      out: list[Finding]) -> None:
+    """RG-HDR-001: multi-page table header repeat/first/none.
+
+    REPEAT: every printed page carrying detail rows carries a
+    column-header row (continuation pages repeat it at the top of
+    the detail area; a new master block mid-page carries its own).
+    FIRST: header only on the first page carrying detail.
+    NONE: no column header anywhere. XLSX/Pageless are not
+    paginated: exactly one header row for REPEAT/FIRST.
+    A header row wedged between detail rows with no intervening
+    master block / group total is a duplicate/break defect.
+    Row loss/duplication at the break stays RG-DAT-001; a header
+    row split across pages stays RG-ROW-001.
+    """
+    mode = str(trace.get("headerMode", "REPEAT")).upper()
+    if mode not in ("REPEAT", "FIRST", "NONE"):
+        out.append(Finding("RG-HDR-001", "major",
+                           f"Unknown headerMode {mode!r}"))
+        return
+    fmt = str(trace.get("format", "PDF")).upper()
+    pages = sorted(trace.get("pages", []),
+                   key=lambda pg: int(pg.get("number", 0)))
+    detail_pages = []
+    header_rows = []  # (page_no, row_key, y)
+    for page in pages:
+        page_no = int(page.get("number", 0))
+        els = sorted(page.get("elements", []),
+                     key=lambda e: (float(e.get("y", 0)),
+                                    float(e.get("x", 0))))
+        if any(e.get("role") == "DETAIL" for e in els):
+            detail_pages.append(page_no)
+        seen_detail = False
+        pending_break = True  # header legal before first detail
+        rows_seen = set()
+        for e in els:
+            role = e.get("role")
+            if role == "COLUMN_HEADER":
+                key = str(e.get("rowId") or e.get("id"))
+                if key not in rows_seen:
+                    rows_seen.add(key)
+                    header_rows.append((page_no, key,
+                                        float(e.get("y", 0))))
+                    if seen_detail and not pending_break:
+                        out.append(Finding(
+                            "RG-HDR-001", "major",
+                            "Column header duplicated between "
+                            "detail rows (table break)",
+                            page_no, key))
+                pending_break = False
+            elif role == "DETAIL":
+                seen_detail = True
+                pending_break = False
+            elif role in ("MASTER_BLOCK", "GROUP_TOTAL",
+                          "GRAND_TOTAL", "TITLE", "PAGE_HEADER"):
+                pending_break = True
+    if not detail_pages:
+        return
+    header_pages = {pg for pg, _, _ in header_rows}
+    if mode == "NONE":
+        if header_rows:
+            out.append(Finding(
+                "RG-HDR-001", "major",
+                "headerMode=NONE but column header rendered on "
+                f"page(s) {sorted(header_pages)}"))
+        return
+    if fmt in ("XLSX", "PAGELESS", "CSV"):
+        if len(header_rows) != 1:
+            out.append(Finding(
+                "RG-HDR-001", "major",
+                f"{fmt} headerMode={mode} must render exactly one "
+                f"header row, found {len(header_rows)}"))
+        return
+    first = detail_pages[0]
+    if mode == "FIRST":
+        if first not in header_pages:
+            out.append(Finding(
+                "RG-HDR-001", "major",
+                "headerMode=FIRST but no column header on first "
+                f"detail page {first}", first))
+        extra = sorted(header_pages - {first})
+        if extra:
+            out.append(Finding(
+                "RG-HDR-001", "major",
+                "headerMode=FIRST but column header repeats on "
+                f"page(s) {extra}", extra[0]))
+    else:  # REPEAT
+        for page_no in detail_pages:
+            if page_no not in header_pages:
+                out.append(Finding(
+                    "RG-HDR-001", "major",
+                    "headerMode=REPEAT but page with detail rows "
+                    "has no repeated column header", page_no))
+
+
+REGISTERED_FONTS = {"Report Sans", "DejaVu Sans", "DejaVu Serif",
+                    "DejaVu Sans Condensed",
+                    "DejaVu Serif Condensed",
+                    "DejaVu Sans Mono", "Noto Emoji"}
+
+
+def check_fonts(trace: dict[str, Any], out: list[Finding]) -> None:
+    """RG-FNT-001: designer font must be registered, embedded and
+    glyph-complete; silent fallback / missing glyph / tofu fails.
+    Ellipsis caused by a wider font stays RG-TXT-001/002."""
+    for font in trace.get("fonts", []):
+        family = str(font.get("family", ""))
+        if family not in REGISTERED_FONTS:
+            out.append(Finding(
+                "RG-FNT-001", "major",
+                f"Unregistered font family {family!r} "
+                "(silent fallback at print/export)"))
+        if font.get("embedded") is False and \
+                str(trace.get("format", "PDF")).upper() == "PDF":
+            out.append(Finding(
+                "RG-FNT-001", "major",
+                f"Font {family!r} not embedded in PDF"))
+        missing = font.get("missingGlyphs") or []
+        if missing:
+            out.append(Finding(
+                "RG-FNT-001", "major",
+                f"Font {family!r} missing glyphs: "
+                f"{''.join(str(m) for m in missing)[:40]!r}"))
+        if font.get("fallbackUsed"):
+            out.append(Finding(
+                "RG-FNT-001", "major",
+                f"Font {family!r} fell back to "
+                f"{font.get('fallbackUsed')!r} silently"))
+    for page_no, el in elements(trace):
+        family = el.get("fontFamily")
+        if family and str(family) not in REGISTERED_FONTS:
+            out.append(Finding(
+                "RG-FNT-001", "major",
+                f"Element font {family!r} not in registry",
+                page_no, str(el.get("id"))))
+        if "\ufffd" in str(el.get("text", "")):
+            out.append(Finding(
+                "RG-FNT-001", "major",
+                "Replacement character (missing glyph) in output",
+                page_no, str(el.get("id"))))
+
+
 CHECKS = (check_row_geometry, check_overlap, check_order_and_boundaries,
           check_merge, check_text_and_width, check_rows_and_totals,
           check_provenance_and_anchor, check_security,
-          check_table_invariants)
+          check_table_invariants,
+          check_header_mode, check_fonts)
 
 
 def lint(trace: dict[str, Any]) -> list[Finding]:

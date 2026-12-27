@@ -2271,6 +2271,13 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
         message: modelT("reportDesigner.validatePermissions") });
     }
   }
+  if (def.defaultFontFamily !== undefined
+      && !(REPORT_FONT_FAMILIES as readonly string[])
+        .includes(def.defaultFontFamily)) {
+    issues.push({ code: "STYLE_FONT_FAMILY", severity: "error",
+      property: "defaultFontFamily",
+      message: modelT("reportDesigner.validateStyleFontFamily") });
+  }
   for (const style of def.styles ?? []) {
     if (style.fontFamily !== undefined
         && !(REPORT_FONT_FAMILIES as readonly string[])

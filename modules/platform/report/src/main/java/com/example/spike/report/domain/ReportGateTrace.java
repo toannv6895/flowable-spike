@@ -41,8 +41,17 @@ public final class ReportGateTrace {
     public static Map<String, Object> fromPrint(JasperPrint print,
             String engine, List<String> expectedRowIds,
             String oracleGrandTotal) {
+        return fromPrint(print, engine, expectedRowIds,
+                oracleGrandTotal, "REPEAT");
+    }
+
+    public static Map<String, Object> fromPrint(JasperPrint print,
+            String engine, List<String> expectedRowIds,
+            String oracleGrandTotal, String headerMode) {
         Map<String, Object> trace = new LinkedHashMap<>();
         trace.put("engine", engine);
+        trace.put("headerMode", headerMode == null
+                ? "REPEAT" : headerMode);
         trace.put("format", "PDF");
         trace.put("expectedRowIds", expectedRowIds);
         trace.put("oracleGrandTotal", oracleGrandTotal);
@@ -192,14 +201,16 @@ public final class ReportGateTrace {
                 || "LAST_PAGE_FOOTER".equals(t.bandType())) {
             return "PAGE_FOOTER";
         }
+        // Column header lives in page-header (REPEAT flat),
+        // title (FIRST) or group-header bands: label wins.
+        if (HEADER_LABELS.contains(text)) {
+            return "COLUMN_HEADER";
+        }
         if ("PAGE_HEADER".equals(t.bandType())) {
             return "PAGE_HEADER";
         }
         if ("TITLE".equals(t.bandType())) {
             return "TITLE";
-        }
-        if (HEADER_LABELS.contains(text)) {
-            return "COLUMN_HEADER";
         }
         return "DETAIL";
     }
