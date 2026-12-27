@@ -976,9 +976,6 @@ public final class JasperReportRenderer {
             // MERGE_ROWS rowspan stretch + continuation repeat;
             // no-op for master-detail prints (no merge anchors).
             ReportGroupMerge.applyToPrint(print);
-            if (dynamicJasper) {
-                deferFinalNoteAfterGrandTotal(print);
-            }
             shrinkFormattedTextToFit(print);
             if (format != Format.XLSX && limits.maxPages() > 0
                     && print.getPages().size() > limits.maxPages()) {
@@ -1003,67 +1000,6 @@ public final class JasperReportRenderer {
                 virtualizer.cleanup();
             }
             throw e;
-        }
-    }
-
-    /**
-     * Report Gate RG-ORD-001 supplement for DynamicJasper: its
-     * group-footer note prints inside the last group footer, i.e.
-     * between the final Cộng and the grand total, breaking the
-     * table row flow. Swap the final note row with the grand-total
-     * row so closing order is detail -> Cộng -> TỔNG CỘNG -> Ghi
-     * chú with continuous footer geometry. No-op when the note is
-     * already after the grand total or on another page.
-     */
-    private static void deferFinalNoteAfterGrandTotal(
-            JasperPrint print) {
-        for (JRPrintPage page : print.getPages()) {
-            List<net.sf.jasperreports.engine.JRPrintElement> elements =
-                    new ArrayList<>(page.getElements());
-            JRPrintText grand = null;
-            JRPrintText note = null;
-            for (var element : elements) {
-                if (element instanceof JRPrintText text
-                        && text.getFullText() != null) {
-                    if (text.getFullText().contains("TỔNG CỘNG")) {
-                        grand = text;
-                    }
-                    if (text.getFullText().strip()
-                            .startsWith("Ghi chú:")) {
-                        note = text;
-                    }
-                }
-            }
-            if (grand == null || note == null
-                    || note.getY() >= grand.getY()) {
-                continue;
-            }
-            int noteY = note.getY();
-            int grandY = grand.getY();
-            int rowHeight = Math.max(note.getHeight(),
-                    grand.getHeight());
-            boolean changed = false;
-            for (int i = 0; i < elements.size(); i++) {
-                if (elements.get(i) instanceof JRPrintText text
-                        && Math.abs(text.getY() - grandY) <= 1) {
-                    var copy = copyWithFontSize(print, text,
-                            text.getFontSize());
-                    copy.setY(noteY);
-                    copy.setHeight(rowHeight);
-                    elements.set(i, copy);
-                    changed = true;
-                } else if (elements.get(i) == note) {
-                    var copy = copyWithFontSize(print, note,
-                            note.getFontSize());
-                    copy.setY(grandY);
-                    copy.setHeight(rowHeight);
-                    elements.set(i, copy);
-                    changed = true;
-                }
-            }
-            if (changed) {
-                page.setElements(elements);
-            }
         }
     }
 
