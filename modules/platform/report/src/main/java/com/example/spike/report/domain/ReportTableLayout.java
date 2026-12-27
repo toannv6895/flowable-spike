@@ -79,7 +79,10 @@ public final class ReportTableLayout {
      * at export, sample at preview) drives width redistribution
      * in the solver. Empty profile = authored-width solving, the
      * designer/validator path. {@code widthMode: AUTHORED} on the
-     * table opts out even when a profile is supplied.
+     * table keeps authored geometry even when a profile is
+     * supplied, but a numeric column narrower than its measured
+     * detail/group/grand content still earns a
+     * CONTENT_UNDERFUNDED warning here.
      */
     public static Parsed parse(Map<String, Object> tableElement,
                                List<Map<String, Object>> datasetFields,
@@ -88,6 +91,10 @@ public final class ReportTableLayout {
                                Map<String, ReportContentProfile
                                        .ColumnContent> content) {
         Map<String, Object> table = map(tableElement.get("table"));
+        boolean authoredMode = "AUTHORED".equals(
+                str(table.get("widthMode")));
+        Map<String, ReportContentProfile.ColumnContent> solveContent =
+                authoredMode ? Map.of() : content;
         double usableMm = usableOverrideMm > 0 ? usableOverrideMm
                 : lengthMm(map(tableElement.get("width")));
         double cellPaddingMm = cellPaddingMm(table);
@@ -216,8 +223,9 @@ public final class ReportTableLayout {
                                     str(leafField.get("type")))
                             ? 1 : leaf.flexWeight();
                     specs.add(withContent(leaf, flex,
-                            content.get(leaf.key()),
-                            shrinkPriority(column, leafField)));
+                            solveContent.get(leaf.key()),
+                            shrinkPriority(column, leafField),
+                            column.get("shrinkPriority") != null));
                 }
             } else {
                 if (str(column.get("align")) == null) {
@@ -243,7 +251,7 @@ public final class ReportTableLayout {
                         str(map(column.get("expression")).get("ref")));
                 specs.add(spec(column, sensitiveFields, cellPaddingMm,
                         false,
-                        content.get(str(column.get("key"))),
+                        solveContent.get(str(column.get("key"))),
                         boundField));
             }
         }
@@ -267,7 +275,39 @@ public final class ReportTableLayout {
         // below min-content. Warning, not error: the declared
         // overflow policy still governs, but the designer shows
         // it before render instead of after.
-        if (!content.isEmpty()) {
+        if (authoredMode && !content.isEmpty()) {
+            // Authored geometry stands; warn per numeric column
+            // whose authored width cannot hold its widest
+            // formatted detail/group/grand/header value.
+            for (int i = 0; i < columns.size(); i++) {
+                Map<String, Object> column = columns.get(i);
+                ReportContentProfile.ColumnContent measured =
+                        content.get(str(column.get("key")));
+                if (measured == null || !measured.numeric()
+                        || Boolean.FALSE.equals(
+                                column.get("visible"))) {
+                    continue;
+                }
+                double authoredWidth = column.get("preferredWidth")
+                        != null
+                        ? lengthMm(map(column.get("preferredWidth")))
+                        : lengthMm(map(column.get("width")));
+                if (authoredWidth < measured.desiredMm() - 0.05) {
+                    diagnostics.add(new ReportColumnLayout
+                            .Diagnostic("CONTENT_UNDERFUNDED", i,
+                                    false,
+                                    "Chiều rộng theo thiết kế chưa "
+                                            + "đủ cho giá trị số/tiền "
+                                            + "dài nhất (kể cả tổng "
+                                            + "nhóm và tổng cộng); bản "
+                                            + "in thu nhỏ chữ thay vì "
+                                            + "cắt đuôi — nới cột hoặc "
+                                            + "đổi sang rộng theo nội "
+                                            + "dung"));
+                }
+            }
+        }
+        if (!solveContent.isEmpty()) {
             double totalFloor = 0;
             for (ReportColumnLayout.Column spec : specs) {
                 if (spec.visible()) {
@@ -410,7 +450,15 @@ public final class ReportTableLayout {
     private static ReportColumnLayout.Column withContent(
             ReportColumnLayout.Column leaf, double flexWeight,
             ReportContentProfile.ColumnContent content,
-            int shrinkPriority) {
+            int shrinkPriority, boolean explicitPriority) {
+        // A dynamic leaf whose measured values are numeric is a
+        // money/number column whatever its declared field type:
+        // it expands and reclaims like one, unless the template
+        // authored an explicit shrink priority.
+        if (content != null && content.numeric()
+                && !explicitPriority) {
+            shrinkPriority = 0;
+        }
         return new ReportColumnLayout.Column(
                 leaf.key(), leaf.label(), leaf.minMm(),
                 leaf.preferredMm(), leaf.fixed(), flexWeight,
@@ -449,6 +497,15 @@ public final class ReportTableLayout {
         boolean sensitive = "FIELD".equals(str(expression.get("kind")))
                 && sensitiveFields.contains(str(expression.get("ref")));
         String wrap = wrapMode(column);
+        int priority = shrinkPriority(column, boundField);
+        if (content != null && content.numeric()
+                && column.get("shrinkPriority") == null) {
+            // Computed money (qty x price) has no bound field
+            // type and may carry no format: the measured values
+            // decide it is numeric, so it must not shrink or
+            // ellipsise like wrapping text.
+            priority = 0;
+        }
         return new ReportColumnLayout.Column(
                 str(column.get("key")), str(column.get("label")), min,
                 preferred, Boolean.TRUE.equals(column.get("fixed")),
@@ -460,7 +517,7 @@ public final class ReportTableLayout {
                 max, explicitMin,
                 content == null ? 0 : content.desiredMm(),
                 content == null ? 0 : content.floorMm(),
-                shrinkPriority(column, boundField),
+                priority,
                 content == null ? 0 : content.headerMm(),
                 content == null ? 0 : content.headerFloorMm(),
                 "WRAP".equals(headerWrapMode(column)));

@@ -140,9 +140,11 @@ public final class ReportContentProfile {
             List<Map<String, Object>> groups, Set<String> masked,
             Map<String, Map<String, ColumnContent>> out) {
         Map<String, Object> table = map(element.get("table"));
-        if ("AUTHORED".equals(str(table.get("widthMode")))) {
-            return;
-        }
+        // AUTHORED tables profile too: ReportTableLayout keeps
+        // their geometry but needs the measured content to warn
+        // (CONTENT_UNDERFUNDED) when an authored money column is
+        // narrower than its detail/group/grand values, instead
+        // of ellipsising silently in Pageless.
         double paddingMm = ReportTableLayout.cellPaddingMm(table);
         List<Map<String, Object>> columns =
                 list(table.get("columns"));
@@ -502,6 +504,12 @@ public final class ReportContentProfile {
             boolean started = false;
             for (Map<String, Object> row : rows) {
                 Object key = field == null ? null : row.get(field);
+                // Null/blank coalesce into one empty group, the
+                // same contract the compiler prints, so the
+                // merged subtotal sizes the column.
+                if (key instanceof String text && text.isBlank()) {
+                    key = null;
+                }
                 if (started && !java.util.Objects.equals(current,
                         key)) {
                     scopes.add(run);

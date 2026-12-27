@@ -126,13 +126,17 @@ class ReportContentWidthSolverTest {
         List<Map<String, Object>> sample = all.subList(1, 38);
         Map<String, Double> sampleWidths = solvedWidths(def, sample);
         Map<String, Double> fullWidths = solvedWidths(def, all);
-        // HD-002-only sample: money narrower than full dataset,
-        // text column keeps authored width in both (not crushed).
+        // HD-002-only sample: money narrower than full dataset.
+        // The text column funds the money tail by reclaim
+        // (2026-12-26 money-width fix) but stays wide in both;
+        // the extreme full dataset scales instead of crushing it.
         assertTrue(sampleWidths.get("amount")
                 < fullWidths.get("amount"), sampleWidths + " vs "
                 + fullWidths);
-        assertEquals(58, sampleWidths.get("itemName"), 0.01);
-        assertEquals(58, fullWidths.get("itemName"), 0.01);
+        assertTrue(sampleWidths.get("itemName") >= 50,
+                "sample text not crushed: " + sampleWidths);
+        assertTrue(fullWidths.get("itemName") >= 50,
+                "full text not crushed: " + fullWidths);
         assertTrue(sampleWidths.get("qty") < 22);
     }
 

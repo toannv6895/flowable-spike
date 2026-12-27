@@ -35,8 +35,12 @@ export function displayModeOf(
 }
 
 export function groupValueKey(value: unknown): string {
-  if (value === null) return "null:";
-  if (value === undefined) return "undef:";
+  // null and empty string are one group (BE mirror): two
+  // identical "(Khong co gia tri)" subtotals in different order
+  // per surface was the QA defect. Whitespace stays distinct.
+  if (value === null || value === undefined || value === "") {
+    return "empty:";
+  }
   if (typeof value === "string") return `s:${value.normalize("NFC")}`;
   if (value instanceof Date) return `d:${value.getTime()}`;
   return `${typeof value}:${String(value)}`;
@@ -220,7 +224,19 @@ export function buildGroupRowPlan(
   const walk = (level: number, rows: number[],
     runPath: number[], incomplete: boolean) => {
     const group = groups[level];
-    const runs = groupRuns(rows, (i) => valueOf(i, group.field));
+    // Empty-ish groups close the level in one stable order on
+    // every surface: named groups in feed order, then null,
+    // then empty string, then whitespace. Pageless used to show
+    // empty before null while PDF showed null before empty, and
+    // both carried the same "(Khong co gia tri)" label.
+    const emptyRank = (value: unknown) => value === null
+      || value === undefined || value === "" ? 1
+      : typeof value === "string" && value.trim() === "" ? 2 : 0;
+    const runs = groupRuns(rows, (i) => valueOf(i, group.field))
+      .map((run, index) => ({ run, index }))
+      .sort((a, b) => emptyRank(a.run.value) - emptyRank(b.run.value)
+        || a.index - b.index)
+      .map(({ run }) => run);
     runs.forEach((run, runIndex) => {
       runCounters[level] += 1;
       segmentCounts[level] = 0;
@@ -265,27 +281,100 @@ export function buildGroupRowPlan(
 
 export type GroupAggregate = "SUM" | "COUNT" | "AVERAGE" | "MIN" | "MAX";
 
-/** Group subtotal over raw values. Nulls are excluded; a group of
- * only nulls yields null (rendered "—", never a fake 0). COUNT
- * counts present values, matching the null exclusion. */
+/**
+ * Parse a raw numeric value without ever re-reading formatted
+ * text as canonical decimal. Server feed decimals arrive as
+ * canonical strings ("125500000.50"); the old Pageless parse
+ * treated them as vi-VN formatted, stripped the dot and summed
+ * x100. Sample values arrive locale-formatted ("125.500.000,5").
+ * Returns a canonical decimal string (BigInt-safe) or null.
+ */
+export function parseNumericValue(
+  raw: unknown, options: { canonical?: boolean; locale?: string } = {},
+): string | null {
+  if (typeof raw === "number") {
+    return Number.isFinite(raw) ? String(raw) : null;
+  }
+  if (typeof raw !== "string") return null;
+  let text = raw.trim().replace(/[\s\u00a0]/g, "")
+    .replace(/(\u20ab|\u0111|%|VND)$/i, "");
+  if (!text) return null;
+  const canonical = /^-?\d+(\.\d+)?([eE][+-]?\d+)?$/.test(text);
+  if (options.canonical || (canonical && !text.includes(","))) {
+    // A lone dot with exactly three trailing digits and no other
+    // separator is ambiguous ("1.234"): canonical feed wins when
+    // flagged; unflagged formatted sample text is vi grouping.
+    if (options.canonical || !/^-?\d{1,3}\.\d{3}$/.test(text)) {
+      return canonical ? text : null;
+    }
+  }
+  const en = (options.locale ?? "").startsWith("en");
+  if (en) {
+    text = text.replace(/,/g, "");
+  } else if (text.includes(",")) {
+    text = text.replace(/\./g, "").replace(",", ".");
+  } else {
+    // vi grouping dots only: 1.234.567 -> 1234567
+    text = text.replace(/\.(?=\d{3}(\.|$))/g, "");
+  }
+  return /^-?\d+(\.\d+)?$/.test(text) ? text : null;
+}
+
+function scaledDecimal(text: string): { scaled: bigint; scale: number } {
+  const match = /^(-?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/
+    .exec(text);
+  if (!match) return { scaled: 0n, scale: 0 };
+  const frac = match[3] ?? "";
+  let scaled = BigInt(match[2] + frac);
+  let scale = frac.length;
+  const exp = Number(match[4] ?? 0);
+  if (exp > 0) {
+    if (exp >= scale) {
+      scaled *= 10n ** BigInt(exp - scale);
+      scale = 0;
+    } else scale -= exp;
+  } else if (exp < 0) scale += -exp;
+  return { scaled: match[1] ? -scaled : scaled, scale };
+}
+
+/** Group subtotal over raw values, summed as scaled BigInt so
+ *  decimal money (1.125.500.000,5) never accumulates binary
+ *  float error or a x100 parse. Nulls are excluded; a group of
+ *  only nulls yields null (rendered as a dash, never a fake 0).
+ *  COUNT counts present values, matching the null exclusion. */
 export function aggregateGroupValues(
   values: readonly unknown[], aggregate: GroupAggregate,
 ): number | null {
-  const numbers = values
-    .map((v) => (v === null || v === undefined || v === ""
-      ? null : Number(v)))
-    .filter((n): n is number => n !== null && Number.isFinite(n));
+  const texts = values
+    .map((v) => parseNumericValue(v, { canonical: true }))
+    .filter((v): v is string => v !== null);
   if (aggregate === "COUNT") {
     return values.some((v) => v !== null && v !== undefined)
-      ? numbers.length : null;
+      ? texts.length : null;
   }
-  if (numbers.length === 0) return null;
+  if (texts.length === 0) return null;
+  const parts = texts.map(scaledDecimal);
+  const scale = Math.max(...parts.map((part) => part.scale));
+  const scaled = parts.map((part) =>
+    part.scaled * 10n ** BigInt(scale - part.scale));
+  const toNumber = (value: bigint) => {
+    const sign = value < 0n ? "-" : "";
+    const digits = (value < 0n ? -value : value).toString()
+      .padStart(scale + 1, "0");
+    const text = scale === 0 ? sign + digits
+      : sign + digits.slice(0, -scale) + "." + digits.slice(-scale);
+    return Number(text);
+  };
   switch (aggregate) {
-    case "SUM": return numbers.reduce((a, b) => a + b, 0);
+    case "SUM":
+      return toNumber(scaled.reduce((a, b) => a + b, 0n));
     case "AVERAGE":
-      return numbers.reduce((a, b) => a + b, 0) / numbers.length;
-    case "MIN": return Math.min(...numbers);
-    case "MAX": return Math.max(...numbers);
+      return toNumber(scaled.reduce((a, b) => a + b, 0n))
+        / texts.length;
+    case "MIN":
+      return toNumber(scaled.reduce((a, b) => (b < a ? b : a)));
+    case "MAX":
+      return toNumber(scaled.reduce((a, b) => (b > a ? b : a)));
     default: return null;
   }
 }

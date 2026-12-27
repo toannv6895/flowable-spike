@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  contentProfileFromRows, formatCellValue, groupRowCells,
-  layoutPercents, solveTableLayout,
+  cellClassOf, contentProfileFromRows, evalRowValue, fitFontSizePt,
+  formatCellValue, groupRowCells, layoutPercents, measureTextMm,
+  solveTableLayout,
 } from "./columnLayout";
 import { Input } from "antd";
 import {
@@ -18,7 +19,7 @@ import {
 } from "./designerModel";
 import {
   aggregateGroupValues, buildGroupRowPlan, displayModeOf,
-  distinctValues, groupRuns, sanitizeDisplayText,
+  distinctValues, groupRuns, parseNumericValue, sanitizeDisplayText,
   type GroupAggregate, type MergeSegmentCell,
 } from "./groupDisplay";
 import {
@@ -345,9 +346,9 @@ export default function PagelessViewer({ value, parameters = {},
     ? t('reportPanels.pagelessPartialNote',
         [feedState.rows.length.toLocaleString(intlLocale())]) : null;
   const numericOf = (v: unknown): number | null => {
-    if (v == null || v === "") return null;
-    const n = Number(v);
-    return Number.isFinite(n) ? n : null;
+    const parsed = parseNumericValue(v,
+      { canonical: real, locale: value.locale });
+    return parsed === null ? null : Number(parsed);
   };
   const labelOf = (v: unknown): string =>
     v == null || v === "" ? "—" : String(v);
@@ -563,6 +564,26 @@ export default function PagelessViewer({ value, parameters = {},
         }
         const scale = signedScale(data.map((d) => d.value));
         const type = element.chart?.chartType ?? "COLUMN";
+        // Value axis always labelled, zero included, negative
+        // floor shown: a P&L chart without a Y scale cannot be
+        // read against the table below it.
+        const fmtAxis = (v: number) => new Intl.NumberFormat(
+          intlLocale(locale),
+          { notation: "compact", maximumFractionDigits: 1 })
+          .format(v);
+        const axisTicks = [...new Set([
+          scale.max,
+          scale.min < 0 ? 0 : scale.max / 2,
+          scale.min,
+        ])].sort((a, b) => b - a);
+        const yAxis = (
+          <div className="rd-pl-yaxis" aria-hidden>
+            {axisTicks.map((tick) => (
+              <span key={tick} title={fmtNum(tick)}>
+                {fmtAxis(tick)}</span>
+            ))}
+          </div>
+        );
         const pieNegative = data.some((d) => d.value < 0);
         return (
           <figure className="rd-pl-chart-fig">
@@ -586,6 +607,8 @@ export default function PagelessViewer({ value, parameters = {},
                 </ul>
               </div>
             ) : (type === "LINE" || type === "AREA") ? (
+              <div className="rd-pl-chart-body">
+                {yAxis}
               <svg className="rd-pl-linechart" viewBox="0 0 100 40"
                 preserveAspectRatio="none" role="img"
                 aria-label={element.chart?.title ?? t('reportPanels.pagelessChart')}>
@@ -604,9 +627,37 @@ export default function PagelessViewer({ value, parameters = {},
                   y2={38 - scale.zeroFrac * 34}
                   stroke="var(--ds-border-mid)" strokeWidth="0.5" />
               </svg>
+              </div>
+            ) : type === "BAR" ? (
+              <div>
+              <div className="rd-pl-bars horizontal" role="img"
+                aria-label={element.chart?.title ?? t('reportPanels.pagelessChart')}>
+                {data.map((d) => {
+                  const frac = Math.abs(d.value) / scale.range;
+                  const startFrac = d.value >= 0
+                    ? scale.zeroFrac : scale.zeroFrac - frac;
+                  return (
+                  <span key={d.label} className="rd-pl-bar"
+                    title={d.label + ": " + fmtNum(d.value)}>
+                    <small title={d.label}>{d.label}</small>
+                    <i className={d.value < 0 ? "negative" : undefined}
+                      style={{ width: frac * 100 + "%",
+                        marginLeft: startFrac * 100 + "%" }} />
+                  </span>
+                  );
+                })}
+              </div>
+              <div className="rd-pl-xaxis" aria-hidden>
+                {[...axisTicks].reverse().map((tick) => (
+                  <span key={tick} title={fmtNum(tick)}>
+                    {fmtAxis(tick)}</span>
+                ))}
+              </div>
+              </div>
             ) : (
-              <div className={"rd-pl-bars"
-                + (type === "BAR" ? " horizontal" : "")} role="img"
+              <div className="rd-pl-chart-body">
+                {yAxis}
+              <div className="rd-pl-bars" role="img"
                 aria-label={element.chart?.title ?? t('reportPanels.pagelessChart')}>
                 {data.map((d) => {
                   const frac = Math.abs(d.value) / scale.range;
@@ -616,16 +667,15 @@ export default function PagelessViewer({ value, parameters = {},
                   <span key={d.label} className="rd-pl-bar"
                     title={d.label + ": " + fmtNum(d.value)}>
                     <i className={d.value < 0 ? "negative" : undefined}
-                      style={type === "BAR"
-                        ? { width: frac * 100 + "%",
-                            marginLeft: startFrac * 100 + "%" }
-                        : { height: "calc((100% - 22px) * " + frac + ")",
-                            bottom: "calc(22px + (100% - 22px) * "
-                              + startFrac + ")" }} />
-                    <small>{d.label}</small>
+                      style={{
+                        height: "calc((100% - 36px) * " + frac + ")",
+                        bottom: "calc(36px + (100% - 36px) * "
+                          + startFrac + ")" }} />
+                    <small title={d.label}>{d.label}</small>
                   </span>
                   );
                 })}
+              </div>
               </div>
             )}
             {partialNote
@@ -898,7 +948,10 @@ export default function PagelessViewer({ value, parameters = {},
       layoutElement,
       fields, printableWidthMm(value), 0,
       contentProfileFromRows(layoutElement, fields,
-        elementRows.slice(0, 2000)));
+        elementRows.slice(0, 2000), {
+          footerTotals: real ? feedState.totals : undefined,
+          groupFields: groups.map((g) => g.field),
+        }));
     const leaves = layout.leaves;
     const showStt = layout.rowNumberMm > 0;
     const percents = layoutPercents(layout);
@@ -950,10 +1003,26 @@ export default function PagelessViewer({ value, parameters = {},
         : leaf.align === "CENTER" ? "center"
         : leaf.align === "RIGHT" ? "num" : undefined;
     const cellClass = (leaf: typeof leaves[number]) => [
-      alignClass(leaf),
-      leaf.numeric ? "rd-cell-num" : leaf.wrap ? "rd-cell-wrap"
-        : "rd-cell-ellipsis",
+      alignClass(leaf), cellClassOf(leaf),
     ].filter(Boolean).join(" ");
+    // Formatted values scale instead of ellipsising when the
+    // solved column is still too narrow (fixed/authored width or
+    // an unfundable page); explicit ELLIPSIS/CLIP keeps its cut.
+    const numFontStyle = (leaf: typeof leaves[number],
+      text: string, bold = false): React.CSSProperties => {
+      if (!leaf.numeric || leaf.wrapMode === "ELLIPSIS"
+          || leaf.wrapMode === "CLIP") return {};
+      const basePt = leaf.column.cell?.fontSizePt ?? 9;
+      const fit = fitFontSizePt(text, leaf.widthMm, basePt,
+        bold || leaf.column.cell?.bold === true);
+      return fit < basePt ? { fontSize: `${fit}pt` } : {};
+    };
+    // Every header cell shares one row height: the tallest
+    // wrapped label (or authored minimum) sets it, so a two-line
+    // header does not leave neighbours shorter.
+    const leafHeaderPx = Math.max(33,
+      14 + Math.max(1, ...leaves.map((leaf) => leaf.headerLines)) * 19,
+      (table?.rows?.header?.minHeightMm ?? 0) * 96 / 25.4);
     const headStyle = {
       background: style.headerBackgroundColor,
       color: style.headerColor,
@@ -977,18 +1046,22 @@ export default function PagelessViewer({ value, parameters = {},
         ?? (field ? sampleValue(field, rowIndex, value.locale)
           : undefined);
     };
-    const numericRaw = (rowIndex: number, fieldKey?: string) => {
-      const raw = rawOf(rowIndex, fieldKey);
-      if (typeof raw === "number") return raw;
-      if (typeof raw !== "string") return raw;
-      const cleaned = value.locale.startsWith("en")
-        ? raw.replace(/,/g, "") : raw.replace(/\./g, "")
-          .replace(",", ".");
-      const n = Number(cleaned.replace(/[^0-9.\-]/g, ""));
-      return Number.isFinite(n) && cleaned.trim() !== "" ? n : null;
-    };
+    // Canonical decimal string for BigInt-safe aggregation.
+    // Real feed decimals are canonical ("125500000.50"); sample
+    // values are locale-formatted. Parsing one as the other
+    // summed group subtotals x100 (QA 2026-12-26).
+    const numericRaw = (rowIndex: number, fieldKey?: string) =>
+      parseNumericValue(rawOf(rowIndex, fieldKey),
+        { canonical: real, locale: value.locale });
     const groupValueText = (group: typeof groups[number],
       rowIndex: number) => {
+      const raw = rawOf(rowIndex, group.field);
+      if (raw === null || raw === undefined || raw === "") {
+        return t('reportPanels.pagelessGroupEmptyValue');
+      }
+      if (typeof raw === "string" && raw.trim() === "") {
+        return t('reportPanels.pagelessGroupWhitespaceValue');
+      }
       const field = fieldOf(group.field);
       const text = cellText(field, rowIndex);
       return text === "" || text === "—"
@@ -1080,8 +1153,13 @@ export default function PagelessViewer({ value, parameters = {},
           if (cell?.hidden) return null;
           const field = fieldOf(
             leaf.column.expression.ref ?? leaf.key);
-          const rawText = cellText(field, rowIndex,
-            leaf.column.format);
+          const computed = leaf.column.expression.kind !== "FIELD"
+            ? evalRowValue(leaf.column.expression,
+                elementRows[rowIndex] ?? {})
+            : undefined;
+          const rawText = computed !== undefined
+            ? formatCellValue(leaf.column.format, field, computed)
+            : cellText(field, rowIndex, leaf.column.format);
           const baseText = cell
               && (rawText === "" || rawText === "—")
             ? t('reportPanels.pagelessGroupEmptyValue') : rawText;
@@ -1102,6 +1180,7 @@ export default function PagelessViewer({ value, parameters = {},
               title={text}
               style={{
                 ...tableCellCss(leaf.column, "cell"),
+                ...numFontStyle(leaf, text),
                 verticalAlign: cell && cell.span > 1 ? "top"
                   : leaf.verticalAlign.toLowerCase() as
                     "top" | "middle" | "bottom",
@@ -1128,7 +1207,18 @@ export default function PagelessViewer({ value, parameters = {},
       const firstTotal = leaves.findIndex((leaf) =>
         leaf.column.groupFooterExpression
         || leaf.column.footerExpression);
-      if (firstTotal > 0) labelSpan = Math.min(labelSpan, firstTotal);
+      const labelLimit = firstTotal > 0 ? firstTotal : leaves.length;
+      // Cong <customer> must fit its span: borrow following
+      // non-total columns until the measured label fits instead
+      // of ellipsising inside the first narrow column.
+      const labelNeedMm = measureTextMm(label, true) + 3;
+      while (labelSpan < labelLimit
+          && layout.rowNumberMm + leaves.slice(0, labelSpan)
+            .reduce((sum, leaf) => sum + leaf.widthMm, 0)
+            < labelNeedMm) {
+        labelSpan += 1;
+      }
+      labelSpan = Math.min(labelSpan, labelLimit);
       const totalText = (leaf: typeof leaves[number]) => {
         const expr = leaf.column.groupFooterExpression
           ?? leaf.column.footerExpression;
@@ -1139,12 +1229,16 @@ export default function PagelessViewer({ value, parameters = {},
           : undefined;
         const fn = (expr.kind === "FUNCTION" ? expr.function
           : variable?.calculation ?? "SUM") as GroupAggregate;
-        const ref = expr.args?.[0]?.ref
-          ?? variable?.expression?.ref
-          ?? leaf.column.expression.ref;
+        const argExpr = expr.args?.[0] ?? variable?.expression;
+        const ref = argExpr?.ref ?? leaf.column.expression.ref;
         if (isMaskedField(ref)) return "•••";
         const total = aggregateGroupValues(
-          rowIndices.map((i) => numericRaw(i, ref)), fn);
+          rowIndices.map((i) => argExpr
+            && argExpr.kind !== "FIELD"
+            ? parseNumericValue(
+                evalRowValue(argExpr, elementRows[i] ?? {}),
+                { canonical: true })
+            : numericRaw(i, ref)), fn);
         return total === null ? "—"
           : formatCellValue(leaf.column.format,
               fieldOf(leaf.column.expression.ref ?? leaf.key), total);
@@ -1157,19 +1251,24 @@ export default function PagelessViewer({ value, parameters = {},
           title={incomplete
             ? t('reportPanels.pagelessGroupPartial') : undefined}>
           <td colSpan={labelSpan + (showStt ? 1 : 0)}
+            className="rd-cell-wrap" title={label}
             style={{ background: style.footerBackgroundColor,
               fontWeight: style.footerBold ? 700 : 400 }}>
             {label}
           </td>
-          {leaves.slice(labelSpan).map((leaf) => (
+          {leaves.slice(labelSpan).map((leaf) => {
+            const text = totalText(leaf);
+            return (
             <td key={leaf.key} data-col-key={leaf.key}
-              className={cellClass(leaf)}
+              className={cellClass(leaf)} title={text}
               style={{ background: style.footerBackgroundColor,
                 fontWeight: style.footerBold ? 700 : 400,
-                ...tableCellCss(leaf.column, "footerCell") }}>
-              {totalText(leaf)}
+                ...tableCellCss(leaf.column, "footerCell"),
+                ...numFontStyle(leaf, text, style.footerBold) }}>
+              {text}
             </td>
-          ))}
+            );
+          })}
         </tr>
       );
     };
@@ -1256,6 +1355,10 @@ export default function PagelessViewer({ value, parameters = {},
             ["--rd-border" as string]:
               `${style.borderWidthPt}px ${style.borderStyle.toLowerCase()} ${style.borderColor}`,
             ["--rd-head-rows" as string]: groupDepths + 1,
+            ["--rd-cell-pad-x" as string]:
+              `${style.cellPaddingPt}pt`,
+            ["--rd-cell-pad-y" as string]:
+              `${style.cellPaddingVerticalPt}pt`,
           }}>
           <colgroup>
             {showStt && <col style={{
@@ -1308,7 +1411,8 @@ export default function PagelessViewer({ value, parameters = {},
             ))}
             <tr>
               {showStt && groupDepths === 0 && (
-                <th className="center" style={headStyle}>
+                <th className="center"
+                  style={{ ...headStyle, height: leafHeaderPx }}>
                   {table?.rowNumber?.label ?? t('reportPanels.pagelessRowNumber')}
                 </th>
               )}
@@ -1333,8 +1437,7 @@ export default function PagelessViewer({ value, parameters = {},
                       "left" | "center" | "right" | "justify",
                     verticalAlign: leaf.verticalAlign.toLowerCase() as
                       "top" | "middle" | "bottom",
-                    height: table?.rows?.header?.minHeightMm
-                      ? `${table.rows.header.minHeightMm}mm` : undefined,
+                    height: leafHeaderPx,
                     whiteSpace: leaf.headerWrapMode === "WRAP"
                       ? "normal" : "nowrap",
                     textOverflow: leaf.headerWrapMode === "CLIP"
@@ -1401,10 +1504,12 @@ export default function PagelessViewer({ value, parameters = {},
               <tr>
                 {footerSpan > 0 ? (
                   <td data-col-key="__footer_label"
+                    title={footerLabel?.text}
                     colSpan={footerSpan + (showStt ? 1 : 0)}
-                    className={footerLabel?.align === "CENTER"
-                      ? "center" : footerLabel?.align === "RIGHT"
-                        ? "num" : undefined}
+                    className={["rd-cell-wrap",
+                      footerLabel?.align === "CENTER" ? "center"
+                      : footerLabel?.align === "RIGHT" ? "num"
+                      : undefined].filter(Boolean).join(" ")}
                     style={{
                       background: style.footerBackgroundColor,
                       fontWeight: style.footerBold ? 700 : 400,
@@ -1412,30 +1517,35 @@ export default function PagelessViewer({ value, parameters = {},
                     {footerLabel?.text}
                   </td>
                 ) : showStt && <td aria-hidden />}
-                {leaves.slice(footerSpan).map((leaf, leafIdx) => (
+                {leaves.slice(footerSpan).map((leaf, leafIdx) => {
+                  const text = leaf.column.footerExpression
+                    ? real
+                      ? formatCellValue(leaf.column.format,
+                          fieldOf(leaf.column.expression.ref
+                            ?? leaf.key),
+                          feedState.totals[leaf.key])
+                      : pagelessFooterValue(fields,
+                        leaf.column.footerExpression, sampleRows,
+                        (f, row) => sampleValue(f, row))
+                    : leafIdx === 0 && footerSpan === 0
+                      ? table?.footerLabel?.text
+                        ?? t('reportPanels.pagelessGrandTotal') : "";
+                  return (
                   <td key={leaf.key} data-col-key={leaf.key}
-                    className={cellClass(leaf)}
+                    className={cellClass(leaf)} title={text}
                     style={{
                       background: style.footerBackgroundColor,
                       fontWeight: style.footerBold ? 700 : 400,
                       ...tableCellCss(leaf.column, "footerCell"),
+                      ...numFontStyle(leaf, text, style.footerBold),
                       height: table?.rows?.footer?.minHeightMm
                         ? `${table.rows.footer.minHeightMm}mm`
                         : undefined,
                     }}>
-                    {leaf.column.footerExpression
-                      ? real
-                        ? formatCellValue(leaf.column.format,
-                            fieldOf(leaf.column.expression.ref
-                              ?? leaf.key),
-                            feedState.totals[leaf.key])
-                        : pagelessFooterValue(fields,
-                          leaf.column.footerExpression, sampleRows,
-                          (f, row) => sampleValue(f, row))
-                      : leafIdx === 0 && footerSpan === 0
-                        ? table?.footerLabel?.text ?? t('reportPanels.pagelessGrandTotal') : ""}
+                    {text}
                   </td>
-                ))}
+                  );
+                })}
               </tr>
             </tfoot>
           )}

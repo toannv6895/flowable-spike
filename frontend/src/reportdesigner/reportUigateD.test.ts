@@ -37,7 +37,10 @@ describe("UI Gate D: dashboard/KPI template", () => {
     ];
     const next = applyTemplate(def, "dashboard");
     const detail = next.bands.find((b) => b.type === "DETAIL")!;
-    const types = detail.elements.map((e) => e.type);
+    // Aggregates live in Summary (validator placement contract);
+    // KPI cards stay in Detail.
+    const summary = next.bands.find((b) => b.type === "SUMMARY")!;
+    const types = summary.elements.map((e) => e.type);
     expect(types).toContain("CHART");
     expect(types).toContain("CROSSTAB");
     const kpis = detail.elements.filter((e) => e.type === "CONTAINER");

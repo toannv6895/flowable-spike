@@ -853,7 +853,12 @@
   table-layout: fixed;
 }
 .rd-pl-table th, .rd-pl-table td {
-  padding: 7px 10px; text-align: left; line-height: 1.45;
+  /* Horizontal padding is the solver/print cellPaddingPt (4pt
+     default), not a roomier screen value: 10px sides stole
+     ~2.5mm from every solved column and ellipsised money that
+     fit on paper. */
+  padding: var(--rd-cell-pad-y, 2pt) var(--rd-cell-pad-x, 4pt);
+  text-align: left; line-height: 1.45;
   vertical-align: top; overflow-wrap: anywhere;
   border-bottom: 1px solid var(--ds-border-subtle);
 }
@@ -1446,7 +1451,32 @@ button.rd-field:disabled { cursor: default; opacity: .65; }
 .rd-pl-bar i.negative { background: var(--ds-danger, #b42318); border-radius: 0 0 2px 2px; }
 .rd-pl-bars.horizontal .rd-pl-bar i { height: 70%; border-radius: 0 2px 2px 0; position: static; flex: none; }
 .rd-pl-bars.horizontal .rd-pl-bar i.negative { border-radius: 2px 0 0 2px; }
-.rd-pl-bar small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ds-text-muted); }
+.rd-pl-bar small {
+  /* Category labels wrap instead of ellipsising into identical
+     "Ky..." stubs: Thang 01/2026 must stay distinguishable. */
+  max-width: 100%; overflow-wrap: anywhere; white-space: normal;
+  text-align: center; line-height: 1.25; font-size: 11px;
+  color: var(--ds-text-muted);
+}
+.rd-pl-bars.horizontal .rd-pl-bar small {
+  flex: 0 0 110px; text-align: right;
+}
+.rd-pl-chart-body { display: flex; gap: 8px; align-items: stretch; }
+.rd-pl-chart-body .rd-pl-bars,
+.rd-pl-chart-body .rd-pl-linechart { flex: 1 1 auto; min-width: 0; }
+.rd-pl-yaxis {
+  flex: 0 0 auto; display: flex; flex-direction: column;
+  justify-content: space-between; align-items: flex-end;
+  padding: 2px 0 38px; font-size: 11px;
+  color: var(--ds-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.rd-pl-xaxis {
+  display: flex; justify-content: space-between; gap: 8px;
+  padding-left: 118px; font-size: 11px;
+  color: var(--ds-text-muted);
+  font-variant-numeric: tabular-nums;
+}
 .rd-pl-pie-wrap { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; }
 .rd-pl-pie { width: 160px; height: 160px; border-radius: 50%; flex: none; }
 .rd-pl-pie.donut { -webkit-mask: radial-gradient(circle, transparent 52%, black 53%); mask: radial-gradient(circle, transparent 52%, black 53%); }
@@ -1494,16 +1524,31 @@ button.rd-field:disabled { cursor: default; opacity: .65; }
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .rd-cell-num {
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  /* Formatted values never ellipsise by default: solver width
+     first, font scale (inline fitFontSizePt) as last resort.
+     Only explicit ELLIPSIS/CLIP wrapMode may cut a number. */
+  white-space: nowrap; overflow: hidden; text-overflow: clip;
   font-variant-numeric: tabular-nums;
+}
+.rd-cell-clip {
+  white-space: nowrap; overflow: hidden; text-overflow: clip;
 }
 .rd-table-head > span { display: flex; align-items: center; }
 .rd-table-head > span[style*="right"] { justify-content: flex-end; }
 .rd-table-head > span[style*="center"] { justify-content: center; }
 .rd-pl-table th, .rd-pl-table td { vertical-align: top; }
 .rd-pl-table .rd-cell-wrap { overflow-wrap: break-word; }
-.rd-pl-table .rd-cell-num, .rd-pl-table .rd-cell-ellipsis {
+.rd-pl-table .rd-cell-ellipsis {
   overflow: hidden; text-overflow: ellipsis;
+}
+.rd-pl-table .rd-cell-num, .rd-pl-table .rd-cell-clip {
+  overflow: hidden; text-overflow: clip;
+}
+.rd-prop-warning {
+  margin: 2px 0 6px 98px; padding: 6px 8px; font-size: 12px;
+  line-height: 1.45; border-radius: 6px;
+  color: var(--ds-warning-text, #92400e);
+  background: var(--ds-warning-bg, #fef3c7);
 }
 .rd-pl-group-head th { text-align: center; }
 .rd-pl-empty-centre {

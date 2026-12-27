@@ -379,12 +379,22 @@ public final class ReportColumnLayout {
         // are the design intent; measured content adjusts them at
         // the margins. Low-content columns (quantity) release
         // surplus, money/number columns expand toward their
-        // widest formatted value (capped relative to authored, so
-        // one extreme master cannot crush the text column for
-        // every other master: beyond the cap the cell scales its
-        // font, never clips its tail), wrapping text expands
-        // toward its p95. Total is then solved inside the usable
-        // width by shrink priority.
+        // widest formatted value — detail, group subtotal, grand
+        // total and header already folded into contentMm by the
+        // profile — with no authored-relative cap: a wizard-narrow
+        // 18mm Thành tiền must reach the 21mm its 85.000.000
+        // needs and the ~28mm its billion grand total needs, not
+        // stop at authored x 1.35 and ellipsise in Pageless.
+        // Wrapping text expands toward its p95. When the pool of
+        // released width cannot fund a numeric column, width is
+        // reclaimed from wrapping/one-line text down to its
+        // keep-bound (see reclaimForNumeric); one extreme master
+        // still cannot crush the text column, because reclaim
+        // funding stops at a readable money width and any
+        // remaining shortfall is a CONTENT_UNDERFUNDED warning
+        // with controlled scale-font, never a silent tail cut.
+        // Total is then solved inside the usable width by shrink
+        // priority.
         boolean contentAware = visible.stream()
                 .anyMatch(c -> c.contentMm() > 0);
         if (contentAware) {
@@ -395,10 +405,16 @@ public final class ReportColumnLayout {
                     continue;
                 }
                 double authoredWidth = base[i];
-                double cap = Math.min(
-                        authoredWidth * (column.allowWrap()
-                                ? 1.6 : 1.35),
-                        usableMm * (column.allowWrap() ? 0.5 : 0.8));
+                // Numeric/date columns (shrink priority 0) carry
+                // no authored-relative cap; text keeps its cap so
+                // one long note cannot starve the table.
+                double cap = column.shrinkPriority() == 0
+                        ? usableMm * 0.8
+                        : Math.min(authoredWidth
+                                        * (column.allowWrap()
+                                                ? 1.6 : 1.35),
+                                usableMm * (column.allowWrap()
+                                        ? 0.5 : 0.8));
                 if (column.maxMm() > 0) {
                     cap = Math.min(cap, column.maxMm());
                 }
@@ -472,6 +488,12 @@ public final class ReportColumnLayout {
                     pool -= grant;
                 }
             }
+            // A tight table (authored widths already fill the
+            // usable width) releases no pool, so pool funding
+            // alone left every money column at its authored
+            // width. Reclaim from text instead.
+            reclaimForNumeric(visible, base, target, min, authored,
+                    usableMm);
         }
         double baseTotal = sum(base);
         double minTotal = sum(min);
@@ -543,6 +565,30 @@ public final class ReportColumnLayout {
                     distributeContentSurplus(visible, width, usable);
                 } else {
                     distributeSurplus(visible, width, usable, quantum);
+                }
+            }
+        }
+
+        if (contentAware) {
+            // Never silent: a numeric column still narrower than
+            // its widest formatted detail/group/grand/header
+            // value prints scale-font (PDF/XLSX/DOCX) and must
+            // scale, not ellipsise, in Pageless. Fixed columns
+            // land here too: their geometry stands, the warning
+            // is the designer's signal to widen or unfix.
+            for (int i = 0; i < n; i++) {
+                Column column = visible.get(i);
+                if (column.shrinkPriority() == 0
+                        && column.contentMm() > 0
+                        && width[i] < column.contentMm() - 0.05) {
+                    diagnostics.add(new Diagnostic(
+                            "CONTENT_UNDERFUNDED", i, false,
+                            "Cột số/tiền chưa đủ rộng cho giá trị "
+                                    + "dài nhất (kể cả tổng nhóm và "
+                                    + "tổng cộng); bản in thu nhỏ "
+                                    + "chữ thay vì cắt đuôi — cân "
+                                    + "nhắc nới cột, xoay ngang "
+                                    + "hoặc giảm cột"));
                 }
             }
         }
@@ -657,6 +703,114 @@ public final class ReportColumnLayout {
         }
         // Min-clamping is the remaining overflow risk.
         return sum(width) <= usable + quantum;
+    }
+
+    /** Readable money width reclaim funding stops at, mm at the
+     *  9pt cell default: a bold decimal grand total such as
+     *  2.423.783.999,75 measures ~34mm, so 36mm funds real
+     *  invoice totals at full font size. Beyond it the value
+     *  scales its font (with the CONTENT_UNDERFUNDED warning)
+     *  instead of crushing the text column for every other row. */
+    private static final double RECLAIM_READABLE_MM = 36;
+
+    /**
+     * Funds numeric/date columns (shrink priority 0) that the
+     * released-width pool could not reach, by reclaiming width
+     * from wrapping text (priority 2) then one-line text (1).
+     * A donor never drops below its keep-bound: its measured
+     * floor, header floor, explicit minWidth, a one-line header
+     * it may not wrap, or 55% of its authored width, whichever
+     * is widest — so Tên hàng keeps a readable column while
+     * Thành tiền/Tiền thuế/Tổng cộng reach their measured
+     * detail+group+grand width. Recipients are funded
+     * proportionally to their deficit, capped at the readable
+     * money width (or 125% of an already-wide authored column);
+     * fixed columns neither give nor receive. Total width is
+     * unchanged: this is redistribution inside the usable width,
+     * so header/detail/group-footer/grand-footer geometry and
+     * the header row height stay shared.
+     */
+    private static void reclaimForNumeric(List<Column> visible,
+                                          double[] base,
+                                          double[] target,
+                                          double[] min,
+                                          double[] authored,
+                                          double usableMm) {
+        int n = visible.size();
+        double[] reclaimTarget = new double[n];
+        for (int i = 0; i < n; i++) {
+            Column column = visible.get(i);
+            if (column.fixed() || column.shrinkPriority() != 0
+                    || column.contentMm() <= 0) {
+                reclaimTarget[i] = base[i];
+                continue;
+            }
+            double cap = Math.max(RECLAIM_READABLE_MM,
+                    authored[i] * 1.25);
+            if (column.maxMm() > 0) {
+                cap = Math.min(cap, column.maxMm());
+            }
+            // Reclaim only when it can reach full size: an
+            // extreme value wider than the readable cap scales
+            // its font either way, so taking text width for it
+            // would crush Tên hàng without making the money
+            // readable. Pool funding above still applies.
+            reclaimTarget[i] = column.contentMm() <= cap + EPS
+                    ? Math.min(target[i],
+                            Math.min(cap, usableMm * 0.8))
+                    : base[i];
+        }
+        for (int tier = 2; tier >= 1; tier--) {
+            double deficitTotal = 0;
+            for (int i = 0; i < n; i++) {
+                deficitTotal += Math.max(0,
+                        reclaimTarget[i] - base[i]);
+            }
+            if (deficitTotal <= EPS) {
+                return;
+            }
+            double[] keep = new double[n];
+            double roomTotal = 0;
+            for (int i = 0; i < n; i++) {
+                Column column = visible.get(i);
+                if (column.fixed() || !column.allowShrink()
+                        || column.shrinkPriority() != tier) {
+                    keep[i] = base[i];
+                    continue;
+                }
+                // 55% of authored, capped: a very wide text
+                // column (102mm Tên hàng on A4) can give more
+                // than 45% and still stay the widest column.
+                keep[i] = Math.max(min[i],
+                        Math.max(column.headerFloorMm(),
+                                Math.min(40, authored[i] * 0.55)));
+                if (column.explicitMin()) {
+                    keep[i] = Math.max(keep[i], column.minMm());
+                }
+                if (!column.headerAllowWrap()) {
+                    keep[i] = Math.max(keep[i], column.headerMm());
+                }
+                roomTotal += Math.max(0, base[i] - keep[i]);
+            }
+            if (roomTotal <= EPS) {
+                continue;
+            }
+            double grant = Math.min(deficitTotal, roomTotal);
+            for (int i = 0; i < n; i++) {
+                double deficit = Math.max(0,
+                        reclaimTarget[i] - base[i]);
+                if (deficit > EPS) {
+                    base[i] += grant * deficit / deficitTotal;
+                }
+            }
+            for (int i = 0; i < n; i++) {
+                double room = Math.max(0, base[i] - keep[i]);
+                if (room > EPS
+                        && visible.get(i).shrinkPriority() == tier) {
+                    base[i] -= grant * room / roomTotal;
+                }
+            }
+        }
     }
 
     /**

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  addElement, createEmptyReport, defaultElement,
+  addElement, createEmptyReport, defaultElement, placementBandKey,
 } from "./designerModel";
 import {
   alignElements, applyTableStyleGallery, datasetTableElement,
@@ -33,7 +33,8 @@ function withElement(type: Parameters<typeof defaultElement>[0]) {
   const element = defaultElement(type, def);
   return {
     def: addElement(def, band.key, element),
-    ref: { bandKey: band.key, elementKey: element.key },
+    ref: { bandKey: placementBandKey(def, band.key, type),
+      elementKey: element.key },
   };
 }
 

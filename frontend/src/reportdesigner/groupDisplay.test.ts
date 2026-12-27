@@ -13,8 +13,10 @@ describe("group equality (NFC, no trim, case-sensitive)", () => {
     const runs = groupRuns(
       [nfc, nfd, "cà phê", `${nfc} `, null, "", "   ", null],
       (v) => v);
+    // null + empty string are one group (BE mirror); whitespace
+    // and a later non-consecutive null stay separate runs.
     expect(runs.map((r) => r.rows.length))
-      .toEqual([2, 1, 1, 1, 1, 1, 1]);
+      .toEqual([2, 1, 1, 2, 1, 1]);
   });
 
   it("non-consecutive repeats stay split runs (no silent re-sort)", () => {

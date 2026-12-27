@@ -295,12 +295,43 @@ function mapBand(
   return { ...def, bands: def.bands.map((b) => (b.key === bandKey ? fn(b) : b)) };
 }
 
+/** Aggregate elements summarise the whole dataset: the server
+ *  validator only allows them in TITLE/SUMMARY. Palette clicks
+ *  land on the active (usually DETAIL) band, which used to
+ *  create an invalid definition silently and Pageless fell back
+ *  to sample data. Placement redirects to SUMMARY (created when
+ *  absent), else TITLE; every add path shares this. */
+export const AGGREGATE_ELEMENT_TYPES = [
+  "CHART", "MATRIX", "CROSSTAB", "SPARKLINE", "MAP", "TOC",
+  "SUBREPORT",
+] as const;
+
+export function placementBandKey(
+  def: ReportDefinition, bandKey: string, type: ElementType,
+): string {
+  if (!(AGGREGATE_ELEMENT_TYPES as readonly string[])
+      .includes(type)) return bandKey;
+  const target = def.bands.find((b) => b.key === bandKey);
+  if (target && (target.type === "TITLE"
+      || target.type === "SUMMARY")) return bandKey;
+  return def.bands.find((b) => b.type === "SUMMARY")?.key
+    ?? def.bands.find((b) => b.type === "TITLE")?.key
+    ?? "summary";
+}
+
 export function addElement(
   def: ReportDefinition,
   bandKey: string,
   element: ReportElement,
 ): ReportDefinition {
-  return mapBand(def, bandKey, (b) => {
+  const placedBandKey = placementBandKey(def, bandKey, element.type);
+  const withBand = def.bands.some((b) => b.key === placedBandKey)
+    ? def
+    : orderBands({ ...def, bands: [...def.bands, {
+        key: placedBandKey, type: "SUMMARY" as const,
+        height: mm(12), elements: [],
+      }] });
+  return mapBand(withBand, placedBandKey, (b) => {
     // Place below anything the new element would overlap: palette
     // clicks author at (0,0), so adding chart/barcode/QR to a band
     // that already has content stacked them all at the origin and
@@ -377,8 +408,9 @@ export function duplicateElements(
       source.y.value + 4,
       Math.max(0, band.height.value - source.height.value),
     )));
+    const placedBand = placementBandKey(next, ref.bandKey, copy.type);
     next = addElement(next, ref.bandKey, copy);
-    created.push({ bandKey: ref.bandKey, elementKey: copy.key });
+    created.push({ bandKey: placedBand, elementKey: copy.key });
   }
   return { def: next, refs: created };
 }
@@ -1307,10 +1339,32 @@ function columnWidths(def: ReportDefinition, fields: DatasetField[]): number[] {
   if (fields.length === 0) return [];
   const weights = fields.map((f) => f.type === "STRING" ? 2
     : f.type === "MONEY" ? 1.3 : f.type === "DATETIME" ? 1.5 : f.type === "DATE" ? 1.25 : 1);
+  // Formatted columns start at a readable floor (money 24mm fits
+  // 12.345.678 at 9pt with padding); pure weight sharing on A5
+  // with many columns authored Thanh tien at ~12mm and relied on
+  // the content solver to rescue it. Text columns absorb the
+  // difference; if floors alone exceed the page, scale all.
+  const floors = fields.map((f) => f.type === "MONEY" ? 24
+    : f.type === "DATETIME" ? 30 : f.type === "DATE" ? 22
+    : f.type === "NUMBER" ? 16 : f.type === "BOOLEAN" ? 14 : 24);
+  const floorTotal = floors.reduce((a, b) => a + b, 0);
+  if (floorTotal >= printable) {
+    return floors.map((f) => round1(f / floorTotal * printable));
+  }
   const total = weights.reduce((a, b) => a + b, 0);
-  const widths = weights.map((w) => round1((w / total) * printable));
+  const widths = fields.map((_f, i) => Math.max(floors[i],
+    round1((weights[i] / total) * printable)));
+  let excess = widths.reduce((a, b) => a + b, 0) - printable;
+  for (let i = 0; i < widths.length && excess > 0; i++) {
+    if (fields[i].type !== "STRING") continue;
+    const cut = Math.min(excess, Math.max(0, widths[i] - 18));
+    widths[i] = round1(widths[i] - cut);
+    excess = round1(excess - cut);
+  }
   const drift = round1(printable - widths.reduce((a, b) => a + b, 0));
-  widths[widths.length - 1] = round1(widths[widths.length - 1] + drift);
+  const lastText = fields.map((f, i) => f.type === "STRING" ? i : -1)
+    .filter((i) => i >= 0).pop() ?? widths.length - 1;
+  widths[lastText] = round1(widths[lastText] + drift);
   return widths;
 }
 
@@ -1336,6 +1390,10 @@ export function buildTableElement(
         : field.type === "NUMBER" ? "#,##0.##"
         : field.type === "DATE" ? "dd/MM/yyyy" : undefined),
       expression: { kind: "FIELD", ref: field.key },
+      // Explicit solver contract from birth: formatted columns
+      // shrink last, wrapping text first and absorbs surplus.
+      shrinkPriority: field.type === "STRING" ? 2 : 0,
+      ...(field.type === "STRING" ? { flexWeight: 1 } : {}),
       cell: { fontSizePt: DEFAULT_TABLE_FONT_PT },
       headerCell: { fontSizePt: DEFAULT_TABLE_FONT_PT },
       footerCell: { fontSizePt: DEFAULT_TABLE_FONT_PT },
@@ -2035,8 +2093,27 @@ export function subtotalLabelText(
     modelMessages.en["reportDesigner.genericGroupSubtotal"],
     modelMessages.en["reportDesigner.genericGroupTotal"],
   ].map((v) => v.toLowerCase()));
-  const generic = genericLabels.has(label.trim().toLowerCase());
+  const normalized = label.trim().toLowerCase();
+  // "<generic> <group-word>" labels are generic too: with many
+  // customers every subtotal read identically and the customer
+  // name never appeared. A specific authored label is still
+  // left exactly as authored. Variants derive from the message
+  // dictionary, never hard-coded locale text.
+  const genericVariants = new Set<string>();
+  for (const genericLabel of genericLabels) {
+    genericVariants.add(genericLabel);
+    genericVariants.add(genericLabel.split(" ")[0]);
+    for (const word of ["group", modelMessages.vi[
+        "reportDesigner.genericGroupWord"],
+        modelMessages.en["reportDesigner.genericGroupWord"]]) {
+      genericVariants.add(`${genericLabel} ${word.toLowerCase()}`);
+      genericVariants.add(
+        `${genericLabel.split(" ")[0]} ${word.toLowerCase()}`);
+    }
+  }
+  const generic = genericVariants.has(normalized);
   return (generic || multiLevel) && value
+    && !normalized.includes(value.toLowerCase())
     ? `${label} ${value}` : label;
 }
 
@@ -2458,6 +2535,27 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
         }
         for (const column of columns) {
           if (column.dynamic) continue;
+          // BE validator mirror: ELLIPSIS/CLIP is forbidden on
+          // NUMBER/MONEY/DATE/DATETIME columns (digits must
+          // never be cut); computed numeric format counts too.
+          const wrap = column.wrapMode
+            ?? (column.allowWrap === false ? "CLIP" : "WRAP");
+          const columnField = def.dataset.fields.find(
+            (f) => f.key === column.expression.ref);
+          const numericColumn = columnField
+            && ["NUMBER", "MONEY", "DATE", "DATETIME"]
+              .includes(columnField.type)
+            || (!columnField && !!column.format
+              && (column.format.includes("#")
+                || column.format.includes("%")
+                || column.format.includes("yyyy")));
+          if ((wrap === "ELLIPSIS" || wrap === "CLIP")
+              && numericColumn) {
+            issues.push({ code: "NUMERIC_WRAP", severity: "error",
+              ...at, property: "table",
+              message: modelT("reportDesigner.validateNumericWrap",
+                [column.label]) });
+          }
           const columnIssues: string[] = [];
           collectExpressionIssues(def, column.expression, false, columnIssues);
           if (column.footerExpression) {
@@ -2478,9 +2576,8 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
       // Placement (mirror server REPORT_ELEMENT_PLACEMENT):
       // aggregates summarise the whole dataset, so in DETAIL they
       // would repeat per row and in page bands per page.
-      const aggregateTypes = ["CHART", "MATRIX", "CROSSTAB",
-        "SPARKLINE", "MAP", "TOC", "SUBREPORT"];
-      if (aggregateTypes.includes(element.type)
+      if ((AGGREGATE_ELEMENT_TYPES as readonly string[])
+          .includes(element.type)
         && band.type !== "TITLE" && band.type !== "SUMMARY") {
         issues.push({ code: "ELEMENT_PLACEMENT", severity: "error", ...at,
           property: "band",

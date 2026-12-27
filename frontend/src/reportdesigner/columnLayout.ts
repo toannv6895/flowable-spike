@@ -1,7 +1,7 @@
 import { modelT } from "./messages/modelT";
 import type {
-  ColumnGroup, DatasetField, OverflowPolicy, ReportElement, TableColumn,
-  TableWrapMode,
+  ColumnGroup, DatasetField, Expression, OverflowPolicy, ReportElement,
+  TableColumn, TableWrapMode,
 } from "./reportTypes";
 
 /**
@@ -286,6 +286,50 @@ export function isNumericField(field?: DatasetField): boolean {
   return field?.type === "NUMBER" || field?.type === "MONEY";
 }
 
+/** A column whose cells are formatted values (money/number/date,
+ *  including computed expressions like qty * price with a money
+ *  format and no dataset field of their own). Such cells must
+ *  never be ellipsised by default: the solver expands the column
+ *  to the formatted maximum and rendering scales the font as the
+ *  last resort, mirroring the print SCALE_FONT contract. Only an
+ *  explicit ELLIPSIS/CLIP wrapMode may cut them. */
+export function isFormattedValueColumn(
+  column: TableColumn, field?: DatasetField,
+): boolean {
+  if (isNumericField(field) || field?.type === "DATE"
+      || field?.type === "DATETIME") return true;
+  const format = column.format ?? field?.format;
+  return !!format && (format.includes("#") || format.includes("%")
+    || format.includes("yyyy") || format.includes("HH:mm"));
+}
+
+/** Shared cell class for canvas + Pageless: explicit ELLIPSIS/CLIP
+ *  is honoured, wrapping text wraps, formatted values stay on one
+ *  line without an ellipsis (solver width + font scale instead). */
+export function cellClassOf(leaf: ColumnLeaf): string {
+  if (leaf.wrapMode === "ELLIPSIS") return "rd-cell-ellipsis";
+  if (leaf.wrapMode === "CLIP") return "rd-cell-clip";
+  if (leaf.numeric) return "rd-cell-num";
+  return leaf.wrap ? "rd-cell-wrap" : "rd-cell-ellipsis";
+}
+
+/** Font size (pt) that fits the text inside the column at the print
+ *  cell padding, scaling down from the authored size only when
+ *  the solved column is still too narrow (fixed/authored widths,
+ *  or more formatted columns than the page can fund). Never
+ *  scales up; floor keeps digits legible instead of clipped. */
+export function fitFontSizePt(text: string, widthMm: number,
+  basePt = 9, bold = false,
+  cellPaddingMm = DEFAULT_CELL_PADDING_MM): number {
+  if (!text || !(widthMm > 0)) return basePt;
+  const available = widthMm - cellPaddingMm - 0.4;
+  if (available <= 0) return Math.min(basePt, 5.5);
+  const measured = measureTextMm(text, bold, basePt);
+  if (measured <= available) return basePt;
+  return Math.max(5.5,
+    Math.floor(basePt * available / measured * 10) / 10);
+}
+
 /** Authored align wins; otherwise derive from the field type so
  *  quantity/price/amount columns are right-aligned everywhere
  *  (canvas, Pageless, footer) without per-surface defaults. */
@@ -474,18 +518,134 @@ export function shrinkPriorityOf(
 }
 
 /**
+ * Evaluate a detail expression against one data row for width
+ * profiling. Computed columns (qty * price, amount * tax rate)
+ * have no dataset field of their own; profiling only the field
+ * ref left them at header width, which is how Thành tiền /
+ * Tiền thuế ellipsised while plain field columns expanded.
+ * Aggregates/variables/parameters return undefined (footer
+ * totals are profiled separately below).
+ */
+export function evalRowValue(
+  expr: Expression | undefined, row: Record<string, unknown>,
+): unknown {
+  if (!expr) return undefined;
+  switch (expr.kind) {
+    case "FIELD": return expr.ref ? row[expr.ref] : undefined;
+    case "LITERAL": return expr.value ?? undefined;
+    case "BINARY": {
+      const args = expr.args ?? [];
+      if (expr.operator === "NOT") {
+        const v = evalRowValue(args[0], row);
+        return v === undefined ? undefined : !v;
+      }
+      const a = evalRowValue(args[0], row);
+      const b = evalRowValue(args[1], row);
+      if (a === undefined || b === undefined) return undefined;
+      switch (expr.operator) {
+        case "ADD": return Number(a) + Number(b);
+        case "SUBTRACT": return Number(a) - Number(b);
+        case "MULTIPLY": return Number(a) * Number(b);
+        case "DIVIDE": return Number(b) ? Number(a) / Number(b)
+          : undefined;
+        case "EQ": return a === b;
+        case "NE": return a !== b;
+        case "GT": return Number(a) > Number(b);
+        case "GTE": return Number(a) >= Number(b);
+        case "LT": return Number(a) < Number(b);
+        case "LTE": return Number(a) <= Number(b);
+        case "AND": return Boolean(a) && Boolean(b);
+        case "OR": return Boolean(a) || Boolean(b);
+        default: return undefined;
+      }
+    }
+    case "FUNCTION": {
+      const args = expr.args ?? [];
+      if (expr.function === "COALESCE") {
+        for (const arg of args) {
+          const v = evalRowValue(arg, row);
+          if (v !== undefined && v !== null && v !== "") return v;
+        }
+        return undefined;
+      }
+      if (expr.function === "ABS" || expr.function === "ROUND") {
+        const v = evalRowValue(args[0], row);
+        if (typeof v !== "number" || !Number.isFinite(v)) {
+          return undefined;
+        }
+        return expr.function === "ABS" ? Math.abs(v) : Math.round(v);
+      }
+      return undefined;
+    }
+    case "CONDITIONAL": {
+      const args = expr.args ?? [];
+      const cond = evalRowValue(args[0], row);
+      if (cond === undefined) return undefined;
+      return evalRowValue(cond ? args[1] : args[2], row);
+    }
+    default: return undefined;
+  }
+}
+
+/** Aggregate one footer/group-footer expression over rows.
+ *  FUNCTION SUM/COUNT/AVERAGE/MIN/MAX over a field or computed
+ *  argument; anything else falls back to summing the detail
+ *  expression (the historical footer shape). */
+function aggregateForProfile(
+  expr: Expression | undefined, detail: Expression,
+  rows: Record<string, unknown>[],
+): number | undefined {
+  const fn = expr?.kind === "FUNCTION" ? expr.function : "SUM";
+  const arg = expr?.kind === "FUNCTION" && expr.args?.[0]
+    ? expr.args[0] : detail;
+  const values: number[] = [];
+  for (const row of rows) {
+    const v = evalRowValue(arg, row);
+    const n = typeof v === "number" ? v
+      : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
+    if (Number.isFinite(n)) values.push(n);
+  }
+  if (!values.length) return undefined;
+  switch (fn) {
+    case "COUNT": return values.length;
+    case "AVERAGE":
+      return values.reduce((a, b) => a + b, 0) / values.length;
+    case "MIN": return Math.min(...values);
+    case "MAX": return Math.max(...values);
+    default: return values.reduce((a, b) => a + b, 0);
+  }
+}
+
+export type ContentProfileOptions = {
+  /** Grand totals by column key from the server feed: the footer
+   *  cell can be wider than any loaded detail row. */
+  footerTotals?: Record<string, unknown>;
+  /** Group field keys (outer first): per-group subtotals are
+   *  profiled at every prefix level, so Cộng <group> cells fund
+   *  their column too, not only the grand total. */
+  groupFields?: string[];
+};
+
+/**
  * Content profile from rows that will print (sample rows in the
  * designer, loaded rows in Pageless; the server profiles the full
  * dataset at export). Numbers/dates/one-line text use the maximum
- * formatted width, wrapping text the p95, footer totals included.
+ * formatted width over detail + group footer + grand footer +
+ * header, wrapping text the p95. A formatted column floor is its
+ * full desired width: shrinking below it ellipsises digits, so
+ * the solver takes the space from wrapping text instead and
+ * reports overflow when even that cannot fund it.
  */
 export function contentProfileFromRows(
   element: ReportElement, fields: DatasetField[],
   rows: Record<string, unknown>[],
+  options: ContentProfileOptions = {},
 ): Map<string, ColumnContent> {
   const out = new Map<string, ColumnContent>();
   const table = element.table;
-  if (!table || table.widthMode === "AUTHORED" || rows.length === 0) {
+  // AUTHORED still profiles: geometry stays authored, but the
+  // CONTENT_UNDERFUNDED warning must fire there too (BE mirror).
+  if (!table || rows.length === 0) {
     return out;
   }
   const paddingMm = 2
@@ -495,16 +655,15 @@ export function contentProfileFromRows(
   for (const column of expanded) {
     const field = fields.find(
       (f) => f.key === (column.expression.ref ?? column.key));
-    const numeric = shrinkPriorityOf(column, field) === 0;
+    const numeric = shrinkPriorityOf(column, field) === 0
+      || isFormattedValueColumn(column, field);
     const oneLine = numeric || wrapModeOf(column) !== "WRAP";
     const widths: number[] = [];
     let longestWord = 0;
-    let sum = 0;
-    let hasSum = false;
     for (const row of rows) {
-      const value = field ? row[field.key] : undefined;
+      const value = evalRowValue(column.expression, row)
+        ?? (field ? row[field.key] : undefined);
       if (value == null || value === "") continue;
-      if (typeof value === "number") { sum += value; hasSum = true; }
       const text = formatCellValue(column.format, field, value);
       if (!text || text === "—") continue;
       widths.push(measureTextMm(text, false) + paddingMm);
@@ -533,15 +692,45 @@ export function contentProfileFromRows(
     let desired = oneLine ? widths[widths.length - 1]
       : widths[Math.min(widths.length - 1,
           Math.ceil(widths.length * 0.95) - 1)];
-    if (hasSum && (column.footerExpression
-        || column.groupFooterExpression)) {
+    const footerWidth = (value: number | undefined) => {
+      if (value === undefined || !Number.isFinite(value)) return;
       desired = Math.max(desired,
-        measureTextMm(formatCellValue(column.format, field, sum),
+        measureTextMm(formatCellValue(column.format, field, value),
           true) + paddingMm);
+    };
+    if (column.footerExpression) {
+      footerWidth(aggregateForProfile(
+        column.footerExpression, column.expression, rows));
+      const feedTotal = options.footerTotals?.[column.key];
+      if (typeof feedTotal === "number") footerWidth(feedTotal);
+    }
+    if (column.groupFooterExpression || column.footerExpression) {
+      const expr = column.groupFooterExpression
+        ?? column.footerExpression;
+      const groupFields = options.groupFields ?? [];
+      if (groupFields.length) {
+        for (let level = 0; level < groupFields.length; level++) {
+          const buckets = new Map<string, Record<string, unknown>[]>();
+          for (const row of rows) {
+            const key = groupFields.slice(0, level + 1)
+              .map((f) => String(row[f] ?? "")).join("\u0001");
+            const bucket = buckets.get(key);
+            if (bucket) bucket.push(row);
+            else buckets.set(key, [row]);
+          }
+          for (const bucket of buckets.values()) {
+            footerWidth(aggregateForProfile(
+              expr, column.expression, bucket));
+          }
+        }
+      } else if (column.groupFooterExpression) {
+        footerWidth(aggregateForProfile(
+          expr, column.expression, rows));
+      }
     }
     desired = Math.max(desired, Math.min(headerMm, 45));
     const floorMm = numeric
-      ? Math.max(10, desired * 0.45, headerFloor)
+      ? Math.max(10, desired, headerFloor)
       : Math.max(5, Math.min(28,
           Math.min(Math.max(longestWord, headerFloor), desired)));
     out.set(column.key, {
@@ -648,14 +837,27 @@ export function solveTableLayout(
   if (contentAware) {
     const usableLeaves = Math.max(0, usable0 - rowNumberMm);
     const target = [...width];
+    const authoredWidths = [...width];
     specs.forEach((spec, i) => {
       const content = contentProfile.get(spec.column.key);
       if (!content || spec.column.fixed) return;
       const authoredWidth = width[i];
       const wrap = wrapModeOf(spec.column) === "WRAP"
         && spec.priority === 2;
-      let cap = Math.min(authoredWidth * (wrap ? 1.6 : 1.35),
-        usableLeaves * (wrap ? 0.5 : 0.8));
+      // Formatted values (priority 0) expand to their measured
+      // maximum: capping at authoredWidth * 1.35 kept a narrow
+      // authored Thanh tien narrow and ellipsised 85.000. The
+      // page share + maxWidth still bound runaway columns;
+      // wrapping text keeps the gentler cap and donates space.
+      // Readable fund cap (BE mirror): a formatted column is
+      // funded to at most 36mm at full font size (authored wider
+      // stays); beyond that the font scales and
+      // CONTENT_UNDERFUNDED warns instead of starving text.
+      let cap = spec.priority === 0
+        ? Math.min(usableLeaves * 0.8,
+            Math.max(36, authoredWidth))
+        : Math.min(authoredWidth * (wrap ? 1.6 : 1.35),
+            usableLeaves * (wrap ? 0.5 : 0.8));
       const max = spec.column.maxWidth?.value ?? 0;
       if (max > 0) cap = Math.min(cap, max);
       const floorBound = Math.max(
@@ -672,6 +874,45 @@ export function solveTableLayout(
       spec.base = target[i];
       if (target[i] < authoredWidth) width[i] = target[i];
     });
+    // Fund formatted columns first by transferring from wrapping
+    // / one-line text donors down to their measured floor. Pool
+    // funding alone cannot do this when every column wants more
+    // than authored (A5 invoice): pool is negative, tiered shrink
+    // then only reaches the usable total and money stays narrow.
+    for (const donorTier of [2, 1]) {
+      const need = specs.reduce((total, spec, i) =>
+        spec.priority === 0 && !spec.column.fixed
+          && target[i] > width[i]
+          ? total + target[i] - width[i] : total, 0);
+      if (need <= EPS) break;
+      // Reclaim keep-bound (BE mirror): a text donor never drops
+      // below max(floor, header floor, explicit minWidth,
+      // min(55% of authored, 40mm)) to fund money.
+      const donorRoom = specs.map((spec, i) => {
+        if (spec.priority !== donorTier || spec.column.fixed
+            || spec.column.allowShrink === false) return 0;
+        const content = contentProfile.get(spec.column.key);
+        const keepBound = Math.max(spec.min,
+          content?.floorMm ?? 0, content?.headerFloorMm ?? 0,
+          spec.column.minWidth?.value ?? 0,
+          Math.min(authoredWidths[i] * 0.55, 40));
+        return Math.max(0, width[i] - keepBound);
+      });
+      const capacity = donorRoom.reduce((a, b) => a + b, 0);
+      if (capacity <= EPS) continue;
+      const moved = Math.min(need, capacity);
+      specs.forEach((_spec, i) => {
+        if (donorRoom[i] > EPS) {
+          width[i] -= moved * donorRoom[i] / capacity;
+        }
+      });
+      specs.forEach((spec, i) => {
+        if (spec.priority === 0 && !spec.column.fixed
+            && target[i] > width[i]) {
+          width[i] += moved * (target[i] - width[i]) / need;
+        }
+      });
+    }
     let pool = usableLeaves
       - width.reduce((a, b) => a + b, 0);
     // Fund one-line headers before extreme content tails (server
@@ -720,7 +961,9 @@ export function solveTableLayout(
     const preferred = [...width];
     specs.forEach((s, i) => {
       if (!shrinkable(i) || capacity <= EPS) return;
-      const cut = deficit * Math.max(0, width[i] - s.min) / capacity;
+      const room = Math.max(0, width[i] - s.min);
+      if (room <= EPS) return; // below min already: never raise
+      const cut = deficit * room / capacity;
       width[i] = Math.max(s.min, Math.floor((width[i] - cut) * 100) / 100);
     });
     // Hand the quantum-flooring residue back (widest room first,
@@ -774,6 +1017,10 @@ export function solveTableLayout(
       specs.forEach((spec, i) => {
         if (!shrinkable(i) || spec.priority !== tier) return;
         const room = Math.max(0, width[i] - spec.min);
+        // A column already below its floor (narrow authored text)
+        // must not be raised to the floor mid-shrink: that grew
+        // the total past the page while shrinking.
+        if (room <= EPS) return;
         width[i] = Math.max(spec.min,
           Math.floor((width[i] - cutTotal * room / capacity)
             * 100) / 100);
@@ -900,7 +1147,7 @@ export function solveTableLayout(
         ? 2 * Math.max(0, Math.min(12, s.column.cell.paddingPt))
           * 25.4 / 72
         : cellPaddingMm);
-    const numeric = isNumericField(s.field);
+    const numeric = isFormattedValueColumn(s.column, s.field);
     const wrapMode = wrapModeOf(s.column);
     const headerWrapMode = headerWrapModeOf(s.column);
     leaves.push({
@@ -990,6 +1237,25 @@ export function solveTableLayout(
   };
   for (const group of table?.columnGroups ?? []) walk(group, 0);
 
+  // A formatted column solved below its measured maximum will
+  // scale its font at render; surface it instead of silently
+  // ellipsising digits. Explicit SCALE_FONT is the author
+  // choosing that outcome, so it stays quiet.
+  if (contentProfile && contentProfile.size > 0) {
+    specs.forEach((spec, i) => {
+      const content = contentProfile.get(spec.column.key);
+      // Fixed/AUTHORED geometry stands still, but the warning
+      // still fires (BE CONTENT_UNDERFUNDED contract).
+      if (!content || !content.numeric
+          || wrapModeOf(spec.column) === "SCALE_FONT") return;
+      if (width[i] < content.desiredMm - 0.05) {
+        diagnostics.push({ code: "CONTENT_UNDERFUNDED",
+          error: false,
+          message: modelT("reportDesigner.columnNumericNarrow",
+            [spec.column.label]) });
+      }
+    });
+  }
   const totalMm = rowNumberMm + (policy === "SPLIT_HORIZONTAL"
     ? Math.max(0, ...pages.map((page) => page.reduce(
         (total, key) => total + (byKey.get(key)?.widthMm ?? 0), 0)))
