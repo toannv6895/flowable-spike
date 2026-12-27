@@ -17,6 +17,7 @@ import java.util.regex.Pattern;
 
 import ar.com.fdvs.dj.core.DynamicJasperHelper;
 import ar.com.fdvs.dj.core.layout.ClassicLayoutManager;
+import ar.com.fdvs.dj.core.layout.LayoutException;
 import ar.com.fdvs.dj.domain.AutoText;
 import ar.com.fdvs.dj.domain.CustomExpression;
 import ar.com.fdvs.dj.domain.DynamicReport;
@@ -40,9 +41,14 @@ import ar.com.fdvs.dj.domain.constants.VerticalAlign;
 import ar.com.fdvs.dj.domain.entities.DJGroup;
 import ar.com.fdvs.dj.domain.entities.columns.AbstractColumn;
 import ar.com.fdvs.dj.domain.entities.columns.PropertyColumn;
+import net.sf.jasperreports.engine.JRBand;
+import net.sf.jasperreports.engine.JRElement;
 import net.sf.jasperreports.engine.JRException;
 import net.sf.jasperreports.engine.JasperReport;
+import net.sf.jasperreports.engine.design.JRDesignBand;
+import net.sf.jasperreports.engine.design.JRDesignElement;
 import net.sf.jasperreports.engine.design.JRDesignGroup;
+import net.sf.jasperreports.engine.design.JasperDesign;
 import net.sf.jasperreports.engine.type.TextAdjustEnum;
 
 /**
@@ -174,6 +180,25 @@ public final class DynamicJasperReportCompiler {
      * The renderer merges these after client parameters so a
      * template/client can never override them.
      */
+    /** Blank footer cell expression. DJCalculation.NOTHING would
+     *  print the last row's field value in the footer, so a blank
+     *  tiling cell must be a constant-empty custom expression. */
+    public static final class BlankFooterExpression
+            implements CustomExpression {
+        private static final long serialVersionUID = 1L;
+
+        @Override
+        public Object evaluate(Map fields, Map variables,
+                Map parameters) {
+            return null;
+        }
+
+        @Override
+        public String getClassName() {
+            return String.class.getName();
+        }
+    }
+
     public record Compiled(JasperReport report,
                            Map<String, Object> fillParameters) {
     }
@@ -225,7 +250,7 @@ public final class DynamicJasperReportCompiler {
         Map<String, Object> fillParameters = new HashMap<>();
         JasperReport report = DynamicJasperHelper
                 .generateJasperReport(dynamicReport,
-                        new SupplementLayoutManager(), fillParameters);
+                        new SupplementLayoutManager(firstPageHeader(definition)), fillParameters);
         // DynamicJasper registers REPORT_LOCALE (JVM default) and
         // REPORT_RESOURCE_BUNDLE into this map; only the adapter's
         // own CustomExpression objects may travel to fill, or the
@@ -248,7 +273,7 @@ public final class DynamicJasperReportCompiler {
                 maskedFieldKeys, contentProfile, outermostGroupCount);
         Map<String, Object> fillParameters = new HashMap<>();
         String jrxml = DynamicJasperHelper.generateJRXML(
-                dynamicReport, new SupplementLayoutManager(),
+                dynamicReport, new SupplementLayoutManager(firstPageHeader(definition)),
                 fillParameters, "UTF-8");
         fillParameters.keySet().removeIf(
                 key -> key.startsWith("REPORT_"));
@@ -329,11 +354,20 @@ public final class DynamicJasperReportCompiler {
                         "footer"));
         String headerMode = str(table.get("headerMode"));
         if (headerMode == null) {
+            // Same legacy mapping as the flatten compiler:
+            // repeatHeader=false means FIRST, not NONE.
             headerMode = Boolean.FALSE.equals(
-                    table.get("repeatHeader")) ? "NONE" : "REPEAT";
+                    table.get("repeatHeader")) ? "FIRST" : "REPEAT";
         }
-        if ("FIRST".equals(headerMode)) {
-            throw unsupported("tiêu đề cột chỉ trang đầu");
+        boolean groupedHeader = !list(definition.get("groups"))
+                .isEmpty();
+        if ("FIRST".equals(headerMode) && groupedHeader) {
+            // Grouped column headers live in the group header
+            // band; moving only the flat column header to the
+            // title would strand the master block. Fail closed
+            // instead of printing the header on every page.
+            throw unsupported(
+                    "tiêu đề cột chỉ trang đầu khi có nhóm");
         }
         // With groups, column headers belong under each master
         // block (GroupLayout VALUE_IN_HEADER_WITH_HEADERS...), not
@@ -396,7 +430,8 @@ public final class DynamicJasperReportCompiler {
             djGroups.put(str(group.get("key")), djGroup);
             builder.addGroup(djGroup);
         }
-        applyFooter(builder, table, parsed, djByKey, masked);
+        applyFooter(builder, table, parsed, djByKey, djColumns,
+                masked);
         applyBands(builder, definition, table, djByKey, djGroups,
                 fieldByKey, masked);
         return builder.build();
@@ -756,15 +791,29 @@ public final class DynamicJasperReportCompiler {
                     map(table.get("groupFooterLabel"));
             String labelText = str(labelMap.get("text"));
             boolean labelPending = labelText != null;
-            for (Map<String, Object> column
-                    : list(table.get("columns"))) {
+            List<Map<String, Object>> authoredColumns =
+                    list(table.get("columns"));
+            int groupLabelSpan = labelMap.get("colSpan")
+                    instanceof Number n
+                    ? Math.max(0, n.intValue()) : 0;
+            for (int ci = 0; ci < authoredColumns.size(); ci++) {
+                Map<String, Object> column = authoredColumns.get(ci);
                 Map<String, Object> footer = map(
                         column.get("groupFooterExpression"));
-                if (footer.isEmpty()) {
-                    continue;
-                }
                 AbstractColumn dj = djByKey.get(str(column.get("key")));
                 if (dj == null) {
+                    continue;
+                }
+                if (footer.isEmpty()) {
+                    // Blank footer cell: tile the subtotal row
+                    // instead of leaving a borderless hole beside
+                    // or between the totals (same contract as the
+                    // grand footer and the flatten compiler).
+                    if (ci >= groupLabelSpan) {
+                        builder.addFooterVariable(dj,
+                                new BlankFooterExpression(),
+                                footerStyle(table, column));
+                    }
                     continue;
                 }
                 DJCalculation calculation = calculation(footer, masked, column);
@@ -794,6 +843,7 @@ public final class DynamicJasperReportCompiler {
                              Map<String, Object> table,
                              ReportTableLayout.Parsed parsed,
                              Map<String, AbstractColumn> djByKey,
+                             List<AbstractColumn> djColumns,
                              Set<String> masked) {
         String footerMode = str(table.get("footerMode"));
         boolean anyFooter = list(table.get("columns")).stream()
@@ -811,19 +861,62 @@ public final class DynamicJasperReportCompiler {
         if (label != null) {
             builder.setGrandTotalLegend(literal(label));
         }
-        for (Map<String, Object> column : list(table.get("columns"))) {
-            Map<String, Object> footer =
-                    map(column.get("footerExpression"));
-            if (footer.isEmpty()) {
+        Map<String, Map<String, Object>> columnByKey =
+                new LinkedHashMap<>();
+        for (Map<String, Object> column : parsed.columns()) {
+            columnByKey.putIfAbsent(str(column.get("key")), column);
+        }
+        var leaves = parsed.result().leaves();
+        int firstTotal = leaves.size();
+        for (int i = 0; i < leaves.size(); i++) {
+            Map<String, Object> column =
+                    columnByKey.get(leaves.get(i).key());
+            if (column != null && !map(column.get(
+                    "footerExpression")).isEmpty()) {
+                firstTotal = i;
+                break;
+            }
+        }
+        // Authored label span (leaf columns, STT included in the
+        // legend cell). DynamicJasper's legend spans up to the
+        // first footer variable, so blank variables on
+        // every non-total leaf at/after the span both tile the
+        // footer row (no borderless holes beside/between totals)
+        // and pin the legend to the authored span.
+        int labelSpan = labelMap.get("colSpan") instanceof Number n
+                ? Math.max(0, Math.min(n.intValue(), leaves.size()))
+                : label != null ? firstTotal : 0;
+        if (label == null && rowNumberEnabled(table)
+                && !djColumns.isEmpty()) {
+            builder.addGlobalFooterVariable(djColumns.get(0),
+                    new BlankFooterExpression(),
+                    footerStyle(table, null));
+        }
+        for (int i = 0; i < leaves.size(); i++) {
+            Map<String, Object> column =
+                    columnByKey.get(leaves.get(i).key());
+            if (column == null) {
                 continue;
             }
-            AbstractColumn dj = djByKey.get(str(column.get("key")));
+            Map<String, Object> footer =
+                    map(column.get("footerExpression"));
+            AbstractColumn dj = djByKey.get(leaves.get(i).key());
             if (dj == null) {
-                throw unsupported("tổng cuối bảng trên cột ẩn");
+                if (!footer.isEmpty()) {
+                    throw unsupported(
+                            "tổng cuối bảng trên cột ẩn");
+                }
+                continue;
             }
-            builder.addGlobalFooterVariable(dj,
-                    calculation(footer, masked, column),
-                    footerStyle(table, column));
+            if (!footer.isEmpty()) {
+                builder.addGlobalFooterVariable(dj,
+                        calculation(footer, masked, column),
+                        footerStyle(table, column));
+            } else if (i >= labelSpan) {
+                builder.addGlobalFooterVariable(dj,
+                        new BlankFooterExpression(),
+                        footerStyle(table, column));
+            }
         }
     }
 
@@ -1533,8 +1626,71 @@ public final class DynamicJasperReportCompiler {
      * authored note (BOTTOM group label) then sits exactly one row
      * below, giving detail -&gt; Cong -&gt; note with no overlap.
      */
+    /** Flat FIRST header: DynamicJasper only knows a repeating
+     *  column header, so the supplement layout moves that band
+     *  into the title (prints once) after layout. */
+    private static boolean firstPageHeader(
+            Map<String, Object> definition) {
+        Map<String, Object> tableElement = ReportTableEngine
+                .tableElement(definition,
+                        ReportTableEngine.DYNAMICJASPER);
+        if (tableElement == null
+                || !list(definition.get("groups")).isEmpty()) {
+            return false;
+        }
+        Map<String, Object> table = map(tableElement.get("table"));
+        String mode = str(table.get("headerMode"));
+        if (mode == null) {
+            mode = Boolean.FALSE.equals(table.get("repeatHeader"))
+                    ? "FIRST" : "REPEAT";
+        }
+        return "FIRST".equals(mode);
+    }
+
     static final class SupplementLayoutManager
             extends ClassicLayoutManager {
+
+        private final boolean firstPageHeader;
+
+        SupplementLayoutManager(boolean firstPageHeader) {
+            this.firstPageHeader = firstPageHeader;
+        }
+
+        @Override
+        public void applyLayout(JasperDesign design,
+                DynamicReport dynamicReport)
+                throws LayoutException {
+            super.applyLayout(design, dynamicReport);
+            if (!firstPageHeader) {
+                return;
+            }
+            JRBand columnHeader = design.getColumnHeader();
+            if (columnHeader == null
+                    || columnHeader.getHeight() <= 0) {
+                return;
+            }
+            JRBand title = design.getTitle();
+            int titleHeight = title == null ? 0 : title.getHeight();
+            JRDesignBand merged = new JRDesignBand();
+            merged.setHeight(titleHeight
+                    + columnHeader.getHeight());
+            if (title != null) {
+                merged.setSplitType(title.getSplitType());
+                for (JRElement element : title.getElements()) {
+                    merged.addElement((JRDesignElement)
+                            ((JRDesignElement) element).clone());
+                }
+            }
+            for (JRElement element
+                    : columnHeader.getElements()) {
+                JRDesignElement copy = (JRDesignElement)
+                        ((JRDesignElement) element).clone();
+                copy.setY(copy.getY() + titleHeight);
+                merged.addElement(copy);
+            }
+            design.setTitle(merged);
+            design.setColumnHeader(new JRDesignBand());
+        }
         @Override
         protected void layoutGroupVariables(DJGroup group,
                 JRDesignGroup jrGroup, int yOffset) {

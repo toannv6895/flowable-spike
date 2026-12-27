@@ -253,15 +253,35 @@ class ReportHeaderWrapColumnGroupsTest {
             }
         }
         assertEquals(4, headers.size(), headers.toString());
-        int height = headers.get(0).getHeight();
+        // Header rectangle tiles (slice C): uncovered leaves
+        // (itemName, note) span group row + leaf row, covered
+        // leaves (qty, amount) share the leaf row under the span.
+        // Every cell shares the header bottom; no hole above an
+        // uncovered leaf.
+        int top = headers.stream().mapToInt(JRPrintText::getY)
+                .min().orElse(0);
+        int bottom = headers.stream()
+                .mapToInt(h -> h.getY() + h.getHeight()).max()
+                .orElse(0);
         for (JRPrintText header : headers) {
-            assertEquals(height, header.getHeight(),
-                    "every header cell same height: "
-                            + header.getKey());
-            assertEquals(headers.get(0).getY(), header.getY());
+            assertEquals(bottom, header.getY() + header.getHeight(),
+                    "shared header bottom: " + header.getKey());
         }
-        assertTrue(height > 14,
-                "wrapped qty header grows the row: " + height);
+        var byKey = new java.util.HashMap<String, JRPrintText>();
+        headers.forEach(h -> byKey.put(h.getKey(), h));
+        assertEquals(top, byKey.get("thead:itemName").getY(),
+                "uncovered itemName spans group row");
+        assertEquals(top, byKey.get("thead:note").getY(),
+                "uncovered note spans group row");
+        assertEquals(byKey.get("thead:qty").getY(),
+                byKey.get("thead:amount").getY(),
+                "covered leaves share leaf row top");
+        assertEquals(byKey.get("thead:qty").getHeight(),
+                byKey.get("thead:amount").getHeight(),
+                "covered leaves share leaf row height");
+        assertTrue(byKey.get("thead:qty").getHeight() > 14,
+                "wrapped qty header grows the row: "
+                        + byKey.get("thead:qty").getHeight());
         String all = headers.stream()
                 .map(t -> String.valueOf(t.getFullText()))
                 .reduce("", (a, b) -> a + "|" + b);
@@ -272,9 +292,11 @@ class ReportHeaderWrapColumnGroupsTest {
         assertEquals(1, spans.size());
         assertTrue(String.valueOf(spans.get(0).getFullText())
                 .contains("Số liệu"), spans.get(0).getFullText());
-        // Group row sits directly above the leaf header row.
-        assertEquals(headers.get(0).getY(),
+        // Group row sits directly above the covered leaf row and
+        // level with the top of the uncovered leaves.
+        assertEquals(byKey.get("thead:qty").getY(),
                 spans.get(0).getY() + spans.get(0).getHeight());
+        assertEquals(top, spans.get(0).getY());
     }
 
     @Test

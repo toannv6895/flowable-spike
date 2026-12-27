@@ -37,7 +37,12 @@ import net.sf.jasperreports.engine.JasperFillManager;
 import net.sf.jasperreports.engine.JasperPrint;
 import net.sf.jasperreports.engine.JasperReport;
 import net.sf.jasperreports.engine.JRPrintPage;
+import net.sf.jasperreports.engine.JRLineBox;
+import net.sf.jasperreports.engine.JRPrintElement;
+import net.sf.jasperreports.engine.JRPrintFrame;
 import net.sf.jasperreports.engine.JRPrintText;
+import net.sf.jasperreports.engine.base.JRBasePrintElement;
+import net.sf.jasperreports.engine.type.ModeEnum;
 import net.sf.jasperreports.engine.JREmptyDataSource;
 import net.sf.jasperreports.engine.data.JRMapCollectionDataSource;
 import net.sf.jasperreports.engine.design.JasperDesign;
@@ -1043,6 +1048,8 @@ public final class JasperReportRenderer {
             int rowHeight = Math.max(note.getHeight(),
                     grand.getHeight());
             boolean changed = false;
+            net.sf.jasperreports.engine.JRPrintElement noteCopy = null;
+            int lastGrandIndex = -1;
             for (int i = 0; i < elements.size(); i++) {
                 if (elements.get(i) instanceof JRPrintText text
                         && Math.abs(text.getY() - grandY) <= 1) {
@@ -1051,15 +1058,37 @@ public final class JasperReportRenderer {
                     copy.setY(noteY);
                     copy.setHeight(rowHeight);
                     elements.set(i, copy);
+                    lastGrandIndex = i;
                     changed = true;
                 } else if (elements.get(i) == note) {
                     var copy = copyWithFontSize(print, note,
                             note.getFontSize());
-                    copy.setY(grandY);
+                    // Below the moved grand-total row, not at its
+                    // old y: the two rows can be closer than the
+                    // grand row height (blank footer cells grew
+                    // it), and swapping y verbatim overlapped the
+                    // note with the total.
+                    copy.setY(noteY + rowHeight);
                     copy.setHeight(rowHeight);
                     elements.set(i, copy);
+                    noteCopy = copy;
                     changed = true;
                 }
+            }
+            if (noteCopy != null && lastGrandIndex >= 0) {
+                // Keep stream order == visual order: exporters write
+                // elements in list order, and text extraction (and
+                // DOCX reading order) otherwise sees the deferred
+                // note before the grand total it now follows.
+                elements.remove(noteCopy);
+                int grandIndex = -1;
+                for (int i = 0; i < elements.size(); i++) {
+                    if (elements.get(i) instanceof JRPrintText text
+                            && Math.abs(text.getY() - noteY) <= 1) {
+                        grandIndex = i;
+                    }
+                }
+                elements.add(grandIndex + 1, noteCopy);
             }
             if (changed) {
                 page.setElements(elements);
@@ -1853,6 +1882,15 @@ public final class JasperReportRenderer {
                     exporter.exportReport();
                 }
                 case DOCX -> {
+                    // The DOCX grid exporter turns every print
+                    // frame into its own row: a native table
+                    // component (one frame per cell) exported as
+                    // one cell per row with no gridSpan/vMerge
+                    // structure. Unwrap borderless transparent
+                    // frames to their children at absolute
+                    // coordinates so the grid matches the print
+                    // geometry (same cells PDF/XLSX already see).
+                    unwrapPrintFramesForDocx(print);
                     JRDocxExporter exporter = new JRDocxExporter();
                     exporter.setExporterInput(
                             new SimpleExporterInput(print));
@@ -1865,11 +1903,24 @@ public final class JasperReportRenderer {
                     // their font metrics differ from fill metrics;
                     // flexible height lets the row grow (atLeast).
                     config.setFlexibleRowHeight(true);
+                    config.setFramesAsNestedTables(false);
                     exporter.setConfiguration(config);
                     exporter.exportReport();
                 }
             }
-            return out.toByteArray();
+            byte[] exported = out.toByteArray();
+            // Merged-cell border repair (column-group span,
+            // uncovered leaf header, footer label span): Excel
+            // needs the border on every cell of a merged range,
+            // Word must not draw the interior edge of a vertical
+            // merge. See ReportOfficeExportBorders.
+            return switch (format) {
+                case XLSX -> ReportOfficeExportBorders
+                        .fixXlsxMergedBorders(exported);
+                case DOCX -> ReportOfficeExportBorders
+                        .fixDocxMergedBorders(exported);
+                case PDF -> exported;
+            };
         } catch (OutputTooLarge tooLarge) {
             throw tooLarge;
         } catch (JRException | RuntimeException e) {
@@ -1884,6 +1935,57 @@ public final class JasperReportRenderer {
                 filled.virtualizer().cleanup();
             }
         }
+    }
+
+    private static void unwrapPrintFramesForDocx(
+            JasperPrint print) {
+        for (JRPrintPage page : print.getPages()) {
+            List<JRPrintElement> flat = new ArrayList<>();
+            unwrapElements(page.getElements(), 0, 0, flat);
+            page.setElements(flat);
+        }
+    }
+
+    private static void unwrapElements(
+            List<JRPrintElement> elements, int offsetX,
+            int offsetY, List<JRPrintElement> out) {
+        for (JRPrintElement element : elements) {
+            if (element instanceof JRPrintFrame frame
+                    && isBorderlessTransparent(frame)) {
+                unwrapElements(frame.getElements(),
+                        offsetX + frame.getX(),
+                        offsetY + frame.getY(), out);
+            } else {
+                if ((offsetX != 0 || offsetY != 0)
+                        && element instanceof JRBasePrintElement base) {
+                    base.setX(base.getX() + offsetX);
+                    base.setY(base.getY() + offsetY);
+                }
+                out.add(element);
+            }
+        }
+    }
+
+    private static boolean isBorderlessTransparent(
+            JRPrintFrame frame) {
+        if (frame.getMode() == ModeEnum.OPAQUE
+                && frame.getBackcolor() != null) {
+            return false;
+        }
+        JRLineBox box = frame.getLineBox();
+        if (box == null) {
+            return true;
+        }
+        return penWidth(box.getTopPen()) <= 0
+                && penWidth(box.getBottomPen()) <= 0
+                && penWidth(box.getLeftPen()) <= 0
+                && penWidth(box.getRightPen()) <= 0;
+    }
+
+    private static float penWidth(
+            net.sf.jasperreports.engine.base.JRBoxPen pen) {
+        return pen == null || pen.getLineWidth() == null ? 0f
+                : pen.getLineWidth();
     }
 
     /**

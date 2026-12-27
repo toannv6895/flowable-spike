@@ -2535,17 +2535,22 @@ public final class JasperDesignCompiler {
                     span.headerLines());
         }
         int[] depthY = new int[groupDepth];
+        int[] depthHeight = new int[groupDepth];
         int groupHeight = 0;
         for (int d = 0; d < groupDepth; d++) {
             depthY[d] = groupHeight;
-            groupHeight += Math.max(1, depthLines[d]) * groupRowHeight;
+            depthHeight[d] = Math.max(1, depthLines[d])
+                    * groupRowHeight;
+            groupHeight += depthHeight[d];
         }
         int headerLines = parsed.result().leaves().stream()
                 .mapToInt(ReportColumnLayout.Leaf::headerLines).max()
                 .orElse(1);
+        int totalHeaderHeight = groupHeight
+                + headerLines * rowHeight;
         JRDesignBand band = new JRDesignBand();
         band.setSplitType(rowSplitType(tableElement, "header"));
-        band.setHeight(groupHeight + headerLines * rowHeight);
+        band.setHeight(totalHeaderHeight);
         int originX = pt(lengthMm(map(tableElement.get("x"))));
         int sttWidth = pt(parsed.rowNumberMm());
         var leaves = parsed.result().leaves();
@@ -2553,10 +2558,13 @@ public final class JasperDesignCompiler {
         if (sttWidth > 0) {
             String text = str(map(map(tableElement.get("table"))
                     .get("rowNumber")).get("label"));
+            // STT is never covered by a column group: it spans
+            // the whole header rectangle (group rows + leaf row)
+            // so the rectangle tiles with no hole above it.
             JRDesignTextField label = stretchText(
                     text == null || text.isBlank() ? "STT" : text,
-                    originX, groupHeight, sttWidth,
-                    headerLines * rowHeight, "base", "CENTER", null,
+                    originX, 0, sttWidth,
+                    totalHeaderHeight, "base", "CENTER", null,
                     style.headerBold());
             label.setKey("thead:__stt");
             // Solved header row height is the row contract: a
@@ -2621,11 +2629,27 @@ public final class JasperDesignCompiler {
                                             parsed.cellPaddingMm()))
                     : str(column.get("label")) == null
                             ? "" : str(column.get("label"));
+            // Uncovered leaves (and leaves covered only by an
+            // outer group) start at the first group row that does
+            // not cover them and span down to the header bottom:
+            // the header rectangle tiles with no holes, and the
+            // span above covered leaves keeps its own bottom
+            // border above the child divider.
+            int coveredTop = 0;
+            for (ReportColumnLayout.Span span
+                    : parsed.result().spans()) {
+                if (leaf.xMm() >= span.xMm() - 0.01
+                        && leaf.xMm() + leaf.widthMm()
+                                <= span.xMm() + span.widthMm()
+                                        + 0.01) {
+                    coveredTop += depthHeight[span.depth()];
+                }
+            }
             JRDesignTextField label = stretchText(
                     headerText,
-                    cell.x(), groupHeight, cell.width(),
-                    headerLines * rowHeight, "base", headerAlign, null,
-                    style.headerBold());
+                    cell.x(), coveredTop, cell.width(),
+                    totalHeaderHeight - coveredTop, "base",
+                    headerAlign, null, style.headerBold());
             if ("SCALE_FONT".equals(wrap)) {
                 label.setTextAdjust(
                         net.sf.jasperreports.engine.type.TextAdjustEnum
@@ -2828,8 +2852,12 @@ public final class JasperDesignCompiler {
         if (labelSpan > 0) {
             double coveredMm = leaves.subList(0, labelSpan).stream()
                     .mapToDouble(ReportColumnLayout.Leaf::widthMm).sum();
-            CellGeom cell = geom(originX, 0, 0,
-                    parsed.rowNumberMm() + coveredMm);
+            // Width lands exactly on the next leaf boundary
+            // (sttWidth + pt(coveredMm), the same cumulative
+            // rounding geom() gives that leaf); pt(STT + covered)
+            // drifted 1pt and overlapped the next footer cell.
+            CellGeom cell = new CellGeom(originX,
+                    sttWidth + pt(coveredMm));
             JRDesignTextField label = labelExpression == null
                     ? stretchText(
                             labelText == null ? "" : labelText,
@@ -4429,21 +4457,52 @@ public final class JasperDesignCompiler {
         return "$V{" + name + "}";
     }
 
+    /** Solved native header geometry: one height per column-group
+     *  depth plus the leaf row. Every root-to-leaf stack sums to
+     *  {@code totalHeight} (uncovered leaves/STT take the whole
+     *  stack), which is what the table component validates and
+     *  what tiles the header rectangle with no holes. */
+    private record NativeHeaderGeometry(int[] depthHeights,
+            int totalHeight) {
+    }
+
+    private NativeHeaderGeometry nativeHeaderGeometry(
+            Map<String, Object> table,
+            ReportTableLayout.Parsed parsed) {
+        int groupDepth = parsed.result().spans().stream()
+                .mapToInt(span -> span.depth() + 1).max().orElse(0);
+        int[] depthLines = new int[groupDepth];
+        for (ReportColumnLayout.Span span
+                : parsed.result().spans()) {
+            depthLines[span.depth()] = Math.max(
+                    depthLines[span.depth()], span.headerLines());
+        }
+        int groupRowHeight = rowHeightPt(table, "groupHeader");
+        int[] depthHeights = new int[groupDepth];
+        int total = 0;
+        for (int d = 0; d < groupDepth; d++) {
+            depthHeights[d] = Math.max(1, depthLines[d])
+                    * groupRowHeight;
+            total += depthHeights[d];
+        }
+        int headerLines = parsed.result().leaves().stream()
+                .mapToInt(ReportColumnLayout.Leaf::headerLines)
+                .max().orElse(1);
+        total += headerLines * rowHeightPt(table, "header");
+        return new NativeHeaderGeometry(depthHeights, total);
+    }
+
     private DesignCell nativeHeaderCell(Ctx ctx,
                                         Map<String, Object> table,
                                         TableStyle style,
                                         NativeNode node,
                                         int leafCount,
-                                        ReportTableLayout.Parsed parsed) {
-        int rowHeight = rowHeightPt(table, "header");
-        int groupRowHeight = rowHeightPt(table, "groupHeader");
-        int headerLines = parsed.result().leaves().stream()
-                .mapToInt(ReportColumnLayout.Leaf::headerLines).max()
-                .orElse(1);
+                                        ReportTableLayout.Parsed parsed,
+                                        NativeHeaderGeometry geometry,
+                                        int coveredAbove) {
         if (node.span() != null) {
             ReportColumnLayout.Span span = node.span();
-            int height = Math.max(1, span.headerLines())
-                    * groupRowHeight;
+            int height = geometry.depthHeights()[span.depth()];
             String text = "ELLIPSIS".equals(span.headerWrapMode())
                     ? ellipsizeLabel(span.label(), span.widthMm(),
                             parsed.cellPaddingMm())
@@ -4462,7 +4521,7 @@ public final class JasperDesignCompiler {
                     node.start() == 0, node.end() >= leafCount);
             return nativeCell(label, height);
         }
-        int height = headerLines * rowHeight;
+        int height = geometry.totalHeight() - coveredAbove;
         if (node.leaf() == null) {
             String text = str(map(map(table.get("table"))
                     .get("rowNumber")).get("label"));
@@ -4838,10 +4897,22 @@ public final class JasperDesignCompiler {
                                     TableStyle style, NativeNode node,
                                     int leafCount,
                                     ReportTableLayout.Parsed parsed,
-                                    String headerMode) {
+                                    String headerMode,
+                                    NativeHeaderGeometry geometry,
+                                    int coveredAbove,
+                                    int coveredLevels) {
         if (node.span() != null || node.isLeaf()) {
             DesignCell cell = nativeHeaderCell(ctx, table, style,
-                    node, leafCount, parsed);
+                    node, leafCount, parsed, geometry,
+                    coveredAbove);
+            // The table component derives one row height per
+            // header level; a leaf not covered by every group
+            // level must declare the rowSpan it visually spans
+            // (uncovered leaf/STT: all levels), or validation
+            // compares its full height against a single level.
+            int levels = geometry.depthHeights().length + 1;
+            cell.setRowSpan(node.span() != null ? 1
+                    : Math.max(1, levels - coveredLevels));
             if ("FIRST".equals(headerMode)) {
                 node.column().setTableHeader(cell);
             } else if (nativeColumnHeaderGroup != null) {
@@ -4851,9 +4922,14 @@ public final class JasperDesignCompiler {
                 node.column().setColumnHeader(cell);
             }
         }
+        int childCoveredAbove = coveredAbove + (node.span() != null
+                ? geometry.depthHeights()[node.span().depth()] : 0);
+        int childCoveredLevels = coveredLevels
+                + (node.span() != null ? 1 : 0);
         for (NativeNode child : node.children()) {
             nativeAssignHeader(ctx, table, style, child, leafCount,
-                    parsed, headerMode);
+                    parsed, headerMode, geometry,
+                    childCoveredAbove, childCoveredLevels);
         }
     }
 
@@ -5057,10 +5133,13 @@ public final class JasperDesignCompiler {
             top = List.of(root);
         }
         String headerMode = headerMode(table);
+        NativeHeaderGeometry headerGeometry =
+                nativeHeaderGeometry(table, parsed);
         for (NativeNode node : top) {
             if (!"NONE".equals(headerMode)) {
                 nativeAssignHeader(ctx, table, style, node,
-                        leafCount, parsed, headerMode);
+                        leafCount, parsed, headerMode,
+                        headerGeometry, 0, 0);
             }
             nativeAssignDetail(ctx, table, style, node, leafCount,
                     parsed, detailStyle);
@@ -5186,7 +5265,8 @@ public final class JasperDesignCompiler {
         component.setY(0);
         component.setWidth(totalWidth);
         component.setHeight(Math.max(1,
-                rowHeightPt(table, "header")
+                ("NONE".equals(headerMode) ? 0
+                        : headerGeometry.totalHeight())
                         + rowHeightPt(table, "detail")
                         + rowHeightPt(table, "footer")));
         component.setStretchType(StretchTypeEnum.CONTAINER_HEIGHT);
@@ -5235,18 +5315,17 @@ public final class JasperDesignCompiler {
                                         + " lát spike");
                     }
                     JRDesignBand jr = new JRDesignBand();
+                    var component = nativeTableComponent(ctx,
+                            definition, nativeTableElement);
+                    // Band height is the component's own solved
+                    // height (full header stack + detail +
+                    // footer); a single header row here left the
+                    // component reaching outside the band whenever
+                    // column groups or wrapped headers grew it.
                     jr.setHeight(Math.max(1,
-                            rowHeightPt(nativeTableElement,
-                                    "header")
-                                    + rowHeightPt(
-                                            nativeTableElement,
-                                            "detail")
-                                    + rowHeightPt(
-                                            nativeTableElement,
-                                            "footer")));
+                            component.getHeight()));
                     jr.setSplitType(SplitTypeEnum.STRETCH);
-                    jr.addElement(nativeTableComponent(ctx,
-                            definition, nativeTableElement));
+                    jr.addElement(component);
                     ((JRDesignSection) design.getDetailSection())
                             .addBand(jr);
                 }
