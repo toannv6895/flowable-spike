@@ -34,7 +34,8 @@ public final class ReportGateTrace {
     private static final Set<String> HEADER_LABELS = Set.of(
             "Tên hàng", "Mã hàng", "Số lượng", "Thành tiền",
             "Ghi chú dòng", "Đơn giá", "Đơn vị tính", "STT",
-            "Thuế GTGT", "Tiền thuế GTGT", "Thuế suất");
+            "Thuế GTGT", "Tiền thuế GTGT", "Thuế suất",
+            "Tổng dòng");
 
     private ReportGateTrace() {
     }
@@ -232,6 +233,16 @@ public final class ReportGateTrace {
         }
         if (rowGroupTotal) {
             return "GROUP_TOTAL";
+        }
+        // Authored SUMMARY closing (Tổng thanh toán /
+        // amount-words / Ghi chú / chữ ký) traces as SUMMARY,
+        // after the Cộng/Tổng cộng footer row above it
+        // (RG-ORD-001). Classifying it DETAIL/GROUP_NOTE hid
+        // the invoice-C order defect from the gate. Footer-row
+        // cells merged into the summary band already returned
+        // a total role above.
+        if ("SUMMARY".equals(t.bandType())) {
+            return "SUMMARY";
         }
         if (text.startsWith("Ghi chú:")) {
             return "GROUP_NOTE";

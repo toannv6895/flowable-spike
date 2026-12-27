@@ -198,7 +198,7 @@ class ReportP0IntegrateRegressionTest {
     }
 
     @Test
-    void pageHeaderAboveColumnHeaderAndSummaryAboveTotal()
+    void pageHeaderAboveColumnHeaderAndTotalAboveSummary()
             throws Exception {
         JasperPrint print = new JasperReportRenderer().fill(
                 tableDef("p0-overlap", Map.of("repeatHeader", true),
@@ -219,8 +219,13 @@ class ReportP0IntegrateRegressionTest {
                 "page header must not overlap column header: "
                         + pageHeader.getY() + "+" + pageHeader.getHeight()
                         + " vs " + columnHeader.getY());
-        assertTrue(summary.getY() + summary.getHeight() <= total.getY(),
-                "summary must not overlap table total");
+        // Closing order (RG-ORD-001, designer E2E invoice C):
+        // table footer total first, authored SUMMARY closing
+        // below it, never overlapping.
+        assertTrue(total.getY() + total.getHeight() <= summary.getY(),
+                "table total must sit above summary closing: "
+                        + total.getY() + "+" + total.getHeight()
+                        + " vs " + summary.getY());
     }
 
     private static Map<String, Object> variable(String key, String calc,

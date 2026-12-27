@@ -1538,13 +1538,16 @@ class ReportPaginationQa20261225Test {
             }
             assertTrue(summary != null && total != null,
                     "thieu summary/total spacing=" + spacing);
-            int gap = total.getY()
-                    - (summary.getY() + summary.getHeight());
+            // Closing order (RG-ORD-001): footer total above
+            // the authored SUMMARY closing; footerSpacingMm
+            // must not make them overlap.
+            int gap = summary.getY()
+                    - (total.getY() + total.getHeight());
             System.out.printf(
                     "SPACING footerSpacingMm=%.0f gapPt=%d summaryY=%d totalY=%d%n",
                     spacing, gap, summary.getY(), total.getY());
             assertTrue(gap >= 0,
-                    "footer de len summary spacing=" + spacing);
+                    "summary de len footer spacing=" + spacing);
             assertNoOverlap(p, "spacing " + spacing);
         }
     }

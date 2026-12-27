@@ -3115,6 +3115,39 @@ public final class JasperDesignCompiler {
     }
 
     /**
+     * Stacks an authored closing band under a synthetic row
+     * (table footer / deferred note). Unlike {@link #mergeBelow},
+     * whose below band is a synthetic header/footer row anchored
+     * to the band bottom, the authored band keeps its own split
+     * policy (SUMMARY PREVENT keeps Cộng with its closing) and
+     * its elements FLOAT: anchoring a page-break / crosstab /
+     * signature closing to the band bottom starved the crosstab
+     * of space when the footer moved above it.
+     */
+    private JRDesignBand mergeAuthoredBelow(JRDesignBand existing,
+                                           JRDesignBand authored) {
+        int offset = existing.getHeight();
+        authored.setHeight(offset + authored.getHeight());
+        for (Object element : authored.getElements()) {
+            JRDesignElement jr = (JRDesignElement) element;
+            jr.setY(jr.getY() + offset);
+            jr.setPositionType(PositionTypeEnum.FLOAT);
+        }
+        for (Object element : existing.getElements()) {
+            authored.addElement((JRDesignElement) element);
+        }
+        // Draw/document order must match visual order, as in
+        // mergeBelow: Cộng precedes the authored closing in
+        // PDF/DOCX extraction order too.
+        authored.getChildren().sort(java.util.Comparator
+                .comparingInt(child -> child instanceof JRDesignElement e
+                        ? e.getY() : 0)
+                .thenComparingInt(child -> child instanceof JRDesignElement e
+                        ? e.getX() : 0));
+        return authored;
+    }
+
+    /**
      * REPEAT (every page), FIRST (first page only) or NONE. The legacy
      * boolean maps repeatHeader=false to FIRST; headerMode wins when
      * declared. Unknown modes fail closed.
@@ -3136,7 +3169,7 @@ public final class JasperDesignCompiler {
 
     /** SUMMARY (grand total once, default), PAGE (footer row repeats
      *  on every page) or NONE (authored summary band carries the
-     *  total; no auto footer row is merged under it). */
+     *  total; no auto footer row is merged into it). */
     private String footerMode(Map<String, Object> tableElement) {
         String mode = str(map(tableElement.get("table"))
                 .get("footerMode"));
@@ -3174,22 +3207,20 @@ public final class JasperDesignCompiler {
         }
         JRDesignBand footer = tableFooterBand(ctx, table, false,
                 null);
-        boolean aggregate = java.util.Arrays.stream(
-                        existing.getElements())
-                .anyMatch(e -> e instanceof JRDesignChart)
-                && java.util.Arrays.stream(existing.getElements())
-                        .noneMatch(e -> e instanceof JRDesignCrosstab);
-        // A chart in SUMMARY must not split the table
-        // from its grand-total row: footer first, then the
-        // authored summary aggregate. Plain authored summary
-        // text keeps its authored order before the footer.
-        // The deferred final group note always sits immediately
-        // after the grand total: Cộng -> Tổng cộng -> Ghi chú.
+        // Closing order (RG-ORD-001): the table footer stays
+        // with the table, immediately after the last detail
+        // row; the authored SUMMARY band is the closing after
+        // it (Tổng thanh toán -> amount-words/Ghi chú -> chữ
+        // ký, or a chart/crosstab aggregate). Merging the
+        // authored band above the footer printed Cộng after
+        // the signature on multi-page invoices (designer E2E
+        // invoice C, 2026-12-27). The deferred final group
+        // note sits immediately after the grand total, before
+        // the authored closing: Cộng -> Tổng cộng -> Ghi chú.
         JRDesignBand note = deferredFinalNoteBand(ctx, table);
         JRDesignBand closing = note == null ? footer
                 : mergeBelow(footer, note);
-        return aggregate ? mergeBelow(closing, existing)
-                : mergeBelow(existing, closing);
+        return mergeAuthoredBelow(closing, existing);
     }
 
     /** Closing-order contract (2026-12-27): an authored
@@ -5289,11 +5320,16 @@ public final class JasperDesignCompiler {
                 case "PAGE_FOOTER" -> design.setPageFooter(
                         nativeFreeBand(ctx, band));
                 case "SUMMARY" -> {
+                    // Same closing order as FLATTEN: the native
+                    // table footer (Cộng) prints inside the
+                    // detail component, then the deferred final
+                    // group note, then the authored SUMMARY
+                    // closing (Tổng/Ghi chú/chữ ký).
                     JRDesignBand summary = nativeFreeBand(ctx, band);
                     JRDesignBand note = deferredFinalNoteBand(ctx,
                             nativeTableElement, true);
                     design.setSummary(note == null ? summary
-                            : mergeBelow(note, summary));
+                            : mergeAuthoredBelow(note, summary));
                 }
                 case "NO_DATA" -> design.setNoData(
                         nativeFreeBand(ctx, band));
