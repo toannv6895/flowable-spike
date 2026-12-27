@@ -35,8 +35,16 @@ class Finding:
 def dec(value: Any) -> Decimal | None:
     if value is None:
         return None
+    text = str(value).strip()
+    # Vietnamese print format 1.260.000 / 1.260.000,50: dot groups
+    # thousands, comma is the decimal mark. Plain 1260000.50 and
+    # 1,260,000 keep their existing meaning.
+    if re.fullmatch(r"-?\d{1,3}(\.\d{3})+(,\d+)?", text):
+        text = text.replace(".", "").replace(",", ".")
+    else:
+        text = text.replace(",", "")
     try:
-        return Decimal(str(value).replace(",", ""))
+        return Decimal(text)
     except (InvalidOperation, ValueError):
         return None
 
@@ -106,8 +114,10 @@ def check_overlap(trace: dict[str, Any], out: list[Finding]) -> None:
 
 ROLE_ORDER = {
     "PAGE_HEADER": 0, "TITLE": 1, "MASTER_BLOCK": 2,
-    "COLUMN_HEADER": 3, "DETAIL": 4, "GROUP_TOTAL": 5,
-    "GRAND_TOTAL": 6, "GROUP_NOTE": 7, "SUMMARY": 8,
+    "COLUMN_HEADER": 3, "BROUGHT_FORWARD": 3.5, "DETAIL": 4,
+    "CARRY_FORWARD": 4.5, "GROUP_TOTAL": 5,
+    "GRAND_TOTAL": 6, "AMOUNT_IN_WORDS": 6.5, "GROUP_NOTE": 7,
+    "SUMMARY": 8, "SIGNATURE": 8.5,
     "PAGE_FOOTER": 9,
 }
 
@@ -589,11 +599,620 @@ def check_fonts(trace: dict[str, Any], out: list[Finding]) -> None:
                 page_no, str(el.get("id"))))
 
 
+def _required_dec(entry: dict[str, Any], field: str, rule: str,
+                  out: list[Finding], where: str) -> Decimal | None:
+    value = dec(entry.get(field))
+    if value is None:
+        out.append(Finding(
+            rule, "critical",
+            f"{where}: missing/unparseable {field}="
+            f"{entry.get(field)!r} (fail-closed, no silent skip)"))
+    return value
+
+
+def check_carried_forward(trace: dict[str, Any],
+                          out: list[Finding]) -> None:
+    """RG-CAR-001: Cộng chuyển trang / mang sang khớp luỹ kế.
+
+    pageCarry[] per printed page: cumulativeDetailTotal is the
+    running detail sum up to and including that page;
+    carriedForwardTotal (Cộng chuyển sang trang sau, every page but
+    the last) must equal it, broughtForwardTotal (Cộng trang trước
+    chuyển sang, every page but the first) must equal the previous
+    page's carried/cumulative, and the final cumulative must equal
+    the oracle grand total. A CARRY_FORWARD/BROUGHT_FORWARD element
+    without the pageCarry contract fails closed.
+    """
+    carry = trace.get("pageCarry")
+    roles = {str(el.get("role")) for _, el in elements(trace)}
+    if carry is None:
+        if roles & {"CARRY_FORWARD", "BROUGHT_FORWARD"}:
+            out.append(Finding(
+                "RG-CAR-001", "critical",
+                "Carry-forward row rendered but trace has no "
+                "pageCarry contract to verify it against"))
+        return
+    entries = sorted(carry, key=lambda e: int(e.get("page", 0)))
+    prev_cumulative: Decimal | None = None
+    for i, entry in enumerate(entries):
+        page_no = int(entry.get("page", 0))
+        where = f"pageCarry page {page_no}"
+        cumulative = _required_dec(entry, "cumulativeDetailTotal",
+                                   "RG-CAR-001", out, where)
+        if i > 0:
+            brought = _required_dec(entry, "broughtForwardTotal",
+                                    "RG-CAR-001", out, where)
+            if (brought is not None and prev_cumulative is not None
+                    and brought != prev_cumulative):
+                out.append(Finding(
+                    "RG-CAR-001", "critical",
+                    f"{where}: brought-forward {brought} != previous "
+                    f"page cumulative {prev_cumulative}", page_no))
+        if i < len(entries) - 1:
+            carried = _required_dec(entry, "carriedForwardTotal",
+                                    "RG-CAR-001", out, where)
+            if (carried is not None and cumulative is not None
+                    and carried != cumulative):
+                out.append(Finding(
+                    "RG-CAR-001", "critical",
+                    f"{where}: carried-forward {carried} != page "
+                    f"cumulative {cumulative}", page_no))
+        elif entry.get("carriedForwardTotal") is not None and \
+                cumulative is not None and \
+                dec(entry["carriedForwardTotal"]) != cumulative:
+            out.append(Finding(
+                "RG-CAR-001", "critical",
+                f"{where}: last page carries forward "
+                f"{entry['carriedForwardTotal']} != cumulative "
+                f"{cumulative}", page_no))
+        prev_cumulative = cumulative
+    oracle = dec(trace.get("oracleGrandTotal"))
+    if entries and oracle is not None \
+            and prev_cumulative is not None \
+            and prev_cumulative != oracle:
+        out.append(Finding(
+            "RG-CAR-001", "critical",
+            f"Final cumulative {prev_cumulative} != oracle grand "
+            f"total {oracle}"))
+
+
+def check_balances(trace: dict[str, Any], out: list[Finding]) -> None:
+    """RG-BAL-001: số dư đầu + phát sinh = số dư cuối; B01 cân đối.
+
+    balances[] entries are either signed {opening, increase,
+    decrease, closing} or ledger debit/credit {openingDebit,
+    openingCredit, debit, credit, closingDebit, closingCredit}
+    (S03b sổ cái: closing net = opening net + debit - credit).
+    balanceSheet {totalAssets, totalLiabilities, totalEquity} must
+    balance: assets = liabilities + equity (B01-DN).
+    """
+    for entry in trace.get("balances", []):
+        where = f"balance {entry.get('key') or entry.get('account')}"
+        if any(k in entry for k in ("openingDebit", "debit",
+                                    "closingDebit")):
+            vals = {f: _required_dec(entry, f, "RG-BAL-001", out,
+                                     where)
+                    for f in ("openingDebit", "openingCredit",
+                              "debit", "credit", "closingDebit",
+                              "closingCredit")}
+            if None not in vals.values():
+                want = (vals["openingDebit"] - vals["openingCredit"]
+                        + vals["debit"] - vals["credit"])
+                got = vals["closingDebit"] - vals["closingCredit"]
+                if got != want:
+                    out.append(Finding(
+                        "RG-BAL-001", "critical",
+                        f"{where}: closing net {got} != opening net "
+                        f"+ debit - credit {want}"))
+        else:
+            vals = {f: _required_dec(entry, f, "RG-BAL-001", out,
+                                     where)
+                    for f in ("opening", "increase", "decrease",
+                              "closing")}
+            if None not in vals.values():
+                want = (vals["opening"] + vals["increase"]
+                        - vals["decrease"])
+                if vals["closing"] != want:
+                    out.append(Finding(
+                        "RG-BAL-001", "critical",
+                        f"{where}: closing {vals['closing']} != "
+                        f"opening + increase - decrease {want}"))
+    sheet = trace.get("balanceSheet")
+    if sheet is not None:
+        vals = {f: _required_dec(sheet, f, "RG-BAL-001", out,
+                                 "balanceSheet")
+                for f in ("totalAssets", "totalLiabilities",
+                          "totalEquity")}
+        if None not in vals.values() and vals["totalAssets"] != \
+                vals["totalLiabilities"] + vals["totalEquity"]:
+            out.append(Finding(
+                "RG-BAL-001", "critical",
+                f"B01 not balanced: assets {vals['totalAssets']} "
+                f"!= liabilities {vals['totalLiabilities']} + "
+                f"equity {vals['totalEquity']}"))
+
+
+def check_crosstabs(trace: dict[str, Any],
+                    out: list[Finding]) -> None:
+    """RG-XTB-001: crosstab tổng hàng = tổng cột = grand total.
+
+    crosstabs[] {rowTotals[], columnTotals[], grandTotal} and,
+    when cells[][] is emitted, every row/column of cells must sum
+    to its declared total (a swapped/dropped cell cannot hide
+    behind matching margins alone).
+    """
+    for xt in trace.get("crosstabs", []):
+        where = f"crosstab {xt.get('key')}"
+        rows = [dec(v) for v in xt.get("rowTotals", [])]
+        cols = [dec(v) for v in xt.get("columnTotals", [])]
+        grand = _required_dec(xt, "grandTotal", "RG-XTB-001", out,
+                              where)
+        if None in rows or None in cols or not rows or not cols:
+            out.append(Finding(
+                "RG-XTB-001", "critical",
+                f"{where}: rowTotals/columnTotals missing or "
+                "unparseable (fail-closed)"))
+            continue
+        if sum(rows) != sum(cols) or \
+                (grand is not None and sum(rows) != grand):
+            out.append(Finding(
+                "RG-XTB-001", "critical",
+                f"{where}: sum(rowTotals)={sum(rows)} "
+                f"sum(columnTotals)={sum(cols)} grand={grand}"))
+        cells = xt.get("cells")
+        if cells is not None:
+            grid = [[dec(v) for v in row] for row in cells]
+            if len(grid) != len(rows) or any(
+                    len(r) != len(cols) or None in r for r in grid):
+                out.append(Finding(
+                    "RG-XTB-001", "critical",
+                    f"{where}: cells shape does not match "
+                    f"{len(rows)}x{len(cols)} margins"))
+                continue
+            for i, row in enumerate(grid):
+                if sum(row) != rows[i]:
+                    out.append(Finding(
+                        "RG-XTB-001", "critical",
+                        f"{where}: cells row {i} sums {sum(row)} "
+                        f"!= rowTotal {rows[i]}"))
+            for j in range(len(cols)):
+                col_sum = sum(grid[i][j] for i in range(len(grid)))
+                if col_sum != cols[j]:
+                    out.append(Finding(
+                        "RG-XTB-001", "critical",
+                        f"{where}: cells column {j} sums {col_sum} "
+                        f"!= columnTotal {cols[j]}"))
+
+
+def check_aging(trace: dict[str, Any], out: list[Finding]) -> None:
+    """RG-AGE-001: aging bucket tổng = tổng phải thu.
+
+    aging {buckets[{key, amount}], totalReceivable}: bucket sum
+    must equal the receivable total exactly; a negative bucket is
+    a defect (overdue buckets never net against current).
+    """
+    aging = trace.get("aging")
+    if aging is None:
+        return
+    total = _required_dec(aging, "totalReceivable", "RG-AGE-001",
+                          out, "aging")
+    buckets = aging.get("buckets") or []
+    if not buckets:
+        out.append(Finding(
+            "RG-AGE-001", "critical",
+            "aging declared with no buckets (fail-closed)"))
+        return
+    amounts = []
+    for bucket in buckets:
+        amount = _required_dec(bucket, "amount", "RG-AGE-001", out,
+                               f"aging bucket {bucket.get('key')}")
+        if amount is not None:
+            amounts.append(amount)
+            if amount < 0:
+                out.append(Finding(
+                    "RG-AGE-001", "critical",
+                    f"aging bucket {bucket.get('key')} is negative: "
+                    f"{amount}"))
+    if total is not None and len(amounts) == len(buckets) \
+            and sum(amounts) != total:
+        out.append(Finding(
+            "RG-AGE-001", "critical",
+            f"aging buckets sum {sum(amounts)} != total receivable "
+            f"{total}"))
+
+
+_VI_DIGITS = ("không", "một", "hai", "ba", "bốn", "năm", "sáu",
+              "bảy", "tám", "chín")
+_VI_SCALES = ("", "nghìn", "triệu", "tỷ", "nghìn tỷ", "triệu tỷ",
+              "tỷ tỷ")
+
+
+def _vi_three_digits(group: int, has_higher: bool) -> str:
+    hundreds, rest = divmod(group, 100)
+    tens, unit = divmod(rest, 10)
+    parts: list[str] = []
+    if hundreds:
+        parts.append(f"{_VI_DIGITS[hundreds]} trăm")
+    elif has_higher and rest:
+        parts.append("không trăm")
+    if tens == 0:
+        if unit and (hundreds or has_higher):
+            parts.append(f"lẻ {_VI_DIGITS[unit]}")
+        elif unit:
+            parts.append(_VI_DIGITS[unit])
+    elif tens == 1:
+        parts.append("mười")
+        if unit == 5:
+            parts.append("lăm")
+        elif unit:
+            parts.append(_VI_DIGITS[unit])
+    else:
+        parts.append(f"{_VI_DIGITS[tens]} mươi")
+        if unit == 1:
+            parts.append("mốt")
+        elif unit == 5:
+            parts.append("lăm")
+        elif unit:
+            parts.append(_VI_DIGITS[unit])
+    return " ".join(parts)
+
+
+def vi_amount_words(amount: Decimal) -> str:
+    """Canonical Vietnamese reading of an amount (no currency)."""
+    if amount == 0:
+        return "không"
+    sign = "âm " if amount < 0 else ""
+    amount = abs(amount)
+    whole = int(amount)
+    fraction = amount - whole
+    groups = []
+    rest = whole
+    while rest:
+        groups.append(rest % 1000)
+        rest //= 1000
+    parts = []
+    for i in range(len(groups) - 1, -1, -1):
+        if groups[i]:
+            words = _vi_three_digits(groups[i], i < len(groups) - 1)
+            parts.append(f"{words} {_VI_SCALES[i]}".strip())
+    text = sign + (" ".join(parts) if parts else "không")
+    if fraction:
+        digits = format(fraction.normalize(), "f").split(".")[1]
+        text += " phẩy " + " ".join(_VI_DIGITS[int(d)]
+                                     for d in digits)
+    return text
+
+
+def _normalize_words(text: str) -> str:
+    text = re.sub(r"[.,:;()\[\]]", " ", str(text).lower())
+    text = " ".join(text.split())
+    text = re.sub(r"^bằng chữ\s*", "", text)
+    text = re.sub(r"\s*(đồng chẵn|đồng|vnđ|vnd)$", "", text)
+    # Accepted regional/variant readings of the same number.
+    text = text.replace("ngàn", "nghìn").replace("linh", "lẻ")
+    text = text.replace("mươi tư", "mươi bốn")
+    return text.strip()
+
+
+def check_amount_in_words(trace: dict[str, Any],
+                          out: list[Finding]) -> None:
+    """RG-AMW-001: số tiền bằng chữ khớp tổng số.
+
+    amountInWords {amount, words}: words must be the canonical
+    Vietnamese reading of amount (variant ngàn/linh/mươi tư and a
+    trailing đồng/đồng chẵn accepted), and amount must equal the
+    oracle grand total when one is declared. An AMOUNT_IN_WORDS
+    element without the contract fails closed.
+    """
+    entry = trace.get("amountInWords")
+    if entry is None:
+        if any(el.get("role") == "AMOUNT_IN_WORDS"
+               for _, el in elements(trace)):
+            out.append(Finding(
+                "RG-AMW-001", "critical",
+                "Amount-in-words rendered but trace has no "
+                "amountInWords contract to verify it against"))
+        return
+    amount = _required_dec(entry, "amount", "RG-AMW-001", out,
+                           "amountInWords")
+    oracle = dec(trace.get("oracleGrandTotal"))
+    if amount is not None and oracle is not None and amount != oracle:
+        out.append(Finding(
+            "RG-AMW-001", "critical",
+            f"amountInWords amount {amount} != oracle grand total "
+            f"{oracle}"))
+    if amount is not None:
+        want = vi_amount_words(amount)
+        got = _normalize_words(entry.get("words", ""))
+        if got != want:
+            out.append(Finding(
+                "RG-AMW-001", "critical",
+                f"Amount in words {entry.get('words')!r} does not "
+                f"read as {amount}: expected {want!r}"))
+
+
+def _payload_fields(payload: str) -> dict[str, str] | None:
+    text = str(payload).strip()
+    try:
+        parsed = json.loads(text)
+    except (ValueError, TypeError):
+        parsed = None
+    if isinstance(parsed, dict):
+        return {str(k): str(v) for k, v in parsed.items()}
+    fields: dict[str, str] = {}
+    for pair in re.split(r"[;|]", text):
+        if "=" in pair:
+            key, value = pair.split("=", 1)
+            fields[key.strip()] = value.strip()
+    return fields or None
+
+
+def check_codes(trace: dict[str, Any], out: list[Finding]) -> None:
+    """RG-QR-001: QR/barcode payload decode khớp chứng từ.
+
+    codes[] {id, kind QR|BARCODE, decodedPayload, expectedPayload}
+    and/or expectedFields {invoiceNo, taxCode, total, ...}: the
+    adapter must decode the rendered code back; an undecodable or
+    missing payload, a payload differing from expected, or a field
+    (số hoá đơn/MST/tổng tiền) differing from the document fails.
+    """
+    for code in trace.get("codes", []):
+        where = f"code {code.get('id')} ({code.get('kind')})"
+        decoded = code.get("decodedPayload")
+        if not decoded:
+            out.append(Finding(
+                "RG-QR-001", "critical",
+                f"{where}: rendered code did not decode "
+                "(missing decodedPayload, fail-closed)"))
+            continue
+        expected = code.get("expectedPayload")
+        if expected is not None and str(decoded) != str(expected):
+            out.append(Finding(
+                "RG-QR-001", "critical",
+                f"{where}: decoded payload {decoded!r} != expected "
+                f"{expected!r}"))
+        want_fields = code.get("expectedFields") or {}
+        if want_fields:
+            got_fields = _payload_fields(str(decoded))
+            if got_fields is None:
+                out.append(Finding(
+                    "RG-QR-001", "critical",
+                    f"{where}: payload is not structured, cannot "
+                    "verify document fields"))
+                continue
+            for key, want in want_fields.items():
+                got = got_fields.get(str(key))
+                want_dec, got_dec = dec(want), dec(got)
+                same = (want_dec == got_dec
+                        if want_dec is not None
+                        and got_dec is not None
+                        else got == str(want))
+                if not same:
+                    out.append(Finding(
+                        "RG-QR-001", "critical",
+                        f"{where}: field {key} decoded {got!r} != "
+                        f"document {want!r}"))
+
+
+def check_signature(trace: dict[str, Any],
+                    out: list[Finding]) -> None:
+    """RG-SGN-001: khối chữ ký sau tổng/ghi chú, đủ cột, không đè
+    footer.
+
+    signatureBlock {columns[{key}]} declares the signing columns
+    (Người lập / Kế toán trưởng / Giám đốc...); SIGNATURE elements
+    carry signatureColumn. Every declared column must render, the
+    block sits after the grand total and group note (page, then y),
+    never overlaps the page footer, and columns do not overlap
+    each other horizontally.
+    """
+    declared = [str(c.get("key"))
+                for c in (trace.get("signatureBlock") or {})
+                .get("columns", [])]
+    sig = [(page_no, el) for page_no, el in elements(trace)
+           if el.get("role") == "SIGNATURE"]
+    if declared and not sig:
+        out.append(Finding(
+            "RG-SGN-001", "major",
+            "signatureBlock declared but no SIGNATURE element "
+            "rendered"))
+        return
+    if not sig:
+        return
+    rendered = {str(el.get("signatureColumn")) for _, el in sig
+                if el.get("signatureColumn")}
+    for key in declared:
+        if key not in rendered:
+            out.append(Finding(
+                "RG-SGN-001", "major",
+                f"Signature column {key} declared but not rendered"))
+    anchors = [(page_no, bbox(el)[1] + bbox(el)[3])
+               for page_no, el in elements(trace)
+               if el.get("role") in ("GRAND_TOTAL", "GROUP_NOTE",
+                                     "AMOUNT_IN_WORDS")]
+    if anchors:
+        anchor_page, anchor_bottom = max(anchors)
+        for page_no, el in sig:
+            if page_no < anchor_page or (
+                    page_no == anchor_page
+                    and bbox(el)[1] < anchor_bottom - EPS):
+                out.append(Finding(
+                    "RG-SGN-001", "major",
+                    "Signature block starts before the grand "
+                    "total / note ends", page_no, str(el.get("id"))))
+    footers = {page_no: el for page_no, el in elements(trace)
+               if el.get("role") == "PAGE_FOOTER"}
+    for page_no, el in sig:
+        footer = footers.get(page_no)
+        if footer is not None and overlaps(el, footer):
+            out.append(Finding(
+                "RG-SGN-001", "major",
+                "Signature block overlaps the page footer",
+                page_no, str(el.get("id"))))
+    ordered = sorted(sig, key=lambda item: (item[0], bbox(item[1])[0]))
+    for (page_a, a), (page_b, b) in zip(ordered, ordered[1:]):
+        if page_a == page_b and overlaps(a, b):
+            out.append(Finding(
+                "RG-SGN-001", "major",
+                f"Signature columns {a.get('id')} and "
+                f"{b.get('id')} overlap", page_a, str(a.get("id"))))
+
+
+BORDER_SIDES = ("top", "right", "bottom", "left")
+TABLE_CELL_ROLES = {"COLUMN_HEADER", "DETAIL", "GROUP_TOTAL",
+                    "GRAND_TOTAL", "CARRY_FORWARD",
+                    "BROUGHT_FORWARD"}
+
+
+def _border_sides(el: dict[str, Any]) -> set[str] | None:
+    borders = el.get("borders")
+    if borders is None:
+        return None
+    if borders == "ALL":
+        return set(BORDER_SIDES)
+    if isinstance(borders, dict):
+        return {side for side in BORDER_SIDES if borders.get(side)}
+    if isinstance(borders, (list, tuple, set)):
+        return {str(side).lower() for side in borders}
+    return set()
+
+
+def check_cell_borders(trace: dict[str, Any],
+                       out: list[Finding]) -> None:
+    """RG-BRD-001: mọi header/detail/footer cell border riêng;
+    columnGroups không nuốt border cột con.
+
+    Active when the trace declares the border contract
+    (borderMode=CELL, any element borders, or columnGroups): then
+    every table cell (column header, detail, Cộng/Tổng cộng/carry
+    footer rows) must carry its own four-side border, and a column
+    group header (e.g. Thuế GTGT over Thuế suất + Tiền thuế GTGT)
+    must not swallow its child columns: each childColumnKey keeps
+    its own bordered COLUMN_HEADER cell under the group.
+    """
+    groups = trace.get("columnGroups") or []
+    active = (str(trace.get("borderMode", "")).upper() == "CELL"
+              or bool(groups)
+              or any(el.get("borders") is not None
+                     for _, el in elements(trace)))
+    if not active:
+        return
+    headers_by_column: dict[str, tuple[int, dict[str, Any]]] = {}
+    for page_no, el in elements(trace):
+        if el.get("role") in TABLE_CELL_ROLES:
+            sides = _border_sides(el)
+            if sides != set(BORDER_SIDES):
+                out.append(Finding(
+                    "RG-BRD-001", "major",
+                    f"Table cell {el.get('id')} ({el.get('role')}) "
+                    f"has no own full border: sides="
+                    f"{sorted(sides) if sides else sides}",
+                    page_no, str(el.get("id"))))
+            if el.get("role") == "COLUMN_HEADER" \
+                    and el.get("columnKey"):
+                headers_by_column[str(el["columnKey"])] = (page_no,
+                                                            el)
+    for group in groups:
+        where = f"columnGroup {group.get('key')}"
+        children = [str(k) for k in group.get("childColumnKeys", [])]
+        if not children:
+            out.append(Finding(
+                "RG-BRD-001", "major",
+                f"{where}: declared with no childColumnKeys "
+                "(fail-closed)"))
+            continue
+        group_cells = [el for _, el in elements(trace)
+                       if el.get("columnGroupKey") == group.get("key")
+                       and el.get("role") == "COLUMN_GROUP_HEADER"]
+        if not group_cells:
+            out.append(Finding(
+                "RG-BRD-001", "major",
+                f"{where}: no COLUMN_GROUP_HEADER cell rendered"))
+        for cell in group_cells:
+            if _border_sides(cell) != set(BORDER_SIDES):
+                out.append(Finding(
+                    "RG-BRD-001", "major",
+                    f"{where}: group header cell has no own full "
+                    "border", element=str(cell.get("id"))))
+        for child in children:
+            found = headers_by_column.get(child)
+            if found is None:
+                out.append(Finding(
+                    "RG-BRD-001", "major",
+                    f"{where}: child column {child} has no own "
+                    "COLUMN_HEADER cell (group swallowed it)"))
+            elif _border_sides(found[1]) != set(BORDER_SIDES):
+                out.append(Finding(
+                    "RG-BRD-001", "major",
+                    f"{where}: child column {child} header lost "
+                    "its own border under the group",
+                    found[0], str(found[1].get("id"))))
+
+
+DESIGNER_CLAIM_SOURCES = {"FIXTURE", "HANDWRITTEN", "API", "SEEDED",
+                          "CODE", "TEMPLATE_FIXTURE"}
+
+
+def check_sample_provenance(trace: dict[str, Any],
+                            out: list[Finding]) -> None:
+    """RG-PRV-001: provenance từng mẫu; fixture/API claim designer
+    = fail.
+
+    samples[] {key, provenance, claimsDesignerProof,
+    saveReloadPublish, createdVia}: every sample carries its own
+    provenance; a sample claiming designer proof must be
+    provenance=DESIGNER with save->reload->publish, and a
+    definition created via fixture/API/code can never claim
+    designer proof however it is labelled. A trace-level designer
+    claim (proof) with any non-designer sample also fails: one
+    designer sample does not launder the rest. RG-DES-001 stays
+    the trace-level rule.
+    """
+    samples = trace.get("samples")
+    if samples is None:
+        return
+    trace_claims = bool((trace.get("proof") or {})
+                        .get("claimsDesignerProof"))
+    for sample in samples:
+        where = f"sample {sample.get('key')}"
+        provenance = str(sample.get("provenance", "")).upper()
+        claims = bool(sample.get("claimsDesignerProof")) \
+            or trace_claims
+        if not provenance:
+            out.append(Finding(
+                "RG-PRV-001", "major",
+                f"{where}: no provenance declared (fail-closed)"))
+            continue
+        if not claims:
+            continue
+        if provenance != "DESIGNER":
+            out.append(Finding(
+                "RG-PRV-001", "major",
+                f"{where}: claims designer proof but provenance "
+                f"is {provenance}"))
+        created_via = str(sample.get("createdVia", "")).upper()
+        if created_via in DESIGNER_CLAIM_SOURCES:
+            out.append(Finding(
+                "RG-PRV-001", "major",
+                f"{where}: definition created via {created_via} "
+                "cannot claim designer proof"))
+        if provenance == "DESIGNER" \
+                and not sample.get("saveReloadPublish"):
+            out.append(Finding(
+                "RG-PRV-001", "major",
+                f"{where}: designer sample lacks save -> reload "
+                "-> publish evidence"))
+
+
 CHECKS = (check_row_geometry, check_overlap, check_order_and_boundaries,
           check_merge, check_text_and_width, check_rows_and_totals,
           check_provenance_and_anchor, check_security,
           check_table_invariants,
-          check_header_mode, check_fonts)
+          check_header_mode, check_fonts,
+          check_carried_forward, check_balances, check_crosstabs,
+          check_aging, check_amount_in_words, check_codes,
+          check_signature, check_cell_borders,
+          check_sample_provenance)
 
 
 def lint(trace: dict[str, Any]) -> list[Finding]:

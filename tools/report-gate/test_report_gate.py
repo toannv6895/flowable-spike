@@ -375,5 +375,274 @@ class FontGateTest(unittest.TestCase):
         t["pages"][0]["elements"][4]["text"] = "h\ufffdp đồng"
         self.assertIn("RG-FNT-001", rules(t))
 
+def hard_trace():
+    """Clean trace carrying every hard-sample contract at once."""
+    trace = clean_trace()
+    els = trace["pages"][0]["elements"]
+    for e in els:
+        if e["role"] in ("COLUMN_HEADER", "DETAIL", "GROUP_TOTAL",
+                         "GRAND_TOTAL"):
+            e["borders"] = "ALL"
+    els[2]["columnKey"] = "item"
+    els[3]["columnKey"] = "amount"
+    # Group header Thuế GTGT over Thuế suất + Tiền thuế GTGT,
+    # children keep their own bordered header cells.
+    els.insert(2, el("gh", "COLUMN_GROUP_HEADER", 24, "Thuế GTGT",
+                     row="ghdr", x=300, w=227, borders="ALL",
+                     columnGroupKey="vat"))
+    els.insert(3, el("hvat1", "COLUMN_HEADER", 40, "Thuế suất",
+                     row="hdr", x=300, w=100, borders="ALL",
+                     columnKey="vatRate"))
+    # amount header shrinks to the remaining child width
+    els[5].update(x=400, w=127, columnKey="vatAmount")
+    els[5]["text"] = "Tiền thuế GTGT"
+    for e in els:
+        if e["id"] == "note":
+            e["y"] = 136
+    els.insert(12, el("words", "AMOUNT_IN_WORDS", 120,
+                      "Bằng chữ: Một triệu hai trăm sáu mươi "
+                      "nghìn đồng"))
+    els.insert(14, el("sig1", "SIGNATURE", 152, "Người lập biểu",
+                      row="sig", x=0, w=175, h=40,
+                      signatureColumn="preparer"))
+    els.insert(15, el("sig2", "SIGNATURE", 152, "Kế toán trưởng",
+                      row="sig", x=175, w=176, h=40,
+                      signatureColumn="chiefAccountant"))
+    els.insert(16, el("sig3", "SIGNATURE", 152, "Giám đốc",
+                      row="sig", x=351, w=176, h=40,
+                      signatureColumn="director"))
+    trace.update(
+        borderMode="CELL",
+        columnGroups=[{"key": "vat", "label": "Thuế GTGT",
+                       "childColumnKeys": ["vatRate", "vatAmount"]}],
+        pageCarry=[{"page": 1, "cumulativeDetailTotal": "1260000"}],
+        balances=[
+            {"key": "111", "openingDebit": "1000000",
+             "openingCredit": "0", "debit": "500000",
+             "credit": "240000", "closingDebit": "1260000",
+             "closingCredit": "0"},
+            {"key": "131", "opening": "0", "increase": "1260000",
+             "decrease": "0", "closing": "1260000"}],
+        balanceSheet={"totalAssets": "1260000",
+                      "totalLiabilities": "260000",
+                      "totalEquity": "1000000"},
+        crosstabs=[{"key": "sales-by-month",
+                    "cells": [["100000", "110000"],
+                              ["500000", "550000"]],
+                    "rowTotals": ["210000", "1050000"],
+                    "columnTotals": ["600000", "660000"],
+                    "grandTotal": "1260000"}],
+        aging={"buckets": [
+                   {"key": "current", "amount": "1000000"},
+                   {"key": "1-30", "amount": "200000"},
+                   {"key": "31-60", "amount": "60000"},
+                   {"key": "over-90", "amount": "0"}],
+               "totalReceivable": "1260000"},
+        amountInWords={
+            "amount": "1260000",
+            "words": "Một triệu hai trăm sáu mươi nghìn đồng"},
+        codes=[{"id": "qr1", "kind": "QR",
+                "decodedPayload": "invoiceNo=HD-001;taxCode="
+                                  "0101234567;total=1260000",
+                "expectedFields": {"invoiceNo": "HD-001",
+                                   "taxCode": "0101234567",
+                                   "total": "1260000"}}],
+        signatureBlock={"columns": [
+            {"key": "preparer"}, {"key": "chiefAccountant"},
+            {"key": "director"}]},
+        samples=[
+            {"key": "hoa-don-ban-hang", "provenance": "DESIGNER",
+             "claimsDesignerProof": True, "saveReloadPublish": True,
+             "createdVia": "DESIGNER"},
+            {"key": "s03b-so-cai", "provenance": "DESIGNER",
+             "claimsDesignerProof": True, "saveReloadPublish": True,
+             "createdVia": "DESIGNER"}],
+    )
+    return trace
+
+
+class HardSampleGateTest(unittest.TestCase):
+    def mutate(self, fn):
+        trace = copy.deepcopy(hard_trace())
+        fn(trace)
+        return trace
+
+    def test_hard_clean_all_engines_pass(self):
+        for engine in ("FLATTEN", "NATIVE", "DYNAMICJASPER"):
+            with self.subTest(engine=engine):
+                t = hard_trace()
+                t["engine"] = engine
+                self.assertEqual([], lint(t))
+
+    # RG-CAR-001
+    def test_carried_forward_mismatch(self):
+        t = multipage_trace("REPEAT")
+        t["pageCarry"] = [
+            {"page": 1, "cumulativeDetailTotal": "630000",
+             "carriedForwardTotal": "630001"},
+            {"page": 2, "broughtForwardTotal": "630000",
+             "cumulativeDetailTotal": "1260000"}]
+        self.assertIn("RG-CAR-001", rules(t))
+
+    def test_brought_forward_mismatch_and_final_vs_oracle(self):
+        t = multipage_trace("REPEAT")
+        t["pageCarry"] = [
+            {"page": 1, "cumulativeDetailTotal": "630000",
+             "carriedForwardTotal": "630000"},
+            {"page": 2, "broughtForwardTotal": "600000",
+             "cumulativeDetailTotal": "1200000"}]
+        self.assertIn("RG-CAR-001", rules(t))
+
+    def test_carry_row_without_contract(self):
+        def fn(t):
+            del t["pageCarry"]
+            t["pages"][0]["elements"].append(
+                el("carry", "CARRY_FORWARD", 104, "Cộng chuyển trang",
+                   row="carry", x=0, w=300, borders="ALL"))
+        self.assertIn("RG-CAR-001", rules(self.mutate(fn)))
+
+    # RG-BAL-001
+    def test_ledger_closing_mismatch(self):
+        t = self.mutate(lambda t: t["balances"][0]
+                        .update(closingDebit="1260001"))
+        self.assertIn("RG-BAL-001", rules(t))
+
+    def test_signed_balance_and_b01_unbalanced(self):
+        t = self.mutate(lambda t: t["balances"][1]
+                        .update(closing="1259999"))
+        self.assertIn("RG-BAL-001", rules(t))
+        t = self.mutate(lambda t: t["balanceSheet"]
+                        .update(totalEquity="999999"))
+        self.assertIn("RG-BAL-001", rules(t))
+
+    # RG-XTB-001
+    def test_crosstab_margins_mismatch(self):
+        t = self.mutate(lambda t: t["crosstabs"][0]
+                        .update(grandTotal="1260001"))
+        self.assertIn("RG-XTB-001", rules(t))
+
+    def test_crosstab_cell_swapped_behind_margins(self):
+        def fn(t):
+            t["crosstabs"][0]["cells"] = [["110000", "100000"],
+                                          ["500000", "550000"]]
+        self.assertIn("RG-XTB-001", rules(self.mutate(fn)))
+
+    # RG-AGE-001
+    def test_aging_buckets_not_total(self):
+        t = self.mutate(lambda t: t["aging"]["buckets"][0]
+                        .update(amount="999999"))
+        self.assertIn("RG-AGE-001", rules(t))
+
+    def test_aging_negative_bucket(self):
+        def fn(t):
+            t["aging"]["buckets"][3]["amount"] = "-60000"
+            t["aging"]["buckets"][0]["amount"] = "1060000"
+        self.assertIn("RG-AGE-001", rules(self.mutate(fn)))
+
+    # RG-AMW-001
+    def test_amount_words_wrong(self):
+        t = self.mutate(lambda t: t["amountInWords"].update(
+            words="Một triệu hai trăm năm mươi nghìn đồng"))
+        self.assertIn("RG-AMW-001", rules(t))
+
+    def test_amount_words_amount_not_grand_total(self):
+        t = self.mutate(lambda t: t["amountInWords"].update(
+            amount="210000",
+            words="Hai trăm mười nghìn đồng"))
+        self.assertIn("RG-AMW-001", rules(t))
+
+    def test_amount_words_variants_ok(self):
+        for amount, words in (
+                ("0", "Không đồng"),
+                ("1005", "Một ngàn không trăm linh năm đồng chẵn"),
+                ("21024", "Hai mươi mốt ngàn không trăm hai mươi "
+                          "tư đồng"),
+                ("1000000000", "Một tỷ đồng")):
+            with self.subTest(amount=amount):
+                t = self.mutate(lambda t, a=amount, w=words: (
+                    t.update(oracleGrandTotal=a),
+                    t["amountInWords"].update(amount=a, words=w)))
+                self.assertNotIn("RG-AMW-001", rules(t))
+
+    # RG-QR-001
+    def test_qr_payload_field_mismatch(self):
+        t = self.mutate(lambda t: t["codes"][0].update(
+            decodedPayload="invoiceNo=HD-001;taxCode=0101234567;"
+                           "total=1260001"))
+        self.assertIn("RG-QR-001", rules(t))
+
+    def test_qr_undecodable(self):
+        t = self.mutate(lambda t: t["codes"][0]
+                        .update(decodedPayload=None))
+        self.assertIn("RG-QR-001", rules(t))
+
+    # RG-SGN-001
+    def test_signature_missing_column(self):
+        def fn(t):
+            t["pages"][0]["elements"] = [
+                e for e in t["pages"][0]["elements"]
+                if e["id"] != "sig2"]
+        self.assertIn("RG-SGN-001", rules(self.mutate(fn)))
+
+    def test_signature_before_total(self):
+        def fn(t):
+            for e in t["pages"][0]["elements"]:
+                if e["role"] == "SIGNATURE":
+                    e["y"] = 60
+        self.assertIn("RG-SGN-001", rules(self.mutate(fn)))
+
+    def test_signature_overlaps_footer(self):
+        def fn(t):
+            for e in t["pages"][0]["elements"]:
+                if e["role"] == "SIGNATURE":
+                    e["y"] = 760
+        self.assertIn("RG-SGN-001", rules(self.mutate(fn)))
+
+    # RG-BRD-001
+    def test_detail_cell_missing_border(self):
+        def fn(t):
+            for e in t["pages"][0]["elements"]:
+                if e["id"] == "d2":
+                    e["borders"] = ["top", "bottom"]
+        self.assertIn("RG-BRD-001", rules(self.mutate(fn)))
+
+    def test_group_swallows_child_border(self):
+        # Tiền thuế GTGT child header loses its own border under
+        # the Thuế GTGT group header.
+        def fn(t):
+            for e in t["pages"][0]["elements"]:
+                if e.get("columnKey") == "vatAmount":
+                    del e["borders"]
+        self.assertIn("RG-BRD-001", rules(self.mutate(fn)))
+
+    def test_group_swallows_child_column(self):
+        def fn(t):
+            t["pages"][0]["elements"] = [
+                e for e in t["pages"][0]["elements"]
+                if e.get("columnKey") != "vatRate"]
+        self.assertIn("RG-BRD-001", rules(self.mutate(fn)))
+
+    # RG-PRV-001
+    def test_fixture_sample_claims_designer(self):
+        t = self.mutate(lambda t: t["samples"][1]
+                        .update(provenance="FIXTURE"))
+        self.assertIn("RG-PRV-001", rules(t))
+
+    def test_api_created_sample_claims_designer(self):
+        t = self.mutate(lambda t: t["samples"][0]
+                        .update(createdVia="API"))
+        self.assertIn("RG-PRV-001", rules(t))
+
+    def test_designer_sample_without_save_reload_publish(self):
+        t = self.mutate(lambda t: t["samples"][0]
+                        .update(saveReloadPublish=False))
+        self.assertIn("RG-PRV-001", rules(t))
+
+    def test_sample_without_provenance(self):
+        t = self.mutate(lambda t: t["samples"][0]
+                        .pop("provenance"))
+        self.assertIn("RG-PRV-001", rules(t))
+
+
 if __name__ == "__main__":
     unittest.main()
