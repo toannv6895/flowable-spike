@@ -33,7 +33,7 @@ import {
   type AggregateKind,
 } from "./elementRender";
 import {
-  mm, printableWidthMm, tableCellCss, tableStyleOf,
+  mm, printableWidthMm, tableBorderCss, tableCellCss, tableStyleOf,
   type DatasetField, type ReportBand, type ReportDefinition,
   type ReportElement,
 } from "./reportTypes";
@@ -1348,12 +1348,12 @@ export default function PagelessViewer({ value, parameters = {},
           </div>
         )}
         <table className={`rd-pl-table border-${style.borderPreset.toLowerCase()}`}
+          data-header-mode={headerMode}
           data-footer-mode={table?.footerMode ?? "SUMMARY"}
           aria-rowcount={totalRows}
           aria-busy={loadingMore || feedState.status === "loading"}
           style={{
-            ["--rd-border" as string]:
-              `${style.borderWidthPt}px ${style.borderStyle.toLowerCase()} ${style.borderColor}`,
+            ["--rd-border" as string]: tableBorderCss(style),
             ["--rd-head-rows" as string]: groupDepths + 1,
             ["--rd-cell-pad-x" as string]:
               `${style.cellPaddingPt}pt`,

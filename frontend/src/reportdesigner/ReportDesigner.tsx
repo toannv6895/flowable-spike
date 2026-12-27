@@ -76,8 +76,8 @@ import {
   REPORT_FONT_FAMILIES, REPORT_PERMISSION_ACTIONS,
   VARIABLE_CALCULATIONS, VARIABLE_EVALUATION_TIMES,
   VARIABLE_SCOPES,
-  mm, pageSizeMm, printableHeightMm, printableWidthMm, tableCellCss,
-  tableStyleOf,
+  mm, pageSizeMm, printableHeightMm, printableWidthMm, tableBorderCss,
+  tableCellCss, tableStyleOf,
   type ElementType, type Expression, type ReportBand,
   type ColumnGroup, type ReportDefinition, type ReportElement,
   type ReportParameter, type ReportVariable,
@@ -85,7 +85,7 @@ import {
 } from "./reportTypes";
 import {
   addColumnGroup, cellClassOf, columnContentMinMm,
-  contentProfileFromRows, effectiveAlign, fitFontSizePt,
+  contentProfileFromRows, effectiveAlign, fitFontSizePt, groupRowCells,
   isFormattedValueColumn, layoutPercents,
   moveColumnGroup, removeColumnGroup, setColumnWidth,
   solveTableLayout, updateColumnGroup,
@@ -913,9 +913,11 @@ export default function ReportDesigner({
             data-group-modes={canvasGroups.map(
               (g) => displayModeOf(g)).join(",")}
             className={`rd-table border-${tStyle.borderPreset.toLowerCase()}`}
+            data-header-mode={element.table?.headerMode
+              ?? (element.table?.repeatHeader === false
+                ? "FIRST" : "REPEAT")}
             style={{
-              ["--rd-border" as string]:
-                `${tStyle.borderWidthPt}px ${tStyle.borderStyle.toLowerCase()} ${tStyle.borderColor}`,
+              ["--rd-border" as string]: tableBorderCss(tStyle),
               // Multilevel sample has more closing rows; compact
               // row geometry keeps header, segments, subtotal/note
               // and the grand footer inside the authored element
@@ -926,9 +928,7 @@ export default function ReportDesigner({
                 ["--rd-row-line-height" as string]: "1.1",
               } : {}),
             }}>
-            {Array.from({ length: groupRows }, (_, depth) => {
-              let rowEndMm = 0;
-              return (
+            {Array.from({ length: groupRows }, (_, depth) => (
               <span key={depth} className="rd-table-row rd-table-head"
                 style={{ minHeight: Math.max(
                   6 + Math.max(1, ...layout.spans
@@ -936,37 +936,40 @@ export default function ReportDesigner({
                     .map((span) => span.headerLines)) * 14,
                   (element.table?.rows?.groupHeader?.minHeightMm ?? 0)
                     * 96 / 25.4) }}>
-                {layout.spans.filter((span) => span.depth === depth)
-                  .sort((a, b) => a.xMm - b.xMm)
-                  .map((span) => {
-                    const offsetMm = Math.max(0, span.xMm - rowEndMm);
-                    rowEndMm = span.xMm + span.widthMm;
-                    return (
-                    <span key={span.key} title={span.label}
-                      data-col-group={span.key}
-                      data-header-wrap={span.headerWrapMode}
-                      className={span.headerWrapMode === "WRAP"
+                {showStt && (
+                  <span aria-hidden
+                    style={{ width: `${percents.rowNumberPct}%`,
+                      ...headStyle }} />
+                )}
+                {groupRowCells(leaves, layout.spans, depth)
+                  .map((cell) => !("span" in cell) ? (
+                    <span key={`gap-${cell.gapKey}`} aria-hidden
+                      data-col-gap={cell.gapKey}
+                      style={{ width: pct(leaves.find(
+                        (leaf) => leaf.key === cell.gapKey)
+                        ?.widthMm ?? 0), ...headStyle }} />
+                  ) : (
+                    <span key={cell.span.key} title={cell.span.label}
+                      data-col-group={cell.span.key}
+                      data-header-wrap={cell.span.headerWrapMode}
+                      className={cell.span.headerWrapMode === "WRAP"
                         ? "rd-cell-wrap" : "rd-cell-ellipsis"}
-                      style={{ width: pct(span.widthMm),
-                        marginLeft: offsetMm > 0
-                          ? pct(offsetMm) : undefined,
-                        textAlign: span.align.toLowerCase() as
+                      style={{ width: pct(cell.span.widthMm),
+                        textAlign: cell.span.align.toLowerCase() as
                           "left" | "center" | "right" | "justify",
-                        justifyContent: span.align === "LEFT"
-                          ? "flex-start" : span.align === "RIGHT"
+                        justifyContent: cell.span.align === "LEFT"
+                          ? "flex-start" : cell.span.align === "RIGHT"
                             ? "flex-end" : "center",
-                        whiteSpace: span.headerWrapMode === "WRAP"
+                        whiteSpace: cell.span.headerWrapMode === "WRAP"
                           ? "normal" : "nowrap",
-                        textOverflow: span.headerWrapMode === "CLIP"
+                        textOverflow: cell.span.headerWrapMode === "CLIP"
                           ? "clip" : undefined,
                         ...headStyle }}>
-                      {span.label}
+                      {cell.span.label}
                     </span>
-                    );
-                  })}
+                  ))}
               </span>
-              );
-            })}
+            ))}
             <span className="rd-table-row rd-table-head"
               style={{ minHeight: leafHeaderPx }}>
               {showStt && (

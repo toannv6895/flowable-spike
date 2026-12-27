@@ -416,7 +416,7 @@
   color: var(--ds-text-muted);
 }
 .rd-signature-line { width: 80%; border-top: 1px solid var(--ds-text-muted); }
-.rd-table { display: flex; flex-direction: column; width: 100%; height: 100%; overflow: hidden; }
+.rd-table { display: flex; flex-direction: column; width: 100%; height: 100%; overflow: hidden; box-sizing: border-box; }
 .rd-table-row { display: flex; flex: none; min-height: var(--rd-row-min-height, 18px); }
 .rd-table-head { min-height: calc(var(--rd-row-min-height, 18px) + 2px); }
 .rd-table-row > span {
@@ -848,8 +848,17 @@
   height: 120px; color: var(--ds-text-muted);
   border: 1px dashed var(--ds-border-mid); border-radius: var(--ds-radius);
 }
+/* Border geometry (2026-12-27): border-separate + spacing 0, and
+   every divider has exactly one owner -- the table owns top/left,
+   each cell owns its right/bottom. border-collapse let Chrome
+   drop sticky-header dividers at fractional column boundaries
+   (missing Tiền thuế GTGT | Thuế suất line) and merged adjacent
+   borders unpredictably; separate keeps each header/detail/footer
+   cell's border distinct at any column width or zoom, and a
+   colSpan group header never swallows the leaf borders below it. */
 .rd-pl-table {
-  width: 100%; border-collapse: collapse; font-size: 13px;
+  width: 100%; border-collapse: separate; border-spacing: 0;
+  box-sizing: border-box; font-size: 13px;
   table-layout: fixed;
 }
 .rd-pl-table th, .rd-pl-table td {
@@ -864,7 +873,7 @@
 }
 .rd-pl-table th {
   position: sticky; top: 0; z-index: 3; background: var(--ds-surface-2);
-  font-weight: 600; box-shadow: 0 1px 0 var(--ds-border-subtle);
+  font-weight: 600;
 }
 .rd-pl-table .num { text-align: right; }
 .rd-pl-table tbody tr:hover { background: var(--ds-primary-tint); }
@@ -1091,11 +1100,16 @@
 
 
 /* Table properties + canvas/print style parity (UI Gate 2026-12-25). */
-.rd-table.border-none .rd-table-row > span { border: 0; }
-.rd-table.border-horizontal .rd-table-row > span { border-right: 0; }
-.rd-table.border-horizontal .rd-table-head > span {
-  border-top: var(--rd-border);
+/* Canvas mirrors Pageless single-owner geometry: table owns
+   top/left, each span owns right/bottom (base rule). The old
+   per-head-span border-top doubled between group-header rows. */
+.rd-table.border-grid {
+  border-top: var(--rd-border); border-left: var(--rd-border);
 }
+.rd-table.border-none { border: 0; }
+.rd-table.border-none .rd-table-row > span { border: 0; }
+.rd-table.border-horizontal { border-top: var(--rd-border); }
+.rd-table.border-horizontal .rd-table-row > span { border-right: 0; }
 .rd-table.border-outer { border: var(--rd-border); }
 .rd-table.border-outer .rd-table-row > span { border: 0; }
 .rd-table.border-outer .rd-table-head > span {
@@ -1168,14 +1182,29 @@
 }
 .rd-column-advanced { padding-top: 2px; }
 .rd-column-advanced > summary { padding-bottom: 2px; }
+.rd-pl-table.border-grid {
+  border-top: var(--rd-border, 1px solid var(--ds-border-subtle));
+  border-left: var(--rd-border, 1px solid var(--ds-border-subtle));
+}
 .rd-pl-table.border-grid th, .rd-pl-table.border-grid td {
-  border: var(--rd-border, 1px solid var(--ds-border-subtle)); }
-.rd-pl-table.border-horizontal th { border-top: var(--rd-border); }
+  border-right: var(--rd-border, 1px solid var(--ds-border-subtle));
+  border-bottom: var(--rd-border, 1px solid var(--ds-border-subtle));
+}
+.rd-pl-table.border-grid tfoot td {
+  border-bottom: var(--rd-border, 1px solid var(--ds-border-subtle));
+}
+.rd-pl-table.border-grid td.rd-pl-spacer { border-right: 0; }
+.rd-pl-table.border-horizontal { border-top: var(--rd-border); }
 .rd-pl-table.border-horizontal th, .rd-pl-table.border-horizontal td {
-  border-bottom: var(--rd-border); }
+  border-right: 0; border-bottom: var(--rd-border); }
 .rd-pl-table.border-outer { border: var(--rd-border); }
 .rd-pl-table.border-outer th { border-bottom: var(--rd-border); }
+.rd-pl-table.border-outer td { border-right: 0; border-bottom: 0; }
 .rd-pl-table.border-none th, .rd-pl-table.border-none td { border: 0; }
+.rd-pl-table.border-none tfoot td { border-top: 0; }
+/* Footer emphasis line is the footer's own 2px top border; the
+   last body row must not stack its bottom border under it. */
+.rd-pl-table:has(> tfoot) tbody tr:last-child td { border-bottom: 0; }
 
 .rd-pl-table th.center, .rd-pl-table td.center { text-align: center; }
 

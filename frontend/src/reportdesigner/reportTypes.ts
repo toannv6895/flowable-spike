@@ -345,6 +345,25 @@ export function tableStyleOf(
   return { ...DEFAULT_TABLE_STYLE, ...(table?.style ?? {}) };
 }
 
+/** Screen width for an authored border. borderWidthPt is print
+ *  geometry (0.5pt default = 0.67px); rendering it as 0.5px made
+ *  GRID dividers vanish at fractional column boundaries under
+ *  border-collapse + sticky headers (Pageless tax columns,
+ *  2026-12-27). Convert pt->px and floor at 1px on screen only;
+ *  print/Jasper keep the authored pt value. 0 stays 0 (authored
+ *  borderless), it is never floored back to visible. */
+export function tableBorderWidthPx(borderWidthPt: number): number {
+  if (!(borderWidthPt > 0)) return 0;
+  return Math.max(1, Math.round(borderWidthPt * 96 / 72 * 100) / 100);
+}
+
+export function tableBorderCss(
+  style: Required<TableStyleProps>,
+): string {
+  return `${tableBorderWidthPx(style.borderWidthPt)}px `
+    + `${style.borderStyle.toLowerCase()} ${style.borderColor}`;
+}
+
 /** Synthetic first column numbering rows; not a dataset field, so it can
  *  never leak or be masked. Scope GROUP restarts at each group. */
 export type RowNumberProps = {
