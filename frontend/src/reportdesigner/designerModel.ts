@@ -235,7 +235,8 @@ export function defaultElement(
       return {
         ...base, width: w(150), height: mm(8),
         spi: { key: "amount-words-vi", version: 1,
-          properties: { field: numberField, suffix: " đồng" } },
+          properties: { field: numberField,
+            suffix: modelT("reportDesigner.amountWordsSuffix") } },
       };
     case "CHART":
       return {

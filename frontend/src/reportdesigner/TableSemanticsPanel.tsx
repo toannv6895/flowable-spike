@@ -21,11 +21,11 @@ const OPERATOR_LABEL: Record<string, string> = {
   GT: ">", GTE: "≥", LT: "<", LTE: "≤", EQ: "=", NE: "≠",
 };
 const COND_COLORS = [
-  { value: "#FCE8E6|#B3261E", label: "Đỏ" },
-  { value: "#FEF7E0|#B06000", label: "Vàng" },
-  { value: "#E6F4EA|#137333", label: "Xanh lá" },
-  { value: "#E8F0FE|#1A56DB", label: "Xanh dương" },
-];
+  { value: "#FCE8E6|#B3261E", labelKey: "reportPanels.condColorRed" },
+  { value: "#FEF7E0|#B06000", labelKey: "reportPanels.condColorYellow" },
+  { value: "#E6F4EA|#137333", labelKey: "reportPanels.condColorGreen" },
+  { value: "#E8F0FE|#1A56DB", labelKey: "reportPanels.condColorBlue" },
+] as const;
 
 export function TableSemanticsPanel({ value, bandKey, element,
   locked, emit }: {
@@ -299,7 +299,8 @@ export function TableSemanticsPanel({ value, bandKey, element,
               <Select size="small" disabled={locked}
                 aria-label={t("reportPanels.conditionalColor")}
                 value={`${cond.style.backgroundColor ?? "#FCE8E6"}|${cond.style.color ?? "#B3261E"}`}
-                options={COND_COLORS}
+                options={COND_COLORS.map((c) => ({
+                  value: c.value, label: t(c.labelKey) }))}
                 onChange={(pair) => setConditional(
                   condField ?? column.key, condOp,
                   condValue as number, pair)} />

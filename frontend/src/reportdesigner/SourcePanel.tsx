@@ -126,8 +126,8 @@ export default function SourcePanel(props: SourcePanelProps) {
           key={line}
           type="error"
           showIcon
-          message={`Dòng ${line}: ${lineErrors
-            .map((e) => e.message).join("; ")}`}
+          message={t('reportPanels.sourceLine', [line,
+            lineErrors.map((e) => e.message).join("; ")])}
         />
       ))}
       {failed && (
