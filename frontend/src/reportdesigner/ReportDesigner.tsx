@@ -5142,7 +5142,7 @@ export default function ReportDesigner({
                     options={value.dataset.fields
                       .filter((f) => (f.type === "NUMBER"
                         || f.type === "MONEY") && !f.sensitive)
-                      .map((f) => ({ value: f.key, label: f.label }))}
+                      .map((f) => ({ value: f.key, label: fieldDisplayLabel(f) }))}
                     onChange={(field) => patchPrimary({
                       spi: { key: primary.spi?.key ?? "amount-words-vi",
                         version: primary.spi?.version ?? 1,
