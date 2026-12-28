@@ -55,6 +55,18 @@ class ReportDatasetResolverTest {
                 .filter(field -> field.key().equals("amount"))
                 .findFirst().orElseThrow();
         assertEquals("NUMBER", amount.type());
+        // R2 F34-1/2: designer must know a field cannot order
+        // rows before the wizard defaults sort to it; fixture
+        // fields declare no index/searchable/promotion.
+        assertTrue(!amount.sortable());
+        var createdAt = catalog.fields().stream()
+                .filter(field -> field.key().equals("createdAt"))
+                .findFirst().orElseThrow();
+        assertTrue(createdAt.sortable());
+        var id = catalog.fields().stream()
+                .filter(field -> field.key().equals("id"))
+                .findFirst().orElseThrow();
+        assertTrue(!id.sortable());
     }
 
     @Test

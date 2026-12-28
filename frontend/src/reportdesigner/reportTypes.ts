@@ -381,7 +381,7 @@ export type TableBorderPreset = "GRID" | "HORIZONTAL" | "OUTER" | "NONE";
 export type TableBorderStyle = "SOLID" | "DASHED" | "DOTTED" | "DOUBLE";
 
 /** Table-level appearance. Every field optional/additive: a definition
- *  without `style` renders with DEFAULT_TABLE_STYLE (grid + teal header,
+ *  without `style` renders with DEFAULT_TABLE_STYLE (grid + neutral white header,
  *  the visual-anchor contract shared with the Jasper compiler),
  *  matching the designer canvas instead of printing borderless. */
 export type TableStyleProps = {
@@ -412,13 +412,13 @@ export const DEFAULT_TABLE_STYLE: Required<TableStyleProps> = {
   borderStyle: "SOLID",
   borderColor: "#94a3b8",
   borderWidthPt: 0.5,
-  headerBackgroundColor: "#0e7490",
-  headerColor: "#ffffff",
+  headerBackgroundColor: "#ffffff",
+  headerColor: "#0f172a",
   headerBold: true,
   zebra: false,
   oddRowColor: "#ffffff",
   evenRowColor: "#f6f9fb",
-  footerBackgroundColor: "#eef6f8",
+  footerBackgroundColor: "#ffffff",
   footerBold: true,
   footerSpacingMm: 0,
   cellPaddingPt: 4,
@@ -572,6 +572,10 @@ export type DatasetField = {
   type: "STRING" | "NUMBER" | "MONEY" | "BOOLEAN" | "DATE" | "DATETIME" | "IMAGE_REF";
   format?: string;
   sensitive?: boolean;
+  /** Server catalog: field may order rows (indexed/searchable/
+   *  promoted/system). Absent = unknown (legacy definition);
+   *  false = sort/group on it is refused by the resolver. */
+  sortable?: boolean;
   /** Trường nguồn thật khi khóa ra khác (vd customerName ← partner). */
   source?: string;
 };
@@ -683,17 +687,17 @@ export function reportFontCss(family?: string): string {
   switch (family) {
     case "DejaVu Serif":
     case "DejaVu Serif Condensed":
-      return `'${family}', 'DejaVu Sans', 'Times New Roman', Times, serif`;
+      return `'${family}', 'DejaVu Sans', 'Noto Sans CJK SC', 'Times New Roman', Times, serif`;
     case "DejaVu Sans Mono":
-      return `'${family}', 'DejaVu Sans', 'Courier New', Courier, monospace`;
+      return `'${family}', 'DejaVu Sans', 'Noto Sans CJK SC', 'Courier New', Courier, monospace`;
     case "DejaVu Sans":
-      return `'${family}', 'Noto Emoji', Arial, Helvetica, sans-serif`;
+      return `'${family}', 'Noto Sans CJK SC', 'Noto Emoji', Arial, Helvetica, sans-serif`;
     case "DejaVu Sans Condensed":
-      return `'${family}', 'DejaVu Sans', 'Noto Emoji', Arial, Helvetica, sans-serif`;
+      return `'${family}', 'DejaVu Sans', 'Noto Sans CJK SC', 'Noto Emoji', Arial, Helvetica, sans-serif`;
     case "Noto Emoji":
-      return `'DejaVu Sans', 'Noto Emoji', Arial, Helvetica, sans-serif`;
+      return `'DejaVu Sans', 'Noto Sans CJK SC', 'Noto Emoji', Arial, Helvetica, sans-serif`;
     default:
-      return `'DejaVu Sans', 'Noto Emoji', Arial, Helvetica, sans-serif`;
+      return `'DejaVu Sans', 'Noto Sans CJK SC', 'Noto Emoji', Arial, Helvetica, sans-serif`;
   }
 }
 export type ReportFontFamily = typeof REPORT_FONT_FAMILIES[number];

@@ -127,6 +127,8 @@ export function ReportModelEditor({ identity, model, saveTabId,
   const [subreportOptions, setSubreportOptions] =
     useState<{ key: string; label?: string; labels?: Record<string, string>;
       parameters?: { key: string; label: string }[] }[]>([]);
+  const [subreportOptionsLoading, setSubreportOptionsLoading] =
+    useState(true);
   const previewUrlRef = useRef<string | null>(null);
   usePublishEditorVersion(`${model.type}/${model.key}`, version);
 
@@ -186,38 +188,52 @@ export function ReportModelEditor({ identity, model, saveTabId,
       .catch(() => undefined);
     designApi.listModels(identity, { type: "report" })
       .then(async (models) => {
+        // QAD-D4: the picker used to wait for 2N requests
+        // (versions + definition per report) before showing any
+        // option, so >10 reports timed out. Options now appear
+        // as each report is confirmed published; parameters load
+        // in the background and merge in, never blocking the list.
         // Published report-store versions are the picker truth:
         // design-model deployedVersion/status track app deploy,
         // not report publish, and stayed null after publish.
-        const deployed = (await Promise.all(models.map(async (m) => {
-          if (m.deployedVersion != null || m.status === "deployed") {
-            return m;
-          }
-          try {
-            const versions = await fetchReportVersions(
-              identity, m.refKey);
-            return versions.some((v) => v.status === "published")
-              ? m : null;
-          } catch { return null; }
-        }))).filter((m) => m != null);
-        // Picker mapping needs the target report parameters:
-        // read each deployed definition (tenant-scoped API),
-        // never let the designer type a parameter key by hand.
-        const options = await Promise.all(deployed.map(async (m) => {
-          let parameters: { key: string; label: string }[] = [];
+        const loadParameters = async (
+          m: (typeof models)[number]) => {
           try {
             const full = m.content ? m
               : await designApi.getModel(identity, m.key, m.type);
             const parsed = parseReportDefinition(
               full.content, m.refKey, m.name);
-            parameters = (parsed?.parameters ?? []).map((p) => ({
-              key: p.key, label: p.label || p.key }));
-          } catch { parameters = []; }
-          return { key: m.refKey, label: m.name, parameters };
-        }));
-        if (!cancelled) setSubreportOptions(options);
+            const parameters = (parsed?.parameters ?? []).map(
+              (p) => ({ key: p.key, label: p.label || p.key }));
+            if (!cancelled) setSubreportOptions((current) =>
+              current.map((o) => o.key === m.refKey
+                ? { ...o, parameters } : o));
+          } catch { /* parameters stay empty, option still usable */ }
+        };
+        const confirm = async (m: (typeof models)[number]) => {
+          if (m.deployedVersion == null
+              && m.status !== "deployed") {
+            try {
+              const versions = await fetchReportVersions(
+                identity, m.refKey);
+              if (!versions.some((v) => v.status === "published")) {
+                return;
+              }
+            } catch { return; }
+          }
+          if (cancelled) return;
+          setSubreportOptions((current) =>
+            current.some((o) => o.key === m.refKey) ? current
+              : [...current, { key: m.refKey, label: m.name }]
+                .sort((a, b) => (a.label ?? a.key)
+                  .localeCompare(b.label ?? b.key)));
+          void loadParameters(m);
+        };
+        await Promise.all(models.map(confirm));
+        if (!cancelled) setSubreportOptionsLoading(false);
       })
-      .catch(() => undefined);
+      .catch(() => { if (!cancelled) {
+        setSubreportOptionsLoading(false); } });
     return () => { cancelled = true; };
   }, [identity, model.key, model.type, model.refKey, model.name,
     updateDefinition]);
@@ -461,6 +477,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
           type: (FIELD_TYPE[f.type.toLowerCase()]
             ?? f.type) as DatasetField["type"],
           sensitive: f.sensitive || undefined,
+          sortable: f.sortable,
         })));
         return;
       }
@@ -473,6 +490,8 @@ export function ReportModelEditor({ identity, model, saveTabId,
           type: FIELD_TYPE[(f.typeRef ?? "string").toLowerCase()]
             ?? "STRING",
           sensitive: f.sensitive || undefined,
+          sortable: Boolean(f.indexed || f.searchable
+            || f.aggregatable || f.unique),
         })));
     } catch (e) {
       toastApiError(e);
@@ -546,6 +565,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
             type: (FIELD_TYPE[f.type.toLowerCase()]
               ?? f.type) as DatasetField["type"],
             sensitive: f.sensitive || undefined,
+            sortable: f.sortable,
           }));
         }
         const typeDef = await recordBuilderApi
@@ -559,10 +579,27 @@ export function ReportModelEditor({ identity, model, saveTabId,
             type: FIELD_TYPE[(f.typeRef ?? "string")
               .toLowerCase()] ?? "STRING",
             sensitive: f.sensitive || undefined,
+            sortable: Boolean(f.indexed || f.searchable
+              || f.aggregatable || f.unique),
           }));
       }}
       pagelessFeed={pagelessFeed}
       canManageReportAcl={canManageReportAcl}
+      subreportOptionsLoading={subreportOptionsLoading}
+      onLoadSubreportParameters={async (reportKey) => {
+        const cached = subreportOptions
+          .find((o) => o.key === reportKey)?.parameters;
+        if (cached) return cached;
+        const full = await designApi.getModel(
+          identity, reportKey, "report");
+        const parsed = parseReportDefinition(
+          full.content, reportKey, reportKey);
+        const parameters = (parsed?.parameters ?? []).map(
+          (p) => ({ key: p.key, label: p.label || p.key }));
+        setSubreportOptions((current) => current.map((o) =>
+          o.key === reportKey ? { ...o, parameters } : o));
+        return parameters;
+      }}
       subreportOptions={subreportOptions.map((o) => ({
         key: o.key,
         label: o.labels?.[locale] ?? o.labels?.vi ?? o.labels?.en ?? o.label ?? o.key,

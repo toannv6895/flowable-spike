@@ -3,10 +3,11 @@ import { buildTableElement, createEmptyReport } from "./designerModel";
 import { tableStyleOf } from "./reportTypes";
 
 describe("table style defaults", () => {
-  it("legacy table without style renders grid + anchor header", () => {
+  it("legacy table without style renders grid + neutral header", () => {
     const style = tableStyleOf({ columns: [], repeatHeader: true });
     expect(style.borderPreset).toBe("GRID");
-    expect(style.headerBackgroundColor).toBe("#0e7490");
+    expect(style.headerBackgroundColor).toBe("#ffffff");
+    expect(style.headerColor).toBe("#0f172a");
     expect(style.zebra).toBe(false);
     expect(style.footerSpacingMm).toBe(0);
   });
@@ -21,7 +22,7 @@ describe("table style defaults", () => {
     expect(style.borderColor).toBe("#94a3b8");
   });
 
-  it("new table and page number carry explicit defaults", () => {
+  it("new table defaults; new report carries no seeded elements", () => {
     const def = createEmptyReport("x", "X");
     def.dataset.fields = [
       { key: "amount", label: "Số tiền", type: "MONEY" },
@@ -29,7 +30,7 @@ describe("table style defaults", () => {
     const table = buildTableElement(def, ["amount"]);
     expect(table.table?.style?.borderPreset).toBe("GRID");
     expect(table.table?.rowNumber?.enabled).toBe(false);
-    const footer = def.bands.find((b) => b.type === "PAGE_FOOTER");
-    expect(footer?.elements[0]?.pageNumber?.mode).toBe("CURRENT_TOTAL");
+    // R2 S9: no seeded title/total/page-number in a new report.
+    expect(def.bands.every((b) => b.elements.length === 0)).toBe(true);
   });
 });

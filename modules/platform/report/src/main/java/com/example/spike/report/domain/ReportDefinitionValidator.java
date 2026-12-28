@@ -124,14 +124,9 @@ public final class ReportDefinitionValidator {
             Set.of("CODE128", "EAN13", "QR");
     private static final Pattern REPORT_KEY =
             Pattern.compile("^[A-Za-z][A-Za-z0-9_-]{0,63}$");
-    // Hyperlink fence (parity A4): http/https/mailto allowlist,
-    // javascript:/data:/file: fail closed. Mirrors the designer
-    // fence (reportTypes.hyperlinkUrlIssue) and the JSON schema.
-    private static final Pattern HYPERLINK_URL = Pattern.compile(
-            "^(?:https?://(?:[A-Za-z0-9-]+\\.)+[A-Za-z]{2,}"
-                    + "(?::[0-9]{1,5})?(?:/[^\\s\"'<>]*)?"
-                    + "|mailto:[A-Za-z0-9._%+-]+@"
-                    + "(?:[A-Za-z0-9-]+\\.)+[A-Za-z]{2,})$");
+    // Hyperlink fence (parity A4 + QASEC-02): one shared model
+    // in ReportHyperlinkPolicy for validator, compiler and the
+    // HTML href filter; javascript:/data:/file: fail closed.
     /** Page sizes in millimetres, portrait: width x height. */
     private static final Map<String, double[]> PAGE_MM = Map.of(
             "A3", new double[]{297, 420},
@@ -155,6 +150,11 @@ public final class ReportDefinitionValidator {
         final Map<String, Map<String, Object>> variableDefs =
                 new java.util.HashMap<>();
         final Set<String> elementKeys = new HashSet<>();
+        // QASEC-02 cross-reference: bookmark anchors declared in
+        // this definition vs hyperlink anchors pointing at them.
+        final Set<String> bookmarkAnchors = new HashSet<>();
+        final Map<String, String> hyperlinkAnchors =
+                new java.util.LinkedHashMap<>();
         int expressionNodes;
         int elements;
         double landscapePrintableMm;
@@ -263,6 +263,16 @@ public final class ReportDefinitionValidator {
         validateVariables(ctx, list(definition.get("variables")));
         double printableMm = printableWidthMm(ctx, map(definition.get("page")));
         validateBands(ctx, list(definition.get("bands")), printableMm);
+        // QASEC-02: a hyperlink anchor must name a bookmark in
+        // the same definition; unknown targets fail here, not
+        // as a 500 at export time.
+        for (var link : ctx.hyperlinkAnchors.entrySet()) {
+            if (!ctx.bookmarkAnchors.contains(link.getKey())) {
+                ctx.error("REPORT_HYPERLINK_ANCHOR_TARGET",
+                        link.getValue(),
+                        "Liên kết tới mốc nội bộ không tồn tại trong báo cáo; hãy thêm mốc mục lục cùng tên hoặc đổi đích liên kết");
+            }
+        }
         validateTableEngine(ctx, definition);
         // Flow-layout placement gate: overlap / band overflow /
         // font-vs-height were invisible to the absolute-band
@@ -3096,32 +3106,21 @@ public final class ReportDefinitionValidator {
             return;
         }
         if (anchor != null) {
-            if (!ANCHOR_KEY.matcher(anchor).matches()) {
+            if (!ReportHyperlinkPolicy.isAnchorKey(anchor)) {
                 ctx.error("REPORT_HYPERLINK_ANCHOR",
                         path + ".hyperlink.anchor",
                         "Mốc nội bộ phải là khoá chữ/số/gạch, tối đa 64 ký tự");
+            } else {
+                ctx.hyperlinkAnchors.put(anchor,
+                        path + ".hyperlink.anchor");
             }
             return;
         }
-        // Length cap plus encoded-control/backslash refusal:
-        // %0a/%0d/%00 and \ in an annotation URL are header/
-        // viewer confusion tricks, never a fixed https link.
-        String lower = url == null ? "" : url.toLowerCase(
-                java.util.Locale.ROOT);
-        boolean mailto = lower.startsWith("mailto:");
-        if (url == null || url.length() > 2_048
-                || !HYPERLINK_URL.matcher(url).matches()
-                || (!mailto && url.contains("@"))
-                || url.contains("\\")
-                || lower.contains("%0a") || lower.contains("%0d")
-                || lower.contains("%00") || !validPort(url)) {
+        if (ReportHyperlinkPolicy.urlIssue(url) != null) {
             ctx.error("REPORT_HYPERLINK_URL", path + ".hyperlink.url",
                     "Liên kết chỉ nhận địa chỉ http://, https:// hoặc mailto: cố định, không chứa thông tin đăng nhập");
         }
     }
-
-    private static final Pattern ANCHOR_KEY =
-            Pattern.compile("^[A-Za-z][A-Za-z0-9_-]{0,63}$");
 
     /** PARITY28-E bookmark: PDF outline + internal anchor target.
      *  Anchor is a plain key (never a URL/path), label is printed
@@ -3137,9 +3136,11 @@ public final class ReportDefinitionValidator {
         checkUnknownKeys(ctx, bookmark, Set.of("anchor", "label", "level"),
                 path + ".bookmark", "REPORT_BOOKMARK_PROPS");
         String anchor = str(bookmark.get("anchor"));
-        if (anchor == null || !ANCHOR_KEY.matcher(anchor).matches()) {
+        if (!ReportHyperlinkPolicy.isAnchorKey(anchor)) {
             ctx.error("REPORT_BOOKMARK_ANCHOR", path + ".bookmark.anchor",
                     "Mốc nội bộ phải là khoá chữ/số/gạch, tối đa 64 ký tự");
+        } else {
+            ctx.bookmarkAnchors.add(anchor);
         }
         String label = str(bookmark.get("label"));
         if (label == null || label.isBlank() || label.length() > 200) {
@@ -3155,13 +3156,6 @@ public final class ReportDefinitionValidator {
         }
     }
 
-    private static boolean validPort(String url) {
-        java.util.regex.Matcher matcher = Pattern
-                .compile("^https?://[^/:]+:([0-9]{1,5})(?:/|$)")
-                .matcher(url);
-        return !matcher.find()
-                || Integer.parseInt(matcher.group(1)) <= 65_535;
-    }
 
     private Map<String, Object> requireProps(Ctx ctx, Map<String, Object> element,
                                              String prop, String path, String code) {

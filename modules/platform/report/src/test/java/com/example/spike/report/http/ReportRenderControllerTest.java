@@ -17,6 +17,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.example.spike.audit.api.AuditTrail;
 import com.example.spike.recordstore.api.RecordPage;
+import com.example.spike.report.application.ReportDatasetResolver;
 import com.example.spike.report.application.ReportRenderService;
 import com.example.spike.web.api.HeaderAccessService;
 
@@ -212,4 +213,28 @@ class ReportRenderControllerTest {
                 response.getBody()), StandardCharsets.UTF_8);
         assertTrue(json.contains("valid"));
     }
+    @Test
+    void catalogBodyCarriesSortableToDesigner() {
+        var catalog = new ReportDatasetResolver.Catalog(
+                "RECORD_TYPE", "invoice",
+                List.of(new ReportDatasetResolver.CatalogField(
+                        "ma", "Ma", "STRING", false, false, false),
+                        new ReportDatasetResolver.CatalogField(
+                                "createdAt", "createdAt", "DATETIME",
+                                false, false, true)),
+                List.of(new ReportDatasetResolver.CatalogDetail(
+                        "lines", "Lines", "line",
+                        List.of(new ReportDatasetResolver.CatalogField(
+                                "qty", "Qty", "NUMBER",
+                                false, false, false)))));
+        var body = ReportRenderController.catalogBody(catalog);
+        var fields = (List<Map<String, Object>>) body.get("fields");
+        assertEquals(false, fields.get(0).get("sortable"));
+        assertEquals(true, fields.get(1).get("sortable"));
+        var details = (List<Map<String, Object>>) body.get("details");
+        var child = (List<Map<String, Object>>) details.get(0)
+                .get("fields");
+        assertEquals(false, child.get(0).get("sortable"));
+    }
+
 }

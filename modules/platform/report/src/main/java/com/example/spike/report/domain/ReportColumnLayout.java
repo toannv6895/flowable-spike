@@ -523,8 +523,12 @@ public final class ReportColumnLayout {
             switch (effective) {
                 case DESIGN_ERROR -> {
                     diagnostics.add(new Diagnostic("OVERFLOW", -1, true,
-                            "Tổng cột vượt chiều rộng dùng được; "
-                                    + "sửa thiết kế hoặc chọn cách xử lý tràn"));
+                            "Tổng cột " + Math.round(sum(width) * 10.0) / 10.0
+                                    + "mm vượt chiều rộng dùng được "
+                                    + Math.round(usable * 10.0) / 10.0
+                                    + "mm; thu hẹp cột, chọn khổ lớn/"
+                                    + "xoay ngang hoặc chọn cách xử lý "
+                                    + "tràn ở thuộc tính bảng"));
                     ok = false;
                 }
                 case SHRINK_PROPORTIONAL, HEADER_WRAP -> {
