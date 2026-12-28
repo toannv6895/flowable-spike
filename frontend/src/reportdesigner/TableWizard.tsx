@@ -253,7 +253,7 @@ export function TableWizard({ open, def, onCancel, onOk,
                 label: t('reportPanels.tableReplaceMode') },
             ]} />
           {mode === "add" && dataSources.length > 0 && (
-            <Select size="small" showSearch className="rd-grow"
+            <Select size="small" showSearch optionFilterProp="label" className="rd-grow"
               aria-label={t('reportPanels.tableSource')}
               value={sourceKey || undefined}
               options={dataSources.map((source) => ({

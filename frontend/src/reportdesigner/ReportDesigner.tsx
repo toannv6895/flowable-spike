@@ -1812,7 +1812,7 @@ export default function ReportDesigner({
       label={t('reportDesigner.data')}>
       <div className="rd-group-title">{t('reportDesigner.realSourceRecordType')}</div>
       {dataSources.length > 0 ? (
-        <Select size="small" showSearch className="rd-full"
+        <Select size="small" showSearch optionFilterProp="label" className="rd-full"
           aria-label={t('reportDesigner.dataSource')} placeholder={t('reportDesigner.chooseDataSource')}
           disabled={locked}
           value={value.dataset.sourceKey || undefined}
@@ -3242,7 +3242,7 @@ export default function ReportDesigner({
       <div className="rd-group-title"
         data-ui-gate-prop-section-heading="">{t('reportDesigner.groupAndSort')}</div>
       {[0, 1, 2].map((level) => propRow(t('reportDesigner.groupLevel', [level + 1]), (
-        <Select size="small" allowClear showSearch className="rd-grow"
+        <Select size="small" allowClear showSearch optionFilterProp="label" className="rd-grow"
           aria-label={t('reportDesigner.groupLevel', [level + 1])} placeholder={t('reportDesigner.noGrouping')}
           disabled={locked}
           value={(value.groups ?? [])[level]?.field}
