@@ -79,8 +79,9 @@ public final class ReportSourceService {
             return new ValidateResult(false,
                     List.of(new SourceError("SOURCE_PARSE", "$",
                             "JSON không hợp lệ tại dòng " + line
-                                    + ", cột " + column + ": "
-                                    + e.getOriginalMessage(),
+                                    + ", cột " + column
+                                    + ": kiểm tra dấu ngoặc, dấu phẩy"
+                                    + " và chuỗi chưa đóng quanh vị trí này",
                             line, column)),
                     null, null);
         }
@@ -129,9 +130,11 @@ public final class ReportSourceService {
                                              boolean confirmOverwrite) {
         ValidateResult result = validateDefinitionSource(text);
         if (!result.valid()) {
+            // Sanitized: first VN reason only, never the raw
+            // error list (codes/paths) in a toast (QAD-D2).
             throw new IllegalArgumentException(
                     "Nguồn định nghĩa không hợp lệ: "
-                            + result.errors());
+                            + result.errors().get(0).message());
         }
         List<String> notes = new ArrayList<>();
         if (currentHash != null && !currentHash.isBlank()
@@ -160,10 +163,15 @@ public final class ReportSourceService {
         ReportJrxmlService.ImportResult imported =
                 jrxmlService.importJrxml(jrxml);
         if (imported.definition() == null) {
+            // First VN finding stays visible (H-2: foreign
+            // JRXML refusal is never silent); the raw findings/
+            // losses lists do not travel in the toast (QAD-D2).
             throw new IllegalArgumentException(
                     "JRXML không khôi phục được định nghĩa: "
-                            + imported.findings() + " "
-                            + imported.losses());
+                            + (imported.findings().isEmpty()
+                                    ? "xem phần mất mát ở bản"
+                                            + " xem trước nhập"
+                                    : imported.findings().get(0)));
         }
         String hash = ReportContentHash.of(imported.definition());
         List<String> notes = new ArrayList<>(imported.losses());
