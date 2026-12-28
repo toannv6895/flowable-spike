@@ -100,6 +100,87 @@ class ReportParity28BTableTest {
         }
     }
 
+    @Test
+    void rootMergeFlattenPlusOwnNativeTable() throws Exception {
+        // Designer PART1 shape: root MERGE_ROWS (FLATTEN winner)
+        // + second own-dataset/groups table (explicit NATIVE).
+        Map<String, Object> def = baseDef("parity28b-rootmerge");
+        def.put("groups", List.of(Map.of(
+                "key", "byItem", "field", "itemName",
+                "displayMode", "MERGE_ROWS",
+                "mergeColumnKeys", List.of("itemName"))));
+        Map<String, Object> t1 = tableEl("bang1", List.of(
+                col("itemName", "Tên hàng", 90, Map.of()),
+                col("amount", "Thành tiền", 50,
+                        Map.of("align", "RIGHT",
+                                "format", "#,##0",
+                                "footerExpression", sum("amount"),
+                                "groupFooterExpression",
+                                sum("amount")))),
+                "TỔNG MỘT");
+        spec(t1).put("engine", "FLATTEN");
+        spec(t1).put("groupFooterLabel", Map.of(
+                "text", "Cộng nhóm", "colSpan", 1,
+                "align", "RIGHT"));
+        Map<String, Object> t2 = tableEl("bang2", List.of(
+                col("dept", "Phòng ban", 90, Map.of()),
+                col("cost", "Chi phí", 50,
+                        Map.of("align", "RIGHT",
+                                "format", "#,##0",
+                                "footerExpression", sum("cost"),
+                                "groupFooterExpression",
+                                sum("cost")))),
+                "TỔNG HAI");
+        spec(t2).put("engine", "NATIVE");
+        spec(t2).put("dataset", Map.of(
+                "sourceType", "RECORD_TYPE",
+                "sourceKey", "dept_cost", "maxRows", 1000,
+                "sort", List.of(Map.of("field", "dept",
+                        "direction", "ASC")),
+                "fields", List.of(field("dept", "STRING"),
+                        field("cost", "MONEY"))));
+        spec(t2).put("groups", List.of(Map.of(
+                "key", "byDept", "field", "dept",
+                "displayMode", "MASTER_DETAIL")));
+        spec(t2).put("groupFooterLabel", Map.of(
+                "text", "Cộng phòng", "colSpan", 1,
+                "align", "RIGHT"));
+        t2.put("y", mm(40));
+        def.put("bands", List.of(titleBand(),
+                band("detail", "DETAIL", null, 68,
+                        List.of(t1, t2)),
+                band("groupfooter", "GROUP_FOOTER", "byItem", 8,
+                        List.of())));
+        assertTrue(validator.validate(def).isEmpty(),
+                () -> validator.validate(def).toString());
+        List<Map<String, Object>> rows = List.of(
+                row("Bút bi", "100000"), row("Bút bi", "200000"),
+                row("Giấy A4", "50000"));
+        Map<String, JasperReportRenderer.TableInput> tables = Map.of(
+                "bang2", new JasperReportRenderer.TableInput(
+                        List.of(Map.of("dept", "Kế toán",
+                                        "cost", bd("300000")),
+                                Map.of("dept", "Kế toán",
+                                        "cost", bd("400000")),
+                                Map.of("dept", "Kho",
+                                        "cost", bd("50000"))),
+                        Set.of()));
+        for (String format : List.of("PDF", "XLSX", "DOCX")) {
+            String text = formatText(def, rows, tables, format);
+            assertTrue(text.contains("350.000")
+                    || text.contains("350000"),
+                    format + " t1 total: " + text);
+            assertTrue(text.contains("Kế toán"),
+                    format + " dept: " + text);
+            assertTrue(text.contains("750.000")
+                    || text.contains("750000"),
+                    format + " t2 total: " + text);
+            assertTrue(text.contains("700.000")
+                    || text.contains("700000"),
+                    format + " t2 subtotal: " + text);
+        }
+    }
+
     // ---------------- 2 merge + pairwise ----------------
 
     @Test

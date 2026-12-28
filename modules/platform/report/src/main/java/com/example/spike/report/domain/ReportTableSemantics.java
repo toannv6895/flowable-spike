@@ -328,6 +328,19 @@ public final class ReportTableSemantics {
         foreign.forEach(t -> keys.add(str(t.get("key"))));
         Map<String, Object> out = new LinkedHashMap<>(definition);
         List<Map<String, Object>> bands = new ArrayList<>();
+        // PARITY28-B: a foreign table authored in DETAIL cannot
+        // stay there under a FLATTEN winner — the detail band
+        // repeats per root row and the flatten compiler emits
+        // only the winner table's cells, so the subreport never
+        // printed (designer PART1: table 2 missing in every
+        // export). It moves to the head of SUMMARY, after the
+        // detail rows and group footers, before the authored
+        // closing. Under a NATIVE winner the native band stacks
+        // beside elements in authored order, so it stays.
+        boolean flattenWinner = ReportTableEngine
+                .resolveReportEngine(definition).engine()
+                == ReportTableEngine.FLATTEN;
+        List<Map<String, Object>> deferred = new ArrayList<>();
         for (Map<String, Object> band
                 : list(definition.get("bands"))) {
             Map<String, Object> copy = new LinkedHashMap<>(band);
@@ -351,13 +364,42 @@ public final class ReportTableSemantics {
                     sub.put("subreport", Map.of("reportKey",
                             foreignReportKey(element),
                             "parameters", List.of()));
-                    elements.add(sub);
+                    if (flattenWinner && "DETAIL".equals(
+                            str(band.get("type")))) {
+                        sub.put("y", Map.of("value", 0,
+                                "unit", "mm"));
+                        deferred.add(sub);
+                    } else {
+                        elements.add(sub);
+                    }
                 } else {
                     elements.add(element);
                 }
             }
             copy.put("elements", elements);
             bands.add(copy);
+        }
+        if (!deferred.isEmpty()) {
+            Map<String, Object> summary = null;
+            for (Map<String, Object> band : bands) {
+                if ("SUMMARY".equals(str(band.get("type")))) {
+                    summary = band;
+                    break;
+                }
+            }
+            if (summary == null) {
+                summary = new LinkedHashMap<>();
+                summary.put("key", "summary");
+                summary.put("type", "SUMMARY");
+                summary.put("height", Map.of("value", 8,
+                        "unit", "mm"));
+                summary.put("elements", new ArrayList<>());
+                bands.add(summary);
+            }
+            List<Map<String, Object>> elements =
+                    new ArrayList<>(deferred);
+            elements.addAll(list(summary.get("elements")));
+            summary.put("elements", elements);
         }
         out.put("bands", bands);
         return out;

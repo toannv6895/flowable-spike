@@ -1743,7 +1743,7 @@ export default function PagelessViewer({ value, parameters = {},
                       ? formatCellValue(leaf.column.format,
                           tFieldOf(leaf.column.expression.ref
                             ?? leaf.key),
-                          feedState.totals[leaf.key])
+                          tTotals[leaf.key])
                       : pagelessFooterValue(fields,
                         leaf.column.footerExpression, sampleRows,
                         (f, row) => sampleValue(f, row))
