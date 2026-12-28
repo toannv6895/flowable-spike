@@ -68,7 +68,9 @@ export function elementTypeLabel(type: ElementType): string {
 }
 export const ELEMENT_LABELS: Record<ElementType, string> = liveRecord(
   Object.keys(ELEMENT_SHORT_KEYS) as ElementType[], elementTypeLabel);
-export type ChartType = "BAR" | "COLUMN" | "LINE" | "AREA" | "PIE" | "DONUT" | "DOUGHNUT";
+/** Schema/validator enum exactly; "DONUT" is not a value (the
+ *  validator rejects it) — DOUGHNUT is the canonical spelling. */
+export type ChartType = "BAR" | "COLUMN" | "LINE" | "AREA" | "PIE" | "DOUGHNUT";
 export const CHART_TYPES: ChartType[] = [
   "COLUMN", "BAR", "LINE", "AREA", "PIE", "DOUGHNUT",
 ];
@@ -399,7 +401,11 @@ export type TableProps = {
   widthMode?: "CONTENT" | "AUTHORED";
   /** Table lowering engine; absent stamps NATIVE when the native
    *  capability gate supports the definition, else explicit
-   *  FLATTEN at migration. Explicit engines are never rewritten. */
+   *  FLATTEN at migration (MERGE_ROWS always FLATTEN). Explicit
+   *  engines are never rewritten. DYNAMICJASPER is deprecated:
+   *  legacy definitions render only, the designer must not offer
+   *  it for new tables. Mixed explicit engines resolve to one
+   *  lowering per report with a finding (S12). */
   engine?: "FLATTEN" | "NATIVE" | "DYNAMICJASPER";
   headerMode?: TableHeaderMode;
   /** SUMMARY grand total once (default), PAGE repeats the footer

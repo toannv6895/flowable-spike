@@ -1130,6 +1130,17 @@ public class ReportRenderService {
         return errors;
     }
 
+    /** Non-blocking S12 findings for a definition as authored
+     *  (mixed/deprecated table engine): the validate endpoint
+     *  returns them beside errors so the designer can show the
+     *  override before save. Computed pre-migration, where a
+     *  MERGE_ROWS override of an authored NATIVE/DYNAMICJASPER
+     *  engine is still visible. */
+    public List<ReportValidationError> validateWarnings(
+            Map<String, Object> definition) {
+        return validator.warnings(definition);
+    }
+
     /**
      * Audit a JRXML design-file export/import (QA5-02): category
      * REPORT, action report.jrxml.export / report.jrxml.import,

@@ -1834,8 +1834,10 @@ public final class DynamicJasperReportCompiler {
         if ("FUNCTION".equals(kind)) {
             return switch (str(expression.get("function")) == null
                     ? "" : str(expression.get("function"))) {
-                case "AMOUNT_WORDS_VI", "FORMAT_NUMBER", "FORMAT_DATE" ->
+                case "AMOUNT_WORDS_VI", "FORMAT_NUMBER", "FORMAT_DATE",
+                        "CONCAT", "UPPER", "LOWER", "TRIM" ->
                         String.class.getName();
+                case "IS_NULL" -> Boolean.class.getName();
                 default -> BigDecimal.class.getName();
             };
         }

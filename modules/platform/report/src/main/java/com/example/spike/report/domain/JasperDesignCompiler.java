@@ -263,6 +263,13 @@ public final class JasperDesignCompiler {
                                                 .ColumnContent>>
                                         contentProfile)
             throws JRException {
+        // S12: one lowering per report. Mixed explicit engines
+        // (and MERGE_ROWS over a legacy DYNAMICJASPER table,
+        // which never reaches this compiler as DynamicJasper)
+        // lower every table as the resolved winner; the
+        // authored definition and its findings stay untouched.
+        definition = ReportTableEngine.loweredDefinition(
+                definition);
         ReportDependencyGraph graph = ReportDependencyGraph.build(definition);
         if (!graph.cycle().isEmpty()) {
             throw new IllegalStateException("REPORT_DEPENDENCY_CYCLE: "

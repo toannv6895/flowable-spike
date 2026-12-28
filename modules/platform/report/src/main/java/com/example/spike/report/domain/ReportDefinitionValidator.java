@@ -49,24 +49,28 @@ public final class ReportDefinitionValidator {
             Pattern.compile("^#[0-9A-Fa-f]{6}$");
 
     private static final Pattern KEY = Pattern.compile("^[A-Za-z][A-Za-z0-9_]{0,63}$");
-    private static final Set<String> SOURCE_TYPES =
+    public static final Set<String> SOURCE_TYPES =
             Set.of("RECORD_TYPE", "GRID_VIEW", "SAVED_QUERY", "DATA_OBJECT",
                     "SAMPLE");
     /** Dataset field types (contracts/report schema enum). An unknown
      * type must fail validation here: the compiler maps unknown types
      * to String, so a DECIMAL field carrying BigDecimal rows crashed
      * at fill with a raw ClassCastException (QA pagination). */
-    private static final Set<String> FIELD_TYPES =
+    public static final Set<String> FIELD_TYPES =
             Set.of("STRING", "NUMBER", "MONEY", "BOOLEAN", "DATE",
                     "DATETIME", "IMAGE_REF");
-    private static final Set<String> BAND_TYPES = Set.of("TITLE", "PAGE_HEADER",
+    public static final Set<String> BAND_TYPES = Set.of("TITLE", "PAGE_HEADER",
             "GROUP_HEADER", "DETAIL", "GROUP_FOOTER", "SUMMARY", "PAGE_FOOTER", "NO_DATA");
     private static final Set<String> GROUP_BANDS = Set.of("GROUP_HEADER", "GROUP_FOOTER");
-    private static final Set<String> FUNCTIONS = Set.of("SUM", "COUNT", "AVERAGE", "MIN",
+    public static final Set<String> FUNCTIONS = Set.of("SUM", "COUNT", "AVERAGE", "MIN",
             "MAX", "ROUND", "ABS", "COALESCE", "FORMAT_DATE", "FORMAT_NUMBER",
-            "AMOUNT_WORDS_VI");
+            "AMOUNT_WORDS_VI",
+            // S15 (patch-request Dev B): text/date/number helpers.
+            "CONCAT", "UPPER", "LOWER", "TRIM", "LENGTH",
+            "YEAR", "MONTH", "DAY", "FLOOR", "CEIL", "MOD",
+            "IS_NULL");
     private static final Set<String> AGGREGATES = Set.of("SUM", "COUNT", "AVERAGE", "MIN", "MAX");
-    private static final Set<String> OPERATORS = Set.of("ADD", "SUBTRACT", "MULTIPLY",
+    public static final Set<String> OPERATORS = Set.of("ADD", "SUBTRACT", "MULTIPLY",
             "DIVIDE", "EQ", "NE", "GT", "GTE", "LT", "LTE", "AND", "OR", "NOT");
     private static final Set<String> LOCALES = Set.of("vi-VN", "en-US");
     private static final Set<String> FORMATS = Set.of("#,##0", "#,##0.##", "#,##0.00",
@@ -110,9 +114,9 @@ public final class ReportDefinitionValidator {
             Map.entry("HYPERLINK", Set.of("text", "hyperlink")),
             Map.entry("PAGE_NUMBER", Set.of("pageNumber")),
             Map.entry("DATE_TIME", Set.of("expression", "format")));
-    private static final Set<String> CHART_TYPES =
+    public static final Set<String> CHART_TYPES =
             Set.of("COLUMN", "BAR", "LINE", "AREA", "PIE", "DOUGHNUT");
-    private static final Set<String> BARCODE_SYMBOLOGIES =
+    public static final Set<String> BARCODE_SYMBOLOGIES =
             Set.of("CODE128", "EAN13", "QR");
     private static final Pattern REPORT_KEY =
             Pattern.compile("^[a-z][a-z0-9_-]{1,63}$");
@@ -159,6 +163,23 @@ public final class ReportDefinitionValidator {
     }
 
     /**
+     * Non-blocking findings (S12): mixed/deprecated table-engine
+     * decisions from {@link ReportTableEngine#resolveReportEngine}.
+     * These never reject a definition — a legacy DYNAMICJASPER or
+     * mixed-engine report still renders through the one resolved
+     * lowering — but they must surface wherever validation results
+     * are shown, so the override is never silent.
+     */
+    public List<ReportValidationError> warnings(
+            Map<String, Object> definition) {
+        if (definition == null) {
+            return List.of();
+        }
+        return ReportTableEngine.resolveReportEngine(definition)
+                .findings();
+    }
+
+    /**
      * @param draftSample xem truoc nhap bang rows mau: chua chon
      *        nguon du lieu (sourceKey trong) van xem duoc bo cuc;
      *        URL/truy van lam sourceKey van bi chan, truong du lieu
@@ -173,6 +194,20 @@ public final class ReportDefinitionValidator {
             ctx.error("REPORT_EMPTY", "$", "Định nghĩa báo cáo trống");
             return ctx.errors;
         }
+        // S13: shape against the canonical JSON Schema first,
+        // on the same path for save/render/export/import, then
+        // semantic checks. Shape errors lead the list; semantic
+        // diagnostics still follow (the semantic validator is
+        // defensive over malformed shapes, and partial
+        // definitions under semantic test keep their codes).
+        // Shape is checked on the migrated copy: every real
+        // path migrates before validating, so a legacy
+        // definition whose absent members migration stamps
+        // (engine, repeatHeader, layout) is shape-valid exactly
+        // where save/render/export accept it; unknown keys and
+        // wrong types survive migration and still fail.
+        ctx.errors.addAll(ReportSchemaShapeValidator.validate(
+                ReportFlowLayout.migrate(definition)));
         ctx.definitionKey = str(definition.get("key"));
         Object version = definition.get("schemaVersion");
         if (!(version instanceof Number n) || n.intValue() != SUPPORTED_SCHEMA_VERSION) {
@@ -2766,11 +2801,15 @@ public final class ReportDefinitionValidator {
                 boolean arityOk = switch (function == null ? ""
                         : function) {
                     case "SUM", "COUNT", "AVERAGE", "MIN", "MAX", "ABS",
-                            "FORMAT_DATE", "FORMAT_NUMBER", "AMOUNT_WORDS_VI" ->
+                            "FORMAT_DATE", "FORMAT_NUMBER", "AMOUNT_WORDS_VI",
+                            "UPPER", "LOWER", "TRIM", "LENGTH",
+                            "YEAR", "MONTH", "DAY", "FLOOR", "CEIL",
+                            "IS_NULL" ->
                             fnArgs.size() == 1;
                     case "ROUND" -> fnArgs.size() == 1
                             || fnArgs.size() == 2;
-                    case "COALESCE" -> fnArgs.size() >= 2
+                    case "MOD" -> fnArgs.size() == 2;
+                    case "COALESCE", "CONCAT" -> fnArgs.size() >= 2
                             && fnArgs.size() <= 10;
                     default -> true;
                 };
@@ -2870,11 +2909,15 @@ public final class ReportDefinitionValidator {
                 String function = str(expr.get("function"));
                 List<Map<String, Object>> args = list(expr.get("args"));
                 return switch (function == null ? "" : function) {
-                    case "SUM", "COUNT", "AVERAGE", "ROUND", "ABS" ->
+                    case "SUM", "COUNT", "AVERAGE", "ROUND", "ABS",
+                            "LENGTH", "YEAR", "MONTH", "DAY",
+                            "FLOOR", "CEIL", "MOD" ->
                             "NUMBER";
                     case "MIN", "MAX" -> args.isEmpty() ? null
                             : expressionType(ctx, args.get(0), depth + 1);
-                    case "FORMAT_DATE", "FORMAT_NUMBER", "AMOUNT_WORDS_VI" -> "STRING";
+                    case "FORMAT_DATE", "FORMAT_NUMBER", "AMOUNT_WORDS_VI",
+                            "CONCAT", "UPPER", "LOWER", "TRIM" -> "STRING";
+                    case "IS_NULL" -> "BOOLEAN";
                     case "COALESCE" -> {
                         String type = null;
                         for (Map<String, Object> arg : args) {

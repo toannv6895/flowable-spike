@@ -7,8 +7,10 @@ import { recordBuilderApi } from "../api/recordBuilder";
 import {
   canWriteDesignGroups, hasAnyPermission, usePermissions,
 } from "../api/rbacPermissions";
-import { EditorLoading, toastApiError, toastError, toastSuccess }
-  from "../components/ui";
+import {
+  EditorLoading, toastApiError, toastError, toastSuccess,
+  toastWarning,
+} from "../components/ui";
 import { usePublishEditorVersion } from "../components/editorVersion";
 import { useSaveAllRegistration } from "../components/saveAll";
 import ReportDesigner, { type ReportExportFormat } from "./ReportDesigner";
@@ -22,6 +24,7 @@ import {
   importReportJrxml, printBlob, publishReport, renderReport,
   renderReportWithMeta,
   replaceReportAcl, saveReportDraft,
+  type ReportValidationIssue,
 } from "./reportApi";
 import { sampleValue } from "./designerModel";
 import type { DatasetField, ReportDefinition } from "./reportTypes";
@@ -38,6 +41,30 @@ const FIELD_TYPE: Record<string, DatasetField["type"]> = {
   decimal: "MONEY", money: "MONEY", boolean: "BOOLEAN",
   date: "DATE", datetime: "DATETIME",
 };
+
+/** S12 findings from save/publish: one warning toast per
+ *  finding kind, labelled in the UI language — the raw server
+ *  code/message never reaches the user. Unknown codes are
+ *  dropped rather than shown untranslated. */
+const ENGINE_WARNING_KEYS: Record<string, string> = {
+  REPORT_ENGINE_DEPRECATED:
+    "reportPanels.engineWarningDeprecated",
+  REPORT_ENGINE_MIXED: "reportPanels.engineWarningMixed",
+  REPORT_ENGINE_MERGE_FLATTEN:
+    "reportPanels.engineWarningMergeFlatten",
+};
+
+function toastEngineWarnings(
+  warnings: ReportValidationIssue[],
+) {
+  const shown = new Set<string>();
+  for (const warning of warnings) {
+    const key = ENGINE_WARNING_KEYS[warning.code];
+    if (!key || shown.has(key)) continue;
+    shown.add(key);
+    toastWarning(t(key as never));
+  }
+}
 
 export function ReportModelEditor({ identity, model, saveTabId,
   onDirtyChange }: {
@@ -174,11 +201,12 @@ export function ReportModelEditor({ identity, model, saveTabId,
         identity, model, JSON.stringify(definition), version);
       // Keep the report-store draft in sync: render-by-key and
       // subreports resolve from there, not the design model.
-      await saveReportDraft(identity, definition);
+      const draft = await saveReportDraft(identity, definition);
       await syncAcl(definition);
       setVersion(saved.version);
       setSavedJson(JSON.stringify(definition));
       toastSuccess(t('reportPanels.modelSaved'));
+      toastEngineWarnings(draft.warnings);
     } catch (e) {
       toastApiError(e);
       throw e;
@@ -199,10 +227,13 @@ export function ReportModelEditor({ identity, model, saveTabId,
         setVersion(saved.version);
         setSavedJson(JSON.stringify(definition));
       }
-      await saveReportDraft(identity, definition);
+      const draft = await saveReportDraft(identity, definition);
       await syncAcl(definition);
-      await publishReport(identity, definition.key);
+      const published = await publishReport(
+        identity, definition.key);
       toastSuccess(t('reportPanels.modelPublished'));
+      toastEngineWarnings(
+        [...draft.warnings, ...published.warnings]);
     } catch (e) {
       toastApiError(e);
     } finally {

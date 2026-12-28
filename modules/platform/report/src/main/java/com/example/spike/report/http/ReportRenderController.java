@@ -266,6 +266,7 @@ public class ReportRenderController {
         Map<String, Object> definition = definition(body);
         var errors = service.validate(identity.effectiveTenant(),
                 identity.userId(), definition);
+        var warnings = service.validateWarnings(definition);
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(Map.of("valid", errors.isEmpty(),
@@ -273,6 +274,13 @@ public class ReportRenderController {
                                 "code", error.code(),
                                 "path", error.path(),
                                 "message", error.message()))
+                                .toList(),
+                        "warnings", warnings.stream()
+                                .map(warning -> Map.of(
+                                        "code", warning.code(),
+                                        "path", warning.path(),
+                                        "message",
+                                        warning.message()))
                                 .toList()));
     }
 

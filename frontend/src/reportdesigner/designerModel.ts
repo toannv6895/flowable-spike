@@ -996,6 +996,7 @@ export type FunctionCatalogEntry = {
 export function functionCatalog(): FunctionCatalogEntry[] {
   const number = modelT("reportDesigner.fieldTypeNumber");
   const text = modelT("reportDesigner.fieldTypeString");
+  const bool = modelT("reportDesigner.fieldTypeBoolean");
   return [
     { key: "SUM", label: modelT("reportDesigner.aggregateSum"),
       description: modelT("reportDesigner.fnSumDesc"),
@@ -1031,6 +1032,43 @@ export function functionCatalog(): FunctionCatalogEntry[] {
     { key: "FORMAT_DATE", label: modelT("reportDesigner.fnFormatDate"),
       description: modelT("reportDesigner.fnFormatDateDesc"),
       type: text },
+    // S15 text/date/number helpers (patch-request Dev B).
+    { key: "CONCAT", label: modelT("reportDesigner.fnConcat"),
+      description: modelT("reportDesigner.fnConcatDesc"),
+      type: text },
+    { key: "UPPER", label: modelT("reportDesigner.fnUpper"),
+      description: modelT("reportDesigner.fnUpperDesc"),
+      type: text },
+    { key: "LOWER", label: modelT("reportDesigner.fnLower"),
+      description: modelT("reportDesigner.fnLowerDesc"),
+      type: text },
+    { key: "TRIM", label: modelT("reportDesigner.fnTrim"),
+      description: modelT("reportDesigner.fnTrimDesc"),
+      type: text },
+    { key: "LENGTH", label: modelT("reportDesigner.fnLength"),
+      description: modelT("reportDesigner.fnLengthDesc"),
+      type: number },
+    { key: "YEAR", label: modelT("reportDesigner.fnYear"),
+      description: modelT("reportDesigner.fnYearDesc"),
+      type: number },
+    { key: "MONTH", label: modelT("reportDesigner.fnMonth"),
+      description: modelT("reportDesigner.fnMonthDesc"),
+      type: number },
+    { key: "DAY", label: modelT("reportDesigner.fnDay"),
+      description: modelT("reportDesigner.fnDayDesc"),
+      type: number },
+    { key: "FLOOR", label: modelT("reportDesigner.fnFloor"),
+      description: modelT("reportDesigner.fnFloorDesc"),
+      type: number },
+    { key: "CEIL", label: modelT("reportDesigner.fnCeil"),
+      description: modelT("reportDesigner.fnCeilDesc"),
+      type: number },
+    { key: "MOD", label: modelT("reportDesigner.fnMod"),
+      description: modelT("reportDesigner.fnModDesc"),
+      type: number },
+    { key: "IS_NULL", label: modelT("reportDesigner.fnIsNull"),
+      description: modelT("reportDesigner.fnIsNullDesc"),
+      type: bool },
   ];
 }
 
@@ -1245,6 +1283,28 @@ function formatSample(
     : value;
 }
 
+/** Sample date parts from an ISO date or the locale-formatted
+ * sample text (dd/MM/yyyy vi, MM/dd/yyyy en). */
+function parseSampleDate(
+  value: string | number | boolean | null,
+  locale?: string,
+): { year: number; month: number; day: number } | null {
+  if (typeof value !== "string") return null;
+  const iso = value.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) {
+    return { year: Number(iso[1]), month: Number(iso[2]),
+      day: Number(iso[3]) };
+  }
+  const slash = value.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (!slash) return null;
+  const first = Number(slash[1]);
+  const second = Number(slash[2]);
+  const english = (locale ?? intlLocale()).startsWith("en");
+  return { year: Number(slash[3]),
+    month: english ? first : second,
+    day: english ? second : first };
+}
+
 function evalSample(
   def: ReportDefinition,
   expr: Expression,
@@ -1311,7 +1371,48 @@ function evalSample(
       if (expr.function === "AMOUNT_WORDS_VI") {
         return inner == null ? null : amountWordsVi(Number(inner));
       }
-      return inner;
+      // S15 helpers, sample semantics only (server is truth).
+      const args = (expr.args ?? []).map(
+        (a) => evalSample(def, a, seenVariables));
+      switch (expr.function) {
+        case "CONCAT":
+          return args.map((v) => v == null ? "" : String(v))
+            .join("");
+        case "UPPER":
+          return inner == null ? null
+            : String(inner).toUpperCase();
+        case "LOWER":
+          return inner == null ? null
+            : String(inner).toLowerCase();
+        case "TRIM":
+          return inner == null ? null : String(inner).trim();
+        case "LENGTH":
+          return inner == null ? null : String(inner).length;
+        case "YEAR":
+        case "MONTH":
+        case "DAY": {
+          const date = parseSampleDate(inner, def.locale);
+          if (!date) return null;
+          return expr.function === "YEAR" ? date.year
+            : expr.function === "MONTH" ? date.month
+            : date.day;
+        }
+        case "FLOOR":
+          return inner == null ? null
+            : Math.floor(Number(inner) || 0);
+        case "CEIL":
+          return inner == null ? null
+            : Math.ceil(Number(inner) || 0);
+        case "MOD": {
+          const divisor = Number(args[1]) || 0;
+          return divisor === 0 ? null
+            : (Number(args[0]) || 0) % divisor;
+        }
+        case "IS_NULL":
+          return inner == null;
+        default:
+          return inner;
+      }
     }
     case "BINARY": {
       const [a, b] = (expr.args ?? [])
@@ -1343,6 +1444,23 @@ function evalSample(
   }
 }
 
+/** Function arity mirror of the server validator. */
+function functionArityOk(
+  fn: string | undefined, argCount: number,
+): boolean {
+  switch (fn) {
+    case "ROUND":
+      return argCount === 1 || argCount === 2;
+    case "MOD":
+      return argCount === 2;
+    case "COALESCE":
+    case "CONCAT":
+      return argCount >= 2 && argCount <= 10;
+    default:
+      return argCount === 1;
+  }
+}
+
 function collectExpressionIssues(
   def: ReportDefinition,
   expr: Expression,
@@ -1368,7 +1486,12 @@ function collectExpressionIssues(
     if (AGGREGATES.includes(expr.function as Aggregate) && !aggregateScope) {
       issues.push(modelT("reportDesigner.issueAggregateScope"));
     }
-    if ((expr.args ?? []).length === 0) issues.push(modelT("reportDesigner.issueFunctionNoArgs"));
+    const argCount = (expr.args ?? []).length;
+    if (argCount === 0) {
+      issues.push(modelT("reportDesigner.issueFunctionNoArgs"));
+    } else if (!functionArityOk(expr.function, argCount)) {
+      issues.push(modelT("reportDesigner.issueFunctionArity"));
+    }
   }
   if (expr.kind === "BINARY") {
     const needed = expr.operator === "NOT" ? 1 : 2;
@@ -2221,6 +2344,45 @@ export function nativeUnsupportedReasons(
   return reasons;
 }
 
+export type TableEngine = "FLATTEN" | "NATIVE" | "DYNAMICJASPER";
+
+/** One lowering per report (S12, mirror of the server
+ *  ReportTableEngine.resolveReportEngine): MERGE_ROWS forces
+ *  FLATTEN, a legacy DYNAMICJASPER table keeps the report on
+ *  the deprecated lowering, mixed NATIVE/FLATTEN resolves by
+ *  the capability gate, a single explicit engine stands, and
+ *  all-absent stamps by capability. */
+export function resolveReportEngine(
+  def: ReportDefinition,
+): TableEngine {
+  const explicit = new Set<TableEngine>();
+  let hasTable = false;
+  for (const band of def.bands) {
+    for (const element of band.elements) {
+      if (element.type !== "TABLE") continue;
+      hasTable = true;
+      const engine = element.table?.engine;
+      if (engine === "FLATTEN" || engine === "NATIVE"
+        || engine === "DYNAMICJASPER") {
+        explicit.add(engine);
+      }
+    }
+  }
+  if (!hasTable) return "NATIVE";
+  if ((def.groups ?? []).some(
+    (g) => g.displayMode === "MERGE_ROWS")) {
+    return "FLATTEN";
+  }
+  if (explicit.has("DYNAMICJASPER")) return "DYNAMICJASPER";
+  if (explicit.size > 1) {
+    return nativeUnsupportedReasons(def).length === 0
+      ? "NATIVE" : "FLATTEN";
+  }
+  if (explicit.size === 1) return [...explicit][0];
+  return nativeUnsupportedReasons(def).length === 0
+    ? "NATIVE" : "FLATTEN";
+}
+
 /** Legacy definition to flow definition (mirror of the server
  *  migration): explicit layout marker, effective group policies,
  *  reflowed y, band heights grown to content. Idempotent. */
@@ -2242,11 +2404,13 @@ export function migrateFlowLayout(
     if (!supported) return next;
   }
   next.layout = { version: 2, mode: "FLOW" };
-  // Native capability gate on the authored shape (mirror of
-  // server migration): absent engine stamps NATIVE only when
-  // supported, else explicit FLATTEN; explicit never rewritten.
+  // Native capability gate + S12 resolution on the authored
+  // shape (mirror of server migration): absent engine stamps
+  // the report's resolved lowering, explicit never rewritten
+  // except the S7 default-NATIVE re-stamp below.
   const nativeSupported =
     nativeUnsupportedReasons(next).length === 0;
+  const resolvedEngine = resolveReportEngine(next);
   for (const group of next.groups ?? []) {
     group.pageBreakPolicy = effectiveGroupPageBreakPolicy(next, group);
     delete group.startNewPage;
@@ -2259,18 +2423,24 @@ export function migrateFlowLayout(
       // is preserved; shrinkPriority stays absent when
       // unauthored so the solver derivation is not frozen.
       if (element.type === "TABLE" && element.table) {
-        // Native Jasper table is default inside its capability
-        // gate; outside it the absent engine stamps explicit
-        // FLATTEN. An authored engine is never rewritten.
-        // S7 re-stamp mirror: default-NATIVE mutated outside
-        // the gate becomes explicit FLATTEN at save;
-        // DYNAMICJASPER is an authored choice, kept.
-        if (nativeSupported) {
-          element.table.engine ??= "NATIVE";
-        } else if (element.table.engine !== "DYNAMICJASPER") {
+        // S12 mirror: absent stamps the resolved lowering
+        // (never DYNAMICJASPER — a legacy deprecated table
+        // must not conscript unauthored tables); S7 re-stamp:
+        // default-NATIVE mutated outside the gate becomes
+        // explicit FLATTEN. FLATTEN/DYNAMICJASPER authored
+        // choices are kept.
+        if (element.table.engine === undefined) {
+          if (resolvedEngine !== "DYNAMICJASPER") {
+            element.table.engine = resolvedEngine;
+          }
+        } else if (!nativeSupported
+          && element.table.engine === "NATIVE") {
           element.table.engine = "FLATTEN";
         }
         element.table.widthMode ??= "CONTENT";
+        // Schema-required (S13 mirror): absent already means
+        // repeat; stamp the canonical shape.
+        element.table.repeatHeader ??= true;
       }
     }
     const flow = bandFlowRows(band);
@@ -2332,6 +2502,12 @@ export function subtotalLabelText(
 /* ------------------------------------------------------------------ */
 /* Local validation with click-to-fix locations                        */
 /* ------------------------------------------------------------------ */
+
+const ENGINE_LABEL_KEYS: Record<TableEngine, ModelMessageKey> = {
+  NATIVE: "reportDesigner.engineNative",
+  FLATTEN: "reportDesigner.engineFlatten",
+  DYNAMICJASPER: "reportDesigner.engineDynamicJasper",
+};
 
 export type LocalIssue = {
   code: string;
@@ -2446,10 +2622,13 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
     issues.push({ code: issue.code, severity: "error",
       property: "groups", message });
   }
-  // Table engine gate (mirror of the server validator): unknown
-  // engine and DynamicJasper+MERGE_ROWS fail closed, and an
-  // explicit NATIVE outside the native capability gate is an
-  // error naming the reasons — never a silent FLATTEN fallback.
+  // Table engine gate (mirror of the server validator): an
+  // unknown engine and an explicit NATIVE outside the native
+  // capability gate are errors naming the reasons — never a
+  // silent FLATTEN fallback. S12 findings are warnings: a
+  // legacy DynamicJasper table, mixed explicit engines and
+  // MERGE_ROWS overriding the authored engine still save and
+  // print through the one resolved lowering, never silently.
   // An absent engine is migration's call, not judged here.
   // S4: detail colSpan/rowSpan > 1 fail-closed at save in
   // every engine (no merged detail cell; header spans use
@@ -2481,10 +2660,16 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
           ...at, property: "table",
           message: modelT("reportDesigner.validateTableEngine") });
       }
-      if (engine === "DYNAMICJASPER"
+      if (engine === "DYNAMICJASPER") {
+        issues.push({ code: "REPORT_ENGINE_DEPRECATED",
+          severity: "warning", ...at, property: "table",
+          message: modelT(
+            "reportDesigner.validateEngineDeprecated") });
+      }
+      if (engine !== undefined && engine !== "FLATTEN"
           && groups.some((g) => g.displayMode === "MERGE_ROWS")) {
-        issues.push({ code: "TABLE_ENGINE_MERGE",
-          severity: "error", ...at, property: "table",
+        issues.push({ code: "REPORT_ENGINE_MERGE_FLATTEN",
+          severity: "warning", ...at, property: "table",
           message: modelT(
             "reportDesigner.validateTableEngineMerge") });
       }
@@ -2502,6 +2687,21 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
         }
       }
     }
+  }
+  const explicitEngines = new Set<string>();
+  for (const band of def.bands) {
+    for (const element of band.elements) {
+      if (element.type === "TABLE" && element.table?.engine) {
+        explicitEngines.add(element.table.engine);
+      }
+    }
+  }
+  if (explicitEngines.size > 1
+      && !groups.some((g) => g.displayMode === "MERGE_ROWS")) {
+    issues.push({ code: "REPORT_ENGINE_MIXED",
+      severity: "warning", property: "table",
+      message: modelT("reportDesigner.validateEngineMixed",
+        [modelT(ENGINE_LABEL_KEYS[resolveReportEngine(def)])]) });
   }
   for (const action of REPORT_PERMISSION_ACTIONS) {
     const groups = def.permissions?.[PERMISSION_GROUPS_KEY[action]];

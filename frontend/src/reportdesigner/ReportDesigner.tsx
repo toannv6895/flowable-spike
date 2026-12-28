@@ -3745,8 +3745,15 @@ export default function ReportDesigner({
                         label: t("reportTable.engineNative") },
                       { value: "FLATTEN",
                         label: t("reportTable.engineFlatten") },
-                      { value: "DYNAMICJASPER",
-                        label: t("reportTable.engineDynamic") },
+                      // S12: DYNAMICJASPER deprecated — never
+                      // offered for a new table; a legacy table
+                      // already on it keeps the option visible
+                      // (render-only) so its state is not hidden
+                      // or silently rewritten.
+                      ...(primary.table.engine === "DYNAMICJASPER"
+                        ? [{ value: "DYNAMICJASPER",
+                            label: t("reportTable.engineDynamic") }]
+                        : []),
                     ]}
                     onChange={(engine) =>
                       patchTable({ engine })} />

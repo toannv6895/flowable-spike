@@ -78,7 +78,13 @@ public class ReportDefinitionController {
                 identity.effectiveTenant(), identity.userId(),
                 identity.groups(), definition));
         audit(identity, "report.draft.save", key, stored);
-        return ok(storedPayload(stored));
+        Map<String, Object> payload = storedPayload(stored);
+        // S12 findings on the authored definition: migration
+        // inside saveDraft may re-stamp an engine, and that
+        // override must reach the designer, not vanish.
+        payload.put("warnings", warningPayload(
+                service.warnings(definition)));
+        return ok(payload);
     }
 
     @PostMapping("/{key}/publish")
@@ -95,7 +101,10 @@ public class ReportDefinitionController {
                 identity.effectiveTenant(), identity.userId(),
                 identity.groups(), key));
         audit(identity, "report.publish", key, stored);
-        return ok(storedPayload(stored));
+        Map<String, Object> payload = storedPayload(stored);
+        payload.put("warnings", warningPayload(
+                service.warnings(stored.definition())));
+        return ok(payload);
     }
 
     @GetMapping("/{key}/versions")
@@ -171,6 +180,16 @@ public class ReportDefinitionController {
                 "version=" + stored.version() + " status="
                         + stored.status() + " hash="
                         + stored.contentHash()));
+    }
+
+    private static List<Map<String, Object>> warningPayload(
+            List<com.example.spike.report.api
+                    .ReportValidationError> warnings) {
+        return warnings.stream().map(warning -> Map.<String,
+                Object>of(
+                "code", warning.code(),
+                "path", warning.path(),
+                "message", warning.message())).toList();
     }
 
     private static Map<String, Object> storedPayload(

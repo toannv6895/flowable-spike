@@ -12,6 +12,8 @@ import {
   duplicateElements,
   ensurePagelessView,
   expressionLabel,
+  FUNCTION_CATALOG,
+  migrateFlowLayout,
   moveBand,
   moveElement,
   normalizeSearch,
@@ -22,6 +24,7 @@ import {
   previewExpression,
   removeElement,
   resizeElement,
+  resolveReportEngine,
   snapRect,
   validateLocal,
 } from "./designerModel";
@@ -461,5 +464,134 @@ describe("amountWordsVi (đội C 2026-12-26)", () => {
     expect(amountWordsVi(27500000)).toBe(
       "Hai mươi bảy triệu năm trăm nghìn");
     expect(amountWordsVi(-500000)).toBe("Âm năm trăm nghìn");
+  });
+});
+
+describe("S12 one lowering per report (mirror server)", () => {
+  function withTables(
+    engines: (string | undefined)[],
+    mergeRows = false,
+  ): ReportDefinition {
+    const def = invoice();
+    let next = def;
+    engines.forEach((engine, index) => {
+      const table = defaultElement("TABLE", next);
+      table.key = `table${index}`;
+      if (engine === undefined) {
+        delete table.table!.engine;
+      } else {
+        table.table!.engine = engine as never;
+      }
+      next = addElement(next, "detail", table);
+    });
+    if (mergeRows) {
+      next = { ...next, groups: [{
+        key: "byCustomer", field: "customer",
+        displayMode: "MERGE_ROWS",
+      }] };
+    }
+    return next;
+  }
+
+  function enginesOf(def: ReportDefinition) {
+    return def.bands.flatMap((band) => band.elements)
+      .filter((element) => element.type === "TABLE")
+      .map((element) => element.table?.engine);
+  }
+
+  it("resolve: merge forces FLATTEN, DJ deprecated wins, "
+    + "mixed NATIVE/FLATTEN resolves NATIVE in gate", () => {
+    expect(resolveReportEngine(
+      withTables(["DYNAMICJASPER"], true))).toBe("FLATTEN");
+    expect(resolveReportEngine(
+      withTables(["NATIVE", "DYNAMICJASPER"])))
+      .toBe("DYNAMICJASPER");
+    expect(resolveReportEngine(
+      withTables(["FLATTEN", "NATIVE"]))).toBe("NATIVE");
+    expect(resolveReportEngine(
+      withTables(["FLATTEN", undefined]))).toBe("FLATTEN");
+    expect(resolveReportEngine(
+      withTables([undefined]))).toBe("NATIVE");
+  });
+
+  it("migrate stamps absent by resolution, never DJ", () => {
+    expect(enginesOf(migrateFlowLayout(
+      withTables(["FLATTEN", undefined]))))
+      .toEqual(["FLATTEN", "FLATTEN"]);
+    expect(enginesOf(migrateFlowLayout(
+      withTables(["DYNAMICJASPER", undefined]))))
+      .toEqual(["DYNAMICJASPER", undefined]);
+    expect(enginesOf(migrateFlowLayout(
+      withTables(["DYNAMICJASPER", undefined], true))))
+      .toEqual(["DYNAMICJASPER", "FLATTEN"]);
+  });
+
+  it("validateLocal warnings: deprecated/mixed/merge, "
+    + "not errors", () => {
+    const dj = validateLocal(withTables(["DYNAMICJASPER"]));
+    expect(dj).toContainEqual(expect.objectContaining({
+      code: "REPORT_ENGINE_DEPRECATED", severity: "warning",
+    }));
+    const mixed = validateLocal(
+      withTables(["FLATTEN", "NATIVE"]));
+    expect(mixed).toContainEqual(expect.objectContaining({
+      code: "REPORT_ENGINE_MIXED", severity: "warning",
+    }));
+    const merge = validateLocal(
+      withTables(["DYNAMICJASPER"], true));
+    expect(merge.map((issue) => issue.code)).toContain(
+      "REPORT_ENGINE_MERGE_FLATTEN");
+    expect(merge.every((issue) => issue.severity === "warning"
+      || issue.code !== "REPORT_ENGINE_MERGE_FLATTEN"))
+      .toBe(true);
+    expect(merge.map((issue) => issue.code))
+      .not.toContain("TABLE_ENGINE_MERGE");
+  });
+});
+
+describe("S15 helper functions (patch-request Dev B)", () => {
+  it("catalog carries the twelve helpers with types", () => {
+    const keys = FUNCTION_CATALOG.map((entry) => entry.key);
+    for (const key of ["CONCAT", "UPPER", "LOWER", "TRIM",
+      "LENGTH", "YEAR", "MONTH", "DAY", "FLOOR", "CEIL",
+      "MOD", "IS_NULL"]) {
+      expect(keys).toContain(key);
+    }
+  });
+
+  it("previewExpression evaluates helpers on sample data", () => {
+    const def = invoice();
+    const lit = (value: unknown) =>
+      ({ kind: "LITERAL", value }) as never;
+    const fn = (name: string, ...args: unknown[]) =>
+      ({ kind: "FUNCTION", function: name, args }) as never;
+    expect(previewExpression(def,
+      fn("CONCAT", lit("Hoá "), lit("đơn"))).text)
+      .toBe("Hoá đơn");
+    expect(previewExpression(def,
+      fn("UPPER", lit("abc"))).text).toBe("ABC");
+    expect(previewExpression(def,
+      fn("TRIM", lit("  abc  "))).text).toBe("abc");
+    expect(previewExpression(def,
+      fn("LENGTH", lit("abcd"))).text).toBe("4");
+    expect(previewExpression(def,
+      fn("YEAR", lit("2026-12-28"))).text).toBe("2.026");
+    expect(previewExpression(def,
+      fn("MONTH", lit("2026-12-28"))).text).toBe("12");
+    expect(previewExpression(def,
+      fn("DAY", lit("2026-12-28"))).text).toBe("28");
+    expect(previewExpression(def,
+      fn("FLOOR", lit(2.9))).text).toBe("2");
+    expect(previewExpression(def,
+      fn("CEIL", lit(2.1))).text).toBe("3");
+    expect(previewExpression(def,
+      fn("MOD", lit(10), lit(3))).text).toBe("1");
+    expect(previewExpression(def,
+      fn("IS_NULL", lit(null))).error).toBeUndefined();
+    // Wrong arity surfaces as a preview issue, not a value.
+    expect(previewExpression(def,
+      fn("MOD", lit(10))).error).toBeTruthy();
+    expect(previewExpression(def,
+      fn("CONCAT", lit("a"))).error).toBeTruthy();
   });
 });
