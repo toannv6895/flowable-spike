@@ -1635,20 +1635,23 @@ public final class DynamicJasperReportCompiler {
             style.setTextColor(parseColor(color));
         }
         if (name.startsWith("djTitle")
-                || name.startsWith("djSubtitle")
-                || name.startsWith("djGroupNote")) {
+                || name.startsWith("djSubtitle")) {
             style.setBorder(Border.NO_BORDER());
-            if (name.startsWith("djGroupNote")) {
-                // A long authored note wraps inside its solved
-                // height; without stretch it clips or overlaps
-                // the grand total below it.
-                style.setStretchWithOverflow(true);
-                style.setPaddingLeft(4);
-                style.setPaddingRight(4);
-                style.setPaddingTop(2);
-                style.setPaddingBottom(2);
-            }
             return style;
+        }
+        boolean groupNote = name.startsWith("djGroupNote");
+        if (groupNote) {
+            // A long authored note wraps inside its solved
+            // height; without stretch it clips or overlaps
+            // the grand total below it. Border still follows
+            // the table preset below (S16 RG-BRD-001: the note
+            // cell lost its bottom border under GRID while
+            // canvas/Pageless/native drew it).
+            style.setStretchWithOverflow(true);
+            style.setPaddingLeft(4);
+            style.setPaddingRight(4);
+            style.setPaddingTop(2);
+            style.setPaddingBottom(2);
         }
         Map<String, Object> tableStyle = map(table.get("style"));
         String preset = firstStr(tableStyle.get("borderPreset"),
@@ -1674,6 +1677,9 @@ public final class DynamicJasperReportCompiler {
             }
             case "OUTER" -> style.setBorder(border);
             default -> style.setBorder(border);
+        }
+        if (groupNote) {
+            return style;
         }
         int padding = tableStyle.get("cellPaddingPt") instanceof Number n
                 ? (int) Math.round(Math.max(0,

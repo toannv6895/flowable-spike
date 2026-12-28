@@ -228,6 +228,17 @@ class ReportGateTraceTest {
                                     List.of("top", "right",
                                             "bottom", "left")),
                             engine + " borders " + el.get("id"));
+                    // S16 RG-BRD-001: DJ group note (Ghi chú)
+                    // cell must carry the preset bottom border
+                    // like canvas/Pageless/native, not NO_BORDER.
+                    if ("DYNAMICJASPER".equals(engine)
+                            && String.valueOf(el.get("text"))
+                                    .startsWith("Ghi chú:")) {
+                        Map<?, ?> bottom = (Map<?, ?>) borders
+                                .get("bottom");
+                        assertEquals(true, bottom.get("present"),
+                                engine + " note bottom border");
+                    }
                 }
             }
             assertEquals(expected, trace.get("renderedRowIds"),
