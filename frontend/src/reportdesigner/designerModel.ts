@@ -1478,8 +1478,14 @@ function collectExpressionIssues(
   aggregateScope: boolean,
   issues: string[],
 ): void {
+  // PARITY28-B: own-dataset table fields are valid refs.
+  const fieldUniverse = [...allDatasetFields(def),
+    ...def.bands.flatMap((b) => b.elements)
+      .flatMap((e) => e.table?.dataset
+        ? [...e.table.dataset.fields,
+            ...(e.table.dataset.detail?.fields ?? [])] : [])];
   if (expr.kind === "FIELD"
-    && !allDatasetFields(def).some((f) => f.key === expr.ref)) {
+    && !fieldUniverse.some((f) => f.key === expr.ref)) {
     issues.push(modelT("reportDesigner.issueFieldGone"));
   }
   if (expr.kind === "PARAMETER"
@@ -1527,6 +1533,12 @@ export type TotalSpec = {
 };
 
 export type TableWizardConfig = {
+  /** PARITY28-B: "add" appends an independent table (own
+   * dataset/groups/totals); absent/"replace" keeps the
+   * single-table wizard behaviour. */
+  mode?: "add" | "replace";
+  /** Own dataset for mode "add" (source + catalog fields). */
+  dataset?: ReportDefinition["dataset"];
   fieldKeys: string[];
   groupFieldKeys: string[];
   sortField?: string;
@@ -1578,7 +1590,8 @@ export function buildTableElement(
   repeatHeader = true,
 ): ReportElement {
   const fields = fieldKeys
-    .map((key) => def.dataset.fields.find((f) => f.key === key))
+    .map((key) => allDatasetFields(def)
+      .find((f) => f.key === key))
     .filter((f): f is DatasetField => Boolean(f));
   const widths = columnWidths(def, fields);
   const columns: TableColumn[] = fields.map((field, i) => {
@@ -1988,14 +2001,85 @@ export function removeTotal(
   };
 }
 
+/** PARITY28-B add-table: append an independent table with its
+ * own dataset/groups/totals below the existing DETAIL content.
+ * Root dataset/groups and existing tables are untouched. */
+function applyAddTableWizard(
+  def: ReportDefinition,
+  config: TableWizardConfig,
+): { def: ReportDefinition; ref: ElementRef | null } {
+  const dataset = config.dataset ?? def.dataset;
+  const scoped: ReportDefinition = { ...def, dataset, groups: [] };
+  const fieldKeys = config.fieldKeys.filter(
+    (key) => dataset.fields.some((f) => f.key === key));
+  if (fieldKeys.length === 0) return { def, ref: null };
+  const detail = def.bands.find((b) => b.type === "DETAIL");
+  if (!detail) return { def, ref: null };
+  const wizardSort = config.sortField
+    ?? defaultSortField(scoped, fieldKeys);
+  const grouped = setGroups(scoped, config.groupFieldKeys,
+    wizardSort, config.sortDirection ?? "ASC");
+  const table = buildTableElement(grouped, fieldKeys,
+    config.totals.filter((t) => t.scope === "GRAND"),
+    config.repeatHeader ?? true);
+  // Group totals ride groupFooterExpression on this table only.
+  const groupTotals = config.totals.filter(
+    (t) => t.scope === "GROUP" && fieldKeys.includes(t.fieldKey));
+  if (table.table && groupTotals.length > 0) {
+    table.table = {
+      ...table.table,
+      columns: table.table.columns.map((column) => {
+        const total = groupTotals.find(
+          (t) => t.fieldKey === column.key);
+        return total ? {
+          ...column,
+          groupFooterExpression: {
+            kind: "FUNCTION" as const,
+            function: total.aggregate,
+            args: [{ kind: "FIELD" as const, ref: total.fieldKey }],
+          },
+        } : column;
+      }),
+      groupFooterLabel: table.table.groupFooterLabel ?? {
+        text: modelT("reportDesigner.seedGroupTotal"),
+        colSpan: Math.max(1, table.table.columns.findIndex(
+          (c) => groupTotals.some((t) => t.fieldKey === c.key))),
+      },
+    };
+  }
+  if (config.stylePreset && table.table) {
+    table.table = { ...table.table,
+      style: applyTableStylePreset(table.table.style,
+        config.stylePreset) };
+  }
+  table.table = {
+    ...table.table!,
+    dataset: grouped.dataset,
+    groups: grouped.groups ?? [],
+  };
+  const bottom = detail.elements.reduce(
+    (max, e) => Math.max(max, e.y.value + e.height.value), 0);
+  table.y = mm(detail.elements.length === 0 ? 0 : bottom + 4);
+  const next = updateBand(def, detail.key, {
+    height: mm(Math.max(detail.height.value,
+      table.y.value + table.height.value + 4)),
+    elements: [...detail.elements, table],
+  });
+  return { def: orderBands(next),
+    ref: { bandKey: detail.key, elementKey: table.key } };
+}
+
 /** Table wizard result: table in DETAIL (replacing an existing table),
  * groups + sort, grand totals in the footer, group totals as variables. */
 export function applyTableWizard(
   def: ReportDefinition,
   config: TableWizardConfig,
 ): { def: ReportDefinition; ref: ElementRef | null } {
+  if (config.mode === "add") {
+    return applyAddTableWizard(def, config);
+  }
   const fieldKeys = config.fieldKeys.filter(
-    (key) => def.dataset.fields.some((f) => f.key === key));
+    (key) => allDatasetFields(def).some((f) => f.key === key));
   if (fieldKeys.length === 0) return { def, ref: null };
   // S8 wizard default sort: first code-like selected column
   // when the user picked no sort (QA4-01/D-02).
@@ -2373,6 +2457,7 @@ const NATIVE_UNSUPPORTED_MESSAGE_KEYS:
 
 export function nativeUnsupportedReasons(
   def: ReportDefinition,
+  forTable?: ReportElement,
 ): string[] {
   let hasTable = false;
   const collect = (element: ReportElement) => {
@@ -2435,9 +2520,28 @@ export function nativeUnsupportedReasons(
       }
     }
   }
-  if ((def.groups ?? []).some(
-    (g) => g.displayMode === "MERGE_ROWS")) {
-    reasons.push("MERGE_ROWS_GROUP");
+  // PARITY28-B: merge only blocks NATIVE for a table whose
+  // effective groups merge; a sibling own-group table lowers
+  // native beside the FLATTEN merge table (foreign subreport).
+  const effectiveGroups = forTable
+    ? (forTable.table?.groups ?? def.groups ?? [])
+    : (def.groups ?? []);
+  const anyOwnMerge = def.bands.flatMap((b) => b.elements)
+    .some((e) => e.type === "TABLE"
+      && (e.table?.groups ?? []).some(
+        (g) => g.displayMode === "MERGE_ROWS"));
+  if (effectiveGroups.some(
+        (g) => g.displayMode === "MERGE_ROWS")
+      || (!forTable && anyOwnMerge
+        && def.bands.flatMap((b) => b.elements)
+          .filter((e) => e.type === "TABLE")
+          .every((e) => e.table?.groups != null))) {
+    // Whole-report gate keeps the reason only when merge
+    // governs the report lowering (see resolveReportEngine).
+    if (forTable || effectiveGroups.some(
+          (g) => g.displayMode === "MERGE_ROWS")) {
+      reasons.push("MERGE_ROWS_GROUP");
+    }
   }
   return reasons;
 }
@@ -2467,8 +2571,14 @@ export function resolveReportEngine(
     }
   }
   if (!hasTable) return "NATIVE";
+  // PARITY28-B mirror: root merge forces FLATTEN only while
+  // some table inherits root groups; own-group merge tables
+  // foreign-lower FLATTEN beside a native winner.
+  const tables = def.bands.flatMap((b) => b.elements)
+    .filter((e) => e.type === "TABLE");
   if ((def.groups ?? []).some(
-    (g) => g.displayMode === "MERGE_ROWS")) {
+        (g) => g.displayMode === "MERGE_ROWS")
+      && tables.some((e) => e.table?.groups == null)) {
     return "FLATTEN";
   }
   if (explicit.has("DYNAMICJASPER")) return "DYNAMICJASPER";
@@ -2771,14 +2881,15 @@ export function validateLocal(
             "reportDesigner.validateEngineDeprecated") });
       }
       if (engine !== undefined && engine !== "FLATTEN"
-          && groups.some((g) => g.displayMode === "MERGE_ROWS")) {
+          && (element.table.groups ?? groups)
+            .some((g) => g.displayMode === "MERGE_ROWS")) {
         issues.push({ code: "REPORT_ENGINE_MERGE_FLATTEN",
           severity: "warning", ...at, property: "table",
           message: modelT(
             "reportDesigner.validateTableEngineMerge") });
       }
       if (engine === "NATIVE" && !nativeGateReported) {
-        const reasons = nativeUnsupportedReasons(def);
+        const reasons = nativeUnsupportedReasons(def, element);
         if (reasons.length > 0) {
           nativeGateReported = true;
           issues.push({ code: "REPORT_TABLE_ENGINE",

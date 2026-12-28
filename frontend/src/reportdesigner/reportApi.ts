@@ -152,6 +152,7 @@ export async function fetchPagelessRows(
     maskedFields: body.maskedFields ?? [],
     totals: body.totals ?? {},
     totalsTruncated: body.totalsTruncated ?? false,
+    tableRows: body.tableRows ?? {},
   };
 }
 

@@ -142,6 +142,38 @@ public final class ReportMath {
         return text.substring(0, end).stripTrailing() + "\u2026";
     }
 
+    /**
+     * PARITY28-B BREAK_TOKEN: insert zero-width break
+     * opportunities inside tokens longer than {@code chars} so
+     * the renderer wraps inside the token instead of clipping
+     * it. Words at or under the limit are untouched; no
+     * character is added to the visible text.
+     */
+    public static String breakToken(Object value, int chars) {
+        if (value == null) {
+            return null;
+        }
+        String text = String.valueOf(value);
+        int limit = Math.max(2, chars);
+        StringBuilder out = new StringBuilder(text.length() + 8);
+        int run = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (Character.isWhitespace(c)) {
+                run = 0;
+                out.append(c);
+                continue;
+            }
+            if (run >= limit) {
+                out.append('\u200b');
+                run = 0;
+            }
+            out.append(c);
+            run++;
+        }
+        return out.toString();
+    }
+
     public static Object coalesce(Object... values) {
         for (Object value : values) {
             if (value != null) {

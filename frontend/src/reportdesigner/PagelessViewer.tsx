@@ -67,12 +67,15 @@ type FeedState = {
   totals: Record<string, unknown>;
   totalsTruncated: boolean;
   masked: Set<string>;
+  tableRows: NonNullable<
+    import("./pagelessWindow").PagelessFeedPage["tableRows"]>;
   notice: { key: string } | { text: string } | null;
 };
 
 const SAMPLE_STATE: FeedState = {
   status: "sample", rows: [], total: 0, nextCursor: null,
   totals: {}, totalsTruncated: false, masked: new Set(),
+  tableRows: {},
   notice: null,
 };
 
@@ -170,6 +173,7 @@ export default function PagelessViewer({ value, parameters = {},
         nextCursor: page.nextCursor, totals: page.totals,
         totalsTruncated: page.totalsTruncated,
         masked: new Set(page.maskedFields), notice: null,
+        tableRows: page.tableRows ?? {},
       });
     }).catch((error: unknown) => {
       if (requestToken.current !== token) return;
@@ -1006,7 +1010,46 @@ export default function PagelessViewer({ value, parameters = {},
       ?? band.elements.find((e) => e.type === "TABLE");
     const table = element?.table;
     const style = tableStyleOf(table);
-    const fields = allDatasetFields(value);
+    // PARITY28-B: own-dataset/own-group table reads its own
+    // fields, groups, rows, masked set and totals.
+    const ownFeed = element?.key
+      ? feedState.tableRows[element.key] : undefined;
+    const tGroups = table?.groups ?? groups;
+    const tRows = ownFeed ? ownFeed.rows : feedState.rows;
+    const tMasked = ownFeed
+      ? new Set(ownFeed.maskedFields) : feedState.masked;
+    const tTotals = ownFeed ? ownFeed.totals : feedState.totals;
+    const tNextCursor = ownFeed ? null : feedState.nextCursor;
+    const fields = table?.dataset
+      ? [...table.dataset.fields,
+          ...(table.dataset.detail?.fields ?? [])]
+      : allDatasetFields(value);
+    const tFieldOf = (key?: string) =>
+      fields.find((f) => f.key === key);
+    const tIsMasked = (key?: string) => !!key
+      && (tFieldOf(key)?.sensitive === true || tMasked.has(key));
+    const tMaskedGroup = tGroups.some(
+      (g) => tIsMasked(g.field));
+    const tElementRows: Record<string, unknown>[] = real
+      ? tRows
+      : sampleRows.map((row) => Object.fromEntries(
+          fields.map((f) => [f.key, f.sensitive ? null
+            : f.type === "BOOLEAN" ? row % 2 === 0
+            : f.type === "NUMBER" || f.type === "MONEY"
+              ? Number(sampleValue(f, row).replace(/\./g, "")
+                .replace(",", "."))
+              : sampleValue(f, row)])));
+    const tCellText = (field: DatasetField | undefined,
+      rowIndex: number, format?: string) => {
+      if (!real) return sanitizeDisplayText(
+        sv(field, rowIndex));
+      if (!field) return "—";
+      if (tMasked.has(field.key) || field.sensitive) {
+        return "•••";
+      }
+      return sanitizeDisplayText(formatCellValue(format, field,
+        tRows[rowIndex]?.[field.key]));
+    };
     // One geometry source: the same solver the canvas uses.
     // Raw authored widths here made Pageless drift from canvas/print
     // whenever min/flex/shrink/hidden/dynamic/STT were in play.
@@ -1025,9 +1068,9 @@ export default function PagelessViewer({ value, parameters = {},
       layoutElement,
       fields, printableWidthMm(value), 0,
       contentProfileFromRows(layoutElement, fields,
-        elementRows.slice(0, 2000), {
-          footerTotals: real ? feedState.totals : undefined,
-          groupFields: groups.map((g) => g.field),
+        tElementRows.slice(0, 2000), {
+          footerTotals: real ? tTotals : undefined,
+          groupFields: tGroups.map((g) => g.field),
         }));
     const leaves = layout.leaves;
     const showStt = layout.rowNumberMm > 0;
@@ -1068,18 +1111,20 @@ export default function PagelessViewer({ value, parameters = {},
       return <div className="rd-pl-muted rd-pl-empty-centre">
         {t('reportPanels.pagelessNoFields')}</div>;
     }
-    const grouped = groups.length > 0 && !maskedGroup;
+    const grouped = tGroups.length > 0 && !tMaskedGroup;
     // Grouped rendering never window-slices: cutting between rows
     // of one group would break the rowspan and orphan the Cộng.
     // All loaded rows render; the cursor still loads more on scroll
     // and the last group is marked incomplete until fully loaded.
     const visibleIndices = grouped
       ? (real
-        ? Array.from({ length: feedState.rows.length }, (_, i) => i)
+        ? Array.from({ length: tRows.length }, (_, i) => i)
         : sampleRows)
       : real
-        ? Array.from({ length: win.end - win.start },
-          (_, i) => win.start + i)
+        ? (ownFeed
+          ? Array.from({ length: tRows.length }, (_, i) => i)
+          : Array.from({ length: win.end - win.start },
+            (_, i) => win.start + i))
         : sampleRows.slice(win.start, win.end);
     const alignClass = (leaf: typeof leaves[number]) =>
       leaf.numeric ? "num"
@@ -1114,9 +1159,9 @@ export default function PagelessViewer({ value, parameters = {},
     const colSpanAll = leaves.length + (showStt ? 1 : 0);
     const rawOf = (rowIndex: number, fieldKey?: string): unknown => {
       if (!fieldKey) return undefined;
-      if (real) return feedState.rows[rowIndex]?.[fieldKey];
-      const field = fieldOf(fieldKey);
-      const level = groups.findIndex((g) => g.field === fieldKey);
+      if (real) return tRows[rowIndex]?.[fieldKey];
+      const field = tFieldOf(fieldKey);
+      const level = tGroups.findIndex((g) => g.field === fieldKey);
       if (field && level >= 0) {
         return sampleValue(field,
           Math.floor(rowIndex / samplePeriod(level)), value.locale);
@@ -1125,7 +1170,7 @@ export default function PagelessViewer({ value, parameters = {},
         return sampleValue(field, Math.floor(rowIndex / 3),
           value.locale);
       }
-      return elementRows[rowIndex]?.[fieldKey]
+      return tElementRows[rowIndex]?.[fieldKey]
         ?? (field ? sampleValue(field, rowIndex, value.locale)
           : undefined);
     };
@@ -1136,7 +1181,7 @@ export default function PagelessViewer({ value, parameters = {},
     const numericRaw = (rowIndex: number, fieldKey?: string) =>
       parseNumericValue(rawOf(rowIndex, fieldKey),
         { canonical: real, locale: value.locale });
-    const groupValueText = (group: typeof groups[number],
+    const groupValueText = (group: typeof tGroups[number],
       rowIndex: number) => {
       const raw = rawOf(rowIndex, group.field);
       if (raw === null || raw === undefined || raw === "") {
@@ -1145,8 +1190,8 @@ export default function PagelessViewer({ value, parameters = {},
       if (typeof raw === "string" && raw.trim() === "") {
         return t('reportPanels.pagelessGroupWhitespaceValue');
       }
-      const field = fieldOf(group.field);
-      const text = cellText(field, rowIndex);
+      const field = tFieldOf(group.field);
+      const text = tCellText(field, rowIndex);
       return text === "" || text === "—"
         ? t('reportPanels.pagelessGroupEmptyValue') : text;
     };
@@ -1155,7 +1200,7 @@ export default function PagelessViewer({ value, parameters = {},
      * Cộng row always renders before Ghi chú regardless of the
      * authored element order in the band. */
     const bandGroupText = (bandType: "GROUP_HEADER" | "GROUP_FOOTER",
-      group: typeof groups[number], rowIndices: number[]) => {
+      group: typeof tGroups[number], rowIndices: number[]) => {
       const band = value.bands.find((b) => b.type === bandType
         && b.groupKey === group.key);
       if (!band) return "";
@@ -1172,7 +1217,7 @@ export default function PagelessViewer({ value, parameters = {},
             && el.text.includes(subtotalText)) continue;
           const filled = el.text.replace(
             /\{\{\s*([A-Za-z][A-Za-z0-9_]{0,63})\s*\}\}/g,
-            (_m, key: string) => isMaskedField(key) ? "•••"
+            (_m, key: string) => tIsMasked(key) ? "•••"
               : distinctValues(rowIndices.map((i) => rawOf(i, key)))
                 .map((v) => sanitizeDisplayText(String(v)))
                 .join(" · "));
@@ -1186,7 +1231,7 @@ export default function PagelessViewer({ value, parameters = {},
           // rỗng designer sinh ra; Pageless phải đọc như PDF.
           const ref = el.expression.kind === "FIELD"
             ? el.expression.ref : el.expression.args?.[0]?.ref;
-          if (isMaskedField(ref)) { parts.push("•••"); continue; }
+          if (tIsMasked(ref)) { parts.push("•••"); continue; }
           const vals = distinctValues(
             rowIndices.map((i) => rawOf(i, ref)));
           if (vals.length) {
@@ -1204,7 +1249,7 @@ export default function PagelessViewer({ value, parameters = {},
       }
       return parts.join(" ");
     };
-    const groupNoteText = (group: typeof groups[number],
+    const groupNoteText = (group: typeof tGroups[number],
       rowIndices: number[]) => {
       const fromBand = bandGroupText("GROUP_FOOTER", group, rowIndices);
       if (fromBand) return fromBand;
@@ -1212,7 +1257,7 @@ export default function PagelessViewer({ value, parameters = {},
         /^(note|ghiChu|remark)$/i.test(f.key)
         && !leaves.some((leaf) =>
           leaf.column.expression.ref === f.key)
-        && !isMaskedField(f.key));
+        && !tIsMasked(f.key));
       if (!noteField) return "";
       const notes = distinctValues(
         rowIndices.map((i) => rawOf(i, noteField.key)));
@@ -1236,15 +1281,15 @@ export default function PagelessViewer({ value, parameters = {},
         {leaves.map((leaf) => {
           const cell = mergePlan?.[leaf.key];
           if (cell?.hidden) return null;
-          const field = fieldOf(
+          const field = tFieldOf(
             leaf.column.expression.ref ?? leaf.key);
           const computed = leaf.column.expression.kind !== "FIELD"
             ? evalRowValue(leaf.column.expression,
-                elementRows[rowIndex] ?? {})
+                tElementRows[rowIndex] ?? {})
             : undefined;
           const rawText = computed !== undefined
             ? formatCellValue(leaf.column.format, field, computed)
-            : cellText(field, rowIndex, leaf.column.format);
+            : tCellText(field, rowIndex, leaf.column.format);
           const baseText = cell
               && (rawText === "" || rawText === "—")
             ? t('reportPanels.pagelessGroupEmptyValue') : rawText;
@@ -1263,9 +1308,37 @@ export default function PagelessViewer({ value, parameters = {},
               className={cellClass(leaf)
                 + (cell && cell.span > 1 ? " rd-pl-merged" : "")}
               title={text}
+              data-conditional={leaf.column.conditionalStyle
+                && evalRowValue(
+                  leaf.column.conditionalStyle.expression,
+                  tElementRows[rowIndex] ?? {}) === true
+                ? "" : undefined}
+              data-token-policy={leaf.column.tokenPolicy}
               style={{
                 ...tableCellCss(leaf.column, "cell"),
                 ...numFontStyle(leaf, text),
+                ...(leaf.column.tokenPolicy === "BREAK_TOKEN"
+                  ? { overflowWrap: "anywhere" as const,
+                      wordBreak: "break-all" as const } : {}),
+                ...(leaf.column.tokenPolicy === "SCALE_FONT"
+                  ? { whiteSpace: "nowrap" as const,
+                      fontSize: `${fitFontSizePt(text,
+                        leaf.widthMm,
+                        leaf.column.cell?.fontSizePt ?? 9,
+                        false)}pt` } : {}),
+                ...(leaf.column.conditionalStyle
+                  && evalRowValue(
+                    leaf.column.conditionalStyle.expression,
+                    tElementRows[rowIndex] ?? {}) === true
+                  ? { background: leaf.column
+                        .conditionalStyle.style
+                        .backgroundColor,
+                      color: leaf.column.conditionalStyle
+                        .style.color,
+                      fontWeight: leaf.column
+                        .conditionalStyle.style.bold
+                        ? 700 : undefined }
+                  : {}),
                 verticalAlign: cell && cell.span > 1 ? "top"
                   : leaf.verticalAlign.toLowerCase() as
                     "top" | "middle" | "bottom",
@@ -1276,7 +1349,7 @@ export default function PagelessViewer({ value, parameters = {},
         })}
       </tr>
     );
-    const subtotalRow = (group: typeof groups[number],
+    const subtotalRow = (group: typeof tGroups[number],
       rowIndices: number[], incomplete: boolean) => {
       const hasTotal = leaves.some((leaf) =>
         leaf.column.groupFooterExpression
@@ -1286,7 +1359,7 @@ export default function PagelessViewer({ value, parameters = {},
         table?.groupFooterLabel?.text
           ?? t('reportPanels.pagelessGroupSubtotal'),
         groupValueText(group, rowIndices[0] ?? 0),
-        groups.length > 1);
+        tGroups.length > 1);
       let labelSpan = Math.max(1, Math.min(leaves.length,
         table?.groupFooterLabel?.colSpan ?? 1));
       const firstTotal = leaves.findIndex((leaf) =>
@@ -1316,23 +1389,23 @@ export default function PagelessViewer({ value, parameters = {},
           : variable?.calculation ?? "SUM") as GroupAggregate;
         const argExpr = expr.args?.[0] ?? variable?.expression;
         const ref = argExpr?.ref ?? leaf.column.expression.ref;
-        if (isMaskedField(ref)) return "•••";
+        if (tIsMasked(ref)) return "•••";
         const total = aggregateGroupDecimal(
           rowIndices.map((i) => argExpr
             && argExpr.kind !== "FIELD"
             ? parseNumericValue(
-                evalRowValue(argExpr, elementRows[i] ?? {}),
+                evalRowValue(argExpr, tElementRows[i] ?? {}),
                 { canonical: true })
             : numericRaw(i, ref)), fn);
         return total === null ? "—"
           : formatCellValue(leaf.column.format,
-              fieldOf(leaf.column.expression.ref ?? leaf.key), total);
+              tFieldOf(leaf.column.expression.ref ?? leaf.key), total);
       };
       return (
         <tr key={`subtotal-${group.key}-${rowIndices[0]}`}
           className="rd-pl-group-subtotal"
           data-group-subtotal={group.key}
-          data-group-level={groups.indexOf(group)}
+          data-group-level={tGroups.indexOf(group)}
           style={{ height: table?.rows?.groupFooter?.minHeightMm
             ? `${table.rows.groupFooter.minHeightMm}mm`
             : undefined }}
@@ -1370,29 +1443,29 @@ export default function PagelessViewer({ value, parameters = {},
      * break at every deeper boundary and reprint as a
      * continuation, Cộng before Ghi chú at each level, inner
      * level closing before outer. */
-    const planGroups = groups.map((group) =>
+    const planGroups = tGroups.map((group) =>
       displayModeOf(group) === "MERGE_ROWS"
         ? { ...group, mergeColumnKeys:
             (group.mergeColumnKeys ?? []).filter((key) =>
               leaves.some((leaf) => leaf.key === key)
-              && !isMaskedField(leaves.find(
+              && !tIsMasked(leaves.find(
                 (leaf) => leaf.key === key)
                 ?.column.expression.ref)) }
         : group);
     const outerRunCount = grouped
       ? groupRuns(visibleIndices,
-          (i) => rawOf(i, groups[0].field)).length : 0;
+          (i) => rawOf(i, tGroups[0].field)).length : 0;
     const groupedPlan = grouped
       ? buildGroupRowPlan(planGroups, visibleIndices,
           (i, field) => rawOf(i, field), {
             hasSubtotal: (level) => hasGroupSubtotal
               && !(level === 0
                 && outerRunCount <= 1 && hasFooter
-                && !(real && feedState.nextCursor)),
+                && !(real && tNextCursor)),
             hasNote: (_level, group, runRows) =>
               !!groupNoteText(group, runRows),
             incompleteRun: (level, runIndex, runCount) =>
-              real && !!feedState.nextCursor && level === 0
+              real && !!tNextCursor && level === 0
                 && runIndex === runCount - 1,
             // Closing order detail -> Cộng -> Tổng cộng ->
             // Ghi chú: only an authored GROUP_FOOTER note of
@@ -1402,7 +1475,7 @@ export default function PagelessViewer({ value, parameters = {},
             // group, matching the print compilers.
             deferFinalOuterNote: (group, runRows) =>
               hasGrandFooter
-              && !(real && feedState.nextCursor)
+              && !(real && tNextCursor)
               && !!bandGroupText("GROUP_FOOTER", group, runRows),
             mergeValueOf: (i, key, group) => rawOf(i,
               leaves.find((leaf) => leaf.key === key)
@@ -1413,7 +1486,7 @@ export default function PagelessViewer({ value, parameters = {},
       (row) => row.deferred);
     const groupNoteRow = (
       row: typeof groupedPlan[number]) => {
-      const group = groups[row.level];
+      const group = tGroups[row.level];
       return (
         <tr key={`gn-${group.key}-${row.rowIndices[0]}`}
           className="rd-pl-group-note"
@@ -1428,7 +1501,7 @@ export default function PagelessViewer({ value, parameters = {},
     const groupedRows = grouped
       ? groupedPlan.filter((row) => !row.deferred)
           .map((row) => {
-            const group = groups[row.level];
+            const group = tGroups[row.level];
             const groupBandOf = (type: string) =>
               value.bands.find((b) => b.type === type
                 && b.groupKey === group.key);
@@ -1439,7 +1512,7 @@ export default function PagelessViewer({ value, parameters = {},
                     row.rowIndices[0] ?? 0)) return null;
                 const header = bandGroupText(
                     "GROUP_HEADER", group, row.rowIndices)
-                  || `${fieldOf(group.field)?.label
+                  || `${tFieldOf(group.field)?.label
                       ?? group.label ?? ""}: `
                     + groupValueText(group, row.rowIndices[0] ?? 0);
                 return (
@@ -1472,7 +1545,7 @@ export default function PagelessViewer({ value, parameters = {},
       : null;
     return (
       <div className="rd-pl-table-wrap" ref={tableWrapRef}>
-        {maskedGroup && groups.length > 0 && (
+        {tMaskedGroup && tGroups.length > 0 && (
           <div className="rd-pl-muted" role="status">
             {t('reportPanels.pagelessGroupMasked')}
           </div>
@@ -1558,7 +1631,7 @@ export default function PagelessViewer({ value, parameters = {},
                 </th>
               )}
               {leaves.map((leaf) => {
-                const field = fieldOf(
+                const field = tFieldOf(
                   leaf.column.expression.ref ?? leaf.key);
                 return (
                 <th key={leaf.key} data-col-key={leaf.key}
@@ -1583,7 +1656,7 @@ export default function PagelessViewer({ value, parameters = {},
                       ? "normal" : "nowrap",
                     textOverflow: leaf.headerWrapMode === "CLIP"
                       ? "clip" : undefined }}>
-                  {real && field && groups.length === 0 ? (
+                  {real && field && tGroups.length === 0 ? (
                     <button type="button" className="rd-pl-sort"
                       aria-label={t('reportPanels.pagelessSortByField', [leaf.column.label])}
                       onClick={() => toggleSort(field.key)}>
@@ -1611,7 +1684,7 @@ export default function PagelessViewer({ value, parameters = {},
             {grouped
               ? groupedRows
               : visibleIndices.map((row) => {
-                const loaded = !real || row < feedState.rows.length;
+                const loaded = !real || row < tRows.length;
                 if (loaded) return detailRow(row);
                 return (
                   <tr key={row} aria-rowindex={row + 1}>
@@ -1668,9 +1741,9 @@ export default function PagelessViewer({ value, parameters = {},
                   const text = leaf.column.footerExpression
                     ? real
                       ? formatCellValue(leaf.column.format,
-                          fieldOf(leaf.column.expression.ref
+                          tFieldOf(leaf.column.expression.ref
                             ?? leaf.key),
-                          feedState.totals[leaf.key])
+                          tTotals[leaf.key])
                       : pagelessFooterValue(fields,
                         leaf.column.footerExpression, sampleRows,
                         (f, row) => sampleValue(f, row))

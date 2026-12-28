@@ -180,6 +180,15 @@ export type PagelessFeedPage = {
   maskedFields: string[];
   totals: Record<string, unknown>;
   totalsTruncated: boolean;
+  /** PARITY28-B own-dataset table feeds by element key. */
+  tableRows?: Record<string, {
+    rows: Record<string, unknown>[];
+    totalCount: number;
+    maskedFields: string[];
+    totals: Record<string, unknown>;
+    truncated: boolean;
+    mode: string;
+  }>;
 };
 
 export type PagelessFeedFn = (

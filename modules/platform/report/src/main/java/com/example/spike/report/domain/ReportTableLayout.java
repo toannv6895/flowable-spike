@@ -511,17 +511,41 @@ public final class ReportTableLayout {
             // ellipsise like wrapping text.
             priority = 0;
         }
+        // PARITY28-B tokenPolicy (RG-TXT-004), only when the
+        // author declared it: EXPAND_COLUMN funds the longest
+        // token (floor = desired), SCALE_FONT/BREAK_TOKEN keep
+        // the authored width and shrink/break inside the token.
+        String tokenPolicy = str(column.get("tokenPolicy"));
+        double desiredMm = content == null ? 0
+                : content.desiredMm();
+        double floorMm = content == null ? 0 : content.floorMm();
+        boolean allowWrap = "WRAP".equals(wrap);
+        if (ReportTableSemantics.TOKEN_EXPAND.equals(tokenPolicy)
+                && content != null && !content.numeric()) {
+            floorMm = Math.max(floorMm, desiredMm);
+            allowWrap = true;
+        } else if (ReportTableSemantics.TOKEN_SCALE
+                .equals(tokenPolicy)) {
+            desiredMm = Math.min(desiredMm, preferred);
+            floorMm = Math.min(floorMm, preferred);
+            allowWrap = false;
+        } else if (ReportTableSemantics.TOKEN_BREAK
+                .equals(tokenPolicy)) {
+            desiredMm = Math.min(desiredMm, preferred);
+            floorMm = Math.min(floorMm, preferred);
+            allowWrap = true;
+        }
         return new ReportColumnLayout.Column(
                 str(column.get("key")), str(column.get("label")), min,
                 preferred, Boolean.TRUE.equals(column.get("fixed")),
                 column.get("flexWeight") instanceof Number n
                         ? n.doubleValue() : 0,
-                "WRAP".equals(wrap),
+                allowWrap,
                 !Boolean.FALSE.equals(column.get("allowShrink")),
                 !Boolean.FALSE.equals(column.get("visible")), sensitive,
                 max, explicitMin,
-                content == null ? 0 : content.desiredMm(),
-                content == null ? 0 : content.floorMm(),
+                desiredMm,
+                floorMm,
                 priority,
                 content == null ? 0 : content.headerMm(),
                 content == null ? 0 : content.headerFloorMm(),

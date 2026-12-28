@@ -20,6 +20,7 @@ import com.example.spike.report.domain.ReportAclPolicy;
 import com.example.spike.report.domain.ReportContentHash;
 import com.example.spike.report.domain.ReportDefinitionValidator;
 import com.example.spike.report.domain.ReportParameterPolicy;
+import com.example.spike.report.domain.ReportTableSemantics;
 
 /**
  * Duong render phia server, hop nhat canonical report-designer
@@ -548,6 +549,52 @@ public class ReportRenderService {
             knownRows = resolved.rows().size();
             knownTotal = resolved.totalCount();
             boolean sampleMode = "sample".equals(mode);
+            // PARITY28-B multi-table: every own-dataset table
+            // resolves through the same actor/operation gate as
+            // the report dataset (EXPORT for print/export,
+            // preview sample fallback per source). A table that
+            // falls back to sample marks the whole document
+            // sample: real and synthetic rows never mix silently.
+            Map<String, JasperReportRenderer.TableInput> tableInputs =
+                    new java.util.LinkedHashMap<>();
+            for (Map<String, Object> table
+                    : ReportTableSemantics.tables(definition)) {
+                if (!ReportTableSemantics.hasOwnDataset(table)) {
+                    continue;
+                }
+                Map<String, Object> scoped =
+                        ReportTableSemantics.scopedDefinition(
+                                definition, table);
+                ReportDatasetResolver.Resolved tableResolved;
+                if (sample) {
+                    tableResolved = resolver.sample(scoped,
+                            sampleRows, SAMPLE_MAX_ROWS);
+                } else {
+                    ActorContext actor = new ActorContext(tenant,
+                            user, groups,
+                            ActorContext.Source.UI);
+                    if ("preview".equals(action)) {
+                        tableResolved = resolver.resolvePreview(
+                                actor, scoped, bound.values(),
+                                PREVIEW_MAX_ROWS, bound.filters());
+                    } else {
+                        tableResolved = resolver.resolve(actor,
+                                scoped, bound.values(),
+                                Operation.EXPORT, TENANT_MAX_ROWS,
+                                false, bound.filters(), false);
+                    }
+                }
+                if ("sample".equals(tableResolved.mode())) {
+                    sampleMode = true;
+                    mode = "sample";
+                }
+                tableInputs.put(String.valueOf(table.get("key")),
+                        new JasperReportRenderer.TableInput(
+                                tableResolved.rows(),
+                                java.util.Set.copyOf(
+                                        tableResolved
+                                                .maskedFields())));
+            }
             // Sample bytes must be visibly sample in the document
             // itself: draft rows and synthetic preview previously
             // rendered without the forced watermark that only the
@@ -561,7 +608,7 @@ public class ReportRenderService {
                     sampleMode ? markedSample(definition) : definition,
                     resolved.rows(), bound.values(), format, sample,
                     java.util.Set.copyOf(resolved.maskedFields()),
-                    subreports);
+                    subreports, tableInputs);
             if (bytes.length > renderer.limits().maxOutputBytes()) {
                 throw new RenderRefused(
                         "Báo cáo vượt giới hạn kích thước", 413,
@@ -942,9 +989,23 @@ public class ReportRenderService {
     }
 
     /** Ket qua mot trang Pageless (du lieu that, mode=real). */
+    /** PARITY28-B one own-dataset table's Pageless feed. */
+    public record TablePage(
+            List<Map<String, Object>> rows, long totalCount,
+            List<String> maskedFields, List<String> fieldKeys,
+            Map<String, Object> totals, boolean truncated,
+            String mode) {
+    }
+
     public record PagelessResult(
             ReportDatasetResolver.PageResult page, String contentHash,
-            int version) {
+            int version,
+            Map<String, TablePage> tableRows) {
+        public PagelessResult(
+                ReportDatasetResolver.PageResult page,
+                String contentHash, int version) {
+            this(page, contentHash, version, Map.of());
+        }
     }
 
     /**
@@ -1074,6 +1135,35 @@ public class ReportRenderService {
             ReportDatasetResolver.PageResult page =
                     resolver.resolvePage(actor, definition,
                             bound.values(), bound.filters(), request);
+            // PARITY28-B: own-dataset tables feed Pageless from
+            // their own source under the same READ gate.
+            Map<String, TablePage> tableRows =
+                    new java.util.LinkedHashMap<>();
+            for (Map<String, Object> table
+                    : ReportTableSemantics.tables(definition)) {
+                if (!ReportTableSemantics.hasOwnDataset(table)) {
+                    continue;
+                }
+                Map<String, Object> scoped =
+                        ReportTableSemantics.scopedDefinition(
+                                definition, table);
+                ReportDatasetResolver.PageResult tablePage =
+                        resolver.resolvePage(actor, scoped,
+                                bound.values(), bound.filters(),
+                                new ReportDatasetResolver
+                                        .PageRequest(null, 200,
+                                                null, List.of(),
+                                                null, null, true));
+                tableRows.put(String.valueOf(table.get("key")),
+                        new TablePage(tablePage.rows(),
+                                tablePage.totalCount(),
+                                tablePage.maskedFields(),
+                                tablePage.fieldKeys(),
+                                tablePage.totals(),
+                                tablePage.totalCount()
+                                        > tablePage.rows().size(),
+                                tablePage.mode()));
+            }
             Long auditId = audit(tenant, user, reportKey,
                     "pageless.rows", null, page.rows().size(),
                     page.totalCount(), page.totalsTruncated(),
@@ -1085,7 +1175,8 @@ public class ReportRenderService {
                         "Không ghi được nhật ký kiểm toán, "
                                 + "dữ liệu chưa được trả", Kind.ERROR);
             }
-            return new PagelessResult(page, contentHash, version);
+            return new PagelessResult(page, contentHash, version,
+                    tableRows);
         } catch (RenderRefused refused) {
             if (refused.kind() != Kind.ERROR
                     || maskedParams != null) {

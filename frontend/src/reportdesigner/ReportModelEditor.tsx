@@ -498,6 +498,30 @@ export function ReportModelEditor({ identity, model, saveTabId,
         label: d.labels?.[locale] ?? d.labels?.vi ?? d.labels?.en ?? d.key,
       }))}
       onDataSourceChange={(key) => void onDataSourceChange(key)}
+      onLoadTableSourceFields={async (sourceKey) => {
+        const catalog = await fetchReportDataset(
+          identity, sourceKey).catch(() => null);
+        if (catalog && catalog.length > 0) {
+          return catalog.map((f) => ({
+            key: f.key, label: f.label,
+            type: (FIELD_TYPE[f.type.toLowerCase()]
+              ?? f.type) as DatasetField["type"],
+            sensitive: f.sensitive || undefined,
+          }));
+        }
+        const typeDef = await recordBuilderApi
+          .getType(identity, sourceKey).catch(() => null);
+        return (typeDef?.fields ?? [])
+          .filter((f) => f.kind === "SCALAR")
+          .map((f) => ({
+            key: f.name,
+            label: f.labels?.[getLocale()] ?? f.labels?.vi
+              ?? f.labels?.en ?? f.name,
+            type: FIELD_TYPE[(f.typeRef ?? "string")
+              .toLowerCase()] ?? "STRING",
+            sensitive: f.sensitive || undefined,
+          }));
+      }}
       pagelessFeed={pagelessFeed}
       canManageReportAcl={canManageReportAcl}
       subreportOptions={subreportOptions.map((o) => ({

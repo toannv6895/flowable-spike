@@ -134,6 +134,17 @@ public enum ReportTableEngine {
         boolean mergeRows = list(definition.get("groups")).stream()
                 .anyMatch(group -> "MERGE_ROWS".equals(
                         str(group.get("displayMode"))));
+        // PARITY28-B: when every table carries its own groups
+        // (multi-table), a MERGE_ROWS table is foreign-lowered
+        // as a FLATTEN subreport and must not flatten the whole
+        // report. Root groups only govern tables inheriting
+        // them; if some table inherits, root merge still wins.
+        if (mergeRows && !tables.isEmpty()
+                && ReportTableSemantics.tables(definition).stream()
+                        .allMatch(ReportTableSemantics
+                                ::hasOwnGroups)) {
+            mergeRows = false;
+        }
         if (mergeRows) {
             for (TableRef table : tables) {
                 if (table.explicit() != null
@@ -462,11 +473,18 @@ public enum ReportTableEngine {
                 }
             }
         }
-        for (Map<String, Object> group
-                : list(definition.get("groups"))) {
-            if ("MERGE_ROWS".equals(str(group.get("displayMode")))) {
-                reasons.add("MERGE_ROWS_GROUP");
-                break;
+        boolean rootMergeInherited = ReportTableSemantics
+                .tables(definition).stream().anyMatch(
+                        table -> !ReportTableSemantics
+                                .hasOwnGroups(table));
+        if (rootMergeInherited) {
+            for (Map<String, Object> group
+                    : list(definition.get("groups"))) {
+                if ("MERGE_ROWS".equals(
+                        str(group.get("displayMode")))) {
+                    reasons.add("MERGE_ROWS_GROUP");
+                    break;
+                }
             }
         }
         return List.copyOf(reasons);

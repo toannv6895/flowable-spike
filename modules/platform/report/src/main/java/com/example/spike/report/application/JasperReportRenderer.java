@@ -28,6 +28,7 @@ import com.example.spike.report.domain.ReportGroupMerge;
 import com.example.spike.report.domain.ReportExpressionEvaluator;
 import com.example.spike.report.domain.DynamicJasperReportCompiler;
 import com.example.spike.report.domain.ReportTableEngine;
+import com.example.spike.report.domain.ReportTableSemantics;
 
 import net.sf.jasperreports.engine.DefaultJasperReportsContext;
 import net.sf.jasperreports.engine.JRException;
@@ -140,6 +141,16 @@ public final class JasperReportRenderer {
         public SubreportInput(Map<String, Object> definition,
                               List<Map<String, Object>> rows) {
             this(definition, rows, java.util.Set.of());
+        }
+    }
+
+    /** PARITY28-B per-table authorised rows (own subDataset). */
+    public record TableInput(List<Map<String, Object>> rows,
+                             java.util.Set<String> maskedFields) {
+        public TableInput {
+            rows = rows == null ? List.of() : rows;
+            maskedFields = maskedFields == null
+                    ? java.util.Set.of() : maskedFields;
         }
     }
 
@@ -838,14 +849,34 @@ public final class JasperReportRenderer {
                                 java.util.Set<String> chain,
                                 java.util.Set<String> maskedFieldKeys)
             throws JRException {
-        // SPI backstop: service layer expands with tenant scope;
-        // anything reaching the renderer unexpanded may only use
-        // GLOBAL approved descriptors (fail-closed).
+        return fillInternal(definition, rows, parameters,
+                draftSample, format, subreports, sampleSource,
+                depth, chain, maskedFieldKeys, Map.of());
+    }
+
+    private Filled fillInternal(Map<String, Object> definition,
+                                List<Map<String, Object>> rows,
+                                Map<String, Object> parameters,
+                                boolean draftSample, Format format,
+                                Map<String, SubreportInput> subreports,
+                                boolean sampleSource, int depth,
+                                java.util.Set<String> chain,
+                                java.util.Set<String> maskedFieldKeys,
+                                Map<String, TableInput> tables)
+            throws JRException {
+        // SPI backstop (PARITY28-D): service layer expands with
+        // tenant scope; anything reaching the renderer
+        // unexpanded may only use GLOBAL approved descriptors
+        // (fail-closed). Expansion runs before PARITY28-B
+        // foreign-table lowering inside fillInternalOnce, so a
+        // report with both SPI and own-dataset tables lowers
+        // both; neither fence is dropped.
         definition = ReportSpiRegistry.current()
                 .expand(definition, null);
         Filled filled = fillInternalOnce(definition, rows,
                 parameters, draftSample, format, subreports,
-                sampleSource, depth, chain, maskedFieldKeys);
+                sampleSource, depth, chain, maskedFieldKeys,
+                tables);
         // QA28-B-2 orphan closing: Jasper summary has no
         // keep-with-previous, so a small closing (Tổng cộng
         // label/note/signature) that misses the last detail
@@ -881,7 +912,8 @@ public final class JasperReportRenderer {
         Filled retry = fillInternalOnce(
                 withBottomReserve(definition, reserveMm), rows,
                 parameters, draftSample, format, subreports,
-                sampleSource, depth, retryChain, maskedFieldKeys);
+                sampleSource, depth, retryChain, maskedFieldKeys,
+                tables);
         if ((!summaryOrphaned(retry.print())
                         && !repeatHeaderMissing(definition,
                                 retry.print()))
@@ -1098,6 +1130,21 @@ public final class JasperReportRenderer {
                                 java.util.Set<String> chain,
                                 java.util.Set<String> maskedFieldKeys)
             throws JRException {
+        return fillInternalOnce(definition, rows, parameters,
+                draftSample, format, subreports, sampleSource,
+                depth, chain, maskedFieldKeys, Map.of());
+    }
+
+    private Filled fillInternalOnce(Map<String, Object> definition,
+                                List<Map<String, Object>> rows,
+                                Map<String, Object> parameters,
+                                boolean draftSample, Format format,
+                                Map<String, SubreportInput> subreports,
+                                boolean sampleSource, int depth,
+                                java.util.Set<String> chain,
+                                java.util.Set<String> maskedFieldKeys,
+                                Map<String, TableInput> tables)
+            throws JRException {
         // Legacy definitions print through the canonical flow
         // layout: migrate once at the render boundary (idempotent)
         // so validation, compilation and totals all see the same
@@ -1134,6 +1181,37 @@ public final class JasperReportRenderer {
         // stable group-first order before profile, totals, catalog
         // aggregates and fill all see the same row sequence.
         rows = ReportGroupMerge.sortedRows(definition, rows);
+        // PARITY28-B mixed lowering: a table that cannot share
+        // the report lowering (MERGE_ROWS beside native tables,
+        // own-dataset table in a FLATTEN report) rides a
+        // synthetic subreport over its scoped dataset/groups
+        // with its own authorised rows.
+        java.util.List<Map<String, Object>> foreign =
+                ReportTableSemantics.foreignTables(definition,
+                        ReportTableEngine.resolveReportEngine(
+                                definition).engine());
+        if (!foreign.isEmpty()) {
+            Map<String, SubreportInput> merged =
+                    new HashMap<>(subreports);
+            for (Map<String, Object> table : foreign) {
+                String tableKey = String.valueOf(
+                        table.get("key"));
+                TableInput input = tables.get(tableKey);
+                Map<String, Object> scoped =
+                        ReportTableSemantics.foreignDefinition(
+                                definition, table);
+                merged.put(ReportTableSemantics
+                                .foreignReportKey(table),
+                        new SubreportInput(scoped,
+                                input == null ? rows
+                                        : input.rows(),
+                                input == null ? maskedFieldKeys
+                                        : input.maskedFields()));
+            }
+            subreports = merged;
+            definition = ReportTableSemantics.parentWithForeign(
+                    definition, foreign);
+        }
         guardDynamicJasperCrosstab(definition, rows);
         if (!isDataExport(format) && limits.maxPages() > 0) {
             int estimated = estimatePages(definition,
@@ -1149,7 +1227,17 @@ public final class JasperReportRenderer {
         CompiledReport compiled = compiledReportInternal(definition,
                 format, maskedFieldKeys, depth > 0,
                 ReportContentProfile.profile(definition, rows,
-                        maskedFieldKeys), outermostGroupCount);
+                        maskedFieldKeys,
+                        tables.entrySet().stream().collect(
+                                java.util.stream.Collectors.toMap(
+                                        Map.Entry::getKey,
+                                        e -> e.getValue().rows())),
+                        tables.entrySet().stream().collect(
+                                java.util.stream.Collectors.toMap(
+                                        Map.Entry::getKey,
+                                        e -> e.getValue()
+                                                .maskedFields()))),
+                outermostGroupCount);
         JasperReport report = compiled.report();
         Map<String, Object> bound = ReportParameters.bind(
                 definition, parameters);
@@ -1218,6 +1306,31 @@ public final class JasperReportRenderer {
         // default) into that map, which would print vi-VN money
         // with comma grouping in footer variables.
         params.putAll(compiled.fillParameters());
+        // PARITY28-B: outermost group count per table from
+        // that table's own rows.
+        for (java.util.Map<String, Object> table
+                : com.example.spike.report.domain
+                        .ReportTableSemantics.tables(definition)) {
+            java.util.List<java.util.Map<String, Object>> own =
+                    com.example.spike.report.domain
+                            .ReportTableSemantics.groupsOf(
+                                    definition, table);
+            if (own.isEmpty()) {
+                continue;
+            }
+            String gKey = String.valueOf(own.get(0).get("key"));
+            String gField = String.valueOf(own.get(0).get("field"));
+            TableInput input = tables.get(
+                    String.valueOf(table.get("key")));
+            java.util.List<java.util.Map<String, Object>> ownRows =
+                    input != null ? input.rows() : rows;
+            long distinct = ownRows == null ? 0 : ownRows.stream()
+                    .map(row -> String.valueOf(row.get(gField)))
+                    .distinct().count();
+            params.put(com.example.spike.report.domain
+                    .JasperDesignCompiler.groupCountParameter(gKey),
+                    (int) Math.min(Integer.MAX_VALUE, distinct));
+        }
         // S9 header suppress: total rows always, grouped or not.
         params.put(com.example.spike.report.domain
                 .JasperDesignCompiler.TOTAL_ROWS_PARAMETER,
@@ -1273,8 +1386,42 @@ public final class JasperReportRenderer {
             for (java.util.Map<String, Object> table
                     : JasperDesignCompiler
                             .nativeTableElements(lowered)) {
+                TableInput input = tables.get(
+                        String.valueOf(table.get("key")));
+                if (input == null) {
+                    params.put(JasperDesignCompiler
+                            .nativeRowsParameter(table),
+                            nativeRows);
+                    continue;
+                }
+                // Own subDataset: this table's authorised rows,
+                // merge-sorted by its own groups, masked fields
+                // stripped, tie aliases copied like the root.
+                java.util.List<java.util.Map<String, Object>>
+                        ownRows = new ArrayList<>();
+                for (java.util.Map<String, Object> row
+                        : ReportGroupMerge.sortedRows(
+                                ReportTableSemantics
+                                        .scopedDefinition(
+                                                definition,
+                                                table),
+                                input.rows())) {
+                    java.util.Map<String, Object> copy =
+                            new HashMap<>(row);
+                    input.maskedFields().forEach(copy::remove);
+                    for (java.util.Map.Entry<String, Object> e
+                            : new ArrayList<>(copy.entrySet())) {
+                        if (!e.getKey().startsWith("__")) {
+                            copy.put("__tie_" + e.getKey(),
+                                    e.getValue());
+                            copy.put("__tie2_" + e.getKey(),
+                                    e.getValue());
+                        }
+                    }
+                    ownRows.add(copy);
+                }
                 params.put(JasperDesignCompiler
-                        .nativeRowsParameter(table), nativeRows);
+                        .nativeRowsParameter(table), ownRows);
             }
             // Native free bands (title/page/summary) print on the
             // empty main row: their FIELD/placeholder/printWhen
@@ -2147,6 +2294,40 @@ public final class JasperReportRenderer {
                         : maskedFieldKeys);
     }
 
+    /** PARITY28-B multi-table render: each own-dataset table
+     *  reads its authorised rows; tables without an entry read
+     *  the report rows. */
+    public byte[] render(Map<String, Object> definition,
+                         List<Map<String, Object>> rows,
+                         Map<String, Object> parameters,
+                         Format format, boolean draftSample,
+                         java.util.Set<String> maskedFieldKeys,
+                         Map<String, SubreportInput> subreports,
+                         Map<String, TableInput> tables)
+            throws JRException {
+        return renderInternal(definition, rows, parameters, format,
+                draftSample,
+                subreports == null ? Map.of() : subreports, false,
+                maskedFieldKeys == null ? java.util.Set.of()
+                        : maskedFieldKeys,
+                tables == null ? Map.of() : tables);
+    }
+
+    /** PARITY28-B multi-table fill (tests/oracle). */
+    public JasperPrint fill(Map<String, Object> definition,
+                            List<Map<String, Object>> rows,
+                            Map<String, Object> parameters,
+                            java.util.Set<String> maskedFieldKeys,
+                            Map<String, TableInput> tables)
+            throws JRException {
+        return fillInternal(definition, rows, parameters, false,
+                Format.PDF, Map.of(), false, 0,
+                new java.util.HashSet<>(),
+                maskedFieldKeys == null ? java.util.Set.of()
+                        : maskedFieldKeys,
+                tables == null ? Map.of() : tables).print();
+    }
+
     private byte[] renderInternal(Map<String, Object> definition,
                                   List<Map<String, Object>> rows,
                                   Map<String, Object> parameters,
@@ -2155,13 +2336,40 @@ public final class JasperReportRenderer {
                                   boolean sampleSource,
                                   java.util.Set<String> maskedFieldKeys)
             throws JRException {
+        return renderInternal(definition, rows, parameters, format,
+                draftSample, subreports, sampleSource,
+                maskedFieldKeys, Map.of());
+    }
+
+    private byte[] renderInternal(Map<String, Object> definition,
+                                  List<Map<String, Object>> rows,
+                                  Map<String, Object> parameters,
+                                  Format format, boolean draftSample,
+                                  Map<String, SubreportInput> subreports,
+                                  boolean sampleSource,
+                                  java.util.Set<String> maskedFieldKeys,
+                                  Map<String, TableInput> tables)
+            throws JRException {
+        // PARITY28-D: XLSX and CSV are both data exports, so
+        // formula sanitisation covers root rows, parameters
+        // AND PARITY28-B own-dataset table rows (B sanitised
+        // tables for XLSX only; CSV keeps the same fence).
         boolean spreadsheet = isDataExport(format);
+        Map<String, TableInput> safeTables = tables;
+        if (spreadsheet && !tables.isEmpty()) {
+            Map<String, TableInput> sanitized = new HashMap<>();
+            tables.forEach((key, input) -> sanitized.put(key,
+                    new TableInput(sanitizeRows(input.rows()),
+                            input.maskedFields())));
+            safeTables = sanitized;
+        }
         Filled filled = fillInternal(definition,
                 spreadsheet ? sanitizeRows(rows) : rows,
                 spreadsheet ? sanitizeParameters(parameters)
                         : parameters,
                 draftSample, format, subreports, sampleSource, 0,
-                new java.util.HashSet<>(), maskedFieldKeys);
+                new java.util.HashSet<>(), maskedFieldKeys,
+                safeTables);
         BoundedOutputStream out = new BoundedOutputStream(
                 limits.maxOutputBytes());
         try {

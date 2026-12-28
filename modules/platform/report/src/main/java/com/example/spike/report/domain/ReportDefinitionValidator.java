@@ -89,7 +89,8 @@ public final class ReportDefinitionValidator {
             "HYPERLINK", "DATE_TIME", "SPI");
     public static final int MAX_SUBREPORTS = 10;
     private static final Set<String> BASE_ELEMENT_PROPS = Set.of(
-            "key", "type", "x", "y", "width", "height", "styleKey", "printWhen");
+            "key", "type", "x", "y", "width", "height", "styleKey", "printWhen",
+            "conditionalStyle");
     private static final Map<String, Set<String>> TYPE_PROPS = Map.ofEntries(
             Map.entry("TEXT", Set.of("text", "align")),
             Map.entry("FIELD", Set.of("expression", "format", "align")),
@@ -316,6 +317,14 @@ public final class ReportDefinitionValidator {
                         map(element.get("table"));
                 if (table == null || !"NATIVE".equals(
                         str(table.get("engine")))) {
+                    continue;
+                }
+                // PARITY28-B: own-dataset/own-group tables
+                // foreign-lower beside the winner; explicit
+                // NATIVE there is honoured, not an error.
+                if (ReportTableSemantics.hasOwnDataset(element)
+                        || ReportTableSemantics
+                                .hasOwnGroups(element)) {
                     continue;
                 }
                 ctx.error("REPORT_TABLE_ENGINE",
@@ -1223,6 +1232,12 @@ public final class ReportDefinitionValidator {
             validateExpression(ctx, map(element.get("printWhen")),
                     path + ".printWhen", false, false, 0);
         }
+        if (element.get("conditionalStyle") != null
+                && !"TABLE".equals(type)) {
+            validateConditionalStyle(ctx,
+                    map(element.get("conditionalStyle")),
+                    path + ".conditionalStyle");
+        }
         boolean expressionAllowed = TYPE_PROPS.getOrDefault(type, Set.of())
                 .contains("expression");
         if (expressionAllowed && element.get("expression") != null) {
@@ -1621,6 +1636,322 @@ public final class ReportDefinitionValidator {
     private void validateTable(Ctx ctx, Map<String, Object> element, String path,
                                double widthMm, double xMm,
                                double printableMm) {
+        // PARITY28-B: an own-dataset table validates its columns
+        // against its own fields, never the report dataset.
+        Map<String, Object> ownDataset = map(map(element.get("table"))
+                .get("dataset"));
+        if (ownDataset == null || ownDataset.isEmpty()) {
+            validateTableInner(ctx, element, path, widthMm, xMm,
+                    printableMm);
+            validateTableSemantics(ctx, element, path, null);
+            return;
+        }
+        Set<String> savedFields = new HashSet<>(ctx.fields);
+        Map<String, String> savedTypes =
+                new java.util.HashMap<>(ctx.fieldTypes);
+        Set<String> savedSensitive =
+                new HashSet<>(ctx.sensitiveFields);
+        List<Map<String, Object>> savedDatasetFields =
+                ctx.datasetFields;
+        ctx.fields.clear();
+        ctx.fieldTypes.clear();
+        ctx.sensitiveFields.clear();
+        List<Map<String, Object>> ownFields = new ArrayList<>(
+                list(ownDataset.get("fields")));
+        Map<String, Object> detail = map(ownDataset.get("detail"));
+        if (detail != null) {
+            ownFields.addAll(list(detail.get("fields")));
+        }
+        ctx.datasetFields = ownFields;
+        for (Map<String, Object> field : ownFields) {
+            ctx.fields.add(str(field.get("key")));
+            ctx.fieldTypes.put(str(field.get("key")),
+                    str(field.get("type")));
+            if (Boolean.TRUE.equals(field.get("sensitive"))) {
+                ctx.sensitiveFields.add(str(field.get("key")));
+            }
+        }
+        try {
+            validateTableInner(ctx, element, path, widthMm, xMm,
+                    printableMm);
+            validateTableSemantics(ctx, element, path, ownDataset);
+        } finally {
+            ctx.fields.clear();
+            ctx.fields.addAll(savedFields);
+            ctx.fieldTypes.clear();
+            ctx.fieldTypes.putAll(savedTypes);
+            ctx.sensitiveFields.clear();
+            ctx.sensitiveFields.addAll(savedSensitive);
+            ctx.datasetFields = savedDatasetFields;
+        }
+    }
+
+    /** PARITY28-B table semantics: own dataset/groups, carry
+     *  columns, token policy, conditional style. Fail-closed
+     *  with a named reason for every unsupported shape. */
+    private void validateTableSemantics(Ctx ctx,
+            Map<String, Object> element, String path,
+            Map<String, Object> ownDataset) {
+        Map<String, Object> table = map(element.get("table"));
+        if (table == null) {
+            return;
+        }
+        List<Map<String, Object>> columns =
+                list(table.get("columns"));
+        Set<String> columnKeys = new HashSet<>();
+        Map<String, Map<String, Object>> columnByKey =
+                new java.util.HashMap<>();
+        for (Map<String, Object> column : columns) {
+            columnKeys.add(str(column.get("key")));
+            columnByKey.put(str(column.get("key")), column);
+        }
+        if (ownDataset != null) {
+            String dsPath = path + ".table.dataset";
+            if (!in(SOURCE_TYPES,
+                    str(ownDataset.get("sourceType")))) {
+                ctx.error("REPORT_DATASET_SOURCE",
+                        dsPath + ".sourceType",
+                        "Loại nguồn dữ liệu của bảng không thuộc danh sách cho phép");
+            }
+            String sourceKey = str(ownDataset.get("sourceKey"));
+            if ((!ctx.draftSample
+                        && (sourceKey == null
+                                || sourceKey.isBlank()))
+                    || (sourceKey != null
+                        && (sourceKey.contains("://")
+                            || sourceKey.contains(";")))) {
+                ctx.error("REPORT_DATASET_SOURCE_KEY",
+                        dsPath + ".sourceKey",
+                        "Nguồn dữ liệu của bảng phải là khoá đã đăng ký, không phải URL hay truy vấn");
+            }
+            if (list(ownDataset.get("fields")).isEmpty()) {
+                ctx.error("REPORT_DATASET_FIELDS",
+                        dsPath + ".fields",
+                        "Nguồn dữ liệu của bảng chưa khai trường nào");
+            }
+            for (Map<String, Object> field
+                    : list(ownDataset.get("fields"))) {
+                if (!in(FIELD_TYPES, str(field.get("type")))) {
+                    ctx.error("REPORT_FIELD_TYPE",
+                            dsPath + ".fields."
+                                    + str(field.get("key"))
+                                    + ".type",
+                            "Kiểu trường không thuộc danh sách cho phép");
+                }
+            }
+            for (Map<String, Object> sort
+                    : list(ownDataset.get("sort"))) {
+                if (!ctx.fields.contains(str(sort.get("field")))) {
+                    ctx.error("REPORT_SORT_FIELD",
+                            dsPath + ".sort",
+                            "Trường sắp xếp của bảng phải thuộc nguồn dữ liệu của bảng");
+                }
+            }
+        }
+        // Own groups (merge rules scoped to this table).
+        if (table.get("groups") instanceof List) {
+            List<Map<String, Object>> groups =
+                    list(table.get("groups"));
+            if (groups.size() > MAX_GROUPS) {
+                ctx.error("REPORT_GROUP_LIMIT",
+                        path + ".table.groups",
+                        "Bảng chỉ hỗ trợ tối đa " + MAX_GROUPS
+                                + " cấp nhóm");
+            }
+            Set<String> groupKeys = new HashSet<>();
+            Set<String> mergeClaimed = new HashSet<>();
+            for (int gi = 0; gi < groups.size(); gi++) {
+                Map<String, Object> group = groups.get(gi);
+                String groupPath = path + ".table.groups["
+                        + gi + "]";
+                if (!groupKeys.add(str(group.get("key")))) {
+                    ctx.error("REPORT_KEY_DUPLICATE", groupPath,
+                            "Khoá nhóm của bảng bị trùng");
+                }
+                if (!ctx.fields.contains(str(group.get("field")))) {
+                    ctx.error("REPORT_GROUP_FIELD", groupPath,
+                            "Trường nhóm của bảng phải thuộc nguồn dữ liệu của bảng");
+                }
+                String mode = str(group.get("displayMode"));
+                if (mode != null
+                        && !Set.of("MASTER_DETAIL", "MERGE_ROWS")
+                                .contains(mode)) {
+                    ctx.error("REPORT_GROUP_DISPLAY", groupPath,
+                            "Cách hiển thị nhóm chỉ nhận khối chủ hoặc gộp dòng");
+                }
+                List<Object> mergeKeys = rawList(
+                        group.get("mergeColumnKeys")) == null
+                        ? List.of()
+                        : new ArrayList<>(rawList(
+                                group.get("mergeColumnKeys")));
+                if ("MERGE_ROWS".equals(mode)) {
+                    if (mergeKeys.isEmpty()) {
+                        ctx.error("REPORT_GROUP_MERGE",
+                                groupPath + ".mergeColumnKeys",
+                                "Nhóm gộp dòng phải chọn cột gộp");
+                    }
+                    for (Object rawKey : mergeKeys) {
+                        String columnKey = String.valueOf(rawKey);
+                        Map<String, Object> column =
+                                columnByKey.get(columnKey);
+                        if (column == null) {
+                            ctx.error("REPORT_GROUP_MERGE",
+                                    groupPath + ".mergeColumnKeys",
+                                    "Cột gộp không tồn tại trong bảng: "
+                                            + columnKey);
+                        } else if (!str(group.get("field"))
+                                .equals(str(map(column
+                                        .get("expression"))
+                                        .get("ref")))) {
+                            ctx.error("REPORT_GROUP_MERGE",
+                                    groupPath + ".mergeColumnKeys",
+                                    "Cột gộp phải gắn trực tiếp trường nhóm");
+                        } else if (!mergeClaimed.add(columnKey)) {
+                            ctx.error("REPORT_GROUP_MERGE",
+                                    groupPath + ".mergeColumnKeys",
+                                    "Một cột chỉ gộp theo một nhóm");
+                        }
+                        if (ctx.sensitiveFields.contains(
+                                str(group.get("field")))) {
+                            ctx.error("REPORT_GROUP_MERGE",
+                                    groupPath,
+                                    "Không gộp dòng theo trường nhạy cảm");
+                        }
+                    }
+                } else if (!mergeKeys.isEmpty()) {
+                    ctx.error("REPORT_GROUP_MERGE",
+                            groupPath + ".mergeColumnKeys",
+                            "Chỉ nhóm gộp dòng mới khai cột gộp");
+                }
+            }
+        }
+        // Carry-forward.
+        Map<String, Object> carry = map(table.get("carryForward"));
+        if (carry != null && !carry.isEmpty()) {
+            String carryPath = path + ".table.carryForward";
+            for (String prop : carry.keySet()) {
+                if (!Set.of("pageTotal", "broughtForward",
+                        "columnKeys", "pageTotalLabel",
+                        "broughtForwardLabel").contains(prop)) {
+                    ctx.error("REPORT_CARRY", carryPath + "." + prop,
+                            "Thuộc tính cộng chuyển trang không hỗ trợ");
+                }
+            }
+            boolean pageTotal = Boolean.TRUE.equals(
+                    carry.get("pageTotal"));
+            boolean brought = Boolean.TRUE.equals(
+                    carry.get("broughtForward"));
+            if (!pageTotal && !brought) {
+                ctx.error("REPORT_CARRY", carryPath,
+                        "Cộng chuyển trang phải bật Cộng cuối trang hoặc Mang sang");
+            }
+            if (pageTotal && "NONE".equals(
+                    str(table.get("footerMode")))) {
+                ctx.error("REPORT_CARRY", carryPath,
+                        "Cộng cuối trang mâu thuẫn chân bảng Không hiện");
+            }
+            if (brought && table.get("headerMode") != null
+                    && !"REPEAT".equals(
+                            str(table.get("headerMode")))) {
+                ctx.error("REPORT_CARRY", carryPath,
+                        "Mang sang cần tiêu đề cột lặp mỗi trang");
+            }
+            List<Object> carryKeys = rawList(
+                    carry.get("columnKeys")) == null ? List.of()
+                    : new ArrayList<>(rawList(
+                            carry.get("columnKeys")));
+            if (carryKeys.isEmpty()) {
+                boolean anyFooter = columns.stream().anyMatch(
+                        c -> c.get("footerExpression") != null);
+                if (!anyFooter) {
+                    ctx.error("REPORT_CARRY",
+                            carryPath + ".columnKeys",
+                            "Chọn cột tiền cộng chuyển trang");
+                }
+            }
+            String firstKey = columns.isEmpty() ? null
+                    : str(columns.get(0).get("key"));
+            for (Object rawKey : carryKeys) {
+                String columnKey = String.valueOf(rawKey);
+                Map<String, Object> column =
+                        columnByKey.get(columnKey);
+                if (column == null) {
+                    ctx.error("REPORT_CARRY",
+                            carryPath + ".columnKeys",
+                            "Cột cộng chuyển trang không tồn tại: "
+                                    + columnKey);
+                    continue;
+                }
+                if (columnKey.equals(firstKey)) {
+                    ctx.error("REPORT_CARRY",
+                            carryPath + ".columnKeys",
+                            "Cột đầu dành cho nhãn Cộng cuối trang/Mang sang, chọn cột tiền khác");
+                }
+                String ref = str(map(column.get("expression"))
+                        .get("ref"));
+                String type = ctx.fieldTypes.get(ref);
+                if (column.get("footerExpression") == null
+                        && !"NUMBER".equals(type)
+                        && !"MONEY".equals(type)) {
+                    ctx.error("REPORT_CARRY",
+                            carryPath + ".columnKeys",
+                            "Cột cộng chuyển trang phải là cột số/tiền hoặc có tổng chân bảng");
+                }
+            }
+        }
+        // Token policy + conditional style per column.
+        for (Map<String, Object> column : columns) {
+            String columnPath = path + ".table.columns."
+                    + str(column.get("key"));
+            String tokenPolicy = str(column.get("tokenPolicy"));
+            if (column.containsKey("tokenPolicy")
+                    && !Set.of("EXPAND_COLUMN", "SCALE_FONT",
+                            "BREAK_TOKEN").contains(
+                                    String.valueOf(tokenPolicy))) {
+                ctx.error("REPORT_TOKEN_POLICY",
+                        columnPath + ".tokenPolicy",
+                        "Khi nội dung dài chỉ nhận mở rộng cột, thu nhỏ chữ hoặc bẻ token");
+            }
+            if (column.get("conditionalStyle") != null) {
+                validateConditionalStyle(ctx,
+                        map(column.get("conditionalStyle")),
+                        columnPath + ".conditionalStyle");
+            }
+        }
+    }
+
+    private void validateConditionalStyle(Ctx ctx,
+            Map<String, Object> conditional, String path) {
+        if (conditional == null || conditional.isEmpty()) {
+            ctx.error("REPORT_CONDITIONAL_STYLE", path,
+                    "Kiểu điều kiện phải khai biểu thức và kiểu");
+            return;
+        }
+        for (String prop : conditional.keySet()) {
+            if (!Set.of("expression", "style").contains(prop)) {
+                ctx.error("REPORT_CONDITIONAL_STYLE",
+                        path + "." + prop,
+                        "Thuộc tính kiểu điều kiện không hỗ trợ");
+            }
+        }
+        if (conditional.get("expression") == null) {
+            ctx.error("REPORT_CONDITIONAL_STYLE",
+                    path + ".expression",
+                    "Kiểu điều kiện phải khai biểu thức điều kiện");
+        } else {
+            // Allowlist AST only: unknown functions/operators/
+            // fields fail here, never raw expression text.
+            validateExpression(ctx,
+                    map(conditional.get("expression")),
+                    path + ".expression", false, false, 0);
+        }
+        validateTableCell(ctx, conditional.get("style"),
+                path + ".style");
+    }
+
+    private void validateTableInner(Ctx ctx, Map<String, Object> element, String path,
+                               double widthMm, double xMm,
+                               double printableMm) {
         Map<String, Object> table = requireProps(ctx, element, "table", path,
                 "REPORT_TABLE_PROPS");
         if (table == null) {
@@ -1631,7 +1962,8 @@ public final class ReportDefinitionValidator {
                         "overflowPolicy", "columnGroups", "style",
                         "rowNumber", "footerMode", "footerLabel",
                         "groupFooterLabel", "emptyDetailRow", "rows",
-                        "widthMode", "engine"),
+                        "widthMode", "engine", "dataset", "groups",
+                        "carryForward"),
                 path + ".table", "REPORT_TABLE_PROPS");
         if (table.containsKey("footerMode")
                 && !Set.of("SUMMARY", "PAGE", "NONE")
@@ -1707,7 +2039,8 @@ public final class ReportDefinitionValidator {
                             "wrapMode", "headerWrapMode", "colSpan",
                             "rowSpan", "cell",
                             "headerCell", "footerCell",
-                            "shrinkPriority"),
+                            "shrinkPriority", "tokenPolicy",
+                            "conditionalStyle"),
                     path + ".table.columns", "REPORT_TABLE_PROPS");
             String columnKey = str(column.get("key"));
             String label = str(column.get("label"));
