@@ -1514,7 +1514,7 @@ class ReportPaginationQa20261225Test {
     @Test
     void summaryFooterSpacing() throws Exception {
         for (double spacing : new double[]{0, 3, 10}) {
-            Map<String, Object> d = base("qa-spacing-" + spacing);
+            Map<String, Object> d = base("qa-spacing-" + (int) spacing);
             d.put("dataset", stdDataset());
             Map<String, Object> table = tableEl("REPEAT", stdCols());
             @SuppressWarnings("unchecked")

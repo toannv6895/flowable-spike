@@ -3355,7 +3355,7 @@ export function validateLocal(
         case "SUBREPORT": {
           const sub = element.subreport;
           if (!sub?.reportKey?.trim()
-            || !/^[a-z][a-z0-9_-]{1,63}$/
+            || !/^[A-Za-z][A-Za-z0-9_-]{0,63}$/
               .test(sub.reportKey.trim())) {
             issues.push({ code: "SUBREPORT_KEY", severity: "error", ...at,
               property: "subreport",

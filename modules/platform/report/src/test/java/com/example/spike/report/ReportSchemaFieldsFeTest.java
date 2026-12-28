@@ -114,11 +114,13 @@ class ReportSchemaFieldsFeTest {
                 "key", "s1", "align", "DIAGONAL")));
         assertTrue(codes(def).contains("REPORT_STYLE_ALIGN"));
 
-        // Compiler: authored family reaches the Jasper style.
+        // Compiler: authored family reaches the Jasper style;
+        // S16: Noto Emoji (0/57 VI glyphs) lowers to the
+        // VI-complete default set, never as a bare family.
         def.put("styles", List.of(Map.of(
                 "key", "s1", "fontFamily", "Noto Emoji")));
         var design = new JasperDesignCompiler().compile(def);
-        assertEquals("Noto Emoji",
+        assertEquals("Report Sans",
                 design.getStylesMap().get("s1").getFontName());
     }
 

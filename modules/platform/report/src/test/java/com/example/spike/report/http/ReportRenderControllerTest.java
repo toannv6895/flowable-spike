@@ -82,7 +82,7 @@ class ReportRenderControllerTest {
 
     private Map<String, Object> definition() {
         return Map.of(
-                "schemaVersion", 1, "key", "../../hoa-don",
+                "schemaVersion", 1, "key", "hoa-don",
                 "name", "Hoá đơn", "locale", "vi-VN",
                 "page", Map.of("size", "A4",
                         "orientation", "PORTRAIT",

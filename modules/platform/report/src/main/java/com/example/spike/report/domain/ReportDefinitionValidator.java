@@ -119,7 +119,7 @@ public final class ReportDefinitionValidator {
     public static final Set<String> BARCODE_SYMBOLOGIES =
             Set.of("CODE128", "EAN13", "QR");
     private static final Pattern REPORT_KEY =
-            Pattern.compile("^[a-z][a-z0-9_-]{1,63}$");
+            Pattern.compile("^[A-Za-z][A-Za-z0-9_-]{0,63}$");
     private static final Pattern HTTPS_URL = Pattern.compile(
             "^https://(?:[A-Za-z0-9-]+\\.)+[A-Za-z]{2,}"
                     + "(?::[0-9]{1,5})?(?:/[^\\s\"'<>]*)?$");
@@ -2555,7 +2555,7 @@ public final class ReportDefinitionValidator {
             String reportKey = str(subreport.get("reportKey"));
             if (reportKey == null || !REPORT_KEY.matcher(reportKey).matches()) {
                 ctx.error("REPORT_SUBREPORT_KEY", path + ".subreport.reportKey",
-                        "Khoá báo cáo con phải theo mẫu ^[a-z][a-z0-9_-]{1,63}$");
+                        "Khoá báo cáo con phải theo mẫu ^[A-Za-z][A-Za-z0-9_-]{0,63}$");
             } else if (reportKey.equals(ctx.definitionKey)) {
                 ctx.error("REPORT_SUBREPORT_SELF", path + ".subreport.reportKey",
                         "Báo cáo con không được tự chứa chính báo cáo này");

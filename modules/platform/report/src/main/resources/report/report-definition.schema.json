@@ -143,6 +143,14 @@
     "columnGroup": {
       "additionalProperties": false,
       "properties": {
+        "align": {
+          "enum": [
+            "LEFT",
+            "CENTER",
+            "RIGHT",
+            "JUSTIFY"
+          ]
+        },
         "children": {
           "items": {
             "anyOf": [
@@ -161,6 +169,14 @@
         "key": {
           "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$",
           "type": "string"
+        },
+        "headerWrapMode": {
+          "enum": [
+            "WRAP",
+            "CLIP",
+            "ELLIPSIS",
+            "SCALE_FONT"
+          ]
         },
         "label": {
           "maxLength": 200,
@@ -195,8 +211,17 @@
           "type": "array"
         }
       },
-      "required": [
-        "children"
+      "anyOf": [
+        {
+          "required": [
+            "children"
+          ]
+        },
+        {
+          "required": [
+            "elements"
+          ]
+        }
       ],
       "type": "object"
     },
@@ -360,7 +385,6 @@
         },
         "sourceKey": {
           "maxLength": 200,
-          "minLength": 1,
           "type": "string"
         },
         "sourceType": {
@@ -974,9 +998,7 @@
       },
       "required": [
         "key",
-        "label",
-        "type",
-        "required"
+        "type"
       ],
       "type": "object"
     },
@@ -1108,7 +1130,7 @@
           "type": "array"
         },
         "reportKey": {
-          "pattern": "^[a-z][a-z0-9_-]{1,63}$",
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
           "type": "string"
         }
       },
@@ -1194,6 +1216,14 @@
                   "CENTER",
                   "RIGHT",
                   "JUSTIFY"
+                ]
+              },
+              "headerWrapMode": {
+                "enum": [
+                  "WRAP",
+                  "CLIP",
+                  "ELLIPSIS",
+                  "SCALE_FONT"
                 ]
               },
               "headerCell": {
@@ -1463,6 +1493,10 @@
               "pattern": "^#[0-9A-Fa-f]{6}$",
               "type": "string"
             },
+            "fontFamily": {
+              "maxLength": 100,
+              "type": "string"
+            },
             "footerBold": {
               "type": "boolean"
             },
@@ -1678,8 +1712,7 @@
         "key",
         "calculation",
         "expression",
-        "resetScope",
-        "evaluationTime"
+        "resetScope"
       ],
       "type": "object"
     }
@@ -1715,7 +1748,7 @@
       "type": "array"
     },
     "key": {
-      "pattern": "^[a-z][a-z0-9_-]{1,63}$",
+      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
       "type": "string"
     },
     "layout": {

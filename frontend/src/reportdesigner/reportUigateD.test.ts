@@ -20,7 +20,8 @@ describe("UI Gate D: amount in words (hoá đơn/phiếu thu)", () => {
       .toBe("Hai mươi bảy triệu năm trăm nghìn");
     expect(amountWordsVi(-1500)).toBe("Âm một nghìn năm trăm");
     expect(amountWordsVi(1.5)).toBe("Một phẩy năm");
-    expect(amountWordsVi(1e15)).toBeNull();
+    expect(amountWordsVi(1e15)).toBe("Một triệu tỷ");
+    expect(amountWordsVi(1e18)).toBeNull();
     expect(amountWordsVi(Number.NaN)).toBeNull();
   });
 });

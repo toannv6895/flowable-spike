@@ -70,6 +70,11 @@ public final class ReportFlowLayout {
             "TEXT", "FIELD", "RICH_TEXT", "SIGNATURE", "HYPERLINK",
             "DATE_TIME", "PAGE_NUMBER", "CHECKBOX");
     private static final Set<String> BACKGROUND = Set.of("LINE", "SHAPE");
+
+    /** Null type is a validator error, never a crash here. */
+    private static boolean isBackground(String type) {
+        return type != null && BACKGROUND.contains(type);
+    }
     /** Elements that print an opaque box: text or another opaque
      *  box authored over one is unreadable, not decoration. */
     private static final Set<String> OPAQUE = Set.of(
@@ -226,7 +231,7 @@ public final class ReportFlowLayout {
     public static BandFlow bandFlow(Map<String, Object> band) {
         List<Map<String, Object>> elements = list(band.get("elements"));
         List<Map<String, Object>> flow = elements.stream()
-                .filter(e -> !BACKGROUND.contains(str(e.get("type"))))
+                .filter(e -> !isBackground(str(e.get("type"))))
                 .sorted(Comparator
                         .comparingDouble((Map<String, Object> e) ->
                                 lengthMm(map(e.get("y"))))
@@ -297,7 +302,7 @@ public final class ReportFlowLayout {
                     .max().orElse(0);
             if (i == 0) {
                 boolean hasBackground = elements.stream().anyMatch(
-                        e -> BACKGROUND.contains(str(e.get("type"))));
+                        e -> isBackground(str(e.get("type"))));
                 cursor = hasBackground ? authoredTop
                         : Math.min(authoredTop, MAX_ROW_GAP_MM);
             } else {
@@ -332,7 +337,7 @@ public final class ReportFlowLayout {
         double height = detailTable ? cursor
                 : Math.max(authoredBand, cursor);
         for (Map<String, Object> element : elements) {
-            if (BACKGROUND.contains(str(element.get("type")))) {
+            if (isBackground(str(element.get("type")))) {
                 yByKey.put(str(element.get("key")),
                         Math.max(0, Math.min(
                                 lengthMm(map(element.get("y"))),

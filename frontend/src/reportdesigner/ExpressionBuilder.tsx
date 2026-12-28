@@ -12,6 +12,12 @@ import type { Expression, ReportDefinition } from "./reportTypes";
 import { useModalFocusTrap } from "./modalFocusTrap";
 import { expressionCompletions, type ExprCompletion } from "./designerUx";
 import { t, useLocale } from "../i18n";
+import { SCALAR_FUNCTIONS } from "./messages/scalarFunctions";
+import {
+  AMOUNT_WORDS_SUFFIX, EXPR_MESSAGES,
+} from "./messages/expressionMessages";
+export { SCALAR_FUNCTIONS } from "./messages/scalarFunctions";
+export type { ScalarFunction } from "./messages/scalarFunctions";
 
 /**
  * Expression builder over the allowlisted AST only (fields, parameters,
@@ -46,66 +52,6 @@ function modeOf(expr?: Expression | null): Mode {
 }
 
 
-/** S15 scalar functions (text/date/math/logic) mirrored from the BE
- * allowlist (ReportExpressionAnalyzer.FUNCTIONS). Labels live here
- * until designerModel/messages (outside this cluster) absorb them;
- * see patch-request in the S14/S15 report. */
-export type ScalarFunction = {
-  key: string; minArgs: number; maxArgs: number;
-  label: { vi: string; en: string };
-  description: { vi: string; en: string };
-  type: { vi: string; en: string };
-};
-const TEXT = { vi: "Chữ", en: "Text" };
-const NUM = { vi: "Số", en: "Number" };
-export const SCALAR_FUNCTIONS: ScalarFunction[] = [
-  { key: "CONCAT", minArgs: 2, maxArgs: 10, type: TEXT,
-    label: { vi: "Nối chữ", en: "Concatenate" },
-    description: { vi: "Nối nhiều giá trị thành một dòng chữ",
-      en: "Joins values into one text" } },
-  { key: "UPPER", minArgs: 1, maxArgs: 1, type: TEXT,
-    label: { vi: "Chữ hoa", en: "Uppercase" },
-    description: { vi: "Đổi chữ thành chữ hoa", en: "Uppercases text" } },
-  { key: "LOWER", minArgs: 1, maxArgs: 1, type: TEXT,
-    label: { vi: "Chữ thường", en: "Lowercase" },
-    description: { vi: "Đổi chữ thành chữ thường",
-      en: "Lowercases text" } },
-  { key: "TRIM", minArgs: 1, maxArgs: 1, type: TEXT,
-    label: { vi: "Cắt khoảng trắng", en: "Trim" },
-    description: { vi: "Bỏ khoảng trắng hai đầu",
-      en: "Removes leading/trailing spaces" } },
-  { key: "LENGTH", minArgs: 1, maxArgs: 1, type: NUM,
-    label: { vi: "Độ dài chữ", en: "Text length" },
-    description: { vi: "Số ký tự của giá trị chữ",
-      en: "Character count of text" } },
-  { key: "YEAR", minArgs: 1, maxArgs: 1, type: NUM,
-    label: { vi: "Năm", en: "Year" },
-    description: { vi: "Năm của ngày", en: "Year of a date" } },
-  { key: "MONTH", minArgs: 1, maxArgs: 1, type: NUM,
-    label: { vi: "Tháng", en: "Month" },
-    description: { vi: "Tháng của ngày", en: "Month of a date" } },
-  { key: "DAY", minArgs: 1, maxArgs: 1, type: NUM,
-    label: { vi: "Ngày trong tháng", en: "Day of month" },
-    description: { vi: "Ngày của ngày", en: "Day of a date" } },
-  { key: "FLOOR", minArgs: 1, maxArgs: 1, type: NUM,
-    label: { vi: "Làm tròn xuống", en: "Floor" },
-    description: { vi: "Số nguyên nhỏ hơn hoặc bằng",
-      en: "Greatest integer not above the value" } },
-  { key: "CEIL", minArgs: 1, maxArgs: 1, type: NUM,
-    label: { vi: "Làm tròn lên", en: "Ceiling" },
-    description: { vi: "Số nguyên lớn hơn hoặc bằng",
-      en: "Smallest integer not below the value" } },
-  { key: "MOD", minArgs: 2, maxArgs: 2, type: NUM,
-    label: { vi: "Số dư", en: "Remainder" },
-    description: { vi: "Phần dư của phép chia",
-      en: "Remainder of a division" } },
-  { key: "IS_NULL", minArgs: 1, maxArgs: 1,
-    type: { vi: "Đúng/sai", en: "Yes/no" },
-    label: { vi: "Trống?", en: "Is empty?" },
-    description: { vi: "Đúng khi giá trị trống",
-      en: "True when the value is empty" } },
-];
-
 export function functionArity(key?: string):
     { min: number; max: number } | undefined {
   const scalar = SCALAR_FUNCTIONS.find((f) => f.key === key);
@@ -138,7 +84,7 @@ export function amountWordsTotalExpression(
   return { kind: "FUNCTION", function: "CONCAT", args: [
     { kind: "FUNCTION", function: "AMOUNT_WORDS_VI",
       args: [{ kind: "VARIABLE", ref: total.key }] },
-    { kind: "LITERAL", value: " đồng" },
+    { kind: "LITERAL", value: AMOUNT_WORDS_SUFFIX },
   ] };
 }
 
@@ -164,34 +110,36 @@ export function defaultFunctionArgs(
 export function validateExpressionPath(
     def: ReportDefinition, expr: Expression | undefined,
     allowAggregate = false, locale: "vi" | "en" = "vi"): string | null {
-  const msg = (vi: string, en: string) => locale === "en" ? en : vi;
+  const msg = (key: keyof typeof EXPR_MESSAGES,
+      ...args: string[]) => {
+    let text: string = EXPR_MESSAGES[key][locale];
+    args.forEach((arg, i) => {
+      text = text.replace(`{${i}}`, arg);
+    });
+    return text;
+  };
   const walk = (node: Expression | undefined, path: string,
       insideAggregate: boolean, depth: number): string | null => {
     if (!node || depth > 32) {
-      return `${path}: ${msg("biểu thức trống hoặc lồng quá sâu",
-        "empty or nested too deep")}`;
+      return `${path}: ${msg("emptyOrDeep")}`;
     }
     const at = (text: string) => path === "expression"
       ? text : `${path}: ${text}`;
     switch (node.kind) {
       case "FIELD":
         return allDatasetFields(def).some((f) => f.key === node.ref)
-          ? null : at(msg(`trường không tồn tại: ${node.ref ?? ""}`,
-            `unknown field: ${node.ref ?? ""}`));
+          ? null : at(msg("unknownField", node.ref ?? ""));
       case "PARAMETER":
         return (def.parameters ?? []).some((p) => p.key === node.ref)
-          ? null : at(msg(`tham số không tồn tại: ${node.ref ?? ""}`,
-            `unknown parameter: ${node.ref ?? ""}`));
+          ? null : at(msg("unknownParameter", node.ref ?? ""));
       case "VARIABLE": {
         const variable = (def.variables ?? [])
           .find((v) => v.key === node.ref);
         if (!variable) {
-          return at(msg(`biến không tồn tại: ${node.ref ?? ""}`,
-            `unknown variable: ${node.ref ?? ""}`));
+          return at(msg("unknownVariable", node.ref ?? ""));
         }
         if (insideAggregate && variable.calculation !== "NONE") {
-          return at(msg("không tổng hợp trên biến đã tổng hợp",
-            "cannot aggregate an aggregated variable"));
+          return at(msg("aggregateVariable"));
         }
         return null;
       }
@@ -199,29 +147,22 @@ export function validateExpressionPath(
       case "FUNCTION": {
         const arity = functionArity(node.function);
         if (!arity) {
-          return at(msg(
-            `hàm không thuộc danh sách cho phép: ${node.function ?? ""}`,
-            `function not allowed: ${node.function ?? ""}`));
+          return at(msg("functionNotAllowed",
+            node.function ?? ""));
         }
         const aggregate = (AGGREGATES as readonly string[])
           .includes(node.function ?? "");
         if (aggregate && !allowAggregate && !insideAggregate) {
-          return at(msg("hàm tổng hợp chỉ dùng ở chân bảng hoặc biến",
-            "aggregate functions belong in a footer or variable"));
+          return at(msg("aggregateScope"));
         }
         if (aggregate && insideAggregate) {
-          return at(msg("không lồng hàm tổng hợp trong hàm tổng hợp",
-            "cannot nest an aggregate inside an aggregate"));
+          return at(msg("aggregateNest"));
         }
         const args = node.args ?? [];
         if (args.length < arity.min || args.length > arity.max) {
-          return at(msg(
-            `hàm ${node.function} cần ${arity.min}`
-              + (arity.max > arity.min ? `–${arity.max}` : "")
-              + " đối số",
-            `${node.function} needs ${arity.min}`
-              + (arity.max > arity.min ? `–${arity.max}` : "")
-              + " arguments"));
+          return at(msg("arity", node.function ?? "",
+            `${arity.min}`
+              + (arity.max > arity.min ? `–${arity.max}` : "")));
         }
         for (let i = 0; i < args.length; i++) {
           const error = walk(args[i], `${path}.args[${i}]`,
@@ -235,8 +176,7 @@ export function validateExpressionPath(
         const needed = node.operator === "NOT" ? 1 : 2;
         if (!OPERATOR_CATALOG.some((o) => o.key === node.operator)
             || args.length !== needed) {
-          return at(msg("toán tử hoặc số vế không đúng",
-            "invalid operator or operand count"));
+          return at(msg("operator"));
         }
         for (let i = 0; i < args.length; i++) {
           const error = walk(args[i], `${path}.args[${i}]`,
@@ -248,8 +188,7 @@ export function validateExpressionPath(
       case "CONDITIONAL": {
         const args = node.args ?? [];
         if (args.length !== 3) {
-          return at(msg("điều kiện cần đúng 3 phần",
-            "a condition needs exactly 3 parts"));
+          return at(msg("conditional"));
         }
         for (let i = 0; i < args.length; i++) {
           const error = walk(args[i], `${path}.args[${i}]`,
@@ -259,8 +198,7 @@ export function validateExpressionPath(
         return null;
       }
       default:
-        return at(msg("loại biểu thức không thuộc danh sách cho phép",
-          "expression kind not allowed"));
+        return at(msg("kindNotAllowed"));
     }
   };
   return walk(expr, "expression", false, 0);
@@ -289,8 +227,7 @@ export function completionItems(def: ReportDefinition, query: string,
   const totalWords = amountWordsTotalExpression(def);
   const wordsItem: ExprCompletion[] = totalWords ? [{
     kind: "function" as const, key: "AMOUNT_WORDS_VI_TOTAL",
-    label: locale === "en" ? "Amount in words (total)"
-      : "Số tiền bằng chữ (tổng)",
+    label: EXPR_MESSAGES.amountWordsTotal[locale],
     detail: expressionLabel(def, totalWords),
     expression: totalWords,
   }] : [];
@@ -438,14 +375,14 @@ function OperandPicker({ def, value, onChange, label,
                 <Button size="small" type="text"
                   onClick={() => onChange({ ...value, args: [...args,
                     { kind: "LITERAL", value: "" }] } as Expression)}>
-                  {locale === "en" ? "+ Argument" : "+ Đối số"}
+                  {`+ ${t('reportPanels.exprArgument')}`}
                 </Button>
               )}
               {args.length > arity.min && (
                 <Button size="small" type="text"
                   onClick={() => onChange({ ...value,
                     args: args.slice(0, -1) } as Expression)}>
-                  {locale === "en" ? "− Argument" : "− Đối số"}
+                  {`− ${t('reportPanels.exprArgument')}`}
                 </Button>
               )}
             </span>
@@ -758,14 +695,14 @@ export function ExpressionBuilder({ open, def, initial, title,
                           onClick={() => setDraft({ ...draft, args: [
                             ...(draft.args ?? []),
                             { kind: "LITERAL", value: "" }] })}>
-                          {locale === "en" ? "+ Argument" : "+ Đối số"}
+                          {`+ ${t('reportPanels.exprArgument')}`}
                         </Button>
                       )}
                       {count > arity.min && (
                         <Button size="small" type="text"
                           onClick={() => setDraft({ ...draft,
                             args: (draft.args ?? []).slice(0, -1) })}>
-                          {locale === "en" ? "− Argument" : "− Đối số"}
+                          {`− ${t('reportPanels.exprArgument')}`}
                         </Button>
                       )}
                     </span>

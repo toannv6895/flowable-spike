@@ -337,9 +337,12 @@ class ReportSchemaContractS13Test {
                 feRequired(fe, "ReportBand"), Set.of(), "band");
         assertRequired(schemaRequired(defNode(schema, "field")),
                 feRequired(fe, "DatasetField"), Set.of(), "field");
+        // FE-stricter: designer always writes label/required;
+        // stored legacy definitions may omit both (runtime
+        // defaults), so the schema keeps them optional.
         assertRequired(schemaRequired(defNode(schema, "parameter")),
-                feRequired(fe, "ReportParameter"), Set.of(),
-                "parameter");
+                feRequired(fe, "ReportParameter"),
+                Set.of("label", "required"), "parameter");
         assertRequired(schemaRequired(defNode(schema, "group")),
                 feRequired(fe, "ReportGroup"), Set.of(), "group");
         assertRequired(schemaRequired(defNode(schema, "variable")),
