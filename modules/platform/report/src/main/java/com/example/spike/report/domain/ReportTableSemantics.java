@@ -265,9 +265,10 @@ public final class ReportTableSemantics {
     /** Synthetic subreport key for a foreign table. */
     public static String foreignReportKey(
             Map<String, Object> tableElement) {
-        return "__parity28b_table_"
+        // Definition key pattern ^[A-Za-z][A-Za-z0-9_-]{0,63}$
+        return "parity28b-table-"
                 + String.valueOf(tableElement.get("key"))
-                        .replaceAll("[^A-Za-z0-9_]", "_");
+                        .replaceAll("[^A-Za-z0-9_-]", "-");
     }
 
     /**

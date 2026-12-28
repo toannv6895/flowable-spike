@@ -2749,6 +2749,8 @@ public final class JasperDesignCompiler {
                         column);
                 if (condStyle != null) {
                     field.setStyleNameReference(condStyle);
+                    field.setBackcolor(null);
+                    field.setMode(null);
                 }
             }
             String mergeGroup = mergeColumns.get(leaf.key());
@@ -4421,6 +4423,20 @@ public final class JasperDesignCompiler {
                     groupCountParameter(str(groups.get(0).get("key"))),
                     Integer.class);
         }
+        // PARITY28-B: own-group tables read their outermost
+        // group count inside their subdataset too.
+        for (Map<String, Object> table
+                : ReportTableSemantics.tables(definition)) {
+            List<Map<String, Object>> own =
+                    ReportTableSemantics.groupsOf(definition, table);
+            if (!own.isEmpty()) {
+                String name = groupCountParameter(
+                        str(own.get(0).get("key")));
+                if (!design.getParametersMap().containsKey(name)) {
+                    addHidden(design, name, Integer.class);
+                }
+            }
+        }
         // S9 header suppress reads it even without groups.
         addHidden(design, TOTAL_ROWS_PARAMETER, Integer.class);
         Map<String, Object> nativeTable =
@@ -5833,14 +5849,10 @@ public final class JasperDesignCompiler {
         applyTableCell(field, style, CellRole.DETAIL,
                 node.start() == 0, node.end() >= leafCount,
                 str(column.get("verticalAlign")), column);
-        if (!masked) {
-            String condStyle = conditionalStyleName(ctx,
-                    str(table.get("key")) + "_" + node.key(),
-                    column);
-            if (condStyle != null) {
-                field.setStyleNameReference(condStyle);
-            }
-        }
+        // PARITY28-B conditional style is applied below as a
+        // printWhen clone: a JR conditional style on a native
+        // table cell evaluates in the main (empty) dataset,
+        // never the subdataset row, so it would never fire.
         Map<String, String> mergeColumns =
                 ReportGroupMerge.mergeColumnsByKey(ctx.definition());
         String mergeGroup = mergeColumns.get(node.key());
@@ -5887,6 +5899,45 @@ public final class JasperDesignCompiler {
                     + node.key());
         }
         DesignCell cell = nativeCell(field, height);
+        Map<String, Object> conditional = masked ? null
+                : ReportTableSemantics.conditionalOf(column);
+        if (conditional != null) {
+            String cond = "java.lang.Boolean.TRUE.equals("
+                    + expressions.compile(map(conditional
+                            .get("expression"))) + ")";
+            String existing = field.getPrintWhenExpression()
+                    == null ? null
+                    : field.getPrintWhenExpression().getText();
+            JRDesignTextField styled =
+                    (JRDesignTextField) field.clone();
+            Map<String, Object> styleDef =
+                    map(conditional.get("style"));
+            if (styleDef.get("backgroundColor") != null) {
+                styled.setMode(ModeEnum.OPAQUE);
+                styled.setBackcolor(color(
+                        styleDef.get("backgroundColor"),
+                        "#ffffff"));
+            }
+            if (styleDef.get("color") != null) {
+                styled.setForecolor(color(styleDef.get("color"),
+                        "#1f2937"));
+            }
+            if (styleDef.get("bold") instanceof Boolean bold) {
+                styled.setBold(bold);
+            }
+            if (styleDef.get("fontSizePt") instanceof Number size) {
+                styled.setFontSize((float) Math.max(6,
+                        Math.min(24, size.doubleValue())));
+            }
+            field.setPrintWhenExpression(expression(existing == null
+                    ? "!(" + cond + ")"
+                    : "(" + existing + ") && !(" + cond + ")"));
+            styled.setPrintWhenExpression(expression(
+                    existing == null ? cond
+                            : "(" + existing + ") && (" + cond
+                                    + ")"));
+            cell.addElement(styled);
+        }
         if (column.get("rowSpan") instanceof Number n
                 && n.intValue() > 1) {
             // S4 fail-closed: print-once-per-block is not a

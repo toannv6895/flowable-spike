@@ -1268,6 +1268,31 @@ public final class JasperReportRenderer {
         // default) into that map, which would print vi-VN money
         // with comma grouping in footer variables.
         params.putAll(compiled.fillParameters());
+        // PARITY28-B: outermost group count per table from
+        // that table's own rows.
+        for (java.util.Map<String, Object> table
+                : com.example.spike.report.domain
+                        .ReportTableSemantics.tables(definition)) {
+            java.util.List<java.util.Map<String, Object>> own =
+                    com.example.spike.report.domain
+                            .ReportTableSemantics.groupsOf(
+                                    definition, table);
+            if (own.isEmpty()) {
+                continue;
+            }
+            String gKey = String.valueOf(own.get(0).get("key"));
+            String gField = String.valueOf(own.get(0).get("field"));
+            TableInput input = tables.get(
+                    String.valueOf(table.get("key")));
+            java.util.List<java.util.Map<String, Object>> ownRows =
+                    input != null ? input.rows() : rows;
+            long distinct = ownRows == null ? 0 : ownRows.stream()
+                    .map(row -> String.valueOf(row.get(gField)))
+                    .distinct().count();
+            params.put(com.example.spike.report.domain
+                    .JasperDesignCompiler.groupCountParameter(gKey),
+                    (int) Math.min(Integer.MAX_VALUE, distinct));
+        }
         // S9 header suppress: total rows always, grouped or not.
         params.put(com.example.spike.report.domain
                 .JasperDesignCompiler.TOTAL_ROWS_PARAMETER,
