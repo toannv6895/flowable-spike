@@ -13,6 +13,7 @@ import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 import com.example.spike.report.domain.JasperExpressionCompiler;
+import com.example.spike.report.domain.ReportMath;
 import com.example.spike.report.domain.ReportExpressionAnalyzer;
 import com.example.spike.report.domain.ReportExpressionEvaluator;
 
@@ -177,6 +178,30 @@ class ReportExpressionS14S15Test {
         String compiled = compiler.compile(words);
         assertTrue(compiled.contains("$V{grandTotal}"), compiled);
         assertTrue(compiled.contains("amountWordsVi("), compiled);
+    }
+
+    @Test
+    void amountWordsMatchesSharedFixtureWithFrontendPreview()
+            throws Exception {
+        // One oracle file read by both this test and the FE vitest
+        // (messages/amountWordsVi.test.ts): same input, same words.
+        String json = java.nio.file.Files.readString(java.nio.file.Path.of(
+                "../../../frontend/src/reportdesigner/messages/"
+                        + "amountWordsVi.fixture.json"));
+        var matcher = java.util.regex.Pattern.compile(
+                "\"value\": (-?[0-9.]+),\\s+\"words\": \"([^\"]+)\"")
+                .matcher(json);
+        int cases = 0;
+        while (matcher.find()) {
+            cases++;
+            assertEquals(matcher.group(2), ReportMath.amountWordsVi(
+                    new BigDecimal(matcher.group(1))), matcher.group(1));
+        }
+        assertTrue(cases >= 25, "fixture cases: " + cases);
+        assertEquals(null, ReportMath.amountWordsVi(
+                new BigDecimal("1E+18")));
+        assertEquals(null, ReportMath.amountWordsVi(
+                new BigDecimal("0.12345678901")));
     }
 
     @Test
