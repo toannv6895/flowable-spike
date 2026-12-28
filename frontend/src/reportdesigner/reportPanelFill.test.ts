@@ -32,7 +32,9 @@ describe("report designer panel fill", () => {
   it("không còn panel Xuất riêng bên phải; Xuất ở toolbar mở dialog combobox", () => {
     expect(tsx).not.toContain(
       '<div className="rd-group-title">Xuất báo cáo</div>');
-    expect(tsx).toContain("onClick={() => setExportOpen(true)}");
+    // Parity A5: export is gated on hard errors before the dialog.
+    expect(tsx).toContain("if (!blockedByErrors())");
+    expect(tsx).toContain("setExportOpen(true);");
     // Dialog Xuất căn giữa desktop, không lệch trên (antd mặc định
     // top 100px khi thiếu centered).
     expect(tsx).toContain(

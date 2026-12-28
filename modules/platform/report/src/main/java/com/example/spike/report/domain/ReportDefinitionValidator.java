@@ -120,9 +120,14 @@ public final class ReportDefinitionValidator {
             Set.of("CODE128", "EAN13", "QR");
     private static final Pattern REPORT_KEY =
             Pattern.compile("^[A-Za-z][A-Za-z0-9_-]{0,63}$");
-    private static final Pattern HTTPS_URL = Pattern.compile(
-            "^https://(?:[A-Za-z0-9-]+\\.)+[A-Za-z]{2,}"
-                    + "(?::[0-9]{1,5})?(?:/[^\\s\"'<>]*)?$");
+    // Hyperlink fence (parity A4): http/https/mailto allowlist,
+    // javascript:/data:/file: fail closed. Mirrors the designer
+    // fence (reportTypes.hyperlinkUrlIssue) and the JSON schema.
+    private static final Pattern HYPERLINK_URL = Pattern.compile(
+            "^(?:https?://(?:[A-Za-z0-9-]+\\.)+[A-Za-z]{2,}"
+                    + "(?::[0-9]{1,5})?(?:/[^\\s\"'<>]*)?"
+                    + "|mailto:[A-Za-z0-9._%+-]+@"
+                    + "(?:[A-Za-z0-9-]+\\.)+[A-Za-z]{2,})$");
     /** Page sizes in millimetres, portrait: width x height. */
     private static final Map<String, double[]> PAGE_MM = Map.of(
             "A4", new double[]{210, 297},
@@ -2665,19 +2670,21 @@ public final class ReportDefinitionValidator {
         // viewer confusion tricks, never a fixed https link.
         String lower = url == null ? "" : url.toLowerCase(
                 java.util.Locale.ROOT);
+        boolean mailto = lower.startsWith("mailto:");
         if (url == null || url.length() > 2_048
-                || !HTTPS_URL.matcher(url).matches()
-                || url.contains("@") || url.contains("\\")
+                || !HYPERLINK_URL.matcher(url).matches()
+                || (!mailto && url.contains("@"))
+                || url.contains("\\")
                 || lower.contains("%0a") || lower.contains("%0d")
                 || lower.contains("%00") || !validPort(url)) {
             ctx.error("REPORT_HYPERLINK_URL", path + ".hyperlink.url",
-                    "Liên kết chỉ nhận URL https:// cố định, không chứa thông tin đăng nhập");
+                    "Liên kết chỉ nhận địa chỉ http://, https:// hoặc mailto: cố định, không chứa thông tin đăng nhập");
         }
     }
 
     private static boolean validPort(String url) {
         java.util.regex.Matcher matcher = Pattern
-                .compile("^https://[^/:]+:([0-9]{1,5})(?:/|$)")
+                .compile("^https?://[^/:]+:([0-9]{1,5})(?:/|$)")
                 .matcher(url);
         return !matcher.find()
                 || Integer.parseInt(matcher.group(1)) <= 65_535;
