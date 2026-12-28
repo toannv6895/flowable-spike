@@ -54,6 +54,7 @@ import { ExpressionBuilder } from "./ExpressionBuilder";
 import {
   TABLE_STYLE_GALLERY, alignElements, applyTableStyleGallery,
   datasetTableElement, distributeElements, dropFieldOnElement,
+  outlineTreeKey,
 } from "./designerUx";
 import { useModalFocusTrap } from "./modalFocusTrap";
 import { TableWizard } from "./TableWizard";
@@ -292,6 +293,11 @@ export default function ReportDesigner({
   const [fieldQuery, setFieldQuery] = useState("");
   const [addQuery, setAddQuery] = useState("");
   const [structureQuery, setStructureQuery] = useState("");
+  // Outline tree collapse (S16 a11y): band/element keys the
+  // user folded with ArrowLeft; search overrides collapse so
+  // matches are never hidden.
+  const [collapsedOutline, setCollapsedOutline] =
+    useState<ReadonlySet<string>>(new Set());
   const [propQuery, setPropQuery] = useState("");
   const [exportFormat, setExportFormat] =
     useState<ReportExportFormat>("PDF");
@@ -2193,7 +2199,37 @@ export default function ReportDesigner({
       </div>
       <ScrollCue className="rd-panel-body"
         label={t('reportDesigner.structure')}>
-      <div className="rd-tree" role="tree" aria-label={t('reportDesigner.reportStructure')}>
+      <div className="rd-tree" role="tree" aria-label={t('reportDesigner.reportStructure')}
+        onKeyDown={(e) => {
+          const items = Array.from(e.currentTarget
+            .querySelectorAll<HTMLElement>("[role='treeitem']"));
+          const current = items.indexOf(
+            document.activeElement as HTMLElement);
+          if (current < 0) return;
+          const rows = items.map((el) => ({
+            level: Number(el.getAttribute("aria-level") ?? 1),
+            expanded: el.hasAttribute("aria-expanded")
+              ? el.getAttribute("aria-expanded") === "true"
+              : null,
+          }));
+          const action = outlineTreeKey(rows, current, e.key);
+          if (!action) return;
+          e.preventDefault();
+          if (action.toggle) {
+            const id = items[current]
+              .getAttribute("data-outline-id");
+            if (id) {
+              setCollapsedOutline((prev) => {
+                const next = new Set(prev);
+                if (next.has(id)) next.delete(id);
+                else next.add(id);
+                return next;
+              });
+            }
+          } else {
+            items[action.focus]?.focus();
+          }
+        }}>
         {value.bands.map((band) => {
           const bandIssues = issues.filter((i) => i.bandKey === band.key);
           const elements = band.elements.filter((el) => !structureQuery
@@ -2205,9 +2241,16 @@ export default function ReportDesigner({
           if (structureQuery && elements.length === 0
             && !normalizeSearch(BAND_LABEL[band.type])
               .includes(normalizeSearch(structureQuery))) return null;
+          const bandOutlineId = `band:${band.key}`;
+          const bandExpanded = !!structureQuery
+            || !collapsedOutline.has(bandOutlineId);
           return (
             <div key={band.key} className="rd-tree-band">
               <button type="button" role="treeitem"
+                aria-level={1}
+                aria-expanded={elements.length > 0
+                  ? bandExpanded : undefined}
+                data-outline-id={bandOutlineId}
                 aria-selected={bandKey === band.key && selection.length === 0}
                 className={`rd-tree-row rd-tree-band-row${bandKey === band.key && selection.length === 0 ? " active" : ""}`}
                 onClick={() => { setSelection([]); setBandKey(band.key); }}>
@@ -2222,12 +2265,21 @@ export default function ReportDesigner({
                 )}
                 <small>{band.height.value} mm</small>
               </button>
-              {elements.map((element) => {
+              {bandExpanded && elements.map((element) => {
                 const active = selection.some((r) =>
                   r.bandKey === band.key && r.elementKey === element.key);
+                const elOutlineId = `el:${band.key}:${element.key}`;
+                const elExpanded = !!structureQuery
+                  || !collapsedOutline.has(elOutlineId);
+                const hasOutlineChildren = element.type === "TABLE"
+                  && !!element.table;
                 return (
                   <div key={element.key}>
                   <button type="button" role="treeitem"
+                    aria-level={2}
+                    aria-expanded={hasOutlineChildren
+                      ? elExpanded : undefined}
+                    data-outline-id={elOutlineId}
                     aria-selected={active}
                     className={`rd-tree-row rd-tree-element${active ? " active" : ""}`}
                     title={elementDisplayName(value, element)}
@@ -2239,7 +2291,7 @@ export default function ReportDesigner({
                     </span>
                     <small>{ELEMENT_LABEL[element.type]}</small>
                   </button>
-                  {element.type === "TABLE" && element.table
+                  {elExpanded && element.type === "TABLE" && element.table
                     && tableOutline(element, {
                       header: t("reportTable.outlineHeader"),
                       detail: t("reportTable.outlineDetail"),
@@ -2261,6 +2313,9 @@ export default function ReportDesigner({
                       };
                     })()).map((node) => node.readOnly ? (
                     <div key={node.id} role="treeitem"
+                      aria-level={3 + node.depth}
+                      aria-selected={false}
+                      tabIndex={-1}
                       aria-readonly="true"
                       className="rd-tree-row rd-tree-table-node rd-tree-readonly"
                       style={{ paddingLeft: 36 + node.depth * 14 }}
@@ -2273,6 +2328,7 @@ export default function ReportDesigner({
                     </div>
                   ) : (
                     <button key={node.id} type="button" role="treeitem"
+                      aria-level={3 + node.depth}
                       aria-selected={active && node.columnKey != null
                         && node.columnKey === tableColumnKey}
                       className={`rd-tree-row rd-tree-table-node${active && node.columnKey != null && node.columnKey === tableColumnKey ? " active" : ""}${node.hidden ? " hidden-col" : ""}`}
