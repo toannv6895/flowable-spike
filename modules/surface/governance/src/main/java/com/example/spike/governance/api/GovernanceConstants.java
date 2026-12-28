@@ -50,6 +50,15 @@ public final class GovernanceConstants {
     /** Owner role created by explicit bootstrap / legacy seed. */
     public static final String ROLE_APP_ADMIN = "appAdmin";
     public static final String ROLE_APP_ADMIN_NAME = "App Admin";
+    /** Default workspace seeded with designer/viewer assignments. */
+    public static final String DEFAULT_WORKSPACE = "default";
+    /** Seeded roles for the default workspace (QA28-F-2). */
+    public static final String ROLE_APP_DESIGNER = "appDesigner";
+    public static final String ROLE_APP_DESIGNER_NAME = "App Designer";
+    public static final String ROLE_APP_VIEWER = "appViewer";
+    public static final String ROLE_APP_VIEWER_NAME = "App Viewer";
+    public static final String AUDIT_SEED_DESIGNER =
+            "app.bootstrap.designer-seed";
     /** Audit actions for explicit owner bootstrap (2026-12-23). */
     public static final String AUDIT_BOOTSTRAP_OWNER =
             "app.bootstrap.owner";

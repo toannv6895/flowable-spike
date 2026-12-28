@@ -45,8 +45,11 @@ import com.example.spike.recordstore.api.RecordView;
  * va field ABAC khong doc duoc deu thanh null truoc renderer (ke
  * ca admin o duong bao cao). Sort/filter tren field bi mask bi tu
  * choi (oracle qua thu tu/loc). Du lieu that (preview/print/
- * export) can thao tac EXPORT cua DataAccessGate; preview khong
- * EXPORT thi render dong mau tong hop, khong truy van dataset.
+ * export/preview PDF) can thao tac EXPORT cua DataAccessGate;
+ * preview khong EXPORT thi render dong mau tong hop, khong truy
+ * van dataset. Pageless (xem cuon dai) chi can READ theo grant
+ * (own-decision 2026-12-28, QA28-F-3): READ xem du lieu that
+ * masked theo grant, tai file/print van EXPORT.
  * RecordStore.query van
  * ap predicate hang + masking tung hang cua READ o DB.
  */
@@ -470,10 +473,10 @@ public final class ReportDatasetResolver {
         RecordTypeDefinition catalog = catalogDefinition(
                 actor, sourceType, sourceKey);
         CompiledAccess compiled = authorize(actor, catalog,
-                sourceKey, Operation.EXPORT);
+                sourceKey, Operation.READ);
         DetailContext detailCtx = detail == null ? null
                 : detailContext(actor, catalog, detail,
-                        Operation.EXPORT);
+                        Operation.READ);
         Set<String> tainted = FieldSensitivity.taintedFieldNames(
                 catalog.safeFields());
         Map<String, FieldDef> catalogFields = new LinkedHashMap<>();
@@ -481,7 +484,7 @@ public final class ReportDatasetResolver {
             catalogFields.put(field.name(), field);
         }
         Set<String> masked = maskedFields(fields, catalogFields,
-                tainted, compiled, Operation.EXPORT);
+                tainted, compiled, Operation.READ);
         assertFieldsUsable(fields, catalogFields, masked);
         List<RecordQuery.SortKey> sort = request.sortField() != null
                 && !request.sortField().isBlank()

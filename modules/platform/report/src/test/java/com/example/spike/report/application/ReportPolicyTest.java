@@ -133,9 +133,25 @@ class ReportPolicyTest {
         assertEquals(ReportAclPolicy.Decision.DENIED,
                 ReportAclPolicy.evaluate(entries, "user-c",
                         Set.of(), "export"));
-        // Admin allowed when no deny matches them.
+        // QA28-F-1 own-decision 2026-12-28: admin group alone
+        // never grants export/print; explicit allow required.
+        assertEquals(ReportAclPolicy.Decision.DENIED,
+                ReportAclPolicy.evaluate(entries, "root",
+                        Set.of("admin"), "export"));
+        assertEquals(ReportAclPolicy.Decision.DENIED,
+                ReportAclPolicy.evaluate(entries, "root",
+                        Set.of("admin"), "print"));
+        // Admin still views/designs/publishes (not locked out).
         assertEquals(ReportAclPolicy.Decision.ALLOWED,
                 ReportAclPolicy.evaluate(entries, "root",
+                        Set.of("admin"), "view"));
+        // Explicit allow for the admin group exports; revoking
+        // it (entry removed) denies on the next evaluation.
+        var withAdminAllow = List.of(
+                new ReportAclPolicy.Entry("group", "admin",
+                        "export", "allow"));
+        assertEquals(ReportAclPolicy.Decision.ALLOWED,
+                ReportAclPolicy.evaluate(withAdminAllow, "root",
                         Set.of("admin"), "export"));
         assertEquals(ReportAclPolicy.Decision.NO_ACL,
                 ReportAclPolicy.evaluate(List.of(), "user-a",

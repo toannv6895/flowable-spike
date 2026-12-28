@@ -33,7 +33,12 @@ import com.example.spike.recordstore.domain.SubjectAttributeResolver;
  * Cài đặt cổng phân quyền GĐ5 (gd5-design.md §4). Đọc chính sách
  * published khoá {@link DataAccessPolicy#DEFAULT_POLICY_KEY} của
  * tenant actor; chưa có thì grant legacy từ {@code allowedGroups}.
- * Admin tenant (nhóm {@code admin}) bypass predicate mọi thao tác.
+ * Admin tenant (nhóm {@code admin}) bypass predicate mọi thao tác
+ * trừ EXPORT (own-decision 2026-12-28, QA28-F-1): xuất dữ liệu
+ * cần grant EXPORT tường minh trên loại như actor thường, kể cả
+ * admin; thu hồi grant có hiệu lực ở truy vấn kế tiếp (không
+ * cache). Seed V80 cấp grant EXPORT group admin cho các loại đã
+ * có trong chính sách published/draft hiện tại, thu hồi được.
  * Sensitive/taint theo quyền trường (CRM lát B): SEARCH/AGGREGATE/
  * READ chỉ chứa trường sensitive khi grant cho đọc đồng nhất trên
  * mọi hàng actor thấy (admin: mọi trường); partial/hidden bị cấm
@@ -119,7 +124,9 @@ public class DefaultDataAccessGate implements DataAccessGate {
         Set<String> sensitive = FieldSensitivity.taintedFieldNames(
                 definition.safeFields());
         boolean maskSensitive = operation == Operation.EXPORT;
-        if (actor.groups().contains(LegacyDataPolicy.ADMIN_GROUP)) {
+        if (operation != Operation.EXPORT
+                && actor.groups().contains(
+                        LegacyDataPolicy.ADMIN_GROUP)) {
             Set<String> readable = new LinkedHashSet<>();
             for (FieldDef field : definition.safeFields()) {
                 if (!maskSensitive || !sensitive.contains(field.name())) {

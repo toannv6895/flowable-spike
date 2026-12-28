@@ -236,16 +236,22 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
                         List.of("design:model:update"));
             }
             if (path.endsWith("/export")
-                    || path.endsWith("/print")
-                    || path.endsWith("/pageless/rows")) {
-                // Pageless rows: dong that roi he thong theo
-                // trang (cuon het tap = xuat), nen cung muc
-                // export nhu print/export; dataset EXPORT van
-                // bat buoc them o resolver report.
+                    || path.endsWith("/print")) {
                 return new Route(RbacSurface.DESIGN,
                         "report:report:export", designWrite,
                         "access-modeling-write",
                         List.of("design:report:export"));
+            }
+            if (path.endsWith("/pageless/rows")) {
+                // Pageless rows: xem du lieu that theo READ
+                // (own-decision 2026-12-28, QA28-F-3); dataset
+                // READ theo grant van bat buoc o resolver, tai
+                // file/print/preview PDF van export o tren.
+                return new Route(RbacSurface.DESIGN,
+                        "report:report:view", designRead,
+                        "access-design",
+                        List.of("design:report:view",
+                                "design:model:view"));
             }
             // preview (du lieu that), datasets catalog va duong
             // con lai duoi prefix: view, fail-closed.

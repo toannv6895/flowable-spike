@@ -350,21 +350,38 @@ class ReportPagelessFeedTest {
     }
 
     @Test
-    void noExportGrantIs403AndAuditedDenied() {
+    void readOnlyGrantSeesRealPagelessButNoReadIs403() {
+        // QA28-F-3 own-decision 2026-12-28: READ xem du lieu
+        // that Pageless (masked), khong can EXPORT.
         List<AuditTrail.AuditEvent> events = new ArrayList<>();
         var service = new ReportRenderService(
                 store(data(), new ArrayList<>(), -1),
                 ReportTestSupport.audit(events),
                 ReportTestSupport.gateAllowing(
                         Set.of(Operation.READ)));
+        var page = service.pagelessRows("tenant-a", "user-a",
+                Set.of("access-design"), definition(), Map.of(),
+                request(null, 100, null, List.of(), null, null,
+                        true)).page();
+        assertEquals("real", page.mode());
+        assertEquals(5, page.totalCount());
+        assertNull(page.rows().get(0).get("salary"));
+        // Khong READ: 403 + audit DENIED (FE fallback mau).
+        List<AuditTrail.AuditEvent> deniedEvents =
+                new ArrayList<>();
+        var deniedService = new ReportRenderService(
+                store(data(), new ArrayList<>(), -1),
+                ReportTestSupport.audit(deniedEvents),
+                ReportTestSupport.gateAllowing(Set.of()));
         var refused = assertThrows(
                 ReportRenderService.RenderRefused.class,
-                () -> service.pagelessRows("tenant-a", "user-a",
-                        Set.of("access-design"), definition(),
-                        Map.of(), request(null, 100, null, List.of(),
-                                null, null, true)));
+                () -> deniedService.pagelessRows("tenant-a",
+                        "user-a", Set.of("access-design"),
+                        definition(), Map.of(),
+                        request(null, 100, null, List.of(), null,
+                                null, true)));
         assertEquals(403, refused.status());
-        assertTrue(events.stream().anyMatch(e -> e.action()
+        assertTrue(deniedEvents.stream().anyMatch(e -> e.action()
                 .equals("report.pageless.rows")
                 && e.outcome().equals("DENIED")));
     }

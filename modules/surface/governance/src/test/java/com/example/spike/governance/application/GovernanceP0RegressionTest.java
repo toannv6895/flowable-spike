@@ -678,6 +678,47 @@ class GovernanceP0RegressionTest {
     }
 
     @Test
+    void seedDesignerAssignmentsDefaultWorkspaceOnly() {
+        // QA28-F-2: default-workspace app gets explicit
+        // designer (view+edit) / viewer (view) group assignments;
+        // other workspaces stay assignment-only. FakePackages
+        // resolves appWorkspace to the passed workspace.
+        clearAssignments();
+        assertThat(governance.seedDesignerAssignments("tenant-a",
+                "ws", "appOne")).isFalse();
+        assertThat(assignments).isEmpty();
+        assertThat(governance.seedDesignerAssignments("tenant-a",
+                GovernanceConstants.DEFAULT_WORKSPACE, "appOne"))
+                .isTrue();
+        var designer = new EngineAccess.Identity("dave",
+                "tenant-a", Set.of("access-design",
+                        "access-modeling-write", "access-forms"));
+        assertThat(governance.appPermissions(designer,
+                GovernanceConstants.DEFAULT_WORKSPACE, "appOne"))
+                .containsExactlyInAnyOrder(
+                        GovernanceConstants.VIEW,
+                        GovernanceConstants.EDIT);
+        var viewer = new EngineAccess.Identity("erin", "tenant-a",
+                Set.of("access-forms"));
+        assertThat(governance.appPermissions(viewer,
+                GovernanceConstants.DEFAULT_WORKSPACE, "appOne"))
+                .containsExactly(GovernanceConstants.VIEW);
+        var outsider = new EngineAccess.Identity("frank",
+                "tenant-a", Set.of("access-work"));
+        assertThat(governance.appPermissions(outsider,
+                GovernanceConstants.DEFAULT_WORKSPACE, "appOne"))
+                .isEmpty();
+        // Idempotent: second seed creates nothing new.
+        int size = assignments.size();
+        assertThat(governance.seedDesignerAssignments("tenant-a",
+                GovernanceConstants.DEFAULT_WORKSPACE, "appOne"))
+                .isFalse();
+        assertThat(assignments).hasSize(size);
+        assertThat(audit.actions).contains(
+                GovernanceConstants.AUDIT_SEED_DESIGNER);
+    }
+
+    @Test
     void bootstrapOwnerIsExplicitIdempotentAndRaceSafe()
             throws Exception {
         clearAssignments();
@@ -992,7 +1033,8 @@ class GovernanceP0RegressionTest {
         @Override
         public String appWorkspace(String tenantId, String appKey,
                                    String workspaceKey) {
-            return "ws";
+            return workspaceKey == null || workspaceKey.isBlank()
+                    ? "ws" : workspaceKey;
         }
 
         @Override

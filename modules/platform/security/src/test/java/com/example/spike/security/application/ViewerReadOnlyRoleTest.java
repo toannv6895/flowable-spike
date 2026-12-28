@@ -190,7 +190,6 @@ class ViewerReadOnlyRoleTest {
                 {"DELETE", "/api/dashboards/d1"},
                 {"POST", "/api/report-templates/export"},
                 {"POST", "/api/report-templates/print"},
-                {"POST", "/api/report-templates/pageless/rows"},
                 {"POST", "/api/report-templates/preview/sample"},
                 {"POST", "/api/report-templates/validate"},
         })) {

@@ -501,7 +501,8 @@ class ReportRetestExport20261225Test {
         assertEquals(otherTenant, missing,
                 "other-tenant key indistinguishable from missing");
         // ACL: view+print allowed, export denied -> preview/print
-        // work, export and pageless (export action) refuse.
+        // and pageless (view action, QA28-F-3) work, export
+        // refuses.
         ReportPolicyStore aclStore = (ReportPolicyStore) Proxy
                 .newProxyInstance(getClass().getClassLoader(),
                         new Class<?>[] {ReportPolicyStore.class},
@@ -541,10 +542,10 @@ class ReportRetestExport20261225Test {
                         definition(), Map.of(),
                         JasperReportRenderer.Format.PDF, "export",
                         false, null));
-        assertThrows(ReportRenderService.RenderRefused.class,
-                () -> aclSvc.pagelessRows("tenant-a", "user-a", Set.of(),
-                        definition(), Map.of(),
-                        req(null, 3, null, null, null, null, false)));
+        assertEquals("real", aclSvc.pagelessRows("tenant-a",
+                "user-a", Set.of(), definition(), Map.of(),
+                req(null, 3, null, null, null, null, false))
+                .page().mode());
     }
 
     @Test

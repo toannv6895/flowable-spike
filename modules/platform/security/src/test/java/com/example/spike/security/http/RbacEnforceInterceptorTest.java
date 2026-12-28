@@ -225,11 +225,11 @@ class RbacEnforceInterceptorTest {
                 "u-rview", null).passed()).isFalse();
         assertThat(call("POST", "/api/report-templates/export",
                 "u-rview", null).passed()).isFalse();
-        // Pageless rows la du lieu that theo trang: view khong du,
-        // bat export nhu print/export.
+        // QA28-F-3: Pageless la xem du lieu that theo READ:
+        // view du, export/print van bat export.
         assertThat(call("POST",
                 "/api/report-templates/pageless/rows",
-                "u-rview", null).passed()).isFalse();
+                "u-rview", null).passed()).isTrue();
         // update: preview nhap rows mau + validate.
         role("report-update", "report:report:update", "allow",
                 "user", "u-rupdate", Scope.tenant());
@@ -250,9 +250,10 @@ class RbacEnforceInterceptorTest {
                 "u-rexport", null).passed()).isTrue();
         assertThat(call("POST", "/api/report-templates/export",
                 "u-rexport", null).passed()).isTrue();
+        // Export-only khong tu mo Pageless (view tach export).
         assertThat(call("POST",
                 "/api/report-templates/pageless/rows",
-                "u-rexport", null).passed()).isTrue();
+                "u-rexport", null).passed()).isFalse();
         role("legacy-report-export", "design:report:export",
                 "allow", "user", "u-lexport", Scope.tenant());
         assertThat(call("POST", "/api/report-templates/export",
@@ -267,7 +268,7 @@ class RbacEnforceInterceptorTest {
                 "u-d", "access-design").passed()).isFalse();
         assertThat(call("POST",
                 "/api/report-templates/pageless/rows",
-                "u-d", "access-design").passed()).isFalse();
+                "u-d", "access-design").passed()).isTrue();
         assertThat(call("POST", "/api/report-templates/preview/sample",
                 "u-m", "access-modeling-write").passed()).isTrue();
         assertThat(call("POST", "/api/report-templates/export",

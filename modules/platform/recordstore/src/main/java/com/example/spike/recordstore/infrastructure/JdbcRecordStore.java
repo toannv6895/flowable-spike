@@ -161,6 +161,16 @@ public class JdbcRecordStore implements RecordStore {
                     .noneMatch(actor.groups()::contains)) {
                 throw notFound();
             }
+            if (operation == Operation.EXPORT) {
+                // Own-decision 2026-12-28 (QA28-F-1): fallback
+                // legacy không có grant tường minh nên EXPORT
+                // fail-closed kể cả admin/allowedGroups; muốn
+                // xuất phải publish chính sách có grant EXPORT.
+                throw new RecordStoreException(
+                        com.example.spike.recordstore.api.DataAccessErrorCodes.ACCESS_FORBIDDEN,
+                        "Actor không có quyền EXPORT trên loại "
+                                + definition.typeKey());
+            }
             Set<String> fields = new HashSet<>();
             for (FieldDef field : definition.safeFields()) {
                 if (field != null && field.name() != null) {

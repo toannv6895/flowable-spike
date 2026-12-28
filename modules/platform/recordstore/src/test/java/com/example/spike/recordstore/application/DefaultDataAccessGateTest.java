@@ -43,7 +43,10 @@ class DefaultDataAccessGateTest {
 
             public Optional<DataAccessPolicy> findPublished(String t,
                                                             String k) {
-                return Optional.ofNullable(policy);
+                // Repository that loc theo tenant: policy tenant
+                // khac khong lo sang tenant nay.
+                return policy != null && policy.tenantId().equals(t)
+                        ? Optional.of(policy) : Optional.empty();
             }
 
             public List<DataAccessPolicy> findVersions(String t, String k) {
@@ -157,19 +160,74 @@ class DefaultDataAccessGateTest {
             assertThatCode(() -> gate.assertFieldQueryable(compiled,
                     "salary")).doesNotThrowAnyException();
         }
-        CompiledAccess export = gate.authorize(admin, definition,
-                Operation.EXPORT);
-        assertThat(export.readableFieldsUniform())
-                .doesNotContain("salary");
-        assertThat(export.hiddenFields()).contains("salary");
-        assertThatThrownBy(() -> gate.assertFieldQueryable(export,
-                "salary")).isInstanceOf(RecordStoreException.class);
+        // QA28-F-1: legacy fallback has no EXPORT grant, so
+        // admin EXPORT is denied (explicit grant required).
+        assertThatThrownBy(() -> gate.authorize(admin, definition,
+                Operation.EXPORT))
+                .isInstanceOf(RecordStoreException.class);
         // Legacy allowedGroups: trường mặc định WRITE đồng nhất,
         // giá trị đã đọc được trên hàng nên lọc không lộ thêm.
         CompiledAccess salesRead = gate.authorize(sales, definition,
                 Operation.READ);
         assertThatCode(() -> gate.assertFieldQueryable(salesRead,
                 "salary")).doesNotThrowAnyException();
+    }
+
+    @Test
+    void adminExportNeedsExplicitGrantAndRevokeIsImmediate() {
+        // QA28-F-1 matrix: reader in group admin with READ-only
+        // grant cannot EXPORT; explicit EXPORT grant to the
+        // admin group can (predicate applies, sensitive masked);
+        // revoking it denies the very next authorize (no cache).
+        DataGrant readerRead = new DataGrant(
+                DataGrant.SubjectKind.USER, "reader", "salesOrder",
+                Set.of(Operation.READ, Operation.SEARCH), null,
+                FieldAccess.READ, Map.of(), Set.of());
+        ActorContext readerAdmin = new ActorContext("tenant-a",
+                "reader", Set.of("admin", "access-design"),
+                ActorContext.Source.UI);
+        DataAccessPolicy readOnly = new DataAccessPolicy("tenant-a",
+                DataAccessPolicy.DEFAULT_POLICY_KEY, 5,
+                DataAccessPolicy.Status.PUBLISHED,
+                List.of(readerRead), "hash");
+        DefaultDataAccessGate gate = new DefaultDataAccessGate(
+                policies(readOnly), SubjectAttributes.empty());
+        assertThat(gate.authorize(readerAdmin, definition,
+                Operation.READ).allowed()).isTrue();
+        assertThatThrownBy(() -> gate.authorize(readerAdmin,
+                definition, Operation.EXPORT))
+                .isInstanceOf(RecordStoreException.class)
+                .extracting(e -> ((RecordStoreException) e)
+                        .errorCode())
+                .isEqualTo("ACCESS_FORBIDDEN");
+        DataGrant adminExport = new DataGrant(
+                DataGrant.SubjectKind.GROUP, "admin", "salesOrder",
+                Set.of(Operation.EXPORT), null, FieldAccess.READ,
+                Map.of(), Set.of());
+        DataAccessPolicy withExport = new DataAccessPolicy(
+                "tenant-a", DataAccessPolicy.DEFAULT_POLICY_KEY, 6,
+                DataAccessPolicy.Status.PUBLISHED,
+                List.of(readerRead, adminExport), "hash");
+        DefaultDataAccessGate granted = new DefaultDataAccessGate(
+                policies(withExport), SubjectAttributes.empty());
+        CompiledAccess export = granted.authorize(readerAdmin,
+                definition, Operation.EXPORT);
+        assertThat(export.allowed()).isTrue();
+        assertThat(export.adminBypass()).isFalse();
+        assertThat(export.readableFieldsUniform())
+                .doesNotContain("salary");
+        // Revoke = policy without the EXPORT grant again.
+        DefaultDataAccessGate revoked = new DefaultDataAccessGate(
+                policies(readOnly), SubjectAttributes.empty());
+        assertThatThrownBy(() -> revoked.authorize(readerAdmin,
+                definition, Operation.EXPORT))
+                .isInstanceOf(RecordStoreException.class);
+        // Cross-tenant: same grants do not leak to tenant-b.
+        ActorContext otherTenant = new ActorContext("tenant-b",
+                "reader", Set.of("admin"), ActorContext.Source.UI);
+        assertThatThrownBy(() -> granted.authorize(otherTenant,
+                definition, Operation.EXPORT))
+                .isInstanceOf(RecordStoreException.class);
     }
 
     @Test

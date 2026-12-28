@@ -915,11 +915,12 @@ public class ReportRenderService {
 
     /**
      * Mot trang Pageless du lieu that: cung validate/parameter
-     * policy/ACL/resolver nhu export (ACL action export, dataset
-     * EXPORT bat buoc trong resolver), audit category REPORT
-     * action pageless.rows; ghi audit that bai thi khong tra dong
-     * that. Khong co duong mau o day: thieu EXPORT la 403 de
-     * frontend fallback mau co nhan ro.
+     * policy/ACL/resolver nhu preview (ACL action view, dataset
+     * READ theo grant trong resolver; own-decision 2026-12-28
+     * QA28-F-3), audit category REPORT action pageless.rows;
+     * ghi audit that bai thi khong tra dong that. Khong co duong
+     * mau o day: thieu READ la 403 de frontend fallback mau co
+     * nhan ro. Tai file/print/preview PDF van can EXPORT.
      */
     public PagelessResult pagelessRows(
             String tenant, String user, Set<String> groups,
@@ -1033,7 +1034,7 @@ public class ReportRenderService {
             enforceInlineBinding(tenant, groups, definition, reportKey,
                     stored);
             String acl = enforceAcl(tenant, user, groups,
-                    reportKey, "export");
+                    reportKey, "view");
             ActorContext actor = new ActorContext(tenant, user,
                     groups, ActorContext.Source.UI);
             ReportDatasetResolver.PageResult page =

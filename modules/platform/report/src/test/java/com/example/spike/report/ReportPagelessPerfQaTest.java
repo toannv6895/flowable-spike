@@ -640,7 +640,7 @@ class ReportPagelessPerfQaTest {
     }
 
     @Test
-    void auditFailureFailClosedAndReadOnly403() {
+    void auditFailureFailClosedAndReadOnlySeesReal() {
         AuditTrail broken = (AuditTrail) Proxy.newProxyInstance(
                 getClass().getClassLoader(),
                 new Class<?>[] {AuditTrail.class},
@@ -660,16 +660,25 @@ class ReportPagelessPerfQaTest {
                                 null, false)));
         System.out.println("QA-PERF auditDown status="
                 + refused.status() + " msg=" + refused.getMessage());
-        // READ-only tren nguon: 403, khong dong that nao ro.
+        // QA28-F-3: READ-only xem du lieu that Pageless; khong
+        // READ moi 403, khong dong that nao ro.
         List<AuditTrail.AuditEvent> events = new ArrayList<>();
         var readOnly = new ReportRenderService(
                 store(data(10), new AtomicInteger()),
                 ReportTestSupport.audit(events),
                 ReportTestSupport.gateAllowing(
                         Set.of(Operation.READ)));
+        assertEquals("real", readOnly.pagelessRows("tenant-a",
+                "user-a", Set.of(), definition(100_000), Map.of(),
+                request(null, 200, null, List.of(), null, null,
+                        false)).page().mode());
+        var noRead = new ReportRenderService(
+                store(data(10), new AtomicInteger()),
+                ReportTestSupport.audit(new ArrayList<>()),
+                ReportTestSupport.gateAllowing(Set.of()));
         assertEquals(403, assertThrows(
                 ReportRenderService.RenderRefused.class,
-                () -> readOnly.pagelessRows("tenant-a", "user-a",
+                () -> noRead.pagelessRows("tenant-a", "user-a",
                         Set.of(), definition(100_000), Map.of(),
                         request(null, 200, null, List.of(), null,
                                 null, false))).status());

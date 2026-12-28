@@ -316,12 +316,12 @@ class Gd5ProjectionGatePgTest {
                 RecordStoreException.class,
                 () -> service.exportCsv(viewer, "asset", 0));
         assertEquals("RECORD_FORBIDDEN", error.errorCode());
-        // Admin xuất mọi hàng nhưng salary vẫn vắng.
-        JdbcProjectionService.ExportResult adminExport =
-                service.exportCsv(admin, "asset", 0);
-        assertEquals(3, adminExport.rows());
-        assertFalse(adminExport.csv().contains("salary"));
-        assertFalse(adminExport.csv().contains("7000"));
+        // QA28-F-1: group admin alone no longer grants EXPORT;
+        // explicit grant (seed V80 / policy) is required.
+        RecordStoreException adminError = assertThrows(
+                RecordStoreException.class,
+                () -> service.exportCsv(admin, "asset", 0));
+        assertEquals("RECORD_FORBIDDEN", adminError.errorCode());
     }
 
     @Test

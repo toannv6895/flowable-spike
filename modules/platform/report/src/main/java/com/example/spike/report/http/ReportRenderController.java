@@ -38,9 +38,10 @@ import tools.jackson.databind.ObjectMapper;
  * map tung endpoint: preview=report:report:view,
  * preview/sample+validate=report:report:update (OR
  * design:model:update), print/export=report:report:export,
- * datasets=view, pageless/rows=export (dong that roi he thong
- * theo trang cursor, dataset EXPORT bat buoc o resolver; thieu
- * quyen thi 403 de frontend fallback mau co nhan). Rows client
+ * datasets=view, pageless/rows=view (dong that theo trang
+ * cursor, dataset READ theo grant o resolver; thieu READ thi
+ * 403 de frontend fallback mau co nhan; tai file/print/preview
+ * PDF van export). Rows client
  * chi o preview/sample; print/export
  * tu choi sample mode. Body co the gui reportKey thay definition
  * de render ban published nap tu server (kiem hash); preview

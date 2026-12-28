@@ -469,6 +469,105 @@ public class GovernanceService implements GovernanceAccess {
     }
 
     /**
+     * Seed designer/viewer assignments for a default-workspace
+     * app (QA28-F-2, own-decision 2026-12-28): non-admin actors
+     * with design/modeling/forms groups saw "0 ứng dụng" because
+     * the seeded default app only had the group:admin owner.
+     * Explicit, audited, idempotent assignments — policy stays
+     * fail-closed: access-modeling-write gets view+edit (never
+     * deploy/approve/admin), access-design/access-modeling/
+     * access-forms get view. Only the default workspace is
+     * seeded; other workspaces keep assignment-only access.
+     * Returns true when this call created any assignment.
+     */
+    @Transactional
+    public boolean seedDesignerAssignments(String tenant,
+                                           String workspaceKey,
+                                           String appKey) {
+        String workspace = packages.appWorkspace(tenant, appKey,
+                workspaceKey);
+        if (!GovernanceConstants.DEFAULT_WORKSPACE
+                .equals(workspace)) {
+            return false;
+        }
+        Object lock = BOOTSTRAP_LOCKS.computeIfAbsent(
+                tenant + "|" + workspace + "|" + appKey,
+                k -> new Object());
+        synchronized (lock) {
+            boolean created = false;
+            created |= ensureSeedRoleAssignment(tenant, workspace,
+                    appKey, GovernanceConstants.ROLE_APP_DESIGNER,
+                    GovernanceConstants.ROLE_APP_DESIGNER_NAME,
+                    List.of(GovernanceConstants.VIEW,
+                            GovernanceConstants.EDIT),
+                    "access-modeling-write");
+            for (String group : List.of("access-design",
+                    "access-modeling", "access-forms")) {
+                created |= ensureSeedRoleAssignment(tenant,
+                        workspace, appKey,
+                        GovernanceConstants.ROLE_APP_VIEWER,
+                        GovernanceConstants.ROLE_APP_VIEWER_NAME,
+                        List.of(GovernanceConstants.VIEW), group);
+            }
+            if (created) {
+                audit.record(tenant, AuditDefaults.GOVERNANCE,
+                        GovernanceConstants.AUDIT_SEED_DESIGNER,
+                        "system", "app", appKey,
+                        AuditDefaults.SUCCESS,
+                        "workspace=" + workspace
+                                + " designer=group:"
+                                + "access-modeling-write"
+                                + " viewer=group:access-design,"
+                                + "access-modeling,access-forms");
+            }
+            return created;
+        }
+    }
+
+    private boolean ensureSeedRoleAssignment(
+            String tenant, String workspace, String appKey,
+            String roleKey, String roleName,
+            List<String> permissions, String group) {
+        boolean exists = assignments
+                .findByTenantIdAndWorkspaceKeyAndAppKey(tenant,
+                        workspace, appKey)
+                .stream().anyMatch(a -> roleKey.equals(a.getRoleKey())
+                        && "group".equals(a.getSubjectType())
+                        && group.equals(a.getSubjectKey()));
+        if (exists) {
+            return false;
+        }
+        GovRoleEntity role = roles
+                .findFirstByTenantIdAndWorkspaceKeyAndAppKeyAndRoleKey(
+                        tenant, workspace, appKey, roleKey)
+                .orElseGet(GovRoleEntity::new);
+        role.setTenantId(tenant);
+        role.setWorkspaceKey(workspace);
+        role.setAppKey(appKey);
+        role.setRoleKey(roleKey);
+        role.setName(roleName);
+        role.setPermissions(String.join(",", permissions));
+        if (role.getCreatedAt() == null) {
+            role.setCreatedAt(Instant.now());
+        }
+        roles.save(role);
+        GovAssignmentEntity assignment = new GovAssignmentEntity();
+        assignment.setTenantId(tenant);
+        assignment.setWorkspaceKey(workspace);
+        assignment.setAppKey(appKey);
+        assignment.setRoleKey(roleKey);
+        assignment.setSubjectType("group");
+        assignment.setSubjectKey(group);
+        assignment.setCreatedAt(Instant.now());
+        try {
+            assignments.saveAndFlush(assignment);
+        } catch (DataIntegrityViolationException duplicate) {
+            return false;
+        }
+        return true;
+    }
+
+    /**
      * Bootstrap for an app nobody explicitly created (default-app
      * materialisation, QA security fix 2026-12-23): owner is the
      * configured legacy-app-owner subject (default group:admin),

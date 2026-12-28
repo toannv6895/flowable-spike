@@ -19,9 +19,12 @@ import java.util.Set;
  *       user or one of their groups;</li>
  *   <li>a deny entry for the user or any of their groups wins
  *       over every allow, including admin;</li>
- *   <li>tenant admin is allowed when no deny matches, so a report
- *       cannot be locked away from its own tenant's admin by a
- *       stale ACL.</li>
+ *   <li>tenant admin is allowed view/design/publish when no deny
+ *       matches, so a report cannot be locked away from its own
+ *       tenant's admin by a stale ACL; export/print need an
+ *       explicit allow even for admin (own-decision 2026-12-28,
+ *       QA28-F-1: the admin group alone never grants export, and
+ *       revoking the allow takes effect on the next request).</li>
  * </ul>
  * Actions: {@code view} (preview), {@code print}, {@code export},
  * {@code design}, {@code publish}.
@@ -76,7 +79,10 @@ public final class ReportAclPolicy {
                 allowed = true;
             }
         }
-        if (allowed || safeGroups.contains(ADMIN_GROUP)) {
+        boolean adminViewOnly = safeGroups.contains(ADMIN_GROUP)
+                && !"export".equals(action)
+                && !"print".equals(action);
+        if (allowed || adminViewOnly) {
             return Decision.ALLOWED;
         }
         return Decision.DENIED;

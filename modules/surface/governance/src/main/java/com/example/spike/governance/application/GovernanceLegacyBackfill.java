@@ -92,6 +92,12 @@ public class GovernanceLegacyBackfill {
                         owner[1])) {
                     seeded++;
                 }
+                // QA28-F-2: default-workspace apps also get
+                // explicit designer/viewer group assignments so
+                // non-admin design/modeling/forms actors can
+                // enter the app (service scopes + idempotent).
+                governance.seedDesignerAssignments(app.tenantId(),
+                        app.workspaceKey(), app.appKey());
             } catch (RuntimeException failure) {
                 // Cross-node race (another node seeded first) is
                 // success; anything else is logged per app and the
