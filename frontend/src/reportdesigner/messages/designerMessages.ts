@@ -542,7 +542,7 @@ export const designerMessages = {
     'reportDesigner.keepWithPrevious': "Giữ với dòng chi tiết cuối cùng",
     'reportDesigner.fontFamily': "Phông chữ",
     'reportDesigner.fontFamilyDefault': "Mặc định (Report Sans)",
-    'reportDesigner.alignJustify': "Căn đều hai bên",
+    'reportDesigner.alignJustify': "Căn đều",
     'reportDesigner.permissions': "Phân quyền báo cáo",
     'reportDesigner.permissionView': "Xem",
     'reportDesigner.permissionDesign': "Thiết kế",

@@ -890,6 +890,29 @@ export default function ReportDesigner({
     setZoom(Math.max(0.5, Math.min(1.6, Math.round(fit * 20) / 20)));
   }, [sheetWmm]);
 
+  // R10 zoom 1093 (1366@125%): entering a <=1100px viewport
+  // auto-fits the sheet to the canvas width once, so the
+  // properties panel never covers the right columns and no
+  // horizontal scroll is needed. Manual zoom afterwards is
+  // respected until the viewport leaves and re-enters narrow,
+  // or the page size/orientation changes while narrow.
+  const narrowFitRef = useRef<number | null>(null);
+  useEffect(() => {
+    const check = () => {
+      if (window.innerWidth > 1100) {
+        narrowFitRef.current = null;
+        return;
+      }
+      if (!canvasRef.current) return;
+      if (narrowFitRef.current === sheetWmm) return;
+      narrowFitRef.current = sheetWmm;
+      fitZoom();
+    };
+    check();
+    window.addEventListener("resize", check);
+    return () => window.removeEventListener("resize", check);
+  }, [fitZoom, sheetWmm, mode]);
+
   const switchMode = (next: Mode) => {
     setMode(next);
     if (next === "preview") onPreview?.(value, paramValues);
@@ -4384,6 +4407,7 @@ export default function ReportDesigner({
               changed: (primaryStyle?.fontSizePt ?? 11) !== 11 })}
             {propRow(t('reportDesigner.textAlign'), (
               <Segmented size="small" block disabled={locked}
+                className="rd-align-seg"
                 aria-label={t('reportDesigner.textAlign')}
                 value={primaryStyle?.align ?? "LEFT"}
                 onChange={(align) => patchStyle({

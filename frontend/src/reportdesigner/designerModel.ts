@@ -1817,6 +1817,26 @@ export type TableWizardConfig = {
   stylePreset?: TableStylePresetKey;
 };
 
+/** R10: a >12-column wizard table rotates to landscape; a
+ * >20-column one also tightens page margins (12mm -> 8mm sides)
+ * so each of 26 columns gains width for its header instead of
+ * wrapping word-by-word. Margins only ever shrink, and only
+ * when authored in mm. */
+function wideTablePage(
+  def: ReportDefinition, columnCount: number,
+): ReportDefinition {
+  if (columnCount <= 12) return def;
+  const shrink = (len: ReturnType<typeof mm>,
+    cap: number) => len.unit === "mm" && len.value > cap
+    ? mm(cap) : len;
+  const m = def.page.margins;
+  return { ...def, page: { ...def.page, orientation: "LANDSCAPE",
+    ...(columnCount > 20 ? { margins: {
+      top: shrink(m.top, 10), bottom: shrink(m.bottom, 10),
+      left: shrink(m.left, 8), right: shrink(m.right, 8),
+    } } : {}) } };
+}
+
 function columnWidths(def: ReportDefinition, fields: DatasetField[]): number[] {
   const printable = printableWidthMm(def);
   if (fields.length === 0) return [];
@@ -1876,6 +1896,7 @@ export function buildTableElement(
   // -value floor cannot make 26 columns unprintable. Headers
   // wrap word by word; nothing is truncated silently.
   const wide = fields.length > 12;
+  const veryWide = fields.length > 20;
   const fontPt = wide ? 7.5 : DEFAULT_TABLE_FONT_PT;
   const columns: TableColumn[] = fields.map((field, i) => {
     const total = totals.find((t) => t.scope === "GRAND" && t.fieldKey === field.key);
@@ -1895,7 +1916,14 @@ export function buildTableElement(
       ...(field.type === "STRING" ? { flexWeight: 1 } : {}),
       ...(wide ? { minWidth: mm(widths[i] ?? 20) } : {}),
       cell: { fontSizePt: fontPt },
-      headerCell: { fontSizePt: fontPt },
+      // R10 wide header: 26 columns at ~10.8mm wrap a 6-word
+      // label over 5 lines at 7.5pt/padding 2. Header gets a
+      // larger bold 8pt with 1pt padding so words pair up
+      // (~3 lines) and stay readable; body keeps 7.5pt.
+      headerCell: veryWide
+        ? { fontSizePt: 8, bold: true, paddingPt: 1,
+            paddingVerticalPt: 2 }
+        : { fontSizePt: fontPt },
       footerCell: { fontSizePt: fontPt },
       ...(total ? {
         footerExpression: {
@@ -1919,7 +1947,7 @@ export function buildTableElement(
         ? { overflowPolicy: "SHRINK_PROPORTIONAL" as const } : {}),
       headerMode: repeatHeader ? "REPEAT" : "FIRST",
       style: { borderPreset: "GRID", zebra: false, footerSpacingMm: 0,
-        ...(wide ? { cellPaddingPt: 2 } : {}) },
+        ...(wide ? { cellPaddingPt: veryWide ? 1 : 2 } : {}) },
       rowNumber: { enabled: false, scope: "REPORT",
         label: modelT("reportDesigner.seedRowNumberLabel"), widthMm: 12 },
     },
@@ -2292,11 +2320,7 @@ function applyAddTableWizard(
   def: ReportDefinition,
   config: TableWizardConfig,
 ): { def: ReportDefinition; ref: ElementRef | null } {
-  if (config.fieldKeys.length > 12
-      && def.page.orientation !== "LANDSCAPE") {
-    def = { ...def,
-      page: { ...def.page, orientation: "LANDSCAPE" } };
-  }
+  def = wideTablePage(def, config.fieldKeys.length);
   const dataset = config.dataset ?? def.dataset;
   const scoped: ReportDefinition = { ...def, dataset, groups: [] };
   const fieldKeys = config.fieldKeys.filter(
@@ -2372,11 +2396,7 @@ export function applyTableWizard(
   // R8 BLIND-09/10: >12 columns auto-rotates to landscape
   // (declared in the wizard) so the table can actually print
   // instead of fail-closed preview at A4 portrait.
-  if (fieldKeys.length > 12
-      && def.page.orientation !== "LANDSCAPE") {
-    def = { ...def,
-      page: { ...def.page, orientation: "LANDSCAPE" } };
-  }
+  def = wideTablePage(def, fieldKeys.length);
   // R7 BLIND-07: no implicit wizard sort (so_luong was code-like
   // and silently reordered rows). Unset = original order.
   const wizardSort = config.sortField;

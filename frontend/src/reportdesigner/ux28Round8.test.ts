@@ -84,7 +84,7 @@ describe("ux28 round8", () => {
       .find((e) => e.type === "TABLE")!;
     const cols = table.table!.columns;
     expect(cols).toHaveLength(26);
-    expect(cols.every((c) => c.headerCell?.fontSizePt === 7.5))
+    expect(cols.every((c) => c.headerCell?.fontSizePt === 8)) // R10 header 8pt bold
       .toBe(true);
     expect(cols.every((c) => (c.minWidth?.value ?? 0) > 0))
       .toBe(true);

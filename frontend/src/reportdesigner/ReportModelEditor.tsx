@@ -268,6 +268,16 @@ export function ReportModelEditor({ identity, model, saveTabId,
 
   const save = useCallback(async () => {
     if (!definition) return;
+    // R10 toast draft: clicking "Luu nhap" on an already-saved
+    // no-source report used to re-run the server save, fail in
+    // the report store and show a generic invalid-data toast
+    // while the state said "Da luu" - contradictory signals.
+    // Nothing to persist: answer specifically, state stands.
+    if (!dirty && !definition.dataset.sourceKey) {
+      toastWarning(t('reportPanels.modelDraftNoSource'));
+      return;
+    }
+    if (!dirty) return;
     setSaving(true);
     try {
       // R7 BLIND-01: draft save tolerates no-source / wide-table
@@ -288,15 +298,27 @@ export function ReportModelEditor({ identity, model, saveTabId,
         identity, model, JSON.stringify(definition), version);
       // Keep the report-store draft in sync: render-by-key and
       // subreports resolve from there, not the design model.
-      const draft = await saveReportDraft(identity, definition);
+      // A no-source draft cannot render by key and the report
+      // store rejects it; the design model above is its home,
+      // so that rejection must not turn a saved draft into a
+      // generic error toast (R10). With a source it still fails
+      // loudly.
+      let draftWarnings: Awaited<ReturnType<typeof saveReportDraft>>["warnings"] = [];
+      try {
+        const draft = await saveReportDraft(identity, definition);
+        draftWarnings = draft.warnings;
+      } catch (e) {
+        if (definition.dataset.sourceKey) throw e;
+      }
       await syncAcl(definition);
       setVersion(saved.version);
       setSavedJson(JSON.stringify(definition));
-      toastSuccess(t('reportPanels.modelSaved'));
       if (!definition.dataset.sourceKey) {
         toastWarning(t('reportPanels.modelDraftNoSource'));
+      } else {
+        toastSuccess(t('reportPanels.modelSaved'));
       }
-      toastEngineWarnings(draft.warnings);
+      toastEngineWarnings(draftWarnings);
     } catch (e) {
       // assertValid already showed the actionable message.
       if (!(e instanceof Error)
@@ -308,7 +330,8 @@ export function ReportModelEditor({ identity, model, saveTabId,
     } finally {
       setSaving(false);
     }
-  }, [definition, identity, model, version, syncAcl, assertValid]);
+  }, [definition, dirty, identity, model, version, syncAcl,
+    assertValid]);
 
   useSaveAllRegistration(saveTabId, model.name, dirty, save);
 

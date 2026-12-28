@@ -2064,3 +2064,26 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
 }
 .rd-sheet td, .rd-pl td, .rd-column-chip-label {
   overflow-wrap: anywhere; }
+
+/* R10 narrow <=1100px (1366@125% = 1093): panels shrink so the
+   fit-to-width sheet is never covered, palette tiles go one
+   column so labels never break mid-word ("Truong" / "Ma..."),
+   toolbar title yields before Save does. */
+@media (max-width: 1100px) {
+  .rd-workspace { grid-template-columns:
+    min(var(--rd-left-w, 312px), 216px) 6px minmax(0, 1fr) 252px; }
+  .rd-workspace.preview { grid-template-columns: minmax(0, 1fr) 252px; }
+  .rd-palette-grid { grid-template-columns: 1fr; }
+  /* Long labels wrap between words, never mid-word. */
+  .rd-tile-label { white-space: normal; overflow: visible;
+    overflow-wrap: normal; word-break: normal; }
+  .rd-toolbar-title { flex-basis: 110px; min-width: 84px; }
+  .rd-rail-btn { font-size: 10px; }
+}
+/* R10 align segmented: three icon items + the "Can deu" text
+   item; give the text item room so the label is never cut. */
+.rd-align-seg .ant-segmented-item { flex: 1 1 0; }
+.rd-align-seg .ant-segmented-item:last-child { flex: 1.9 1 0; }
+.rd-align-seg .ant-segmented-item-label {
+  padding: 0 2px; white-space: nowrap; overflow: visible;
+}
