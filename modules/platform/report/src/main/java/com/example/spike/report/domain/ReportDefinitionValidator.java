@@ -89,7 +89,8 @@ public final class ReportDefinitionValidator {
             "HYPERLINK", "DATE_TIME");
     public static final int MAX_SUBREPORTS = 10;
     private static final Set<String> BASE_ELEMENT_PROPS = Set.of(
-            "key", "type", "x", "y", "width", "height", "styleKey", "printWhen");
+            "key", "type", "x", "y", "width", "height", "styleKey", "printWhen",
+            "bookmark");
     private static final Map<String, Set<String>> TYPE_PROPS = Map.ofEntries(
             Map.entry("TEXT", Set.of("text", "align")),
             Map.entry("FIELD", Set.of("expression", "format", "align")),
@@ -125,9 +126,11 @@ public final class ReportDefinitionValidator {
                     + "(?::[0-9]{1,5})?(?:/[^\\s\"'<>]*)?$");
     /** Page sizes in millimetres, portrait: width x height. */
     private static final Map<String, double[]> PAGE_MM = Map.of(
+            "A3", new double[]{297, 420},
             "A4", new double[]{210, 297},
             "A5", new double[]{148, 210},
-            "LETTER", new double[]{216, 279});
+            "LETTER", new double[]{216, 279},
+            "LEGAL", new double[]{216, 356});
     private static final double PT_TO_MM = 25.4 / 72.0;
     private static final double EPSILON_MM = 0.5;
 
@@ -532,6 +535,23 @@ public final class ReportDefinitionValidator {
                     .contains(str(align))) {
                 ctx.error("REPORT_STYLE_ALIGN", path + ".align",
                         "Căn chữ không thuộc danh sách cho phép");
+            }
+            Object lineSpacing = style.get("lineSpacing");
+            if (lineSpacing != null
+                    && (!(lineSpacing instanceof Number n)
+                            || !Double.isFinite(n.doubleValue())
+                            || n.doubleValue() < 0.8
+                            || n.doubleValue() > 3)) {
+                ctx.error("REPORT_STYLE_LINE_SPACING",
+                        path + ".lineSpacing",
+                        "Giãn dòng phải từ 0,8 đến 3");
+            }
+            for (String prop : List.of("underline", "strikethrough")) {
+                Object flag = style.get(prop);
+                if (flag != null && !(flag instanceof Boolean)) {
+                    ctx.error("REPORT_STYLE_FLAG", path + "." + prop,
+                            "Thuộc tính kiểu phải là đúng/sai");
+                }
             }
         }
     }
@@ -1197,6 +1217,14 @@ public final class ReportDefinitionValidator {
         String styleKey = str(element.get("styleKey"));
         if (styleKey != null && !ctx.styles.contains(styleKey)) {
             ctx.error("REPORT_STYLE_REF", path, "Kiểu trình bày không tồn tại");
+        }
+        if (element.get("bookmark") != null) {
+            validateBookmark(ctx, element, path);
+            if (!Set.of("TEXT", "FIELD", "HYPERLINK", "DATE_TIME",
+                    "RICH_TEXT", "SIGNATURE").contains(type)) {
+                ctx.error("REPORT_BOOKMARK_TYPE", path + ".bookmark",
+                        "Mốc mục lục chỉ đặt trên phần tử chữ");
+            }
         }
         Set<String> allowedProps = new HashSet<>(BASE_ELEMENT_PROPS);
         allowedProps.addAll(TYPE_PROPS.getOrDefault(type, Set.of()));
@@ -2657,9 +2685,23 @@ public final class ReportDefinitionValidator {
         if (hyperlink == null) {
             return;
         }
-        checkUnknownKeys(ctx, hyperlink, Set.of("url"), path + ".hyperlink",
-                "REPORT_HYPERLINK_PROPS");
+        checkUnknownKeys(ctx, hyperlink, Set.of("url", "anchor"),
+                path + ".hyperlink", "REPORT_HYPERLINK_PROPS");
+        String anchor = str(hyperlink.get("anchor"));
         String url = str(hyperlink.get("url"));
+        if ((anchor == null) == (url == null)) {
+            ctx.error("REPORT_HYPERLINK_PROPS", path + ".hyperlink",
+                    "Liên kết khai đúng một đích: URL ngoài hoặc mốc nội bộ");
+            return;
+        }
+        if (anchor != null) {
+            if (!ANCHOR_KEY.matcher(anchor).matches()) {
+                ctx.error("REPORT_HYPERLINK_ANCHOR",
+                        path + ".hyperlink.anchor",
+                        "Mốc nội bộ phải là khoá chữ/số/gạch, tối đa 64 ký tự");
+            }
+            return;
+        }
         // Length cap plus encoded-control/backslash refusal:
         // %0a/%0d/%00 and \ in an annotation URL are header/
         // viewer confusion tricks, never a fixed https link.
@@ -2672,6 +2714,41 @@ public final class ReportDefinitionValidator {
                 || lower.contains("%00") || !validPort(url)) {
             ctx.error("REPORT_HYPERLINK_URL", path + ".hyperlink.url",
                     "Liên kết chỉ nhận URL https:// cố định, không chứa thông tin đăng nhập");
+        }
+    }
+
+    private static final Pattern ANCHOR_KEY =
+            Pattern.compile("^[A-Za-z][A-Za-z0-9_-]{0,63}$");
+
+    /** PARITY28-E bookmark: PDF outline + internal anchor target.
+     *  Anchor is a plain key (never a URL/path), label is printed
+     *  outline text capped like TOC entries, level 1-3. */
+    private void validateBookmark(Ctx ctx, Map<String, Object> element,
+                                  String path) {
+        Map<String, Object> bookmark = map(element.get("bookmark"));
+        if (bookmark == null) {
+            ctx.error("REPORT_BOOKMARK_PROPS", path + ".bookmark",
+                    "Mốc mục lục phải là đối tượng anchor/label/level");
+            return;
+        }
+        checkUnknownKeys(ctx, bookmark, Set.of("anchor", "label", "level"),
+                path + ".bookmark", "REPORT_BOOKMARK_PROPS");
+        String anchor = str(bookmark.get("anchor"));
+        if (anchor == null || !ANCHOR_KEY.matcher(anchor).matches()) {
+            ctx.error("REPORT_BOOKMARK_ANCHOR", path + ".bookmark.anchor",
+                    "Mốc nội bộ phải là khoá chữ/số/gạch, tối đa 64 ký tự");
+        }
+        String label = str(bookmark.get("label"));
+        if (label == null || label.isBlank() || label.length() > 200) {
+            ctx.error("REPORT_BOOKMARK_LABEL", path + ".bookmark.label",
+                    "Nhãn mục lục tối đa 200 ký tự");
+        }
+        Object level = bookmark.get("level");
+        if (level != null && (!(level instanceof Number n)
+                || n.intValue() < 1 || n.intValue() > 3
+                || n.doubleValue() != n.intValue())) {
+            ctx.error("REPORT_BOOKMARK_LEVEL", path + ".bookmark.level",
+                    "Cấp mục lục từ 1 đến 3");
         }
     }
 

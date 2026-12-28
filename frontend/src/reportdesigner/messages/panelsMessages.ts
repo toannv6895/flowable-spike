@@ -9,6 +9,14 @@
  */
 export const panelsMessages = {
   vi: {
+    'reportPanels.gapBookmark': 'Mốc mục lục',
+    'reportPanels.gapBookmarkLabel': 'Nhãn mục lục',
+    'reportPanels.gapBookmarkLevel': 'Cấp mục lục',
+    'reportPanels.gapInternalAnchor': 'Mốc nội bộ',
+    'reportPanels.gapLineSpacing': 'Giãn dòng',
+    'reportPanels.gapStrikethrough': 'Gạch ngang',
+    'reportPanels.gapStyleLibrary': 'Thư viện kiểu',
+    'reportPanels.gapStyleName': 'Kiểu trình bày',
     'reportPanels.commonCancel': 'Huỷ',
     'reportPanels.commonField': 'Trường',
     'reportPanels.commonParameter': 'Tham số',
@@ -190,6 +198,14 @@ export const panelsMessages = {
     'reportPanels.pagelessSigner': 'Người ký',
   },
   en: {
+    'reportPanels.gapBookmark': 'Bookmark',
+    'reportPanels.gapBookmarkLabel': 'Bookmark label',
+    'reportPanels.gapBookmarkLevel': 'Bookmark level',
+    'reportPanels.gapInternalAnchor': 'Internal anchor',
+    'reportPanels.gapLineSpacing': 'Line spacing',
+    'reportPanels.gapStrikethrough': 'Strikethrough',
+    'reportPanels.gapStyleLibrary': 'Style library',
+    'reportPanels.gapStyleName': 'Style',
     'reportPanels.commonCancel': 'Cancel',
     'reportPanels.commonField': 'Field',
     'reportPanels.commonParameter': 'Parameter',

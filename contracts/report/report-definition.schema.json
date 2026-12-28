@@ -421,6 +421,9 @@
         "chart": {
           "$ref": "#/$defs/chart"
         },
+        "bookmark": {
+          "$ref": "#/$defs/bookmark"
+        },
         "checkbox": {
           "$ref": "#/$defs/checkbox"
         },
@@ -746,18 +749,46 @@
       ],
       "type": "object"
     },
+    "bookmark": {
+      "additionalProperties": false,
+      "properties": {
+        "anchor": {
+          "maxLength": 64,
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "level": {
+          "default": 1,
+          "maximum": 3,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "anchor",
+        "label"
+      ],
+      "type": "object"
+    },
     "hyperlink": {
       "additionalProperties": false,
       "properties": {
+        "anchor": {
+          "maxLength": 64,
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+          "type": "string"
+        },
         "url": {
           "maxLength": 2000,
           "pattern": "^https://(?:[A-Za-z0-9-]+\\.)+[A-Za-z]{2,}(?::[0-9]{1,5})?(?:/[^\\s\"'<>]*)?$",
           "type": "string"
         }
       },
-      "required": [
-        "url"
-      ],
       "type": "object"
     },
     "length": {
@@ -897,9 +928,11 @@
         },
         "size": {
           "enum": [
+            "A3",
             "A4",
             "A5",
-            "LETTER"
+            "LETTER",
+            "LEGAL"
           ]
         },
         "watermark": {
@@ -1093,6 +1126,17 @@
           "type": "number"
         },
         "italic": {
+          "type": "boolean"
+        },
+        "lineSpacing": {
+          "maximum": 3,
+          "minimum": 0.8,
+          "type": "number"
+        },
+        "strikethrough": {
+          "type": "boolean"
+        },
+        "underline": {
           "type": "boolean"
         },
         "key": {

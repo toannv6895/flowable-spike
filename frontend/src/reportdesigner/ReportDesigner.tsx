@@ -59,6 +59,7 @@ import {
 import { useModalFocusTrap } from "./modalFocusTrap";
 import { TableWizard } from "./TableWizard";
 import PagelessViewer from "./PagelessViewer";
+import { StyleBookmarkPanel } from "./StyleBookmarkPanel";
 import {
   ReportBarcode, ReportImage, ReportQrCode,
 } from "./ReportMedia";
@@ -5821,8 +5822,9 @@ export default function ReportDesigner({
           <Select size="small" className="rd-grow" disabled={locked}
             aria-label={t('reportDesigner.paperSize')}
             value={value.page.size}
-            options={["A4", "A5", "LETTER"].map((s) => ({
-              value: s, label: s === "LETTER" ? "Letter" : s,
+            options={["A3", "A4", "A5", "LETTER", "LEGAL"].map((s) => ({
+              value: s, label: s === "LETTER" ? "Letter"
+                : s === "LEGAL" ? "Legal" : s,
             }))}
             onChange={(size) => emit({
               ...value, page: { ...value.page, size },
@@ -6230,8 +6232,18 @@ export default function ReportDesigner({
         !leafText && propQuery ? " searching" : ""}`}>
         {multiProps}
         {elementProps}
+        {/* PARITY28-E mount: style library/bookmark/anchor panel */}
+        {primary && (
+          <StyleBookmarkPanel value={value} emit={emit}
+            primary={primary} patchPrimary={patchPrimary}
+            patchStyle={patchStyle} locked={locked} />
+        )}
         {!primary && bandProps}
         {pageProps}
+        {!primary && !selectedBand && (
+          <StyleBookmarkPanel value={value} emit={emit}
+            locked={locked} />
+        )}
       </div>
     </aside>
   );

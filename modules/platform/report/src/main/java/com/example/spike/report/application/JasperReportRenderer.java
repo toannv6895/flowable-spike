@@ -589,8 +589,10 @@ public final class JasperReportRenderer {
         }
         Map<String, Object> page = asMap(definition.get("page"));
         double[] size = switch (String.valueOf(page.get("size"))) {
+            case "A3" -> new double[] {297, 420};
             case "A5" -> new double[] {148, 210};
             case "LETTER" -> new double[] {216, 279};
+            case "LEGAL" -> new double[] {216, 356};
             default -> new double[] {210, 297};
         };
         boolean landscape = "LANDSCAPE".equals(

@@ -15,6 +15,7 @@ import {
   VARIABLE_SCOPES,
   mm,
   printableWidthMm,
+  PAGE_MM,
   type BandType,
   type DatasetField,
   type ElementType,
@@ -3004,8 +3005,7 @@ export function validateLocal(
       }
       const landscapeTable = element.type === "TABLE"
         && element.table?.overflowPolicy === "LANDSCAPE";
-      const landscapePrintable = (def.page.size === "A5" ? 210
-        : def.page.size === "LETTER" ? 279 : 297)
+      const landscapePrintable = (PAGE_MM[def.page.size]?.[1] ?? 297)
         - def.page.margins.left.value - def.page.margins.right.value;
       if (element.x.value + element.width.value > printable + 0.5
         && !(landscapeTable
@@ -3097,8 +3097,7 @@ export function validateLocal(
         }
         // Shared solver (mirror of server): hidden/dynamic/flex/shrink
         // and overflow policy decide fit, never a silent cut.
-        const landscapeUsable = (def.page.size === "A5" ? 210
-          : def.page.size === "LETTER" ? 279 : 297)
+        const landscapeUsable = (PAGE_MM[def.page.size]?.[1] ?? 297)
           - def.page.margins.left.value - def.page.margins.right.value
           - element.x.value;
         const layout = solveTableLayout(element, allDatasetFields(def),
@@ -3404,6 +3403,15 @@ export function validateLocal(
           }
           break;
         case "HYPERLINK": {
+          const anchor = element.hyperlink?.anchor;
+          if (anchor) {
+            if (!/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(anchor)) {
+              issues.push({ code: "HYPERLINK_ANCHOR", severity: "error",
+                ...at, property: "hyperlink",
+                message: modelT("reportDesigner.validateHyperlinkUrl") });
+            }
+            break;
+          }
           const url = element.hyperlink?.url ?? "";
           // Mirror server: https, host with TLD, no userinfo,
           // port <= 65535.
