@@ -1177,6 +1177,64 @@ class S8S11OrphanParityGateTest(unittest.TestCase):
         self.assertNotIn("RG-HDR-002", rules(t))
         self.assertNotIn("RG-ORD-004", rules(t))
 
+    def test_qa28_b1_repeat_header_label_replaced_by_glyph(self):
+        # QA28-B-1: REPEAT page 2 header row exists but the
+        # sorted columns' labels became the U+E001 sort glyph.
+        t = copy.deepcopy(clean_trace())
+        t["columns"][0]["label"] = "Mã KH"
+        t["columns"][1]["label"] = "Thành tiền"
+        t["pages"].append({"number": 2, "heightPt": 800, "elements": [
+            el("h9", "COLUMN_HEADER", 40, "\ue001", row="hdr9",
+               x=0, w=300),
+            el("h10", "COLUMN_HEADER", 40, "Thành tiền",
+               row="hdr9", x=300, w=227, valueType="MONEY"),
+            el("d9", "DETAIL", 56, "row", row="r9", x=0, w=300),
+            el("pf2", "PAGE_FOOTER", 784, "Trang 2", h=16),
+        ]})
+        self.assertIn("RG-HDR-001", rules(t))
+
+    def test_qa28_b1_repeat_header_labels_complete_is_clean(self):
+        t = copy.deepcopy(clean_trace())
+        t["columns"][0]["label"] = "Tên hàng"
+        t["columns"][1]["label"] = "Thành tiền"
+        t["pages"].append({"number": 2, "heightPt": 800, "elements": [
+            el("h9", "COLUMN_HEADER", 40, "Tên hàng", row="hdr9",
+               x=0, w=300),
+            el("h10", "COLUMN_HEADER", 40, "Thành tiền",
+               row="hdr9", x=300, w=227, valueType="MONEY"),
+            el("d9", "DETAIL", 56, "row", row="r9", x=0, w=300),
+            el("pf2", "PAGE_FOOTER", 784, "Trang 2", h=16),
+        ]})
+        self.assertNotIn("RG-HDR-001", rules(t))
+
+    def test_qa28_b2_summary_label_orphaned_alone(self):
+        # QA28-B-2: grand total value ends page 1, the authored
+        # SUMMARY "Tổng cộng" label strands alone on page 2.
+        t = copy.deepcopy(clean_trace())
+        t["pages"].append({"number": 2, "heightPt": 800, "elements": [
+            el("sum9", "SUMMARY", 40, "Tổng cộng", row="sum9",
+               x=300, w=227),
+            el("pf2", "PAGE_FOOTER", 784, "Trang 2", h=16),
+        ]})
+        self.assertIn("RG-ORD-004", rules(t))
+
+    def test_qa28_c4_silent_export_failure(self):
+        t = copy.deepcopy(clean_trace())
+        t["exports"] = [{"format": "PDF", "attempted": True,
+                         "downloaded": False, "errorMessage": ""}]
+        self.assertIn("RG-EXP-001", rules(t))
+        t["exports"][0]["errorMessage"] = (
+            "Điều kiện in không hợp lệ")
+        self.assertNotIn("RG-EXP-001", rules(t))
+
+    def test_qa28_c3_chart_missing_from_pdf(self):
+        t = copy.deepcopy(clean_trace())
+        t["charts"] = [{"key": "chart2", "title": "QA-CHART",
+                        "inPageless": True, "pdfImages": 0}]
+        self.assertIn("RG-CHT-001", rules(t))
+        t["charts"][0]["pdfImages"] = 1
+        self.assertNotIn("RG-CHT-001", rules(t))
+
     def test_pageless_differential_divergence(self):
         t = copy.deepcopy(clean_trace())
         t["parity"] = {

@@ -32,6 +32,38 @@ public final class ReportMath {
     private ReportMath() {
     }
 
+    /**
+     * printWhen truthiness (QA28-C-4): the designer Fx editor
+     * produces CONDITIONAL branches as string literals
+     * ("Đạt"/"Chưa đạt", "true"/"false"), and a bare field or
+     * number printWhen is not a Boolean either. Jasper casts the
+     * printWhen result to Boolean, so every authored printWhen
+     * is lowered through this coercion instead of crashing the
+     * fill with ClassCastException. Boolean as-is, number != 0,
+     * string "true"/"1"/"yes"/"có"/"đạt"/"hiện" true,
+     * "false"/"0"/"no"/"không"/"chưa đạt"/"ẩn"/empty false, any
+     * other non-empty string true, null false.
+     */
+    public static Boolean truthy(Object value) {
+        if (value == null) {
+            return Boolean.FALSE;
+        }
+        if (value instanceof Boolean bool) {
+            return bool;
+        }
+        if (value instanceof Number number) {
+            return number.doubleValue() != 0;
+        }
+        String text = String.valueOf(value).trim()
+                .toLowerCase(java.util.Locale.ROOT);
+        return switch (text) {
+            case "", "false", "0", "no", "không", "khong",
+                    "chưa đạt", "chua dat", "ẩn", "an", "hide" ->
+                    Boolean.FALSE;
+            default -> Boolean.TRUE;
+        };
+    }
+
     private static boolean bounded(BigDecimal value) {
         return value != null && value.precision() <= MAX_PRECISION
                 && Math.abs(value.scale()) <= MAX_ABS_SCALE;

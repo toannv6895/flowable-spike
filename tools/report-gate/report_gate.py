@@ -1031,6 +1031,43 @@ def check_header_mode(trace: dict[str, Any],
             elif role in ("MASTER_BLOCK", "GROUP_TOTAL",
                           "GRAND_TOTAL", "TITLE", "PAGE_HEADER"):
                 pending_break = True
+    # QA28-B-1: a repeated header row whose labels were
+    # replaced by the interactive sort glyph (U+E001) still
+    # counts as "header present" above. Header text must carry
+    # the authored column labels on every REPEAT detail page
+    # (FIRST: first detail page), and private-use glyphs never
+    # belong in a header cell.
+    expected_labels = [str(c["label"]) for c in
+                       trace.get("columns", [])
+                       if isinstance(c, dict) and c.get("label")]
+    if not expected_labels and isinstance(
+            trace.get("headerLabels"), list):
+        expected_labels = [str(v) for v in trace["headerLabels"]]
+    for page in pages:
+        page_no = int(page.get("number", 0))
+        header_texts = [str(e.get("text") or "")
+                        for e in page.get("elements", [])
+                        if e.get("role") == "COLUMN_HEADER"
+                        and not e.get("columnGroupKey")]
+        for text in header_texts:
+            if any("\ue000" <= ch <= "\uf8ff" for ch in text):
+                out.append(Finding(
+                    "RG-HDR-001", "major",
+                    "Column header label replaced by sort glyph "
+                    f"{text!r} on page {page_no}", page_no))
+        if not expected_labels or page_no not in detail_pages:
+            continue
+        if mode == "FIRST" and page_no != detail_pages[0]:
+            continue
+        if mode == "NONE":
+            continue
+        joined = " ".join(header_texts)
+        for label in expected_labels:
+            if label not in joined:
+                out.append(Finding(
+                    "RG-HDR-001", "major",
+                    f"headerMode={mode} page {page_no} header "
+                    f"missing label {label!r}", page_no))
     if not detail_pages:
         return
     header_pages = {pg for pg, _, _ in header_rows}
@@ -2181,8 +2218,12 @@ def check_orphan_and_parity(trace: dict[str, Any],
 
     Orphan: a master/group header stranded as the last flow
     element of a page, or a group total opening a page with
-    no detail above it. A grand total/summary alone on the
-    closing page is legal; a column header above it is not.
+    no detail above it. A whole closing (grand total +
+    summary + note together) alone on the closing page is
+    legal; a column header above it is not. QA28-B-2: a
+    SUMMARY label stranded alone after the grand total
+    already printed on the previous page (closing split
+    across the break) is an orphan.
     Differential fields live under trace["parity"] and are
     only checked when the adapter emitted them.
     """
@@ -2210,6 +2251,22 @@ def check_orphan_and_parity(trace: dict[str, Any],
                     "RG-ORD-004", "major",
                     "Group total orphaned at page top with no "
                     "detail row above it", page_no))
+            if (page_no > 1 and "SUMMARY" in flow
+                    and "DETAIL" not in flow
+                    and "GRAND_TOTAL" not in flow):
+                summary_els = [e for e in els
+                               if e.get("role") == "SUMMARY"]
+                small_closing = all(
+                    float(e.get("height", 0)) <= 200
+                    and str(e.get("kind") or "").upper()
+                    != "CHART" for e in summary_els)
+                if small_closing:
+                    out.append(Finding(
+                        "RG-ORD-004", "major",
+                        "Summary closing orphaned alone on "
+                        "page with no detail row and no grand "
+                        "total (closing split across page "
+                        "break)", page_no))
             if ("COLUMN_HEADER" in roles
                     and "DETAIL" not in roles
                     and any(r in ("SUMMARY", "GRAND_TOTAL",
@@ -2634,6 +2691,38 @@ def _check_table_semantics(table: dict[str, Any], key: str,
                     "invented in lowering"))
 
 
+def check_export_outcome(trace: dict[str, Any],
+                         out: list[Finding]) -> None:
+    """QA28-C-4/C-3: RG-EXP-001 silent export failure,
+    RG-CHT-001 chart missing from the exported PDF.
+
+    Optional trace sections, checked only when emitted:
+    exports[] {format, attempted, downloaded, errorMessage}
+    and charts[] {key, title, inPageless, pdfImages}.
+    An attempted export that produced no file and no clear
+    error message is a silent failure. A chart visible in
+    Pageless must reach the PDF as an image.
+    """
+    for entry in trace.get("exports") or []:
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("attempted") and not entry.get("downloaded") \
+                and not str(entry.get("errorMessage") or "").strip():
+            out.append(Finding(
+                "RG-EXP-001", "major",
+                f"Export {entry.get('format', '?')} failed "
+                "silently: no file and no error message"))
+    for chart in trace.get("charts") or []:
+        if not isinstance(chart, dict):
+            continue
+        if chart.get("inPageless") and not chart.get("pdfImages"):
+            out.append(Finding(
+                "RG-CHT-001", "major",
+                f"Chart {chart.get('title') or chart.get('key')!r} "
+                "visible in Pageless but missing from PDF "
+                "(0 chart images)"))
+
+
 CHECKS = (check_row_geometry, check_overlap, check_order_and_boundaries,
           check_merge, check_text_and_width, check_rows_and_totals,
           check_provenance_and_anchor, check_security,
@@ -2644,7 +2733,7 @@ CHECKS = (check_row_geometry, check_overlap, check_order_and_boundaries,
           check_signature, check_cell_borders,
           check_sample_provenance, check_jrxml_native,
           check_s4s7_structure, check_orphan_and_parity,
-          check_per_table)
+          check_per_table, check_export_outcome)
 
 
 def lint(trace: dict[str, Any]) -> list[Finding]:

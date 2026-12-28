@@ -1,0 +1,341 @@
+{
+ "schemaVersion": 1,
+ "layout": {
+  "version": 2,
+  "mode": "FLOW"
+ },
+ "key": "qa28fixrenc4_printwhen",
+ "name": "QA-20261228-R-R7 rtqqj3t",
+ "locale": "vi-VN",
+ "page": {
+  "size": "A4",
+  "orientation": "PORTRAIT",
+  "margins": {
+   "top": {
+    "value": 12,
+    "unit": "mm"
+   },
+   "right": {
+    "value": 12,
+    "unit": "mm"
+   },
+   "bottom": {
+    "value": 12,
+    "unit": "mm"
+   },
+   "left": {
+    "value": 12,
+    "unit": "mm"
+   }
+  }
+ },
+ "dataset": {
+  "sourceType": "RECORD_TYPE",
+  "sourceKey": "qa28fixren",
+  "maxRows": 10000,
+  "fields": [
+   {
+    "key": "region",
+    "label": "Khu vực",
+    "type": "STRING"
+   },
+   {
+    "key": "product",
+    "label": "Sản phẩm",
+    "type": "STRING"
+   },
+   {
+    "key": "amount",
+    "label": "Thành tiền",
+    "type": "NUMBER"
+   },
+   {
+    "key": "vat",
+    "label": "Tiền thuế",
+    "type": "NUMBER"
+   },
+   {
+    "key": "status",
+    "label": "status",
+    "type": "STRING"
+   },
+   {
+    "key": "externalId",
+    "label": "externalId",
+    "type": "STRING"
+   },
+   {
+    "key": "id",
+    "label": "id",
+    "type": "STRING"
+   },
+   {
+    "key": "businessKey",
+    "label": "businessKey",
+    "type": "STRING"
+   },
+   {
+    "key": "rowVersion",
+    "label": "rowVersion",
+    "type": "NUMBER"
+   },
+   {
+    "key": "lineNo",
+    "label": "lineNo",
+    "type": "NUMBER"
+   },
+   {
+    "key": "createdBy",
+    "label": "createdBy",
+    "type": "STRING"
+   },
+   {
+    "key": "updatedBy",
+    "label": "updatedBy",
+    "type": "STRING"
+   },
+   {
+    "key": "createdAt",
+    "label": "createdAt",
+    "type": "DATETIME"
+   },
+   {
+    "key": "updatedAt",
+    "label": "updatedAt",
+    "type": "DATETIME"
+   }
+  ]
+ },
+ "bands": [
+  {
+   "key": "title",
+   "type": "TITLE",
+   "height": {
+    "value": 18,
+    "unit": "mm"
+   },
+   "elements": [
+    {
+     "key": "titleText",
+     "type": "TEXT",
+     "text": "QA28FIX-ren-c4-printwhen",
+     "x": {
+      "value": 0,
+      "unit": "mm"
+     },
+     "y": {
+      "value": 2,
+      "unit": "mm"
+     },
+     "width": {
+      "value": 150,
+      "unit": "mm"
+     },
+     "height": {
+      "value": 10,
+      "unit": "mm"
+     }
+    }
+   ]
+  },
+  {
+   "key": "detail",
+   "type": "DETAIL",
+   "height": {
+    "value": 32,
+    "unit": "mm"
+   },
+   "elements": [
+    {
+     "key": "table1",
+     "type": "TABLE",
+     "x": {
+      "value": 0,
+      "unit": "mm"
+     },
+     "y": {
+      "value": 0,
+      "unit": "mm"
+     },
+     "width": {
+      "value": 186,
+      "unit": "mm"
+     },
+     "height": {
+      "value": 30,
+      "unit": "mm"
+     },
+     "table": {
+      "repeatHeader": true,
+      "columns": [
+       {
+        "key": "region",
+        "label": "Khu vực",
+        "width": {
+         "value": 124,
+         "unit": "mm"
+        },
+        "align": "LEFT",
+        "expression": {
+         "kind": "FIELD",
+         "ref": "region"
+        },
+        "shrinkPriority": 2,
+        "flexWeight": 1,
+        "cell": {
+         "fontSizePt": 9
+        },
+        "headerCell": {
+         "fontSizePt": 9
+        },
+        "footerCell": {
+         "fontSizePt": 9
+        }
+       },
+       {
+        "key": "amount",
+        "label": "Thành tiền",
+        "width": {
+         "value": 62,
+         "unit": "mm"
+        },
+        "align": "RIGHT",
+        "format": "#,##0.##",
+        "expression": {
+         "kind": "FIELD",
+         "ref": "amount"
+        },
+        "shrinkPriority": 0,
+        "cell": {
+         "fontSizePt": 9
+        },
+        "headerCell": {
+         "fontSizePt": 9
+        },
+        "footerCell": {
+         "fontSizePt": 9
+        },
+        "footerExpression": {
+         "kind": "FUNCTION",
+         "function": "SUM",
+         "args": [
+          {
+           "kind": "FIELD",
+           "ref": "amount"
+          }
+         ]
+        }
+       }
+      ],
+      "engine": "NATIVE",
+      "widthMode": "CONTENT",
+      "headerMode": "REPEAT",
+      "style": {
+       "borderPreset": "GRID",
+       "zebra": false,
+       "footerSpacingMm": 0
+      },
+      "rowNumber": {
+       "enabled": false,
+       "scope": "REPORT",
+       "label": "STT",
+       "widthMm": 12
+      }
+     },
+     "printWhen": {
+      "kind": "CONDITIONAL",
+      "args": [
+       {
+        "kind": "BINARY",
+        "operator": "GT",
+        "args": [
+         {
+          "kind": "FIELD",
+          "ref": "amount"
+         },
+         {
+          "kind": "LITERAL",
+          "value": 1
+         }
+        ]
+       },
+       {
+        "kind": "LITERAL",
+        "value": "Đạt"
+       },
+       {
+        "kind": "LITERAL",
+        "value": "Chưa đạt"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "key": "summary",
+   "type": "SUMMARY",
+   "height": {
+    "value": 12,
+    "unit": "mm"
+   },
+   "elements": [
+    {
+     "key": "summaryText",
+     "type": "TEXT",
+     "text": "Tổng cộng",
+     "x": {
+      "value": 110,
+      "unit": "mm"
+     },
+     "y": {
+      "value": 1,
+      "unit": "mm"
+     },
+     "width": {
+      "value": 40,
+      "unit": "mm"
+     },
+     "height": {
+      "value": 8,
+      "unit": "mm"
+     }
+    }
+   ]
+  },
+  {
+   "key": "pageFooter",
+   "type": "PAGE_FOOTER",
+   "height": {
+    "value": 8,
+    "unit": "mm"
+   },
+   "elements": [
+    {
+     "key": "pageNumber",
+     "type": "PAGE_NUMBER",
+     "pageNumber": {
+      "mode": "CURRENT_TOTAL"
+     },
+     "x": {
+      "value": 150,
+      "unit": "mm"
+     },
+     "y": {
+      "value": 0,
+      "unit": "mm"
+     },
+     "width": {
+      "value": 36,
+      "unit": "mm"
+     },
+     "height": {
+      "value": 6,
+      "unit": "mm"
+     }
+    }
+   ]
+  }
+ ],
+ "groups": []
+}

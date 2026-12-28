@@ -41,13 +41,15 @@ QA mắt người và UI Gate chấm điểm đứng sau gate này, không thay 
 | RG-DAT-001 | Row-id render = oracle: không mất/trùng/đổi thứ tự (1k/10k/100k) | Ngắt trang mất/trùng dòng |
 | RG-DAT-002 | Tổng nhóm + tổng cuối khớp oracle ở PDF/XLSX/DOCX/Pageless | Export lệch tổng, Cộng sai ×100 thập phân |
 | RG-BRD-001 | Mọi cell header/detail/footer có border + geometry riêng theo preset (GRID/HORIZONTAL/OUTER/NONE); cell kề nhau có vertical divider phân biệt khi preset vẽ divider; columnGroup/span không nuốt border con — divider vắng chỉ trong span, divider leaf dưới span phải có; merged XLSX/DOCX mọi cell trong region có border; Pageless/canvas kiểm như PDF | Thiếu divider "Tiền thuế GTGT \| Thuế suất", span nuốt divider leaf, footer thiếu divider, merged region chỉ anchor có border |
+| RG-EXP-001 | Export attempted mà không có file và không có error message rõ = fail (QA28-C-4 printWhen export im lặng) | Export fail im lặng, toast rỗng |
+| RG-CHT-001 | Chart thấy ở Pageless phải vào PDF dạng image (QA28-C-3) | Chart mất trong PDF, title/images/số đều mất |
 | RG-HDR-001 | Flat không group, nhiều trang: headerMode REPEAT (header mọi trang có detail) / FIRST (chỉ trang đầu) / NONE (không header) | Header lặp mất ở trang 2, FIRST mà lặp, NONE mà vẫn hiện header |
 | RG-DES-001 | Claim designer proof ⇒ provenance=DESIGNER + evidence Chromium designer create/configure + save→reload + publish + Pageless + export; fixture/API/hand-written gắn label ORACLE_ONLY, không claim designer | Template fixture/API giả danh designer proof |
 | RG-VIS-001 | Visual anchor: master block trên header cột, một bảng viền liên tục, header phân biệt | Block khách thành dòng merge trong bảng |
 | RG-SEC-001 | Giá trị mask thô không lộ mọi format | Salary lộ qua export |
 | RG-SEC-002 | XLSX/CSV formula injection neutralise | `=cmd...` sống trong Excel |
 | RG-SEC-003 | EXPORT ≠ READ, fail-closed; sample data không export thật | Viewer export được, dữ liệu mẫu in thật |
-| RG-HDR-001 | Table xuyên nhiều trang: REPEAT lặp header cột đầu mỗi trang có detail (master mới giữa trang mang header riêng), FIRST chỉ trang detail đầu, NONE không header; XLSX/Pageless đúng một header row; header không chen giữa detail | Header lặp mất ở trang 2 / FIRST vẫn lặp / header duplicate break table |
+| RG-HDR-001 | Table xuyên nhiều trang: REPEAT lặp header cột đầu mỗi trang có detail (master mới giữa trang mang header riêng), FIRST chỉ trang detail đầu, NONE không header; XLSX/Pageless đúng một header row; header không chen giữa detail; nhãn header đủ từng cột mọi trang REPEAT, glyph sort U+E001 thay nhãn = fail (QA28-B-1) | Header lặp mất ở trang 2 / FIRST vẫn lặp / header duplicate break table |
 | RG-ORD-004 | Orphan: group/master header không đứng một mình cuối trang, group total không mở đầu trang khi không có detail phía trên | Header nhóm cuối trang, Cộng đầu trang sau |
 | RG-HDR-002 | Column header không lặp trên trang summary/crosstab-only (không detail); grand total một mình trang cuối hợp lệ | Header + Tổng một mình trang cuối |
 | RG-PAR-003 | Differential Pageless↔PDF qua trace.parity: row order, crosstab domain order, printWhen hidden, total decimal exact, headerMode NONE Pageless đúng 1 header | Pageless xáo thứ tự/mất printWhen/lệch tổng 0,01/mất header NONE |
