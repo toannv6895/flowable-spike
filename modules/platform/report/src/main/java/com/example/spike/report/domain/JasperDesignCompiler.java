@@ -1757,8 +1757,12 @@ public final class JasperDesignCompiler {
                 chart.get("showDataLabels"));
         java.util.List<?> seriesColors =
                 chart.get("seriesColors") instanceof java.util.List<?> l
-                        ? l : java.util.List.of();
-        if (dataLabels || !seriesColors.isEmpty()) {
+                        && !l.isEmpty() ? l
+                        : java.util.List.of(
+                                "#2563eb", "#16a34a", "#f59e0b");
+        {
+            // R7 chart colour: palette defaults always stamped
+            // so panel blue = preview/PDF blue, never JFree red.
             jr.getPropertiesMap().setProperty("ux28.showDataLabels",
                     String.valueOf(dataLabels));
             jr.getPropertiesMap().setProperty("ux28.seriesColors", String.join(",",
@@ -5282,27 +5286,11 @@ public final class JasperDesignCompiler {
             addAliasSortField(dataset, field,
                     str(sort.get("direction")));
         }
-        // S8: the subdataset re-sorts authorised rows; without a
-        // tie-breaker equal declared keys shuffle away from the
-        // resolver order Pageless/XLSX show. Code-like then
-        // createdAt fields already in the subdataset break ties
-        // the same way the resolver does. The sort runs on a
-        // hidden alias field (renderer copies the value): a
-        // sort field named like a table column makes Jasper
-        // draw its interactive sort header over our header
-        // cell (duplicate label + glyph overlap).
-        for (Map<String, Object> field
-                : allDatasetFields(datasetDef)) {
-            String key = str(field.get("key"));
-            if (key == null || emitted.contains(key)
-                    || !dataset.getFieldsMap().containsKey(key)
-                    || !ReportDatasetOrder.isCodeLike(key)) {
-                continue;
-            }
-            emitted.add(key);
-            addTieSortField(dataset, key);
-            break;
-        }
+        // R7 BLIND-07: no implicit code-column tie-breaker;
+        // equal declared keys keep original (insertion) order,
+        // matching the resolver. The createdAt alias sort below
+        // runs on a hidden field so Jasper draws no sort glyph
+        // over the authored header.
         if (dataset.getFieldsMap().containsKey("createdAt")
                 && emitted.add("createdAt")) {
             addTieSortField(dataset, "createdAt");

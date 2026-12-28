@@ -4,6 +4,7 @@ import {
   type ReportElement, type TableColumn, type TableProps,
   type TableStyleProps,
 } from "./reportTypes";
+import { modelT } from "./messages/modelT";
 
 /**
  * Table column operations + outline (clean-room, slice G 2026-12-26).
@@ -230,6 +231,62 @@ export function addTableColumn(
   const next = replaceTable(def, found.bandIndex, found.element,
     repairTableReferences({ ...table, columns }));
   return { def: next, ok: true, columnKey: column.key };
+}
+
+/** R7 BLIND-12: add a computed column through the UI. The
+ *  expression is the allowlisted AST (never raw code); the
+ *  default is quantity x price when both exist, else the first
+ *  numeric field, and the footer total aggregates the same AST
+ *  so preview/PDF totals include the computed values. */
+export function addComputedTableColumn(
+  def: ReportDefinition, bandKey: string, elementKey: string,
+  anchorKey?: string,
+): TableOpResult {
+  const found = findTable(def, bandKey, elementKey);
+  if (!found) return { def, ok: false, reason: "NOT_FOUND" };
+  const table = found.element.table!;
+  if (table.columns.length >= MAX_TABLE_COLUMNS) {
+    return { def, ok: false, reason: "LIMIT" };
+  }
+  const fields = def.dataset.fields.filter((f) => !f.sensitive);
+  const numeric = fields.filter((f) =>
+    f.type === "NUMBER" || f.type === "MONEY");
+  const qty = numeric.find((f) =>
+    /(so_?luong|quantity|qty)/i.test(`${f.key} ${f.label}`));
+  const price = numeric.find((f) => f !== qty
+    && /(don_?gia|gia|price)/i.test(`${f.key} ${f.label}`));
+  const expression: Expression = qty && price
+    ? { kind: "BINARY", operator: "MULTIPLY",
+        args: [{ kind: "FIELD", ref: qty.key },
+          { kind: "FIELD", ref: price.key }] }
+    : numeric[0]
+      ? { kind: "BINARY", operator: "MULTIPLY",
+          args: [{ kind: "FIELD", ref: numeric[0].key },
+            { kind: "LITERAL", value: 1 }] }
+      : { kind: "LITERAL", value: 0 };
+  const taken = new Set(table.columns.map((c) => c.key));
+  const key = uniqueColumnKey("cot_tinh_toan", taken);
+  const anchorIndex = anchorKey
+    ? table.columns.findIndex((c) => c.key === anchorKey) : -1;
+  const column: TableColumn = {
+    key,
+    label: modelT("reportDesigner.computedColumnLabel"),
+    width: mm(28),
+    align: "RIGHT",
+    format: "#,##0",
+    expression,
+    footerExpression: { kind: "FUNCTION", function: "SUM",
+      args: [expression] },
+    cell: { fontSizePt: DEFAULT_TABLE_FONT_PT },
+    headerCell: { fontSizePt: DEFAULT_TABLE_FONT_PT },
+    footerCell: { fontSizePt: DEFAULT_TABLE_FONT_PT },
+  };
+  const columns = [...table.columns];
+  columns.splice(anchorIndex >= 0
+    ? anchorIndex + 1 : columns.length, 0, column);
+  const next = replaceTable(def, found.bandIndex, found.element,
+    repairTableReferences({ ...table, columns }));
+  return { def: next, ok: true, columnKey: key };
 }
 
 /**

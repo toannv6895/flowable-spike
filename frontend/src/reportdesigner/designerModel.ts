@@ -154,6 +154,91 @@ export function defaultSortField(
   return fields.find((f) => isCodeLikeField(f.key))?.key;
 }
 
+/** R7 BLIND-06: index/quantity-like numeric fields (Stt, Số lượng,
+ *  lineNo...) must never become the default amount/value field:
+ *  amount-in-words read the Stt column and chart Giá trị defaulted
+ *  to Stt. Total/money-like fields win, then any money, then any
+ *  non-index number. */
+export function isIndexLikeField(field: DatasetField): boolean {
+  const key = field.key.toLowerCase();
+  const label = field.label.toLowerCase()
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d");
+  return /^(stt|no|index|line_?no|row_?number|so_?thu_?tu)$/.test(key)
+    || label === "stt" || label === "so thu tu";
+}
+
+function isQuantityLikeField(field: DatasetField): boolean {
+  const key = field.key.toLowerCase();
+  const label = field.label.toLowerCase()
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d");
+  return /^(so_?luong|quantity|qty|count)$/.test(key)
+    || label === "so luong";
+}
+
+export function pickAmountWordsField(
+  def: ReportDefinition,
+): string {
+  const fields = def.dataset.fields.filter((f) => !f.sensitive
+    && (f.type === "MONEY" || f.type === "NUMBER")
+    && !isIndexLikeField(f) && !isQuantityLikeField(f));
+  const totalLike = fields.find((f) =>
+      /(tong|total)/i.test(`${f.key} ${f.label}`))
+    ?? fields.find((f) =>
+      /(thanh_?tien|so_?tien|amount|gia_?tri)/i
+        .test(`${f.key} ${f.label}`));
+  return (totalLike
+    ?? fields.find((f) => f.type === "MONEY")
+    ?? fields[0])?.key ?? "";
+}
+
+/** R7 chart colour: one palette shared by panel defaults, canvas
+ *  mock and the server customiser defaults, so panel = canvas =
+ *  preview/PDF even before the user touches a colour. */
+export const CHART_SERIES_COLORS = ["#2563eb", "#16a34a", "#f59e0b"];
+
+/** R7 BLIND-08: wizard defaults to EVERY column in original field
+ *  order; only sensitive fields start unchecked, and they are
+ *  returned so the wizard can declare them by name instead of
+ *  silently dropping columns (26 fields used to check 5). */
+export const SYSTEM_FIELD_KEYS = new Set([
+  "id", "createdAt", "updatedAt", "status", "externalId",
+  "businessKey", "rowVersion", "lineNo", "parentId", "tenantId",
+  "createdBy", "updatedBy",
+]);
+
+export function wizardDefaultColumns(
+  fields: DatasetField[],
+): { columns: string[]; excludedSensitive: DatasetField[] } {
+  // Every business column defaults on (BLIND-08); sensitive and
+  // system fields start off and are declared, because defaulting
+  // 10 system columns made every wizard table too wide to export.
+  const excluded = (f: DatasetField) =>
+    !!f.sensitive || SYSTEM_FIELD_KEYS.has(f.key);
+  return {
+    columns: fields.filter((f) => !excluded(f)).map((f) => f.key),
+    excludedSensitive: fields.filter(excluded),
+  };
+}
+
+/** R7 BLIND-01: a draft may be saved before a source exists;
+ *  publish/export/print stay fail-closed on these issues. */
+export const DRAFT_ONLY_ISSUE_CODES = new Set([
+  "DATASET_SOURCE", "DATASET_FIELDS",
+  // Wide-table layout is work-in-progress: draft saves, publish
+  // and export stay fail-closed with the named-column error.
+  "TABLE_LAYOUT", "TABLE_SPLIT",
+]);
+
+export function draftBlockingIssues(
+  def: ReportDefinition,
+): LocalIssue[] {
+  return validateLocal(def).filter((issue) =>
+    issue.severity === "error"
+    && !DRAFT_ONLY_ISSUE_CODES.has(issue.code));
+}
+
 export function defaultElement(
   type: ElementType,
   def: ReportDefinition,
@@ -164,7 +249,10 @@ export function defaultElement(
   const base = { key: nextKey(type.toLowerCase()), type, x: mm(0), y: mm(0) };
   const anyField = pickField(def, [], firstFieldKey);
   const textField = pickField(def, ["STRING", "DATE", "DATETIME"], firstFieldKey);
-  const numberField = pickField(def, ["NUMBER", "MONEY"], firstFieldKey);
+  const numberField = def.dataset.fields.find((f) =>
+    (f.type === "NUMBER" || f.type === "MONEY")
+    && !isIndexLikeField(f))?.key
+    ?? pickField(def, ["NUMBER", "MONEY"], firstFieldKey);
   switch (type) {
     case "TEXT":
       return { ...base, width: w(80), height: mm(8), text: modelT("reportDesigner.elementShortText") };
@@ -235,7 +323,7 @@ export function defaultElement(
       return {
         ...base, width: w(150), height: mm(8),
         spi: { key: "amount-words-vi", version: 1,
-          properties: { field: numberField,
+          properties: { field: pickAmountWordsField(def),
             suffix: modelT("reportDesigner.amountWordsSuffix") } },
       };
     case "CHART":
@@ -248,6 +336,7 @@ export function defaultElement(
           valueExpression: numberField
             ? fieldExpr(numberField) : undefined,
           title: modelT("reportDesigner.elementChart"),
+          seriesColors: [...CHART_SERIES_COLORS],
         },
       };
     case "SPARKLINE":
@@ -1400,6 +1489,30 @@ function sampleNumber(field?: DatasetField, row = 0): number {
   return [12, 8, 25, 4, 16][row % 5];
 }
 
+/** Evaluate an allowlisted AST expression against one entered
+ *  sample row (computed columns / totals on canvas). Field refs
+ *  read the row first, then deterministic sample values. */
+export function evalSampleRow(
+  def: ReportDefinition, expr: Expression,
+  row: Record<string, unknown>,
+): string | number | boolean | null {
+  if (expr.kind === "FIELD" && expr.ref && expr.ref in row) {
+    const raw = row[expr.ref];
+    return typeof raw === "number" || typeof raw === "boolean"
+      ? raw : raw == null ? null : String(raw);
+  }
+  if (expr.args?.length) {
+    return evalSample(def, {
+      ...expr,
+      args: expr.args.map((arg) => {
+        const value = evalSampleRow(def, arg, row);
+        return { kind: "LITERAL" as const, value };
+      }),
+    });
+  }
+  return evalSample(def, expr);
+}
+
 export function previewExpression(
   def: ReportDefinition,
   expr?: Expression | null,
@@ -1761,6 +1874,11 @@ export function buildTableElement(
       repeatHeader, columns,
       engine: "NATIVE",
       widthMode: "CONTENT",
+      // R7 BLIND-09/10: wide tables shrink proportionally with
+      // wrapping headers instead of a silent design error; the
+      // wizard declares this and draft save stays possible.
+      ...(fields.length > 8
+        ? { overflowPolicy: "SHRINK_PROPORTIONAL" as const } : {}),
       headerMode: repeatHeader ? "REPEAT" : "FIRST",
       style: { borderPreset: "GRID", zebra: false, footerSpacingMm: 0 },
       rowNumber: { enabled: false, scope: "REPORT",
@@ -1881,15 +1999,9 @@ export function setGroups(
     ...(sortField && !fields.includes(sortField)
       ? [{ field: sortField, direction: sortDirection }] : []),
   ];
-  // S8 tie-breaker: equal group/sort keys order by the code
-  // column within the 3-key dataset sort cap, matching the
-  // resolver default so designer intent is visible in the
-  // definition instead of relying on server fallback alone.
-  const tie = defaultSortField(def);
-  if (tie && sort.length > 0 && sort.length < 3
-      && !sort.some((s) => s.field === tie)) {
-    sort.push({ field: tie, direction: "ASC" as const });
-  }
+  // R7 BLIND-07: no implicit tie-breaker sort. Equal group/sort
+  // keys keep the original (source) order in preview and PDF;
+  // the server only appends insertion order (createdAt).
   const withSort: ReportDefinition = {
     ...def,
     dataset: { ...def.dataset, sort: sort.length ? sort : undefined },
@@ -2148,8 +2260,7 @@ function applyAddTableWizard(
   if (fieldKeys.length === 0) return { def, ref: null };
   const detail = def.bands.find((b) => b.type === "DETAIL");
   if (!detail) return { def, ref: null };
-  const wizardSort = config.sortField
-    ?? defaultSortField(scoped, fieldKeys);
+  const wizardSort = config.sortField;
   const grouped = setGroups(scoped, config.groupFieldKeys,
     wizardSort, config.sortDirection ?? "ASC");
   const table = buildTableElement(grouped, fieldKeys,
@@ -2214,10 +2325,9 @@ export function applyTableWizard(
   const fieldKeys = config.fieldKeys.filter(
     (key) => allDatasetFields(def).some((f) => f.key === key));
   if (fieldKeys.length === 0) return { def, ref: null };
-  // S8 wizard default sort: first code-like selected column
-  // when the user picked no sort (QA4-01/D-02).
-  const wizardSort = config.sortField
-    ?? defaultSortField(def, fieldKeys);
+  // R7 BLIND-07: no implicit wizard sort (so_luong was code-like
+  // and silently reordered rows). Unset = original order.
+  const wizardSort = config.sortField;
   let next = setGroups(def, config.groupFieldKeys,
     wizardSort, config.sortDirection ?? "ASC");
   const groupTotals = config.totals
@@ -3375,7 +3485,13 @@ export function validateLocal(
         for (const diagnostic of layout.diagnostics) {
           if (diagnostic.error) {
             issues.push({ code: "TABLE_LAYOUT", severity: "error", ...at,
-              property: "table", message: diagnostic.message });
+              property: "table",
+              message: modelT("reportDesigner.validateTableOverflowCols",
+                [columns.length,
+                  [...columns]
+                    .sort((a, b) => b.width.value - a.width.value)
+                    .slice(0, 3).map((c) => c.label).join(", "),
+                  diagnostic.message]) });
           } else if (diagnostic.code === "FLOOR_OVERFLOW") {
             issues.push({ code: "TABLE_FLOOR", severity: "warning",
               ...at, property: "table",

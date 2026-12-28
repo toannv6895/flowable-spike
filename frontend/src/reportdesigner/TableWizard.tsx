@@ -7,7 +7,8 @@ import {
   DeleteOutlined, HolderOutlined, LockOutlined, PlusOutlined,
 } from "@ant-design/icons";
 import {
-  AGGREGATES, AGGREGATE_LABEL, applyTableWizard, defaultSortField,
+  AGGREGATES, AGGREGATE_LABEL, applyTableWizard,
+  wizardDefaultColumns,
   type Aggregate, type ElementRef, type TableWizardConfig,
   type TotalSpec,
 } from "./designerModel";
@@ -73,18 +74,14 @@ export function TableWizard({ open, def, onCancel, onOk,
     setOwnFields(def.dataset.fields);
     setShowSystem(false);
     const initialColumns = existing?.table?.columns.map((c) => c.key)
-      ?? [...def.dataset.fields,
-          ...(def.dataset.detail?.fields ?? [])]
-        .filter((f) => !f.sensitive && !SYSTEM_FIELD_KEYS.has(f.key))
-        .slice(0, 5).map((f) => f.key);
+      ?? wizardDefaultColumns([...def.dataset.fields,
+          ...(def.dataset.detail?.fields ?? [])]).columns;
     setColumns(initialColumns);
     setGroups((def.groups ?? []).map((g) => g.field));
     const sort = (def.dataset.sort ?? [])
       .find((s) => !(def.groups ?? []).some((g) => g.field === s.field));
-    // S8: wizard opens with the code column as default sort,
-    // visible and changeable, never an implicit shuffle.
-    setSortField(sort?.field
-      ?? defaultSortField(def, initialColumns));
+    // R7 BLIND-07: unset sort = original order, never implicit.
+    setSortField(sort?.field);
     setSortDir(sort?.direction ?? "ASC");
     setRepeatHeader(existing?.table?.repeatHeader ?? true);
     setStylePreset(existing ? "keep" : "grid");
@@ -132,10 +129,7 @@ export function TableWizard({ open, def, onCancel, onOk,
       : await onLoadSourceFields?.(key).catch(() => [])
         ?? [];
     setOwnFields(loaded);
-    setColumns(loaded
-      .filter((f) => !f.sensitive
-        && !SYSTEM_FIELD_KEYS.has(f.key))
-      .slice(0, 5).map((f) => f.key));
+    setColumns(wizardDefaultColumns(loaded).columns);
     setGroups([]);
     setTotals([]);
     setSortField(undefined);
@@ -238,10 +232,7 @@ export function TableWizard({ open, def, onCancel, onOk,
               const next = v as "add" | "replace";
               setMode(next);
               if (next === "add") {
-                setColumns(ownFields
-                  .filter((f) => !f.sensitive
-                    && !SYSTEM_FIELD_KEYS.has(f.key))
-                  .slice(0, 5).map((f) => f.key));
+                setColumns(wizardDefaultColumns(ownFields).columns);
                 setGroups([]);
                 setTotals([]);
               }
@@ -273,6 +264,18 @@ export function TableWizard({ open, def, onCancel, onOk,
           { title: t('reportPanels.tableStepTotals') },
           { title: t('reportPanels.tableStepStyle') },
         ]} />
+      {step === 0 && fields.some((f) => f.sensitive) && (
+        <p role="alert" className="rd-muted">
+          {t('reportPanels.tableSensitiveExcluded', [
+            fields.filter((f) => f.sensitive)
+              .map((f) => f.label).join(", ")])}
+        </p>
+      )}
+      {step === 0 && columns.length > 8 && (
+        <p role="alert" className="rd-muted">
+          {t('reportPanels.tableWideSplit', [columns.length])}
+        </p>
+      )}
       {step === 0 && (
         <div className="rd-wizard">
           <div className="rd-wizard-col">
@@ -289,9 +292,20 @@ export function TableWizard({ open, def, onCancel, onOk,
                 <label key={field.key} className="rd-wizard-check">
                   <Checkbox
                     checked={columns.includes(field.key)}
-                    onChange={(e) => setColumns(e.target.checked
-                      ? [...columns, field.key]
-                      : columns.filter((k) => k !== field.key))} />
+                    onChange={(e) => {
+                      if (!e.target.checked) {
+                        setColumns(columns.filter(
+                          (k) => k !== field.key));
+                        return;
+                      }
+                      // R7 BLIND-08: re-enabling returns the
+                      // column to its original field position.
+                      const order = fields.map((f) => f.key);
+                      const next = [...columns, field.key].sort(
+                        (a, b) => order.indexOf(a)
+                          - order.indexOf(b));
+                      setColumns(next);
+                    }} />
                   <span className="rd-field-name">{field.label}</span>
                   {field.sensitive && (
                     <LockOutlined aria-label={t('reportPanels.tableSensitiveField')}

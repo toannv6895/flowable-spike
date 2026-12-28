@@ -136,16 +136,18 @@ describe("S11 designer silent", () => {
     expect(validateLocal(addElement(def, detail.key, dangling))
       .map((i) => i.code)).toContain("BINDING");
   });
-  it("wizard default sort code column; setGroups tie-breaker cap 3", () => {
+  it("wizard no implicit sort; groups sort only (R7 BLIND-07)", () => {
+    // Blind sweep superseded the S8 implicit code sort: it
+    // silently reordered rows (so_luong). Original order wins.
     const def = invoice();
     const { def: next } = applyTableWizard(def, {
       fieldKeys: ["customer", "itemCode", "amount"],
       groupFieldKeys: [], totals: [],
     } as never);
-    expect(next.dataset.sort?.[0]?.field).toBe("itemCode");
+    expect(next.dataset.sort).toBeUndefined();
     const grouped = setGroups(def, ["customer"]);
     expect(grouped.dataset.sort?.map((s) => s.field))
-      .toEqual(["customer", "itemCode"]);
+      .toEqual(["customer"]);
     const capped = setGroups(def, ["customer", "itemCode", "quantity"]);
     expect(capped.dataset.sort).toHaveLength(3);
   });

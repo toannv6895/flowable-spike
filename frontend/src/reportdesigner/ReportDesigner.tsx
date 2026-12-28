@@ -37,6 +37,8 @@ import {
   setPagelessEnabled,
   removeElements, removeTotal, resetElementStyle, resizeElement,
   effectiveGroupPageBreakPolicy, patchVariable, sampleValue,
+  CHART_SERIES_COLORS, draftBlockingIssues, isIndexLikeField,
+  pickAmountWordsField, evalSampleRow,
   subtotalLabelText,
   setDynamicColumn, setGroupDisplayMode, setGroups,
   setPermissionGroups, setStaticImage, snapRect,
@@ -80,7 +82,8 @@ import {
 } from "./ReportMedia";
 import { buildGroupRowPlan, displayModeOf } from "./groupDisplay";
 import {
-  addTableColumn, deleteTableColumn, moveTableColumn,
+  addComputedTableColumn, addTableColumn, deleteTableColumn,
+  moveTableColumn,
   nativeSubDatasetView, nativeSubDatasetViews, tableOutline,
   type TableOpResult,
 } from "./tableOps";
@@ -162,6 +165,13 @@ export type ReportDesignerProps = {
   previewError?: string | null;
   dataSources?: { key: string; label: string }[];
   onDataSourceChange?: (sourceKey: string) => void;
+  /** R7 BLIND-01: fresh-tenant CTA to create a record type /
+   *  data source; absent hides the CTA (never a dead end). */
+  onCreateDataSource?: () => void;
+  /** R7 BLIND-05: autosave draft scope tenant+user+report;
+   *  absent disables local draft autosave. Sample rows are
+   *  never part of the stored definition. */
+  draftKey?: string;
   /** PARITY28-B: catalog fields for an added table's own
    * source, without changing the report dataset. */
   onLoadTableSourceFields?: (sourceKey: string)
@@ -238,21 +248,41 @@ const HANDLES: ResizeHandle[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
 
 function footerSample(def: ReportDefinition, column: {
   label: string; footerExpression?: Expression;
-}): string {
+}, sampleRows?: Record<string, unknown>[] | null): string {
   const expr = column.footerExpression;
   if (!expr?.function) return "";
-  const field = def.dataset.fields.find(
-    (f) => f.key === expr.args?.[0]?.ref);
-  if (expr.function === "COUNT") return "3";
-  if (!field) return "";
-  const values = [0, 1, 2].map((row) =>
-    Number(sampleValue(field, row).replace(/\./g, "").replace(",", ".")) || 0);
-  const value = expr.function === "SUM" ? values.reduce((a, b) => a + b, 0)
+  // R7 BLIND-03: no entered sample rows -> no invented grand
+  // total on canvas (the old invented ghost total).
+  if (!sampleRows?.length) return "—";
+  const argField = expr.args?.[0]?.kind === "FIELD"
+    ? expr.args[0].ref : undefined;
+  if (!argField) {
+    // Computed-column total: sum the AST over entered rows.
+    const inner = expr.args?.[0];
+    if (!inner) return "—";
+    const values = sampleRows.map((row) =>
+      Number(evalSampleRow(def, inner, row)) || 0);
+    const total = expr.function === "SUM"
+      ? values.reduce((a, b) => a + b, 0)
+      : expr.function === "COUNT" ? values.length
+      : expr.function === "AVERAGE"
+        ? values.reduce((a, b) => a + b, 0) / values.length
+        : expr.function === "MIN" ? Math.min(...values)
+        : Math.max(...values);
+    return new Intl.NumberFormat(def.locale,
+      { maximumFractionDigits: 2 }).format(total);
+  }
+  const rows = sampleRows
+    .map((row) => Number(row[argField]) || 0);
+  const total = expr.function === "SUM"
+    ? rows.reduce((a, b) => a + b, 0)
+    : expr.function === "COUNT" ? rows.length
     : expr.function === "AVERAGE"
-      ? values.reduce((a, b) => a + b, 0) / values.length
-      : expr.function === "MIN" ? Math.min(...values) : Math.max(...values);
-  return new Intl.NumberFormat(def.locale, { maximumFractionDigits: 2 })
-    .format(value);
+      ? rows.reduce((a, b) => a + b, 0) / rows.length
+      : expr.function === "MIN" ? Math.min(...rows)
+      : Math.max(...rows);
+  return new Intl.NumberFormat(def.locale,
+    { maximumFractionDigits: 2 }).format(total);
 }
 
 export default function ReportDesigner({
@@ -263,7 +293,8 @@ export default function ReportDesigner({
   permissionDenied = false,
   previewUrl = null, previewLoading = false, previewError = null,
   previewMode = null,
-  dataSources = [], onDataSourceChange, pagelessFeed,
+  dataSources = [], onDataSourceChange, onCreateDataSource,
+  draftKey, pagelessFeed,
   onLoadTableSourceFields,
   subreportOptions = [], canManageReportAcl = false, onLoadVersions,
 }: ReportDesignerProps) {
@@ -419,6 +450,7 @@ export default function ReportDesigner({
   } | null>(null);
   const coalesceRef = useRef<{ key: string; at: number } | null>(null);
   const canvasRef = useRef<HTMLElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{
     kind: "move" | "resize" | "band" | "marquee";
     before: ReportDefinition;
@@ -430,6 +462,73 @@ export default function ReportDesigner({
 
   const issues = useMemo(() => validateLocal(value, sampleRows),
     [value, sampleRows]);
+  // R7 BLIND-05 autosave draft (tenant+user+report via draftKey):
+  // definition only, sample rows never stored. Restore only
+  // against the same saved base and only when not locked, so a
+  // permission change or a newer saved version is never silently
+  // overwritten; the restored draft is dirty until explicit save.
+  const [autosavedAt, setAutosavedAt] = useState<string | null>(
+    null);
+  const cleanBaseRef = useRef<string | null>(null);
+  const draftRestoredRef = useRef(false);
+  const flushDraft = useCallback(() => {
+    if (!draftKey || locked || !dirty) return;
+    try {
+      localStorage.setItem(draftKey, JSON.stringify({
+        savedAt: Date.now(),
+        baseJson: cleanBaseRef.current,
+        definition: value,
+      }));
+      setAutosavedAt(new Date().toLocaleTimeString([], {
+        hour: "2-digit", minute: "2-digit" }));
+    } catch { /* storage full/blocked: beforeunload still guards */ }
+  }, [draftKey, locked, dirty, value]);
+  useEffect(() => {
+    if (!dirty) {
+      cleanBaseRef.current = JSON.stringify(value);
+      setAutosavedAt(null);
+      if (draftKey) {
+        try { localStorage.removeItem(draftKey); } catch { /* noop */ }
+      }
+    }
+  }, [dirty, value, draftKey]);
+  useEffect(() => {
+    if (!draftKey || locked || draftRestoredRef.current) return;
+    draftRestoredRef.current = true;
+    try {
+      const raw = localStorage.getItem(draftKey);
+      if (!raw) return;
+      const draft = JSON.parse(raw) as {
+        baseJson?: string | null;
+        definition?: ReportDefinition;
+      };
+      if (!draft.definition
+          || draft.baseJson !== JSON.stringify(value)
+          || JSON.stringify(draft.definition)
+            === JSON.stringify(value)) return;
+      cleanBaseRef.current = draft.baseJson ?? null;
+      onChange(draft.definition);
+      setDesignerNotice(t('reportDesigner.draftRestored'));
+    } catch { /* corrupt draft ignored, saved version stands */ }
+    // Mount-only restore against the loaded saved definition.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftKey, locked]);
+  useEffect(() => {
+    if (!dirty || locked) return undefined;
+    const timer = setTimeout(flushDraft, 800);
+    return () => clearTimeout(timer);
+  }, [dirty, locked, flushDraft]);
+  useEffect(() => {
+    if (!dirty || saving) return undefined;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      flushDraft();
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener(
+      "beforeunload", onBeforeUnload);
+  }, [dirty, saving, flushDraft]);
   const errorCount = issues.filter((i) => i.severity === "error").length;
   const printable = printableWidthMm(value);
   const [sheetWmm, sheetHmm] = pageSizeMm(value);
@@ -721,17 +820,28 @@ export default function ReportDesigner({
     setBandKey(result.refs[0]?.bandKey ?? null);
   };
 
-  // Realtime hard-error gate (parity A5, D-4 precedent): overlap /
-  // page overflow / missing binding / bad hyperlink block save,
-  // publish, print and export before anything leaves the designer,
-  // with the error list open on the first offending element.
-  const blockedByErrors = (): boolean => {
-    if (errorCount === 0) return false;
+  // R7 BLIND-01/02 lifecycle gate: saving a DRAFT is allowed
+  // before a source exists (and with wide-table layout still
+  // open); publish/print/export stay fail-closed on every hard
+  // error. The notice always names the first reason, sanitized,
+  // never a silent dead click.
+  const strictIssues = issues.filter(
+    (i) => i.severity === "error");
+  const blockedByErrors = (
+    action: "save" | "publish" | "export" | "print" = "save",
+  ): boolean => {
+    const blocking = action === "save"
+      ? draftBlockingIssues(value) : strictIssues;
+    if (blocking.length === 0) return false;
     setShowErrors(true);
-    const first = issues.find((i) => i.severity === "error");
-    if (first) focusIssue(first);
-    setDesignerNotice(t('reportDesigner.saveBlockedByErrors',
-      [errorCount]));
+    focusIssue(blocking[0]);
+    setDesignerNotice(t(
+      action === "export"
+        ? 'reportDesigner.exportBlockedReason'
+        : action === "publish"
+          ? 'reportDesigner.publishBlockedReason'
+          : 'reportDesigner.saveBlockedReason',
+      [blocking[0].message, blocking.length]));
     return true;
   };
 
@@ -771,6 +881,24 @@ export default function ReportDesigner({
     }
   };
 
+  // R7 global search: Ctrl+K inside the visible designer opens
+  // the designer finder, never the app-shell quick search.
+  // Capture phase + stopPropagation wins over the shell handler;
+  // a hidden tab's designer stays out of the way.
+  useEffect(() => {
+    const onKeyCapture = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey)
+          || e.key.toLowerCase() !== "k") return;
+      if (!rootRef.current?.getClientRects().length) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setJumpOpen(true);
+    };
+    window.addEventListener("keydown", onKeyCapture, true);
+    return () => window.removeEventListener(
+      "keydown", onKeyCapture, true);
+  }, []);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
@@ -792,11 +920,6 @@ export default function ReportDesigner({
           + " [role='spinbutton'], [role='combobox']");
       const onCanvasElement = !!target.closest?.(".rd-element");
       const mod = e.ctrlKey || e.metaKey;
-      if (mod && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        setJumpOpen(true);
-        return;
-      }
       if (typing) return;
       if (e.key === "?" && !mod && !interactive) {
         setShortcutsOpen(true);
@@ -987,7 +1110,8 @@ export default function ReportDesigner({
               {[42, 68, 54, 86, 62].map((h, i) => (
                 <span key={i} style={{ ...(chartType === "BAR"
                   ? { width: h + "%" } : { height: h + "%" }),
-                  background: element.chart?.seriesColors?.[i % 3] }} />
+                  background: element.chart?.seriesColors?.[i % 3]
+                    ?? CHART_SERIES_COLORS[i % 3] }} />
               ))}
             </span>
           );
@@ -1009,7 +1133,7 @@ export default function ReportDesigner({
                   <span key={i}>
                     <i style={{ background:
                       element.chart?.seriesColors?.[i]
-                      ?? ["#2563eb", "#16a34a", "#f59e0b"][i] }} />
+                      ?? CHART_SERIES_COLORS[i] }} />
                     {element.chart?.seriesExpression
                       ? expressionLabel(value,
                           element.chart.seriesExpression)
@@ -1131,12 +1255,40 @@ export default function ReportDesigner({
         const innermost = canvasGroups[canvasGroups.length - 1];
         const mergeMode = canvasGroups.some(
           (g) => displayModeOf(g) === "MERGE_ROWS");
-        const sampleDetailRows = mergeMode
-          ? (canvasGroups.length > 1 ? [0, 1, 2, 3] : [0, 1, 2])
-          : (hasFooter ? [0, 1] : [0, 1, 2]);
+        // R7 BLIND-03: entered sample rows render as entered,
+        // stable-grouped by the group fields (original order
+        // inside a group); synthetic rows are only a labelled
+        // placeholder when nothing was entered.
+        const enteredRows = sampleRows?.length
+          ? [...sampleRows].sort((a, b) => {
+              for (const group of canvasGroups) {
+                const cmp = String(a[group.field] ?? "")
+                  .localeCompare(String(b[group.field] ?? ""));
+                if (cmp !== 0) return cmp;
+              }
+              return 0;
+            })
+          : null;
+        const formatEntered = (
+          field: { key: string; sensitive?: boolean } | undefined,
+          raw: unknown,
+        ): string => field?.sensitive ? "•••"
+          : raw == null ? ""
+          : typeof raw === "number"
+            ? new Intl.NumberFormat(value.locale,
+                { maximumFractionDigits: 2 }).format(raw)
+            : String(raw);
+        const sampleDetailRows = enteredRows
+          ? enteredRows.slice(0, 4).map((_, i) => i)
+          : mergeMode
+            ? (canvasGroups.length > 1 ? [0, 1, 2, 3] : [0, 1, 2])
+            : (hasFooter ? [0, 1] : [0, 1, 2]);
         const samplePeriod = (level: number) =>
           2 * 2 ** Math.max(0, canvasGroups.length - 1 - level);
         const sampleGroupValue = (row: number, field: string) => {
+          if (enteredRows) {
+            return String(enteredRows[row]?.[field] ?? "");
+          }
           const level = canvasGroups.findIndex(
             (g) => g.field === field);
           return level < 0 ? `${field}:${row}`
@@ -1240,7 +1392,9 @@ export default function ReportDesigner({
               } : {}),
             }}>
             <span className="rd-table-sample-tag" aria-hidden>
-              {t('reportDesigner.sampleData')}
+              {sampleRows?.length
+                ? t('reportDesigner.sampleEnteredTag')
+                : t('reportDesigner.samplePlaceholderTag')}
             </span>
             {Array.from({ length: groupRows }, (_, depth) => (
               <span key={depth} className="rd-table-row rd-table-head"
@@ -1366,11 +1520,18 @@ export default function ReportDesigner({
                     ? (planDetail.get(row)?.runPath[groupLevel]
                       ?? Math.floor(row / samplePeriod(groupLevel)))
                     : row;
-                  const baseText = field
-                    ? sampleValue(field,
-                        groupedCell && canvasGroups.length
-                          ? runIndex : row)
-                    : previewExpression(value, c.expression).text;
+                  const baseText = enteredRows
+                    ? field
+                      ? formatEntered(field,
+                          enteredRows[row]?.[field.key])
+                      : formatEntered(undefined, evalSampleRow(
+                          value, c.expression,
+                          enteredRows[row] ?? {}))
+                    : field
+                      ? sampleValue(field,
+                          groupedCell && canvasGroups.length
+                            ? runIndex : row)
+                      : previewExpression(value, c.expression).text;
                   const mergeCell = planDetail.get(row)
                     ?.merge[leaf.key];
                   const text = mergeCell?.continuation
@@ -1449,7 +1610,7 @@ export default function ReportDesigner({
                     {leaves.slice(groupFooterSpan).map((leaf) => {
                       const text = leaf.column.groupFooterExpression
                         || leaf.column.footerExpression
-                        ? footerSample(value, leaf.column) : "";
+                        ? footerSample(value, leaf.column, sampleRows) : "";
                       return (
                       <span key={leaf.key} data-col-key={leaf.key}
                         className={cellClassOf(leaf)} title={text}
@@ -1496,7 +1657,7 @@ export default function ReportDesigner({
                 )}
                 {leaves.slice(footerSpan).map((leaf, leafIdx) => {
                   const text = leaf.column.footerExpression
-                    ? footerSample(value, leaf.column)
+                    ? footerSample(value, leaf.column, sampleRows)
                     : leafIdx === 0 && footerSpan === 0
                       ? element.table?.footerLabel?.text
                         ?? t('reportDesigner.grandTotalLabel') : "";
@@ -1857,7 +2018,7 @@ export default function ReportDesigner({
       { type: "divider" as const },
       { key: "print", icon: <PrinterOutlined aria-hidden />,
         label: t('reportDesigner.print'),
-        onClick: () => { if (!blockedByErrors()) {
+        onClick: () => { if (!blockedByErrors("print")) {
           onPrint(value, paramValues);
         } } },
     ] : []),
@@ -1892,7 +2053,12 @@ export default function ReportDesigner({
           <span className="rd-dot" aria-hidden />
           {permissionDenied ? t('reportDesigner.noPermission')
             : readOnly ? t('reportDesigner.readOnly')
-              : saving ? t('reportDesigner.saving') : dirty ? t('reportDesigner.unsaved') : t('reportDesigner.saved')}
+              : saving ? t('reportDesigner.saving')
+              : dirty ? autosavedAt
+                  ? t('reportDesigner.unsavedAutosaved',
+                      [autosavedAt])
+                  : t('reportDesigner.unsaved')
+                : t('reportDesigner.saved')}
         </span>
       </div>
       {!permissionDenied && (<div className="rd-toolbar-group rd-toolbar-context">
@@ -1974,9 +2140,16 @@ export default function ReportDesigner({
         )}
         <Button size="small" icon={<DownloadOutlined aria-hidden />}
           disabled={permissionDenied}
-          onClick={() => { if (!blockedByErrors()) {
+          onClick={() => {
+            // R7 BLIND-02: always open the dialog; it carries
+            // the blocking reason instead of a silent no-op.
+            if (strictIssues.length > 0) {
+              setDesignerNotice(t(
+                'reportDesigner.exportBlockedReason',
+                [strictIssues[0].message, strictIssues.length]));
+            }
             setExportOpen(true);
-          } }}>
+          }}>
           {t('reportDesigner.export')}
         </Button>
         <Dropdown trigger={["click"]} menu={{ items: overflowItems }}>
@@ -1987,7 +2160,7 @@ export default function ReportDesigner({
         </Dropdown>
         {onPublish && (
           <Button size="small" disabled={locked || saving}
-            onClick={() => { if (!blockedByErrors()) {
+            onClick={() => { if (!blockedByErrors("publish")) {
               onPublish(value);
             } }}>
             {t('reportDesigner.publish')}
@@ -1995,13 +2168,15 @@ export default function ReportDesigner({
         )}
         {onSave && (
           <Button size="small" type="primary" loading={saving}
-            disabled={!dirty || locked}
+            disabled={(!dirty && !!value.dataset.sourceKey) || locked}
             icon={dirty ? <SaveOutlined aria-hidden />
               : <CheckOutlined aria-hidden />}
             onClick={() => { if (!blockedByErrors()) {
               onSave(value);
             } }}>
-            {t('reportDesigner.save')}
+            {!value.dataset.sourceKey
+              ? t('reportDesigner.saveDraft')
+              : t('reportDesigner.save')}
           </Button>
         )}
       </div>)}
@@ -2142,12 +2317,76 @@ export default function ReportDesigner({
             onDataSourceChange?.(key);
           }} />
       ) : (
-        <div className="rd-source-name"
-          title={value.dataset.sourceKey || undefined}>
-          <DatabaseOutlined aria-hidden />
-          <span>{value.dataset.sourceKey
-            ? t('reportDesigner.sourceSelected') : t('reportDesigner.noSourceSelectedShort')}</span>
-        </div>
+        <>
+          <div className="rd-source-name"
+            title={value.dataset.sourceKey || undefined}>
+            <DatabaseOutlined aria-hidden />
+            <span>{value.dataset.sourceKey
+              ? t('reportDesigner.sourceSelected') : t('reportDesigner.noSourceSelectedShort')}</span>
+          </div>
+          {!value.dataset.sourceKey && (
+            <div className="rd-source-cta">
+              <p className="rd-muted" role="status">
+                {t('reportDesigner.noSourceYetHint')}
+              </p>
+              <div className="rd-inline rd-prop-actions">
+                {onCreateDataSource && (
+                  <Button size="small" type="primary"
+                    disabled={locked}
+                    icon={<PlusOutlined aria-hidden />}
+                    onClick={() => {
+                      flushDraft();
+                      onCreateDataSource();
+                    }}>
+                    {t('reportDesigner.createDataSource')}
+                  </Button>
+                )}
+                {onSave && (
+                  <Button size="small" disabled={locked || saving}
+                    icon={<SaveOutlined aria-hidden />}
+                    onClick={() => {
+                      if (!blockedByErrors("save")) {
+                        onSave(value);
+                      }
+                    }}>
+                    {t('reportDesigner.saveDraft')}
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+        </>
+      )}
+      {dataSources.length > 0 && !value.dataset.sourceKey && (
+        <>
+          <p className="rd-muted" role="status">
+            {t('reportDesigner.chooseSourceOrDraftHint')}
+          </p>
+          <div className="rd-inline rd-prop-actions">
+            {onCreateDataSource && (
+              <Button size="small" disabled={locked}
+                icon={<PlusOutlined aria-hidden />}
+                onClick={() => {
+                  flushDraft();
+                  onCreateDataSource();
+                }}>
+                {t('reportDesigner.createDataSource')}
+              </Button>
+            )}
+            {onSave && (
+              <Button size="small" type="primary"
+                disabled={locked || saving}
+                icon={<SaveOutlined aria-hidden />}
+                onClick={() => {
+                  if (!blockedByErrors("save")) {
+                    onSave(value);
+                  }
+                }}>
+                {t('reportDesigner.saveDraft')}
+              </Button>
+            )}
+          </div>
+        </>
       )}
       {value.dataset.fields.length > 0 && (
         <button type="button" className="rd-field rd-dataset-drag"
@@ -3641,7 +3880,9 @@ export default function ReportDesigner({
                               width: table.width.value * pxPerMm - 2,
                             }}>
                             <span className="rd-ghost-tag">
-                              {t('reportDesigner.sampleData')}
+                              {sampleRows?.length
+                                ? t('reportDesigner.sampleEnteredTag')
+                                : t('reportDesigner.samplePlaceholderTag')}
                             </span>
                             {Array.from({ length: Math.min(5,
                               Math.max(0, Math.floor((
@@ -3678,9 +3919,6 @@ export default function ReportDesigner({
                                   const level = groups.findIndex(
                                     (g) => g.field
                                       === leaf.column.expression.ref);
-                                  const period = level < 0 ? 1
-                                    : 2 * 2 ** Math.max(0,
-                                        groups.length - 1 - level);
                                   const mergeGroup = level >= 0
                                     && displayModeOf(groups[level])
                                       === "MERGE_ROWS"
@@ -3689,17 +3927,23 @@ export default function ReportDesigner({
                                       .includes(leaf.key);
                                   const segmentStart = level < 0
                                     || row % 2 === 0;
-                                  const text = !field ? ""
+                                  const entered = sampleRows?.length
+                                    ? sampleRows[row] : undefined;
+                                  const text = !field || !entered
+                                    ? ""
                                     : mergeGroup && !segmentStart
                                       ? ""
-                                      : sampleValue(field,
-                                          level >= 0
-                                            ? Math.floor(row / period)
-                                            : row, value.locale)
-                                        + (mergeGroup && segmentStart
-                                            && row > 0
-                                          ? t('reportPanels.pagelessGroupContinuation')
-                                          : "");
+                                      : field.sensitive ? "•••"
+                                      : entered[field.key] == null
+                                        ? ""
+                                        : typeof entered[field.key]
+                                            === "number"
+                                          ? new Intl.NumberFormat(
+                                              value.locale,
+                                              { maximumFractionDigits: 2 })
+                                              .format(Number(
+                                                entered[field.key]))
+                                          : String(entered[field.key]);
                                   return (
                                     <span key={leaf.key}
                                       data-col-key={leaf.key}
@@ -4198,6 +4442,35 @@ export default function ReportDesigner({
                 </div>
               </div>
             )}
+            {primary.type === "SPI" && propRow(
+              t('reportDesigner.amountWordsField'), (
+              <Select size="small" className="rd-grow" showSearch
+                disabled={locked}
+                aria-label={t('reportDesigner.amountWordsField')}
+                placeholder={t('reportDesigner.chooseTotalField')}
+                value={(typeof primary.spi?.properties?.field
+                    === "string"
+                  && primary.spi.properties.field)
+                  || pickAmountWordsField(value) || undefined}
+                options={value.dataset.fields
+                  .filter((fld) => !fld.sensitive
+                    && (fld.type === "MONEY"
+                      || fld.type === "NUMBER"))
+                  .map((fld) => ({
+                    value: fld.key,
+                    label: `${fieldDisplayLabel(fld)} · ${
+                      FIELD_TYPE_LABEL[fld.type] ?? fld.type}${
+                      isIndexLikeField(fld)
+                        ? ` · ${t('reportDesigner.indexFieldHint')}`
+                        : ""}`,
+                  }))}
+                onChange={(field) => patchPrimary({
+                  spi: { key: "amount-words-vi", version: 1,
+                    properties: {
+                      ...primary.spi?.properties, field } },
+                })} />
+            ), undefined, { id: "amount-words.field",
+              changed: !!primary.spi?.properties?.field })}
             {primary.type === "TABLE" && primary.table && (() => {
               const tStyle = tableStyleOf(primary.table);
               const patchColumn = (i: number,
@@ -4716,6 +4989,59 @@ export default function ReportDesigner({
                     selected.expression,
                     (expr) => expr && patchColumn(selectedIndex,
                       { expression: expr }))}
+                </div>
+                <div className="rd-inline rd-prop-actions">
+                  <Button size="small" disabled={locked}
+                    icon={<CalculatorOutlined aria-hidden />}
+                    onClick={() => {
+                      const result = addComputedTableColumn(
+                        value, primaryRef!.bandKey, primary.key,
+                        selected.key);
+                      if (!result.ok) {
+                        setDesignerNotice(t(
+                          'reportDesigner.computedColumnRefused'));
+                        return;
+                      }
+                      runColumnOp(result);
+                      const created = result.def.bands
+                        .find((b) => b.key === primaryRef!.bandKey)
+                        ?.elements.find(
+                          (e) => e.key === primary.key)
+                        ?.table?.columns.find(
+                          (c) => c.key === result.columnKey);
+                      if (created) {
+                        setExprTarget({
+                          title: t(
+                            'reportDesigner.computedColumnTitle'),
+                          initial: created.expression,
+                          apply: (expr) => {
+                            if (!expr) return;
+                            emit(updateElement(result.def,
+                              primaryRef!.bandKey, primary.key, {
+                                table: {
+                                  ...primary.table!,
+                                  columns: (result.def.bands
+                                    .find((b) => b.key
+                                      === primaryRef!.bandKey)
+                                    ?.elements.find((e) => e.key
+                                      === primary.key)
+                                    ?.table?.columns ?? [])
+                                    .map((c) => c.key
+                                        === result.columnKey
+                                      ? { ...c, expression: expr,
+                                          footerExpression: {
+                                            kind: "FUNCTION" as const,
+                                            function: "SUM",
+                                            args: [expr] } }
+                                      : c),
+                                },
+                              }));
+                          },
+                        });
+                      }
+                    }}>
+                    {t('reportDesigner.addComputedColumn')}
+                  </Button>
                 </div>
                 <div className="rd-column-meta">
                   <span title={fieldLabel(value,
@@ -6369,12 +6695,12 @@ export default function ReportDesigner({
         {[0, 1, 2].map((i) => colorRow(
           t('reportDesigner.chartSeriesColor', [i + 1]),
           primary.chart?.seriesColors?.[i]
-            ?? ["#2563eb", "#16a34a", "#f59e0b"][i],
+            ?? CHART_SERIES_COLORS[i],
           (hex) => {
             const seriesColors = [0, 1, 2].map((j) =>
               j === i ? hex
                 : primary.chart?.seriesColors?.[j]
-                  ?? ["#2563eb", "#16a34a", "#f59e0b"][j]);
+                  ?? CHART_SERIES_COLORS[j]);
             patchPrimary({
               chart: { chartType: primary.chart?.chartType
                   ?? "COLUMN", ...primary.chart, seriesColors },
@@ -7276,23 +7602,63 @@ export default function ReportDesigner({
       hint: t('reportDesigner.data'),
       run: () => activeBandKey && addToBand(activeBandKey, "FIELD", field.key),
     })),
-    // R6 global search (Telerik): properties + palette +
-    // structure in the same finder, each jumping to its place.
-    ...[
-      t('reportDesigner.fontFamily'), t('reportDesigner.fontSize'),
-      t('reportDesigner.textAlign'), t('reportDesigner.format'),
-      t('reportDesigner.chartLegend'), t('reportDesigner.chartAxis'),
-      t('reportDesigner.imageFit'), t('reportDesigner.imageAlt'),
-      t('reportDesigner.printWhen'),
-      t('reportDesigner.positionAndSize'),
-      t('reportDesigner.paperSize'),
-      t("reportPanels.conditionalStyle"),
-    ].map((label) => ({
+    // R7 global search: a property hit first selects an element
+    // that owns the property (from ANY current selection), then
+    // opens the property panel on it. No owner on canvas ->
+    // explicit notice, never a dead "no matching property".
+    ...([
+      [t('reportDesigner.fontFamily'), ["TEXT", "FIELD"]],
+      [t('reportDesigner.fontSize'), ["TEXT", "FIELD"]],
+      [t('reportDesigner.textAlign'), ["TEXT", "FIELD"]],
+      [t('reportDesigner.format'), ["FIELD", "TABLE"]],
+      [t('reportDesigner.chartLegend'), ["CHART"]],
+      [t('reportDesigner.chartAxis'), ["CHART"]],
+      [t('reportDesigner.chartLabelsColors'), ["CHART"]],
+      [t('reportDesigner.imageFit'), ["IMAGE"]],
+      [t('reportDesigner.imageAlt'), ["IMAGE"]],
+      [t('reportDesigner.amountWordsField'), ["SPI"]],
+      [t('reportDesigner.addComputedColumn'), ["TABLE"]],
+      [t('reportDesigner.printWhen'), null],
+      [t('reportDesigner.positionAndSize'), null],
+      [t('reportDesigner.paperSize'), []],
+      [t("reportPanels.conditionalStyle"), ["TABLE"]],
+    ] as [string, string[] | null][]).map(([label, types]) => ({
       key: `prop-${label}`,
       label: t('reportDesigner.jumpProperty', [label]),
       hint: t('reportDesigner.properties'),
-      run: () => { setPropMode("advanced"); setPropQuery(label); },
+      run: () => {
+        if (types && types.length > 0) {
+          const owner = value.bands.flatMap((band) =>
+            band.elements.map((element) => ({ band, element })))
+            .find(({ element }) => types.includes(element.type));
+          if (!owner) {
+            setDesignerNotice(t(
+              'reportDesigner.jumpNoElement', [label]));
+            setLeftTab("add");
+            return;
+          }
+          setSelection([{ bandKey: owner.band.key,
+            elementKey: owner.element.key }]);
+          setBandKey(owner.band.key);
+          if (owner.element.type === "TABLE") {
+            setTableLevel("column");
+          }
+          requestAnimationFrame(() => document.querySelector(
+            `[data-element="${owner.element.key}"]`)
+            ?.scrollIntoView({ block: "center",
+              behavior: "smooth" }));
+        } else if (types && types.length === 0) {
+          setSelection([]);
+          setBandKey(null);
+        }
+        setPropMode("advanced");
+        setPropQuery(label);
+      },
     })),
+    { key: "source-picker",
+      label: t('reportDesigner.chooseDataSource'),
+      hint: t('reportDesigner.data'),
+      run: () => setLeftTab("data") },
     ...filterCatalog("", (type) => ELEMENT_LABEL[type])
       .map((entry) => ({
         key: `palette-${entry.type}`,
@@ -7325,7 +7691,8 @@ export default function ReportDesigner({
   } as React.CSSProperties;
 
   return (
-    <div className={`rd-root${resizingLeft ? " rd-resizing" : ""}`}
+    <div ref={rootRef}
+      className={`rd-root${resizingLeft ? " rd-resizing" : ""}`}
       data-region="report.designer">
       {toolbar}
       {designerNotice && (
@@ -7503,7 +7870,8 @@ export default function ReportDesigner({
           </Button>,
           <Button key="export" type="primary"
             icon={<DownloadOutlined aria-hidden />}
-            disabled={missingParams.length > 0 || exportBusy}
+            disabled={missingParams.length > 0 || exportBusy
+              || strictIssues.length > 0}
             loading={exportBusy}
             onClick={() => {
               // In-flight guard (QA28-G-2): double-click = one
@@ -7535,6 +7903,19 @@ export default function ReportDesigner({
                 { value: "PNG", label: EXPORT_LABEL.PNG },
               ]} />
           </label>
+          {strictIssues.length > 0 && (
+            <p className="rd-export-warn" role="alert">
+              <WarningOutlined aria-hidden /> {t(
+                'reportDesigner.exportBlockedReason',
+                [strictIssues[0].message, strictIssues.length])}
+            </p>
+          )}
+          {strictIssues.length === 0 && dirty && (
+            <p className="rd-export-warn" role="status">
+              <WarningOutlined aria-hidden /> {t(
+                'reportDesigner.exportUnsavedHint')}
+            </p>
+          )}
           {missingParams.length > 0 && (
             <p className="rd-export-warn" role="alert">
               <WarningOutlined aria-hidden /> {t('reportDesigner.missingRequiredParams', [missingParams.map((p) => p.label).join(", ")])}

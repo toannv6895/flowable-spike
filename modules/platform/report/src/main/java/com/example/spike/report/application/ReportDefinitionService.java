@@ -88,7 +88,7 @@ public class ReportDefinitionService implements ReportDefinitionPort {
         // legacy absolute-band authoring on save so canvas,
         // Pageless and PDF share one geometry.
         content = ReportFlowLayout.migrate(content);
-        validate(content);
+        validateDraft(content);
         int version = store.findDraft(tenant, key)
                 .map(ReportPolicyStore.StoredDefinition::version)
                 .orElseGet(() -> store.maxVersion(tenant, key) + 1);
@@ -281,6 +281,31 @@ public class ReportDefinitionService implements ReportDefinitionPort {
     private static void validate(Map<String, Object> definition) {
         var errors = new ReportDefinitionValidator()
                 .validate(definition);
+        if (!errors.isEmpty()) {
+            throw new DefinitionRefused(
+                    "Định nghĩa báo cáo không hợp lệ: " + errors,
+                    false);
+        }
+    }
+
+    /** R7 BLIND-01/09: a draft may be saved before a source
+     *  exists and while a wide table still overflows; publish,
+     *  render and export keep the strict validate() above, so
+     *  nháp != phát hành/xuất. Shape/security/AST/masking errors
+     *  still refuse the draft. */
+    private static final Set<String> DRAFT_TOLERATED_CODES = Set.of(
+            "REPORT_DATASET_SOURCE_KEY",
+            "REPORT_DATASET_FIELDS",
+            "REPORT_TABLE_LAYOUT",
+            "REPORT_TABLE_SPLIT_UNSUPPORTED");
+
+    private static void validateDraft(
+            Map<String, Object> definition) {
+        var errors = new ReportDefinitionValidator()
+                .validate(definition).stream()
+                .filter(error -> !DRAFT_TOLERATED_CODES
+                        .contains(error.code()))
+                .toList();
         if (!errors.isEmpty()) {
             throw new DefinitionRefused(
                     "Định nghĩa báo cáo không hợp lệ: " + errors,

@@ -2030,3 +2030,21 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
 }
 .rd-prop-level { flex-wrap: nowrap; }
 .rd-prop-mode .ant-segmented-item-label { padding: 0 6px; font-size: 12px; }
+
+/* R7 BLIND-11 zoom 125% (1280px): panels shrink and the sheet
+   safe-centres inside the scrolling canvas, so the properties
+   panel never covers the page edge and horizontal scroll can
+   reach both sheet edges. */
+.rd-canvas { display: flex; flex-direction: column;
+  align-items: safe center; }
+.rd-sheet-wrap { flex: none; margin: 12px 12px 32px; }
+.rd-source-cta { display: flex; flex-direction: column; gap: 8px; }
+@media (min-width: 981px) and (max-width: 1400px) {
+  .rd-workspace {
+    grid-template-columns: min(var(--rd-left-w, 312px), 240px)
+      6px minmax(0, 1fr) 280px;
+  }
+  .rd-workspace.preview {
+    grid-template-columns: minmax(0, 1fr) 280px;
+  }
+}

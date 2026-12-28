@@ -1098,15 +1098,12 @@ public final class ReportDatasetResolver {
         List<RecordQuery.SortKey> out = new ArrayList<>(sort);
         java.util.Set<String> seen = new java.util.HashSet<>();
         out.forEach(key -> seen.add(key.field()));
-        String code = codeSortField(fields, catalog, masked);
+        // R7 BLIND-07: no implicit code-column sort. Undeclared
+        // sort keeps the original (insertion) order; declared
+        // sort ties also keep original order via createdAt.
         if (out.isEmpty()) {
-            String first = code != null ? code : "createdAt";
-            out.add(new RecordQuery.SortKey(first, true));
-            seen.add(first);
-        }
-        if (code != null && out.size() < 3 && seen.add(code)) {
-            assertQueryable(compiled, code);
-            out.add(new RecordQuery.SortKey(code, true));
+            out.add(new RecordQuery.SortKey("createdAt", true));
+            seen.add("createdAt");
         }
         if (out.size() < 3 && seen.add("createdAt")) {
             out.add(new RecordQuery.SortKey("createdAt", true));
