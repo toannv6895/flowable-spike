@@ -48,6 +48,22 @@ public class DesignSequenceEntity {
     /** Zero-pad width [observed format.digits]; null = no padding. */
     @Column(name = "format_digits")
     private Integer formatDigits;
+    @Column(name = "format_suffix")
+    private String formatSuffix;
+    /** Inclusive lower bound [docs min]; null = startValue floor. */
+    @Column(name = "min_value")
+    private Long minValue;
+    /** Reset period NONE|DAY|MONTH|YEAR (own-decision extension). */
+    @Column(name = "reset_period", nullable = false, length = 16)
+    private String resetPeriod = "NONE";
+    @Column(name = "reset_timezone", nullable = false, length = 64)
+    private String resetTimezone = "Asia/Ho_Chi_Minh";
+    /** Scope dimension mode NONE|OPTIONAL|REQUIRED. */
+    @Column(name = "scope_mode", nullable = false, length = 16)
+    private String scopeMode = "NONE";
+    /** Format pattern with {yyyy}/{MM}/{dd}/{seq}/{scope} tokens. */
+    @Column(name = "format_pattern")
+    private String formatPattern;
     /** Soft delete (model API): deleted sequence reads as missing. */
     @Column(name = "deleted", nullable = false)
     private boolean deleted;
@@ -86,14 +102,7 @@ public class DesignSequenceEntity {
         java.util.List<Long> values = new java.util.ArrayList<>(count);
         long cursor = currentValue;
         for (int i = 0; i < count; i++) {
-            if (maxValue != null && cursor > maxValue) {
-                if (!cycle) {
-                    throw new IllegalStateException("Sequence '"
-                            + sequenceKey + "' is exhausted (max "
-                            + maxValue + ", cycle off)");
-                }
-                cursor = startValue;
-            }
+            cursor = wrapOrFail(cursor);
             values.add(cursor);
             try {
                 cursor = Math.addExact(cursor, incrementBy);
@@ -109,6 +118,79 @@ public class DesignSequenceEntity {
         return values;
     }
 
+    /**
+     * Hands out {@code count} values starting at {@code fromValue}
+     * (a scope/period counter cursor); returns the values and leaves
+     * {@link #pendingCursor()} as the next cursor. Does not move the
+     * legacy definition counter.
+     */
+    private transient long pendingCursor;
+
+    public java.util.List<Long> allocateValuesFrom(long fromValue,
+                                                   int count) {
+        java.util.List<Long> values = new java.util.ArrayList<>(count);
+        long cursor = fromValue;
+        for (int i = 0; i < count; i++) {
+            cursor = wrapOrFail(cursor);
+            values.add(cursor);
+            try {
+                cursor = Math.addExact(cursor, incrementBy);
+            } catch (ArithmeticException e) {
+                throw new IllegalStateException(
+                        "Sequence '" + sequenceKey + "' is exhausted");
+            }
+        }
+        pendingCursor = cursor;
+        return values;
+    }
+
+    public long pendingCursor() {
+        return pendingCursor;
+    }
+
+    /** Next cursor wrapped for reporting (cycle past max). */
+    public long wrapCursor(long cursor) {
+        if (!cycle) {
+            return cursor;
+        }
+        if (incrementBy > 0 && maxValue != null && cursor > maxValue) {
+            return floor();
+        }
+        if (incrementBy < 0 && cursor < floor()) {
+            return maxValue != null ? maxValue : startValue;
+        }
+        return cursor;
+    }
+
+    private long floor() {
+        return minValue != null ? minValue : startValue;
+    }
+
+    private long wrapOrFail(long cursor) {
+        if (incrementBy > 0 && maxValue != null && cursor > maxValue) {
+            if (!cycle) {
+                throw new IllegalStateException("Sequence '"
+                        + sequenceKey + "' is exhausted (max "
+                        + maxValue + ", cycle off)");
+            }
+            return floor();
+        }
+        if (incrementBy < 0 && cursor < floor()) {
+            if (!cycle) {
+                throw new IllegalStateException("Sequence '"
+                        + sequenceKey + "' is exhausted (min "
+                        + floor() + ", cycle off)");
+            }
+            return maxValue != null ? maxValue : startValue;
+        }
+        return cursor;
+    }
+
+    public void setCurrentValueMirror(long value, Instant now) {
+        this.currentValue = value;
+        this.updatedAt = now;
+    }
+
     /** Next value that will be handed out (wrapped when cycling). */
     public long nextValue() {
         if (maxValue != null && currentValue > maxValue && cycle) {
@@ -122,7 +204,8 @@ public class DesignSequenceEntity {
         String digits = formatDigits == null || formatDigits <= 0
                 ? Long.toString(value)
                 : String.format("%0" + formatDigits + "d", value);
-        return (formatPrefix == null ? "" : formatPrefix) + digits;
+        return (formatPrefix == null ? "" : formatPrefix) + digits
+                + (formatSuffix == null ? "" : formatSuffix);
     }
 
     public void redefine(String name, long startValue, long incrementBy,
@@ -148,6 +231,15 @@ public class DesignSequenceEntity {
         }
         this.version++;
         this.updatedAt = now;
+    }
+
+    public void redefineExtended(String resetPeriod,
+            String resetTimezone, String scopeMode,
+            String formatPattern) {
+        this.resetPeriod = resetPeriod;
+        this.resetTimezone = resetTimezone;
+        this.scopeMode = scopeMode;
+        this.formatPattern = formatPattern;
     }
 
     /** Sets definition fields without a version bump (fresh row). */
@@ -180,6 +272,23 @@ public class DesignSequenceEntity {
     public boolean isCycle() { return cycle; }
     public String getFormatPrefix() { return formatPrefix; }
     public Integer getFormatDigits() { return formatDigits; }
+    public String getResetPeriod() {
+        return resetPeriod == null ? "NONE" : resetPeriod;
+    }
+    public String getResetTimezone() {
+        return resetTimezone == null ? "Asia/Ho_Chi_Minh" : resetTimezone;
+    }
+    public String getScopeMode() {
+        return scopeMode == null ? "NONE" : scopeMode;
+    }
+    public String getFormatPattern() { return formatPattern; }
+    public String getFormatSuffix() { return formatSuffix; }
+    public Long getMinValue() { return minValue; }
+    public void setFormatSuffix(String formatSuffix) {
+        this.formatSuffix = formatSuffix;
+    }
+    public void setMinValue(Long minValue) { this.minValue = minValue; }
+    public Long getId() { return id; }
     public boolean isDeleted() { return deleted; }
     public int getVersion() { return version; }
     public Instant getCreatedAt() { return createdAt; }

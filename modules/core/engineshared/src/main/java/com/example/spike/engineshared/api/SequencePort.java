@@ -23,4 +23,10 @@ public interface SequencePort {
 
     /** Allocates the next value and returns it formatted. */
     String nextFormattedValue(String tenantId, String key);
+
+    /** Allocates in a generic scope (branch, document type, ...). */
+    default String nextFormattedValue(String tenantId, String key,
+                                      String scope) {
+        return nextFormattedValue(tenantId, key);
+    }
 }

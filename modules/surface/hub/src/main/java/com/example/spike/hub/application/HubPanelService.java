@@ -27,8 +27,6 @@ public class HubPanelService {
         this.support = support;
         this.sources = sources.stream().collect(Collectors.toMap(
                 HubPanelSource::panel, Function.identity()));
-        this.sources.put(HubConstants.PANEL_SEQUENCE_VALUES,
-                HubUnavailablePanelSource.sequenceValues());
     }
 
     public Map<String, Object> panel(

@@ -649,9 +649,12 @@ public class DesignController {
         String effectiveTenant = read(user, tenant, groups).effectiveTenant();
         int count = body != null && body.hasNonNull("count")
                 ? body.get("count").asInt(1) : 1;
+        String scope = body != null && body.hasNonNull("scope")
+                ? body.get("scope").asText() : null;
         return count == 1
-                ? sequences.next(effectiveTenant, key)
-                : sequences.nextBatch(effectiveTenant, key, count);
+                ? sequences.next(effectiveTenant, key, scope)
+                : sequences.nextBatch(effectiveTenant, key, count,
+                        scope);
     }
 
     private void requireModelPermission(

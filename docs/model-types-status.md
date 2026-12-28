@@ -534,3 +534,40 @@ VI/EN: 43 key mới đủ hai ngôn ngữ trong dictionary tập trung.
   Postgres thật (nợ V11; V1–V10 đã validate 19/12). Không
   redeploy AWS.
 - Residue dashboardComponent demo BLOCKED như trên.
+
+## Sequence depth — 2026-12-27 (branch sequence-depth-20261227)
+
+S0 audit (docs Flowable + GitHub reference): parity core đã có;
+reset kỳ/scope/format-token là own-decision mở rộng (adopt pattern
+Odoo date-range + ERPNext counter-key + go-auto-sequence API shape,
+build own Java/JPA, không adopt code). Docs có thêm suffix/min/
+descending, Process Sequence, Generate Sequence Task,
+`${seq:next(...)}`, Hub Sequence Values, cấp số persisted across
+transactions (gap khi caller rollback).
+
+Đã triển khai:
+- V80: `reset_period/reset_timezone/scope_mode/format_pattern/
+  format_suffix/min_value` trên `design_sequence` (mặc định giữ
+  hành vi cũ), bảng counter theo (sequence, scope, period) reset
+  lười theo kỳ, bảng audit allocation append-only.
+- Allocate: pessimistic lock definition row, transaction riêng
+  REQUIRES_NEW (gap khi caller rollback, đúng docs), scope
+  NONE/OPTIONAL/REQUIRED fail-closed, period DAY/MONTH/YEAR theo
+  timezone definition, format token {yyyy}/{yy}/{MM}/{dd}/{seq}/
+  {seq:N}/{scope} validate fail-closed lúc định nghĩa (token lạ,
+  thiếu {seq}, reset thiếu token ngày, {scope} khi scopeMode NONE).
+- Suffix/min/increment âm: cycle quay về min (tăng) / max (giảm).
+- Binding: CMMN casesequence + sequenceScopeVariable; BPMN
+  processProps.sequenceKey/sequenceVariable/sequenceScopeVariable
+  (fail-closed trước deploy); bean `seq.next(execution,key[,scope])`;
+  Generate Sequence task `${sequenceTask}` + extension
+  seq:sequence key/variable/scopeVariable/formatted (BPMN+CMMN).
+- Hub panel sequence-values: producer thật (counter theo
+  scope/period + allocation count), hết sourceAvailable:false.
+- Editor Sequence: field min/suffix/mẫu mã/reset kỳ/múi giờ/phạm
+  vi đếm, preview token, VI/EN dictionary.
+
+Partial/defer: scope lấy từ biến start (chưa allowlist/reference
+check giá trị scope), chưa idempotency-key cho retry, chưa cảnh
+báo sắp cạn, allocation audit chưa retention/actor, editor chưa
+picker sequence trong BPMN/CMMN properties (khai qua content/XML).

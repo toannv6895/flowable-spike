@@ -191,8 +191,11 @@ class HubParity20261224Test {
                 OPERATOR, tenant);
         assertThat(sla.toString()).contains("BREACHED" + suffix);
 
-        for (String unavailable : List.of("action-instances",
-                "sequence-values")) {
+        JsonNode sequenceValues = ok(
+                get("/api/hub/panels/sequence-values"), OPERATOR, tenant);
+        assertThat(sequenceValues.path("sourceAvailable").asBoolean())
+                .isTrue();
+        for (String unavailable : List.of("action-instances")) {
             JsonNode panel = ok(get("/api/hub/panels/" + unavailable),
                     OPERATOR, tenant);
             assertThat(panel.path("sourceAvailable").asBoolean())

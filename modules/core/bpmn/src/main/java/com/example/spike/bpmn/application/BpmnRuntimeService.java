@@ -28,6 +28,7 @@ import com.example.spike.engineshared.api.EngineTenant;
 import com.example.spike.engineshared.api.AbacPort;
 import com.example.spike.engineshared.api.AuthorityPort;
 import com.example.spike.engineshared.api.HistoryLevelPort;
+import com.example.spike.engineshared.api.SequencePort;
 import com.example.spike.engineshared.api.EngineModelTypes;
 import org.flowable.cmmn.api.CmmnTaskService;
 import org.flowable.common.engine.impl.identity.Authentication;
@@ -81,6 +82,13 @@ public class BpmnRuntimeService implements BpmnDeployment, BpmnExecution {
     private final HistoryLevelPort historyLevels;
     private final HistoryService historyService;
     private final CmmnHistoryService cmmnHistoryService;
+    private SequencePort sequencePort;
+
+    /** Setter injection: keeps the long constructor (and its tests). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setSequencePort(SequencePort sequencePort) {
+        this.sequencePort = sequencePort;
+    }
 
     public BpmnRuntimeService(EngineDefinitionReader definitionService,
                               LinkEventCompiler linkEventCompiler,
@@ -291,7 +299,25 @@ public class BpmnRuntimeService implements BpmnDeployment, BpmnExecution {
         List<String> warnings = abacPort.enforce(tenantId, callerUserId,
                 callerGroups, SecurityPolicyKeys.all(definition),
                 "process start");
-        ProcessDefinition deployed = latestDeployed(tenantId, key);
+        // Process Sequence [docs]: fail closed before any deploy
+        // side effect when the referenced sequence is undefined.
+        // Governing = deployed XML when a deployment exists; a
+        // newer draft must not steer allocation (mirrors CMMN).
+        ProcessDefinition deployedFirst = latestDeployed(tenantId, key);
+        ProcessSequence processSequence = deployedFirst == null
+                ? processSequence(definition)
+                : processSequenceFromXml(deployedXml(deployedFirst,
+                        definition.xml()));
+        if (processSequence != null) {
+            if (sequencePort == null) {
+                throw new EngineException(ErrorCodes.START_FAILED, 422,
+                        "This process could not be started. Check the"
+                                + " model for problems, then try again.");
+            }
+            sequencePort.requireDefined(tenantId,
+                    processSequence.key());
+        }
+        ProcessDefinition deployed = deployedFirst;
         TrackedDeploy autoDeploy = null;
         if (deployed == null) {
             autoDeploy = deployTracked(tenantId, key);
@@ -348,9 +374,29 @@ public class BpmnRuntimeService implements BpmnDeployment, BpmnExecution {
             String businessKey = variables != null
                     && variables.get("businessKey") instanceof String text
                     && !text.isBlank() ? text.trim() : null;
+            java.util.Map<String, Object> startVariables =
+                    new java.util.LinkedHashMap<>(
+                            variables == null ? Map.of() : variables);
+            if (processSequence != null) {
+                String scope = null;
+                if (processSequence.scopeVariable() != null
+                        && startVariables.get(
+                                processSequence.scopeVariable())
+                                instanceof String scopeText) {
+                    scope = scopeText;
+                }
+                String sequenceValue = sequencePort
+                        .nextFormattedValue(tenantId,
+                                processSequence.key(), scope);
+                startVariables.put(processSequence.variable(),
+                        sequenceValue);
+                if (businessKey == null) {
+                    businessKey = sequenceValue;
+                }
+            }
             var builder = runtimeService.createProcessInstanceBuilder()
                     .processDefinitionKey(key)
-                    .variables(variables);
+                    .variables(startVariables);
             if (businessKey != null) {
                 builder.businessKey(businessKey);
             }
@@ -375,6 +421,85 @@ public class BpmnRuntimeService implements BpmnDeployment, BpmnExecution {
         } finally {
             Authentication.setAuthenticatedUserId(previousUser);
         }
+    }
+
+    private record ProcessSequence(String key, String variable,
+                                   String scopeVariable) {
+    }
+
+    /**
+     * Process Sequence reference from editor content:
+     * {@code processProps.sequenceKey} (+ {@code sequenceVariable},
+     * {@code sequenceScopeVariable}) or top-level
+     * {@code sequenceKey}; XML attribute fallback. Default variable
+     * {@code sequenceValue}.
+     */
+    private ProcessSequence processSequence(
+            EngineDefinition definition) {
+        var content = definition.content();
+        var props = content != null && content.hasNonNull("processProps")
+                ? content.get("processProps") : null;
+        String key = textOf(props, "sequenceKey");
+        if (key == null) {
+            key = textOf(content, "sequenceKey");
+        }
+        String variable = textOf(props, "sequenceVariable");
+        String scopeVariable = textOf(props, "sequenceScopeVariable");
+        if (key == null && definition.xml() != null) {
+            var matcher = java.util.regex.Pattern.compile(
+                    "sequenceKey\\s*=\\s*\"([^\"]+)\"")
+                    .matcher(definition.xml());
+            if (matcher.find()) {
+                key = matcher.group(1);
+            }
+        }
+        if (key == null || key.isBlank()) {
+            return null;
+        }
+        if (variable == null || !variable.matches("[A-Za-z_]\\w*")) {
+            variable = "sequenceValue";
+        }
+        if (scopeVariable != null
+                && !scopeVariable.matches("[A-Za-z_]\\w*")) {
+            scopeVariable = null;
+        }
+        return new ProcessSequence(key.trim(), variable, scopeVariable);
+    }
+
+    private ProcessSequence processSequenceFromXml(String xml) {
+        if (xml == null) {
+            return null;
+        }
+        String key = xmlAttr(xml, "sequenceKey");
+        if (key == null || key.isBlank()) {
+            return null;
+        }
+        String variable = xmlAttr(xml, "sequenceVariable");
+        if (variable == null || !variable.matches("[A-Za-z_]\\w*")) {
+            variable = "sequenceValue";
+        }
+        String scopeVariable = xmlAttr(xml, "sequenceScopeVariable");
+        if (scopeVariable != null
+                && !scopeVariable.matches("[A-Za-z_]\\w*")) {
+            scopeVariable = null;
+        }
+        return new ProcessSequence(key.trim(), variable, scopeVariable);
+    }
+
+    private String xmlAttr(String xml, String name) {
+        var matcher = java.util.regex.Pattern.compile(
+                name + "\\s*=\\s*\"([^\"]+)\"").matcher(xml);
+        return matcher.find() ? matcher.group(1) : null;
+    }
+
+    private String textOf(tools.jackson.databind.JsonNode node,
+                          String field) {
+        if (node == null || !node.hasNonNull(field)
+                || !node.get(field).isString()) {
+            return null;
+        }
+        String value = node.get(field).asText().trim();
+        return value.isEmpty() ? null : value;
     }
 
     /**

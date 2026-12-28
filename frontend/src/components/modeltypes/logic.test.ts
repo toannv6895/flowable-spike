@@ -54,6 +54,12 @@ describe('model types logic', () => {
     expect(formatSequenceValue(7, 'Approval-', 3)).toBe('Approval-007');
     expect(formatSequenceValue(12345, 'Case-', 4)).toBe('Case-12345');
     expect(formatSequenceValue(3, null, null)).toBe('3');
+    expect(formatSequenceValue(7, 'HD-{yyyy}-', 4, null, null,
+      new Date(2027, 0, 2))).toBe('HD-2027-0007');
+    expect(formatSequenceValue(7, null, null, null,
+      'HD-{yyyy}-{MM}-{seq:6}', new Date(2027, 0, 2)))
+      .toBe('HD-2027-01-000007');
+    expect(formatSequenceValue(3, 'N-', 2, '-X')).toBe('N-03-X');
   });
 
   it('sortParameters text round-trip', () => {

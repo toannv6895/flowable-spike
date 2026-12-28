@@ -43,6 +43,17 @@ public class SequencePortAdapter implements SequencePort {
         }
     }
 
+    @Override
+    public String nextFormattedValue(String tenantId, String key,
+                                     String scope) {
+        try {
+            return sequenceService.nextRequired(tenantId, key, scope)
+                    .formattedValue();
+        } catch (DesignException e) {
+            throw translate(e);
+        }
+    }
+
     private EngineException translate(DesignException e) {
         return new EngineException(e.getErrorCode(), e.getStatus(),
                 e.getMessage());
