@@ -2221,6 +2221,45 @@ export function nativeUnsupportedReasons(
   return reasons;
 }
 
+export type TableEngine = "FLATTEN" | "NATIVE" | "DYNAMICJASPER";
+
+/** One lowering per report (S12, mirror of the server
+ *  ReportTableEngine.resolveReportEngine): MERGE_ROWS forces
+ *  FLATTEN, a legacy DYNAMICJASPER table keeps the report on
+ *  the deprecated lowering, mixed NATIVE/FLATTEN resolves by
+ *  the capability gate, a single explicit engine stands, and
+ *  all-absent stamps by capability. */
+export function resolveReportEngine(
+  def: ReportDefinition,
+): TableEngine {
+  const explicit = new Set<TableEngine>();
+  let hasTable = false;
+  for (const band of def.bands) {
+    for (const element of band.elements) {
+      if (element.type !== "TABLE") continue;
+      hasTable = true;
+      const engine = element.table?.engine;
+      if (engine === "FLATTEN" || engine === "NATIVE"
+        || engine === "DYNAMICJASPER") {
+        explicit.add(engine);
+      }
+    }
+  }
+  if (!hasTable) return "NATIVE";
+  if ((def.groups ?? []).some(
+    (g) => g.displayMode === "MERGE_ROWS")) {
+    return "FLATTEN";
+  }
+  if (explicit.has("DYNAMICJASPER")) return "DYNAMICJASPER";
+  if (explicit.size > 1) {
+    return nativeUnsupportedReasons(def).length === 0
+      ? "NATIVE" : "FLATTEN";
+  }
+  if (explicit.size === 1) return [...explicit][0];
+  return nativeUnsupportedReasons(def).length === 0
+    ? "NATIVE" : "FLATTEN";
+}
+
 /** Legacy definition to flow definition (mirror of the server
  *  migration): explicit layout marker, effective group policies,
  *  reflowed y, band heights grown to content. Idempotent. */
@@ -2242,11 +2281,13 @@ export function migrateFlowLayout(
     if (!supported) return next;
   }
   next.layout = { version: 2, mode: "FLOW" };
-  // Native capability gate on the authored shape (mirror of
-  // server migration): absent engine stamps NATIVE only when
-  // supported, else explicit FLATTEN; explicit never rewritten.
+  // Native capability gate + S12 resolution on the authored
+  // shape (mirror of server migration): absent engine stamps
+  // the report's resolved lowering, explicit never rewritten
+  // except the S7 default-NATIVE re-stamp below.
   const nativeSupported =
     nativeUnsupportedReasons(next).length === 0;
+  const resolvedEngine = resolveReportEngine(next);
   for (const group of next.groups ?? []) {
     group.pageBreakPolicy = effectiveGroupPageBreakPolicy(next, group);
     delete group.startNewPage;
@@ -2259,18 +2300,24 @@ export function migrateFlowLayout(
       // is preserved; shrinkPriority stays absent when
       // unauthored so the solver derivation is not frozen.
       if (element.type === "TABLE" && element.table) {
-        // Native Jasper table is default inside its capability
-        // gate; outside it the absent engine stamps explicit
-        // FLATTEN. An authored engine is never rewritten.
-        // S7 re-stamp mirror: default-NATIVE mutated outside
-        // the gate becomes explicit FLATTEN at save;
-        // DYNAMICJASPER is an authored choice, kept.
-        if (nativeSupported) {
-          element.table.engine ??= "NATIVE";
-        } else if (element.table.engine !== "DYNAMICJASPER") {
+        // S12 mirror: absent stamps the resolved lowering
+        // (never DYNAMICJASPER — a legacy deprecated table
+        // must not conscript unauthored tables); S7 re-stamp:
+        // default-NATIVE mutated outside the gate becomes
+        // explicit FLATTEN. FLATTEN/DYNAMICJASPER authored
+        // choices are kept.
+        if (element.table.engine === undefined) {
+          if (resolvedEngine !== "DYNAMICJASPER") {
+            element.table.engine = resolvedEngine;
+          }
+        } else if (!nativeSupported
+          && element.table.engine === "NATIVE") {
           element.table.engine = "FLATTEN";
         }
         element.table.widthMode ??= "CONTENT";
+        // Schema-required (S13 mirror): absent already means
+        // repeat; stamp the canonical shape.
+        element.table.repeatHeader ??= true;
       }
     }
     const flow = bandFlowRows(band);
@@ -2332,6 +2379,12 @@ export function subtotalLabelText(
 /* ------------------------------------------------------------------ */
 /* Local validation with click-to-fix locations                        */
 /* ------------------------------------------------------------------ */
+
+const ENGINE_LABEL_KEYS: Record<TableEngine, ModelMessageKey> = {
+  NATIVE: "reportDesigner.engineNative",
+  FLATTEN: "reportDesigner.engineFlatten",
+  DYNAMICJASPER: "reportDesigner.engineDynamicJasper",
+};
 
 export type LocalIssue = {
   code: string;
@@ -2446,10 +2499,13 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
     issues.push({ code: issue.code, severity: "error",
       property: "groups", message });
   }
-  // Table engine gate (mirror of the server validator): unknown
-  // engine and DynamicJasper+MERGE_ROWS fail closed, and an
-  // explicit NATIVE outside the native capability gate is an
-  // error naming the reasons — never a silent FLATTEN fallback.
+  // Table engine gate (mirror of the server validator): an
+  // unknown engine and an explicit NATIVE outside the native
+  // capability gate are errors naming the reasons — never a
+  // silent FLATTEN fallback. S12 findings are warnings: a
+  // legacy DynamicJasper table, mixed explicit engines and
+  // MERGE_ROWS overriding the authored engine still save and
+  // print through the one resolved lowering, never silently.
   // An absent engine is migration's call, not judged here.
   // S4: detail colSpan/rowSpan > 1 fail-closed at save in
   // every engine (no merged detail cell; header spans use
@@ -2481,10 +2537,16 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
           ...at, property: "table",
           message: modelT("reportDesigner.validateTableEngine") });
       }
-      if (engine === "DYNAMICJASPER"
+      if (engine === "DYNAMICJASPER") {
+        issues.push({ code: "REPORT_ENGINE_DEPRECATED",
+          severity: "warning", ...at, property: "table",
+          message: modelT(
+            "reportDesigner.validateEngineDeprecated") });
+      }
+      if (engine !== undefined && engine !== "FLATTEN"
           && groups.some((g) => g.displayMode === "MERGE_ROWS")) {
-        issues.push({ code: "TABLE_ENGINE_MERGE",
-          severity: "error", ...at, property: "table",
+        issues.push({ code: "REPORT_ENGINE_MERGE_FLATTEN",
+          severity: "warning", ...at, property: "table",
           message: modelT(
             "reportDesigner.validateTableEngineMerge") });
       }
@@ -2502,6 +2564,21 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
         }
       }
     }
+  }
+  const explicitEngines = new Set<string>();
+  for (const band of def.bands) {
+    for (const element of band.elements) {
+      if (element.type === "TABLE" && element.table?.engine) {
+        explicitEngines.add(element.table.engine);
+      }
+    }
+  }
+  if (explicitEngines.size > 1
+      && !groups.some((g) => g.displayMode === "MERGE_ROWS")) {
+    issues.push({ code: "REPORT_ENGINE_MIXED",
+      severity: "warning", property: "table",
+      message: modelT("reportDesigner.validateEngineMixed",
+        [modelT(ENGINE_LABEL_KEYS[resolveReportEngine(def)])]) });
   }
   for (const action of REPORT_PERMISSION_ACTIONS) {
     const groups = def.permissions?.[PERMISSION_GROUPS_KEY[action]];

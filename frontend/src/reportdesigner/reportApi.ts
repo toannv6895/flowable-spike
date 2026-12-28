@@ -161,29 +161,58 @@ export type ReportValidationIssue = {
   message: string;
 };
 
+/** Parse S12 non-blocking findings defensively: malformed
+ *  entries are dropped, never shown as fake warnings. */
+export function parseReportWarnings(
+  body: unknown,
+): ReportValidationIssue[] {
+  const warnings = (body as { warnings?: unknown })?.warnings;
+  if (!Array.isArray(warnings)) return [];
+  return warnings.flatMap((w) => {
+    const item = w as { code?: unknown; path?: unknown;
+      message?: unknown };
+    return typeof item?.code === "string"
+      ? [{ code: item.code,
+          path: typeof item.path === "string" ? item.path : "",
+          message: typeof item.message === "string"
+            ? item.message : "" }]
+      : [];
+  });
+}
+
+export type ReportSaveResult = {
+  version?: number;
+  status?: string;
+  warnings: ReportValidationIssue[];
+};
+
 /** Draft/publish lifecycle in the report store: designer save
  *  syncs the draft here so render-by-key/subreport see the same
- *  definition the designer saved; publish stamps a version. */
+ *  definition the designer saved; publish stamps a version.
+ *  Both return the server's S12 warnings (mixed/deprecated
+ *  table engine) so the override is shown, never silent. */
 export async function saveReportDraft(
   identity: Identity, definition: ReportDefinition,
-): Promise<{ version?: number; status?: string }> {
+): Promise<ReportSaveResult> {
   const response = await reportFetch(identity,
     `/definitions/${encodeURIComponent(definition.key)}/draft`, {
       method: "PUT", body: JSON.stringify({ definition }),
     });
-  return response.json() as Promise<{
-    version?: number; status?: string }>;
+  const body = await response.json() as {
+    version?: number; status?: string };
+  return { ...body, warnings: parseReportWarnings(body) };
 }
 
 export async function publishReport(
   identity: Identity, key: string,
-): Promise<{ version?: number; status?: string }> {
+): Promise<ReportSaveResult> {
   const response = await reportFetch(identity,
     `/definitions/${encodeURIComponent(key)}/publish`, {
       method: "POST", body: "{}",
     });
-  return response.json() as Promise<{
-    version?: number; status?: string }>;
+  const body = await response.json() as {
+    version?: number; status?: string };
+  return { ...body, warnings: parseReportWarnings(body) };
 }
 
 /** Stored per-report ACL. The definition's permissions block is
@@ -250,14 +279,16 @@ export async function fetchReportVersions(
 export async function validateReport(
   identity: Identity,
   definition: ReportDefinition,
-): Promise<{ valid: boolean; errors: ReportValidationIssue[] }> {
+): Promise<{ valid: boolean; errors: ReportValidationIssue[];
+  warnings: ReportValidationIssue[] }> {
   const response = await reportFetch(identity, "/validate", {
     method: "POST",
     body: JSON.stringify({ definition }),
   });
-  return response.json() as Promise<{
+  const body = await response.json() as {
     valid: boolean; errors: ReportValidationIssue[];
-  }>;
+  };
+  return { ...body, warnings: parseReportWarnings(body) };
 }
 
 export type ReportDatasetField = {

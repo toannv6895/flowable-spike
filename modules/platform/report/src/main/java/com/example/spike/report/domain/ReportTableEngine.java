@@ -185,6 +185,124 @@ public enum ReportTableEngine {
         return new Resolution(stamped, List.of(), Set.of());
     }
 
+    /**
+     * The definition as the one resolved lowering sees it (S12
+     * wiring): every table's {@code engine} stamped to
+     * {@link #resolveReportEngine}'s winner, so the compiler,
+     * renderer fill and JRXML export cannot lower two tables of
+     * one report two ways. Copy-on-write along the
+     * bands/elements/table path only; a definition whose tables
+     * already agree (absent counts as NATIVE, the
+     * {@link #ofTable} default) is returned as-is. The authored
+     * definition is never mutated — the override stays visible
+     * through the resolution findings, and an unknown engine
+     * value is left untouched for the validator to reject.
+     */
+    public static Map<String, Object> loweredDefinition(
+            Map<String, Object> definition) {
+        if (definition == null) {
+            return null;
+        }
+        ReportTableEngine winner =
+                resolveReportEngine(definition).engine();
+        List<Map<String, Object>> bands =
+                list(definition.get("bands"));
+        List<Map<String, Object>> loweredBands = null;
+        for (int bi = 0; bi < bands.size(); bi++) {
+            List<Map<String, Object>> elements =
+                    list(bands.get(bi).get("elements"));
+            List<Map<String, Object>> loweredElements =
+                    loweredElements(elements, winner);
+            if (loweredElements != null) {
+                if (loweredBands == null) {
+                    loweredBands = new ArrayList<>(bands);
+                }
+                Map<String, Object> band =
+                        new java.util.LinkedHashMap<>(
+                                bands.get(bi));
+                band.put("elements", loweredElements);
+                loweredBands.set(bi, band);
+            }
+        }
+        if (loweredBands == null) {
+            return definition;
+        }
+        Map<String, Object> lowered =
+                new java.util.LinkedHashMap<>(definition);
+        lowered.put("bands", loweredBands);
+        return lowered;
+    }
+
+    /** Stamped copy of {@code elements}, or null when every
+     *  table already lowers as {@code winner}. */
+    private static List<Map<String, Object>> loweredElements(
+            List<Map<String, Object>> elements,
+            ReportTableEngine winner) {
+        List<Map<String, Object>> out = null;
+        for (int i = 0; i < elements.size(); i++) {
+            Map<String, Object> element = elements.get(i);
+            Map<String, Object> lowered = null;
+            String type = str(element.get("type"));
+            if ("TABLE".equals(type)) {
+                Map<String, Object> table =
+                        map(element.get("table"));
+                Object raw = table.get("engine");
+                boolean known = raw == null || isEngine(raw);
+                boolean agrees = raw == null
+                        ? winner == NATIVE
+                        : winner.name().equals(
+                                String.valueOf(raw));
+                if (known && !agrees && !table.isEmpty()) {
+                    Map<String, Object> stampedTable =
+                            new java.util.LinkedHashMap<>(table);
+                    stampedTable.put("engine", winner.name());
+                    lowered = new java.util.LinkedHashMap<>(
+                            element);
+                    lowered.put("table", stampedTable);
+                }
+            } else if ("CONTAINER".equals(type)) {
+                // TABLE in a container is a validator error;
+                // stamp anyway so resolution and lowering can
+                // never disagree on a definition that reaches
+                // the compiler unvalidated.
+                Map<String, Object> container =
+                        map(element.get("container"));
+                String childKey = list(container.get("children"))
+                        .isEmpty() ? "elements" : "children";
+                List<Map<String, Object>> children =
+                        loweredElements(
+                                list(container.get(childKey)),
+                                winner);
+                if (children != null) {
+                    Map<String, Object> stampedContainer =
+                            new java.util.LinkedHashMap<>(
+                                    container);
+                    stampedContainer.put(childKey, children);
+                    lowered = new java.util.LinkedHashMap<>(
+                            element);
+                    lowered.put("container",
+                            stampedContainer);
+                }
+            }
+            if (lowered != null) {
+                if (out == null) {
+                    out = new ArrayList<>(elements);
+                }
+                out.set(i, lowered);
+            }
+        }
+        return out;
+    }
+
+    private static boolean isEngine(Object raw) {
+        for (ReportTableEngine engine : values()) {
+            if (engine.name().equals(String.valueOf(raw))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static ReportValidationError mixedFinding(
             Set<ReportTableEngine> explicit,
             ReportTableEngine winner) {

@@ -1387,15 +1387,23 @@ class ReportDynamicJasperEngineTest {
     }
 
     @Test
-    void mergeRowsFailsClosed() {
-        IllegalArgumentException error = assertThrows(
-                IllegalArgumentException.class,
-                () -> renderer.fill(
-                        withEngine(mergeDef(), "DYNAMICJASPER"),
-                        masterRows(2, 3), Map.of()));
-        assertTrue(error.getMessage().contains(
-                "REPORT_DYNAMICJASPER_UNSUPPORTED"),
-                error.getMessage());
+    void mergeRowsDynamicJasperLowersFlatten() throws Exception {
+        // S12: MERGE_ROWS over a legacy DYNAMICJASPER table
+        // resolves FLATTEN for the whole report with a finding
+        // — it no longer takes the DynamicJasper lowering
+        // (which has no dynamic rowspan) and no longer fails
+        // closed at render; the override is never silent.
+        Map<String, Object> def =
+                withEngine(mergeDef(), "DYNAMICJASPER");
+        JasperPrint print = renderer.fill(def,
+                masterRows(2, 3), Map.of());
+        assertTrue(print.getPages().size() >= 1);
+        assertTrue(new ReportDefinitionValidator()
+                        .warnings(def).stream().anyMatch(
+                                warning -> warning.code().equals(
+                                        "REPORT_ENGINE_"
+                                                + "MERGE_FLATTEN")),
+                "merge override must surface as a warning");
     }
 
     @Test

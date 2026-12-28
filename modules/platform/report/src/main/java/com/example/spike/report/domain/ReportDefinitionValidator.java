@@ -190,6 +190,20 @@ public final class ReportDefinitionValidator {
             ctx.error("REPORT_EMPTY", "$", "Định nghĩa báo cáo trống");
             return ctx.errors;
         }
+        // S13: shape against the canonical JSON Schema first,
+        // on the same path for save/render/export/import, then
+        // semantic checks. Shape errors lead the list; semantic
+        // diagnostics still follow (the semantic validator is
+        // defensive over malformed shapes, and partial
+        // definitions under semantic test keep their codes).
+        // Shape is checked on the migrated copy: every real
+        // path migrates before validating, so a legacy
+        // definition whose absent members migration stamps
+        // (engine, repeatHeader, layout) is shape-valid exactly
+        // where save/render/export accept it; unknown keys and
+        // wrong types survive migration and still fail.
+        ctx.errors.addAll(ReportSchemaShapeValidator.validate(
+                ReportFlowLayout.migrate(definition)));
         ctx.definitionKey = str(definition.get("key"));
         Object version = definition.get("schemaVersion");
         if (!(version instanceof Number n) || n.intValue() != SUPPORTED_SCHEMA_VERSION) {

@@ -671,6 +671,14 @@ public final class ReportFlowLayout {
         // choices and are never rewritten.
         boolean nativeSupported = ReportTableEngine
                 .nativeUnsupportedReasons(out).isEmpty();
+        // S12: an absent engine stamps the report's one
+        // resolved lowering, not the capability default alone:
+        // stamping NATIVE beside an explicit FLATTEN table
+        // would manufacture the mixed report resolution then
+        // has to override. Resolved on the authored shape,
+        // before any stamp below.
+        ReportTableEngine resolved = ReportTableEngine
+                .resolveReportEngine(out).engine();
         for (Map<String, Object> group : list(out.get("groups"))) {
             group.put("pageBreakPolicy",
                     effectivePolicy(out, group));
@@ -687,7 +695,8 @@ public final class ReportFlowLayout {
                     element.put("y", mm(y));
                 }
                 if ("TABLE".equals(str(element.get("type")))) {
-                    migrateTable(element, nativeSupported);
+                    migrateTable(element, nativeSupported,
+                            resolved);
                 }
             }
             // Grow to flow content, never shrink: a detail band
@@ -700,7 +709,8 @@ public final class ReportFlowLayout {
     }
 
     private static void migrateTable(Map<String, Object> element,
-                                     boolean nativeSupported) {
+                                     boolean nativeSupported,
+                                     ReportTableEngine resolved) {
         Map<String, Object> table = map(element.get("table"));
         if (table.isEmpty()) {
             return;
@@ -712,21 +722,38 @@ public final class ReportFlowLayout {
         // solver derives it from the bound field type, and
         // stamping a derived tier would freeze that derivation.
         // Native Jasper table is the default print path inside
-        // its capability gate. Stamp an absent engine explicitly
-        // (NATIVE when supported, FLATTEN when the component
-        // cannot express the definition) and re-stamp a
-        // default-NATIVE table mutated outside the gate to
-        // FLATTEN (S7); the validator still refuses an
-        // explicit NATIVE that reaches it without migration.
-        if (nativeSupported) {
-            table.putIfAbsent("engine", "NATIVE");
-        } else if (!"DYNAMICJASPER".equals(
-                str(table.get("engine")))) {
-            // Re-stamp (S7): absent or default-NATIVE outside
-            // the gate becomes explicit FLATTEN at save.
+        // its capability gate. Stamp an absent engine with the
+        // report's resolved lowering (S12: capability default
+        // when nothing explicit, the explicit winner when the
+        // report already chose) and re-stamp a default-NATIVE
+        // table mutated outside the gate to FLATTEN (S7); the
+        // validator still refuses an explicit NATIVE that
+        // reaches it without migration.
+        if (table.get("engine") == null) {
+            // Absent stamps the resolved lowering (S12),
+            // except DYNAMICJASPER: a legacy deprecated table
+            // must not conscript unauthored tables into the
+            // deprecated engine — absent follows the
+            // resolution at render and stamps cleanly if the
+            // legacy table is ever migrated away.
+            if (resolved != ReportTableEngine.DYNAMICJASPER) {
+                table.put("engine", resolved.name());
+            }
+        } else if (!nativeSupported
+                && "NATIVE".equals(str(table.get("engine")))) {
+            // Re-stamp (S7): default-NATIVE outside the gate
+            // becomes explicit FLATTEN at save. FLATTEN and
+            // DYNAMICJASPER are authored choices, never
+            // rewritten (a MERGE_ROWS + DYNAMICJASPER report
+            // keeps its finding and lowers FLATTEN).
             table.put("engine", "FLATTEN");
         }
         table.putIfAbsent("widthMode", "CONTENT");
+        // Schema-required (S13): absent repeatHeader already
+        // means repeat in every lowering; stamp it so a legacy
+        // definition migrates into the canonical shape instead
+        // of failing shape validation at save/render/export.
+        table.putIfAbsent("repeatHeader", true);
         Map<String, Object> style = new LinkedHashMap<>(
                 map(table.get("style")));
         style.putIfAbsent("borderPreset", "GRID");

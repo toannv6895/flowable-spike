@@ -562,7 +562,8 @@ describe("native gate order/dedup/fallback-all (FE QA 2026-12-27)", () => {
     expect(enginesOf(migrateFlowLayout(def))).toEqual([]);
   });
 
-  it("validateLocal: unknown engine and Dynamic+merge fail closed",
+  it("validateLocal: unknown engine fails closed, "
+    + "Dynamic+merge warns (S12 FLATTEN resolution)",
     () => {
       const unknown = gateDef();
       unknown.bands.find((b) => b.type === "DETAIL")!
@@ -577,8 +578,9 @@ describe("native gate order/dedup/fallback-all (FE QA 2026-12-27)", () => {
       dynamic.groups = [{ key: "g", field: "item",
         displayMode: "MERGE_ROWS" } as never];
       const mergeIssues = validateLocal(dynamic)
-        .filter((i) => i.code === "TABLE_ENGINE_MERGE");
+        .filter((i) => i.code === "REPORT_ENGINE_MERGE_FLATTEN");
       expect(mergeIssues).toHaveLength(1);
+      expect(mergeIssues[0].severity).toBe("warning");
       expect(mergeIssues[0].message).toContain("Dự phòng");
     });
 

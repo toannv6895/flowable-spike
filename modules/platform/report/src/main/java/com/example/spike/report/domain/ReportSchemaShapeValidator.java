@@ -38,6 +38,14 @@ import java.util.regex.Pattern;
  * {@code REPORT_SCHEMA_SHAPE} and a JSON path into the definition.
  * Shape errors are reported before semantic validation; this class
  * knows nothing about references, taint or geometry.
+ *
+ * <p>S13 wiring (2026-12-28): {@link ReportDefinitionValidator}
+ * runs {@link #validate(Map)} first on every save/render/export/
+ * import path. The canonical schema ships as the classpath
+ * resource {@code report/report-definition.schema.json}, a byte
+ * copy of {@code contracts/report/report-definition.schema.json}
+ * pinned equal by the S13 contract test, so the deployed jar
+ * validates against the same contract the FE types mirror.
  */
 public final class ReportSchemaShapeValidator {
 
@@ -59,6 +67,48 @@ public final class ReportSchemaShapeValidator {
     private static final int MAX_DEPTH = 64;
 
     private ReportSchemaShapeValidator() {
+    }
+
+    private static volatile Map<String, Object> canonical;
+
+    /** Canonical schema from the classpath resource, parsed
+     *  once. Fail-closed: a missing/corrupt resource is a shape
+     *  error on every definition, never a skipped check. */
+    public static Map<String, Object> canonicalSchema() {
+        Map<String, Object> schema = canonical;
+        if (schema == null) {
+            synchronized (ReportSchemaShapeValidator.class) {
+                schema = canonical;
+                if (schema == null) {
+                    schema = loadCanonicalSchema();
+                    canonical = schema;
+                }
+            }
+        }
+        return schema;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> loadCanonicalSchema() {
+        try (java.io.InputStream in =
+                ReportSchemaShapeValidator.class
+                        .getResourceAsStream(
+                                "/report/report-definition"
+                                        + ".schema.json")) {
+            if (in == null) {
+                return Map.of();
+            }
+            return new tools.jackson.databind.ObjectMapper()
+                    .readValue(in, Map.class);
+        } catch (java.io.IOException | RuntimeException e) {
+            return Map.of();
+        }
+    }
+
+    /** Shape-validate against the canonical schema. */
+    public static List<ReportValidationError> validate(
+            Map<String, Object> definition) {
+        return validate(definition, canonicalSchema());
     }
 
     public static List<ReportValidationError> validate(
@@ -259,8 +309,12 @@ public final class ReportSchemaShapeValidator {
             if (propertySchema.isEmpty()
                     && !properties.containsKey(key)) {
                 if (closed) {
+                    // Message never echoes the authored key
+                    // (diagnostics-do-not-echo rule); the path
+                    // carries it, as semantic unknown-key
+                    // errors do.
                     errors.add(error(path + "." + key,
-                            "Trường không thuộc schema: " + key));
+                            "Trường không thuộc schema"));
                 }
                 continue;
             }

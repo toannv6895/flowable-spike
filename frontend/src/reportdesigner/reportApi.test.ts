@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createEmptyReport } from "./designerModel";
 import {
   fetchPagelessRows, fetchReportDataset, parseReportDefinition,
-  parseReportVersions,
+  parseReportVersions, parseReportWarnings, saveReportDraft,
   renderReport, renderReportWithMeta, ReportApiError,
   validateReport,
 } from "./reportApi";
@@ -161,5 +161,38 @@ describe("parseReportVersions", () => {
     ]);
     expect(parseReportVersions(null)).toEqual([]);
     expect(parseReportVersions({})).toEqual([]);
+  });
+});
+
+describe("S12 warnings in save/validate responses", () => {
+  it("parseReportWarnings drops malformed entries", () => {
+    expect(parseReportWarnings({ warnings: [
+      { code: "REPORT_ENGINE_MIXED", path: "$.bands",
+        message: "mixed" },
+      { path: "$.bands" },
+      "junk",
+    ] })).toEqual([{
+      code: "REPORT_ENGINE_MIXED", path: "$.bands",
+      message: "mixed",
+    }]);
+    expect(parseReportWarnings({})).toEqual([]);
+    expect(parseReportWarnings(null)).toEqual([]);
+  });
+
+  it("saveReportDraft returns server warnings", async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify({
+        version: 2, status: "draft",
+        warnings: [{ code: "REPORT_ENGINE_DEPRECATED",
+          path: "$.bands[0].elements[0].table.engine",
+          message: "deprecated" }],
+      }), { status: 200,
+        headers: { "Content-Type": "application/json" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const saved = await saveReportDraft(identity,
+      createEmptyReport("invoice", "Hoa don"));
+    expect(saved.version).toBe(2);
+    expect(saved.warnings.map((warning) => warning.code))
+      .toEqual(["REPORT_ENGINE_DEPRECATED"]);
   });
 });

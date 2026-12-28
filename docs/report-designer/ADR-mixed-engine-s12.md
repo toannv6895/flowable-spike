@@ -1,9 +1,9 @@
 # ADR S12 — Mixed table engine: một lowering/report, DynamicJasper deprecated
 
 Ngày: 2026-12-28. Trạng thái: quyết định đã implement ở
-`ReportTableEngine.resolveReportEngine` + `ReportDefinitionValidator.warnings`;
-wiring vào renderer/migration là patch-request cho integrator (file ngoài
-cụm sở hữu của Dev A đợt S12–S16, xem §4).
+`ReportTableEngine.resolveReportEngine` + `ReportDefinitionValidator.warnings`
+và đã wiring vào renderer/compiler/JRXML/migration/designer (Dev A2,
+2026-12-28, xem §4).
 
 ## 1. Inventory hành vi trước S12 (đo trên main `2ba481ba`)
 
@@ -61,23 +61,33 @@ là lỗi `REPORT_TABLE_ENGINE` như cũ.
   DJ còn dùng = 0 trên tenant thật, hoặc một mốc cố định do Toàn chọn;
   chưa có số liệu tenant thật trong đợt này nên không tự đặt hạn.
 
-## 4. Patch-request wiring (integrator, file ngoài cụm Dev A)
+## 4. Wiring (Dev A2, 2026-12-28 — đã xong)
 
-Resolution + warnings đã có và có test; ba điểm gọi hiện tại cần chuyển
-sang `resolveReportEngine` để hành vi render/export/migrate khớp quyết
-định trên (hiện tại ca DJ-trộn và MERGE+DJ vẫn theo hành vi cũ ở §1):
-
-1. `JasperReportRenderer` (2 chỗ `uses(DYNAMICJASPER)` quyết định
-   compiler + fill rows): dùng `resolveReportEngine(...).engine() ==
-   DYNAMICJASPER`.
-2. `ReportJrxmlService.engineOf`: trả `resolveReportEngine(...).engine()`
-   thay cho chuỗi `uses()` DJ > NATIVE > FLATTEN.
-3. `ReportFlowLayout.migrateTable`: stamp bảng vắng engine theo engine
-   đã resolve của cả report (tránh stamp NATIVE cho bảng vắng trong
-   report explicit FLATTEN, tự tạo mixed).
-4. Nơi hiển thị validation (save/publish/designer): hiện thêm
-   `validator.warnings(...)` cạnh errors.
-
-Cho tới khi wiring xong, S12 ở trạng thái: quyết định + finding + designer
-ẩn DJ đã xong; render mixed NATIVE/FLATTEN vẫn hai lowering trong một
-design và MERGE+DJ vẫn đi DJ — ghi rõ, không báo Done cho phần wiring.
+1. `JasperReportRenderer`: quyết định DynamicJasper (compiler, fill
+   rows, crosstab guard) đọc `resolveReportEngine(...).engine()`;
+   MERGE+DJ không còn đi DJ. Fill/subreport nhận diện bảng native trên
+   `ReportTableEngine.loweredDefinition` (bản copy stamp mọi bảng theo
+   engine thắng) — bảng FLATTEN trong report resolve NATIVE nhận đủ
+   tham số dòng native, bảng NATIVE trong report resolve DJ không còn
+   đổi datasource chính sang dòng rỗng native.
+2. `JasperDesignCompiler.compile`: hạ trên `loweredDefinition`, nên
+   mixed NATIVE/FLATTEN là một lowering trong một design, không còn
+   hai lowering cạnh nhau. Definition tác giả không bị sửa; override
+   vẫn hiện qua finding.
+3. `ReportJrxmlService.engineOf`: trả engine đã resolve; export ghi
+   finding vào losses. File JRXML cũ khai engine theo chuỗi `uses()`
+   cũ (ví dụ MERGE+DJ khai DYNAMICJASPER) khi import sẽ nhận finding
+   tableEngine không khớp và không khôi phục definition — fail-closed
+   có chủ đích, xuất lại từ designer để lấy file đúng.
+4. `ReportFlowLayout.migrateTable` + mirror FE `migrateFlowLayout`:
+   bảng vắng engine stamp theo engine đã resolve của cả report, trừ
+   DYNAMICJASPER (bảng vắng không bị kéo vào engine deprecated; nó đi
+   theo resolution khi render). Re-stamp S7 (NATIVE ngoài gate →
+   FLATTEN) giữ nguyên; FLATTEN/DJ tác giả không bị viết lại.
+5. Warnings hiển thị: API validate/save/publish trả `warnings` cạnh
+   errors/kết quả lưu (save tính trên definition tác giả, trước
+   migration, để override không lặng); designer hiện toast cảnh báo
+   VI/EN khi lưu/phát hành và panel vấn đề local (mirror resolution)
+   hiện cảnh báo deprecated/mixed/merge-flatten ngay khi thiết kế.
+   DJ+MERGE_ROWS ở local validation chuyển từ error sang warning cho
+   khớp server (vẫn lưu/in được qua FLATTEN kèm cảnh báo).

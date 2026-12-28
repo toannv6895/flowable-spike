@@ -946,8 +946,15 @@ public final class JasperReportRenderer {
         // bands (title/page/summary/chart) print exactly once.
         // Masked fields are stripped from the copy as defence in
         // depth behind the compiler taint gate.
+        // S12: fill sees the same one lowering the compiler
+        // built — a FLATTEN table in a report resolving NATIVE
+        // needs its __native_rows_* parameter, and a NATIVE
+        // table in a report resolving DYNAMICJASPER must not
+        // switch the main datasource to the empty native row.
+        java.util.Map<String, Object> lowered =
+                ReportTableEngine.loweredDefinition(definition);
         java.util.Map<String, Object> nativeTable =
-                JasperDesignCompiler.nativeTableElement(definition);
+                JasperDesignCompiler.nativeTableElement(lowered);
         if (nativeTable != null) {
             java.util.List<java.util.Map<String, Object>> nativeRows =
                     new ArrayList<>();
@@ -976,7 +983,7 @@ public final class JasperReportRenderer {
             }
             for (java.util.Map<String, Object> table
                     : JasperDesignCompiler
-                            .nativeTableElements(definition)) {
+                            .nativeTableElements(lowered)) {
                 params.put(JasperDesignCompiler
                         .nativeRowsParameter(table), nativeRows);
             }
@@ -997,7 +1004,7 @@ public final class JasperReportRenderer {
                     rows == null || rows.isEmpty()
                             ? null : rows.get(0);
             for (String field : JasperDesignCompiler
-                    .nativeFirstRowFields(definition)) {
+                    .nativeFirstRowFields(lowered)) {
                 params.put(JasperDesignCompiler
                                 .nativeFirstRowParameter(field),
                         firstRow == null
@@ -1007,8 +1014,9 @@ public final class JasperReportRenderer {
                                 ? null : firstRow.get(field));
             }
         }
-        boolean dynamicJasper = ReportTableEngine.uses(definition,
-                ReportTableEngine.DYNAMICJASPER);
+        boolean dynamicJasper = ReportTableEngine
+                .resolveReportEngine(definition).engine()
+                == ReportTableEngine.DYNAMICJASPER;
         @SuppressWarnings("unchecked")
         Collection<Map<String, ?>> fillData = dynamicJasper
                 ? (Collection<Map<String, ?>>) (Collection<?>)
@@ -1393,8 +1401,12 @@ public final class JasperReportRenderer {
         // Content geometry is part of the compiled design: the
         // cache key carries the rounded profile, so two datasets
         // with different money magnitudes never share a layout.
-        boolean dynamicJasper = ReportTableEngine.uses(definition,
-                ReportTableEngine.DYNAMICJASPER);
+        // S12: MERGE_ROWS over a legacy DYNAMICJASPER table
+        // resolves FLATTEN — it must not silently take the
+        // DynamicJasper compiler (no dynamic rowspan there).
+        boolean dynamicJasper = ReportTableEngine
+                .resolveReportEngine(definition).engine()
+                == ReportTableEngine.DYNAMICJASPER;
         String cacheKey = compileCacheKey(definition, format,
                 maskedFieldKeys) + (asSubreport ? ":sub" : "")
                 + ":content=" + contentProfile
@@ -1587,8 +1599,9 @@ public final class JasperReportRenderer {
     private void guardDynamicJasperCrosstab(
             Map<String, Object> definition,
             List<Map<String, Object>> rows) {
-        if (!ReportTableEngine.uses(definition,
-                ReportTableEngine.DYNAMICJASPER)
+        if (ReportTableEngine.resolveReportEngine(definition)
+                        .engine()
+                        != ReportTableEngine.DYNAMICJASPER
                 || rows == null) {
             return;
         }
@@ -2205,9 +2218,13 @@ public final class JasperReportRenderer {
                     childParams.putAll(ReportFinalTotals.compute(
                             childDef, childRows, Map.of(),
                             childMasked));
+                    java.util.Map<String, Object> childLowered =
+                            ReportTableEngine
+                                    .loweredDefinition(childDef);
                     java.util.Map<String, Object> childNative =
                             JasperDesignCompiler
-                                    .nativeTableElement(childDef);
+                                    .nativeTableElement(
+                                            childLowered);
                     if (childNative != null) {
                         java.util.List<Map<String, Object>>
                                 nativeRows = new ArrayList<>();
@@ -2223,7 +2240,7 @@ public final class JasperReportRenderer {
                         for (Map<String, Object> table
                                 : JasperDesignCompiler
                                         .nativeTableElements(
-                                                childDef)) {
+                                                childLowered)) {
                             childParams.put(JasperDesignCompiler
                                     .nativeRowsParameter(table),
                                     nativeRows);
@@ -2233,7 +2250,8 @@ public final class JasperReportRenderer {
                                         || childRows.isEmpty()
                                         ? null : childRows.get(0);
                         for (String field : JasperDesignCompiler
-                                .nativeFirstRowFields(childDef)) {
+                                .nativeFirstRowFields(
+                                        childLowered)) {
                             childParams.put(JasperDesignCompiler
                                     .nativeFirstRowParameter(field),
                                     firstRow == null

@@ -199,9 +199,17 @@ public final class ReportJrxmlService {
             throw new JrxmlRefused(
                     "Tệp JRXML tạo ra không biên dịch được", e);
         }
+        List<String> losses = new ArrayList<>(
+                exportLosses(definition, engine));
+        // S12: an engine override is a stated loss of the
+        // export, never silent.
+        for (ReportValidationError finding : ReportTableEngine
+                .resolveReportEngine(definition).findings()) {
+            losses.add(finding.message());
+        }
         return new ExportResult(jrxml, engine.name(),
                 ReportContentHash.of(cleanedDefinition(definition)),
-                exportLosses(definition, engine));
+                List.copyOf(losses));
     }
 
     /**
@@ -310,16 +318,14 @@ public final class ReportJrxmlService {
     // Export internals
     // ---------------------------------------------------------------
 
+    /** S12: the exported file, its engine property and the
+     *  import check all read the one resolved lowering, the
+     *  same decision the renderer compiles with — never a
+     *  per-table {@code uses()} chain that disagrees with it
+     *  (MERGE_ROWS + DYNAMICJASPER exports FLATTEN). */
     private ReportTableEngine engineOf(Map<String, Object> definition) {
-        if (ReportTableEngine.uses(definition,
-                ReportTableEngine.DYNAMICJASPER)) {
-            return ReportTableEngine.DYNAMICJASPER;
-        }
-        if (ReportTableEngine.uses(definition,
-                ReportTableEngine.NATIVE)) {
-            return ReportTableEngine.NATIVE;
-        }
-        return ReportTableEngine.FLATTEN;
+        return ReportTableEngine.resolveReportEngine(definition)
+                .engine();
     }
 
     /**

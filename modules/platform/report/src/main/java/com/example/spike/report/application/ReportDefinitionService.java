@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 
 import com.example.spike.report.api.ReportAclEntry;
 import com.example.spike.report.api.ReportDefinitionPort;
+import com.example.spike.report.api.ReportValidationError;
 import com.example.spike.report.domain.ReportAclPolicy;
 import com.example.spike.report.domain.ReportContentHash;
 import com.example.spike.report.domain.ReportDefinitionValidator;
@@ -263,6 +264,18 @@ public class ReportDefinitionService implements ReportDefinitionPort {
                     "Định nghĩa báo cáo thiếu khoá hợp lệ", false);
         }
         return text;
+    }
+
+    /** Non-blocking S12 findings (mixed/deprecated table
+     *  engine) for the save/publish response: computed on the
+     *  definition as authored for save — migration may re-stamp
+     *  an authored NATIVE outside the gate, which must not make
+     *  the override silent — and on the stored definition for
+     *  publish. Warnings never block the lifecycle. */
+    public List<ReportValidationError> warnings(
+            Map<String, Object> definition) {
+        return new ReportDefinitionValidator()
+                .warnings(definition);
     }
 
     private static void validate(Map<String, Object> definition) {
