@@ -1344,6 +1344,28 @@ public final class ReportDefinitionValidator {
                                 path + ".spi.version",
                                 "Phiên bản phần tử SPI phải >= 1");
                     }
+                    // PAIRED28-C3 F3: bound aggregate/expression
+                    // and factor are validated like any other
+                    // expression (field refs, aggregate scope),
+                    // never trusted from spi.properties blindly.
+                    Map<String, Object> spiProps =
+                            map(spi.get("properties"));
+                    if (spiProps.get("expression") != null) {
+                        validateExpression(ctx,
+                                map(spiProps.get("expression")),
+                                path + ".spi.properties.expression",
+                                true, false, 0);
+                    }
+                    Object spiFactor = spiProps.get("factor");
+                    if (spiFactor != null
+                            && (!(spiFactor instanceof Number n)
+                                    || !Double.isFinite(
+                                            n.doubleValue())
+                                    || n.doubleValue() == 0d)) {
+                        ctx.error("REPORT_SPI_PROPS",
+                                path + ".spi.properties.factor",
+                                "Hệ số phần tử SPI không hợp lệ");
+                    }
                 }
             }
             case "SUBREPORT" -> validateSubreport(ctx, element, path);

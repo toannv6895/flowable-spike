@@ -493,6 +493,115 @@ public final class ReportTableSemantics {
         return out;
     }
 
+    // ---- column totals over computed columns (PAIRED28-C3 F2) ----
+
+    /**
+     * Aggregate argument for a column total. A footer/group-footer
+     * aggregate authored as {@code SUM(FIELD <columnKey>)} means
+     * "total of this column": when the column detail expression is
+     * computed (e.g. quantity x unit price on a borrowed system
+     * field key), the aggregate must run over the detail expression
+     * values, never over the raw field that happens to share the
+     * column key. Returns the argument to aggregate, or null when
+     * the aggregate has no argument.
+     */
+    public static Map<String, Object> columnTotalArgument(
+            Map<String, Object> column,
+            Map<String, Object> aggregate) {
+        if (aggregate == null || aggregate.isEmpty()) {
+            return null;
+        }
+        List<Map<String, Object>> args = list(aggregate.get("args"));
+        if (args.isEmpty()) {
+            return null;
+        }
+        Map<String, Object> arg = args.get(0);
+        Map<String, Object> detail = map(column == null ? null
+                : column.get("expression"));
+        if (!detail.isEmpty()
+                && "FIELD".equals(str(arg.get("kind")))
+                && str(arg.get("ref")) != null
+                && str(arg.get("ref")).equals(
+                        str(column.get("key")))
+                && !("FIELD".equals(str(detail.get("kind")))
+                        && str(arg.get("ref")).equals(
+                                str(detail.get("ref"))))) {
+            return detail;
+        }
+        return arg;
+    }
+
+    /** Aggregate expression with its argument normalised per
+     *  {@link #columnTotalArgument}; same map when already right. */
+    public static Map<String, Object> normalizedColumnTotal(
+            Map<String, Object> column,
+            Map<String, Object> aggregate) {
+        Map<String, Object> argument =
+                columnTotalArgument(column, aggregate);
+        if (argument == null
+                || argument == list(aggregate.get("args")).get(0)) {
+            return aggregate;
+        }
+        Map<String, Object> copy = new LinkedHashMap<>(aggregate);
+        List<Object> args = new ArrayList<>();
+        args.add(deepCopy(argument));
+        List<Map<String, Object>> rest =
+                list(aggregate.get("args"));
+        for (int i = 1; i < rest.size(); i++) {
+            args.add(deepCopy(rest.get(i)));
+        }
+        copy.put("args", args);
+        return copy;
+    }
+
+    /**
+     * Deep-copied definition whose column footer/group-footer
+     * aggregates run over the column detail expression (see
+     * {@link #columnTotalArgument}). Legacy definitions authored
+     * before the designer emitted the computed argument render the
+     * column total they display, not a raw-field sum. The authored
+     * definition is never mutated.
+     */
+    @SuppressWarnings("unchecked")
+    public static Map<String, Object> normalizeColumnTotals(
+            Map<String, Object> definition) {
+        if (definition == null) {
+            return null;
+        }
+        Map<String, Object> copy =
+                (Map<String, Object>) deepCopy(definition);
+        for (Map<String, Object> table : tables(copy)) {
+            for (Map<String, Object> column
+                    : list(tableSpec(table).get("columns"))) {
+                for (String prop : List.of("footerExpression",
+                        "groupFooterExpression")) {
+                    Map<String, Object> aggregate =
+                            map(column.get(prop));
+                    if (!aggregate.isEmpty()) {
+                        column.put(prop, normalizedColumnTotal(
+                                column, aggregate));
+                    }
+                }
+            }
+        }
+        return copy;
+    }
+
+    static Object deepCopy(Object value) {
+        if (value instanceof Map<?, ?> mapValue) {
+            Map<String, Object> copy = new LinkedHashMap<>();
+            mapValue.forEach((k, v) -> copy.put(
+                    String.valueOf(k), deepCopy(v)));
+            return copy;
+        }
+        if (value instanceof List<?> listValue) {
+            List<Object> copy = new ArrayList<>();
+            listValue.forEach(item -> copy.add(deepCopy(item)));
+            return copy;
+        }
+        return value;
+    }
+
     @SuppressWarnings("unchecked")
     static Map<String, Object> map(Object value) {
         return value instanceof Map

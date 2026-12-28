@@ -356,6 +356,10 @@ public final class DynamicJasperReportCompiler {
             Map<String, Map<String, ReportContentProfile
                     .ColumnContent>> contentProfile,
             int outermostGroupCount) throws JRException {
+        // PAIRED28-C3 F2: same column-total normalisation as the
+        // native compiler (computed column detail expression).
+        definition = ReportTableSemantics
+                .normalizeColumnTotals(definition);
         Set<String> masked = maskedFieldKeys == null
                 ? Set.of() : maskedFieldKeys;
         String localeTag = str(definition.get("locale"));

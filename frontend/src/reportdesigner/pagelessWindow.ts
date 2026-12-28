@@ -3,6 +3,7 @@ import { liveArray, modelT } from "./messages/modelT";
 import { modelMessages } from "./messages/modelMessages";
 import type { DatasetField, Expression } from "./reportTypes";
 import { aggregateDecimal, formatDecimalPattern } from "./decimal";
+import { evalRowValue } from "./columnLayout";
 
 /** Pure windowing/filter/footer math for the pageless (continuous scroll)
  * viewer. Kept free of React/DOM so the large-data behaviour (bounded DOM
@@ -103,6 +104,7 @@ export function pagelessFooterValue(
   rows: number[],
   valueOf: (field: DatasetField, row: number) => string,
   locale = intlLocale(),
+  detailExpression?: Expression,
 ): string {
   const expr = footerExpression;
   if (!expr?.function) return "";
@@ -110,16 +112,37 @@ export function pagelessFooterValue(
     return new Intl.NumberFormat(locale).format(rows.length);
   }
   const field = fields.find((f) => f.key === expr.args?.[0]?.ref);
-  if (!field || rows.length === 0) return "—";
+  // PAIRED28-C3 F2: computed column total aggregates the detail
+  // expression; legacy SUM(FIELD columnKey) included.
+  const arg = expr.args?.[0];
+  const effectiveArg = arg && detailExpression
+      && detailExpression.kind !== "FIELD"
+      && (arg.kind !== "FIELD" || !field
+        || detailExpression.ref !== arg.ref)
+    ? (arg.kind === "FIELD" ? detailExpression : arg)
+    : arg;
+  if (rows.length === 0) return "—";
+  if (!field && effectiveArg?.kind === "FIELD") return "—";
   // Tong mau tren truong nhay cam: che, khong hien 0 gay hieu
   // nham la tong that bang khong.
-  if (field.sensitive) return "•••";
+  if (field?.sensitive) return "•••";
   // S10 exact decimal footer (no float round-trip).
   const kind = expr.function === "SUM" ? "SUM"
     : expr.function === "AVERAGE" ? "AVERAGE"
       : expr.function === "MIN" ? "MIN" : "MAX";
   const value = aggregateDecimal(
-    rows.map((row) => sampleNumeric(field, row, valueOf)), kind);
+    rows.map((row) => {
+      if (!effectiveArg || effectiveArg.kind === "FIELD") {
+        return field ? sampleNumeric(field, row, valueOf) : "0";
+      }
+      const record: Record<string, unknown> = {};
+      for (const f of fields) {
+        record[f.key] = Number(sampleNumeric(f, row, valueOf));
+      }
+      const evaluated = evalRowValue(effectiveArg, record);
+      return typeof evaluated === "number"
+        ? String(evaluated) : "0";
+    }), kind);
   if (value === null) return "—";
   return locale.startsWith("en")
     ? formatDecimalLocale(value, locale)

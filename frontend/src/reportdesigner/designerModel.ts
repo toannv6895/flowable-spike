@@ -219,10 +219,10 @@ export function defaultElement(
     case "SPI": {
       const numeric = def.dataset.fields.filter((f) =>
         (f.type === "NUMBER" || f.type === "MONEY") && !f.sensitive);
-      const footerSum = def.bands.flatMap((b) => b.elements)
+      const footerColumn = def.bands.flatMap((b) => b.elements)
         .flatMap((e) => e.table?.columns ?? [])
-        .find((c) => c.footerExpression?.function === "SUM"
-          && numeric.some((f) => f.key === c.key))?.key;
+        .find((c) => c.footerExpression?.function === "SUM");
+      const footerSum = footerColumn?.key;
       const totalLike = numeric.find((f) =>
         /(tong|total|thanh|payable|amount|cong)/i.test(
           normalizeSearch(`${f.key} ${f.label}`)))?.key;
@@ -232,6 +232,15 @@ export function defaultElement(
         ...base, width: w(150), height: mm(8),
         spi: { key: "amount-words-vi", version: 1,
           properties: { field,
+            // PAIRED28-C3 F3: bind the table grand total
+            // expression itself (computed column included),
+            // not one raw numeric field.
+            ...(footerColumn
+              ? {
+                  expression: normalizedFooterExpression(
+                    footerColumn),
+                }
+              : {}),
             suffix: modelT("reportDesigner.amountWordsSuffix") } },
       };
     }
@@ -1126,6 +1135,62 @@ export function aggregateLabel(key: string): string | undefined {
 export const AGGREGATE_LABEL: Record<string, string> = liveRecord(
   Object.keys(AGGREGATE_KEYS),
   (key) => aggregateLabel(key) ?? key);
+
+/** PAIRED28-C3 F2: a column total aggregates the column detail
+ * expression values (quantity x unit price), never the raw field
+ * that happens to share the column key. */
+export function columnTotalExpression(
+  column: TableColumn, aggregate: Aggregate,
+): Expression {
+  return {
+    kind: "FUNCTION", function: aggregate,
+    args: [structuredClone(column.expression)],
+  };
+}
+
+/** Footer aggregate with a legacy SUM(FIELD columnKey) argument
+ * normalised to the computed detail expression. */
+export function normalizedFooterExpression(
+  column: TableColumn,
+): Expression | undefined {
+  const footer = column.footerExpression;
+  if (!footer?.function) return footer;
+  const arg = footer.args?.[0];
+  if (arg?.kind === "FIELD" && arg.ref === column.key
+      && !(column.expression.kind === "FIELD"
+        && column.expression.ref === column.key)) {
+    return columnTotalExpression(
+      column, footer.function as Aggregate);
+  }
+  return footer;
+}
+
+/** Column patch for an fx edit: existing totals follow the new
+ * detail expression instead of keeping a stale/raw argument. */
+export function withColumnExpression(
+  column: TableColumn, expression: Expression,
+): Partial<TableColumn> {
+  const retotal = (
+    total: Expression | undefined,
+  ): Expression | undefined => total?.function
+    ? {
+        kind: "FUNCTION", function: total.function,
+        args: [structuredClone(expression)],
+      }
+    : total;
+  return {
+    expression,
+    ...(column.footerExpression
+      ? { footerExpression: retotal(column.footerExpression) }
+      : {}),
+    ...(column.groupFooterExpression
+      ? {
+          groupFooterExpression:
+            retotal(column.groupFooterExpression),
+        }
+      : {}),
+  };
+}
 
 export type FunctionCatalogEntry = {
   key: string; label: string; description: string; type: string;
@@ -2112,15 +2177,11 @@ export function addTotal(
     column.key === total.fieldKey ? {
       ...column,
       ...(total.scope === "GRAND" ? {
-        footerExpression: {
-          kind: "FUNCTION" as const, function: total.aggregate,
-          args: [{ kind: "FIELD" as const, ref: total.fieldKey }],
-        },
+        footerExpression:
+          columnTotalExpression(column, total.aggregate),
       } : {
-        groupFooterExpression: {
-          kind: "FUNCTION" as const, function: total.aggregate,
-          args: [{ kind: "FIELD" as const, ref: total.fieldKey }],
-        },
+        groupFooterExpression:
+          columnTotalExpression(column, total.aggregate),
       }),
     } : column);
   const firstTotal = columns.findIndex((c) =>
@@ -2218,11 +2279,8 @@ function applyAddTableWizard(
           (t) => t.fieldKey === column.key);
         return total ? {
           ...column,
-          groupFooterExpression: {
-            kind: "FUNCTION" as const,
-            function: total.aggregate,
-            args: [{ kind: "FIELD" as const, ref: total.fieldKey }],
-          },
+          groupFooterExpression:
+            columnTotalExpression(column, total.aggregate),
         } : column;
       }),
       groupFooterLabel: table.table.groupFooterLabel ?? {

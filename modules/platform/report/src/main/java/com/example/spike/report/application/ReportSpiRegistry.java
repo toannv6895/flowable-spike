@@ -119,6 +119,10 @@ public class ReportSpiRegistry {
                         "suffix", Map.of("type", "STRING",
                                 "required", false),
                         "scope", Map.of("type", "STRING",
+                                "required", false),
+                        "expression", Map.of("type", "EXPRESSION",
+                                "required", false),
+                        "factor", Map.of("type", "NUMBER",
                                 "required", false)),
                 null, "system", "system");
         memory.put(id(builtin.key(), builtin.version()),
@@ -393,9 +397,31 @@ public class ReportSpiRegistry {
                 ? (Map<String, Object>) raw : Map.of();
         String field = String.valueOf(
                 properties.getOrDefault("field", ""));
-        if (!field.matches("[A-Za-z][A-Za-z0-9_]{0,63}")) {
+        // PAIRED28-C3 F3: amount-words may bind an aggregate /
+        // computed expression (e.g. SUM(quantity x unit price))
+        // instead of one raw field, with an optional factor
+        // (e.g. 1.1 for a VAT-inclusive payable total). The
+        // expression is allowlist-checked here and aggregates
+        // lower to synthetic variables, so masking/dependency
+        // analysis sees every field it reads.
+        Map<String, Object> boundExpression =
+                properties.get("expression") instanceof Map<?, ?> rawExpr
+                        ? (Map<String, Object>) rawExpr : null;
+        if (boundExpression == null
+                && !field.matches("[A-Za-z][A-Za-z0-9_]{0,63}")) {
             throw new IllegalArgumentException(
                     "Phần tử SPI thiếu trường dữ liệu hợp lệ");
+        }
+        Object factorRaw = properties.get("factor");
+        double factor = 1d;
+        if (factorRaw != null) {
+            if (!(factorRaw instanceof Number number)
+                    || !Double.isFinite(number.doubleValue())
+                    || number.doubleValue() == 0d) {
+                throw new IllegalArgumentException(
+                        "Hệ số phần tử SPI không hợp lệ");
+            }
+            factor = number.doubleValue();
         }
         // Amount-words semantics (integrator, parity28 merge):
         // the element reads the TOTAL by default in aggregate
@@ -420,31 +446,24 @@ public class ReportSpiRegistry {
                         || "TITLE".equals(bandType)
                         || "GROUP_FOOTER".equals(bandType);
         Map<String, Object> amountArg;
-        if (total) {
-            String elementKey = String.valueOf(
-                    element.getOrDefault("key", "spi"))
-                    .replaceAll("[^A-Za-z0-9_]", "_");
-            String variableKey = "spiTotal_" + elementKey;
-            Map<String, Object> variable = new LinkedHashMap<>();
-            variable.put("key", variableKey);
-            variable.put("calculation", "SUM");
-            if ("GROUP_FOOTER".equals(bandType)
-                    && band.get("groupKey") != null) {
-                variable.put("resetScope", "GROUP");
-                variable.put("resetGroup",
-                        String.valueOf(band.get("groupKey")));
-                variable.put("evaluationTime", "GROUP");
-            } else {
-                variable.put("resetScope", "REPORT");
-                variable.put("evaluationTime", "REPORT");
-            }
-            variable.put("expression", Map.of("kind", "FIELD",
-                    "ref", field));
-            syntheticVariables.add(variable);
-            amountArg = Map.of("kind", "VARIABLE",
-                    "ref", variableKey);
+        if (boundExpression != null) {
+            amountArg = expandAmountExpression(boundExpression,
+                    element, band, bandType, total,
+                    syntheticVariables);
+        } else if (total) {
+            amountArg = syntheticTotal(element, band, bandType,
+                    "SUM",
+                    Map.of("kind", "FIELD", "ref", field),
+                    syntheticVariables, "");
         } else {
             amountArg = Map.of("kind", "FIELD", "ref", field);
+        }
+        if (factor != 1d) {
+            amountArg = Map.of("kind", "BINARY",
+                    "operator", "MULTIPLY",
+                    "args", List.of(amountArg,
+                            Map.of("kind", "LITERAL",
+                                    "value", factor)));
         }
         Map<String, Object> words = Map.of("kind", "FUNCTION",
                 "function", descriptor.binding(),
@@ -462,5 +481,143 @@ public class ReportSpiRegistry {
         expanded.put("type", "FIELD");
         expanded.put("expression", expression);
         return expanded;
+    }
+
+    /** Synthetic SUM/COUNT/... variable for one aggregate. */
+    private Map<String, Object> syntheticTotal(
+            Map<String, Object> element, Map<String, Object> band,
+            String bandType, String calculation,
+            Map<String, Object> rowExpression,
+            List<Object> syntheticVariables, String suffix) {
+        String elementKey = String.valueOf(
+                element.getOrDefault("key", "spi"))
+                .replaceAll("[^A-Za-z0-9_]", "_");
+        String variableKey = "spiTotal_" + elementKey + suffix;
+        Map<String, Object> variable = new LinkedHashMap<>();
+        variable.put("key", variableKey);
+        variable.put("calculation", calculation);
+        if ("GROUP_FOOTER".equals(bandType)
+                && band.get("groupKey") != null) {
+            variable.put("resetScope", "GROUP");
+            variable.put("resetGroup",
+                    String.valueOf(band.get("groupKey")));
+            variable.put("evaluationTime", "GROUP");
+        } else {
+            variable.put("resetScope", "REPORT");
+            variable.put("evaluationTime", "REPORT");
+        }
+        variable.put("expression", rowExpression);
+        syntheticVariables.add(variable);
+        return Map.of("kind", "VARIABLE", "ref", variableKey);
+    }
+
+    /**
+     * Allowlisted amount expression: FIELD / numeric LITERAL /
+     * arithmetic BINARY / aggregate FUNCTION over a row
+     * expression. Aggregates become synthetic variables; anything
+     * else refuses fail-closed. A plain row expression in a total
+     * band is summed (same semantics as the raw-field binding).
+     */
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> expandAmountExpression(
+            Map<String, Object> expr, Map<String, Object> element,
+            Map<String, Object> band, String bandType,
+            boolean total, List<Object> syntheticVariables) {
+        int[] counter = {0};
+        boolean[] sawAggregate = {false};
+        Map<String, Object> expanded = expandAmountNode(expr,
+                element, band, bandType, syntheticVariables,
+                counter, sawAggregate, false);
+        if (!sawAggregate[0] && total) {
+            return syntheticTotal(element, band, bandType, "SUM",
+                    expanded, syntheticVariables, "");
+        }
+        if (sawAggregate[0] && !total) {
+            throw new IllegalArgumentException(
+                    "Biểu thức tổng của phần tử SPI phải đặt ở "
+                            + "dải tổng kết");
+        }
+        return expanded;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> expandAmountNode(
+            Map<String, Object> expr, Map<String, Object> element,
+            Map<String, Object> band, String bandType,
+            List<Object> syntheticVariables, int[] counter,
+            boolean[] sawAggregate, boolean insideAggregate) {
+        String kind = String.valueOf(expr.getOrDefault("kind", ""));
+        switch (kind) {
+            case "FIELD" -> {
+                String ref = String.valueOf(
+                        expr.getOrDefault("ref", ""));
+                if (!ref.matches("[A-Za-z][A-Za-z0-9_]{0,63}")) {
+                    throw new IllegalArgumentException(
+                            "Biểu thức phần tử SPI có trường "
+                                    + "không hợp lệ: " + ref);
+                }
+                return Map.of("kind", "FIELD", "ref", ref);
+            }
+            case "LITERAL" -> {
+                if (!(expr.get("value") instanceof Number number)
+                        || !Double.isFinite(number.doubleValue())) {
+                    throw new IllegalArgumentException(
+                            "Biểu thức phần tử SPI chỉ nhận "
+                                    + "hằng số");
+                }
+                return Map.of("kind", "LITERAL",
+                        "value", number);
+            }
+            case "BINARY" -> {
+                String operator = String.valueOf(
+                        expr.getOrDefault("operator", ""));
+                if (!java.util.Set.of("ADD", "SUBTRACT",
+                        "MULTIPLY", "DIVIDE").contains(operator)
+                        || !(expr.get("args") instanceof List<?> args)
+                        || args.size() != 2) {
+                    throw new IllegalArgumentException(
+                            "Biểu thức phần tử SPI có phép tính "
+                                    + "không hỗ trợ: " + operator);
+                }
+                return Map.of("kind", "BINARY",
+                        "operator", operator,
+                        "args", List.of(
+                                expandAmountNode(
+                                        (Map<String, Object>) args.get(0),
+                                        element, band, bandType,
+                                        syntheticVariables, counter,
+                                        sawAggregate, insideAggregate),
+                                expandAmountNode(
+                                        (Map<String, Object>) args.get(1),
+                                        element, band, bandType,
+                                        syntheticVariables, counter,
+                                        sawAggregate, insideAggregate)));
+            }
+            case "FUNCTION" -> {
+                String function = String.valueOf(
+                        expr.getOrDefault("function", ""));
+                if (insideAggregate
+                        || !java.util.Set.of("SUM", "COUNT",
+                                "AVERAGE", "MIN", "MAX")
+                                .contains(function)
+                        || !(expr.get("args") instanceof List<?> args)
+                        || args.size() != 1) {
+                    throw new IllegalArgumentException(
+                            "Biểu thức phần tử SPI có hàm không "
+                                    + "hỗ trợ: " + function);
+                }
+                sawAggregate[0] = true;
+                Map<String, Object> row = expandAmountNode(
+                        (Map<String, Object>) args.get(0),
+                        element, band, bandType, syntheticVariables,
+                        counter, sawAggregate, true);
+                counter[0] += 1;
+                return syntheticTotal(element, band, bandType,
+                        function, row, syntheticVariables,
+                        counter[0] == 1 ? "" : "_" + counter[0]);
+            }
+            default -> throw new IllegalArgumentException(
+                    "Biểu thức phần tử SPI không hỗ trợ: " + kind);
+        }
     }
 }

@@ -607,8 +607,13 @@ function aggregateForProfile(
   rows: Record<string, unknown>[],
 ): number | undefined {
   const fn = expr?.kind === "FUNCTION" ? expr.function : "SUM";
-  const arg = expr?.kind === "FUNCTION" && expr.args?.[0]
+  // PAIRED28-C3 F2: legacy SUM(FIELD columnKey) on a computed
+  // column aggregates the detail expression values.
+  const rawArg = expr?.kind === "FUNCTION" && expr.args?.[0]
     ? expr.args[0] : detail;
+  const arg = rawArg.kind === "FIELD"
+      && detail.kind !== "FIELD"
+    ? detail : rawArg;
   const values: number[] = [];
   for (const row of rows) {
     const v = evalRowValue(arg, row, {});

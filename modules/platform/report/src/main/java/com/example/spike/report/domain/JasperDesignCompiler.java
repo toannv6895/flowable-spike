@@ -286,8 +286,12 @@ public final class JasperDesignCompiler {
         // which never reaches this compiler as DynamicJasper)
         // lower every table as the resolved winner; the
         // authored definition and its findings stay untouched.
+        // PAIRED28-C3 F2: column totals over computed columns
+        // aggregate the detail expression, not the raw field
+        // sharing the column key (legacy SUM(FIELD key) shape).
         definition = ReportTableEngine.loweredDefinition(
-                definition);
+                ReportTableSemantics.normalizeColumnTotals(
+                        definition));
         ReportDependencyGraph graph = ReportDependencyGraph.build(definition);
         if (!graph.cycle().isEmpty()) {
             throw new IllegalStateException("REPORT_DEPENDENCY_CYCLE: "
@@ -3522,13 +3526,18 @@ public final class JasperDesignCompiler {
         Map<String, Object> authored =
                 map(column.get("footerExpression"));
         if (!authored.isEmpty()) {
-            return authored;
+            return ReportTableSemantics.normalizedColumnTotal(
+                    column, authored);
         }
-        String ref = str(map(column.get("expression")).get("ref"));
+        Map<String, Object> detail =
+                map(column.get("expression"));
+        if (!detail.isEmpty()) {
+            return Map.of("kind", "FUNCTION", "function", "SUM",
+                    "args", List.of(detail));
+        }
         return Map.of("kind", "FUNCTION", "function", "SUM",
                 "args", List.of(Map.of("kind", "FIELD",
-                        "ref", ref == null
-                                ? str(column.get("key")) : ref)));
+                        "ref", str(column.get("key")))));
     }
 
     private String footerVariable(Ctx ctx, Map<String, Object> aggregate,

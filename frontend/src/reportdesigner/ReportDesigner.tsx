@@ -37,7 +37,8 @@ import {
   setPagelessEnabled,
   removeElements, removeTotal, resetElementStyle, resizeElement,
   resizeTablesForPage,
-  effectiveGroupPageBreakPolicy, patchVariable, sampleValue,
+  effectiveGroupPageBreakPolicy, normalizedFooterExpression,
+  patchVariable, sampleValue, withColumnExpression,
   subtotalLabelText,
   setDynamicColumn, setGroupDisplayMode, setGroups,
   setPermissionGroups, setStaticImage, snapRect,
@@ -105,7 +106,7 @@ import {
 import {
   addColumnGroup, cellClassOf, columnContentMinMm,
   contentProfileFromRows, effectiveAlign, fitFontSizePt, groupRowCells,
-  isFormattedValueColumn, layoutPercents,
+  evalRowValue, isFormattedValueColumn, layoutPercents,
   moveColumnGroup, removeColumnGroup, setColumnWidth,
   solveTableLayout, updateColumnGroup,
 } from "./columnLayout";
@@ -242,16 +243,28 @@ const ELEMENT_ICON: Record<ElementType, React.ReactNode> = {
 const HANDLES: ResizeHandle[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
 
 function footerSample(def: ReportDefinition, column: {
-  label: string; footerExpression?: Expression;
+  key: string; label: string; expression: Expression;
+  footerExpression?: Expression;
+  groupFooterExpression?: Expression;
 }): string {
-  const expr = column.footerExpression;
+  // PAIRED28-C3 F2: sample total over the column detail
+  // expression values, not the raw field sharing the key.
+  const expr = normalizedFooterExpression(
+    column as Parameters<typeof normalizedFooterExpression>[0])
+    ?? column.groupFooterExpression;
   if (!expr?.function) return "";
-  const field = def.dataset.fields.find(
-    (f) => f.key === expr.args?.[0]?.ref);
   if (expr.function === "COUNT") return "3";
-  if (!field) return "";
-  const values = [0, 1, 2].map((row) =>
-    Number(sampleValue(field, row).replace(/\./g, "").replace(",", ".")) || 0);
+  const arg = expr.args?.[0];
+  if (!arg) return "";
+  const values = [0, 1, 2].map((row) => {
+    const record: Record<string, unknown> = {};
+    for (const f of def.dataset.fields) {
+      record[f.key] = Number(sampleValue(f, row)
+        .replace(/\./g, "").replace(",", ".")) || 0;
+    }
+    const value = evalRowValue(arg, record);
+    return typeof value === "number" ? value : 0;
+  });
   const value = expr.function === "SUM" ? values.reduce((a, b) => a + b, 0)
     : expr.function === "AVERAGE"
       ? values.reduce((a, b) => a + b, 0) / values.length
@@ -4494,7 +4507,7 @@ export default function ReportDesigner({
                   {fxButton(t("reportTable.columnExpression"),
                     selected.expression,
                     (expr) => expr && patchColumn(selectedIndex,
-                      { expression: expr }))}
+                      withColumnExpression(selected, expr)))}
                 </div>
                 <div className="rd-column-meta">
                   <span title={fieldLabel(value,
@@ -5136,19 +5149,91 @@ export default function ReportDesigner({
                   <Select size="small" className="rd-grow" showSearch
                     optionFilterProp="label" disabled={locked}
                     aria-label={t('reportDesigner.amountWordsField')}
-                    value={typeof primary.spi?.properties?.field === "string"
-                      ? primary.spi.properties.field : undefined}
+                    value={primary.spi?.properties?.expression
+                      ? `total:${String(
+                          primary.spi.properties.field ?? "")}`
+                      : typeof primary.spi?.properties?.field
+                          === "string"
+                        ? primary.spi.properties.field : undefined}
                     placeholder={t('reportDesigner.chooseField')}
-                    options={value.dataset.fields
-                      .filter((f) => (f.type === "NUMBER"
-                        || f.type === "MONEY") && !f.sensitive)
-                      .map((f) => ({ value: f.key, label: fieldDisplayLabel(f) }))}
-                    onChange={(field) => patchPrimary({
-                      spi: { key: primary.spi?.key ?? "amount-words-vi",
-                        version: primary.spi?.version ?? 1,
-                        properties: { ...primary.spi?.properties,
-                          field } },
-                    })} />
+                    options={[
+                      // PAIRED28-C3 F3: table grand totals
+                      // (aggregate over the computed column)
+                      // are bindable, not only raw fields.
+                      ...value.bands.flatMap((b) => b.elements)
+                        .flatMap((e) => e.table?.columns ?? [])
+                        .filter((c) => c.footerExpression
+                          ?.function === "SUM")
+                        .map((c) => ({
+                          value: `total:${c.key}`,
+                          label: t(
+                            'reportDesigner.amountWordsTotalOption',
+                            [c.label]),
+                        })),
+                      ...value.dataset.fields
+                        .filter((f) => (f.type === "NUMBER"
+                          || f.type === "MONEY") && !f.sensitive)
+                        .map((f) => ({
+                          value: f.key,
+                          label: fieldDisplayLabel(f),
+                        })),
+                    ]}
+                    onChange={(selected: string) => {
+                      const totalColumn = selected
+                        .startsWith("total:")
+                        ? value.bands.flatMap((b) => b.elements)
+                            .flatMap((e) => e.table?.columns ?? [])
+                            .find((c) => c.key
+                              === selected.slice(6))
+                        : undefined;
+                      patchPrimary({
+                        spi: {
+                          key: primary.spi?.key
+                            ?? "amount-words-vi",
+                          version: primary.spi?.version ?? 1,
+                          properties: {
+                            ...primary.spi?.properties,
+                            field: totalColumn
+                              ? totalColumn.key : selected,
+                            expression: totalColumn
+                              ? normalizedFooterExpression(
+                                  totalColumn)
+                              : undefined,
+                          },
+                        },
+                      });
+                    }} />
+                ))}
+                {propRow(t('reportDesigner.amountWordsFactor'), (
+                  <Input size="small" className="rd-grow"
+                    disabled={locked} inputMode="decimal"
+                    aria-label={t('reportDesigner.amountWordsFactor')}
+                    placeholder="1"
+                    value={typeof primary.spi?.properties?.factor
+                        === "number"
+                      ? String(primary.spi.properties.factor)
+                          .replace(".", ",")
+                      : ""}
+                    onChange={(e) => {
+                      const raw = e.target.value.trim()
+                        .replace(",", ".");
+                      const factor = raw === "" ? undefined
+                        : Number(raw);
+                      if (factor !== undefined
+                          && (!Number.isFinite(factor)
+                            || factor === 0)) return;
+                      patchPrimary({
+                        spi: {
+                          key: primary.spi?.key
+                            ?? "amount-words-vi",
+                          version: primary.spi?.version ?? 1,
+                          properties: {
+                            ...primary.spi?.properties,
+                            factor,
+                          },
+                        },
+                      }, `spi-factor:${primary.key}`);
+                    }} />
                 ))}
                 {propRow(t('reportDesigner.amountWordsSuffixLabel'), (
                   <Input size="small" className="rd-grow"

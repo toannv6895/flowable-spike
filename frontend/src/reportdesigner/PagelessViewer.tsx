@@ -1889,7 +1889,8 @@ export default function PagelessViewer({ value, parameters = {},
                           tTotals[leaf.key])
                       : pagelessFooterValue(fields,
                         leaf.column.footerExpression, sampleRows,
-                        (f, row) => sampleValue(f, row))
+                        (f, row) => sampleValue(f, row),
+                        undefined, leaf.column.expression)
                     : leafIdx === 0 && footerSpan === 0
                       ? table?.footerLabel?.text
                         ?? t('reportPanels.pagelessGrandTotal') : "";

@@ -16,6 +16,7 @@ import java.util.regex.Pattern;
 
 import com.example.spike.report.domain.ReportParameterPolicy;
 import com.example.spike.report.domain.ReportGroupMerge;
+import com.example.spike.report.domain.ReportExpressionEvaluator;
 import com.example.spike.report.domain.ReportTableSemantics;
 
 import com.example.spike.recordmodel.api.FieldDef;
@@ -1351,7 +1352,8 @@ public final class ReportDatasetResolver {
     }
 
     private record FooterTotal(String columnKey, String function,
-                               String fieldKey) {
+                               String fieldKey,
+                               Map<String, Object> argument) {
     }
 
     /**
@@ -1378,9 +1380,10 @@ public final class ReportDatasetResolver {
         for (FooterTotal total : wanted) {
             if ("COUNT".equals(total.function())) {
                 values.put(total.columnKey(), totalCount);
-            } else if (total.fieldKey() == null
-                    || masked.contains(total.fieldKey())
-                    || !declared.contains(total.fieldKey())) {
+            } else if (total.argument() == null
+                    || expressionFieldRefs(total.argument()).stream()
+                            .anyMatch(ref -> masked.contains(ref)
+                                    || !declared.contains(ref))) {
                 values.put(total.columnKey(), null);
             } else {
                 scannable.add(total);
@@ -1407,12 +1410,35 @@ public final class ReportDatasetResolver {
                     sort, cursor, MAX_PAGE_SIZE);
             for (RecordView view : page.items()) {
                 scanned++;
+                Map<String, Object> row = null;
                 for (FooterTotal total : scannable) {
-                    DatasetField totalField =
-                            byKey.get(total.fieldKey());
-                    Object raw = coerce(totalField,
-                            rawValue(view, totalField.source()));
-                    if (!(raw instanceof BigDecimal decimal)) {
+                    // PAIRED28-C3 F2: aggregate the column detail
+                    // expression value (quantity x unit price),
+                    // not the raw field sharing the column key.
+                    if (row == null) {
+                        row = new LinkedHashMap<>();
+                        for (DatasetField field : fields) {
+                            row.put(field.key(), coerce(field,
+                                    rawValue(view,
+                                            field.source())));
+                        }
+                    }
+                    Object raw;
+                    try {
+                        raw = new ReportExpressionEvaluator()
+                                .evaluate(total.argument(),
+                                        ReportExpressionEvaluator
+                                                .Context.of(row));
+                    } catch (RuntimeException e) {
+                        continue;
+                    }
+                    BigDecimal decimal = raw instanceof BigDecimal bd
+                            ? bd
+                            : raw instanceof Number number
+                                    ? BigDecimal.valueOf(
+                                            number.doubleValue())
+                                    : null;
+                    if (decimal == null) {
                         continue;
                     }
                     String key = total.columnKey();
@@ -1496,6 +1522,7 @@ public final class ReportDatasetResolver {
                     String function = String.valueOf(
                             expr.get("function"));
                     String fieldKey = null;
+                    Map<String, Object> argument = null;
                     if ("VARIABLE".equals(
                             String.valueOf(expr.get("kind")))) {
                         // Footer VARIABLE (grand total khai bien
@@ -1510,13 +1537,19 @@ public final class ReportDatasetResolver {
                         }
                         function = resolved[0];
                         fieldKey = resolved[1];
-                    } else if (expr.get("args") instanceof List<?> args
-                            && !args.isEmpty()
-                            && args.get(0) instanceof Map<?, ?> arg) {
-                        Object ref = ((Map<String, Object>) arg)
-                                .get("ref");
-                        fieldKey = ref == null ? null
-                                : String.valueOf(ref);
+                        argument = fieldKey == null ? null
+                                : Map.of("kind", "FIELD",
+                                        "ref", fieldKey);
+                    } else {
+                        argument = ReportTableSemantics
+                                .columnTotalArgument(column, expr);
+                        if (argument != null
+                                && "FIELD".equals(String.valueOf(
+                                        argument.get("kind")))) {
+                            Object ref = argument.get("ref");
+                            fieldKey = ref == null ? null
+                                    : String.valueOf(ref);
+                        }
                     }
                     if (!Set.of("SUM", "COUNT", "AVERAGE", "MIN",
                             "MAX").contains(function)) {
@@ -1526,12 +1559,35 @@ public final class ReportDatasetResolver {
                     if (columnKey != null) {
                         out.add(new FooterTotal(
                                 String.valueOf(columnKey), function,
-                                fieldKey));
+                                fieldKey, argument));
                     }
                 }
             }
         }
         return out;
+    }
+
+    /** FIELD refs read by an expression, recursively. */
+    @SuppressWarnings("unchecked")
+    private static Set<String> expressionFieldRefs(
+            Map<String, Object> expr) {
+        Set<String> refs = new LinkedHashSet<>();
+        if (expr == null) {
+            return refs;
+        }
+        if ("FIELD".equals(String.valueOf(expr.get("kind")))
+                && expr.get("ref") != null) {
+            refs.add(String.valueOf(expr.get("ref")));
+        }
+        if (expr.get("args") instanceof List<?> args) {
+            for (Object arg : args) {
+                if (arg instanceof Map<?, ?> argMap) {
+                    refs.addAll(expressionFieldRefs(
+                            (Map<String, Object>) argMap));
+                }
+            }
+        }
+        return refs;
     }
 
     /** [ham, truong] cua bien tong REPORT-scope, null neu khong. */
