@@ -13,6 +13,7 @@ import {
   VARIABLE_CALCULATIONS,
   VARIABLE_EVALUATION_TIMES,
   VARIABLE_SCOPES,
+  hyperlinkUrlIssue,
   mm,
   printableWidthMm,
   type BandType,
@@ -3524,17 +3525,10 @@ export function validateLocal(
           }
           break;
         case "HYPERLINK": {
-          const url = element.hyperlink?.url ?? "";
-          // Mirror server: https, host with TLD, no userinfo,
-          // port <= 65535.
-          let ok = /^https:\/\/(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}(?::[0-9]{1,5})?(?:\/[^\s"<>]*)?$/.test(url)
-            && !url.includes("@");
-          if (ok) {
-            const port = /:([0-9]{1,5})(?:\/|$)/.exec(
-              url.slice("https://".length));
-            if (port && Number(port[1]) > 65535) ok = false;
-          }
-          if (!ok) {
+          // Mirror server fence: http/https/mailto allowlist,
+          // host with TLD, no userinfo, port <= 65535;
+          // javascript:/data:/file: fail closed before save.
+          if (hyperlinkUrlIssue(element.hyperlink?.url)) {
             issues.push({ code: "HYPERLINK_URL", severity: "error", ...at,
               property: "hyperlink",
               message: modelT("reportDesigner.validateHyperlinkUrl") });

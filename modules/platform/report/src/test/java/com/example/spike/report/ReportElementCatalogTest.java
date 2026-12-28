@@ -405,7 +405,7 @@ class ReportElementCatalogTest {
         cases.put("REPORT_HYPERLINK_URL", List.of(
                 el("x", "HYPERLINK", 0, 0, 60, 7, Map.of(
                         "text", "a",
-                        "hyperlink", Map.of("url", "http://example.com"))),
+                        "hyperlink", Map.of("url", "data:text/html,x"))),
                 el("x", "HYPERLINK", 0, 0, 60, 7, Map.of(
                         "text", "a",
                         "hyperlink", Map.of("url", "javascript:alert(1)"))),

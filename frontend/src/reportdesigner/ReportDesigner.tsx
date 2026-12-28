@@ -23,6 +23,7 @@ import {
   SaveOutlined, ScissorOutlined, SearchOutlined,
   SnippetsOutlined, TableOutlined, UndoOutlined, UploadOutlined, VerticalAlignBottomOutlined,
   VerticalAlignMiddleOutlined, VerticalAlignTopOutlined, WarningOutlined,
+  GroupOutlined, UngroupOutlined,
   ZoomInOutlined, ZoomOutOutlined,
 } from "@ant-design/icons";
 import {
@@ -57,6 +58,11 @@ import {
   outlineTreeKey,
 } from "./designerUx";
 import { useModalFocusTrap } from "./modalFocusTrap";
+import {
+  elementIssueSeverity, groupElements, mmToPt, ptToMm,
+  reorderElement, snapMoveBox, snapResizeDelta, ungroupElement,
+} from "./canvasOps";
+import { hyperlinkUrlIssue } from "./reportTypes";
 import { TableWizard } from "./TableWizard";
 import { TableSemanticsPanel } from "./TableSemanticsPanel";
 import PagelessViewer from "./PagelessViewer";
@@ -275,6 +281,7 @@ export default function ReportDesigner({
   const [selection, setSelection] = useState<ElementRef[]>([]);
   const [bandKey, setBandKey] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
+  const [unit, setUnit] = useState<"mm" | "pt">("mm");
   const [grid, setGrid] = useState(true);
   const [snap, setSnap] = useState(true);
   const [rulers, setRulers] = useState(true);
@@ -352,6 +359,11 @@ export default function ReportDesigner({
     () => Object.fromEntries((value.parameters ?? [])
       .map((p) => [p.key, p.defaultValue ?? ""])));
   const clipboardRef = useRef<ReportElement[]>([]);
+  const outlineDragRef = useRef<ElementRef | null>(null);
+  const additivePointerRef = useRef<{
+    elementKey: string; at: number;
+  } | null>(null);
+  const coalesceRef = useRef<{ key: string; at: number } | null>(null);
   const canvasRef = useRef<HTMLElement>(null);
   const dragRef = useRef<{
     kind: "move" | "resize" | "band" | "marquee";
@@ -386,11 +398,22 @@ export default function ReportDesigner({
     ?? value.bands.find((b) => b.type === "DETAIL")?.key
     ?? value.bands[0]?.key;
 
-  const emit = useCallback((next: ReportDefinition, history = true) => {
+  const emit = useCallback((next: ReportDefinition, history = true,
+    coalesceKey?: string) => {
     if (locked) return;
     if (history) {
-      setUndoStack((s) => [...s.slice(-49), value]);
-      setRedoStack([]);
+      // Typing in properties emits per keystroke; coalesce a burst
+      // on the same field into one undo step (parity A3).
+      const now = Date.now();
+      const coalesced = !!coalesceKey
+        && coalesceRef.current?.key === coalesceKey
+        && now - coalesceRef.current.at < 1000;
+      coalesceRef.current = coalesceKey
+        ? { key: coalesceKey, at: now } : null;
+      if (!coalesced) {
+        setUndoStack((s) => [...s.slice(-99), value]);
+        setRedoStack([]);
+      }
     }
     onChange(next);
   }, [locked, onChange, value]);
@@ -463,10 +486,11 @@ export default function ReportDesigner({
     setDropStatus(message ?? "");
   };
 
-  const patchPrimary = (patch: Partial<ReportElement>) => {
+  const patchPrimary = (patch: Partial<ReportElement>,
+    coalesceKey?: string) => {
     if (!primaryRef) return;
     emit(updateElement(value, primaryRef.bandKey,
-      primaryRef.elementKey, patch));
+      primaryRef.elementKey, patch), true, coalesceKey);
   };
 
   const deleteSelection = useCallback(() => {
@@ -552,6 +576,44 @@ export default function ReportDesigner({
     }));
   };
 
+  const groupSelection = () => {
+    const result = groupElements(value, selection);
+    if (!result.ok) {
+      setDesignerNotice(t(result.reason === "type"
+        ? 'reportDesigner.groupTypeRefused'
+        : result.reason === "band"
+          ? 'reportDesigner.groupBandRefused'
+          : 'reportDesigner.groupSelectionRefused'));
+      return;
+    }
+    emit(result.def);
+    setSelection(result.refs);
+    setBandKey(result.refs[0].bandKey);
+  };
+
+  const ungroupSelection = () => {
+    if (!primaryRef) return;
+    const result = ungroupElement(value, primaryRef);
+    if (!result.ok) return;
+    emit(result.def);
+    setSelection(result.refs);
+    setBandKey(result.refs[0]?.bandKey ?? null);
+  };
+
+  // Realtime hard-error gate (parity A5, D-4 precedent): overlap /
+  // page overflow / missing binding / bad hyperlink block save,
+  // publish, print and export before anything leaves the designer,
+  // with the error list open on the first offending element.
+  const blockedByErrors = (): boolean => {
+    if (errorCount === 0) return false;
+    setShowErrors(true);
+    const first = issues.find((i) => i.severity === "error");
+    if (first) focusIssue(first);
+    setDesignerNotice(t('reportDesigner.saveBlockedByErrors',
+      [errorCount]));
+    return true;
+  };
+
   const fitZoom = useCallback(() => {
     const width = canvasRef.current?.clientWidth ?? 860;
     const fit = (width - 72) / (sheetWmm * BASE_PX_PER_MM);
@@ -628,7 +690,9 @@ export default function ReportDesigner({
         e.preventDefault(); redo();
       } else if (mod && e.key.toLowerCase() === "s") {
         e.preventDefault();
-        if (dirty && !saving && !locked) onSave?.(value);
+        if (dirty && !saving && !locked && !blockedByErrors()) {
+          onSave?.(value);
+        }
       } else if (mod && e.key.toLowerCase() === "p") {
         e.preventDefault(); switchMode("preview");
       } else if (mod && e.key === "0") {
@@ -639,6 +703,10 @@ export default function ReportDesigner({
       } else if (mod && e.key === "-") {
         e.preventDefault();
         setZoom((z) => Math.max(0.5, Math.round((z - 0.1) * 10) / 10));
+      } else if (mod && e.key.toLowerCase() === "g"
+        && (!interactive || onCanvasElement)) {
+        e.preventDefault();
+        if (e.shiftKey) ungroupSelection(); else groupSelection();
       } else if (mod && e.key.toLowerCase() === "c"
         && (!interactive || onCanvasElement)) {
         copySelection(false);
@@ -692,6 +760,14 @@ export default function ReportDesigner({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
+
+  useEffect(() => {
+    if (leftTab !== "structure" || !primaryRef) return;
+    document.querySelector(
+      `[data-outline-id="el:${primaryRef.bandKey}:`
+      + `${primaryRef.elementKey}"]`)
+      ?.scrollIntoView({ block: "nearest" });
+  }, [leftTab, primaryRef?.bandKey, primaryRef?.elementKey]);
 
   useModalFocusTrap(exportOpen || templatePending != null
     || paramDraft != null || variableDraft != null || jumpOpen || shortcutsOpen || totalOpen);
@@ -1448,25 +1524,30 @@ export default function ReportDesigner({
         const children = element.container?.children
           ?? element.container?.elements ?? [];
         return (
-          <span className="rd-mock-container">
-            {children.length === 0 ? t('reportDesigner.containerPlaceholder')
-              : <>
-                {children.slice(0, 4).map((child) => (
-                  <span key={child.key}
-                    className={"rd-mock-container-child child-"
-                      + child.type.toLowerCase()}
-                    title={child.type === "FIELD"
-                      ? expressionLabel(value, child.expression)
-                      : child.text}>
-                    {child.type === "FIELD"
-                      ? previewExpression(value, child.expression).text
+          <span className="rd-mock-container rd-container-geo">
+            {children.length === 0
+              ? t('reportDesigner.containerPlaceholder')
+              : children.map((child) => (
+                <span key={child.key}
+                  className={"rd-mock-container-child child-"
+                    + child.type.toLowerCase()}
+                  style={{
+                    left: child.x.value * pxPerMm,
+                    top: child.y.value * pxPerMm,
+                    width: child.width.value * pxPerMm,
+                    height: Math.max(14,
+                      child.height.value * pxPerMm),
+                  }}
+                  title={child.type === "FIELD"
+                    ? expressionLabel(value, child.expression)
+                    : child.text}>
+                  {child.type === "FIELD"
+                    ? previewExpression(value, child.expression).text
+                    : child.type === "HYPERLINK"
+                      ? child.text ?? ELEMENT_LABEL[child.type]
                       : child.text ?? ELEMENT_LABEL[child.type]}
-                  </span>
-                ))}
-                {children.length > 4 && (
-                  <span className="rd-mock-more">
-                    +{children.length - 4}</span>)}
-              </>}
+                </span>
+              ))}
           </span>
         );
       }
@@ -1603,6 +1684,14 @@ export default function ReportDesigner({
                 {selection.length >= 3 && iconBtn(t('reportDesigner.distributeVertically'),
                   <ColumnHeightOutlined aria-hidden />,
                   () => distributeSelection("y"), { disabled: locked })}
+                {selection.length >= 2 && iconBtn(
+                  t('reportDesigner.groupElementsShortcut'),
+                  <GroupOutlined aria-hidden />, groupSelection,
+                  { disabled: locked })}
+                {primary?.type === "CONTAINER" && iconBtn(
+                  t('reportDesigner.ungroupElements'),
+                  <UngroupOutlined aria-hidden />, ungroupSelection,
+                  { disabled: locked })}
               </>
             )}
             {primary?.type === "TABLE" && (
@@ -1658,13 +1747,17 @@ export default function ReportDesigner({
         {onPrint && (
           <Button size="small" icon={<PrinterOutlined aria-hidden />}
             disabled={permissionDenied}
-            onClick={() => onPrint(value, paramValues)}>
+            onClick={() => { if (!blockedByErrors()) {
+              onPrint(value, paramValues);
+            } }}>
             {t('reportDesigner.print')}
           </Button>
         )}
         <Button size="small" icon={<DownloadOutlined aria-hidden />}
           disabled={permissionDenied}
-          onClick={() => setExportOpen(true)}>
+          onClick={() => { if (!blockedByErrors()) {
+            setExportOpen(true);
+          } }}>
           {t('reportDesigner.export')}
         </Button>
         {onLoadJrxml && (
@@ -1688,7 +1781,9 @@ export default function ReportDesigner({
           })}
         {onPublish && (
           <Button size="small" disabled={locked || saving}
-            onClick={() => onPublish(value)}>
+            onClick={() => { if (!blockedByErrors()) {
+              onPublish(value);
+            } }}>
             {t('reportDesigner.publish')}
           </Button>
         )}
@@ -1697,7 +1792,9 @@ export default function ReportDesigner({
             disabled={!dirty || locked}
             icon={dirty ? <SaveOutlined aria-hidden />
               : <CheckOutlined aria-hidden />}
-            onClick={() => onSave(value)}>
+            onClick={() => { if (!blockedByErrors()) {
+              onSave(value);
+            } }}>
             {t('reportDesigner.save')}
           </Button>
         )}
@@ -2314,9 +2411,60 @@ export default function ReportDesigner({
                     aria-selected={active}
                     className={`rd-tree-row rd-tree-element${active ? " active" : ""}`}
                     title={elementDisplayName(value, element)}
-                    onClick={(e) => selectElement(
-                      { bandKey: band.key, elementKey: element.key },
-                      e.shiftKey || e.metaKey || e.ctrlKey)}>
+                    draggable={!locked && !structureQuery}
+                    onDragStart={(e) => {
+                      outlineDragRef.current = {
+                        bandKey: band.key, elementKey: element.key,
+                      };
+                      e.dataTransfer.effectAllowed = "move";
+                      e.dataTransfer.setData(
+                        "text/report-outline", element.key);
+                    }}
+                    onDragOver={(e) => {
+                      const drag = outlineDragRef.current;
+                      if (drag && drag.bandKey === band.key
+                        && drag.elementKey !== element.key) {
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = "move";
+                      }
+                    }}
+                    onDrop={(e) => {
+                      const drag = outlineDragRef.current;
+                      outlineDragRef.current = null;
+                      if (!drag || drag.bandKey !== band.key) return;
+                      e.preventDefault();
+                      const to = band.elements.findIndex(
+                        (el) => el.key === element.key);
+                      emit(reorderElement(
+                        value, band.key, drag.elementKey, to));
+                      setSelection([drag]);
+                      setBandKey(band.key);
+                    }}
+                    onDragEnd={() => {
+                      outlineDragRef.current = null;
+                    }}
+                    onKeyDown={(e) => {
+                      if (!e.altKey || locked
+                        || (e.key !== "ArrowUp"
+                          && e.key !== "ArrowDown")) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      const from = band.elements.findIndex(
+                        (el) => el.key === element.key);
+                      const to = from
+                        + (e.key === "ArrowUp" ? -1 : 1);
+                      emit(reorderElement(
+                        value, band.key, element.key, to));
+                    }}
+                    onClick={(e) => {
+                      selectElement(
+                        { bandKey: band.key, elementKey: element.key },
+                        e.shiftKey || e.metaKey || e.ctrlKey);
+                      document.querySelector(
+                        `[data-element="${element.key}"]`)
+                        ?.scrollIntoView(
+                          { block: "center", behavior: "smooth" });
+                    }}>
                     <span className="rd-field-name">
                       {elementDisplayName(value, element)}
                     </span>
@@ -2504,6 +2652,11 @@ export default function ReportDesigner({
   ) => {
     e.stopPropagation();
     const additive = e.shiftKey || e.metaKey || e.ctrlKey;
+    if (additive) {
+      additivePointerRef.current = {
+        elementKey: element.key, at: Date.now(),
+      };
+    }
     selectElement({ bandKey: band.key, elementKey: element.key }, additive);
     if (locked || editing?.elementKey === element.key) return;
     const refs = additive
@@ -2551,6 +2704,46 @@ export default function ReportDesigner({
           dy = Math.round(element.y.value + dy) - element.y.value;
         }
       }
+    } else if (snap && drag.refs.length > 1) {
+      // Magnetic snap for a multi-selection by its bounding box
+      // (parity A2); siblings outside the selection are targets.
+      const picked = drag.refs.flatMap((ref) => {
+        const band = drag.before.bands.find(
+          (b) => b.key === ref.bandKey);
+        const element = band?.elements.find(
+          (el) => el.key === ref.elementKey);
+        return band && element ? [{ band, element }] : [];
+      });
+      const sameBand = picked.length > 0 && picked.every(
+        (i) => i.band.key === picked[0].band.key);
+      if (sameBand) {
+        const box = {
+          x: Math.min(...picked.map((i) => i.element.x.value)),
+          y: Math.min(...picked.map((i) => i.element.y.value)),
+          width: Math.max(...picked.map(
+            (i) => i.element.x.value + i.element.width.value))
+            - Math.min(...picked.map((i) => i.element.x.value)),
+          height: Math.max(...picked.map(
+            (i) => i.element.y.value + i.element.height.value))
+            - Math.min(...picked.map((i) => i.element.y.value)),
+        };
+        const pickedKeys = new Set(picked.map((i) => i.element.key));
+        const others = picked[0].band.elements
+          .filter((el) => !pickedKeys.has(el.key))
+          .map((el) => ({
+            x: el.x.value, y: el.y.value,
+            width: el.width.value, height: el.height.value,
+          }));
+        const snapped = snapMoveBox(box, dx, dy, others, printable);
+        dx = snapped.dx;
+        dy = snapped.dy;
+        setGuides(snapped.guides.map((g) => g.axis === "y"
+          ? { ...g, at: g.at
+            + (bandOffsets.get(picked[0].band.key) ?? 0) } : g));
+      } else {
+        dx = Math.round(dx);
+        dy = Math.round(dy);
+      }
     } else if (snap) {
       dx = Math.round(dx);
       dy = Math.round(dy);
@@ -2561,7 +2754,7 @@ export default function ReportDesigner({
   const endDrag = () => {
     const drag = dragRef.current;
     if (drag?.moved) {
-      setUndoStack((s) => [...s.slice(-49), drag.before]);
+      setUndoStack((s) => [...s.slice(-99), drag.before]);
       setRedoStack([]);
     }
     dragRef.current = null;
@@ -2866,7 +3059,11 @@ export default function ReportDesigner({
                                 : elementDisplayName(value, element)}
                             aria-pressed={isSelected}
                             title={elementDisplayName(value, element)}
-                            className={`rd-element type-${element.type.toLowerCase()}${isSelected ? " selected" : ""}${locked ? " locked" : ""}${dropElementKey === element.key ? " drop-target" : ""}`}
+                            className={`rd-element type-${element.type.toLowerCase()}${isSelected ? " selected" : ""}${locked ? " locked" : ""}${dropElementKey === element.key ? " drop-target" : ""}${(() => {
+                              const sev = elementIssueSeverity(
+                                issues, band.key, element.key);
+                              return sev ? ` has-issue issue-${sev}` : "";
+                            })()}`}
                             onDragOver={(e) => {
                               if (locked || !["TABLE", "MATRIX", "CROSSTAB",
                                 "CHART", "SPARKLINE", "GAUGE"]
@@ -2925,6 +3122,15 @@ export default function ReportDesigner({
                                 ? style.fontSizePt * zoom * 1.12 : undefined,
                             }}
                             onFocus={() => {
+                              // Shift-click multi-select: focus
+                              // follows pointerdown and must not
+                              // collapse the additive selection.
+                              const additive = additivePointerRef.current;
+                              if (additive
+                                && additive.elementKey === element.key
+                                && Date.now() - additive.at < 1000) {
+                                return;
+                              }
                               setSelection([{
                                 bandKey: band.key, elementKey: element.key,
                               }]);
@@ -2989,6 +3195,17 @@ export default function ReportDesigner({
                             <span className="rd-element-body">
                               {renderElementBody(element)}
                             </span>
+                            {elementIssueSeverity(
+                              issues, band.key, element.key) && (
+                              <span className="rd-element-issue-badge"
+                                aria-hidden
+                                title={issues.find((i) =>
+                                  i.bandKey === band.key
+                                  && i.elementKey === element.key)
+                                  ?.message}>
+                                <WarningOutlined aria-hidden />
+                              </span>
+                            )}
                             {isPrimary && selection.length === 1
                               && !locked && HANDLES.map((handle) => (
                               <span key={handle} aria-hidden
@@ -3016,8 +3233,30 @@ export default function ReportDesigner({
                                   let dy = (e.clientY - drag.startY)
                                     / pxPerMm;
                                   if (snap) {
-                                    dx = Math.round(dx);
-                                    dy = Math.round(dy);
+                                    const others = band.elements
+                                      .filter((el) =>
+                                        el.key !== element.key)
+                                      .map((el) => ({
+                                        x: el.x.value,
+                                        y: el.y.value,
+                                        width: el.width.value,
+                                        height: el.height.value,
+                                      }));
+                                    const snapped = snapResizeDelta(
+                                      {
+                                        x: element.x.value,
+                                        y: element.y.value,
+                                        width: element.width.value,
+                                        height: element.height.value,
+                                      }, drag.handle, dx, dy, others,
+                                      printable, band.height.value);
+                                    dx = snapped.dx;
+                                    dy = snapped.dy;
+                                    setGuides(snapped.guides.map(
+                                      (g) => g.axis === "y"
+                                        ? { ...g, at: g.at
+                                          + (bandOffsets.get(band.key)
+                                            ?? 0) } : g));
                                   }
                                   onChange(resizeElement(
                                     drag.before, drag.refs[0].bandKey,
@@ -3428,8 +3667,9 @@ export default function ReportDesigner({
                   <Input.TextArea size="small" className="rd-full"
                     disabled={locked} rows={2} value={primary.text ?? ""}
                     placeholder={t('reportDesigner.enterContent')} aria-label={t('reportDesigner.content')}
-                    onChange={(e) =>
-                      patchPrimary({ text: e.target.value })} />
+                    onChange={(e) => patchPrimary(
+                      { text: e.target.value },
+                      `text:${primary.key}`)} />
                 </label>
               )}
             {primary.type === "FIELD" && (
@@ -4589,12 +4829,22 @@ export default function ReportDesigner({
                 </label>
               )}
             {primary.type === "HYPERLINK" && propRow(t('reportDesigner.address'), (
-              <Input size="small" className="rd-grow" disabled={locked}
-                value={primary.hyperlink?.url ?? ""}
-                placeholder="https://…"
-                onChange={(e) => patchPrimary({
-                  hyperlink: { url: e.target.value },
-                })} />
+              <span className="rd-hyperlink-field">
+                <Input size="small" className="rd-grow" disabled={locked}
+                  status={hyperlinkUrlIssue(primary.hyperlink?.url)
+                    ? "error" : undefined}
+                  value={primary.hyperlink?.url ?? ""}
+                  placeholder="https://…"
+                  aria-label={t('reportDesigner.address')}
+                  onChange={(e) => patchPrimary({
+                    hyperlink: { url: e.target.value },
+                  }, `hyperlink:${primary.key}`)} />
+                {hyperlinkUrlIssue(primary.hyperlink?.url) && (
+                  <small className="rd-field-error" role="alert">
+                    {t('reportDesigner.hyperlinkSchemeHint')}
+                  </small>
+                )}
+              </span>
             ))}
             {(primary.type === "IMAGE"
               || (primary.type === "DATE_TIME" && primary.expression)
@@ -5444,24 +5694,38 @@ export default function ReportDesigner({
               data-ui-gate-prop-section-heading="">
               {leafText ? t('reportDesigner.positionAndSize') : t('reportDesigner.layout')}
             </div>
+            <div className="rd-inline rd-unit-row">
+              <Segmented size="small" disabled={locked}
+                aria-label={t('reportDesigner.unit')}
+                value={unit}
+                onChange={(v) => setUnit(v as "mm" | "pt")}
+                options={[
+                  { value: "mm", label: "mm" },
+                  { value: "pt", label: "pt" },
+                ]} />
+            </div>
             <div className="rd-grid2">
               {([
-                ["X (mm)", primary.x.value,
+                ["X", primary.x.value,
                   (v: number) => patchPrimary({ x: mm(v) })],
-                ["Y (mm)", primary.y.value,
+                ["Y", primary.y.value,
                   (v: number) => patchPrimary({ y: mm(v) })],
-                [t('reportDesigner.widthMm'), primary.width.value,
+                [t('reportDesigner.width'), primary.width.value,
                   (v: number) => patchPrimary({ width: mm(v) })],
-                [t('reportDesigner.heightMm'), primary.height.value,
+                [t('reportDesigner.height'), primary.height.value,
                   (v: number) => patchPrimary({ height: mm(v) })],
               ] as [string, number, (v: number) => void][])
-                .map(([label, val, set]) => (
+                .map(([label, valMm, set]) => (
                   <label key={label} className="rd-row rd-row-col">
-                    <span>{label.replace(" (mm)", "")}</span>
-                    <InputNumber size="small" min={0} step={1}
-                      disabled={locked} value={val} addonAfter="mm"
-                      aria-label={label}
-                      onChange={(v) => set(v ?? 0)} />
+                    <span>{label}</span>
+                    <InputNumber size="small" min={0}
+                      step={unit === "pt" ? 1 : 0.5}
+                      disabled={locked}
+                      value={unit === "pt" ? mmToPt(valMm) : valMm}
+                      addonAfter={unit}
+                      aria-label={`${label} (${unit})`}
+                      onChange={(v) => set(unit === "pt"
+                        ? ptToMm(v ?? 0) : (v ?? 0))} />
                   </label>
                 ))}
             </div>
@@ -6283,8 +6547,13 @@ export default function ReportDesigner({
       </span>
       <span className="rd-status-mid">
         {primary
-          ? `X ${primary.x.value} · Y ${primary.y.value} · `
-            + `${primary.width.value}×${primary.height.value} mm`
+          ? (unit === "pt"
+            ? `X ${mmToPt(primary.x.value)} · `
+              + `Y ${mmToPt(primary.y.value)} · `
+              + `${mmToPt(primary.width.value)}×`
+              + `${mmToPt(primary.height.value)} pt`
+            : `X ${primary.x.value} · Y ${primary.y.value} · `
+              + `${primary.width.value}×${primary.height.value} mm`)
           : ""}
         {issues.length > 0 && (
           <button type="button" className="rd-issues"

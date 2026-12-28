@@ -161,8 +161,42 @@ export type MapProps = {
   aggregation?: "SUM" | "COUNT";
 };
 
-/** url must be https (validated locally and server-side). */
+/** url allowlist http/https/mailto (validated locally and
+ * server-side); javascript:/data:/file: fail closed. */
 export type HyperlinkProps = { url: string };
+
+export type HyperlinkIssue = "empty" | "scheme" | "format";
+
+const HYPERLINK_HTTP_URL =
+  /^https?:\/\/(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}(?::([0-9]{1,5}))?(?:\/[^\s"'<>]*)?$/;
+const HYPERLINK_MAILTO_URL =
+  /^mailto:[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}$/;
+
+/** Single hyperlink fence shared by designer validation and the
+ * properties editor; mirrors the server validator + schema. */
+export function hyperlinkUrlIssue(
+  url: string | undefined,
+): HyperlinkIssue | null {
+  const value = (url ?? "").trim();
+  if (!value) return "empty";
+  if (value.length > 2048 || /[\s\\<>"']/.test(value)) {
+    return "format";
+  }
+  const lower = value.toLowerCase();
+  if (lower.includes("%0a") || lower.includes("%0d")
+    || lower.includes("%00")) return "format";
+  if (lower.startsWith("mailto:")) {
+    return HYPERLINK_MAILTO_URL.test(value) ? null : "format";
+  }
+  if (lower.startsWith("http://") || lower.startsWith("https://")) {
+    if (value.includes("@")) return "format";
+    const match = HYPERLINK_HTTP_URL.exec(value);
+    if (!match) return "format";
+    if (match[1] && Number(match[1]) > 65535) return "format";
+    return null;
+  }
+  return "scheme";
+}
 
 export type OverflowPolicy =
   | "DESIGN_ERROR" | "SHRINK_PROPORTIONAL" | "HEADER_WRAP"

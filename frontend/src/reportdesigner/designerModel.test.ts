@@ -379,16 +379,20 @@ describe("designerModel", () => {
     expect(validateLocal(chartPlaced).map((i) => i.code))
       .not.toContain("ELEMENT_PLACEMENT");
     for (const url of ["https://localhost", "https://user@example.com",
-      "https://example.com:99999/x", "http://example.com"]) {
+      "https://example.com:99999/x", "javascript:alert(1)",
+      "data:text/html,x", "file:///etc/passwd"]) {
       const link = { ...defaultElement("HYPERLINK", def),
         hyperlink: { url } };
       expect(validateLocal(addElement(def, "title", link))
         .map((i) => i.code)).toContain("HYPERLINK_URL");
     }
-    const ok = { ...defaultElement("HYPERLINK", def),
-      hyperlink: { url: "https://example.com/bao-cao" } };
-    expect(validateLocal(addElement(def, "title", ok))
-      .map((i) => i.code)).not.toContain("HYPERLINK_URL");
+    for (const url of ["https://example.com/bao-cao",
+      "http://example.com/bao-cao", "mailto:ke.toan@example.com"]) {
+      const ok = { ...defaultElement("HYPERLINK", def),
+        hyperlink: { url } };
+      expect(validateLocal(addElement(def, "title", ok))
+        .map((i) => i.code)).not.toContain("HYPERLINK_URL");
+    }
   });
 
   it("moveBand giu TITLE dau va PAGE_FOOTER cuoi", () => {
