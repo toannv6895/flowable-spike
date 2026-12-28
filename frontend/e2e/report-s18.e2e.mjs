@@ -239,7 +239,8 @@ try {
       meta.some((m) => m.level === "1")
         && meta.some((m) => Number(m.level) >= 2),
       JSON.stringify(meta.slice(0, 4)));
-    await items.first().focus();
+    await page.locator("[role='treeitem'][aria-expanded='true']")
+      .first().focus();
     const before = await page.evaluate(() =>
       document.activeElement?.getAttribute("data-outline-id")
       || document.activeElement?.textContent?.trim());
@@ -250,6 +251,9 @@ try {
       || document.activeElement?.textContent?.trim());
     step("outline ArrowDown moves focus",
       !!afterDown && afterDown !== before, `${before} -> ${afterDown}`);
+    // focus is on a leaf after ArrowDown; go back to band item
+    await page.locator("[role='treeitem'][aria-expanded='true']")
+      .first().focus();
     await page.keyboard.press("ArrowLeft");
     await page.waitForTimeout(400);
     const collapsed = await page.evaluate(() =>
@@ -398,12 +402,11 @@ try {
     const tableCount = await page.locator(".rd-table").count();
     console.log("TABLES ON CANVAS", tableCount);
     if (tableCount < 2) throw new Error("second table not created");
-    await page.locator(".rd-table").last().click();
+    await page.locator(".rd-table:not(.rd-detail-ghost)")
+      .nth(1).click();
     await page.waitForTimeout(1000);
     // engine select: aria-label from reportTable.engine
-    const engineSel = page.locator(
-      "select, .ant-select").filter({ hasText: /Bảng gốc|Native/ })
-      .last();
+    const engineSel = page.getByLabel("Cách dựng bảng").last();
     console.log("ENGINE SEL COUNT", await engineSel.count());
     if (!(await engineSel.count())) {
       const labels = await page.evaluate(() =>
@@ -436,14 +439,27 @@ try {
 
   // --- nested expression + amount-words completion (exploratory) ---
   try {
+    await page.locator(".rd-rail button")
+      .filter({ hasText: "Phần tử" }).first().click();
+    await page.waitForTimeout(700);
+    await page.locator(".rd-tile").filter({
+      has: page.locator(".rd-tile-label", { hasText: /^Trường$/ }) })
+      .first().click();
+    await page.waitForTimeout(1200);
+    const aria = await page.evaluate(() =>
+      [...document.querySelectorAll("[aria-label]")]
+        .map((el) => el.getAttribute("aria-label"))
+        .filter(Boolean).slice(0, 60));
+    console.log("FIELD ARIA", JSON.stringify(aria));
     const btnTexts = await page.locator("button").allTextContents();
     console.log("BUTTONS", JSON.stringify(
-      btnTexts.map((t) => t.trim()).filter(Boolean).slice(0, 60)));
+      btnTexts.map((t) => t.trim()).filter(Boolean).slice(0, 80)));
+    await shot("s18-08-field-props");
     blocked("nested expression via builder",
-      "needs element expression-row path; see BUTTONS dump + "
-      + "expressionBuilderS14S15.test.ts / BE S14S15 tests");
+      "exploratory dump only; builder path in FIELD ARIA/BUTTONS");
   } catch (e) {
-    blocked("nested expression via builder", String(e).slice(0, 150));
+    blocked("nested expression via builder", String(e).slice(0, 250));
+    await shot("s18-08-field-blocked");
   }
   step("no pageerrors", errors.length === 0,
     errors.slice(0, 1).join(" "));
