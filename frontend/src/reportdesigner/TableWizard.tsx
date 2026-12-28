@@ -178,10 +178,19 @@ export function TableWizard({ open, def, onCancel, onOk }: {
         ) : (
           <Button key="ok" type="primary" disabled={columns.length === 0}
             onClick={finish}>
-            {t('reportPanels.tableCreate')}
+            {def.bands.find((b) => b.type === "DETAIL")
+              ?.elements.some((e) => e.type === "TABLE")
+              ? t('reportPanels.tableReplace')
+              : t('reportPanels.tableCreate')}
           </Button>
         ),
       ]}>
+      {def.bands.find((b) => b.type === "DETAIL")
+        ?.elements.some((e) => e.type === "TABLE") && (
+        <p role="alert" className="rd-muted">
+          {t('reportPanels.tableReplaceWarning')}
+        </p>
+      )}
       <Steps size="small" current={step} className="rd-wizard-steps"
         items={[
           { title: t('reportPanels.tableStepColumns') }, { title: t('reportPanels.tableStepGroupSort') },
