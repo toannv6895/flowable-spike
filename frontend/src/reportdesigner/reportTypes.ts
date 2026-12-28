@@ -574,19 +574,26 @@ export const REPORT_FONT_FAMILIES = [
   "DejaVu Sans Condensed", "DejaVu Serif Condensed",
   "DejaVu Sans Mono", "Noto Emoji",
 ] as const;
-/** CSS stack for canvas/Pageless; print embeds the same family. */
+/** CSS stack for canvas/Pageless; print embeds the same family.
+ *  S16 glyph audit: DejaVu Sans Mono lacks 22/57 Vietnamese
+ *  glyphs and Noto Emoji has none, so both stacks carry the
+ *  DejaVu Sans fallback the print font sets use (Report Mono /
+ *  Report Sans in report-fonts.xml) instead of tofu. */
 export function reportFontCss(family?: string): string {
   switch (family) {
     case "DejaVu Serif":
     case "DejaVu Serif Condensed":
-      return `'${family}', 'Times New Roman', Times, serif`;
+      return `'${family}', 'DejaVu Sans', 'Times New Roman', Times, serif`;
     case "DejaVu Sans Mono":
-      return `'${family}', 'Courier New', Courier, monospace`;
+      return `'${family}', 'DejaVu Sans', 'Courier New', Courier, monospace`;
     case "DejaVu Sans":
+      return `'${family}', 'Noto Emoji', Arial, Helvetica, sans-serif`;
     case "DejaVu Sans Condensed":
-      return `'${family}', Arial, Helvetica, sans-serif`;
+      return `'${family}', 'DejaVu Sans', 'Noto Emoji', Arial, Helvetica, sans-serif`;
+    case "Noto Emoji":
+      return `'DejaVu Sans', 'Noto Emoji', Arial, Helvetica, sans-serif`;
     default:
-      return `'DejaVu Sans', Arial, Helvetica, sans-serif`;
+      return `'DejaVu Sans', 'Noto Emoji', Arial, Helvetica, sans-serif`;
   }
 }
 export type ReportFontFamily = typeof REPORT_FONT_FAMILIES[number];

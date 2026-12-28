@@ -10,7 +10,10 @@ import {
   validateLocal,
 } from "./designerModel";
 import { parseReportDefinition } from "./reportApi";
-import { mm, type ReportDefinition, type TableColumn } from "./reportTypes";
+import {
+  mm, reportFontCss, REPORT_FONT_FAMILIES,
+  type ReportDefinition, type TableColumn,
+} from "./reportTypes";
 
 /** Slice C: schema fields the designer could not author before
  *  (permissions/style/variable/band/dataset detail+filters/
@@ -100,6 +103,24 @@ describe("style fontFamily", () => {
     def.styles = [{ key: "s1", fontFamily: "Noto Emoji",
       fontSizePt: 11, color: "#112233", align: "JUSTIFY" }];
     expect(codes(def)).not.toContain("STYLE_FONT_FAMILY");
+  });
+
+  // S16: Mono lacks 22/57 VI glyphs, Noto Emoji none; the
+  // screen stack must carry the same DejaVu Sans fallback the
+  // print font sets (Report Mono / Report Sans) declare.
+  it("every family stack carries a Vietnamese fallback", () => {
+    for (const family of REPORT_FONT_FAMILIES) {
+      expect(reportFontCss(family), family)
+        .toContain("'DejaVu Sans'");
+    }
+    expect(reportFontCss("DejaVu Sans Mono"))
+      .toMatch(/^'DejaVu Sans Mono', 'DejaVu Sans',/);
+    expect(reportFontCss("Noto Emoji"))
+      .toMatch(/^'DejaVu Sans', 'Noto Emoji',/);
+    expect(reportFontCss("Report Sans")).toContain("'Noto Emoji'");
+    // Unregistered family never reaches the stack as-is.
+    expect(reportFontCss("Comic Sans MS"))
+      .not.toContain("Comic Sans");
   });
 });
 
