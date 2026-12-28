@@ -1742,6 +1742,83 @@ export function setGroups(
   return ensureGroupBands(withSort, groups);
 }
 
+/** Switch the dataset source without breaking the definition
+ *  (QA28-E-1): fields are replaced by the new catalog, same-named
+ *  bindings keep working, groups/sort/columns/variables that lost
+ *  their field are pruned and counted so the UI can say what was
+ *  dropped instead of committing an invalid definition silently.
+ *  Sort is rebuilt starting with the surviving group fields —
+ *  clearing sort while keeping groups was the old breakage. */
+export function changeDataSource(
+  def: ReportDefinition,
+  sourceKey: string,
+  fields: DatasetField[],
+): { def: ReportDefinition; dropped: number } {
+  const available = new Set(fields.map((f) => f.key));
+  let dropped = 0;
+  const groups = (def.groups ?? []).filter((g) => {
+    if (available.has(g.field)) return true;
+    dropped += 1; return false;
+  });
+  const groupKeys = new Set(groups.map((g) => g.key));
+  const sortTail = (def.dataset.sort ?? []).filter((s) =>
+    available.has(s.field)
+    && !groups.some((g) => g.field === s.field));
+  const sort = [
+    ...groups.map((g) => ({ field: g.field, direction: "ASC" as const })),
+    ...sortTail,
+  ].slice(0, 3);
+  const variables = (def.variables ?? []).filter((v) => {
+    const ref = v.expression?.kind === "FIELD" ? v.expression.ref : null;
+    const ok = (!ref || available.has(ref))
+      && (!v.resetGroup || groupKeys.has(v.resetGroup));
+    if (!ok) dropped += 1;
+    return ok;
+  });
+  const bands = def.bands
+    .filter((b) => {
+      if ((b.type === "GROUP_HEADER" || b.type === "GROUP_FOOTER")
+        && b.groupKey && !groupKeys.has(b.groupKey)) {
+        dropped += 1; return false;
+      }
+      return true;
+    })
+    .map((b) => ({
+      ...b,
+      elements: b.elements.map((element) => {
+        if (element.type !== "TABLE" || !element.table) return element;
+        const columns = element.table.columns.filter((c) => {
+          const ref = c.expression?.kind === "FIELD"
+            ? c.expression.ref : null;
+          if (!ref || ref === "*" || available.has(ref)) return true;
+          dropped += 1; return false;
+        });
+        return columns.length === element.table.columns.length
+          ? element
+          : { ...element, table: repairTableReferences(
+              { ...element.table, columns }) };
+      }),
+    }));
+  return {
+    dropped,
+    def: {
+      ...def,
+      groups: groups.length ? groups : undefined,
+      variables: variables.length ? variables : undefined,
+      bands,
+      dataset: {
+        ...def.dataset,
+        sourceType: "RECORD_TYPE",
+        sourceKey,
+        detail: undefined,
+        filters: undefined,
+        sort: sort.length ? sort : undefined,
+        fields,
+      },
+    },
+  };
+}
+
 /** Static logo/image from the designer: the uploaded image is
  *  stored as an IMAGE_REF parameter default (data URI, PNG/JPEG/
  *  GIF only, server gate re-checks format/size) and the IMAGE
@@ -2938,20 +3015,37 @@ export function validateLocal(
           message: modelT("reportDesigner.validateElementBandOverflow",
             [elementDisplayName(def, element)]) });
       }
-      // Overlap gate, mirror of the server flow-layout validator:
-      // text-bearing elements authored over each other print
-      // unreadable; background line/shape under text is fine.
-      const textBearing = ["TEXT", "FIELD", "RICH_TEXT", "SIGNATURE",
-        "HYPERLINK", "DATE_TIME", "PAGE_NUMBER", "CHECKBOX"];
-      if (textBearing.includes(element.type) && !element.printWhen
+      // Overlap gate, mirror of the server flow-layout validator
+      // (QA28-D-4/A-2): (text-bearing|opaque) over (text-bearing|
+      // opaque) prints unreadable — TABLE/BARCODE/QR included, the
+      // old text-only list left issues=0 while the server refused
+      // the save. Background line/shape/page-break exempt; both
+      // conditional may be mutually exclusive by design.
+      const overlapTypes = ["TEXT", "FIELD", "RICH_TEXT", "SIGNATURE",
+        "HYPERLINK", "DATE_TIME", "PAGE_NUMBER", "CHECKBOX",
+        "TABLE", "CHART", "MATRIX", "CROSSTAB", "IMAGE", "BARCODE",
+        "QR_CODE", "CONTAINER", "SUBREPORT", "MAP", "GAUGE",
+        "SPARKLINE", "TOC"];
+      // A free element sharing DETAIL with a table also blocks:
+      // save migrates flow rows (table = one row high) and reflows
+      // the free element into the table viewport, so the server
+      // rejects it wherever the canvas placed it. Flag it here,
+      // before save, with the same overlap message.
+      const detailTableClash = band.type === "DETAIL"
+        && element.type !== "TABLE"
+        && overlapTypes.includes(element.type)
+        && band.elements.some((other) => other.type === "TABLE");
+      if (detailTableClash
+        || (overlapTypes.includes(element.type)
         && band.elements.some((other) => other.key !== element.key
-          && textBearing.includes(other.type) && !other.printWhen
+          && overlapTypes.includes(other.type)
+          && !(element.printWhen && other.printWhen)
           && Math.min(element.x.value + element.width.value,
               other.x.value + other.width.value)
             - Math.max(element.x.value, other.x.value) > 0.5
           && Math.min(element.y.value + element.height.value,
               other.y.value + other.height.value)
-            - Math.max(element.y.value, other.y.value) > 0.5)) {
+            - Math.max(element.y.value, other.y.value) > 0.5))) {
         issues.push({ code: "ELEMENT_OVERLAP", severity: "error", ...at,
           property: "size",
           message: modelT("reportDesigner.validateElementOverlap",

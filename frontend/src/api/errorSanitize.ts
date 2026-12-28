@@ -91,6 +91,15 @@ export function sanitizeApiErrorMessage(
         if (typeof record.message === 'string' && record.message.trim()) {
           return sanitizeApiErrorMessage(record.message, dumpStatus);
         }
+        const firstError = Array.isArray(record.errors)
+          ? record.errors.find((e) => e && typeof e === 'object'
+            && typeof (e as Record<string, unknown>).message === 'string')
+          : undefined;
+        if (firstError) {
+          return sanitizeApiErrorMessage(
+            (firstError as Record<string, unknown>).message as string,
+            dumpStatus);
+        }
         return apiErrorFallback(dumpStatus);
       }
       return apiErrorFallback(status);
@@ -112,6 +121,21 @@ export function sanitizeApiErrorMessage(
     && /[a-z]{3,}/i.test(text)) {
     return apiErrorFallback(status);
   }
+  // Dump dạng ClassName[code=, path=$..., message=...] (vd
+  // ReportValidationError từ validator báo cáo, QA28-R-1): giữ
+  // message nghiệp vụ, bóc khung kỹ thuật class/code/path.
+  const dump = text.match(
+    /[A-Z][A-Za-z0-9_]*(?:Error|Exception)\[([^\]]*)\]/);
+  if (dump) {
+    const inner = dump[1].match(/message=([^\]]*?)(?:,\s*(?:code|path)=|$)/);
+    const prefix = text.slice(0, dump.index).replace(/[:\[\s]+$/, '').trim();
+    const business = (inner?.[1] ?? '').trim().replace(/[,\]]+$/, '');
+    if (business) {
+      return sanitizeApiErrorMessage(
+        prefix ? `${prefix}: ${business}` : business, status);
+    }
+    return apiErrorFallback(status);
+  }
   const cleaned = text
     .replace(INLINE_TAG_RE, ' ')
     .replace(CODE_HTTP_RE, '$1')
@@ -124,6 +148,9 @@ export function sanitizeApiErrorMessage(
     .replace(CODE_TOKEN_RE, '')
     .replace(UUID_RE, '…')
     .replace(URL_OR_API_PATH_RE, '…')
+    .replace(/\bpath=\$[^\s,\]]+/g, ' ')
+    .replace(/\bcode=[A-Z0-9_]*,?/g, ' ')
+    .replace(/\$\.[\w.]+/g, '…')
     .replace(/\s+([:;,.])/g, '$1')
     .replace(/:\s*([.;,])/g, '$1')
     .replace(/\s{2,}/g, ' ')

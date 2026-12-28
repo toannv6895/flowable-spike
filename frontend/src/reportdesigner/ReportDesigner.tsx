@@ -30,7 +30,7 @@ import {
   bandFlowRows,
   applyTemplate, defaultElement, duplicateElements, elementDisplayName,
   elementStyle, expressionLabel, fieldLabel, moveElements,
-  ensurePagelessView, moveBand, normalizeSearch, patchElementStyle,
+  moveBand, normalizeSearch, patchElementStyle,
   parseSampleJson, placementBandKey, placementNotice,
   previewExpression, removeBand,
   setPagelessEnabled,
@@ -129,9 +129,9 @@ export type ReportDesignerProps = {
   onSamplePreview?: (def: ReportDefinition,
     rows: Record<string, unknown>[]) => void;
   onExport?: (def: ReportDefinition, format: ReportExportFormat,
-    parameters: Record<string, unknown>) => void;
+    parameters: Record<string, unknown>) => void | Promise<void>;
   onPrint?: (def: ReportDefinition,
-    parameters: Record<string, unknown>) => void;
+    parameters: Record<string, unknown>) => void | Promise<void>;
   onSave?: (def: ReportDefinition) => void;
   onPublish?: (def: ReportDefinition) => void;
   dirty?: boolean;
@@ -302,6 +302,9 @@ export default function ReportDesigner({
   const [exportFormat, setExportFormat] =
     useState<ReportExportFormat>("PDF");
   const [exportOpen, setExportOpen] = useState(false);
+  const [exportBusy, setExportBusy] = useState(false);
+  const [pendingSource, setPendingSource] = useState<string | null>(null);
+  const [jrxmlConfirm, setJrxmlConfirm] = useState(false);
   const [jrxmlOpen, setJrxmlOpen] = useState(false);
   const [jrxmlText, setJrxmlText] = useState("");
   const [jrxmlNotes, setJrxmlNotes] = useState<string[]>([]);
@@ -433,7 +436,12 @@ export default function ReportDesigner({
     setPropTab("content");
     const unbound = ["IMAGE", "BARCODE", "QR_CODE", "CHECKBOX",
       "GAUGE"].includes(type) && !element.expression;
-    const message = notice.redirected
+    const detailBand = value.bands.find((b) => b.key === placedBand);
+    const detailTableClash = detailBand?.type === "DETAIL"
+      && detailBand.elements.some((e) => e.type === "TABLE");
+    const message = detailTableClash
+      ? t('reportDesigner.detailTableClash', [ELEMENT_LABEL[type]])
+      : notice.redirected
       ? t('reportDesigner.placementRedirected', [
           ELEMENT_LABEL[type],
           notice.toBandType
@@ -546,9 +554,10 @@ export default function ReportDesigner({
   const switchMode = (next: Mode) => {
     setMode(next);
     if (next === "preview") onPreview?.(value, paramValues);
-    if (next === "pageless" && !locked && !value.views?.pageless) {
-      emit(ensurePagelessView(value), false);
-    }
+    // Viewing Pageless must not dirty the definition (QA28-G-3):
+    // the viewer derives sections when views.pageless is absent,
+    // so no emit here. Enabling the view in its panel is the
+    // explicit edit that may dirty.
   };
 
   const focusIssue = (issue: LocalIssue) => {
@@ -1799,6 +1808,17 @@ export default function ReportDesigner({
           value={value.dataset.sourceKey || undefined}
           options={dataSources.map((s) => ({ value: s.key, label: s.label }))}
           onChange={(key) => {
+            // Switching source on a report that already has a
+            // table/groups is destructive (QA28-E-1): confirm
+            // first, cancel leaves the definition untouched.
+            const hasContent = (value.groups ?? []).length > 0
+              || value.bands.some((b) => b.elements.some(
+                (e) => e.type === "TABLE"));
+            if (value.dataset.sourceKey
+              && key !== value.dataset.sourceKey && hasContent) {
+              setPendingSource(key);
+              return;
+            }
             emit({ ...value, dataset: { ...value.dataset, sourceKey: key } });
             onDataSourceChange?.(key);
           }} />
@@ -3015,7 +3035,7 @@ export default function ReportDesigner({
                             }) : undefined);
                         const ghostPct = layoutPercents(ghostLayout);
                         return (
-                          <span className="rd-detail-ghost rd-table"
+                          <span className="rd-detail-ghost" data-ghost="true"
                             aria-hidden style={{
                               left: table.x.value * pxPerMm + 1,
                               top: (table.y.value + table.height.value)
@@ -6431,10 +6451,19 @@ export default function ReportDesigner({
           </Button>,
           <Button key="export" type="primary"
             icon={<DownloadOutlined aria-hidden />}
-            disabled={missingParams.length > 0}
+            disabled={missingParams.length > 0 || exportBusy}
+            loading={exportBusy}
             onClick={() => {
-              setExportOpen(false);
-              onExport?.(value, exportFormat, paramValues);
+              // In-flight guard (QA28-G-2): double-click = one
+              // request/download; host guards too.
+              if (exportBusy) return;
+              setExportBusy(true);
+              void Promise.resolve(
+                onExport?.(value, exportFormat, paramValues))
+                .finally(() => {
+                  setExportBusy(false);
+                  setExportOpen(false);
+                });
             }}>
             {t('reportDesigner.export')}
           </Button>,
@@ -6531,6 +6560,7 @@ export default function ReportDesigner({
                 setJrxmlBusy(true);
                 setJrxmlPreview(null);
                 setJrxmlApplied(false);
+                setJrxmlConfirm(false);
                 file.text()
                   .then((text) => onImportJrxml(text))
                   .then((result) => {
@@ -6538,8 +6568,14 @@ export default function ReportDesigner({
                     setJrxmlPreview(result);
                     setJrxmlNotes([]);
                   })
-                  .catch(() => setJrxmlNotes([
-                    t('reportDesigner.jrxmlHint')]))
+                  .catch((error: unknown) => setJrxmlNotes([
+                    // Reject must read as a reject (QA28-H-2):
+                    // sanitized server reason, never the generic
+                    // hint that was already on screen.
+                    error instanceof Error && error.message
+                      ? error.message
+                      : t('reportDesigner.jrxmlImportFailed'),
+                  ]))
                   .finally(() => setJrxmlBusy(false));
               }} />
           </label>
@@ -6596,6 +6632,13 @@ export default function ReportDesigner({
               || jrxmlPreview.findings.length > 0) && (
               <p role="alert">{t('reportDesigner.jrxmlBlocked')}</p>
             )}
+            {jrxmlPreview.definition
+              && jrxmlPreview.findings.length === 0
+              && value.bands.some((b) => b.elements.length > 0) && (
+              <p role="alert">
+                {t('reportDesigner.jrxmlOverwriteWarning', [value.name])}
+              </p>
+            )}
             {jrxmlApplied ? (
               <>
                 <p role="status">
@@ -6609,11 +6652,21 @@ export default function ReportDesigner({
                 </Button>
               </>
             ) : (
+              <>
               <Button type="primary"
                 disabled={!jrxmlPreview.definition
                   || jrxmlPreview.findings.length > 0 || locked}
                 onClick={() => {
                   if (!jrxmlPreview.definition) return;
+                  // Overwriting the open report needs an explicit
+                  // second confirm (QA28-H-9); cancel below has
+                  // no side effect.
+                  const hasContent = value.bands.some(
+                    (b) => b.elements.length > 0);
+                  if (hasContent && !jrxmlConfirm) {
+                    setJrxmlConfirm(true);
+                    return;
+                  }
                   // Imported permissions never apply: keep the
                   // current report's permissions/ACL untouched.
                   const { permissions: _imported, ...rest } =
@@ -6623,12 +6676,39 @@ export default function ReportDesigner({
                     : rest);
                   setSelection([]);
                   setJrxmlApplied(true);
+                  setJrxmlConfirm(false);
                 }}>
-                {t('reportDesigner.jrxmlApply')}
+                {jrxmlConfirm
+                  ? t('reportDesigner.jrxmlOverwriteConfirm')
+                  : t('reportDesigner.jrxmlApply')}
               </Button>
+              {jrxmlConfirm && (
+                <Button onClick={() => {
+                  setJrxmlConfirm(false);
+                  setJrxmlPreview(null);
+                  setJrxmlNotes([]);
+                }}>
+                  {t('reportDesigner.cancel')}
+                </Button>
+              )}
+              </>
             )}
           </div>
         )}
+      </Modal>
+      <Modal open={pendingSource != null}
+        title={t('reportDesigner.sourceSwitchTitle')}
+        okText={t('reportDesigner.sourceSwitchConfirm')}
+        cancelText={t('reportDesigner.cancel')}
+        onCancel={() => setPendingSource(null)}
+        onOk={() => {
+          if (!pendingSource) return;
+          const key = pendingSource;
+          setPendingSource(null);
+          emit({ ...value, dataset: { ...value.dataset, sourceKey: key } });
+          onDataSourceChange?.(key);
+        }}>
+        <p>{t('reportDesigner.sourceSwitchBody')}</p>
       </Modal>
       <Modal open={templatePending != null} title={t('reportDesigner.applyTemplate')}
         okText={t('reportDesigner.apply')} cancelText={t('reportDesigner.cancel')}

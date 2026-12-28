@@ -15,15 +15,16 @@ import { usePublishEditorVersion } from "../components/editorVersion";
 import { useSaveAllRegistration } from "../components/saveAll";
 import ReportDesigner, { type ReportExportFormat } from "./ReportDesigner";
 import {
-  createEmptyReport, mergeAclEntries, migrateFlowLayout,
-  permissionsFromAclEntries,
+  changeDataSource, createEmptyReport, mergeAclEntries,
+  migrateFlowLayout, permissionsFromAclEntries, validateLocal,
 } from "./designerModel";
+import { sanitizeErrorForUi } from "../api/errorSanitize";
 import {
   downloadBlob, exportReportJrxml, fetchPagelessRows, fetchReportAcl,
   fetchReportDataset, fetchReportVersions, parseReportDefinition,
   importReportJrxml, printBlob, publishReport, renderReport,
   renderReportWithMeta,
-  replaceReportAcl, saveReportDraft,
+  replaceReportAcl, saveReportDraft, validateReport,
   type ReportValidationIssue,
 } from "./reportApi";
 import { sampleValue } from "./designerModel";
@@ -193,10 +194,32 @@ export function ReportModelEditor({ identity, model, saveTabId,
       mergeAclEntries(existing, def.permissions));
   }, [identity, canManageReportAcl]);
 
+  // Pre-validate before ANY persist (QA28-D-4): the old order
+  // saved the design model first and validated in the draft
+  // store second, so a refused save still persisted half the
+  // definition and wedged the editor in "Chưa lưu". Local issues
+  // name the element to fix; the server /validate is authoritative.
+  const assertValid = useCallback(async (def: ReportDefinition) => {
+    const local = validateLocal(def)
+      .filter((issue) => issue.severity === "error");
+    if (local.length > 0) {
+      toastError(local[0].message);
+      throw new Error(local[0].message);
+    }
+    const result = await validateReport(identity, def);
+    if (!result.valid && result.errors.length > 0) {
+      const message = sanitizeErrorForUi(
+        new Error(result.errors[0].message));
+      toastError(message);
+      throw new Error(message);
+    }
+  }, [identity]);
+
   const save = useCallback(async () => {
     if (!definition) return;
     setSaving(true);
     try {
+      await assertValid(definition);
       const saved = await designApi.saveModelContent(
         identity, model, JSON.stringify(definition), version);
       // Keep the report-store draft in sync: render-by-key and
@@ -208,12 +231,17 @@ export function ReportModelEditor({ identity, model, saveTabId,
       toastSuccess(t('reportPanels.modelSaved'));
       toastEngineWarnings(draft.warnings);
     } catch (e) {
-      toastApiError(e);
+      // assertValid already showed the actionable message.
+      if (!(e instanceof Error)
+        || !validateLocal(definition).some(
+          (issue) => issue.message === e.message)) {
+        toastApiError(e);
+      }
       throw e;
     } finally {
       setSaving(false);
     }
-  }, [definition, identity, model, version, syncAcl]);
+  }, [definition, identity, model, version, syncAcl, assertValid]);
 
   useSaveAllRegistration(saveTabId, model.name, dirty, save);
 
@@ -221,13 +249,14 @@ export function ReportModelEditor({ identity, model, saveTabId,
     if (!definition) return;
     setSaving(true);
     try {
+      await assertValid(definition);
       if (dirty) {
         const saved = await designApi.saveModelContent(
           identity, model, JSON.stringify(definition), version);
         setVersion(saved.version);
-        setSavedJson(JSON.stringify(definition));
       }
       const draft = await saveReportDraft(identity, definition);
+      setSavedJson(JSON.stringify(definition));
       await syncAcl(definition);
       const published = await publishReport(
         identity, definition.key);
@@ -239,7 +268,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
     } finally {
       setSaving(false);
     }
-  }, [definition, dirty, identity, model, version, syncAcl]);
+  }, [definition, dirty, identity, model, version, syncAcl, assertValid]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -278,8 +307,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
       previewUrlRef.current = url;
       setPreviewUrl(url);
     } catch (e) {
-      const message = e instanceof Error
-        ? e.message : t('reportPanels.modelPreviewFailed');
+      const message = sanitizeErrorForUi(e);
       setPreviewError(message);
       toastError(message);
     } finally {
@@ -304,8 +332,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
       previewUrlRef.current = url;
       setPreviewUrl(url);
     } catch (e) {
-      const message = e instanceof Error
-        ? e.message : t('reportPanels.modelSamplePreviewFailed');
+      const message = sanitizeErrorForUi(e);
       setPreviewError(message);
       toastError(message);
     } finally {
@@ -313,16 +340,27 @@ export function ReportModelEditor({ identity, model, saveTabId,
     }
   }, [identity]);
 
+  // One export/print at a time (QA28-G-2): a double-click used to
+  // fire two requests and download twice. The guard lives here,
+  // shared by every export/print path.
+  const exportInFlight = useRef(false);
   const exportReport = useCallback(async (
     def: ReportDefinition, format: ReportExportFormat,
     parameters: Record<string, unknown> = {},
   ) => {
+    if (exportInFlight.current) return;
+    const local = validateLocal(def)
+      .filter((issue) => issue.severity === "error");
+    if (local.length > 0) { toastError(local[0].message); return; }
+    exportInFlight.current = true;
     try {
       const blob = await renderReport(
         identity, "export", def, format, parameters);
       downloadBlob(blob, `${def.key}.${format.toLowerCase()}`);
     } catch (e) {
-      toastError(e instanceof Error ? e.message : t('reportPanels.modelExportFailed'));
+      toastApiError(e, t('reportPanels.modelExportFailed'));
+    } finally {
+      exportInFlight.current = false;
     }
   }, [identity]);
 
@@ -330,12 +368,19 @@ export function ReportModelEditor({ identity, model, saveTabId,
     def: ReportDefinition,
     parameters: Record<string, unknown> = {},
   ) => {
+    if (exportInFlight.current) return;
+    const local = validateLocal(def)
+      .filter((issue) => issue.severity === "error");
+    if (local.length > 0) { toastError(local[0].message); return; }
+    exportInFlight.current = true;
     try {
       const blob = await renderReport(
         identity, "print", def, "PDF", parameters);
       printBlob(blob);
     } catch (e) {
-      toastError(e instanceof Error ? e.message : t('reportPanels.modelPrintFailed'));
+      toastApiError(e, t('reportPanels.modelPrintFailed'));
+    } finally {
+      exportInFlight.current = false;
     }
   }, [identity]);
 
@@ -345,51 +390,39 @@ export function ReportModelEditor({ identity, model, saveTabId,
       // khong tin khai bao client. Loi thi fallback record builder.
       const catalog = await fetchReportDataset(identity, sourceKey)
         .catch(() => null);
+      const applySource = (fields: DatasetField[]) => {
+        let dropped = 0;
+        setDefinition((current) => {
+          if (!current) return current;
+          const result = changeDataSource(current, sourceKey, fields);
+          dropped = result.dropped;
+          return result.def;
+        });
+        // Pruned bindings are announced, never silent (QA28-E-1).
+        if (dropped > 0) {
+          toastWarning(t('reportPanels.sourceSwitchDropped', [dropped]));
+        }
+      };
       if (catalog && catalog.length > 0) {
-        setDefinition((current) => current ? {
-          ...current,
-          dataset: {
-            ...current.dataset,
-            sourceType: "RECORD_TYPE",
-            sourceKey,
-            // Child rows/sort/filters referenced the old source;
-            // keeping them would fail validation or, worse,
-            // bind same-named fields of the new source.
-            detail: undefined,
-            sort: undefined,
-            filters: undefined,
-            fields: catalog.map((f) => ({
-              key: f.key,
-              label: f.label,
-              type: (FIELD_TYPE[f.type.toLowerCase()]
-                ?? f.type) as DatasetField["type"],
-              sensitive: f.sensitive || undefined,
-            })),
-          },
-        } : current);
+        applySource(catalog.map((f) => ({
+          key: f.key,
+          label: f.label,
+          type: (FIELD_TYPE[f.type.toLowerCase()]
+            ?? f.type) as DatasetField["type"],
+          sensitive: f.sensitive || undefined,
+        })));
         return;
       }
       const def = await recordBuilderApi.getType(identity, sourceKey);
-      setDefinition((current) => current ? {
-        ...current,
-        dataset: {
-          ...current.dataset,
-          sourceType: "RECORD_TYPE",
-          sourceKey,
-          detail: undefined,
-          sort: undefined,
-          filters: undefined,
-          fields: def.fields
-            .filter((f) => f.kind === "SCALAR")
-            .map((f) => ({
-              key: f.name,
-              label: f.labels?.[getLocale()] ?? f.labels?.vi ?? f.labels?.en ?? f.name,
-              type: FIELD_TYPE[(f.typeRef ?? "string").toLowerCase()]
-                ?? "STRING",
-              sensitive: f.sensitive || undefined,
-            })),
-        },
-      } : current);
+      applySource(def.fields
+        .filter((f) => f.kind === "SCALAR")
+        .map((f) => ({
+          key: f.name,
+          label: f.labels?.[getLocale()] ?? f.labels?.vi ?? f.labels?.en ?? f.name,
+          type: FIELD_TYPE[(f.typeRef ?? "string").toLowerCase()]
+            ?? "STRING",
+          sensitive: f.sensitive || undefined,
+        })));
     } catch (e) {
       toastApiError(e);
     }
@@ -431,8 +464,8 @@ export function ReportModelEditor({ identity, model, saveTabId,
       onPreview={(def, parameters) => void preview(def, parameters)}
       onSamplePreview={(def, rows) => void samplePreview(def, rows)}
       onExport={(def, format, parameters) =>
-        void exportReport(def, format, parameters)}
-      onPrint={(def, parameters) => void printReport(def, parameters)}
+        exportReport(def, format, parameters)}
+      onPrint={(def, parameters) => printReport(def, parameters)}
       previewUrl={previewUrl}
       previewMode={previewMode}
       previewLoading={previewLoading}
