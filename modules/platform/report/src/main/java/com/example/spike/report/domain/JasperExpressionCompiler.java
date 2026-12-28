@@ -13,6 +13,8 @@ import java.util.function.Function;
 public final class JasperExpressionCompiler {
 
     private static final String MATH = "com.example.spike.report.domain.ReportMath";
+    private static final String FN =
+            "com.example.spike.report.domain.ReportExpressionFunctions";
 
     public String compile(Map<String, Object> expr) {
         return compile(expr, null);
@@ -72,6 +74,17 @@ public final class JasperExpressionCompiler {
                     + compile(args.get(0), aggregateResolver)
                     + " == null ? null : "
                     + compile(args.get(0), aggregateResolver) + ".toString())";
+            case "CONCAT" -> FN + ".concat("
+                    + join(args, aggregateResolver) + ")";
+            case "UPPER", "LOWER", "TRIM", "LENGTH", "YEAR", "MONTH",
+                    "DAY", "FLOOR", "CEIL" -> FN + "."
+                    + function.toLowerCase(java.util.Locale.ROOT) + "("
+                    + compile(args.get(0), aggregateResolver) + ")";
+            case "MOD" -> FN + ".mod("
+                    + compile(args.get(0), aggregateResolver) + ", "
+                    + compile(args.get(1), aggregateResolver) + ")";
+            case "IS_NULL" -> FN + ".isNull("
+                    + compile(args.get(0), aggregateResolver) + ")";
             // Aggregates bind to a variable the engine maintains. Only the
             // table footer supplies a resolver (synthetic variable); a raw
             // aggregate anywhere else means the validator scope rule was

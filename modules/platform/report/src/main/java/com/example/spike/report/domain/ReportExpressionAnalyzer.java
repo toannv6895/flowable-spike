@@ -42,9 +42,15 @@ public final class ReportExpressionAnalyzer {
 
     private static final Pattern KEY =
             Pattern.compile("^[A-Za-z][A-Za-z0-9_]{0,63}$");
-    private static final Set<String> FUNCTIONS = Set.of("SUM", "COUNT",
+    /** Allowlist (S15): aggregates + scalar math/text/date/logic.
+     * Keep in sync with ReportExpressionEvaluator,
+     * JasperExpressionCompiler and the designer catalog; the
+     * validator/schema copies are Dev A's (patch-request). */
+    public static final Set<String> FUNCTIONS = Set.of("SUM", "COUNT",
             "AVERAGE", "MIN", "MAX", "ROUND", "ABS", "COALESCE",
-            "FORMAT_DATE", "FORMAT_NUMBER", "AMOUNT_WORDS_VI");
+            "FORMAT_DATE", "FORMAT_NUMBER", "AMOUNT_WORDS_VI",
+            "CONCAT", "UPPER", "LOWER", "TRIM", "LENGTH",
+            "YEAR", "MONTH", "DAY", "FLOOR", "CEIL", "MOD", "IS_NULL");
     public static final Set<String> AGGREGATES =
             Set.of("SUM", "COUNT", "AVERAGE", "MIN", "MAX");
     private static final Set<String> OPERATORS = Set.of("ADD", "SUBTRACT",
@@ -350,15 +356,19 @@ public final class ReportExpressionAnalyzer {
         if (function == null || !FUNCTIONS.contains(function)) {
             acc.error("REPORT_EXPRESSION_FUNCTION", path,
                     "Hàm không thuộc danh sách cho phép: " + function);
-            args.forEach(arg -> walk(arg, path, symbols, context, acc,
-                    depth + 1, insideAggregate));
+            for (int i = 0; i < args.size(); i++) {
+                walk(args.get(i), path + ".args[" + i + "]", symbols,
+                        context, acc, depth + 1, insideAggregate);
+            }
             return ValueType.UNKNOWN;
         }
         boolean aggregate = AGGREGATES.contains(function);
         acc.cost += aggregate ? 50 : 5;
         boolean arityOk = switch (function) {
             case "ROUND" -> args.size() == 1 || args.size() == 2;
-            case "COALESCE" -> args.size() >= 2 && args.size() <= 10;
+            case "COALESCE", "CONCAT" ->
+                    args.size() >= 2 && args.size() <= 10;
+            case "MOD" -> args.size() == 2;
             default -> args.size() == 1;
         };
         if (!arityOk) {
@@ -427,6 +437,53 @@ public final class ReportExpressionAnalyzer {
             case "COALESCE" -> argTypes.stream()
                     .filter(t -> t != ValueType.NULL)
                     .findFirst().orElse(ValueType.NULL);
+            case "CONCAT" -> {
+                for (int i = 0; i < argTypes.size(); i++) {
+                    ValueType t = argTypes.get(i);
+                    if (t == ValueType.BOOLEAN || t == ValueType.DATE
+                            || t == ValueType.DATETIME) {
+                        acc.error("REPORT_EXPRESSION_TYPE",
+                                path + ".args[" + i + "]",
+                                "CONCAT chỉ nối chữ hoặc số");
+                    }
+                }
+                yield ValueType.STRING;
+            }
+            case "UPPER", "LOWER", "TRIM" -> {
+                requireText(first, path, acc,
+                        function + " chỉ nhận giá trị chữ");
+                yield ValueType.STRING;
+            }
+            case "LENGTH" -> {
+                requireText(first, path, acc,
+                        "LENGTH chỉ nhận giá trị chữ");
+                yield ValueType.NUMBER;
+            }
+            case "YEAR", "MONTH", "DAY" -> {
+                if (first != ValueType.DATE && first != ValueType.DATETIME
+                        && first != ValueType.UNKNOWN
+                        && first != ValueType.NULL) {
+                    acc.error("REPORT_EXPRESSION_TYPE", path,
+                            function + " chỉ nhận ngày hoặc ngày giờ");
+                }
+                yield ValueType.NUMBER;
+            }
+            case "FLOOR", "CEIL" -> {
+                requireNumeric(first, path, acc,
+                        function + " chỉ nhận giá trị số");
+                yield ValueType.NUMBER;
+            }
+            case "MOD" -> {
+                requireNumeric(first, path, acc,
+                        "MOD chỉ nhận giá trị số");
+                if (argTypes.size() > 1) {
+                    requireNumeric(argTypes.get(1),
+                            path + ".args[1]", acc,
+                            "MOD chỉ nhận giá trị số");
+                }
+                yield ValueType.NUMBER;
+            }
+            case "IS_NULL" -> ValueType.BOOLEAN;
             default -> ValueType.UNKNOWN;
         };
     }
@@ -527,6 +584,14 @@ public final class ReportExpressionAnalyzer {
     private void requireNumeric(ValueType type, String path, Acc acc,
                                 String message) {
         if (!type.numericOrUnknown()) {
+            acc.error("REPORT_EXPRESSION_TYPE", path, message);
+        }
+    }
+
+    private void requireText(ValueType type, String path, Acc acc,
+                             String message) {
+        if (type != ValueType.STRING && type != ValueType.UNKNOWN
+                && type != ValueType.NULL) {
             acc.error("REPORT_EXPRESSION_TYPE", path, message);
         }
     }
