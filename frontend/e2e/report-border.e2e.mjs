@@ -707,8 +707,10 @@ for (const [option, mode] of [["Chỉ trang đầu", "FIRST"],
     await gotoPageless(tagA);
     const info = await pagelessInfo();
     console.log("PAGELESS NONE", JSON.stringify(info));
-    step(`[${tagA}] Pageless NONE hides thead`,
-      info.theadCount === 0 && info.headerMode === "NONE",
+    // Gate RG-HDR-001/RG-PAR-003: NONE = no repeated print
+    // header; Pageless still shows exactly one header row.
+    step(`[${tagA}] Pageless NONE exactly one header`,
+      info.theadCount === 1 && info.headerMode === "NONE",
       JSON.stringify(info));
     await shot(`${tagA}-11-pageless-header-none`);
     await gotoDesign();
@@ -986,11 +988,28 @@ for (const [format, label, kind] of [["XLSX", "Excel", "xlsx"],
     } else {
       const before = (await oracle(tagA, keyA)).summary;
       await fileInput.first().setInputFiles(exportedPath);
-      const closed = await page.waitForFunction(
-        () => ![...document.querySelectorAll(".ant-modal")]
-          .some((m) => m.offsetParent !== null),
-        null, { timeout: 20000 }).then(() => true)
-        .catch(() => false);
+      // Preview-first import: inventory/losses/findings render,
+      // then Áp dụng applies; modal stays open with undo.
+      const preview = dialog.locator('[data-jrxml-preview="true"]');
+      await preview.waitFor({ timeout: 20000 }).catch(() => {});
+      const previewText = await preview.innerText().catch(() => "");
+      step(`[${tagA}] JRXML import preview inventory`,
+        previewText.length > 0,
+        previewText.replace(/\s+/g, " ").slice(0, 300));
+      await shot(`${tagA}-17-jrxml-import-preview`);
+      const applyBtn = preview.locator("button")
+        .filter({ hasText: /Áp dụng định nghĩa này/ }).first();
+      if (await applyBtn.count()) {
+        await applyBtn.click();
+        await page.waitForTimeout(1200);
+      }
+      const applied = (await dialog.innerText().catch(() => ""))
+        .includes("Đã áp dụng");
+      if (applied) {
+        await page.keyboard.press("Escape");
+        await page.waitForTimeout(600);
+      }
+      const closed = applied;
       prov(`[${tagA}] JRXML import`,
         "UI JRXML modal file input <- exported A-flat-group.jrxml");
       if (!closed) {
@@ -1010,9 +1029,15 @@ for (const [format, label, kind] of [["XLSX", "Excel", "xlsx"],
         const defKeys = ["source", "fields", "columns",
           "columnGroups", "engine", "headerMode", "footerMode",
           "border", "footers"];
+        const canon = (v) => Array.isArray(v)
+          ? v.map(canon)
+          : v && typeof v === "object"
+            ? Object.fromEntries(Object.keys(v).sort()
+              .map((k) => [k, canon(v[k])]))
+            : v;
         const defDiffs = defKeys.filter((key) =>
-          JSON.stringify(before[key])
-            !== JSON.stringify(after[key]));
+          JSON.stringify(canon(before[key]))
+            !== JSON.stringify(canon(after[key])));
         step(`[${tagA}] JRXML round-trip definition differential`,
           defDiffs.length === 0,
           defDiffs.length
