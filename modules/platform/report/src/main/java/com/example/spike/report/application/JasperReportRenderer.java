@@ -800,6 +800,92 @@ public final class JasperReportRenderer {
                 ? value * 25.4 / 72.0 : value;
     }
 
+    /** Identity sentinel: JSON parameters cannot forge it. */
+    private static final Object TOC_RESOLVED = new Object();
+
+    private static boolean hasTocAnchors(
+            Map<String, Object> definition) {
+        for (Map<String, Object> element
+                : JasperDesignCompiler.allElements(definition)) {
+            if (!"TOC".equals(String.valueOf(element.get("type")))) {
+                continue;
+            }
+            for (Map<String, Object> entry
+                    : tocEntries(element)) {
+                if (entry.get("anchorKey") instanceof String a
+                        && !a.isBlank()) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static java.util.List<Map<String, Object>> tocEntries(
+            Map<String, Object> element) {
+        Object toc = element.get("toc");
+        if (toc instanceof Map<?, ?> map
+                && map.get("entries") instanceof java.util.List<?> list) {
+            return list.stream().filter(Map.class::isInstance)
+                    .map(m -> (Map<String, Object>) m).toList();
+        }
+        return java.util.List.of();
+    }
+
+    private static Map<String, Map<String, Integer>> tocPages(
+            Map<String, Object> definition, JasperPrint print) {
+        Map<String, Map<String, Integer>> out = new HashMap<>();
+        if (print == null) {
+            return out;
+        }
+        for (Map<String, Object> element
+                : JasperDesignCompiler.allElements(definition)) {
+            if (!"TOC".equals(String.valueOf(element.get("type")))) {
+                continue;
+            }
+            Map<String, Integer> pages = new HashMap<>();
+            for (Map<String, Object> entry : tocEntries(element)) {
+                if (entry.get("anchorKey") instanceof String anchor
+                        && !anchor.isBlank()
+                        && !pages.containsKey(anchor)) {
+                    int page = findAnchorPage(print, anchor);
+                    if (page > 0) {
+                        pages.put(anchor, page);
+                    }
+                }
+            }
+            if (!pages.isEmpty()) {
+                out.put(String.valueOf(element.get("key")), pages);
+            }
+        }
+        return out;
+    }
+
+    private static int findAnchorPage(JasperPrint print, String anchor) {
+        for (int i = 0; i < print.getPages().size(); i++) {
+            if (containsKey(print.getPages().get(i).getElements(),
+                    anchor)) {
+                return i + 1;
+            }
+        }
+        return -1;
+    }
+
+    private static boolean containsKey(
+            java.util.List<JRPrintElement> elements, String anchor) {
+        for (JRPrintElement element : elements) {
+            if (anchor.equals(element.getKey())) {
+                return true;
+            }
+            if (element instanceof JRPrintFrame frame
+                    && containsKey(frame.getElements(), anchor)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private Filled fillInternal(Map<String, Object> definition,
                                 List<Map<String, Object>> rows,
                                 Map<String, Object> parameters,
@@ -809,6 +895,38 @@ public final class JasperReportRenderer {
                                 java.util.Set<String> chain,
                                 java.util.Set<String> maskedFieldKeys)
             throws JRException {
+        // TOC real page numbers: fill once, locate each anchor
+        // element key in the print, refill with the page map.
+        // TOC height is fixed, so pagination cannot shift.
+        // XLSX is unpaginated: entries print label only there.
+        if (depth == 0 && format != Format.XLSX
+                && (parameters == null
+                || parameters.get("__toc_resolved") != TOC_RESOLVED)
+                && hasTocAnchors(definition)) {
+            Map<String, Object> firstParams = new HashMap<>(
+                    parameters == null ? Map.of() : parameters);
+            firstParams.put("__toc_resolved", TOC_RESOLVED);
+            Filled first = fillInternal(definition, rows, firstParams,
+                    draftSample, format, subreports, sampleSource,
+                    depth, new java.util.HashSet<>(chain),
+                    maskedFieldKeys);
+            Map<String, Map<String, Integer>> pages =
+                    tocPages(definition, first.print());
+            if (pages.isEmpty()) {
+                return first;
+            }
+            Map<String, Object> secondParams = new HashMap<>(firstParams);
+            pages.forEach((key, map) ->
+                    secondParams.put("__toc_" + key, map));
+            Filled second = fillInternal(definition, rows, secondParams,
+                    draftSample, format, subreports, sampleSource,
+                    depth, new java.util.HashSet<>(chain),
+                    maskedFieldKeys);
+            if (first.virtualizer() != null) {
+                first.virtualizer().cleanup();
+            }
+            return second;
+        }
         Filled filled = fillInternalOnce(definition, rows,
                 parameters, draftSample, format, subreports,
                 sampleSource, depth, chain, maskedFieldKeys);
@@ -1117,9 +1235,24 @@ public final class JasperReportRenderer {
                 ReportContentProfile.profile(definition, rows,
                         maskedFieldKeys), outermostGroupCount);
         JasperReport report = compiled.report();
+        Map<String, Object> bindable = parameters;
+        if (parameters != null
+                && parameters.get("__toc_resolved") == TOC_RESOLVED) {
+            bindable = new HashMap<>(parameters);
+            bindable.keySet().removeIf(k -> k.startsWith("__toc_"));
+        }
         Map<String, Object> bound = ReportParameters.bind(
-                definition, parameters);
+                definition, bindable);
         Map<String, Object> params = new HashMap<>(bound);
+        if (parameters != null
+                && parameters.get("__toc_resolved") == TOC_RESOLVED) {
+            parameters.forEach((k, v) -> {
+                if (k.startsWith("__toc_")
+                        && !"__toc_resolved".equals(k)) {
+                    params.put(k, v);
+                }
+            });
+        }
         String locale = String.valueOf(
                 definition.getOrDefault("locale", "vi-VN"));
         params.put(JRParameter.REPORT_LOCALE,
@@ -2546,40 +2679,153 @@ public final class JasperReportRenderer {
             Map<String, Object> spec,
             List<Map<String, Object>> rows,
             Map<String, Object> params) {
+        String chartType = String.valueOf(
+                spec.getOrDefault("chartType", "COLUMN"));
         Map<String, Object> categoryExpr = specOf(spec,
                 "categoryExpression");
         Map<String, Object> valueExpr = specOf(spec,
                 "valueExpression");
+        Map<String, Object> seriesExpr = specOf(spec,
+                "seriesExpression");
+        boolean hasSeries = !seriesExpr.isEmpty();
+        String defaultSeries = spec.get("title") instanceof String t
+                && !t.isBlank() ? t : "Giá trị";
         ReportExpressionEvaluator evaluator =
                 new ReportExpressionEvaluator();
-        Map<String, java.math.BigDecimal> totals =
+        // key: category|series (or date|series); scatter raw.
+        Map<String, Map<String, Object>> points =
                 new java.util.LinkedHashMap<>();
+        java.util.List<String> seriesOrder = new java.util.ArrayList<>();
+        java.util.List<String> categoryOrder = new java.util.ArrayList<>();
+        int scatterCount = 0;
         for (Map<String, Object> row
                 : rows == null ? List.<Map<String, Object>>of()
                         : rows) {
             ReportExpressionEvaluator.Context ctx =
                     new ReportExpressionEvaluator.Context(
                             row, params, Map.of());
-            Object category = evaluator.evaluate(
-                    categoryExpr, ctx);
+            Object category = evaluator.evaluate(categoryExpr, ctx);
             Object value = evaluator.evaluate(valueExpr, ctx);
-            String label = category == null
-                    ? "(Không có giá trị)"
-                    : String.valueOf(category);
+            Object seriesValue = hasSeries
+                    ? evaluator.evaluate(seriesExpr, ctx) : null;
+            String series = seriesValue == null
+                    ? defaultSeries : String.valueOf(seriesValue);
+            if (!seriesOrder.contains(series)) {
+                seriesOrder.add(series);
+            }
             java.math.BigDecimal amount = value instanceof Number n
                     ? new java.math.BigDecimal(n.toString())
                     : java.math.BigDecimal.ZERO;
-            totals.merge(label, amount,
-                    java.math.BigDecimal::add);
+            if ("SCATTER".equals(chartType)) {
+                if (++scatterCount > 2000) {
+                    throw new IllegalArgumentException(
+                            "REPORT_CHART_POINTS: biểu đồ phân tán"
+                                    + " tối đa 2000 điểm");
+                }
+                Map<String, Object> point = new java.util.LinkedHashMap<>();
+                point.put("__category", String.valueOf(category));
+                point.put("__series", series);
+                point.put("__value", amount);
+                point.put("__x", category instanceof Number n
+                        ? new java.math.BigDecimal(n.toString())
+                        : java.math.BigDecimal.ZERO);
+                point.put("__y", amount);
+                point.put("__date", null);
+                points.put("s" + scatterCount, point);
+                continue;
+            }
+            java.util.Date date = null;
+            String label;
+            if ("TIME_SERIES".equals(chartType)) {
+                date = toChartDate(category);
+                if (date == null) {
+                    continue;
+                }
+                label = String.valueOf(date.getTime());
+            } else {
+                label = category == null
+                        ? "(Không có giá trị)"
+                        : String.valueOf(category);
+            }
+            if (!categoryOrder.contains(label)) {
+                categoryOrder.add(label);
+            }
+            String key = label + "\u0001" + series;
+            Map<String, Object> point = points.get(key);
+            if (point == null) {
+                point = new java.util.LinkedHashMap<>();
+                point.put("__category", label);
+                point.put("__series", series);
+                point.put("__value", java.math.BigDecimal.ZERO);
+                point.put("__x", java.math.BigDecimal.ZERO);
+                point.put("__y", java.math.BigDecimal.ZERO);
+                point.put("__date", date);
+                points.put(key, point);
+            }
+            point.put("__value",
+                    ((java.math.BigDecimal) point.get("__value"))
+                            .add(amount));
         }
-        List<Map<String, ?>> data = new java.util.ArrayList<>();
-        totals.forEach((label, amount) -> {
-            Map<String, Object> point = new java.util.LinkedHashMap<>();
-            point.put("__category", label);
-            point.put("__value", amount);
-            data.add(point);
-        });
-        return new JRMapCollectionDataSource(data);
+        java.util.List<Map<String, Object>> data =
+                new java.util.ArrayList<>(points.values());
+        if ("TIME_SERIES".equals(chartType)) {
+            data.sort(java.util.Comparator.comparing(
+                    p -> (java.util.Date) p.get("__date")));
+        }
+        if ("STACKED_LINE".equals(chartType)) {
+            // Cumulative per category in series order: LINE over
+            // these values is the stacked-line reading.
+            for (String label : categoryOrder) {
+                java.math.BigDecimal running =
+                        java.math.BigDecimal.ZERO;
+                for (String series : seriesOrder) {
+                    Map<String, Object> point =
+                            points.get(label + "\u0001" + series);
+                    if (point == null) {
+                        point = new java.util.LinkedHashMap<>();
+                        point.put("__category", label);
+                        point.put("__series", series);
+                        point.put("__x", java.math.BigDecimal.ZERO);
+                        point.put("__y", java.math.BigDecimal.ZERO);
+                        point.put("__date", null);
+                        data.add(point);
+                    }
+                    running = running.add(point.get("__value")
+                            instanceof java.math.BigDecimal bd
+                            ? bd : java.math.BigDecimal.ZERO);
+                    point.put("__value", running);
+                }
+            }
+        }
+        @SuppressWarnings("unchecked")
+        java.util.List<Map<String, ?>> cast =
+                (java.util.List<Map<String, ?>>) (java.util.List<?>) data;
+        return new JRMapCollectionDataSource(cast);
+    }
+
+    private static java.util.Date toChartDate(Object value) {
+        if (value instanceof java.util.Date d) {
+            return d;
+        }
+        if (value instanceof java.time.LocalDate d) {
+            return java.util.Date.from(d.atStartOfDay(
+                    java.time.ZoneId.of("Asia/Ho_Chi_Minh"))
+                    .toInstant());
+        }
+        if (value instanceof java.time.LocalDateTime d) {
+            return java.util.Date.from(d.atZone(
+                    java.time.ZoneId.of("Asia/Ho_Chi_Minh"))
+                    .toInstant());
+        }
+        if (value instanceof String text && !text.isBlank()) {
+            try {
+                return toChartDate(java.time.LocalDate.parse(
+                        text.trim().substring(0, 10)));
+            } catch (RuntimeException e) {
+                return null;
+            }
+        }
+        return null;
     }
 
     @SuppressWarnings("unchecked")

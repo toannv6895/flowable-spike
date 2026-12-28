@@ -123,7 +123,8 @@ export function ReportModelEditor({ identity, model, saveTabId,
   const [dataSources, setDataSources] =
     useState<{ key: string; labels?: Record<string, string> }[]>([]);
   const [subreportOptions, setSubreportOptions] =
-    useState<{ key: string; labels?: Record<string, string> }[]>([]);
+    useState<{ key: string; label?: string; labels?: Record<string, string>;
+      parameters?: { key: string; label: string }[] }[]>([]);
   const previewUrlRef = useRef<string | null>(null);
   usePublishEditorVersion(`${model.type}/${model.key}`, version);
 
@@ -182,12 +183,37 @@ export function ReportModelEditor({ identity, model, saveTabId,
       })
       .catch(() => undefined);
     designApi.listModels(identity, { type: "report" })
-      .then((models) => {
-        if (cancelled) return;
-        setSubreportOptions(models
-          .filter((m) => m.deployedVersion != null
-            || m.status === "deployed")
-          .map((m) => ({ key: m.refKey, label: m.name })));
+      .then(async (models) => {
+        // Published report-store versions are the picker truth:
+        // design-model deployedVersion/status track app deploy,
+        // not report publish, and stayed null after publish.
+        const deployed = (await Promise.all(models.map(async (m) => {
+          if (m.deployedVersion != null || m.status === "deployed") {
+            return m;
+          }
+          try {
+            const versions = await fetchReportVersions(
+              identity, m.refKey);
+            return versions.some((v) => v.status === "published")
+              ? m : null;
+          } catch { return null; }
+        }))).filter((m) => m != null);
+        // Picker mapping needs the target report parameters:
+        // read each deployed definition (tenant-scoped API),
+        // never let the designer type a parameter key by hand.
+        const options = await Promise.all(deployed.map(async (m) => {
+          let parameters: { key: string; label: string }[] = [];
+          try {
+            const full = m.content ? m
+              : await designApi.getModel(identity, m.key, m.type);
+            const parsed = parseReportDefinition(
+              full.content, m.refKey, m.name);
+            parameters = (parsed?.parameters ?? []).map((p) => ({
+              key: p.key, label: p.label || p.key }));
+          } catch { parameters = []; }
+          return { key: m.refKey, label: m.name, parameters };
+        }));
+        if (!cancelled) setSubreportOptions(options);
       })
       .catch(() => undefined);
     return () => { cancelled = true; };
@@ -502,7 +528,8 @@ export function ReportModelEditor({ identity, model, saveTabId,
       canManageReportAcl={canManageReportAcl}
       subreportOptions={subreportOptions.map((o) => ({
         key: o.key,
-        label: o.labels?.[locale] ?? o.labels?.vi ?? o.labels?.en ?? o.key,
+        label: o.labels?.[locale] ?? o.labels?.vi ?? o.labels?.en ?? o.label ?? o.key,
+        parameters: o.parameters,
       }))}
     />
   );

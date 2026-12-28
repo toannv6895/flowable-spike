@@ -13,6 +13,7 @@ import { useModalFocusTrap } from "./modalFocusTrap";
 import { expressionCompletions, type ExprCompletion } from "./designerUx";
 import { t, useLocale } from "../i18n";
 import { SCALAR_FUNCTIONS } from "./messages/scalarFunctions";
+import { compileCheckExpression } from "./expressionCompile";
 import {
   AMOUNT_WORDS_SUFFIX, EXPR_MESSAGES,
 } from "./messages/expressionMessages";
@@ -518,7 +519,8 @@ export function ExpressionBuilder({ open, def, initial, title,
   // does not know the S15 scalars or aggregate scope yet, so its error
   // alone must not block a valid nested expression.
   const localError = validateExpressionPath(
-    def, draft, allowAggregate, locale);
+    def, draft, allowAggregate, locale)
+    ?? compileCheckExpression(def, draft, locale);
   const valid = !localError;
 
   const completions = completionItems(

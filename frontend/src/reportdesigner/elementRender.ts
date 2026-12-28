@@ -262,3 +262,28 @@ export function categoryTotals(
   }
   return order.map((name) => ({ label: name, value: sums.get(name)! }));
 }
+
+/** Category x series totals for stacked/time-series charts:
+ * first-appearance order on both axes, duplicate cells summed. */
+export function seriesTotals(
+  rows: Record<string, unknown>[],
+  categoryKey: string, seriesKey: string, valueKey: string,
+  numeric: (value: unknown) => number | null,
+  label: (value: unknown) => string,
+): { categories: string[]; series: string[];
+     cells: Map<string, number> } {
+  const categories: string[] = [];
+  const series: string[] = [];
+  const cells = new Map<string, number>();
+  for (const row of rows) {
+    const category = label(row[categoryKey]);
+    const name = seriesKey ? label(row[seriesKey]) : "";
+    const value = numeric(row[valueKey]);
+    if (value == null) continue;
+    if (!categories.includes(category)) categories.push(category);
+    if (!series.includes(name)) series.push(name);
+    const key = category + "\u0001" + name;
+    cells.set(key, (cells.get(key) ?? 0) + value);
+  }
+  return { categories, series, cells };
+}

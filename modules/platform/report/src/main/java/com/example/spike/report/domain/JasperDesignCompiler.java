@@ -7,6 +7,9 @@ import net.sf.jasperreports.charts.design.JRDesignDataRange;
 import net.sf.jasperreports.charts.design.JRDesignMeterPlot;
 import net.sf.jasperreports.charts.design.JRDesignPieDataset;
 import net.sf.jasperreports.charts.design.JRDesignScatterPlot;
+import net.sf.jasperreports.charts.design.JRDesignTimeSeries;
+import net.sf.jasperreports.charts.design.JRDesignTimeSeriesDataset;
+import net.sf.jasperreports.charts.type.TimePeriodEnum;
 import net.sf.jasperreports.charts.design.JRDesignValueDataset;
 import net.sf.jasperreports.charts.design.JRDesignValueDisplay;
 import net.sf.jasperreports.charts.design.JRDesignXyDataset;
@@ -1519,22 +1522,46 @@ public final class JasperDesignCompiler {
                 group.accept(field);
             }
             case "TOC" -> {
-                // Entries only: page numbers are not known at design
-                // time, so none are fabricated.
+                // Anchored entries print the real page: renderer
+                // fills once, finds the anchor element key in the
+                // print, refills with __toc_<key> page map. First
+                // pass (and unanchored entries) print label only;
+                // no page number is ever fabricated.
                 List<Map<String, Object>> entries =
                         list(map(element.get("toc")).get("entries"));
                 int lineHeight = Math.max(12, height
                         / Math.max(1, entries.size()));
                 int lineY = y;
+                String tocParam = "__toc_" + str(element.get("key"));
                 for (Map<String, Object> entry : entries) {
                     int level = entry.get("level") instanceof Number n
                             ? Math.max(1, Math.min(3, n.intValue())) : 1;
-                    group.accept(stretchText(
-                            str(entry.get("label")) == null
-                                    ? "" : str(entry.get("label")),
-                            x + (level - 1) * 18, lineY,
-                            Math.max(1, width - (level - 1) * 18),
-                            lineHeight, style, null, element, level == 1));
+                    String label = str(entry.get("label")) == null
+                            ? "" : str(entry.get("label"));
+                    String anchor = str(entry.get("anchorKey"));
+                    JRDesignTextField line;
+                    if (anchor == null) {
+                        line = stretchText(label,
+                                x + (level - 1) * 18, lineY,
+                                Math.max(1, width - (level - 1) * 18),
+                                lineHeight, style, null, element,
+                                level == 1);
+                    } else {
+                        String expr = "($P{" + tocParam + "} == null"
+                                + " || $P{" + tocParam + "}.get("
+                                + literal(anchor) + ") == null ? "
+                                + literal(label) + " : "
+                                + literal(label + " .... ")
+                                + " + $P{" + tocParam + "}.get("
+                                + literal(anchor) + "))";
+                        line = textField(expr,
+                                x + (level - 1) * 18, lineY,
+                                Math.max(1, width - (level - 1) * 18),
+                                lineHeight, style, null, null,
+                                element);
+                        line.setBold(level == 1);
+                    }
+                    group.accept(line);
                     lineY += lineHeight;
                 }
             }
@@ -1595,9 +1622,17 @@ public final class JasperDesignCompiler {
         String chartType = str(chart.get("chartType")) == null
                 ? "BAR" : str(chart.get("chartType"));
         String title = str(chart.get("title"));
+        // STACKED_LINE has no Jasper chart type: renderer
+        // cumulates series per category, LINE then draws the
+        // cumulative (stacked) lines. Everything else maps to a
+        // native JasperReports/JFreeChart type.
         ChartTypeEnum jrType = switch (chartType) {
-            case "LINE" -> ChartTypeEnum.LINE;
+            case "LINE", "STACKED_LINE" -> ChartTypeEnum.LINE;
             case "AREA" -> ChartTypeEnum.AREA;
+            case "STACKED_AREA" -> ChartTypeEnum.STACKEDAREA;
+            case "STACKED_BAR" -> ChartTypeEnum.STACKEDBAR;
+            case "SCATTER" -> ChartTypeEnum.SCATTER;
+            case "TIME_SERIES" -> ChartTypeEnum.TIMESERIES;
             case "PIE", "DOUGHNUT" -> ChartTypeEnum.PIE;
             case "COLUMN", "BAR" -> ChartTypeEnum.BAR;
             default -> throw new IllegalArgumentException(
@@ -1609,7 +1644,9 @@ public final class JasperDesignCompiler {
                     ? PlotOrientationEnum.HORIZONTAL
                     : PlotOrientationEnum.VERTICAL);
         }
-        jr.setShowLegend("PIE".equals(chartType) || "DOUGHNUT".equals(chartType));
+        jr.setShowLegend("PIE".equals(chartType)
+                || "DOUGHNUT".equals(chartType)
+                || chart.get("seriesExpression") != null);
         if (title != null && !title.isBlank()) {
             jr.setTitleExpression(expression(literal(title)));
         }
@@ -1636,6 +1673,16 @@ public final class JasperDesignCompiler {
                 valueField.setName("__value");
                 valueField.setValueClass(BigDecimal.class);
                 sub.addField(valueField);
+                for (String[] extra : new String[][]{
+                        {"__series", "java.lang.String"},
+                        {"__x", "java.math.BigDecimal"},
+                        {"__y", "java.math.BigDecimal"},
+                        {"__date", "java.util.Date"}}) {
+                    JRDesignField f = new JRDesignField();
+                    f.setName(extra[0]);
+                    f.setValueClassName(extra[1]);
+                    sub.addField(f);
+                }
                 ctx.design().addDataset(sub);
             } catch (JRException e) {
                 throw new IllegalStateException(
@@ -1660,11 +1707,39 @@ public final class JasperDesignCompiler {
             if ("DOUGHNUT".equals(chartType)) {
                 jr.setCustomizerClass(DOMAIN + "ReportChartCustomizers" + (char) 36 + "Doughnut");
             }
+        } else if ("SCATTER".equals(chartType)) {
+            JRDesignXyDataset dataset = new JRDesignXyDataset(null);
+            aggregateDataset(dataset);
+            dataset.setDatasetRun(run);
+            JRDesignXySeries series = new JRDesignXySeries();
+            series.setSeriesExpression(expression("$F{__series}"));
+            series.setXValueExpression(expression("$F{__x}"));
+            series.setYValueExpression(expression("$F{__y}"));
+            series.setLabelExpression(expression("$F{__series}"));
+            dataset.addXySeries(series);
+            jr.setDataset(dataset);
+        } else if ("TIME_SERIES".equals(chartType)) {
+            JRDesignTimeSeriesDataset dataset =
+                    new JRDesignTimeSeriesDataset(null);
+            aggregateDataset(dataset);
+            dataset.setDatasetRun(run);
+            dataset.setTimePeriod(TimePeriodEnum.DAY);
+            JRDesignTimeSeries series = new JRDesignTimeSeries();
+            series.setSeriesExpression(expression("$F{__series}"));
+            series.setTimePeriodExpression(expression("$F{__date}"));
+            series.setValueExpression(expression(value));
+            series.setLabelExpression(expression("$F{__series}"));
+            dataset.addTimeSeries(series);
+            jr.setDataset(dataset);
         } else {
             JRDesignCategoryDataset dataset = categoryDataset(
                     category, value,
                     title == null || title.isBlank()
                             ? "Giá trị" : title);
+            // One series definition, series name per row: Jasper
+            // splits rows into series by this expression value.
+            ((JRDesignCategorySeries) dataset.getSeriesList().get(0))
+                    .setSeriesExpression(expression("$F{__series}"));
             dataset.setDatasetRun(run);
             jr.setDataset(dataset);
             jr.setCustomizerClass(DOMAIN
@@ -3934,6 +4009,10 @@ public final class JasperDesignCompiler {
         field.setWidth(width);
         field.setHeight(height);
         field.setStyleNameReference(style);
+        if (source != null && str(source.get("key")) != null
+                && field.getKey() == null) {
+            field.setKey(str(source.get("key")));
+        }
         // Formatted values (numbers/dates) shrink to fit their column
         // instead of wrapping mid-number: Jasper line breaking splits
         // after the minus sign and underestimates the wrapped height,
@@ -3965,6 +4044,13 @@ public final class JasperDesignCompiler {
         element.setWidth(width);
         element.setHeight(height);
         element.setStyleNameReference(style);
+        // TOC anchors resolve the printed page by element key
+        // after the first fill; keys are authored identifiers,
+        // never data values.
+        if (source != null && str(source.get("key")) != null
+                && element.getKey() == null) {
+            element.setKey(str(source.get("key")));
+        }
         if (source != null && source.get("printWhen") != null) {
             element.setPrintWhenExpression(expression(
                     compilePrintWhen(map(source.get("printWhen")))));
@@ -4214,6 +4300,8 @@ public final class JasperDesignCompiler {
             } else if ("CHART".equals(type)) {
                 addHidden(design, "__chartdata_" + key,
                         net.sf.jasperreports.engine.JRDataSource.class);
+            } else if ("TOC".equals(type)) {
+                addHidden(design, "__toc_" + key, java.util.Map.class);
             } else if ("SUBREPORT".equals(type)) {
                 addHidden(design, "__sub_" + key,
                         net.sf.jasperreports.engine.JasperReport.class);

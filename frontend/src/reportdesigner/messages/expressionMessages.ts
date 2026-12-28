@@ -31,6 +31,14 @@ export const EXPR_MESSAGES = {
     en: "expression kind not allowed" },
   amountWordsTotal: { vi: "Số tiền bằng chữ (tổng)",
     en: "Amount in words (total)" },
+  typeMismatch: {
+    vi: "{0} cần giá trị {1}, đang là {2}",
+    en: "{0} needs a {1} value, got {2}" },
+  typeNUMBER: { vi: "số", en: "number" },
+  typeSTRING: { vi: "chữ", en: "text" },
+  typeBOOLEAN: { vi: "đúng/sai", en: "yes/no" },
+  typeDATE: { vi: "ngày", en: "date" },
+  typeUNKNOWN: { vi: "chưa rõ", en: "unknown" },
 } as const;
 
 /** Authored suffix appended after amount-in-words on invoices. */

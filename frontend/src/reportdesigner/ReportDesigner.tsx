@@ -149,7 +149,8 @@ export type ReportDesignerProps = {
   /** Server row feed cho Pageless (du lieu that theo trang
    * cursor); khong co thi viewer chi du lieu mau co nhan. */
   pagelessFeed?: PagelessFeedFn;
-  subreportOptions?: { key: string; label: string }[];
+  subreportOptions?: { key: string; label: string;
+    parameters?: { key: string; label: string }[] }[];
   /** Tenant admin: may edit the per-report ACL. The server
    *  refuses ACL replacement for anyone else, so the section
    *  renders read-only instead of collecting a doomed edit. */
@@ -4716,7 +4717,11 @@ export default function ReportDesigner({
                       },
                     })} />
                 ))}
-                {expressionRow(t('reportDesigner.groupBy'),
+                {expressionRow(primary.chart?.chartType === "SCATTER"
+                    ? t('reportDesigner.chartAxisX')
+                    : primary.chart?.chartType === "TIME_SERIES"
+                      ? t('reportDesigner.chartDateAxis')
+                      : t('reportDesigner.groupBy'),
                   primary.chart?.categoryExpression,
                   (expr) => patchPrimary({
                     chart: {
@@ -4724,12 +4729,22 @@ export default function ReportDesigner({
                       ...primary.chart, categoryExpression: expr,
                     },
                   }))}
-                {expressionRow(t('reportDesigner.value'),
+                {expressionRow(primary.chart?.chartType === "SCATTER"
+                    ? t('reportDesigner.chartAxisY')
+                    : t('reportDesigner.value'),
                   primary.chart?.valueExpression,
                   (expr) => patchPrimary({
                     chart: {
                       chartType: primary.chart?.chartType ?? "COLUMN",
                       ...primary.chart, valueExpression: expr,
+                    },
+                  }))}
+                {expressionRow(t('reportDesigner.chartSeries'),
+                  primary.chart?.seriesExpression,
+                  (expr) => patchPrimary({
+                    chart: {
+                      chartType: primary.chart?.chartType ?? "COLUMN",
+                      ...primary.chart, seriesExpression: expr,
                     },
                   }))}
               </>
@@ -4934,9 +4949,9 @@ export default function ReportDesigner({
                                 || f.type === "MONEY")?.key,
                             aggregation: "SUM" }
                         : { latitudeField: value.dataset.fields
-                              .filter((f) => f.type === "NUMBER")[0]?.key ?? "",
+                              .filter((f) => f.type === "NUMBER" || f.type === "MONEY")[0]?.key ?? "",
                             longitudeField: value.dataset.fields
-                              .filter((f) => f.type === "NUMBER")[1]?.key ?? "" },
+                              .filter((f) => f.type === "NUMBER" || f.type === "MONEY")[1]?.key ?? "" },
                     })}
                     options={[
                       { value: "POINT", label: t('reportDesigner.coordinates') },
@@ -4989,7 +5004,8 @@ export default function ReportDesigner({
                         value={primary.map?.latitudeField || undefined}
                         placeholder={t('reportDesigner.chooseNumberField')}
                         options={value.dataset.fields
-                          .filter((f) => f.type === "NUMBER")
+                          .filter((f) => f.type === "NUMBER"
+                            || f.type === "MONEY")
                           .map((f) => ({ value: f.key, label: f.label }))}
                         onChange={(latitudeField) => patchPrimary({
                           map: { ...primary.map, latitudeField } })} />
@@ -5000,7 +5016,8 @@ export default function ReportDesigner({
                         value={primary.map?.longitudeField || undefined}
                         placeholder={t('reportDesigner.chooseNumberField')}
                         options={value.dataset.fields
-                          .filter((f) => f.type === "NUMBER")
+                          .filter((f) => f.type === "NUMBER"
+                            || f.type === "MONEY")
                           .map((f) => ({ value: f.key, label: f.label }))}
                         onChange={(longitudeField) => patchPrimary({
                           map: { ...primary.map, longitudeField } })} />
@@ -5055,6 +5072,22 @@ export default function ReportDesigner({
                               .map((x, j) => j === i
                                 ? { ...x, level: level as 1 | 2 | 3 } : x) },
                         })} />
+                      <Select size="small" allowClear showSearch
+                        disabled={locked} className="rd-grow"
+                        aria-label={t('reportDesigner.tocAnchor')}
+                        placeholder={t('reportDesigner.tocNoAnchor')}
+                        value={entry.anchorKey || undefined}
+                        options={value.bands.flatMap((band) =>
+                          band.elements)
+                          .filter((el) => el.key !== primary.key)
+                          .map((el) => ({ value: el.key,
+                            label: elementDisplayName(value, el) }))}
+                        onChange={(anchorKey) => patchPrimary({
+                          toc: { maxLevel: primary.toc?.maxLevel ?? 3,
+                            entries: (primary.toc?.entries ?? [])
+                              .map((x, j) => j === i
+                                ? { ...x, anchorKey } : x) },
+                        })} />
                       <Button size="small" type="text" danger
                         disabled={locked}
                         aria-label={t('reportDesigner.removeTocEntryN', [i + 1])}
@@ -5082,6 +5115,7 @@ export default function ReportDesigner({
               <>
                 {propRow(t('reportDesigner.subreportLabel'), subreportOptions.length > 0 ? (
                   <Select size="small" className="rd-grow" showSearch
+                    optionFilterProp="label"
                     disabled={locked} aria-label={t('reportDesigner.chooseSubreport')}
                     value={primary.subreport?.reportKey || undefined}
                     placeholder={t('reportDesigner.choosePublishedReport')}
@@ -5090,32 +5124,37 @@ export default function ReportDesigner({
                       .map((o) => ({ value: o.key, label: o.label }))}
                     onChange={(reportKey) => patchPrimary({
                       subreport: { reportKey,
-                        parameters: primary.subreport?.parameters ?? [] },
+                        parameters: (subreportOptions
+                          .find((o) => o.key === reportKey)
+                          ?.parameters ?? []).map((p) => ({
+                            key: p.key,
+                            expression: { kind: "LITERAL" as const,
+                              value: "" } })) },
                     })} />
                 ) : (
-                  <Input size="small" className="rd-grow" disabled={locked}
-                    aria-label={t('reportDesigner.subreportCode')}
-                    value={primary.subreport?.reportKey ?? ""}
-                    placeholder={t('reportDesigner.publishedReportCode')}
-                    onChange={(e) => patchPrimary({
-                      subreport: { reportKey: e.target.value,
-                        parameters: primary.subreport?.parameters ?? [] },
-                    })} />
+                  <span className="rd-muted">
+                    {t('reportDesigner.noPublishedSubreport')}
+                  </span>
                 ))}
                 <div className="rd-prop-list">
                   {(primary.subreport?.parameters ?? []).map((param, i) => (
                     <div key={i} className="rd-prop-list-row">
-                      <Input size="small" className="rd-grow"
+                      <Select size="small" className="rd-grow" showSearch
                         disabled={locked}
-                        aria-label={t('reportDesigner.subParamN', [i + 1])}
-                        placeholder={t('reportDesigner.parameterName')}
-                        value={param.key}
-                        onChange={(e) => patchPrimary({
+                        aria-label={t('reportDesigner.chooseSubParam')}
+                        placeholder={t('reportDesigner.chooseSubParam')}
+                        value={param.key || undefined}
+                        options={(subreportOptions.find((o) =>
+                          o.key === primary.subreport?.reportKey)
+                          ?.parameters ?? [])
+                          .map((p) => ({ value: p.key,
+                            label: p.label }))}
+                        onChange={(key) => patchPrimary({
                           subreport: {
                             reportKey: primary.subreport?.reportKey ?? "",
                             parameters: (primary.subreport?.parameters ?? [])
                               .map((x, j) => j === i
-                                ? { ...x, key: e.target.value } : x) },
+                                ? { ...x, key } : x) },
                         })} />
                       <span className="rd-expr-chip"
                         title={expressionLabel(value, param.expression)}>
@@ -5141,16 +5180,30 @@ export default function ReportDesigner({
                         })} />
                     </div>
                   ))}
-                  <Button size="small" disabled={locked}
+                  <Button size="small" disabled={locked
+                      || !(subreportOptions.find((o) =>
+                        o.key === primary.subreport?.reportKey)
+                        ?.parameters ?? []).some((p) =>
+                          !(primary.subreport?.parameters ?? [])
+                            .some((x) => x.key === p.key))}
                     icon={<PlusOutlined aria-hidden />}
-                    onClick={() => patchPrimary({
-                      subreport: {
-                        reportKey: primary.subreport?.reportKey ?? "",
-                        parameters: [...(primary.subreport?.parameters ?? []),
-                          { key: "thamSo"
-                            + ((primary.subreport?.parameters?.length ?? 0) + 1),
-                            expression: { kind: "LITERAL", value: "" } }] },
-                    })}>
+                    onClick={() => {
+                      const next = (subreportOptions.find((o) =>
+                        o.key === primary.subreport?.reportKey)
+                        ?.parameters ?? []).find((p) =>
+                          !(primary.subreport?.parameters ?? [])
+                            .some((x) => x.key === p.key));
+                      if (!next) return;
+                      patchPrimary({
+                        subreport: {
+                          reportKey: primary.subreport?.reportKey ?? "",
+                          parameters: [
+                            ...(primary.subreport?.parameters ?? []),
+                            { key: next.key,
+                              expression: { kind: "LITERAL" as const,
+                                value: "" } }] },
+                      });
+                    }}>
                     {t('reportDesigner.addParameter')}
                   </Button>
                 </div>
@@ -5190,6 +5243,38 @@ export default function ReportDesigner({
                                 ? { ...x, text: e.target.value } : x) },
                         })} />
                     )}
+                    <Button size="small" type="text" disabled={locked || i === 0}
+                      aria-label={t('reportDesigner.moveChildUp')}
+                      icon={<ArrowUpOutlined aria-hidden />}
+                      onClick={() => {
+                        const children = [...(primary.container?.children ?? [])];
+                        [children[i - 1], children[i]] =
+                          [children[i], children[i - 1]];
+                        patchPrimary({ container: { children } });
+                      }} />
+                    <Button size="small" type="text"
+                      disabled={locked
+                        || i >= (primary.container?.children?.length ?? 0) - 1}
+                      aria-label={t('reportDesigner.moveChildDown')}
+                      icon={<ArrowDownOutlined aria-hidden />}
+                      onClick={() => {
+                        const children = [...(primary.container?.children ?? [])];
+                        [children[i + 1], children[i]] =
+                          [children[i], children[i + 1]];
+                        patchPrimary({ container: { children } });
+                      }} />
+                    {(["x", "y", "width", "height"] as const).map((dim) => (
+                      <InputNumber key={dim} size="small" min={0}
+                        style={{ width: 58 }} disabled={locked}
+                        aria-label={`${dim} ${i + 1}`}
+                        value={child[dim]?.value ?? 0}
+                        onChange={(v) => patchPrimary({
+                          container: { children:
+                            (primary.container?.children ?? [])
+                              .map((x, j) => j === i
+                                ? { ...x, [dim]: mm(v ?? 0) } : x) },
+                        })} />
+                    ))}
                     <Button size="small" type="text" danger
                       disabled={locked}
                       aria-label={t('reportDesigner.removeChildN', [i + 1])}
