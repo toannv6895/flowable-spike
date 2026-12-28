@@ -40,7 +40,8 @@ public final class ReportFonts {
             "DejaVu Sans Condensed",
             "DejaVu Serif Condensed",
             "DejaVu Sans Mono",
-            "Noto Emoji");
+            "Noto Emoji",
+            "Noto Sans CJK SC");
 
     private static final Set<String> REGISTERED = Set.copyOf(FAMILIES);
 

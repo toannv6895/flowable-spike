@@ -1371,9 +1371,11 @@ export function addColumnGroup(groups: ColumnGroup[],
   if (visible.length === 0) return groups;
   const grouped = new Set(groups.flatMap(columnGroupLeafKeys));
   const free = visible.filter((c) => !grouped.has(c.key));
-  const seed = (free.length >= 2 ? free.slice(0, 2)
-    : free.length === 1 ? free : visible.slice(0, 2))
-    .map((c) => c.key);
+  // Never steal leaves from an existing group to seed a new
+  // one: that silently shrank the first group. With fewer than
+  // two free columns there is nothing rectangular to group.
+  if (free.length < 2) return groups;
+  const seed = free.slice(0, 2).map((c) => c.key);
   const order = new Map(columns.map((c, i) => [c.key, i]));
   seed.sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
   const used = new Set<string>();
@@ -1409,7 +1411,17 @@ export function updateColumnGroup(groups: ColumnGroup[], key: string,
     const keptNested = nested.length > 0 ? nested
       : (findGroup(next, key)?.children.filter(
           (c): c is ColumnGroup => typeof c !== "string") ?? []);
-    patch = { ...patch, children: [...leaves, ...keptNested] };
+    // Interleave leaves and subgroups by column position: a
+    // subgroup spanning columns 1-2 must precede a leaf at
+    // column 3, otherwise authored child order contradicts the
+    // header geometry (case10 3-tier header).
+    const startOf = (child: string | ColumnGroup): number =>
+      typeof child === "string" ? (order.get(child) ?? 0)
+        : Math.min(...columnGroupLeafKeys(child)
+            .map((k) => order.get(k) ?? 0));
+    patch = { ...patch,
+      children: [...leaves, ...keptNested]
+        .sort((a, b) => startOf(a) - startOf(b)) };
   }
   return mapGroup(next, key, (g) => ({ ...g, ...patch, key: g.key }));
 }

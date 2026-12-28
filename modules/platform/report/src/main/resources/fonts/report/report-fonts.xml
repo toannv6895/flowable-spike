@@ -13,6 +13,16 @@
   falls back for emoji runs.
 -->
 <fontFamilies>
+  <!-- R2 S10: Noto Sans CJK SC subset (SIL OFL 1.1, see
+       OFL-NotoSansCJK.txt), GB2312 + KS X 1001 hangul + kana +
+       fullwidth, 12949 glyphs, sha256
+       4e59505fd07cf209e80221179c325f5f920ab900af817c0cd7f12cca54661a1f.
+       Rare CJK outside GB2312/KS X 1001 still falls back. -->
+  <fontFamily name="Noto Sans CJK SC">
+    <normal>fonts/report/NotoSansCJKsc-Subset.otf</normal>
+    <pdfEncoding>Identity-H</pdfEncoding>
+    <pdfEmbedded>true</pdfEmbedded>
+  </fontFamily>
   <fontFamily name="Noto Emoji">
     <normal>fonts/report/NotoEmoji.ttf</normal>
     <pdfEncoding>Identity-H</pdfEncoding>
@@ -20,6 +30,7 @@
   </fontFamily>
   <fontSet name="Report Sans">
     <family familyName="DejaVu Sans"/>
+    <family familyName="Noto Sans CJK SC"/>
     <family familyName="Noto Emoji"/>
     <exportFonts>
       <export key="net.sf.jasperreports.xlsx">DejaVu Sans</export>
@@ -36,6 +47,7 @@
   <fontSet name="Report Mono">
     <family familyName="DejaVu Sans Mono"/>
     <family familyName="DejaVu Sans"/>
+    <family familyName="Noto Sans CJK SC"/>
     <exportFonts>
       <export key="net.sf.jasperreports.xlsx">DejaVu Sans Mono</export>
       <export key="net.sf.jasperreports.docx">DejaVu Sans Mono</export>

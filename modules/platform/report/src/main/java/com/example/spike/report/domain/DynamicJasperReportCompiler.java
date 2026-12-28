@@ -1566,9 +1566,9 @@ public final class DynamicJasperReportCompiler {
         Map<String, Object> cell = column == null ? Map.of()
                 : ReportTableLayout.cellDef(column, "headerCell");
         String background = firstStr(cell.get("backgroundColor"),
-                style.get("headerBackgroundColor"), "#0e7490");
+                style.get("headerBackgroundColor"), "#ffffff");
         String color = firstStr(cell.get("color"),
-                style.get("headerColor"), "#ffffff");
+                style.get("headerColor"), "#0f172a");
         Style out = style("djHeader", fontSize(cell, 9),
                 !Boolean.FALSE.equals(style.get("headerBold"))
                         || Boolean.TRUE.equals(cell.get("bold")),

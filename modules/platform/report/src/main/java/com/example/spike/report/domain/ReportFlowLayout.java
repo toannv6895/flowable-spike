@@ -58,10 +58,10 @@ public final class ReportFlowLayout {
     public static final int LAYOUT_VERSION = 2;
     /** Invoice-density default for table cells (visual anchor). */
     public static final double DEFAULT_TABLE_FONT_PT = 9.0;
-    public static final String DEFAULT_HEADER_BACKGROUND = "#0e7490";
-    public static final String DEFAULT_HEADER_COLOR = "#ffffff";
+    public static final String DEFAULT_HEADER_BACKGROUND = "#ffffff";
+    public static final String DEFAULT_HEADER_COLOR = "#0f172a";
     public static final String DEFAULT_BORDER_COLOR = "#94a3b8";
-    public static final String DEFAULT_FOOTER_BACKGROUND = "#eef6f8";
+    public static final String DEFAULT_FOOTER_BACKGROUND = "#ffffff";
     /** Authored row gap kept in flow, clamped to this ceiling. */
     static final double MAX_ROW_GAP_MM = 6.0;
     static final double EPSILON_MM = 0.5;
@@ -770,7 +770,7 @@ public final class ReportFlowLayout {
         // Contrast guard (QA đội C 2026-12-26): a light authored
         // header background with no authored header colour must not
         // inherit white text (unreadable invoice header). Derive a
-        // dark teal from background luminance; authored colour wins.
+        // dark neutral from background luminance; authored colour wins.
         if (!style.containsKey("headerColor")) {
             style.put("headerColor", headerColorFor(
                     String.valueOf(style.get("headerBackgroundColor"))));
@@ -806,7 +806,7 @@ public final class ReportFlowLayout {
                     : Math.pow((channel + 0.055) / 1.055, 2.4);
             luminance += weights[i] * channel;
         }
-        return luminance > 0.35 ? "#164e63" : DEFAULT_HEADER_COLOR;
+        return luminance > 0.35 ? "#0f172a" : "#ffffff";
     }
 
     private static Object deepCopy(Object value) {
