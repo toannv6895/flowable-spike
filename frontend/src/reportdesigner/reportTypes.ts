@@ -572,6 +572,10 @@ export type DatasetField = {
   type: "STRING" | "NUMBER" | "MONEY" | "BOOLEAN" | "DATE" | "DATETIME" | "IMAGE_REF";
   format?: string;
   sensitive?: boolean;
+  /** Server catalog: field may order rows (indexed/searchable/
+   *  promoted/system). Absent = unknown (legacy definition);
+   *  false = sort/group on it is refused by the resolver. */
+  sortable?: boolean;
   /** Trường nguồn thật khi khóa ra khác (vd customerName ← partner). */
   source?: string;
 };

@@ -1045,7 +1045,9 @@ export function solveTableLayout(
   } else if (sum(width) > usable + EPS) {
     if (policy === "DESIGN_ERROR") {
       diagnostics.push({ code: "OVERFLOW", error: true,
-        message: modelT("reportDesigner.columnOverflowIssue") });
+        message: modelT("reportDesigner.columnOverflowIssue",
+          [Math.round(sum(width) * 10) / 10,
+           Math.round(usable * 10) / 10]) });
       ok = false;
     } else if (policy === "SHRINK_PROPORTIONAL"
         || policy === "HEADER_WRAP") {

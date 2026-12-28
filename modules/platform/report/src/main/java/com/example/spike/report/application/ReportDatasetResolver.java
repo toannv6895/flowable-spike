@@ -74,7 +74,8 @@ public final class ReportDatasetResolver {
     }
 
     public record CatalogField(String key, String label, String type,
-                               boolean sensitive, boolean masked) {
+                               boolean sensitive, boolean masked,
+                               boolean sortable) {
     }
 
     /** Mot tap dong con (master-detail) actor thay duoc. */
@@ -223,10 +224,14 @@ public final class ReportDatasetResolver {
                     == FieldKind.REFERENCE ? "STRING"
                     : reportType(field.typeRef());
             fields.add(new CatalogField(field.name(),
-                    label(field), type, sensitive, sensitive));
+                    label(field), type, sensitive, sensitive,
+                    field.effectiveKind() != FieldKind.REFERENCE
+                            && sortable(field.name(),
+                                    Map.of(field.name(), field))));
         }
         SYSTEM_FIELDS.forEach((key, type) -> fields.add(
-                new CatalogField(key, key, type, false, false)));
+                new CatalogField(key, key, type, false, false,
+                        SYSTEM_SORT_FIELDS.contains(key))));
         List<CatalogDetail> details = new ArrayList<>();
         for (FieldDef field : definition.safeFields()) {
             if (field.effectiveKind() != FieldKind.CHILD_COLLECTION
@@ -262,10 +267,14 @@ public final class ReportDatasetResolver {
                         == FieldKind.REFERENCE ? "STRING"
                         : reportType(child.typeRef());
                 childFields.add(new CatalogField(child.name(),
-                        label(child), type, sensitive, sensitive));
+                        label(child), type, sensitive, sensitive,
+                        child.effectiveKind() != FieldKind.REFERENCE
+                                && sortable(child.name(),
+                                        Map.of(child.name(), child))));
             }
             SYSTEM_FIELDS.forEach((key, type) -> childFields.add(
-                    new CatalogField(key, key, type, false, false)));
+                    new CatalogField(key, key, type, false, false,
+                            SYSTEM_SORT_FIELDS.contains(key))));
             details.add(new CatalogDetail(field.name(),
                     label(field), field.child().childTypeKey(),
                     List.copyOf(childFields)));

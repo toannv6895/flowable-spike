@@ -7,8 +7,10 @@ import {
   placeholderFields,
   applyTableWizard,
   applyTemplate,
+  buildTableElement,
   createEmptyReport,
   defaultElement,
+  defaultSortField,
   duplicateElements,
   ensurePagelessView,
   expressionLabel,
@@ -24,6 +26,7 @@ import {
   previewExpression,
   removeElement,
   resizeElement,
+  resizeTablesForPage,
   resolveReportEngine,
   snapRect,
   validateLocal,
@@ -597,5 +600,74 @@ describe("S15 helper functions (patch-request Dev B)", () => {
       fn("MOD", lit(10))).error).toBeTruthy();
     expect(previewExpression(def,
       fn("CONCAT", lit("a"))).error).toBeTruthy();
+  });
+});
+
+describe("R2 render F34-1/2/3 seeded regression", () => {
+  const many = (n: number, sortable?: boolean) => {
+    const def = createEmptyReport("r2", "R2");
+    def.dataset = { sourceType: "RECORD_TYPE", sourceKey: "src",
+      maxRows: 10000,
+      fields: Array.from({ length: n }, (_, i) => ({
+        key: i === 2 ? "ma" : `f${i}`, label: `Cột ${i}`,
+        type: i === 0 ? "STRING" as const : "MONEY" as const,
+        ...(sortable === undefined ? {} : { sortable }),
+      })) };
+    return def;
+  };
+
+  it("wizard default sort never picks a non-indexed code field", () => {
+    expect(defaultSortField(many(5, false))).toBeUndefined();
+    expect(defaultSortField(many(5))).toBe("ma"); // legacy unknown metadata
+    expect(defaultSortField(many(5, true))).toBe("ma");
+  });
+
+  it("validateLocal hard-errors sort/group on non-indexed field", () => {
+    const def = many(5, false);
+    def.dataset.sort = [{ field: "ma", direction: "ASC" }];
+    const issues = validateLocal(def);
+    expect(issues.some((i) => i.code === "SORT_NOT_INDEXED"
+      && i.severity === "error"
+      && i.message.includes("Cột 2"))).toBe(true);
+  });
+
+  it("wizard column widths never sum past printable (8 cols)", () => {
+    const def = many(8, true);
+    const table = buildTableElement(def,
+      def.dataset.fields.map((f) => f.key));
+    const sum = table.table!.columns
+      .reduce((a, c) => a + c.width.value, 0);
+    expect(sum).toBeLessThanOrEqual(186);
+    expect(table.width.value).toBe(186);
+  });
+
+  it("A3 landscape resize expands full-width 20-col table to 396", () => {
+    const def = many(20, true);
+    const { def: withTable } = applyTableWizard(def, {
+      fieldKeys: def.dataset.fields.map((f) => f.key),
+      groupFieldKeys: [], totals: [] });
+    const a3 = resizeTablesForPage({ ...withTable,
+      page: { ...withTable.page, size: "A3",
+        orientation: "LANDSCAPE" } }, 186);
+    const table = a3.bands.find((b) => b.type === "DETAIL")
+      ?.elements.find((e) => e.type === "TABLE");
+    expect(table?.width.value).toBe(396);
+    const sum = table!.table!.columns
+      .reduce((a, c) => a + c.width.value, 0);
+    expect(Math.round(sum*10)/10).toBeLessThanOrEqual(396);
+    expect(sum).toBeGreaterThan(390);
+    expect(validateLocal(a3).filter((i) => i.severity === "error"))
+      .toEqual([]);
+  });
+
+  it("overlap is a hard error on the one validate path (QAD-D1)", () => {
+    const def = many(3, true);
+    const text = { ...defaultElement("TEXT", def), x: mm(0),
+      y: mm(2), width: mm(80), height: mm(8) };
+    const overlapped = { ...def, bands: def.bands.map((b) =>
+      b.type === "TITLE" ? { ...b, elements: [...b.elements, text] } : b) };
+    expect(validateLocal(overlapped).some((i) =>
+      i.code === "ELEMENT_OVERLAP" && i.severity === "error"))
+      .toBe(true);
   });
 });
