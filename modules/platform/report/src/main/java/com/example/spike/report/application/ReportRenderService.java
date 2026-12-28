@@ -486,6 +486,15 @@ public class ReportRenderService {
                 throw new RenderRefused(
                         "Xem trước nháp chỉ xuất PDF");
             }
+            // SPI expansion with tenant scope before validation;
+            // unapproved/revoked/out-of-scope refuses clearly.
+            try {
+                definition = ReportSpiRegistry.current()
+                        .expand(definition, tenant);
+            } catch (IllegalArgumentException spiRefused) {
+                throw new RenderRefused(spiRefused.getMessage(),
+                        Kind.INVALID);
+            }
             List<ReportValidationError> errors =
                     validator.validate(definition, sample);
             if (!errors.isEmpty()) {

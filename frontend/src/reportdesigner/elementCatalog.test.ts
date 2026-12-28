@@ -7,7 +7,7 @@ import { ELEMENT_TYPES } from "./reportTypes";
 
 describe("elementCatalog", () => {
   it("24 element, 5 nhom, khong trung/thieu type", () => {
-    expect(ELEMENT_CATALOG).toHaveLength(24);
+    expect(ELEMENT_CATALOG).toHaveLength(25);
     expect(ELEMENT_GROUPS.map((g) => g.label)).toEqual([
       "Chữ", "Vùng dữ liệu", "Biểu đồ", "Mã", "Trang & bố cục",
     ]);
@@ -26,6 +26,6 @@ describe("elementCatalog", () => {
       .toContain("BARCODE");
     expect(filterCatalog("bieu do", labelOf).map((e) => e.type))
       .toContain("CHART");
-    expect(filterCatalog("", labelOf)).toHaveLength(24);
+    expect(filterCatalog("", labelOf)).toHaveLength(25);
   });
 });

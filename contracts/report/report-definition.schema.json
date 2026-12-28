@@ -487,6 +487,16 @@
         "sparkline": {
           "$ref": "#/$defs/sparkline"
         },
+        "spi": {
+          "additionalProperties": false,
+          "properties": {
+            "key": {"pattern": "^[a-z][a-z0-9-]{2,63}$", "type": "string"},
+            "version": {"minimum": 1, "type": "integer"},
+            "properties": {"type": "object"}
+          },
+          "required": ["key", "version"],
+          "type": "object"
+        },
         "styleKey": {
           "maxLength": 100,
           "type": "string"
@@ -529,7 +539,8 @@
             "MAP",
             "HYPERLINK",
             "DATE_TIME",
-            "CROSSTAB"
+            "CROSSTAB",
+            "SPI"
           ]
         },
         "width": {

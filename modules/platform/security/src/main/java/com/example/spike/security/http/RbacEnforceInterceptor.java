@@ -226,7 +226,9 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
             }
             if (path.endsWith("/preview/sample")
                     || path.endsWith("/validate")
-                    || path.contains("/jrxml/")) {
+                    || path.contains("/jrxml/")
+                    || path.contains("/spi/")
+                    || path.contains("/source/")) {
                 // JRXML la tep thiet ke (cau truc/expression), khong
                 // phai du lieu: quyen designer update; import con
                 // khoa admin o controller.

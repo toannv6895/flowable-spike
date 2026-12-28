@@ -235,10 +235,12 @@ class ReportRetestElements20261225Test {
         assertEquals(List.of(), codes(def));
         for (JasperReportRenderer.Format format
                 : JasperReportRenderer.Format.values()) {
+            int minBytes = format
+                    == JasperReportRenderer.Format.CSV ? 10 : 1_000;
             assertTrue(renderer.render(def, rows(), Map.of(), format).length
-                    > 1_000, format.name());
+                    > minBytes, format.name());
             assertTrue(renderer.render(def, List.of(), Map.of(), format).length
-                    > 1_000, format + " empty");
+                    > minBytes, format + " empty");
         }
     }
 

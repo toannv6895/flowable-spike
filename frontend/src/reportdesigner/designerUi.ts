@@ -44,6 +44,7 @@ const ELEMENT_KEYS: Record<ElementType, ModelMessageKey> = {
   TABLE: "reportDesigner.elementTable",
   MATRIX: "reportDesigner.elementMatrix",
   CROSSTAB: "reportDesigner.elementCrosstab",
+  SPI: "reportDesigner.elementSpi",
   CHART: "reportDesigner.elementChart",
   SPARKLINE: "reportDesigner.elementSparkline",
   GAUGE: "reportDesigner.elementGauge",
@@ -164,12 +165,15 @@ export const PARAM_TYPE_LABEL: Record<string, string> = liveRecord(
   Object.keys(PARAM_TYPE_KEYS),
   (type) => paramTypeLabel(type) ?? type);
 
-export type ReportExportFormat = "PDF" | "XLSX" | "DOCX";
+export type ReportExportFormat =
+  | "PDF" | "XLSX" | "DOCX" | "HTML" | "CSV" | "PNG";
 
 export function exportLabel(format: ReportExportFormat): string {
-  return { PDF: "PDF", XLSX: "Excel", DOCX: "Word" }[format];
+  return { PDF: "PDF", XLSX: "Excel", DOCX: "Word",
+    HTML: "HTML", CSV: "CSV", PNG: "PNG" }[format];
 }
 
 /** @deprecated Prefer exportLabel(format); kept live for readers. */
 export const EXPORT_LABEL: Record<ReportExportFormat, string> =
-  liveRecord(["PDF", "XLSX", "DOCX"], exportLabel);
+  liveRecord(["PDF", "XLSX", "DOCX", "HTML", "CSV", "PNG"],
+    exportLabel);

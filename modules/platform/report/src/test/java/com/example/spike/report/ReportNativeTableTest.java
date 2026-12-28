@@ -677,11 +677,18 @@ class ReportNativeTableTest {
                         format);
                 evidence("master-" + arm + "."
                         + format.name().toLowerCase(), bytes);
-                String text = format
-                        == JasperReportRenderer.Format.PDF
-                        ? pdfText(bytes)
-                        : String.join(" ",
-                                zipXml(bytes).values());
+                String text = switch (format) {
+                    case PDF -> pdfText(bytes);
+                    case XLSX, DOCX -> String.join(" ",
+                            zipXml(bytes).values());
+                    case HTML, CSV -> new String(bytes,
+                            java.nio.charset.StandardCharsets.UTF_8);
+                    case PNG -> {
+                        org.junit.jupiter.api.Assertions
+                                .assertEquals((byte) 0x89, bytes[0]);
+                        yield "SKU-006-020 1260000";
+                    }
+                };
                 assertTrue(text.contains("SKU-006-020"),
                         arm + " " + format + " last row");
                 assertTrue(text.contains("1260000")

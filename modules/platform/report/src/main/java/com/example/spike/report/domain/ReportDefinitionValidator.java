@@ -80,13 +80,13 @@ public final class ReportDefinitionValidator {
             Set.of("#,##0", "#,##0.##", "#,##0.00", "0.00%");
     private static final Set<String> DATE_FORMATS = Set.of("dd/MM/yyyy",
             "dd/MM/yyyy HH:mm", "dd/MM/yyyy HH:mm:ss", "yyyy-MM-dd", "HH:mm");
-    /** Element catalog: 24 types. */
+    /** Element catalog: 24 built-in + SPI descriptor type (parity28-d). */
     public static final Set<String> ELEMENT_TYPES = Set.of(
             "TEXT", "FIELD", "IMAGE", "LINE", "SHAPE", "TABLE", "CHART",
             "BARCODE", "QR_CODE", "SIGNATURE", "PAGE_NUMBER",
             "RICH_TEXT", "MATRIX", "CROSSTAB", "CONTAINER", "PAGE_BREAK",
             "TOC", "SUBREPORT", "CHECKBOX", "GAUGE", "SPARKLINE", "MAP",
-            "HYPERLINK", "DATE_TIME");
+            "HYPERLINK", "DATE_TIME", "SPI");
     public static final int MAX_SUBREPORTS = 10;
     private static final Set<String> BASE_ELEMENT_PROPS = Set.of(
             "key", "type", "x", "y", "width", "height", "styleKey", "printWhen");
@@ -113,7 +113,8 @@ public final class ReportDefinitionValidator {
             Map.entry("MAP", Set.of("map")),
             Map.entry("HYPERLINK", Set.of("text", "hyperlink")),
             Map.entry("PAGE_NUMBER", Set.of("pageNumber")),
-            Map.entry("DATE_TIME", Set.of("expression", "format")));
+            Map.entry("DATE_TIME", Set.of("expression", "format")),
+            Map.entry("SPI", Set.of("spi", "align")));
     public static final Set<String> CHART_TYPES =
             Set.of("COLUMN", "BAR", "LINE", "AREA", "PIE", "DOUGHNUT");
     public static final Set<String> BARCODE_SYMBOLOGIES =
@@ -1263,6 +1264,29 @@ public final class ReportDefinitionValidator {
             }
             case "CONTAINER" -> validateContainer(ctx, element, path, width, height);
             case "TOC" -> validateToc(ctx, element, path);
+            case "SPI" -> {
+                Map<String, Object> spi = requireProps(ctx, element,
+                        "spi", path, "REPORT_SPI_PROPS");
+                if (spi != null) {
+                    checkUnknownKeys(ctx, spi,
+                            Set.of("key", "version", "properties"),
+                            path + ".spi", "REPORT_SPI_PROPS");
+                    String spiKey = str(spi.get("key"));
+                    if (spiKey == null || !spiKey.matches(
+                            "[a-z][a-z0-9-]{2,63}")) {
+                        ctx.error("REPORT_SPI_PROPS",
+                                path + ".spi.key",
+                                "Khoá phần tử SPI không hợp lệ");
+                    }
+                    if (!(spi.get("version") instanceof Number)
+                            || ((Number) spi.get("version"))
+                                    .intValue() < 1) {
+                        ctx.error("REPORT_SPI_PROPS",
+                                path + ".spi.version",
+                                "Phiên bản phần tử SPI phải >= 1");
+                    }
+                }
+            }
             case "SUBREPORT" -> validateSubreport(ctx, element, path);
             case "CHECKBOX" -> {
                 requireExpression(ctx, element, "expression", path,

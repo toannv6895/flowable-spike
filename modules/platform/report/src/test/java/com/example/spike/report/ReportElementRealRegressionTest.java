@@ -265,7 +265,9 @@ class ReportElementRealRegressionTest {
                 : JasperReportRenderer.Format.values()) {
             byte[] bytes = renderer.render(def, rows(), Map.of(),
                     format);
-            assertTrue(bytes.length > 500, format.name());
+            assertTrue(bytes.length > (format
+                    == JasperReportRenderer.Format.CSV ? 10 : 500),
+                    format.name());
         }
     }
 
@@ -300,11 +302,13 @@ class ReportElementRealRegressionTest {
         assertTrue(noData.contains("KHÔNG CÓ DỮ LIỆU"), noData);
         for (JasperReportRenderer.Format format
                 : JasperReportRenderer.Format.values()) {
+            int minBytes = format
+                    == JasperReportRenderer.Format.CSV ? 10 : 200;
             assertTrue(renderer.render(def, List.of(), Map.of(),
-                    format).length > 200, format.name());
+                    format).length > minBytes, format.name());
             assertTrue(renderer.render(def,
                     List.of(rows().get(0)), Map.of(),
-                    format).length > 200, format.name());
+                    format).length > minBytes, format.name());
         }
     }
 

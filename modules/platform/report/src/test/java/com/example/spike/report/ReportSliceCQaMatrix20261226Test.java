@@ -198,7 +198,7 @@ class ReportSliceCQaMatrix20261226Test {
 
     @Test
     void elementMatrix24PlusWatermark() throws Exception {
-        assertEquals(24,
+        assertEquals(25,
                 ReportDefinitionValidator.ELEMENT_TYPES.size());
         Set<String> inFixtures = new LinkedHashSet<>();
         for (String name : List.of(
@@ -212,7 +212,7 @@ class ReportSliceCQaMatrix20261226Test {
         // real-regression suites (LINE, SHAPE, CROSSTAB render;
         // TOC, SUBREPORT fail-closed or server-resolved).
         Set<String> elsewhere = Set.of("LINE", "SHAPE", "CROSSTAB",
-                "TOC", "SUBREPORT");
+                "TOC", "SUBREPORT", "SPI");
         Set<String> union = new LinkedHashSet<>(inFixtures);
         union.addAll(elsewhere);
         assertEquals(ReportDefinitionValidator.ELEMENT_TYPES, union,
@@ -239,7 +239,8 @@ class ReportSliceCQaMatrix20261226Test {
                 : JasperReportRenderer.Format.values()) {
             byte[] bytes = renderer.render(catalog, rows, Map.of(),
                     format);
-            assertTrue(bytes.length > 1_000,
+            assertTrue(bytes.length > (format
+                    == JasperReportRenderer.Format.CSV ? 10 : 1_000),
                     format + " catalog rỗng");
             EVIDENCE.put("catalogBytes." + format, bytes.length);
         }
@@ -562,14 +563,22 @@ class ReportSliceCQaMatrix20261226Test {
                 : JasperReportRenderer.Format.values()) {
             byte[] bytes = renderer.render(def, rows, Map.of(),
                     format);
-            assertTrue(bytes.length > 1_000, format + " rỗng");
+            assertTrue(bytes.length > (format
+                    == JasperReportRenderer.Format.CSV ? 10 : 1_000),
+                    format + " rỗng");
             EVIDENCE.put("crossFormat." + format + ".bytes",
                     bytes.length);
             if (format == JasperReportRenderer.Format.PDF) {
                 assertEquals("%PDF", new String(bytes, 0, 4,
                         StandardCharsets.US_ASCII));
+            } else if (format == JasperReportRenderer.Format.PNG) {
+                assertEquals((byte) 0x89, bytes[0]);
             } else {
-                String xml = unzipText(bytes);
+                String xml = format
+                        == JasperReportRenderer.Format.HTML
+                        || format == JasperReportRenderer.Format.CSV
+                        ? new String(bytes, StandardCharsets.UTF_8)
+                        : unzipText(bytes);
                 assertTrue(xml.contains("XF-37"),
                         format + " mất dòng cuối");
                 assertTrue(xml.contains(totalText)

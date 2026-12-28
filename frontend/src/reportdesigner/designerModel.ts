@@ -229,6 +229,12 @@ export function defaultElement(
         },
       };
     }
+    case "SPI":
+      return {
+        ...base, width: w(150), height: mm(8),
+        spi: { key: "amount-words-vi", version: 1,
+          properties: { field: numberField, suffix: " đồng" } },
+      };
     case "CHART":
       return {
         ...base, width: w(130), height: mm(72),
@@ -350,6 +356,9 @@ function mapBand(
 export const AGGREGATE_ELEMENT_TYPES = [
   "CHART", "MATRIX", "CROSSTAB", "SPARKLINE", "MAP", "TOC",
   "SUBREPORT",
+  // Amount-words SPI reads the total: SUMMARY/TITLE placement,
+  // never DETAIL beside a table (overlap refusal on export).
+  "SPI",
 ] as const;
 
 export function placementBandKey(
@@ -3035,7 +3044,7 @@ export function validateLocal(
         "HYPERLINK", "DATE_TIME", "PAGE_NUMBER", "CHECKBOX",
         "TABLE", "CHART", "MATRIX", "CROSSTAB", "IMAGE", "BARCODE",
         "QR_CODE", "CONTAINER", "SUBREPORT", "MAP", "GAUGE",
-        "SPARKLINE", "TOC"];
+        "SPARKLINE", "TOC", "SPI"];
       // A free element sharing DETAIL with a table also blocks:
       // save migrates flow rows (table = one row high) and reflows
       // the free element into the table viewport, so the server

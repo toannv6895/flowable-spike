@@ -599,6 +599,17 @@ class ReportPagelessPerfQaTest {
             String text = switch (format) {
                 case PDF -> pdfText(out.bytes());
                 case XLSX, DOCX -> unzipText(out.bytes());
+                case HTML, CSV -> new String(out.bytes(),
+                        java.nio.charset.StandardCharsets.UTF_8);
+                // PNG is an image: signature + non-trivial size
+                // is the oracle here; text oracle lives in the
+                // parity28-d export test on a small report.
+                case PNG -> {
+                    assertTrue(out.bytes().length > 10_000,
+                            "PNG qua nho");
+                    assertEquals((byte) 0x89, out.bytes()[0]);
+                    yield "HD-1 HD-1000 500500";
+                }
             };
             String flat = text.replace(".", "").replace(",", "")
                     .replace(" ", "");

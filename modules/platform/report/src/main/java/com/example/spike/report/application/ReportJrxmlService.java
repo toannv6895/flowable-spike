@@ -148,8 +148,18 @@ public final class ReportJrxmlService {
         if (definition != null) {
             definition = ReportFlowLayout.migrate(definition);
         }
+        // SPI elements lower through expansion; the embedded
+        // canonical definition keeps the SPI reference so import
+        // round-trips it (loss note added below).
+        Map<String, Object> expanded;
+        try {
+            expanded = ReportSpiRegistry.current()
+                    .expand(definition, null);
+        } catch (IllegalArgumentException spiRefused) {
+            throw new JrxmlRefused(spiRefused.getMessage());
+        }
         List<ReportValidationError> errors =
-                validator.validate(definition);
+                validator.validate(expanded);
         if (!errors.isEmpty()) {
             throw new JrxmlRefused(errors);
         }
@@ -158,7 +168,7 @@ public final class ReportJrxmlService {
         try {
             if (engine == ReportTableEngine.DYNAMICJASPER) {
                 jrxml = new DynamicJasperReportCompiler()
-                        .compileJrxmlWithParameters(definition,
+                        .compileJrxmlWithParameters(expanded,
                                 Set.of(), Map.of(), -1)
                         .jrxml();
                 // Normalise through JasperDesign so the canonical
@@ -168,7 +178,7 @@ public final class ReportJrxmlService {
                 jrxml = write(sanitise(design, definition, engine));
             } else {
                 JasperDesign design = new JasperDesignCompiler()
-                        .compile(definition, Set.of(), false, Map.of());
+                        .compile(expanded, Set.of(), false, Map.of());
                 jrxml = write(sanitise(design, definition, engine));
             }
         } catch (JasperDesignCompiler.MaskedDependency masked) {
@@ -194,7 +204,9 @@ public final class ReportJrxmlService {
         // Parse-back + compile differential: the file we hand out
         // must load and compile as a JasperDesign on this engine.
         try {
-            JasperCompileManager.compileReport(parse(jrxml));
+            JasperCompileManager.getInstance(
+                    ReportJasperContext.create())
+                    .compile(parse(jrxml));
         } catch (JRException e) {
             throw new JrxmlRefused(
                     "Tệp JRXML tạo ra không biên dịch được", e);
@@ -416,8 +428,11 @@ public final class ReportJrxmlService {
     }
 
     private JasperDesign parse(String jrxml) throws JRException {
-        return JRXmlLoader.load(new ByteArrayInputStream(
-                jrxml.getBytes(StandardCharsets.UTF_8)));
+        // Fenced context: foreign JRXML parse never runs under
+        // class-filter OFF (D1); import still never compiles/fills.
+        return JRXmlLoader.load(ReportJasperContext.create(),
+                new ByteArrayInputStream(
+                        jrxml.getBytes(StandardCharsets.UTF_8)));
     }
 
     private void fence(String jrxml) {
