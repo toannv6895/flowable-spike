@@ -49,24 +49,24 @@ public final class ReportDefinitionValidator {
             Pattern.compile("^#[0-9A-Fa-f]{6}$");
 
     private static final Pattern KEY = Pattern.compile("^[A-Za-z][A-Za-z0-9_]{0,63}$");
-    private static final Set<String> SOURCE_TYPES =
+    public static final Set<String> SOURCE_TYPES =
             Set.of("RECORD_TYPE", "GRID_VIEW", "SAVED_QUERY", "DATA_OBJECT",
                     "SAMPLE");
     /** Dataset field types (contracts/report schema enum). An unknown
      * type must fail validation here: the compiler maps unknown types
      * to String, so a DECIMAL field carrying BigDecimal rows crashed
      * at fill with a raw ClassCastException (QA pagination). */
-    private static final Set<String> FIELD_TYPES =
+    public static final Set<String> FIELD_TYPES =
             Set.of("STRING", "NUMBER", "MONEY", "BOOLEAN", "DATE",
                     "DATETIME", "IMAGE_REF");
-    private static final Set<String> BAND_TYPES = Set.of("TITLE", "PAGE_HEADER",
+    public static final Set<String> BAND_TYPES = Set.of("TITLE", "PAGE_HEADER",
             "GROUP_HEADER", "DETAIL", "GROUP_FOOTER", "SUMMARY", "PAGE_FOOTER", "NO_DATA");
     private static final Set<String> GROUP_BANDS = Set.of("GROUP_HEADER", "GROUP_FOOTER");
-    private static final Set<String> FUNCTIONS = Set.of("SUM", "COUNT", "AVERAGE", "MIN",
+    public static final Set<String> FUNCTIONS = Set.of("SUM", "COUNT", "AVERAGE", "MIN",
             "MAX", "ROUND", "ABS", "COALESCE", "FORMAT_DATE", "FORMAT_NUMBER",
             "AMOUNT_WORDS_VI");
     private static final Set<String> AGGREGATES = Set.of("SUM", "COUNT", "AVERAGE", "MIN", "MAX");
-    private static final Set<String> OPERATORS = Set.of("ADD", "SUBTRACT", "MULTIPLY",
+    public static final Set<String> OPERATORS = Set.of("ADD", "SUBTRACT", "MULTIPLY",
             "DIVIDE", "EQ", "NE", "GT", "GTE", "LT", "LTE", "AND", "OR", "NOT");
     private static final Set<String> LOCALES = Set.of("vi-VN", "en-US");
     private static final Set<String> FORMATS = Set.of("#,##0", "#,##0.##", "#,##0.00",
@@ -110,9 +110,9 @@ public final class ReportDefinitionValidator {
             Map.entry("HYPERLINK", Set.of("text", "hyperlink")),
             Map.entry("PAGE_NUMBER", Set.of("pageNumber")),
             Map.entry("DATE_TIME", Set.of("expression", "format")));
-    private static final Set<String> CHART_TYPES =
+    public static final Set<String> CHART_TYPES =
             Set.of("COLUMN", "BAR", "LINE", "AREA", "PIE", "DOUGHNUT");
-    private static final Set<String> BARCODE_SYMBOLOGIES =
+    public static final Set<String> BARCODE_SYMBOLOGIES =
             Set.of("CODE128", "EAN13", "QR");
     private static final Pattern REPORT_KEY =
             Pattern.compile("^[a-z][a-z0-9_-]{1,63}$");
@@ -156,6 +156,23 @@ public final class ReportDefinitionValidator {
 
     public List<ReportValidationError> validate(Map<String, Object> definition) {
         return validate(definition, false);
+    }
+
+    /**
+     * Non-blocking findings (S12): mixed/deprecated table-engine
+     * decisions from {@link ReportTableEngine#resolveReportEngine}.
+     * These never reject a definition — a legacy DYNAMICJASPER or
+     * mixed-engine report still renders through the one resolved
+     * lowering — but they must surface wherever validation results
+     * are shown, so the override is never silent.
+     */
+    public List<ReportValidationError> warnings(
+            Map<String, Object> definition) {
+        if (definition == null) {
+            return List.of();
+        }
+        return ReportTableEngine.resolveReportEngine(definition)
+                .findings();
     }
 
     /**

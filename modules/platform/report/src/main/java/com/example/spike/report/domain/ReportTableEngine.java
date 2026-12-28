@@ -1,5 +1,7 @@
 package com.example.spike.report.domain;
 
+import com.example.spike.report.api.ReportValidationError;
+
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -20,6 +22,19 @@ import java.util.Set;
  * failing at compile time. An explicit engine is never rewritten
  * by migration; an explicit NATIVE outside the gate is a validator
  * error ({@code REPORT_TABLE_ENGINE}), never a silent fallback.
+ *
+ * <p>S12 (2026-12-28): one lowering per report.
+ * {@link #resolveReportEngine} is the single deterministic
+ * decision for a definition whose tables disagree: the hardest
+ * table wins (MERGE_ROWS forces explicit FLATTEN; a legacy
+ * DYNAMICJASPER table keeps the whole report on the deprecated
+ * render-only lowering; otherwise NATIVE wins inside its
+ * capability gate, FLATTEN outside it). Every override of an
+ * authored engine is a finding, never silent. DYNAMICJASPER is
+ * deprecated: the designer must not offer it for new tables and
+ * legacy definitions carry a {@code REPORT_ENGINE_DEPRECATED}
+ * finding until migrated. See
+ * {@code docs/report-designer/ADR-mixed-engine-s12.md}.
  */
 public enum ReportTableEngine {
     FLATTEN,
@@ -67,6 +82,149 @@ public enum ReportTableEngine {
     public static boolean uses(Map<String, Object> definition,
                                ReportTableEngine engine) {
         return tableElement(definition, engine) != null;
+    }
+
+    /** One-lowering-per-report decision (S12): the resolved
+     *  engine, every finding the decision raises (empty when the
+     *  authored engines already agree), and the explicit engines
+     *  found, in first-seen order. */
+    public record Resolution(ReportTableEngine engine,
+                             List<ReportValidationError> findings,
+                             Set<ReportTableEngine> explicitEngines) {
+    }
+
+    private record TableRef(String path, ReportTableEngine explicit) {
+    }
+
+    /**
+     * Deterministic mixed-engine resolution. Precedence, hardest
+     * table wins: (1) a MERGE_ROWS group forces FLATTEN — the
+     * dynamic rowspan only exists there; (2) any explicit
+     * DYNAMICJASPER keeps the whole report on that deprecated
+     * lowering (legacy render-only, never silently re-lowered);
+     * (3) mixed explicit NATIVE/FLATTEN resolves to NATIVE inside
+     * the capability gate, FLATTEN outside it; (4) a single
+     * explicit engine stands; (5) all-absent stamps by capability
+     * (NATIVE default). Absent tables follow the resolved engine;
+     * they never create a mixed finding on their own. An unknown
+     * engine value is left to the validator
+     * ({@code REPORT_TABLE_ENGINE} via {@link #ofTable} callers)
+     * and treated as absent here so resolution never throws on a
+     * definition validation is about to reject.
+     */
+    public static Resolution resolveReportEngine(
+            Map<String, Object> definition) {
+        List<TableRef> tables = new ArrayList<>();
+        List<Map<String, Object>> bands = list(
+                definition == null ? null : definition.get("bands"));
+        for (int bi = 0; bi < bands.size(); bi++) {
+            collectTables(list(bands.get(bi).get("elements")),
+                    "$.bands[" + bi + "].elements", tables);
+        }
+        Set<ReportTableEngine> explicit = new LinkedHashSet<>();
+        for (TableRef table : tables) {
+            if (table.explicit() != null) {
+                explicit.add(table.explicit());
+            }
+        }
+        List<ReportValidationError> findings = new ArrayList<>();
+        if (tables.isEmpty()) {
+            return new Resolution(NATIVE, List.of(), Set.of());
+        }
+        boolean mergeRows = list(definition.get("groups")).stream()
+                .anyMatch(group -> "MERGE_ROWS".equals(
+                        str(group.get("displayMode"))));
+        if (mergeRows) {
+            for (TableRef table : tables) {
+                if (table.explicit() != null
+                        && table.explicit() != FLATTEN) {
+                    findings.add(new ReportValidationError(
+                            "REPORT_ENGINE_MERGE_FLATTEN",
+                            table.path() + ".table.engine",
+                            "Nhóm gộp dòng (MERGE_ROWS) chỉ dựng được "
+                                    + "bằng Dự phòng; cả báo cáo dùng "
+                                    + "một cách dựng Dự phòng"));
+                }
+            }
+            return new Resolution(FLATTEN, List.copyOf(findings),
+                    Set.copyOf(explicit));
+        }
+        if (explicit.contains(DYNAMICJASPER)) {
+            for (TableRef table : tables) {
+                if (table.explicit() == DYNAMICJASPER) {
+                    findings.add(new ReportValidationError(
+                            "REPORT_ENGINE_DEPRECATED",
+                            table.path() + ".table.engine",
+                            "Cách dựng bảng tự động đã ngừng khuyến "
+                                    + "nghị: báo cáo cũ vẫn in được, "
+                                    + "bảng mới dùng Chuẩn hoặc Dự phòng"));
+                }
+            }
+            if (explicit.size() > 1) {
+                findings.add(mixedFinding(explicit, DYNAMICJASPER));
+            }
+            return new Resolution(DYNAMICJASPER,
+                    List.copyOf(findings), Set.copyOf(explicit));
+        }
+        if (explicit.size() > 1) {
+            List<String> reasons =
+                    nativeUnsupportedReasons(definition);
+            ReportTableEngine winner =
+                    reasons.isEmpty() ? NATIVE : FLATTEN;
+            findings.add(mixedFinding(explicit, winner));
+            return new Resolution(winner, List.copyOf(findings),
+                    Set.copyOf(explicit));
+        }
+        if (explicit.size() == 1) {
+            return new Resolution(explicit.iterator().next(),
+                    List.of(), Set.copyOf(explicit));
+        }
+        ReportTableEngine stamped =
+                nativeUnsupportedReasons(definition).isEmpty()
+                        ? NATIVE : FLATTEN;
+        return new Resolution(stamped, List.of(), Set.of());
+    }
+
+    private static ReportValidationError mixedFinding(
+            Set<ReportTableEngine> explicit,
+            ReportTableEngine winner) {
+        return new ReportValidationError("REPORT_ENGINE_MIXED",
+                "$.bands",
+                "Báo cáo trộn nhiều cách dựng bảng " + explicit
+                        + "; cả báo cáo dùng một cách dựng "
+                        + winner + " (bảng khó nhất thắng)");
+    }
+
+    private static void collectTables(
+            List<Map<String, Object>> elements, String path,
+            List<TableRef> out) {
+        for (int i = 0; i < elements.size(); i++) {
+            Map<String, Object> element = elements.get(i);
+            String elementPath = path + "[" + i + "]";
+            String type = str(element.get("type"));
+            if ("TABLE".equals(type)) {
+                Object raw = map(element.get("table")).get("engine");
+                ReportTableEngine engine = null;
+                if (raw != null) {
+                    try {
+                        engine = valueOf(String.valueOf(raw));
+                    } catch (IllegalArgumentException unknown) {
+                        engine = null;
+                    }
+                }
+                out.add(new TableRef(elementPath, engine));
+            } else if ("CONTAINER".equals(type)) {
+                List<Map<String, Object>> children = list(
+                        map(element.get("container")).get("children"));
+                String childPath = elementPath + ".container.children";
+                if (children.isEmpty()) {
+                    children = list(map(element.get("container"))
+                            .get("elements"));
+                    childPath = elementPath + ".container.elements";
+                }
+                collectTables(children, childPath, out);
+            }
+        }
     }
 
     /** Element types the native free bands cannot lower beside
