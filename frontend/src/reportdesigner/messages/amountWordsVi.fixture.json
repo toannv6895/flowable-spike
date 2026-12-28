@@ -1,0 +1,121 @@
+{
+ "cases": [
+  {
+   "value": 0,
+   "words": "Không"
+  },
+  {
+   "value": 1,
+   "words": "Một"
+  },
+  {
+   "value": 5,
+   "words": "Năm"
+  },
+  {
+   "value": 10,
+   "words": "Mười"
+  },
+  {
+   "value": 11,
+   "words": "Mười một"
+  },
+  {
+   "value": 15,
+   "words": "Mười lăm"
+  },
+  {
+   "value": 21,
+   "words": "Hai mươi mốt"
+  },
+  {
+   "value": 55,
+   "words": "Năm mươi lăm"
+  },
+  {
+   "value": 101,
+   "words": "Một trăm lẻ một"
+  },
+  {
+   "value": 105,
+   "words": "Một trăm lẻ năm"
+  },
+  {
+   "value": 110,
+   "words": "Một trăm mười"
+  },
+  {
+   "value": 115,
+   "words": "Một trăm mười lăm"
+  },
+  {
+   "value": 1000,
+   "words": "Một nghìn"
+  },
+  {
+   "value": 1010,
+   "words": "Một nghìn không trăm mười"
+  },
+  {
+   "value": 100000,
+   "words": "Một trăm nghìn"
+  },
+  {
+   "value": 1000000,
+   "words": "Một triệu"
+  },
+  {
+   "value": 4016200,
+   "words": "Bốn triệu không trăm mười sáu nghìn hai trăm"
+  },
+  {
+   "value": 27500000,
+   "words": "Hai mươi bảy triệu năm trăm nghìn"
+  },
+  {
+   "value": 1000000000,
+   "words": "Một tỷ"
+  },
+  {
+   "value": 1234567890,
+   "words": "Một tỷ hai trăm ba mươi bốn triệu năm trăm sáu mươi bảy nghìn tám trăm chín mươi"
+  },
+  {
+   "value": 1000000000000,
+   "words": "Một nghìn tỷ"
+  },
+  {
+   "value": 1000000000000000,
+   "words": "Một triệu tỷ"
+  },
+  {
+   "value": 999999999999999,
+   "words": "Chín trăm chín mươi chín nghìn tỷ chín trăm chín mươi chín tỷ chín trăm chín mươi chín triệu chín trăm chín mươi chín nghìn chín trăm chín mươi chín"
+  },
+  {
+   "value": -5000,
+   "words": "Âm năm nghìn"
+  },
+  {
+   "value": -0.5,
+   "words": "Âm không phẩy năm"
+  },
+  {
+   "value": 1.5,
+   "words": "Một phẩy năm"
+  },
+  {
+   "value": 0.25,
+   "words": "Không phẩy hai năm"
+  },
+  {
+   "value": 100.01,
+   "words": "Một trăm phẩy không một"
+  },
+  {
+   "value": 1234.56,
+   "words": "Một nghìn hai trăm ba mươi bốn phẩy năm sáu"
+  }
+ ],
+ "comment": "S14 shared oracle: same input -> same words on BE ReportMath.amountWordsVi and FE amountWordsVi preview. Currency unit is appended by the designer via CONCAT(words, ' dong'), not baked in."
+}

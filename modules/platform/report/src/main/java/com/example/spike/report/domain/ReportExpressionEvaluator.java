@@ -167,6 +167,37 @@ public final class ReportExpressionEvaluator {
                         ? TypedValue.NULL
                         : TypedValue.of(formatDate(value.value())));
             }
+            case "CONCAT" -> mapAll(args, ctx, values ->
+                    ReportExpressionFunctions.concat(values));
+            case "UPPER" -> mapOne(args, ctx,
+                    ReportExpressionFunctions::upper);
+            case "LOWER" -> mapOne(args, ctx,
+                    ReportExpressionFunctions::lower);
+            case "TRIM" -> mapOne(args, ctx,
+                    ReportExpressionFunctions::trim);
+            case "LENGTH" -> mapOne(args, ctx,
+                    ReportExpressionFunctions::length);
+            case "YEAR" -> mapOne(args, ctx,
+                    ReportExpressionFunctions::year);
+            case "MONTH" -> mapOne(args, ctx,
+                    ReportExpressionFunctions::month);
+            case "DAY" -> mapOne(args, ctx,
+                    ReportExpressionFunctions::day);
+            case "FLOOR" -> mapOne(args, ctx,
+                    ReportExpressionFunctions::floor);
+            case "CEIL" -> mapOne(args, ctx,
+                    ReportExpressionFunctions::ceil);
+            case "MOD" -> {
+                TypedValue a = evaluateTyped(args.get(0), ctx);
+                TypedValue b = evaluateTyped(args.get(1), ctx);
+                yield propagate(a, b, () -> TypedValue.of(
+                        ReportExpressionFunctions.mod(a.value(),
+                                b.value())));
+            }
+            // Masked stays masked: IS_NULL must not reveal whether a
+            // masked value was null (same taint rule as COALESCE).
+            case "IS_NULL" -> mapOne(args, ctx,
+                    ReportExpressionFunctions::isNull);
             // Aggregates are computed by the engine over a scope, not per row.
             case "SUM", "COUNT", "AVERAGE", "MIN", "MAX" ->
                     throw new IllegalStateException(
@@ -216,6 +247,31 @@ public final class ReportExpressionEvaluator {
             return TypedValue.MISSING;
         }
         return body.get();
+    }
+
+    /** One-arg scalar: MASKED/MISSING propagate, never compute. */
+    private TypedValue mapOne(List<Map<String, Object>> args, Context ctx,
+                              java.util.function.Function<Object, Object> fn) {
+        TypedValue value = evaluateTyped(args.get(0), ctx);
+        return propagate(value, null,
+                () -> TypedValue.of(fn.apply(value.value())));
+    }
+
+    /** Multi-arg scalar: every arg is read, MASKED wins over MISSING. */
+    private TypedValue mapAll(List<Map<String, Object>> args, Context ctx,
+                              java.util.function.Function<Object[], Object> fn) {
+        Object[] values = new Object[args.size()];
+        boolean missing = false;
+        for (int i = 0; i < args.size(); i++) {
+            TypedValue value = evaluateTyped(args.get(i), ctx);
+            if (value.state() == ValueState.MASKED) {
+                return TypedValue.MASKED;
+            }
+            missing |= value.state() == ValueState.MISSING;
+            values[i] = value.value();
+        }
+        return missing ? TypedValue.MISSING
+                : TypedValue.of(fn.apply(values));
     }
 
     private TypedValue mapNumeric(Map<String, Object> arg, Context ctx,

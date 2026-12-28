@@ -2,16 +2,24 @@
  * not UI text): mirror of server ReportMath.amountWordsVi. */
 const DIGITS_VI = ["không", "một", "hai", "ba", "bốn", "năm", "sáu",
   "bảy", "tám", "chín"];
-const SCALES_VI = ["", " nghìn", " triệu", " tỷ", " nghìn tỷ"];
+const SCALES_VI = ["", " nghìn", " triệu", " tỷ", " nghìn tỷ",
+  " triệu tỷ"];
 
 /** Mirror of server ReportMath.amountWordsVi (hoá đơn/phiếu thu:
- * "Số tiền viết bằng chữ"). Null outside |value| < 1e15. */
+ * "Số tiền viết bằng chữ"), pinned by amountWordsVi.fixture.json
+ * shared with the BE test. Null outside |value| < 1e18 or with more
+ * than 10 fraction digits, exactly like the runtime. Preview only:
+ * above 2^53 a JS number is already approximate before it gets here. */
 export function amountWordsVi(value: number): string | null {
-  if (!Number.isFinite(value) || Math.abs(value) >= 1e15) return null;
+  if (!Number.isFinite(value) || Math.abs(value) >= 1e18) return null;
+  const rawFrac = String(Math.abs(value)).split(".")[1] ?? "";
+  if (/^\d+$/.test(rawFrac) && rawFrac.replace(/0+$/, "").length > 10) {
+    return null;
+  }
   const negative = value < 0;
   const abs = Math.abs(value);
   const whole = Math.floor(abs);
-  const fracText = (String(abs).split(".")[1] ?? "").replace(/0+$/, "");
+  const fracText = abs.toFixed(10).split(".")[1].replace(/0+$/, "");
   const readGroup = (group: number, full: boolean): string => {
     const hundreds = Math.floor(group / 100);
     const tens = Math.floor((group % 100) / 10);
