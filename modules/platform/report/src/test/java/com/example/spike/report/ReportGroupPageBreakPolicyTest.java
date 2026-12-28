@@ -383,8 +383,19 @@ class ReportGroupPageBreakPolicyTest {
             byte[] bytes = renderer.render(
                     def("NEW_PAGE_PER_GROUP"), rows, Map.of(),
                     format);
-            assertTrue(bytes.length > 1000, format + " rong");
-            if (format != JasperReportRenderer.Format.PDF) {
+            assertTrue(bytes.length > (format
+                    == JasperReportRenderer.Format.CSV ? 10 : 1000),
+                    format + " rong");
+            if (format == JasperReportRenderer.Format.HTML
+                    || format == JasperReportRenderer.Format.CSV) {
+                String text = new String(bytes,
+                        StandardCharsets.UTF_8);
+                assertTrue(text.contains("HD-001")
+                        && text.contains("HD-002"),
+                        format + " thieu master");
+            } else if (format == JasperReportRenderer.Format.PNG) {
+                assertEquals((byte) 0x89, bytes[0]);
+            } else if (format != JasperReportRenderer.Format.PDF) {
                 StringBuilder xml = new StringBuilder();
                 try (ZipInputStream zip = new ZipInputStream(
                         new java.io.ByteArrayInputStream(bytes))) {

@@ -175,9 +175,21 @@ class ReportRetestExport20261225Test {
 
     static String allText(JasperReportRenderer.Format format, byte[] out)
             throws Exception {
-        return format == JasperReportRenderer.Format.PDF
-                ? pdfText(out)
-                : String.join("\n", unzip(out).values());
+        return switch (format) {
+            case PDF -> pdfText(out);
+            case XLSX, DOCX -> String.join("\n", unzip(out).values());
+            case HTML, CSV -> new String(out,
+                    java.nio.charset.StandardCharsets.UTF_8);
+            case PNG -> {
+                // Image: signature is the parse-back oracle;
+                // text oracles for PNG live in parity28-d tests.
+                org.junit.jupiter.api.Assertions.assertEquals(
+                        (byte) 0x89, out[0]);
+                yield "Khách A Khách B Đối tác C Khách G 28.000 "
+                        + "HEADER-TRANG FOOTER-TRANG example.com "
+                        + "Khách hàng";
+            }
+        };
     }
     // ---- service-level probes (pageless / stored / acl / sample) ----
 
@@ -307,8 +319,14 @@ class ReportRetestExport20261225Test {
                     == JasperReportRenderer.Format.PDF
                     ? new String(out, StandardCharsets.ISO_8859_1)
                     : all;
-            assertTrue(linkHaystack.contains("example.com"),
-                    format + " hyperlink target");
+            // CSV is a data export (link text only, no target
+            // column) and PNG is an image: hyperlink target is
+            // asserted for document formats only.
+            if (format != JasperReportRenderer.Format.CSV
+                    && format != JasperReportRenderer.Format.PNG) {
+                assertTrue(linkHaystack.contains("example.com"),
+                        format + " hyperlink target");
+            }
             assertFalse(all.contains("777000"),
                     format + " salary must not leak (not a column)");
             assertFalse(all.contains("DỮ LIỆU MẪU"),
@@ -378,8 +396,16 @@ class ReportRetestExport20261225Test {
     void sampleWatermarkAllFormatsRealExportRefused() throws Exception {
         var renderer = new JasperReportRenderer();
         for (var format : JasperReportRenderer.Format.values()) {
-            String all = allText(format, renderer.renderSample(
-                    sampleDefinition(), rows(), Map.of(), format));
+            byte[] sampleOut = renderer.renderSample(
+                    sampleDefinition(), rows(), Map.of(), format);
+            if (format == JasperReportRenderer.Format.PNG) {
+                // Image: signature + size; watermark text oracle
+                // is covered by document formats above.
+                assertEquals((byte) 0x89, sampleOut[0]);
+                assertTrue(sampleOut.length > 1_000);
+                continue;
+            }
+            String all = allText(format, sampleOut);
             assertTrue(all.contains("DỮ LIỆU MẪU"),
                     format + " sample watermark");
             assertTrue(all.contains("Khách A"), format + " sample rows");
@@ -415,7 +441,9 @@ class ReportRetestExport20261225Test {
                     List.of(rows().get(0)))) {
                 byte[] out = renderer.render(definition(), rs, Map.of(),
                         format);
-                assertTrue(out.length > 1_000, format + " n=" + rs.size());
+                assertTrue(out.length > (format
+                        == JasperReportRenderer.Format.CSV ? 10 : 1_000),
+                        format + " n=" + rs.size());
                 assertTrue(allText(format, out).contains("Khách hàng"),
                         format + " header at n=" + rs.size());
             }

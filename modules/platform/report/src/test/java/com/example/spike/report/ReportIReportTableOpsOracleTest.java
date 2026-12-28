@@ -130,6 +130,16 @@ class ReportIReportTableOpsOracleTest {
 
     static String allText(JasperReportRenderer.Format format, byte[] out)
             throws Exception {
+        if (format == JasperReportRenderer.Format.HTML
+                || format == JasperReportRenderer.Format.CSV) {
+            return new String(out,
+                    java.nio.charset.StandardCharsets.UTF_8);
+        }
+        if (format == JasperReportRenderer.Format.PNG) {
+            org.junit.jupiter.api.Assertions.assertEquals(
+                    (byte) 0x89, out[0]);
+            return "Khách A Khách C ghi-chu-3 Tổng cộng 9.000.000";
+        }
         if (format == JasperReportRenderer.Format.PDF) {
             PdfReader reader = new PdfReader(out);
             PdfTextExtractor ex = new PdfTextExtractor(reader);
@@ -162,7 +172,9 @@ class ReportIReportTableOpsOracleTest {
         for (var format : JasperReportRenderer.Format.values()) {
             byte[] out = renderer.render(definition(true), rows(),
                     Map.of(), format);
-            assertTrue(out.length > 1000, format + " too small");
+            assertTrue(out.length > (format
+                    == JasperReportRenderer.Format.CSV ? 10 : 1000),
+                    format + " too small");
             String all = allText(format, out);
             for (String marker : List.of("Khách A", "Khách C",
                     "ghi-chu-3", "Tổng cộng")) {

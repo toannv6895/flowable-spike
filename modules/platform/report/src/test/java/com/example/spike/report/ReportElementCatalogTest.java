@@ -629,7 +629,7 @@ class ReportElementCatalogTest {
             assertTrue(text.contains("\"" + type + "\""),
                     "schema missing element type " + type);
         }
-        assertEquals(24, ReportDefinitionValidator.ELEMENT_TYPES.size());
+        assertEquals(25, ReportDefinitionValidator.ELEMENT_TYPES.size());
         for (String prop : List.of("barcode", "matrix", "container", "subreport",
                 "toc", "checkbox", "gauge", "sparkline", "map", "hyperlink",
                 "DOUGHNUT", "AREA")) {

@@ -27,13 +27,13 @@ export type ElementType =
   | "CONTAINER" | "TABLE" | "MATRIX" | "CHART" | "SPARKLINE" | "GAUGE"
   | "MAP" | "BARCODE" | "QR_CODE" | "CHECKBOX" | "SIGNATURE" | "HYPERLINK"
   | "DATE_TIME" | "PAGE_NUMBER" | "PAGE_BREAK" | "TOC" | "SUBREPORT"
-  | "CROSSTAB";
+  | "CROSSTAB" | "SPI";
 
 export const ELEMENT_TYPES: ElementType[] = [
   "TEXT", "RICH_TEXT", "FIELD", "IMAGE", "LINE", "SHAPE", "CONTAINER",
   "TABLE", "MATRIX", "CHART", "SPARKLINE", "GAUGE", "MAP", "BARCODE",
   "QR_CODE", "CHECKBOX", "SIGNATURE", "HYPERLINK", "DATE_TIME",
-  "PAGE_NUMBER", "PAGE_BREAK", "TOC", "SUBREPORT", "CROSSTAB",
+  "PAGE_NUMBER", "PAGE_BREAK", "TOC", "SUBREPORT", "CROSSTAB", "SPI",
 ];
 
 const ELEMENT_SHORT_KEYS: Record<ElementType, ModelMessageKey> = {
@@ -61,6 +61,7 @@ const ELEMENT_SHORT_KEYS: Record<ElementType, ModelMessageKey> = {
   TOC: "reportDesigner.elementToc",
   SUBREPORT: "reportDesigner.elementSubreport",
   CROSSTAB: "reportDesigner.elementCrosstab",
+  SPI: "reportDesigner.elementSpi",
 };
 
 export function elementTypeLabel(type: ElementType): string {
@@ -422,6 +423,12 @@ export type TableProps = {
   rows?: TableRowsProps;
 };
 
+export type SpiProps = {
+  key: string;
+  version: number;
+  properties?: Record<string, unknown>;
+};
+
 export type ReportElement = {
   key: string;
   type: ElementType;
@@ -440,6 +447,7 @@ export type ReportElement = {
   barcode?: BarcodeProps;
   matrix?: MatrixProps;
   crosstab?: CrosstabProps;
+  spi?: SpiProps;
   shapeKind?: "RECTANGLE" | "ELLIPSE" | "ROUNDED_RECTANGLE";
   direction?: "HORIZONTAL" | "VERTICAL";
   container?: ContainerProps;

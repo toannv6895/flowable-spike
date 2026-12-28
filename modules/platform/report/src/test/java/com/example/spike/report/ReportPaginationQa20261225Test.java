@@ -1114,7 +1114,9 @@ class ReportPaginationQa20261225Test {
         for (JasperReportRenderer.Format f
                 : JasperReportRenderer.Format.values()) {
             byte[] out = big.render(d, List.of(), Map.of(), f);
-            assertTrue(out.length > 100, "empty " + f);
+            assertTrue(out.length > (f
+                    == JasperReportRenderer.Format.CSV ? 3 : 100),
+                    "empty " + f);
         }
     }
 

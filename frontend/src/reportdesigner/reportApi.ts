@@ -400,3 +400,47 @@ export async function importReportJrxml(
     findings: body.findings ?? [],
   };
 }
+
+/** SPI descriptors for the palette (parity28-d D5): server
+ *  returns tenant-visible descriptors; palette shows approved. */
+export async function fetchSpiDescriptors(
+  identity: Identity,
+): Promise<import("./sourcePanelLogic").SpiDescriptor[]> {
+  const response = await reportFetch(identity, "/spi/descriptors", {
+    method: "GET",
+  });
+  const body = await response.json() as {
+    descriptors?: import("./sourcePanelLogic").SpiDescriptor[];
+  };
+  return body.descriptors ?? [];
+}
+
+/** Source tab validate (parity28-d D4): line-precise errors. */
+export async function validateReportSource(
+  identity: Identity, text: string,
+): Promise<{
+  valid: boolean;
+  errors: import("./sourcePanelLogic").SourceError[];
+  contentHash: string | null;
+}> {
+  const response = await reportFetch(identity, "/source/validate", {
+    method: "POST", body: JSON.stringify({ text }),
+  });
+  return response.json();
+}
+
+/** Source tab apply with H-9 overwrite confirmation flag. */
+export async function applyReportSource(
+  identity: Identity, text: string,
+  currentHash: string | null, confirmOverwrite: boolean,
+): Promise<{
+  definition: ReportDefinition;
+  contentHash: string;
+  notes: string[];
+}> {
+  const response = await reportFetch(identity, "/source/apply", {
+    method: "POST",
+    body: JSON.stringify({ text, currentHash, confirmOverwrite }),
+  });
+  return response.json();
+}

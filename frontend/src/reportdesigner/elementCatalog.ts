@@ -66,6 +66,7 @@ export const ELEMENT_CATALOG: CatalogEntry[] = [
   { type: "PAGE_BREAK", group: "layout", keywords: "page break ngat trang xuong trang" },
   { type: "TOC", group: "layout", keywords: "toc muc luc noi dung" },
   { type: "SUBREPORT", group: "layout", keywords: "subreport bao cao con nhung" },
+  { type: "SPI", group: "data", keywords: "spi amount words so tien bang chu doc so" },
 ];
 
 const strip = (s: string) =>

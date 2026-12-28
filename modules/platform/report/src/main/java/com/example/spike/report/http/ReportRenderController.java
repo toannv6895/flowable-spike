@@ -567,6 +567,11 @@ public class ReportRenderController {
             case DOCX -> MediaType.parseMediaType(
                     "application/vnd.openxmlformats-officedocument"
                             + ".wordprocessingml.document");
+            case HTML -> MediaType.parseMediaType(
+                    "text/html;charset=UTF-8");
+            case CSV -> MediaType.parseMediaType(
+                    "text/csv;charset=UTF-8");
+            case PNG -> MediaType.IMAGE_PNG;
         };
         ResponseEntity.BodyBuilder response = ResponseEntity.ok()
                 .contentType(mediaType)

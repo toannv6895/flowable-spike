@@ -182,6 +182,7 @@ const ELEMENT_ICON: Record<ElementType, React.ReactNode> = {
   TABLE: <TableOutlined aria-hidden />,
   MATRIX: <AppstoreOutlined aria-hidden />,
   CROSSTAB: <HeatMapOutlined aria-hidden />,
+  SPI: <HeatMapOutlined aria-hidden />,
   CHECKBOX: <CheckSquareOutlined aria-hidden />,
   CHART: <LineChartOutlined aria-hidden />,
   SPARKLINE: <AreaChartOutlined aria-hidden />,
@@ -6478,6 +6479,9 @@ export default function ReportDesigner({
                 { value: "PDF", label: EXPORT_LABEL.PDF },
                 { value: "XLSX", label: EXPORT_LABEL.XLSX },
                 { value: "DOCX", label: EXPORT_LABEL.DOCX },
+                { value: "HTML", label: EXPORT_LABEL.HTML },
+                { value: "CSV", label: EXPORT_LABEL.CSV },
+                { value: "PNG", label: EXPORT_LABEL.PNG },
               ]} />
           </label>
           {missingParams.length > 0 && (

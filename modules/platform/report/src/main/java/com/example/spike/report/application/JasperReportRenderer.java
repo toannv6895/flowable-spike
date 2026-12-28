@@ -47,13 +47,23 @@ import net.sf.jasperreports.engine.type.ModeEnum;
 import net.sf.jasperreports.engine.JREmptyDataSource;
 import net.sf.jasperreports.engine.data.JRMapCollectionDataSource;
 import net.sf.jasperreports.engine.design.JasperDesign;
+import net.sf.jasperreports.engine.export.HtmlExporter;
+import net.sf.jasperreports.engine.export.JRCsvExporter;
+import net.sf.jasperreports.engine.export.JRGraphics2DExporter;
 import net.sf.jasperreports.engine.export.ooxml.JRDocxExporter;
 import net.sf.jasperreports.engine.export.ooxml.JRXlsxExporter;
 import net.sf.jasperreports.engine.fill.JRSwapFileVirtualizer;
 import net.sf.jasperreports.engine.util.JRSwapFile;
+import net.sf.jasperreports.export.SimpleCsvExporterConfiguration;
 import net.sf.jasperreports.export.SimpleDocxReportConfiguration;
+import net.sf.jasperreports.export.SimpleGraphics2DExporterOutput;
+import net.sf.jasperreports.export.SimpleGraphics2DReportConfiguration;
+import net.sf.jasperreports.export.SimpleHtmlExporterConfiguration;
+import net.sf.jasperreports.export.SimpleHtmlExporterOutput;
+import net.sf.jasperreports.export.SimpleHtmlReportConfiguration;
 import net.sf.jasperreports.export.SimpleExporterInput;
 import net.sf.jasperreports.export.SimpleOutputStreamExporterOutput;
+import net.sf.jasperreports.export.SimpleWriterExporterOutput;
 import net.sf.jasperreports.export.SimpleXlsxReportConfiguration;
 import net.sf.jasperreports.governors.MaxPagesGovernor;
 import net.sf.jasperreports.governors.MaxPagesGovernorException;
@@ -82,7 +92,13 @@ import net.sf.jasperreports.pdf.SimplePdfExporterConfiguration;
 public final class JasperReportRenderer {
 
     public enum Format {
-        PDF, XLSX, DOCX
+        PDF, XLSX, DOCX, HTML, CSV, PNG
+    }
+
+    /** Data exports fill without pagination (one logical cell
+     * stays whole); document/image formats keep page geometry. */
+    static boolean isDataExport(Format format) {
+        return format == Format.XLSX || format == Format.CSV;
     }
 
     /** Tran trang PDF/DOCX mac dinh; XLSX khong ap tran trang. */
@@ -238,9 +254,18 @@ public final class JasperReportRenderer {
                                           fillParameters) {
     }
 
-    private static final java.util.concurrent.ConcurrentHashMap<String,
-            CompiledReport> COMPILE_CACHE =
-            new java.util.concurrent.ConcurrentHashMap<>();
+    // Bounded access-order LRU (D2): clear-all on overflow made
+    // every concurrent preview recompile; evict eldest only.
+    private static final java.util.Map<String, CompiledReport>
+            COMPILE_CACHE = java.util.Collections.synchronizedMap(
+                    new java.util.LinkedHashMap<>(128, 0.75f, true) {
+                        @Override
+                        protected boolean removeEldestEntry(
+                                java.util.Map.Entry<String,
+                                        CompiledReport> eldest) {
+                            return size() > COMPILE_CACHE_MAX;
+                        }
+                    });
 
     public JasperReportRenderer() {
         this(Limits.defaults());
@@ -256,6 +281,10 @@ public final class JasperReportRenderer {
 
     static {
         ensureCompilerClasspath();
+        // D1 fence on the default context too: static shortcuts
+        // and DynamicJasper internal compiles must not fall back
+        // to class-filter OFF.
+        ReportJasperContext.installDefaults();
     }
 
     /**
@@ -809,6 +838,11 @@ public final class JasperReportRenderer {
                                 java.util.Set<String> chain,
                                 java.util.Set<String> maskedFieldKeys)
             throws JRException {
+        // SPI backstop: service layer expands with tenant scope;
+        // anything reaching the renderer unexpanded may only use
+        // GLOBAL approved descriptors (fail-closed).
+        definition = ReportSpiRegistry.current()
+                .expand(definition, null);
         Filled filled = fillInternalOnce(definition, rows,
                 parameters, draftSample, format, subreports,
                 sampleSource, depth, chain, maskedFieldKeys);
@@ -830,7 +864,7 @@ public final class JasperReportRenderer {
         // refill shifts pagination so the header prints.
         boolean headerMissing = repeatHeaderMissing(
                 definition, filled.print());
-        if (depth != 0 || format == Format.XLSX
+        if (depth != 0 || isDataExport(format)
                 || rows == null || rows.isEmpty()
                 || (!orphan && !headerMissing)) {
             return filled;
@@ -1101,7 +1135,7 @@ public final class JasperReportRenderer {
         // aggregates and fill all see the same row sequence.
         rows = ReportGroupMerge.sortedRows(definition, rows);
         guardDynamicJasperCrosstab(definition, rows);
-        if (format != Format.XLSX && limits.maxPages() > 0) {
+        if (!isDataExport(format) && limits.maxPages() > 0) {
             int estimated = estimatePages(definition,
                     rows == null ? 0 : rows.size());
             if (estimated > limits.maxPages()) {
@@ -1126,8 +1160,8 @@ public final class JasperReportRenderer {
                 Locale.forLanguageTag(locale));
         params.put(JRParameter.REPORT_TIME_ZONE,
                 TimeZone.getTimeZone("Asia/Ho_Chi_Minh"));
-        if (format == Format.XLSX) {
-            // XLSX is a data export, not a paginated document:
+        if (isDataExport(format)) {
+            // XLSX/CSV is a data export, not a paginated document:
             // filling with page breaks splits a wrapped long
             // cell across print pages and the XLSX exporter
             // then keeps only the first page chunk, silently
@@ -1279,7 +1313,9 @@ public final class JasperReportRenderer {
                                 maskedFieldKeys)
                 : data;
         try {
-            JasperPrint print = JasperFillManager.fillReport(
+            JasperPrint print = JasperFillManager
+                    .getInstance(ReportJasperContext.create())
+                    .fill(
                     report, params,
                     nativeTable != null
                             ? new JREmptyDataSource(1)
@@ -1291,7 +1327,7 @@ public final class JasperReportRenderer {
                 deferFinalNoteAfterGrandTotal(print);
             }
             shrinkFormattedTextToFit(print);
-            if (format != Format.XLSX && limits.maxPages() > 0
+            if (!isDataExport(format) && limits.maxPages() > 0
                     && print.getPages().size() > limits.maxPages()) {
                 throw new PageLimitExceeded(format,
                         limits.maxPages(), -1,
@@ -1630,7 +1666,7 @@ public final class JasperReportRenderer {
 
     /** Tran trang hieu luc: XLSX khong phan trang (0 = tat). */
     private int effectiveMaxPages(Format format) {
-        return format == Format.XLSX ? 0 : limits.maxPages();
+        return isDataExport(format) ? 0 : limits.maxPages();
     }
 
     private JasperReport compiledReport(
@@ -1700,9 +1736,6 @@ public final class JasperReportRenderer {
             applyGovernorProperties(djCompiled.report(), format);
             CompiledReport compiled = new CompiledReport(
                     djCompiled.report(), djCompiled.fillParameters());
-            if (COMPILE_CACHE.size() >= COMPILE_CACHE_MAX) {
-                COMPILE_CACHE.clear();
-            }
             COMPILE_CACHE.put(cacheKey, compiled);
             return compiled;
         }
@@ -1744,7 +1777,9 @@ public final class JasperReportRenderer {
         JasperReport report;
         COMPILE_LOCK.lock();
         try {
-            report = JasperCompileManager.compileReport(design);
+            report = JasperCompileManager
+                    .getInstance(ReportJasperContext.create())
+                    .compile(design);
         } finally {
             COMPILE_LOCK.unlock();
             if (compileTemp != null) {
@@ -1781,9 +1816,6 @@ public final class JasperReportRenderer {
                 String.valueOf(limits.timeoutMillis()));
         CompiledReport compiled = new CompiledReport(report,
                 Map.of());
-        if (COMPILE_CACHE.size() >= COMPILE_CACHE_MAX) {
-            COMPILE_CACHE.clear();
-        }
         COMPILE_CACHE.put(cacheKey, compiled);
         return compiled;
     }
@@ -2002,8 +2034,18 @@ public final class JasperReportRenderer {
                 maskedFieldKeys == null ? java.util.Set.of()
                         : maskedFieldKeys);
         java.util.Collections.sort(masked);
+        // D2: key carries engine + fence + locale/font inputs,
+        // never tenant/user/row values. Masked field names stay
+        // (they change the compiled taint gate, names only).
+        String locale = String.valueOf(
+                definition.getOrDefault("locale", "vi-VN"));
         return com.example.spike.report.domain.ReportContentHash
                 .of(definition)
+                + ":" + format.name()
+                + ":engine=" + jasperEngineVersion()
+                + ":fence=" + ReportJasperContext.configHash()
+                + ":locale=" + locale
+                + ":fonts=" + fontSetHash()
                 + ":" + effectiveMaxPages(format)
                 + ":" + limits.timeoutMillis()
                 + ":masked=" + String.join(",", masked);
@@ -2113,10 +2155,11 @@ public final class JasperReportRenderer {
                                   boolean sampleSource,
                                   java.util.Set<String> maskedFieldKeys)
             throws JRException {
-        boolean xlsx = format == Format.XLSX;
+        boolean spreadsheet = isDataExport(format);
         Filled filled = fillInternal(definition,
-                xlsx ? sanitizeRows(rows) : rows,
-                xlsx ? sanitizeParameters(parameters) : parameters,
+                spreadsheet ? sanitizeRows(rows) : rows,
+                spreadsheet ? sanitizeParameters(parameters)
+                        : parameters,
                 draftSample, format, subreports, sampleSource, 0,
                 new java.util.HashSet<>(), maskedFieldKeys);
         BoundedOutputStream out = new BoundedOutputStream(
@@ -2125,7 +2168,8 @@ public final class JasperReportRenderer {
             JasperPrint print = filled.print();
             switch (format) {
                 case PDF -> {
-                    JRPdfExporter exporter = new JRPdfExporter();
+                    JRPdfExporter exporter = new JRPdfExporter(
+                            ReportJasperContext.create());
                     exporter.setExporterInput(
                             new SimpleExporterInput(print));
                     exporter.setExporterOutput(
@@ -2138,7 +2182,8 @@ public final class JasperReportRenderer {
                 }
                 case XLSX -> {
                     guardPrintTextForXlsx(print);
-                    JRXlsxExporter exporter = new JRXlsxExporter();
+                    JRXlsxExporter exporter = new JRXlsxExporter(
+                            ReportJasperContext.create());
                     exporter.setExporterInput(
                             new SimpleExporterInput(print));
                     exporter.setExporterOutput(
@@ -2192,6 +2237,9 @@ public final class JasperReportRenderer {
                     exporter.setConfiguration(config);
                     exporter.exportReport();
                 }
+                case HTML -> exportHtml(print, out);
+                case CSV -> exportCsv(print, out);
+                case PNG -> exportPng(print, out);
                 case DOCX -> {
                     // The DOCX grid exporter turns every print
                     // frame into its own row: a native table
@@ -2205,7 +2253,8 @@ public final class JasperReportRenderer {
                     // container/band frames lost the last detail
                     // row of a group at a page break in DOCX.
                     unwrapPrintFramesForDocx(print);
-                    JRDocxExporter exporter = new JRDocxExporter();
+                    JRDocxExporter exporter = new JRDocxExporter(
+                            ReportJasperContext.create());
                     exporter.setExporterInput(
                             new SimpleExporterInput(print));
                     exporter.setExporterOutput(
@@ -2233,7 +2282,7 @@ public final class JasperReportRenderer {
                         .fixXlsxMergedBorders(exported);
                 case DOCX -> ReportOfficeExportBorders
                         .fixDocxMergedBorders(exported);
-                case PDF -> exported;
+                case PDF, HTML, CSV, PNG -> exported;
             };
         } catch (OutputTooLarge tooLarge) {
             throw tooLarge;
@@ -2248,6 +2297,150 @@ public final class JasperReportRenderer {
             if (filled.virtualizer() != null) {
                 filled.virtualizer().cleanup();
             }
+        }
+    }
+
+
+    static String jasperEngineVersion() {
+        Package pkg = JasperReport.class.getPackage();
+        String version = pkg == null ? null
+                : pkg.getImplementationVersion();
+        return version == null || version.isBlank()
+                ? "unknown" : version;
+    }
+
+    static String fontSetHash() {
+        return Integer.toHexString(com.example.spike.report.domain
+                .ReportFonts.FAMILIES.hashCode());
+    }
+
+    /** HTML export: same JasperPrint as PDF (preview/export share
+     * one fill), images embedded, hyperlinks ignored (href fence
+     * is defence in depth; a report link must not become a
+     * clickable javascript:/file: URL in an exported file). */
+    private static void exportHtml(JasperPrint print,
+                                   BoundedOutputStream out)
+            throws JRException {
+        HtmlExporter exporter = new HtmlExporter(
+                ReportJasperContext.create());
+        exporter.setExporterInput(new SimpleExporterInput(print));
+        exporter.setExporterOutput(new SimpleHtmlExporterOutput(
+                out, "UTF-8"));
+        SimpleHtmlReportConfiguration reportConfig =
+                new SimpleHtmlReportConfiguration();
+        reportConfig.setEmbedImage(true);
+        // Authored https hyperlinks stay clickable; the href
+        // filter + validator scheme allowlist block javascript:/file:.
+        reportConfig.setIgnoreHyperlink(false);
+        reportConfig.setWhitePageBackground(true);
+        exporter.setConfiguration(reportConfig);
+        SimpleHtmlExporterConfiguration config =
+                new SimpleHtmlExporterConfiguration();
+        config.setHtmlHeader("<!DOCTYPE html><html lang=\"vi\">"
+                + "<head><meta charset=\"UTF-8\"></head><body>");
+        config.setHtmlFooter("</body></html>");
+        exporter.setConfiguration(config);
+        exporter.exportReport();
+    }
+
+    /** CSV export: data export like XLSX (ignore-pagination fill,
+     * row/parameter/print-text formula guard) plus Jasper's own
+     * escapeFormula and a UTF-8 BOM so Excel reads Vietnamese. */
+    private static void exportCsv(JasperPrint print,
+                                  BoundedOutputStream out)
+            throws JRException {
+        guardPrintTextForCsv(print);
+        JRCsvExporter exporter = new JRCsvExporter(
+                ReportJasperContext.create());
+        exporter.setExporterInput(new SimpleExporterInput(print));
+        exporter.setExporterOutput(new SimpleWriterExporterOutput(
+                out, "UTF-8"));
+        SimpleCsvExporterConfiguration config =
+                new SimpleCsvExporterConfiguration();
+        config.setFieldDelimiter(",");
+        config.setRecordDelimiter("\r\n");
+        config.setWriteBOM(true);
+        config.setEscapeFormula(true);
+        exporter.setConfiguration(config);
+        exporter.exportReport();
+    }
+
+    /** Print-text formula guard for CSV: same neutralisation as
+     * XLSX but without the Excel cell-length cap. */
+    private static void guardPrintTextForCsv(JasperPrint print) {
+        for (JRPrintPage page : print.getPages()) {
+            List<net.sf.jasperreports.engine.JRPrintElement> elements =
+                    new ArrayList<>(page.getElements());
+            if (guardElements(print, elements)) {
+                page.setElements(elements);
+            }
+        }
+    }
+
+    /** PNG export: every page rendered at 2x and stacked
+     * vertically into one image; page cap already applied at
+     * fill, output byte cap applies to the encoded PNG. */
+    private static void exportPng(JasperPrint print,
+                                  BoundedOutputStream out)
+            throws JRException {
+        int pages = Math.max(1, print.getPages().size());
+        // Governor policy: valid data at the row cap exports in
+        // every format, so a many-page report scales down to fit
+        // one image (height cap 60.000px) instead of refusing;
+        // small reports render at 2x.
+        float zoom = Math.min(2.0f, 60_000f
+                / Math.max(1, print.getPageHeight() * pages));
+        int width = Math.max(1,
+                Math.round(print.getPageWidth() * zoom));
+        int pageHeight = Math.max(1,
+                Math.round(print.getPageHeight() * zoom));
+        long totalHeight = (long) pageHeight * pages;
+        java.awt.image.BufferedImage image =
+                new java.awt.image.BufferedImage(width,
+                        (int) totalHeight,
+                        java.awt.image.BufferedImage.TYPE_INT_RGB);
+        java.awt.Graphics2D graphics = image.createGraphics();
+        try {
+            graphics.setColor(java.awt.Color.WHITE);
+            graphics.fillRect(0, 0, width, (int) totalHeight);
+            for (int page = 0; page < pages; page++) {
+                JRGraphics2DExporter exporter =
+                        new JRGraphics2DExporter(
+                                ReportJasperContext.create());
+                exporter.setExporterInput(
+                        new SimpleExporterInput(print));
+                SimpleGraphics2DExporterOutput output =
+                        new SimpleGraphics2DExporterOutput();
+                java.awt.Graphics2D pageGraphics =
+                        (java.awt.Graphics2D) graphics.create(0,
+                                page * pageHeight, width,
+                                pageHeight);
+                output.setGraphics2D(pageGraphics);
+                exporter.setExporterOutput(output);
+                SimpleGraphics2DReportConfiguration config =
+                        new SimpleGraphics2DReportConfiguration();
+                config.setZoomRatio(zoom);
+                config.setWhitePageBackground(true);
+                config.setPageIndex(page);
+                exporter.setConfiguration(config);
+                try {
+                    exporter.exportReport();
+                } finally {
+                    pageGraphics.dispose();
+                }
+            }
+        } finally {
+            graphics.dispose();
+        }
+        try {
+            if (!javax.imageio.ImageIO.write(image, "png", out)) {
+                throw new JRException("PNG encoder unavailable");
+            }
+        } catch (java.io.IOException e) {
+            if (out.exceeded) {
+                throw new OutputTooLarge(20 * 1024 * 1024);
+            }
+            throw new JRException(e);
         }
     }
 
@@ -2460,7 +2653,7 @@ public final class JasperReportRenderer {
                     childParams.put(JRParameter.REPORT_TIME_ZONE,
                             TimeZone.getTimeZone(
                                     "Asia/Ho_Chi_Minh"));
-                    if (format == Format.XLSX) {
+                    if (isDataExport(format)) {
                         childParams.put(
                                 JRParameter.IS_IGNORE_PAGINATION,
                                 true);
