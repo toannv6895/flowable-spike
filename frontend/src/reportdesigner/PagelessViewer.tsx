@@ -13,7 +13,7 @@ import {
   ReportBarcode, ReportImage, ReportQrCode,
 } from "./ReportMedia";
 import {
-  allDatasetFields, derivePagelessSections,
+  allDatasetFields, amountWordsVi, derivePagelessSections,
   effectiveGroupPageBreakPolicy, fillPlaceholders,
   elementStyle, sampleValue, subtotalLabelText,
 } from "./designerModel";
@@ -1091,6 +1091,37 @@ export default function PagelessViewer({ value, parameters = {},
             <span>{raw == null ? "☐" : checked ? "☑" : "☐"}{" "}
               {element.checkbox?.label ?? t('reportPanels.pagelessCheckboxFallback')}</span>
             <strong>{raw == null ? "—" : checked ? t('reportPanels.pagelessYes') : t('reportPanels.pagelessNo')}</strong>
+          </div>
+        );
+      }
+      case "SPI": {
+        // Amount-words SPI reads the report total (server
+        // totals over the whole filtered set when real, the
+        // labelled sample sum otherwise), matching print
+        // expansion in SUMMARY/TITLE; scope ROW reads the row.
+        // A masked field never becomes words.
+        const props = element.spi?.properties ?? {};
+        const fieldKey = typeof props.field === "string"
+          ? props.field : undefined;
+        const suffix = typeof props.suffix === "string"
+          ? props.suffix : "";
+        if (!fieldKey || isMaskedField(fieldKey)) {
+          return <div className="rd-pl-muted">
+            {t('reportPanels.pagelessMasked')}</div>;
+        }
+        let amount: number | null = null;
+        if (props.scope === "ROW") {
+          amount = numericOf(elementRows[row]?.[fieldKey]);
+        } else if (real && feedState.totals[fieldKey] != null) {
+          amount = numericOf(feedState.totals[fieldKey]);
+        } else if (!real) {
+          amount = elementRows.reduce((sum, r) =>
+            sum + (numericOf(r[fieldKey]) ?? 0), 0);
+        }
+        return (
+          <div className="rd-pl-text">
+            {amount == null ? "—"
+              : amountWordsVi(amount) + suffix}
           </div>
         );
       }

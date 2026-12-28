@@ -13,7 +13,7 @@ import {
   LinkOutlined, OrderedListOutlined, PrinterOutlined,
   ApartmentOutlined, AppstoreOutlined, BarcodeOutlined, BoldOutlined,
   BorderOutlined, CalculatorOutlined, CalendarOutlined, CheckOutlined,
-  CloseCircleOutlined, ColumnHeightOutlined, ColumnWidthOutlined, CopyOutlined, DownOutlined, LeftOutlined, RightOutlined, DatabaseOutlined, DeleteOutlined, HistoryOutlined,
+  CloseCircleOutlined, CodeOutlined, ColumnHeightOutlined, ColumnWidthOutlined, CopyOutlined, DownOutlined, LeftOutlined, RightOutlined, DatabaseOutlined, DeleteOutlined, HistoryOutlined,
   DownloadOutlined, EditOutlined, EyeOutlined, FontSizeOutlined, HeatMapOutlined,
   DeleteColumnOutlined, FunctionOutlined, HolderOutlined, InsertRowLeftOutlined,
   InsertRowRightOutlined, ItalicOutlined, LayoutOutlined,
@@ -67,6 +67,8 @@ import { TableWizard } from "./TableWizard";
 import { TableSemanticsPanel } from "./TableSemanticsPanel";
 import PagelessViewer from "./PagelessViewer";
 import { StyleBookmarkPanel } from "./StyleBookmarkPanel";
+import SourcePanel from "./SourcePanel";
+import { definitionSourceText } from "./sourcePanelLogic";
 import {
   ReportBarcode, ReportImage, ReportQrCode,
 } from "./ReportMedia";
@@ -179,10 +181,24 @@ export type ReportDesignerProps = {
     inventory: Record<string, unknown>;
     losses: string[]; findings: string[];
   }>;
+  /** Source tab (PARITY28-D D4): validate/apply definition
+   *  source server-side; absent hides the Source tab. */
+  onValidateSource?: (text: string) => Promise<{
+    valid: boolean;
+    errors: { code: string; path: string; message: string;
+      line: number; column: number }[];
+    contentHash: string | null;
+  }>;
+  onApplySource?: (text: string, currentHash: string | null,
+    confirmOverwrite: boolean) => Promise<{
+    definition: ReportDefinition;
+    contentHash: string;
+    notes: string[];
+  }>;
 };
 
 type Mode = "design" | "pageless" | "preview";
-type LeftTab = "add" | "data" | "structure" | "templates";
+type LeftTab = "add" | "data" | "structure" | "templates" | "source";
 type PropTab = "content" | "data" | "layout" | "format";
 
 const ELEMENT_ICON: Record<ElementType, React.ReactNode> = {
@@ -237,6 +253,7 @@ function footerSample(def: ReportDefinition, column: {
 export default function ReportDesigner({
   value, onChange, onPreview, onSamplePreview, onExport, onPrint, onSave,
   onPublish, onLoadJrxml, onImportJrxml,
+  onValidateSource, onApplySource,
   dirty = false, saving = false, readOnly = false,
   permissionDenied = false,
   previewUrl = null, previewLoading = false, previewError = null,
@@ -249,6 +266,13 @@ export default function ReportDesigner({
   const locked = readOnly || permissionDenied;
   const [mode, setMode] = useState<Mode>("design");
   const [leftTab, setLeftTab] = useState<LeftTab>("add");
+  // Source tab mount state (integrator): panel remounts per
+  // nonce with the definition at open time; currentHash is
+  // the server hash of that definition (H-9 overwrite guard).
+  const [sourceNonce, setSourceNonce] = useState(0);
+  const [sourceHash, setSourceHash] = useState<string | null>(null);
+  const sourceBaseRef = useRef<ReportDefinition | null>(null);
+  const sourceAppliedRef = useRef<ReportDefinition | null>(null);
   const [leftWidth, setLeftWidth] = useState(() => {
     try {
       return parseStoredLeftPanelWidth(
@@ -281,6 +305,12 @@ export default function ReportDesigner({
   }, []);
   const [propTab, setPropTab] = useState<PropTab>("content");
   const [selection, setSelection] = useState<ElementRef[]>([]);
+  // Container child clicked on canvas: selection stays the
+  // container (children are not addressable elements), the
+  // properties panel highlights + focuses that child's row.
+  const [containerChild, setContainerChild] = useState<{
+    elementKey: string; childKey: string;
+  } | null>(null);
   const [bandKey, setBandKey] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
   const [unit, setUnit] = useState<"mm" | "pt">("mm");
@@ -434,6 +464,42 @@ export default function ReportDesigner({
     setUndoStack((s) => [...s, value]);
     onChange(next);
   }, [redoStack, value, onChange, locked]);
+
+  // Fetch the open definition's hash when Source opens. An
+  // invalid open definition gets a sentinel hash so applying
+  // different source still needs overwrite confirmation.
+  useEffect(() => {
+    if (leftTab !== "source" || !onValidateSource) return;
+    let cancelled = false;
+    sourceBaseRef.current = value;
+    setSourceHash(null);
+    onValidateSource(definitionSourceText(value))
+      .then((result) => {
+        if (!cancelled) {
+          setSourceHash(result.contentHash
+            ?? `invalid:${sourceNonce}`);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setSourceHash(`invalid:${sourceNonce}`);
+      });
+    return () => { cancelled = true; };
+    // value is the definition at open (nonce); canvas edits
+    // while Source is open remount via the effect below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [leftTab, sourceNonce]);
+
+  // Definition changed outside Source (canvas drag, undo):
+  // remount the panel on the fresh definition instead of
+  // letting stale source text overwrite that edit silently.
+  useEffect(() => {
+    if (leftTab !== "source") return;
+    if (sourceBaseRef.current && value !== sourceBaseRef.current
+        && value !== sourceAppliedRef.current) {
+      sourceBaseRef.current = value;
+      setSourceNonce((n) => n + 1);
+    }
+  }, [value, leftTab]);
 
   const selectElement = (ref: ElementRef, additive: boolean) => {
     setBandKey(ref.bandKey);
@@ -1531,8 +1597,16 @@ export default function ReportDesigner({
               ? t('reportDesigner.containerPlaceholder')
               : children.map((child) => (
                 <span key={child.key}
+                  data-container-child={child.key}
                   className={"rd-mock-container-child child-"
-                    + child.type.toLowerCase()}
+                    + child.type.toLowerCase()
+                    + (containerChild?.elementKey === element.key
+                      && containerChild.childKey === child.key
+                      ? " child-selected" : "")}
+                  onPointerDown={() => setContainerChild({
+                    elementKey: element.key,
+                    childKey: child.key,
+                  })}
                   style={{
                     left: child.x.value * pxPerMm,
                     top: child.y.value * pxPerMm,
@@ -1550,6 +1624,21 @@ export default function ReportDesigner({
                       : child.text ?? ELEMENT_LABEL[child.type]}
                 </span>
               ))}
+          </span>
+        );
+      }
+      case "SPI": {
+        const fieldKey = element.spi?.properties?.field;
+        const field = typeof fieldKey === "string"
+          ? value.dataset.fields.find((x) => x.key === fieldKey)
+          : undefined;
+        return (
+          <span className="rd-text-value" style={{
+            fontWeight: style?.bold ? 700 : undefined,
+            fontStyle: style?.italic ? "italic" : undefined,
+          }}>
+            {ELEMENT_LABEL.SPI}
+            {field ? ` · ${field.label}` : ""}
           </span>
         );
       }
@@ -1811,6 +1900,11 @@ export default function ReportDesigner({
         ["data", t('reportDesigner.data'), <DatabaseOutlined aria-hidden />],
         ["structure", t('reportDesigner.structure'), <ApartmentOutlined aria-hidden />],
         ["templates", t('reportDesigner.templatesTab'), <LayoutOutlined aria-hidden />],
+        ...(onValidateSource && onApplySource
+          ? [["source", t('reportDesigner.source'),
+              <CodeOutlined aria-hidden />]] as
+              [LeftTab, string, React.ReactNode][]
+          : []),
       ] as [LeftTab, string, React.ReactNode][]).map(([key, label, icon]) => (
         <button key={key} type="button" role="tab"
           aria-selected={leftTab === key} title={label}
@@ -2625,16 +2719,53 @@ export default function ReportDesigner({
       }} />
   );
 
+  const sourcePanel = onValidateSource && onApplySource ? (
+    <ScrollCue className="rd-panel-body"
+      label={t('reportDesigner.source')}>
+      {sourceHash === null ? (
+        <div className="rd-empty">
+          <span>{t('reportPanels.sourceLoading')}</span>
+        </div>
+      ) : (
+        <SourcePanel key={sourceNonce}
+          definition={value}
+          currentHash={sourceHash}
+          readOnly={locked}
+          onValidate={onValidateSource}
+          onApply={async (text, confirmOverwrite) => {
+            const result = await onApplySource(
+              text, sourceHash, confirmOverwrite);
+            setSourceHash(result.contentHash);
+            return result;
+          }}
+          onApplied={(definition) => {
+            // Permissions never travel through source: keep
+            // the open report's ACL untouched (same rule as
+            // JRXML import), canvas/outline re-render from
+            // the applied definition through emit/history.
+            const { permissions: _applied, ...rest } = definition;
+            const next = value.permissions
+              ? { ...rest, permissions: value.permissions }
+              : rest;
+            sourceAppliedRef.current = next;
+            sourceBaseRef.current = next;
+            emit(next);
+          }} />
+      )}
+    </ScrollCue>
+  ) : null;
+
   const leftPanel = mode === "design" && !permissionDenied && (
     <aside className="rd-left" aria-label={t('reportDesigner.designPanel')}>
       {leftRail}
       <div className="rd-panel rd-left-panel">
         <div className="rd-panel-head">
           {{ add: t('reportDesigner.elementsTab'), data: t('reportDesigner.data'), structure: t('reportDesigner.structure'),
-            templates: t('reportDesigner.templatesTab') }[leftTab]}
+            templates: t('reportDesigner.templatesTab'),
+            source: t('reportDesigner.source') }[leftTab]}
         </div>
         {{ add: addPanel, data: dataPanel, structure: structurePanel,
-          templates: templatesPanel }[leftTab]}
+          templates: templatesPanel, source: sourcePanel }[leftTab]}
       </div>
     </aside>
   );
@@ -2915,7 +3046,8 @@ export default function ReportDesigner({
                   const isCollapsed = collapsed.has(band.key);
                   // Canvas shows flow geometry, same as print:
                   // authored y is row order (bandFlowRows).
-                  const flow = bandFlowRows(band);
+                  const flow = bandFlowRows(band,
+                    { canvasTableHeight: true });
                   const contentMm = flow.heightMm;
                   const bandH = isCollapsed ? 7 * pxPerMm
                     : Math.max(34, band.height.value * pxPerMm,
@@ -3271,9 +3403,17 @@ export default function ReportDesigner({
                         );
                       })}
                       {!isCollapsed && band.type === "DETAIL" && (() => {
-                        const table = band.elements.find(
+                        const tables = band.elements.filter(
                           (e) => e.type === "TABLE" && e.table);
-                        if (!table?.table) return null;
+                        const table = tables[0];
+                        // Ghost repetition rows are decorative:
+                        // with a second table below they would
+                        // draw over it (PARITY28-B canvas
+                        // finding), so multi-table bands skip
+                        // the ghost entirely.
+                        if (!table?.table || tables.length > 1) {
+                          return null;
+                        }
                         if ((value.groups ?? []).some((g) =>
                             displayModeOf(g) === "MERGE_ROWS")) {
                           return null;
@@ -3290,8 +3430,9 @@ export default function ReportDesigner({
                           <span className="rd-detail-ghost" data-ghost="true"
                             aria-hidden style={{
                               left: table.x.value * pxPerMm + 1,
-                              top: (table.y.value + table.height.value)
-                                * pxPerMm,
+                              top: ((flow.yByElementKey.get(table.key)
+                                ?? table.y.value)
+                                + table.height.value) * pxPerMm,
                               width: table.width.value * pxPerMm - 2,
                             }}>
                             {Array.from({ length: Math.min(5,
@@ -5471,7 +5612,12 @@ export default function ReportDesigner({
               </p>
               <div className="rd-prop-list">
                 {(primary.container?.children ?? []).map((child, i) => (
-                  <div key={child.key} className="rd-prop-list-row">
+                  <div key={child.key}
+                    data-container-child-row={child.key}
+                    className={"rd-prop-list-row"
+                      + (containerChild?.elementKey === primary.key
+                        && containerChild.childKey === child.key
+                        ? " child-selected" : "")}>
                     {child.type === "FIELD" ? (
                       <Select size="small" className="rd-grow" showSearch
                         disabled={locked}

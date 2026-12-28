@@ -219,6 +219,13 @@ export const panelsMessages = {
     'reportPanels.pagelessPartialNote': 'Trên {0} dòng đã tải',
     'reportPanels.pagelessTotal': 'Tổng',
     'reportPanels.pagelessSigner': 'Người ký',
+    'reportPanels.sourceAria': 'Nguồn định nghĩa báo cáo',
+    'reportPanels.sourceCheck': 'Kiểm tra',
+    'reportPanels.sourceReset': 'Đặt lại',
+    'reportPanels.sourceOverwrite': 'Áp dụng sẽ ghi đè định nghĩa đang mở',
+    'reportPanels.sourceLine': 'Dòng {0}: {1}',
+    'reportPanels.sourceFailed': 'Chưa áp dụng được nguồn. Kiểm tra lại nội dung rồi thử lại.',
+    'reportPanels.sourceLoading': 'Đang tải nguồn…',
   },
   en: {
     'reportPanels.gapBookmark': 'Bookmark',
@@ -431,6 +438,13 @@ export const panelsMessages = {
     'reportPanels.pagelessPartialNote': 'Over {0} loaded rows',
     'reportPanels.pagelessTotal': 'Total',
     'reportPanels.pagelessSigner': 'Signer',
+    'reportPanels.sourceAria': 'Report definition source',
+    'reportPanels.sourceCheck': 'Validate',
+    'reportPanels.sourceReset': 'Reset',
+    'reportPanels.sourceOverwrite': 'Applying will overwrite the open definition',
+    'reportPanels.sourceLine': 'Line {0}: {1}',
+    'reportPanels.sourceFailed': 'Source could not be applied. Check the content and try again.',
+    'reportPanels.sourceLoading': 'Loading source…',
 
   },
 } as const;

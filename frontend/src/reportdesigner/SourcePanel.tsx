@@ -5,6 +5,7 @@ import {
   type SourceError,
 } from "./sourcePanelLogic";
 import type { ReportDefinition } from "./reportTypes";
+import { t } from "../i18n";
 
 /**
  * Source tab panel (parity28-d D4). Structured definition text
@@ -27,6 +28,7 @@ export type SourcePanelProps = {
     notes: string[];
   }>;
   onApplied: (definition: ReportDefinition) => void;
+  readOnly?: boolean;
 };
 
 export default function SourcePanel(props: SourcePanelProps) {
@@ -37,17 +39,23 @@ export default function SourcePanel(props: SourcePanelProps) {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notes, setNotes] = useState<string[]>([]);
+  const [failed, setFailed] = useState(false);
   const byLine = useMemo(() => errorsByLine(errors), [errors]);
   const overwrite = needsOverwriteConfirm(
     props.currentHash, nextHash);
 
   const validate = async () => {
     setBusy(true);
+    setFailed(false);
     try {
       const result = await props.onValidate(text);
       setErrors(result.errors);
       setNextHash(result.contentHash);
       return result;
+    } catch {
+      // Sanitized failure: server reason/code never raw in UI.
+      setFailed(true);
+      return { valid: false, errors: [], contentHash: null };
     } finally {
       setBusy(false);
     }
@@ -55,11 +63,14 @@ export default function SourcePanel(props: SourcePanelProps) {
 
   const apply = async (confirmOverwrite: boolean) => {
     setBusy(true);
+    setFailed(false);
     try {
       const result = await props.onApply(text, confirmOverwrite);
       setNotes(result.notes);
       setConfirming(false);
       props.onApplied(result.definition);
+    } catch {
+      setFailed(true);
     } finally {
       setBusy(false);
     }
@@ -69,12 +80,12 @@ export default function SourcePanel(props: SourcePanelProps) {
     <div className="rd-source-panel">
       <Space>
         <Button loading={busy} onClick={() => void validate()}>
-          Kiểm tra
+          {t('reportPanels.sourceCheck')}
         </Button>
         <Button
           type="primary"
           loading={busy}
-          disabled={errors.length > 0}
+          disabled={errors.length > 0 || props.readOnly}
           onClick={() => {
             void validate().then((result) => {
               if (!result.valid) return;
@@ -87,25 +98,25 @@ export default function SourcePanel(props: SourcePanelProps) {
             });
           }}
         >
-          Áp dụng
+          {t('reportPanels.exprApply')}
         </Button>
         <Button onClick={() => {
           setText(definitionSourceText(props.definition));
           setErrors([]);
           setConfirming(false);
         }}>
-          Đặt lại
+          {t('reportPanels.sourceReset')}
         </Button>
       </Space>
       {confirming && overwrite && (
         <Alert
           type="warning"
           showIcon
-          message="Áp dụng sẽ ghi đè định nghĩa đang mở"
+          message={t('reportPanels.sourceOverwrite')}
           action={(
             <Button size="small" type="primary"
               onClick={() => void apply(true)}>
-              Ghi đè
+              {t('reportDesigner.jrxmlOverwriteConfirm')}
             </Button>
           )}
         />
@@ -119,11 +130,16 @@ export default function SourcePanel(props: SourcePanelProps) {
             .map((e) => e.message).join("; ")}`}
         />
       ))}
+      {failed && (
+        <Alert type="error" showIcon
+          message={t('reportPanels.sourceFailed')} />
+      )}
       {notes.map((note) => (
         <Alert key={note} type="info" showIcon message={note} />
       ))}
       <Input.TextArea
-        aria-label="Nguồn định nghĩa báo cáo"
+        aria-label={t('reportPanels.sourceAria')}
+        readOnly={props.readOnly}
         value={text}
         rows={24}
         spellCheck={false}

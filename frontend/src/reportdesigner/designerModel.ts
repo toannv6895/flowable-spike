@@ -2336,14 +2336,24 @@ export function snapRect(
  * compiler all consume this geometry, so a wrapping master/note
  * text can never print over the row below it.
  */
-export function bandFlowRows(band: ReportBand): {
+export function bandFlowRows(band: ReportBand, opts?: {
+  /** Canvas geometry: a table box/preview is its authored
+   * height (header + sample rows + footer), not one detail
+   * row. Print flow keeps the one-row height (DETAIL repeats
+   * per row); canvas stacking by one row pulled a second
+   * table up over the first table's preview (PARITY28-B
+   * canvas finding). Only the designer canvas passes this. */
+  canvasTableHeight?: boolean;
+}): {
   yByElementKey: Map<string, number>;
   heightMm: number;
   rows: { yMm: number; heightMm: number; elementKeys: string[] }[];
 } {
   const background = new Set(["LINE", "SHAPE"]);
+  const tableRowMm = (DEFAULT_TABLE_FONT_PT * 1.35 + 4) * 25.4 / 72;
   const heightOf = (e: ReportElement) => e.type === "TABLE"
-    ? (DEFAULT_TABLE_FONT_PT * 1.35 + 4) * 25.4 / 72
+    ? (opts?.canvasTableHeight
+      ? Math.max(tableRowMm, e.height.value) : tableRowMm)
     : Math.max(0.5, e.height.value);
   const flow = band.elements
     .filter((e) => !background.has(e.type))

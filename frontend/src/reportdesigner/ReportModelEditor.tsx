@@ -20,11 +20,13 @@ import {
 } from "./designerModel";
 import { sanitizeErrorForUi } from "../api/errorSanitize";
 import {
-  downloadBlob, exportReportJrxml, fetchPagelessRows, fetchReportAcl,
+  applyReportSource, downloadBlob, exportReportJrxml,
+  fetchPagelessRows, fetchReportAcl,
   fetchReportDataset, fetchReportVersions, parseReportDefinition,
   importReportJrxml, printBlob, publishReport, renderReport,
   renderReportWithMeta,
   replaceReportAcl, saveReportDraft, validateReport,
+  validateReportSource,
   type ReportValidationIssue,
 } from "./reportApi";
 import { sampleValue } from "./designerModel";
@@ -483,6 +485,15 @@ export function ReportModelEditor({ identity, model, saveTabId,
       fetchPagelessRows(identity, def, parameters, request),
     [identity]);
 
+  const validateSource = useCallback(
+    (text: string) => validateReportSource(identity, text),
+    [identity]);
+  const applySource = useCallback(
+    (text: string, currentHash: string | null,
+      confirmOverwrite: boolean) => applyReportSource(
+        identity, text, currentHash, confirmOverwrite),
+    [identity]);
+
   if (!definition) return <EditorLoading centered />;
 
   return (
@@ -495,6 +506,8 @@ export function ReportModelEditor({ identity, model, saveTabId,
       onPublish={() => void publish()}
       onLoadVersions={() => fetchReportVersions(identity, definition.key)}
       onLoadJrxml={(def) => exportReportJrxml(identity, def)}
+      onValidateSource={validateSource}
+      onApplySource={applySource}
       onImportJrxml={canManageReportAcl ? async (jrxml) => {
         // Preview only: the designer shows inventory/loss/findings
         // and applies on explicit confirm (with undo). Permissions

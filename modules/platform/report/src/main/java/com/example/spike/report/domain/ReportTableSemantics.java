@@ -135,7 +135,94 @@ public final class ReportTableSemantics {
                 datasetOf(definition, tableElement));
         scoped.put("groups",
                 groupsOf(definition, tableElement));
+        pruneOutOfScopeVariables(scoped);
         return scoped;
+    }
+
+    /**
+     * A scoped/foreign definition carries only its table's
+     * dataset: report variables whose expression reads a field
+     * outside that dataset (e.g. the SPI amount-words total
+     * over the root amount, or an authored grand total) belong
+     * to the parent document. Carrying them into the scoped
+     * compile made Jasper refuse the design ("Field not
+     * found") once such a variable existed beside an
+     * own-dataset table. Variables over scoped fields, and
+     * variables built only on kept variables, stay.
+     */
+    static void pruneOutOfScopeVariables(
+            Map<String, Object> scoped) {
+        Object raw = scoped.get("variables");
+        if (!(raw instanceof List<?> variables)
+                || variables.isEmpty()) {
+            return;
+        }
+        java.util.Set<String> fields = new java.util.HashSet<>();
+        Map<String, Object> dataset = map(scoped.get("dataset"));
+        for (Map<String, Object> field
+                : list(dataset.get("fields"))) {
+            if (str(field.get("key")) != null) {
+                fields.add(str(field.get("key")));
+            }
+        }
+        for (Map<String, Object> field
+                : list(map(dataset.get("detail")).get("fields"))) {
+            if (str(field.get("key")) != null) {
+                fields.add(str(field.get("key")));
+            }
+        }
+        java.util.Set<String> kept = new java.util.HashSet<>();
+        List<Object> out = new ArrayList<>();
+        boolean changed = true;
+        List<Map<String, Object>> pending =
+                new ArrayList<>(list(raw));
+        while (changed) {
+            changed = false;
+            var iterator = pending.iterator();
+            while (iterator.hasNext()) {
+                Map<String, Object> variable = iterator.next();
+                java.util.Set<String> fieldRefs =
+                        new java.util.HashSet<>();
+                java.util.Set<String> variableRefs =
+                        new java.util.HashSet<>();
+                collectRefs(map(variable.get("expression")),
+                        fieldRefs, variableRefs);
+                if (fields.containsAll(fieldRefs)
+                        && kept.containsAll(variableRefs)) {
+                    out.add(variable);
+                    if (str(variable.get("key")) != null) {
+                        kept.add(str(variable.get("key")));
+                    }
+                    iterator.remove();
+                    changed = true;
+                }
+            }
+        }
+        if (out.size() != variables.size()) {
+            if (out.isEmpty()) {
+                scoped.remove("variables");
+            } else {
+                scoped.put("variables", out);
+            }
+        }
+    }
+
+    private static void collectRefs(Map<String, Object> expr,
+            java.util.Set<String> fieldRefs,
+            java.util.Set<String> variableRefs) {
+        if (expr == null || expr.isEmpty()) {
+            return;
+        }
+        String kind = str(expr.get("kind"));
+        if ("FIELD".equals(kind) && str(expr.get("ref")) != null) {
+            fieldRefs.add(str(expr.get("ref")));
+        } else if ("VARIABLE".equals(kind)
+                && str(expr.get("ref")) != null) {
+            variableRefs.add(str(expr.get("ref")));
+        }
+        for (Map<String, Object> arg : list(expr.get("args"))) {
+            collectRefs(arg, fieldRefs, variableRefs);
+        }
     }
 
     // ---- carry-forward -------------------------------------------
@@ -310,6 +397,7 @@ public final class ReportTableSemantics {
         List<Map<String, Object>> bands = new ArrayList<>();
         bands.add(detail);
         scoped.put("bands", bands);
+        pruneOutOfScopeVariables(scoped);
         return scoped;
     }
 

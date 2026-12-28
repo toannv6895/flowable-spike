@@ -54,6 +54,29 @@ describe("flow layout IR (designer mirror)", () => {
     expect(flow.heightMm).toBeGreaterThan(10);
   });
 
+  it("canvas stacks two tables by authored height, print by row", () => {
+    // PARITY28-B finding: wizard authors table 2 at y=34
+    // (below table 1 height 30 + gap 4) but canvas flow
+    // stacked by one detail row, drawing table 2 over
+    // table 1's preview. Canvas geometry must keep order.
+    const band = {
+      key: "detail", type: "DETAIL", height: mm(68),
+      elements: [
+        { key: "t1", type: "TABLE", x: mm(0), y: mm(0),
+          width: mm(186), height: mm(30) },
+        { key: "t2", type: "TABLE", x: mm(0), y: mm(34),
+          width: mm(186), height: mm(30) },
+      ],
+    } as never;
+    const canvas = bandFlowRows(band, { canvasTableHeight: true });
+    expect(canvas.yByElementKey.get("t1")).toBe(0);
+    expect(canvas.yByElementKey.get("t2"))
+      .toBeGreaterThanOrEqual(30);
+    expect(canvas.heightMm).toBeGreaterThanOrEqual(60);
+    const print = bandFlowRows(band);
+    expect(print.yByElementKey.get("t2")).toBeLessThan(20);
+  });
+
   it("migration is idempotent and stamps layout v2", () => {
     const def = {
       bands: [], groups: [{ key: "g", field: "code",

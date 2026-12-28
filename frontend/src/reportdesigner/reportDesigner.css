@@ -1840,3 +1840,20 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
 .rd-hyperlink-field { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
 .rd-field-error { color: var(--ds-danger, #cf1322); font-size: 11px; }
 .rd-unit-row { justify-content: flex-end; margin-bottom: 4px; }
+
+/* Integrator parity28 merge: container children honour authored
+   geometry on canvas; clicked child highlights in canvas+panel. */
+.rd-mock-container { position: relative; }
+.rd-mock-container-child { position: absolute; }
+.rd-mock-container-child.child-selected {
+  outline: 2px solid var(--ds-primary); outline-offset: 1px;
+}
+.rd-prop-list-row.child-selected {
+  outline: 2px solid var(--ds-primary); outline-offset: 1px;
+  border-radius: var(--ds-radius-sm);
+}
+.rd-source-panel { display: flex; flex-direction: column; gap: 8px;
+  padding: 10px; min-width: 0; }
+.rd-source-panel .ant-space { flex-wrap: wrap; }
+.rd-source-panel textarea { font-family: ui-monospace, monospace;
+  font-size: 11px; white-space: pre; }

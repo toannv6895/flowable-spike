@@ -117,6 +117,8 @@ public class ReportSpiRegistry {
                 Map.of("field", Map.of("type", "FIELD",
                                 "required", true),
                         "suffix", Map.of("type", "STRING",
+                                "required", false),
+                        "scope", Map.of("type", "STRING",
                                 "required", false)),
                 null, "system", "system");
         memory.put(id(builtin.key(), builtin.version()),
@@ -316,6 +318,7 @@ public class ReportSpiRegistry {
         }
         Map<String, Object> copy = new LinkedHashMap<>(definition);
         List<Object> newBands = new ArrayList<>();
+        List<Object> syntheticVariables = new ArrayList<>();
         for (Object bandObject : bands) {
             if (!(bandObject instanceof Map<?, ?> bandRaw)) {
                 newBands.add(bandObject);
@@ -330,7 +333,7 @@ public class ReportSpiRegistry {
                             && "SPI".equals(element.get("type"))) {
                         expanded.add(expandElement(
                                 (Map<String, Object>) element,
-                                tenant));
+                                tenant, band, syntheticVariables));
                     } else {
                         expanded.add(elementObject);
                     }
@@ -340,12 +343,22 @@ public class ReportSpiRegistry {
             newBands.add(band);
         }
         copy.put("bands", newBands);
+        if (!syntheticVariables.isEmpty()) {
+            List<Object> variables = new ArrayList<>();
+            if (definition.get("variables") instanceof List<?> existing) {
+                variables.addAll(existing);
+            }
+            variables.addAll(syntheticVariables);
+            copy.put("variables", variables);
+        }
         return copy;
     }
 
     @SuppressWarnings("unchecked")
     private Map<String, Object> expandElement(
-            Map<String, Object> element, String tenant) {
+            Map<String, Object> element, String tenant,
+            Map<String, Object> band,
+            List<Object> syntheticVariables) {
         Map<String, Object> spi = element.get("spi")
                 instanceof Map<?, ?> raw
                 ? (Map<String, Object>) raw : Map.of();
@@ -384,10 +397,58 @@ public class ReportSpiRegistry {
             throw new IllegalArgumentException(
                     "Phần tử SPI thiếu trường dữ liệu hợp lệ");
         }
+        // Amount-words semantics (integrator, parity28 merge):
+        // the element reads the TOTAL by default in aggregate
+        // bands (SUMMARY/TITLE = report total, GROUP_FOOTER =
+        // group total) — designer placement already redirects
+        // SPI there as an aggregate element, but expanding to
+        // the raw FIELD printed the first/last detail row's
+        // amount in words. DETAIL keeps row semantics.
+        // properties.scope = "ROW" | "TOTAL" overrides the
+        // band default; anything else refuses fail-closed.
+        String bandType = String.valueOf(band.get("type"));
+        Object scopeRaw = properties.get("scope");
+        String scope = scopeRaw == null ? null
+                : String.valueOf(scopeRaw);
+        if (scope != null && !"ROW".equals(scope)
+                && !"TOTAL".equals(scope)) {
+            throw new IllegalArgumentException(
+                    "Phạm vi phần tử SPI không hợp lệ: " + scope);
+        }
+        boolean total = scope != null ? "TOTAL".equals(scope)
+                : "SUMMARY".equals(bandType)
+                        || "TITLE".equals(bandType)
+                        || "GROUP_FOOTER".equals(bandType);
+        Map<String, Object> amountArg;
+        if (total) {
+            String elementKey = String.valueOf(
+                    element.getOrDefault("key", "spi"))
+                    .replaceAll("[^A-Za-z0-9_]", "_");
+            String variableKey = "spiTotal_" + elementKey;
+            Map<String, Object> variable = new LinkedHashMap<>();
+            variable.put("key", variableKey);
+            variable.put("calculation", "SUM");
+            if ("GROUP_FOOTER".equals(bandType)
+                    && band.get("groupKey") != null) {
+                variable.put("resetScope", "GROUP");
+                variable.put("resetGroup",
+                        String.valueOf(band.get("groupKey")));
+                variable.put("evaluationTime", "GROUP");
+            } else {
+                variable.put("resetScope", "REPORT");
+                variable.put("evaluationTime", "REPORT");
+            }
+            variable.put("expression", Map.of("kind", "FIELD",
+                    "ref", field));
+            syntheticVariables.add(variable);
+            amountArg = Map.of("kind", "VARIABLE",
+                    "ref", variableKey);
+        } else {
+            amountArg = Map.of("kind", "FIELD", "ref", field);
+        }
         Map<String, Object> words = Map.of("kind", "FUNCTION",
                 "function", descriptor.binding(),
-                "args", List.of(Map.of("kind", "FIELD",
-                        "ref", field)));
+                "args", List.of(amountArg));
         Object suffix = properties.get("suffix");
         Map<String, Object> expression = suffix == null
                 || String.valueOf(suffix).isBlank() ? words
