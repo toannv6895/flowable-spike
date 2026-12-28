@@ -80,32 +80,16 @@ export function createEmptyReport(key: string, name: string): ReportDefinition {
       margins: { top: mm(12), right: mm(12), bottom: mm(12), left: mm(12) },
     },
     dataset: { sourceType: "RECORD_TYPE", sourceKey: "", maxRows: 10000, fields: [] },
+    // R2 S9: a new report starts empty. Seeding the report name,
+    // a grand-total label and a page number printed content the
+    // author never asked for (benchmark F12-2); bands stay so the
+    // structure is visible, elements are the author's to add.
     bands: [
-      { key: "title", type: "TITLE", height: mm(18), elements: [
-        { key: "titleText", type: "TEXT", text: name.toUpperCase(),
-          x: mm(0), y: mm(2), width: mm(150), height: mm(10) },
-      ] },
+      { key: "title", type: "TITLE", height: mm(18), elements: [] },
       { key: "detail", type: "DETAIL", height: mm(12), elements: [] },
-      { key: "summary", type: "SUMMARY", height: mm(12), elements: [
-        { key: "summaryText", type: "TEXT", text: modelT("reportDesigner.seedGrandTotal"),
-          x: mm(110), y: mm(1), width: mm(40), height: mm(8) },
-      ] },
-      {
-        key: "pageFooter",
-        type: "PAGE_FOOTER",
-        height: mm(8),
-        elements: [
-          {
-            key: "pageNumber",
-            type: "PAGE_NUMBER",
-            pageNumber: { mode: "CURRENT_TOTAL" },
-            x: mm(150),
-            y: mm(0),
-            width: mm(36),
-            height: mm(6),
-          },
-        ],
-      },
+      { key: "summary", type: "SUMMARY", height: mm(12), elements: [] },
+      { key: "pageFooter", type: "PAGE_FOOTER", height: mm(8),
+        elements: [] },
     ],
   };
 }
@@ -231,13 +215,25 @@ export function defaultElement(
         },
       };
     }
-    case "SPI":
+    case "SPI": {
+      const numeric = def.dataset.fields.filter((f) =>
+        (f.type === "NUMBER" || f.type === "MONEY") && !f.sensitive);
+      const footerSum = def.bands.flatMap((b) => b.elements)
+        .flatMap((e) => e.table?.columns ?? [])
+        .find((c) => c.footerExpression?.function === "SUM"
+          && numeric.some((f) => f.key === c.key))?.key;
+      const totalLike = numeric.find((f) =>
+        /(tong|total|thanh|payable|amount|cong)/i.test(
+          normalizeSearch(`${f.key} ${f.label}`)))?.key;
+      const field = footerSum ?? totalLike
+        ?? numeric.at(-1)?.key ?? numberField;
       return {
         ...base, width: w(150), height: mm(8),
         spi: { key: "amount-words-vi", version: 1,
-          properties: { field: numberField,
+          properties: { field,
             suffix: modelT("reportDesigner.amountWordsSuffix") } },
       };
+    }
     case "CHART":
       return {
         ...base, width: w(130), height: mm(72),

@@ -423,3 +423,36 @@ describe("groupRowCells ordering", () => {
     expect((cells[2] as { colSpan: number }).colSpan).toBe(2);
   });
 });
+
+describe("R2 seeded columnGroups editor semantics", () => {
+  const columns = [col("a", 20), col("b", 20), col("c", 20),
+    col("d", 20), col("e", 20)];
+
+  it("subgroup children interleave by column position (3-tier)", () => {
+    const groups: ColumnGroup[] = [{
+      key: "outer", label: "Ngoài",
+      children: ["c", { key: "inner", label: "Trong",
+        children: ["a", "b"] }],
+    }];
+    const next = updateColumnGroup(groups, "outer",
+      { children: ["c", "d",
+        { key: "inner", label: "Trong", children: ["a", "b"] }] },
+      columns);
+    expect(next[0].children.map((c) =>
+      typeof c === "string" ? c : c.key))
+      .toEqual(["inner", "c", "d"]);
+  });
+
+  it("add-group never steals leaves from an existing group", () => {
+    const groups: ColumnGroup[] = [
+      { key: "g1", label: "Một", children: ["a", "b", "c", "d"] },
+    ];
+    expect(addColumnGroup(groups, columns, "Hai")).toBe(groups);
+    const two = addColumnGroup(
+      [{ key: "g1", label: "Một", children: ["a", "b"] }],
+      columns, "Hai");
+    expect(two).toHaveLength(2);
+    expect(two[0].children).toEqual(["a", "b"]);
+    expect(two[1].children).toEqual(["c", "d"]);
+  });
+});

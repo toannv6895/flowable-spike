@@ -165,6 +165,11 @@ export type ReportDesignerProps = {
   pagelessFeed?: PagelessFeedFn;
   subreportOptions?: { key: string; label: string;
     parameters?: { key: string; label: string }[] }[];
+  subreportOptionsLoading?: boolean;
+  /** Lazy parameter load for a picked subreport whose definition
+   *  has not been read yet (QAD-D4 progressive picker). */
+  onLoadSubreportParameters?: (reportKey: string) =>
+    Promise<{ key: string; label: string }[]>;
   /** Tenant admin: may edit the per-report ACL. The server
    *  refuses ACL replacement for anyone else, so the section
    *  renders read-only instead of collecting a doomed edit. */
@@ -260,7 +265,9 @@ export default function ReportDesigner({
   previewMode = null,
   dataSources = [], onDataSourceChange, pagelessFeed,
   onLoadTableSourceFields,
-  subreportOptions = [], canManageReportAcl = false, onLoadVersions,
+  subreportOptions = [], subreportOptionsLoading = false,
+  onLoadSubreportParameters,
+  canManageReportAcl = false, onLoadVersions,
 }: ReportDesignerProps) {
   useLocale();
   const locked = readOnly || permissionDenied;
@@ -4750,11 +4757,11 @@ export default function ReportDesigner({
                 {colorRow(t("reportTable.headerBackground"),
                   tStyle.headerBackgroundColor,
                   (hex) => patchTableStyle(
-                    { headerBackgroundColor: hex }), "#0e7490")}
+                    { headerBackgroundColor: hex }), "#ffffff")}
                 {colorRow(t("reportTable.headerColor"),
                   tStyle.headerColor,
                   (hex) => patchTableStyle({ headerColor: hex }),
-                  "#ffffff")}
+                  "#0f172a")}
                 {switchRow(t("reportTable.headerBold"),
                   tStyle.headerBold,
                   (headerBold) => patchTableStyle({ headerBold }))}
@@ -4764,7 +4771,7 @@ export default function ReportDesigner({
                 {colorRow(t("reportTable.footerBackground"),
                   tStyle.footerBackgroundColor,
                   (hex) => patchTableStyle(
-                    { footerBackgroundColor: hex }), "#eef6f8")}
+                    { footerBackgroundColor: hex }), "#ffffff")}
                 {switchRow(t("reportTable.footerBold"),
                   tStyle.footerBold,
                   (footerBold) => patchTableStyle({ footerBold }))}
@@ -5027,6 +5034,54 @@ export default function ReportDesigner({
                   }} />
               </label>
             )}
+            {primary.type === "SPI" && (
+              <>
+                {propRow(t('reportDesigner.amountWordsField'), (
+                  <Select size="small" className="rd-grow" showSearch
+                    optionFilterProp="label" disabled={locked}
+                    aria-label={t('reportDesigner.amountWordsField')}
+                    value={typeof primary.spi?.properties?.field === "string"
+                      ? primary.spi.properties.field : undefined}
+                    placeholder={t('reportDesigner.chooseField')}
+                    options={value.dataset.fields
+                      .filter((f) => (f.type === "NUMBER"
+                        || f.type === "MONEY") && !f.sensitive)
+                      .map((f) => ({ value: f.key, label: f.label }))}
+                    onChange={(field) => patchPrimary({
+                      spi: { key: primary.spi?.key ?? "amount-words-vi",
+                        version: primary.spi?.version ?? 1,
+                        properties: { ...primary.spi?.properties,
+                          field } },
+                    })} />
+                ))}
+                {propRow(t('reportDesigner.amountWordsSuffixLabel'), (
+                  <Input size="small" className="rd-grow"
+                    disabled={locked}
+                    aria-label={t('reportDesigner.amountWordsSuffixLabel')}
+                    value={typeof primary.spi?.properties?.suffix === "string"
+                      ? primary.spi.properties.suffix : ""}
+                    onChange={(e) => patchPrimary({
+                      spi: { key: primary.spi?.key ?? "amount-words-vi",
+                        version: primary.spi?.version ?? 1,
+                        properties: { ...primary.spi?.properties,
+                          suffix: e.target.value } },
+                    }, `spi-suffix:${primary.key}`)} />
+                ))}
+              </>
+            )}
+            {primary.type === "QR_CODE" && propRow(
+              t('reportDesigner.qrFreeValue'), (
+              <Input size="small" className="rd-grow" disabled={locked}
+                aria-label={t('reportDesigner.qrFreeValue')}
+                placeholder={t('reportDesigner.qrFreeValuePlaceholder')}
+                value={primary.expression?.kind === "LITERAL"
+                  ? String(primary.expression.value ?? "") : ""}
+                onChange={(e) => patchPrimary({
+                  expression: e.target.value
+                    ? { kind: "LITERAL" as const, value: e.target.value }
+                    : undefined,
+                }, `qr-value:${primary.key}`)} />
+            ))}
             {primary.type === "BARCODE" && (
               <>
                 {propRow(t('reportDesigner.barcodeSymbology'), (
@@ -5510,24 +5565,35 @@ export default function ReportDesigner({
             )}
             {primary.type === "SUBREPORT" && (
               <>
-                {propRow(t('reportDesigner.subreportLabel'), subreportOptions.length > 0 ? (
+                {propRow(t('reportDesigner.subreportLabel'), subreportOptions.length > 0 || subreportOptionsLoading ? (
                   <Select size="small" className="rd-grow" showSearch
                     optionFilterProp="label"
+                    loading={subreportOptionsLoading}
+                    notFoundContent={subreportOptionsLoading
+                      ? t('reportDesigner.subreportLoading')
+                      : undefined}
                     disabled={locked} aria-label={t('reportDesigner.chooseSubreport')}
                     value={primary.subreport?.reportKey || undefined}
                     placeholder={t('reportDesigner.choosePublishedReport')}
                     options={subreportOptions
                       .filter((o) => o.key !== value.key)
                       .map((o) => ({ value: o.key, label: o.label }))}
-                    onChange={(reportKey) => patchPrimary({
-                      subreport: { reportKey,
-                        parameters: (subreportOptions
-                          .find((o) => o.key === reportKey)
-                          ?.parameters ?? []).map((p) => ({
+                    onChange={(reportKey) => {
+                      const known = subreportOptions
+                        .find((o) => o.key === reportKey)?.parameters;
+                      const apply = (params:
+                        { key: string; label: string }[]) =>
+                        patchPrimary({ subreport: { reportKey,
+                          parameters: params.map((p) => ({
                             key: p.key,
                             expression: { kind: "LITERAL" as const,
-                              value: "" } })) },
-                    })} />
+                              value: "" } })) } });
+                      apply(known ?? []);
+                      if (!known && onLoadSubreportParameters) {
+                        void onLoadSubreportParameters(reportKey)
+                          .then(apply).catch(() => undefined);
+                      }
+                    }} />
                 ) : (
                   <span className="rd-muted">
                     {t('reportDesigner.noPublishedSubreport')}
@@ -7598,8 +7664,15 @@ function AddTotalModal({ open, def, bandKey, tableKey, onCancel,
   useLocale();
   const table = def.bands.find((b) => b.key === bandKey)
     ?.elements.find((e) => e.key === tableKey);
+  // Detail (child-line) and own-dataset table fields are total
+  // candidates too: looking only at def.dataset.fields hid the
+  // amount column of a master-detail table (R2 S11).
+  const allFields = [...def.dataset.fields,
+    ...(def.dataset.detail?.fields ?? []),
+    ...(table?.table?.dataset?.fields ?? []),
+    ...(table?.table?.dataset?.detail?.fields ?? [])];
   const numeric = (table?.table?.columns ?? []).filter((c) => {
-    const field = def.dataset.fields.find((f) => f.key === c.key);
+    const field = allFields.find((f) => f.key === c.key);
     return field?.type === "NUMBER" || field?.type === "MONEY";
   });
   const [fieldKey, setFieldKey] = useState<string | undefined>();

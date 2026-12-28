@@ -102,7 +102,7 @@ describe("designerModel", () => {
   it("creates a report with exactly one detail band and page number", () => {
     const def = createEmptyReport("invoice", "Hoá đơn");
     expect(def.bands.filter((b) => b.type === "DETAIL")).toHaveLength(1);
-    expect(def.bands.at(-1)?.elements[0]?.type).toBe("PAGE_NUMBER");
+    expect(def.bands.every((b) => b.elements.length === 0)).toBe(true);
   });
 
   it("flags variable cycles, double aggregates and sensitive totals", () => {
@@ -150,17 +150,17 @@ describe("designerModel", () => {
     const def = createEmptyReport("invoice", "Hoá đơn");
     const element = defaultElement("TEXT", def);
     const added = addElement(def, "title", element);
-    expect(def.bands[0].elements).toHaveLength(1);
-    expect(added.bands[0].elements).toHaveLength(2);
+    expect(def.bands[0].elements).toHaveLength(0);
+    expect(added.bands[0].elements).toHaveLength(1);
 
     const moved = moveElement(added, "title", element.key, 9999, -5);
-    const after = moved.bands[0].elements[1];
+    const after = moved.bands[0].elements[0];
     // Printable width A4 with 12mm margins = 186mm; element width 80mm.
     expect(after.x.value).toBe(106);
     expect(after.y.value).toBe(0);
 
     const removed = removeElement(moved, "title", element.key);
-    expect(removed.bands[0].elements).toHaveLength(1);
+    expect(removed.bands[0].elements).toHaveLength(0);
   });
 
   it("builds a table from dataset fields within printable width", () => {
@@ -270,7 +270,7 @@ describe("designerModel", () => {
     const { def: dup, refs } = duplicateElements(added,
       [{ bandKey: "title", elementKey: element.key }]);
     expect(refs).toHaveLength(1);
-    expect(dup.bands[0].elements).toHaveLength(3);
+    expect(dup.bands[0].elements).toHaveLength(2);
   });
 
   it("snap aligns to printable centre and other elements with guides", () => {
@@ -284,8 +284,11 @@ describe("designerModel", () => {
   });
 
   it("style patch creates a per-element style entry", () => {
-    const def = invoice();
-    const next = patchElementStyle(def, "title", "titleText",
+    const seeded = invoice();
+    const def = addElement(seeded, "title",
+      defaultElement("TEXT", seeded));
+    const key = def.bands[0].elements[0].key;
+    const next = patchElementStyle(def, "title", key,
       { bold: true, fontSizePt: 16 });
     const element = next.bands[0].elements[0];
     expect(element.styleKey).toBeTruthy();
@@ -597,5 +600,18 @@ describe("S15 helper functions (patch-request Dev B)", () => {
       fn("MOD", lit(10))).error).toBeTruthy();
     expect(previewExpression(def,
       fn("CONCAT", lit("a"))).error).toBeTruthy();
+  });
+});
+
+describe("R2 seeded amount-words binding", () => {
+  it("defaults to the total field, not quantity/unit price", () => {
+    const def = createEmptyReport("r2spi", "R2 SPI");
+    def.dataset.fields = [
+      { key: "soluong", label: "Số lượng", type: "NUMBER" },
+      { key: "dongia", label: "Đơn giá", type: "MONEY" },
+      { key: "thanhtien", label: "Thành tiền", type: "MONEY" },
+    ];
+    const spi = defaultElement("SPI", def);
+    expect(spi.spi?.properties?.field).toBe("thanhtien");
   });
 });

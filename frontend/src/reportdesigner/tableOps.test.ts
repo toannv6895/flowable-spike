@@ -159,7 +159,8 @@ describe("table column operations (slice G)", () => {
     expect(style.headerBackgroundColor).toBe("#123456");
     expect(style.cellPaddingPt).toBe(6);
     expect(applyTableStylePreset(undefined, "minimal"))
-      .toEqual({ borderPreset: "NONE", zebra: false });
+      .toEqual({ borderPreset: "NONE", zebra: false,
+        headerBackgroundColor: "#ffffff", headerColor: "#0f172a" });
   });
 
   it("outline lists sections, group and nested/ungrouped columns", () => {
