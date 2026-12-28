@@ -2,9 +2,9 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { sampleValue } from "./designerModel";
 import {
-  computePagelessWindow, filterSampleRows, formatPagelessCell,
-  formatPagelessTotal, PAGELESS_ROW_HEIGHT,
-  PAGELESS_ROW_OPTIONS, pagelessFooterValue,
+  appendPagelessRows, computePagelessWindow, filterSampleRows,
+  formatPagelessCell, formatPagelessTotal, PAGELESS_ROW_HEIGHT,
+  PAGELESS_ROW_OPTIONS, pagelessFooterValue, shouldLoadMorePageless,
 } from "./pagelessWindow";
 import type { DatasetField } from "./reportTypes";
 
@@ -195,5 +195,80 @@ describe("pageless perf QA 2026-12-25", () => {
     expect(viewer).not.toContain(
       "nextCursor: null,\n        notice: \"Không tải thêm");
     expect(viewer).toContain("hasFooter && (totalRows > 0 || real)");
+  });
+});
+
+describe("RG-PAG-001 load-more trigger (QA28-E-4 seeded)", () => {
+  it("grouped 300/200 o day that: window uoc luong khong dat nguong cu nhung day that kich hoat", () => {
+    // So do repro base f6fbada6: scrollHeight 5283 (chi 200 dong da
+    // tai, grouped khong spacer), client 781, scrollTop max 4502,
+    // tableTop 348. Dong that ~25px < PAGELESS_ROW_HEIGHT 33px.
+    const win = computePagelessWindow(300, 4502, 781, 348);
+    expect(win.end).toBeLessThan(200 - 20); // trigger cu: khong bao gio
+    expect(shouldLoadMorePageless({
+      hasNext: true, loading: false, loaded: 200,
+      windowEnd: win.end, distanceToBottomPx: 0,
+    })).toBe(true);
+    // Chua cuon gan day + window xa: khong tai som.
+    expect(shouldLoadMorePageless({
+      hasNext: true, loading: false, loaded: 200,
+      windowEnd: 57, distanceToBottomPx: 4502,
+    })).toBe(false);
+    // Flat/window prefetch van hoat dong khi window gan prefix.
+    expect(shouldLoadMorePageless({
+      hasNext: true, loading: false, loaded: 200,
+      windowEnd: 190, distanceToBottomPx: 9000,
+    })).toBe(true);
+    // Het cursor / dang tai: khong tai trung.
+    expect(shouldLoadMorePageless({
+      hasNext: false, loading: false, loaded: 300,
+      windowEnd: 300, distanceToBottomPx: 0,
+    })).toBe(false);
+    expect(shouldLoadMorePageless({
+      hasNext: true, loading: true, loaded: 200,
+      windowEnd: 200, distanceToBottomPx: 0,
+    })).toBe(false);
+  });
+
+  it.each([0, 1, 200, 201, 300, 1000])(
+    "total %i: cursor pages 200 append du, khong trung/mat, dung khi het",
+    (total) => {
+      const all = Array.from({ length: total }, (_, i) => i + 1);
+      let rows: number[] = [];
+      let cursor: string | null = "c0";
+      let pageNo = 0;
+      while (cursor !== null) {
+        const pageRows = all.slice(pageNo * 200, (pageNo + 1) * 200);
+        const next = (pageNo + 1) * 200 < total
+          ? `c${pageNo + 1}` : null;
+        rows = appendPagelessRows(rows, cursor, cursor, pageRows);
+        // Duplicate in-flight page cho cung cursor: idempotent.
+        const dup = appendPagelessRows(rows, next, cursor, pageRows);
+        expect(dup).toEqual(rows);
+        cursor = next;
+        pageNo += 1;
+        expect(pageNo).toBeLessThanOrEqual(6);
+      }
+      expect(rows).toEqual(all);
+      expect(new Set(rows).size).toBe(total);
+    });
+
+  it("trang cu sau search/sort reset (cursor khong khop) bi bo, khong tron dong", () => {
+    const fresh = [1, 2, 3];
+    expect(appendPagelessRows(fresh, "new-cursor", "old-cursor",
+      [201, 202])).toEqual(fresh);
+  });
+
+  it("viewer co nut Tai them ro + chi bao da tai/tong + disabled khi tai", () => {
+    const viewer = readFileSync(
+      "src/reportdesigner/PagelessViewer.tsx", "utf8");
+    expect(viewer).toContain('data-load-more="true"');
+    expect(viewer).toContain("t('form.loadMoredd5d'");
+    expect(viewer).toContain("disabled={loadingMore}");
+    expect(viewer).toContain("shouldLoadMorePageless");
+    expect(viewer).toContain("distanceToBottomPx");
+    // Fallback mau khi server tu choi (khong READ) giu nguyen.
+    expect(viewer).toContain("pagelessNoExportPermission");
+    expect(viewer).toContain("reportPanels.pagelessSampleData");
   });
 });

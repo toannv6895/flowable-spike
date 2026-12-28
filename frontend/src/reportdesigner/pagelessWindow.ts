@@ -126,6 +126,42 @@ export function pagelessFooterValue(
     : formatDecimalPattern(value, "#,##0.##") ?? value;
 }
 
+/** RG-PAG-001: distance from the scroll container's real bottom at
+ * which the next cursor page loads. The window estimate alone is not
+ * a safe trigger: grouped rendering has no total spacer (scrollHeight
+ * covers loaded rows only) and real rows are shorter than
+ * PAGELESS_ROW_HEIGHT, so win.end never reached loaded-20 at the
+ * true bottom and a 300-row report stranded at 200 (QA28-E-4). */
+export const PAGELESS_LOAD_MORE_THRESHOLD_PX = 480;
+
+export function shouldLoadMorePageless(input: {
+  hasNext: boolean;
+  loading: boolean;
+  loaded: number;
+  windowEnd: number;
+  /** Fresh DOM distance to the bottom; null when unmeasured. */
+  distanceToBottomPx: number | null;
+}): boolean {
+  if (!input.hasNext || input.loading) return false;
+  if (input.windowEnd >= input.loaded - 20) return true;
+  return input.distanceToBottomPx !== null
+    && input.distanceToBottomPx <= PAGELESS_LOAD_MORE_THRESHOLD_PX;
+}
+
+/** Idempotent cursor append: a page fetched for a cursor that is no
+ * longer current (duplicate in-flight request, or a stale page from
+ * before a search/sort reset) must not duplicate or shift rows. */
+export function appendPagelessRows<T>(
+  prevRows: T[],
+  prevCursor: string | null,
+  requestedCursor: string,
+  pageRows: T[],
+): T[] {
+  return prevCursor !== requestedCursor
+    ? prevRows
+    : [...prevRows, ...pageRows];
+}
+
 /** Server row feed contract (POST /pageless/rows): cursor keyset,
  * one page at a time, totals over the whole filtered set. */
 export type PagelessFeedRequest = {
