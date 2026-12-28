@@ -23,8 +23,8 @@ import {
   type GroupAggregate, type MergeSegmentCell,
 } from "./groupDisplay";
 import {
-  computePagelessWindow, filterSampleRows,
-  formatPagelessTotal, pagelessFooterValue,
+  appendPagelessRows, computePagelessWindow, filterSampleRows,
+  formatPagelessTotal, pagelessFooterValue, shouldLoadMorePageless,
   type PagelessFeedFn,
 } from "./pagelessWindow";
 import { ELEMENT_LABEL } from "./designerUi";
@@ -47,11 +47,11 @@ import { intlLocale, t, useLocale } from "../i18n";
  * absent). Bands are read, never mutated.
  *
  * With a server feed (`feed` prop + a chosen RECORD_TYPE source)
- * rows are real: cursor pages of 200 from /pageless/rows (RBAC
- * export + dataset EXPORT grant server-side), search/sort/filter
+ * rows are real: cursor pages of 200 from /pageless/rows (read
+ * permission enforced server-side), search/sort/filter
  * and footer totals computed server-side over the whole filtered
  * set. Without the feed, or when the server refuses (403: no
- * EXPORT), the viewer falls back to deterministic sample rows,
+ * read grant), the viewer falls back to deterministic sample rows,
  * always labelled "Dữ liệu mẫu" so sample never reads as real.
  * The detail table is windowed (see pagelessWindow): at most a
  * viewport of rows plus overscan is in the DOM. */
@@ -117,7 +117,6 @@ export default function PagelessViewer({ value, parameters = {},
   const [feedState, setFeedState] = useState<FeedState>(SAMPLE_STATE);
   const [loadingMore, setLoadingMore] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
-  const [moreRetryNonce, setMoreRetryNonce] = useState(0);
   const scrollRef = useRef<HTMLDivElement>(null);
   const tableWrapRef = useRef<HTMLDivElement>(null);
   const rafRef = useRef(0);
@@ -194,12 +193,14 @@ export default function PagelessViewer({ value, parameters = {},
     totalRows, scroll.top, scroll.viewport, scroll.tableTop);
 
   // Cursor feed is sequential: fetch the next page as the window
-  // approaches the loaded prefix. A jump to the end of a huge set
-  // loads pages in order (placeholder rows meanwhile).
-  useEffect(() => {
+  // approaches the loaded prefix, when the real scroll bottom is
+  // near (grouped rendering has no total spacer, so the window
+  // estimate alone stranded 300-row reports at 200 — QA28-E-4),
+  // or from the explicit Load-more button. A jump to the end of a
+  // huge set loads pages in order (placeholder rows meanwhile).
+  const loadMore = () => {
     if (!real || !feed || !feedState.nextCursor
-      || loadingMoreRef.current
-      || win.end < feedState.rows.length - 20) {
+      || loadingMoreRef.current) {
       return;
     }
     const token = requestToken.current;
@@ -216,7 +217,8 @@ export default function PagelessViewer({ value, parameters = {},
       setFeedState((prev) => prev.status !== "real"
         || prev.nextCursor !== cursor ? prev : {
         ...prev,
-        rows: [...prev.rows, ...page.rows],
+        rows: appendPagelessRows(prev.rows, prev.nextCursor,
+          cursor, page.rows),
         total: page.totalCount,
         nextCursor: page.nextCursor,
         notice: null,
@@ -231,10 +233,30 @@ export default function PagelessViewer({ value, parameters = {},
       loadingMoreRef.current = false;
       setLoadingMore(false);
     });
+  };
+
+  useEffect(() => {
+    // Measure the bottom fresh from the DOM after render: after an
+    // append the distance grows again, so one scroll to the bottom
+    // loads one page instead of chaining the whole set.
+    const sc = scrollRef.current;
+    const distanceToBottomPx = sc
+      ? sc.scrollHeight - sc.scrollTop - sc.clientHeight
+      : null;
+    if (!shouldLoadMorePageless({
+      hasNext: real && !!feed && !!feedState.nextCursor,
+      loading: loadingMoreRef.current,
+      loaded: feedState.rows.length,
+      windowEnd: win.end,
+      distanceToBottomPx,
+    })) {
+      return;
+    }
+    loadMore();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [real, feed, win.end, feedState.rows.length,
     feedState.nextCursor, debouncedQuery, sort, signature,
-    moreRetryNonce]);
+    scroll.top, scroll.viewport]);
 
   const measure = () => {
     const sc = scrollRef.current;
@@ -1706,6 +1728,17 @@ export default function PagelessViewer({ value, parameters = {},
           {real ? t('reportPanels.pagelessRealData') : t('reportPanels.pagelessSampleData')}
         </span>
         <span className="rd-pl-count">{countLabel}</span>
+        {real && feedState.nextCursor && (
+          <button type="button" className="rd-pl-retry"
+            data-load-more="true" disabled={loadingMore}
+            aria-busy={loadingMore}
+            onClick={() => loadMore()}>
+            {loadingMore
+              ? t('reportPanels.pagelessLoadingRows')
+              : t('form.loadMoredd5d',
+                  [num(feedState.rows.length), num(totalRows)])}
+          </button>
+        )}
         {feedState.notice && (
           <span className="rd-pl-notice" role="status">
             {"key" in feedState.notice
@@ -1713,7 +1746,7 @@ export default function PagelessViewer({ value, parameters = {},
               : feedState.notice.text}
             <button type="button" className="rd-pl-retry"
               onClick={() => real
-                ? setMoreRetryNonce((v) => v + 1)
+                ? loadMore()
                 : setRetryNonce((v) => v + 1)}>
               {t('reportPanels.pagelessRetry' as never)}
             </button>
