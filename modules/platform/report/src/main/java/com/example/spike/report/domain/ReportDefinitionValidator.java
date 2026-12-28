@@ -64,7 +64,11 @@ public final class ReportDefinitionValidator {
     private static final Set<String> GROUP_BANDS = Set.of("GROUP_HEADER", "GROUP_FOOTER");
     public static final Set<String> FUNCTIONS = Set.of("SUM", "COUNT", "AVERAGE", "MIN",
             "MAX", "ROUND", "ABS", "COALESCE", "FORMAT_DATE", "FORMAT_NUMBER",
-            "AMOUNT_WORDS_VI");
+            "AMOUNT_WORDS_VI",
+            // S15 (patch-request Dev B): text/date/number helpers.
+            "CONCAT", "UPPER", "LOWER", "TRIM", "LENGTH",
+            "YEAR", "MONTH", "DAY", "FLOOR", "CEIL", "MOD",
+            "IS_NULL");
     private static final Set<String> AGGREGATES = Set.of("SUM", "COUNT", "AVERAGE", "MIN", "MAX");
     public static final Set<String> OPERATORS = Set.of("ADD", "SUBTRACT", "MULTIPLY",
             "DIVIDE", "EQ", "NE", "GT", "GTE", "LT", "LTE", "AND", "OR", "NOT");
@@ -2797,11 +2801,15 @@ public final class ReportDefinitionValidator {
                 boolean arityOk = switch (function == null ? ""
                         : function) {
                     case "SUM", "COUNT", "AVERAGE", "MIN", "MAX", "ABS",
-                            "FORMAT_DATE", "FORMAT_NUMBER", "AMOUNT_WORDS_VI" ->
+                            "FORMAT_DATE", "FORMAT_NUMBER", "AMOUNT_WORDS_VI",
+                            "UPPER", "LOWER", "TRIM", "LENGTH",
+                            "YEAR", "MONTH", "DAY", "FLOOR", "CEIL",
+                            "IS_NULL" ->
                             fnArgs.size() == 1;
                     case "ROUND" -> fnArgs.size() == 1
                             || fnArgs.size() == 2;
-                    case "COALESCE" -> fnArgs.size() >= 2
+                    case "MOD" -> fnArgs.size() == 2;
+                    case "COALESCE", "CONCAT" -> fnArgs.size() >= 2
                             && fnArgs.size() <= 10;
                     default -> true;
                 };
@@ -2901,11 +2909,15 @@ public final class ReportDefinitionValidator {
                 String function = str(expr.get("function"));
                 List<Map<String, Object>> args = list(expr.get("args"));
                 return switch (function == null ? "" : function) {
-                    case "SUM", "COUNT", "AVERAGE", "ROUND", "ABS" ->
+                    case "SUM", "COUNT", "AVERAGE", "ROUND", "ABS",
+                            "LENGTH", "YEAR", "MONTH", "DAY",
+                            "FLOOR", "CEIL", "MOD" ->
                             "NUMBER";
                     case "MIN", "MAX" -> args.isEmpty() ? null
                             : expressionType(ctx, args.get(0), depth + 1);
-                    case "FORMAT_DATE", "FORMAT_NUMBER", "AMOUNT_WORDS_VI" -> "STRING";
+                    case "FORMAT_DATE", "FORMAT_NUMBER", "AMOUNT_WORDS_VI",
+                            "CONCAT", "UPPER", "LOWER", "TRIM" -> "STRING";
+                    case "IS_NULL" -> "BOOLEAN";
                     case "COALESCE" -> {
                         String type = null;
                         for (Map<String, Object> arg : args) {

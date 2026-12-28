@@ -12,6 +12,7 @@ import {
   duplicateElements,
   ensurePagelessView,
   expressionLabel,
+  FUNCTION_CATALOG,
   migrateFlowLayout,
   moveBand,
   moveElement,
@@ -545,5 +546,52 @@ describe("S12 one lowering per report (mirror server)", () => {
       .toBe(true);
     expect(merge.map((issue) => issue.code))
       .not.toContain("TABLE_ENGINE_MERGE");
+  });
+});
+
+describe("S15 helper functions (patch-request Dev B)", () => {
+  it("catalog carries the twelve helpers with types", () => {
+    const keys = FUNCTION_CATALOG.map((entry) => entry.key);
+    for (const key of ["CONCAT", "UPPER", "LOWER", "TRIM",
+      "LENGTH", "YEAR", "MONTH", "DAY", "FLOOR", "CEIL",
+      "MOD", "IS_NULL"]) {
+      expect(keys).toContain(key);
+    }
+  });
+
+  it("previewExpression evaluates helpers on sample data", () => {
+    const def = invoice();
+    const lit = (value: unknown) =>
+      ({ kind: "LITERAL", value }) as never;
+    const fn = (name: string, ...args: unknown[]) =>
+      ({ kind: "FUNCTION", function: name, args }) as never;
+    expect(previewExpression(def,
+      fn("CONCAT", lit("Hoá "), lit("đơn"))).text)
+      .toBe("Hoá đơn");
+    expect(previewExpression(def,
+      fn("UPPER", lit("abc"))).text).toBe("ABC");
+    expect(previewExpression(def,
+      fn("TRIM", lit("  abc  "))).text).toBe("abc");
+    expect(previewExpression(def,
+      fn("LENGTH", lit("abcd"))).text).toBe("4");
+    expect(previewExpression(def,
+      fn("YEAR", lit("2026-12-28"))).text).toBe("2.026");
+    expect(previewExpression(def,
+      fn("MONTH", lit("2026-12-28"))).text).toBe("12");
+    expect(previewExpression(def,
+      fn("DAY", lit("2026-12-28"))).text).toBe("28");
+    expect(previewExpression(def,
+      fn("FLOOR", lit(2.9))).text).toBe("2");
+    expect(previewExpression(def,
+      fn("CEIL", lit(2.1))).text).toBe("3");
+    expect(previewExpression(def,
+      fn("MOD", lit(10), lit(3))).text).toBe("1");
+    expect(previewExpression(def,
+      fn("IS_NULL", lit(null))).error).toBeUndefined();
+    // Wrong arity surfaces as a preview issue, not a value.
+    expect(previewExpression(def,
+      fn("MOD", lit(10))).error).toBeTruthy();
+    expect(previewExpression(def,
+      fn("CONCAT", lit("a"))).error).toBeTruthy();
   });
 });

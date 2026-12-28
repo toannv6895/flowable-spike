@@ -996,6 +996,7 @@ export type FunctionCatalogEntry = {
 export function functionCatalog(): FunctionCatalogEntry[] {
   const number = modelT("reportDesigner.fieldTypeNumber");
   const text = modelT("reportDesigner.fieldTypeString");
+  const bool = modelT("reportDesigner.fieldTypeBoolean");
   return [
     { key: "SUM", label: modelT("reportDesigner.aggregateSum"),
       description: modelT("reportDesigner.fnSumDesc"),
@@ -1031,6 +1032,43 @@ export function functionCatalog(): FunctionCatalogEntry[] {
     { key: "FORMAT_DATE", label: modelT("reportDesigner.fnFormatDate"),
       description: modelT("reportDesigner.fnFormatDateDesc"),
       type: text },
+    // S15 text/date/number helpers (patch-request Dev B).
+    { key: "CONCAT", label: modelT("reportDesigner.fnConcat"),
+      description: modelT("reportDesigner.fnConcatDesc"),
+      type: text },
+    { key: "UPPER", label: modelT("reportDesigner.fnUpper"),
+      description: modelT("reportDesigner.fnUpperDesc"),
+      type: text },
+    { key: "LOWER", label: modelT("reportDesigner.fnLower"),
+      description: modelT("reportDesigner.fnLowerDesc"),
+      type: text },
+    { key: "TRIM", label: modelT("reportDesigner.fnTrim"),
+      description: modelT("reportDesigner.fnTrimDesc"),
+      type: text },
+    { key: "LENGTH", label: modelT("reportDesigner.fnLength"),
+      description: modelT("reportDesigner.fnLengthDesc"),
+      type: number },
+    { key: "YEAR", label: modelT("reportDesigner.fnYear"),
+      description: modelT("reportDesigner.fnYearDesc"),
+      type: number },
+    { key: "MONTH", label: modelT("reportDesigner.fnMonth"),
+      description: modelT("reportDesigner.fnMonthDesc"),
+      type: number },
+    { key: "DAY", label: modelT("reportDesigner.fnDay"),
+      description: modelT("reportDesigner.fnDayDesc"),
+      type: number },
+    { key: "FLOOR", label: modelT("reportDesigner.fnFloor"),
+      description: modelT("reportDesigner.fnFloorDesc"),
+      type: number },
+    { key: "CEIL", label: modelT("reportDesigner.fnCeil"),
+      description: modelT("reportDesigner.fnCeilDesc"),
+      type: number },
+    { key: "MOD", label: modelT("reportDesigner.fnMod"),
+      description: modelT("reportDesigner.fnModDesc"),
+      type: number },
+    { key: "IS_NULL", label: modelT("reportDesigner.fnIsNull"),
+      description: modelT("reportDesigner.fnIsNullDesc"),
+      type: bool },
   ];
 }
 
@@ -1245,6 +1283,28 @@ function formatSample(
     : value;
 }
 
+/** Sample date parts from an ISO date or the locale-formatted
+ * sample text (dd/MM/yyyy vi, MM/dd/yyyy en). */
+function parseSampleDate(
+  value: string | number | boolean | null,
+  locale?: string,
+): { year: number; month: number; day: number } | null {
+  if (typeof value !== "string") return null;
+  const iso = value.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) {
+    return { year: Number(iso[1]), month: Number(iso[2]),
+      day: Number(iso[3]) };
+  }
+  const slash = value.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (!slash) return null;
+  const first = Number(slash[1]);
+  const second = Number(slash[2]);
+  const english = (locale ?? intlLocale()).startsWith("en");
+  return { year: Number(slash[3]),
+    month: english ? first : second,
+    day: english ? second : first };
+}
+
 function evalSample(
   def: ReportDefinition,
   expr: Expression,
@@ -1311,7 +1371,48 @@ function evalSample(
       if (expr.function === "AMOUNT_WORDS_VI") {
         return inner == null ? null : amountWordsVi(Number(inner));
       }
-      return inner;
+      // S15 helpers, sample semantics only (server is truth).
+      const args = (expr.args ?? []).map(
+        (a) => evalSample(def, a, seenVariables));
+      switch (expr.function) {
+        case "CONCAT":
+          return args.map((v) => v == null ? "" : String(v))
+            .join("");
+        case "UPPER":
+          return inner == null ? null
+            : String(inner).toUpperCase();
+        case "LOWER":
+          return inner == null ? null
+            : String(inner).toLowerCase();
+        case "TRIM":
+          return inner == null ? null : String(inner).trim();
+        case "LENGTH":
+          return inner == null ? null : String(inner).length;
+        case "YEAR":
+        case "MONTH":
+        case "DAY": {
+          const date = parseSampleDate(inner, def.locale);
+          if (!date) return null;
+          return expr.function === "YEAR" ? date.year
+            : expr.function === "MONTH" ? date.month
+            : date.day;
+        }
+        case "FLOOR":
+          return inner == null ? null
+            : Math.floor(Number(inner) || 0);
+        case "CEIL":
+          return inner == null ? null
+            : Math.ceil(Number(inner) || 0);
+        case "MOD": {
+          const divisor = Number(args[1]) || 0;
+          return divisor === 0 ? null
+            : (Number(args[0]) || 0) % divisor;
+        }
+        case "IS_NULL":
+          return inner == null;
+        default:
+          return inner;
+      }
     }
     case "BINARY": {
       const [a, b] = (expr.args ?? [])
@@ -1343,6 +1444,23 @@ function evalSample(
   }
 }
 
+/** Function arity mirror of the server validator. */
+function functionArityOk(
+  fn: string | undefined, argCount: number,
+): boolean {
+  switch (fn) {
+    case "ROUND":
+      return argCount === 1 || argCount === 2;
+    case "MOD":
+      return argCount === 2;
+    case "COALESCE":
+    case "CONCAT":
+      return argCount >= 2 && argCount <= 10;
+    default:
+      return argCount === 1;
+  }
+}
+
 function collectExpressionIssues(
   def: ReportDefinition,
   expr: Expression,
@@ -1368,7 +1486,12 @@ function collectExpressionIssues(
     if (AGGREGATES.includes(expr.function as Aggregate) && !aggregateScope) {
       issues.push(modelT("reportDesigner.issueAggregateScope"));
     }
-    if ((expr.args ?? []).length === 0) issues.push(modelT("reportDesigner.issueFunctionNoArgs"));
+    const argCount = (expr.args ?? []).length;
+    if (argCount === 0) {
+      issues.push(modelT("reportDesigner.issueFunctionNoArgs"));
+    } else if (!functionArityOk(expr.function, argCount)) {
+      issues.push(modelT("reportDesigner.issueFunctionArity"));
+    }
   }
   if (expr.kind === "BINARY") {
     const needed = expr.operator === "NOT" ? 1 : 2;

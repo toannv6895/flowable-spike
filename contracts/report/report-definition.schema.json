@@ -550,7 +550,19 @@
             "COALESCE",
             "FORMAT_DATE",
             "FORMAT_NUMBER",
-            "AMOUNT_WORDS_VI"
+            "AMOUNT_WORDS_VI",
+            "CONCAT",
+            "UPPER",
+            "LOWER",
+            "TRIM",
+            "LENGTH",
+            "YEAR",
+            "MONTH",
+            "DAY",
+            "FLOOR",
+            "CEIL",
+            "MOD",
+            "IS_NULL"
           ]
         },
         "kind": {
