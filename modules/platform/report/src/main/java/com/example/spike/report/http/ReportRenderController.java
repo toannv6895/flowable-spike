@@ -451,39 +451,41 @@ public class ReportRenderController {
                 identity.groups(), sourceType, sourceKey);
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .body(Map.of(
-                        "sourceType", catalog.sourceType(),
-                        "sourceKey", catalog.sourceKey(),
-                        "fields", catalog.fields().stream()
-                                .map(field -> Map.of(
-                                        "key", field.key(),
-                                        "label", field.label(),
-                                        "type", field.type(),
-                                        "sensitive", field.sensitive(),
-                                        "masked", field.masked()))
-                                .toList(),
-                        "details", catalog.details().stream()
-                                .map(detail -> Map.of(
-                                        "childField",
-                                        detail.childField(),
-                                        "label", detail.label(),
-                                        "childTypeKey",
-                                        detail.childTypeKey(),
-                                        "fields",
-                                        detail.fields().stream()
-                                                .map(field -> Map.of(
-                                                        "key",
-                                                        field.key(),
-                                                        "label",
-                                                        field.label(),
-                                                        "type",
-                                                        field.type(),
-                                                        "sensitive",
-                                                        field.sensitive(),
-                                                        "masked",
-                                                        field.masked()))
-                                                .toList()))
-                                .toList()));
+                .body(catalogBody(catalog));
+    }
+
+    /** R2 F34-1/2 integrator: sortable must reach the designer;
+     *  dropping it made the wizard default-sort a non-indexed
+     *  code field and Pageless/PDF hard-fail on the merged stack. */
+    static Map<String, Object> catalogBody(
+            ReportDatasetResolver.Catalog catalog) {
+        return Map.of(
+                "sourceType", catalog.sourceType(),
+                "sourceKey", catalog.sourceKey(),
+                "fields", catalog.fields().stream()
+                        .map(ReportRenderController::catalogFieldBody)
+                        .toList(),
+                "details", catalog.details().stream()
+                        .map(detail -> Map.of(
+                                "childField", detail.childField(),
+                                "label", detail.label(),
+                                "childTypeKey", detail.childTypeKey(),
+                                "fields", detail.fields().stream()
+                                        .map(ReportRenderController
+                                                ::catalogFieldBody)
+                                        .toList()))
+                        .toList());
+    }
+
+    private static Map<String, Object> catalogFieldBody(
+            ReportDatasetResolver.CatalogField field) {
+        return Map.of(
+                "key", field.key(),
+                "label", field.label(),
+                "type", field.type(),
+                "sensitive", field.sensitive(),
+                "masked", field.masked(),
+                "sortable", field.sortable());
     }
 
     private ResponseEntity<byte[]> render(
