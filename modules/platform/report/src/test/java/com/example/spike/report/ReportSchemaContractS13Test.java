@@ -345,9 +345,12 @@ class ReportSchemaContractS13Test {
                 Set.of("label", "required"), "parameter");
         assertRequired(schemaRequired(defNode(schema, "group")),
                 feRequired(fe, "ReportGroup"), Set.of(), "group");
+        // FE-stricter: designer always writes evaluationTime;
+        // stored legacy variables may omit it (schema default
+        // NOW, semantic validator optional).
         assertRequired(schemaRequired(defNode(schema, "variable")),
-                feRequired(fe, "ReportVariable"), Set.of(),
-                "variable");
+                feRequired(fe, "ReportVariable"),
+                Set.of("evaluationTime"), "variable");
     }
 
     private static void assertRequired(Set<String> schemaRequired,
