@@ -31,7 +31,7 @@ class GitDnsPinTest {
             GovernanceService.GitHostResolver resolver) {
         GovernanceService service = new GovernanceService(
                 null, null, null, null, null, null, null, null,
-                null, "/tmp/git-dns-pin-test", "",
+                null, null, "/tmp/git-dns-pin-test", "",
                 allowlist, production, false, resolver,
                 "group:admin");
         service.gitClock(() -> T0);

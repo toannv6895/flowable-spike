@@ -25,6 +25,8 @@ import com.example.spike.governance.infrastructure.persistence.GovApprovalEntity
 import com.example.spike.governance.infrastructure.persistence.GovApprovalRepository;
 import com.example.spike.governance.infrastructure.persistence.GovAssignmentEntity;
 import com.example.spike.governance.infrastructure.persistence.GovAssignmentRepository;
+import com.example.spike.governance.infrastructure.persistence.GovDesignerSeedEntity;
+import com.example.spike.governance.infrastructure.persistence.GovDesignerSeedRepository;
 import com.example.spike.governance.infrastructure.persistence.GovPolicyEntity;
 import com.example.spike.governance.infrastructure.persistence.GovPolicyRepository;
 import com.example.spike.governance.infrastructure.persistence.GovRevisionRepository;
@@ -69,6 +71,7 @@ class GovernanceP0RegressionTest {
     private GovPolicyEntity policy;
     private GovApprovalEntity approval;
     private List<GovAssignmentEntity> assignments;
+    private List<GovDesignerSeedEntity> designerSeeds;
     private List<GovRoleEntity> roles;
     private GovernanceService governance;
     private GitAppService git;
@@ -83,6 +86,7 @@ class GovernanceP0RegressionTest {
         policy.setAppKey("appOne");
         policy.setGitBranch("main");
         assignments = new ArrayList<>();
+        designerSeeds = new ArrayList<>();
         roles = new ArrayList<>();
         Path gitDir = tmp.resolve("git");
         Path allowed = tmp.resolve("remotes");
@@ -110,12 +114,25 @@ class GovernanceP0RegressionTest {
                 repo(GovRoleRepository.class, Map.of(
                         "findByTenantIdAndWorkspaceKeyAndAppKey"
                                 + "OrderByRoleKeyAsc",
-                        args -> new ArrayList<>(roles),
+                        args -> roles.stream()
+                                .filter(r -> r.getTenantId()
+                                                .equals(args[0])
+                                        && r.getWorkspaceKey()
+                                                .equals(args[1])
+                                        && r.getAppKey()
+                                                .equals(args[2]))
+                                .toList(),
                         "findFirstByTenantIdAndWorkspaceKeyAndAppKey"
                                 + "AndRoleKey",
                         args -> roles.stream()
-                                .filter(r -> r.getRoleKey()
-                                        .equals(args[3]))
+                                .filter(r -> r.getTenantId()
+                                                .equals(args[0])
+                                        && r.getWorkspaceKey()
+                                                .equals(args[1])
+                                        && r.getAppKey()
+                                                .equals(args[2])
+                                        && r.getRoleKey()
+                                                .equals(args[3]))
                                 .findFirst(),
                         "save", args -> {
                             GovRoleEntity role =
@@ -131,7 +148,14 @@ class GovernanceP0RegressionTest {
                         })),
                 repo(GovAssignmentRepository.class, Map.of(
                         "findByTenantIdAndWorkspaceKeyAndAppKey",
-                        args -> new ArrayList<>(assignments),
+                        args -> assignments.stream()
+                                .filter(a -> a.getTenantId()
+                                                .equals(args[0])
+                                        && a.getWorkspaceKey()
+                                                .equals(args[1])
+                                        && a.getAppKey()
+                                                .equals(args[2]))
+                                .toList(),
                         "save", args -> {
                             GovAssignmentEntity a =
                                     (GovAssignmentEntity) args[0];
@@ -151,6 +175,24 @@ class GovernanceP0RegressionTest {
                         "delete", args -> {
                             assignments.remove(args[0]);
                             return null;
+                        })),
+                repo(GovDesignerSeedRepository.class, Map.of(
+                        "findByTenantIdAndWorkspaceKeyAndAppKey",
+                        args -> designerSeeds.stream()
+                                .filter(m -> m.getTenantId()
+                                                .equals(args[0])
+                                        && m.getWorkspaceKey()
+                                                .equals(args[1])
+                                        && m.getAppKey()
+                                                .equals(args[2]))
+                                .findFirst(),
+                        "saveAndFlush", args -> {
+                            GovDesignerSeedEntity m =
+                                    (GovDesignerSeedEntity) args[0];
+                            if (!designerSeeds.contains(m)) {
+                                designerSeeds.add(m);
+                            }
+                            return m;
                         })),
                 audit, gitDir.toString(), allowed.toString(),
                 "group:admin");
@@ -457,6 +499,7 @@ class GovernanceP0RegressionTest {
                 repo(GovApprovalCommentRepository.class, Map.of()),
                 repo(GovRoleRepository.class, Map.of()),
                 repo(GovAssignmentRepository.class, Map.of()),
+                repo(GovDesignerSeedRepository.class, Map.of()),
                 audit, tmp.resolve("git").toString(),
                 tmp.resolve("remotes").toString(), allowedHosts,
                 production, false, resolver, "group:admin");
@@ -631,6 +674,7 @@ class GovernanceP0RegressionTest {
     private void clearAssignments() {
         assignments.clear();
         roles.clear();
+        designerSeeds.clear();
         audit.actions.clear();
         audit.outcomes.clear();
         audit.details.clear();
@@ -716,6 +760,147 @@ class GovernanceP0RegressionTest {
         assertThat(assignments).hasSize(size);
         assertThat(audit.actions).contains(
                 GovernanceConstants.AUDIT_SEED_DESIGNER);
+    }
+
+    @Test
+    void seedDesignerAssignmentsOptOutSurvivesBackfill() {
+        // SEC-3 repro: admin deletes the seed roles/assignments,
+        // the next boot backfill must not resurrect them.
+        clearAssignments();
+        assertThat(governance.seedDesignerAssignments("tenant-a",
+                GovernanceConstants.DEFAULT_WORKSPACE, "appOne"))
+                .isTrue();
+        assertThat(assignments).hasSize(4);
+        // Admin opt-out: delete both seed roles (deleteRole also
+        // removes their assignments).
+        var root = new EngineAccess.Identity("root", "tenant-a",
+                Set.of("admin"));
+        governance.deleteRole(root,
+                GovernanceConstants.DEFAULT_WORKSPACE, "appOne",
+                GovernanceConstants.ROLE_APP_DESIGNER);
+        governance.deleteRole(root,
+                GovernanceConstants.DEFAULT_WORKSPACE, "appOne",
+                GovernanceConstants.ROLE_APP_VIEWER);
+        assertThat(assignments).isEmpty();
+        assertThat(audit.actions).contains(
+                GovernanceConstants.AUDIT_SEED_DESIGNER_OPT_OUT);
+        // Next boot / backfill pass: no resurrection, ever.
+        assertThat(governance.seedDesignerAssignments("tenant-a",
+                GovernanceConstants.DEFAULT_WORKSPACE, "appOne"))
+                .isFalse();
+        assertThat(governance.seedDesignerAssignments("tenant-a",
+                GovernanceConstants.DEFAULT_WORKSPACE, "appOne"))
+                .isFalse();
+        assertThat(assignments).isEmpty();
+        assertThat(designerSeeds).hasSize(1);
+    }
+
+    @Test
+    void seedDesignerAssignmentsPartialDeleteNotToppedUp() {
+        // Admin removes only the viewer seed; designer stays and
+        // the viewer seed must not come back on the next boot.
+        clearAssignments();
+        assertThat(governance.seedDesignerAssignments("tenant-a",
+                GovernanceConstants.DEFAULT_WORKSPACE, "appOne"))
+                .isTrue();
+        var root = new EngineAccess.Identity("root", "tenant-a",
+                Set.of("admin"));
+        governance.deleteRole(root,
+                GovernanceConstants.DEFAULT_WORKSPACE, "appOne",
+                GovernanceConstants.ROLE_APP_VIEWER);
+        assertThat(assignments).hasSize(1);
+        assertThat(governance.seedDesignerAssignments("tenant-a",
+                GovernanceConstants.DEFAULT_WORKSPACE, "appOne"))
+                .isFalse();
+        assertThat(assignments).hasSize(1);
+        assertThat(assignments.get(0).getSubjectKey())
+                .isEqualTo("access-modeling-write");
+        var viewer = new EngineAccess.Identity("erin", "tenant-a",
+                Set.of("access-forms"));
+        assertThat(governance.appPermissions(viewer,
+                GovernanceConstants.DEFAULT_WORKSPACE, "appOne"))
+                .isEmpty();
+    }
+
+    @Test
+    void seedDesignerAssignmentsAdoptsExistingSeed() {
+        // DB seeded before SEC-3 (no marker), admin already
+        // deleted 3 of 4 seed assignments pre-fix: adopt as
+        // already-seeded, top up nothing, later delete durable.
+        clearAssignments();
+        GovRoleEntity designer = new GovRoleEntity();
+        designer.setTenantId("tenant-a");
+        designer.setWorkspaceKey(
+                GovernanceConstants.DEFAULT_WORKSPACE);
+        designer.setAppKey("appOne");
+        designer.setRoleKey(GovernanceConstants.ROLE_APP_DESIGNER);
+        designer.setPermissions("view,edit");
+        roles.add(designer);
+        GovAssignmentEntity seed = new GovAssignmentEntity();
+        seed.setTenantId("tenant-a");
+        seed.setWorkspaceKey(GovernanceConstants.DEFAULT_WORKSPACE);
+        seed.setAppKey("appOne");
+        seed.setRoleKey(GovernanceConstants.ROLE_APP_DESIGNER);
+        seed.setSubjectType("group");
+        seed.setSubjectKey("access-modeling-write");
+        assignments.add(seed);
+        assertThat(governance.seedDesignerAssignments("tenant-a",
+                GovernanceConstants.DEFAULT_WORKSPACE, "appOne"))
+                .isFalse();
+        assertThat(assignments).hasSize(1);
+        assertThat(designerSeeds).hasSize(1);
+        assertThat(designerSeeds.get(0).getSource()).isEqualTo(
+                GovernanceConstants.SEED_SOURCE_ADOPTED);
+        var root = new EngineAccess.Identity("root", "tenant-a",
+                Set.of("admin"));
+        governance.deleteRole(root,
+                GovernanceConstants.DEFAULT_WORKSPACE, "appOne",
+                GovernanceConstants.ROLE_APP_DESIGNER);
+        assertThat(governance.seedDesignerAssignments("tenant-a",
+                GovernanceConstants.DEFAULT_WORKSPACE, "appOne"))
+                .isFalse();
+        assertThat(assignments).isEmpty();
+    }
+
+    @Test
+    void seedDesignerAssignmentsOptOutIsPerTenantApp() {
+        // Opt-out in tenant-a must not block the one-time seed
+        // of a new tenant/app, and vice versa.
+        clearAssignments();
+        assertThat(governance.seedDesignerAssignments("tenant-a",
+                GovernanceConstants.DEFAULT_WORKSPACE, "appOne"))
+                .isTrue();
+        var root = new EngineAccess.Identity("root", "tenant-a",
+                Set.of("admin"));
+        governance.deleteRole(root,
+                GovernanceConstants.DEFAULT_WORKSPACE, "appOne",
+                GovernanceConstants.ROLE_APP_DESIGNER);
+        governance.deleteRole(root,
+                GovernanceConstants.DEFAULT_WORKSPACE, "appOne",
+                GovernanceConstants.ROLE_APP_VIEWER);
+        // New tenant seeds exactly once.
+        assertThat(governance.seedDesignerAssignments("tenant-b",
+                GovernanceConstants.DEFAULT_WORKSPACE, "appOne"))
+                .isTrue();
+        assertThat(governance.seedDesignerAssignments("tenant-b",
+                GovernanceConstants.DEFAULT_WORKSPACE, "appOne"))
+                .isFalse();
+        assertThat(assignments.stream()
+                .filter(a -> "tenant-b".equals(a.getTenantId()))
+                .count()).isEqualTo(4);
+        // New app in the opted-out tenant also seeds once.
+        assertThat(governance.seedDesignerAssignments("tenant-a",
+                GovernanceConstants.DEFAULT_WORKSPACE, "appTwo"))
+                .isTrue();
+        // Opted-out app stays opted out.
+        assertThat(governance.seedDesignerAssignments("tenant-a",
+                GovernanceConstants.DEFAULT_WORKSPACE, "appOne"))
+                .isFalse();
+        assertThat(assignments.stream()
+                .filter(a -> "tenant-a".equals(a.getTenantId())
+                        && "appOne".equals(a.getAppKey()))
+                .count()).isZero();
+        assertThat(designerSeeds).hasSize(3);
     }
 
     @Test

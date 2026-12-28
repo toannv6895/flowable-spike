@@ -26,6 +26,7 @@ import com.example.spike.governance.infrastructure.persistence.GovApprovalCommen
 import com.example.spike.governance.infrastructure.persistence.GovApprovalRepository;
 import com.example.spike.governance.infrastructure.persistence.GovAssignmentEntity;
 import com.example.spike.governance.infrastructure.persistence.GovAssignmentRepository;
+import com.example.spike.governance.infrastructure.persistence.GovDesignerSeedRepository;
 import com.example.spike.governance.infrastructure.persistence.GovPolicyEntity;
 import com.example.spike.governance.infrastructure.persistence.GovPolicyRepository;
 import com.example.spike.governance.infrastructure.persistence.GovPromotionEntity;
@@ -175,6 +176,7 @@ class GitPrMultiEnvTest {
                             }
                             return a;
                         })),
+                repo(GovDesignerSeedRepository.class, Map.of()),
                 audit, gitDir.toString(), allowed.toString(),
                 allowlist, false, false, resolver,
                 "group:admin");
