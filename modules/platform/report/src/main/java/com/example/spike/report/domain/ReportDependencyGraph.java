@@ -318,6 +318,22 @@ public final class ReportDependencyGraph {
         if (detail != null) {
             fields.addAll(list(detail.get("fields")));
         }
+        // PARITY28-B: own-dataset table fields are real dataset
+        // fields for taint/required purposes.
+        for (Map<String, Object> table
+                : ReportTableSemantics.tables(definition)) {
+            if (!ReportTableSemantics.hasOwnDataset(table)) {
+                continue;
+            }
+            Map<String, Object> own = ReportTableSemantics
+                    .datasetOf(definition, table);
+            fields.addAll(list(own.get("fields")));
+            Map<String, Object> ownDetail =
+                    map(own.get("detail"));
+            if (ownDetail != null) {
+                fields.addAll(list(ownDetail.get("fields")));
+            }
+        }
         for (Map<String, Object> field : fields) {
             String key = str(field.get("key"));
             if (key == null) {
@@ -593,6 +609,17 @@ public final class ReportDependencyGraph {
                     path + ".printWhen", new Context(false, bandPhase));
             structuralOwners.add(id);
         }
+        if (element.get("conditionalStyle") instanceof Map) {
+            Map<String, Object> conditional = map(
+                    element.get("conditionalStyle"));
+            if (conditional.get("expression") instanceof Map) {
+                analyzeInto(id,
+                        map(conditional.get("expression")),
+                        path + ".conditionalStyle",
+                        new Context(false, bandPhase));
+                structuralOwners.add(id);
+            }
+        }
         if (element.get("expression") instanceof Map) {
             analyzeInto(id, map(element.get("expression")),
                     path + ".expression", new Context(false, bandPhase));
@@ -802,6 +829,20 @@ public final class ReportDependencyGraph {
                         new Context(true, Phase.REPORT));
                 edge(subtotalId, elementId);
             }
+            if (column.get("conditionalStyle") instanceof Map) {
+                Map<String, Object> conditional = map(
+                        column.get("conditionalStyle"));
+                if (conditional.get("expression") instanceof Map) {
+                    // Style-by-value is a visibility decision:
+                    // sensitive input must refuse, not leak.
+                    structuralOwners.add(columnId);
+                    analyzeInto(columnId,
+                            map(conditional.get("expression")),
+                            path + ".table.columns." + columnKey
+                                    + ".conditionalStyle",
+                            new Context(false, Phase.NOW));
+                }
+            }
             if (column.get("groupFooterExpression") instanceof Map) {
                 String groupSubtotalId = "groupsubtotal:" + elementKey
                         + "." + columnKey;
@@ -814,6 +855,53 @@ public final class ReportDependencyGraph {
                                 + ".groupFooterExpression",
                         new Context(true, Phase.GROUP));
                 edge(groupSubtotalId, elementId);
+            }
+        }
+        // PARITY28-B carry columns aggregate even without an
+        // authored footerExpression (synthesised SUM).
+        for (String carryKey : ReportTableSemantics
+                .carryColumnKeys(element)) {
+            if (!ReportTableSemantics.carryEnabled(element)) {
+                break;
+            }
+            Map<String, Object> column = list(table.get("columns"))
+                    .stream()
+                    .filter(c -> carryKey.equals(
+                            str(c.get("key"))))
+                    .findFirst().orElse(null);
+            if (column == null
+                    || column.get("footerExpression") != null) {
+                continue;
+            }
+            String subtotalId = "subtotal:" + elementKey + "."
+                    + carryKey;
+            if (nodes.containsKey(subtotalId)) {
+                continue;
+            }
+            addNode(subtotalId, NodeKind.SUBTOTAL, carryKey,
+                    path + ".table.carryForward", Phase.REPORT);
+            String ref = str(map(column.get("expression"))
+                    .get("ref"));
+            if (ref != null) {
+                dependOnField(subtotalId, ref);
+            }
+            edge(subtotalId, elementId);
+        }
+        // Own groups are structural (grouping decision).
+        if (ReportTableSemantics.hasOwnGroups(element)) {
+            for (Map<String, Object> group : list(
+                    map(element.get("table")).get("groups"))) {
+                String groupId = "group:" + elementKey + "."
+                        + str(group.get("key"));
+                addNode(groupId, NodeKind.GROUP,
+                        str(group.get("key")),
+                        path + ".table.groups", Phase.NOW);
+                structuralOwners.add(groupId);
+                if (str(group.get("field")) != null) {
+                    dependOnField(groupId,
+                            str(group.get("field")));
+                }
+                edge(groupId, elementId);
             }
         }
     }

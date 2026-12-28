@@ -23,6 +23,7 @@ import org.w3c.dom.NodeList;
 
 import com.example.spike.report.api.ReportValidationError;
 import com.example.spike.report.domain.DynamicJasperReportCompiler;
+import com.example.spike.report.domain.ReportTableSemantics;
 import com.example.spike.report.domain.JasperDesignCompiler;
 import com.example.spike.report.domain.ReportContentHash;
 import com.example.spike.report.domain.ReportDefinitionValidator;
@@ -167,8 +168,19 @@ public final class ReportJrxmlService {
                 JasperDesign design = parse(jrxml);
                 jrxml = write(sanitise(design, definition, engine));
             } else {
+                // PARITY28-B mixed lowering: foreign tables ride
+                // a synthetic subreport parameter in the design
+                // file, exactly as render lowers them; the
+                // embedded definition stays canonical.
+                java.util.List<Map<String, Object>> foreign =
+                        ReportTableSemantics.foreignTables(
+                                definition, engine);
+                Map<String, Object> lowered = foreign.isEmpty()
+                        ? definition
+                        : ReportTableSemantics.parentWithForeign(
+                                definition, foreign);
                 JasperDesign design = new JasperDesignCompiler()
-                        .compile(definition, Set.of(), false, Map.of());
+                        .compile(lowered, Set.of(), false, Map.of());
                 jrxml = write(sanitise(design, definition, engine));
             }
         } catch (JasperDesignCompiler.MaskedDependency masked) {
@@ -539,6 +551,26 @@ public final class ReportJrxmlService {
             losses.add("Cột tính toán/che quyền DynamicJasper đọc "
                     + "CustomExpression phía máy chủ khi fill; chạy "
                     + "JRXML ngoài hệ thống sẽ thiếu các tham số đó");
+        }
+        // PARITY28-B explicit stamps, never silent.
+        if (ReportTableSemantics.hasAnyMergeGroup(definition)) {
+            losses.add("Gộp dòng (MERGE_ROWS) dựng bằng Dự phòng "
+                    + "(FLATTEN) có đóng dấu tường minh, không phải "
+                    + "bảng gốc: ô gộp dọc và nhãn (tiếp) qua trang "
+                    + "do hệ thống dựng khi fill");
+        }
+        if (ReportTableSemantics.tables(definition).size() > 1) {
+            losses.add("Nhiều bảng: mỗi bảng có subDataset/nhóm/"
+                    + "tổng riêng; dòng của từng bảng do máy chủ "
+                    + "cấp qua tham số khi fill");
+        }
+        boolean carry = ReportTableSemantics.tables(definition)
+                .stream().anyMatch(
+                        ReportTableSemantics::carryEnabled);
+        if (carry) {
+            losses.add("Cộng chuyển trang (Cộng cuối trang/Mang "
+                    + "sang) tính theo phân trang khi fill; "
+                    + "Pageless hiện tổng toàn bộ");
         }
         if (engine == ReportTableEngine.NATIVE) {
             losses.add("Bảng native dùng subdataset + tham số dòng "

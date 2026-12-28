@@ -194,6 +194,25 @@ export const OVERFLOW_POLICIES: {
  *  attribute is optional and additive (schema v1 backward compatible). */
 export type TableWrapMode = "WRAP" | "CLIP" | "ELLIPSIS" | "SCALE_FONT";
 
+/** PARITY28-B RG-TXT-004: single long token policy. */
+export type TokenPolicy = "EXPAND_COLUMN" | "SCALE_FONT" | "BREAK_TOKEN";
+
+/** PARITY28-B: style applied only when the allowlist AST
+ *  expression is true for the row. */
+export type ConditionalStyle = {
+  expression: Expression;
+  style: TableCellProps;
+};
+
+/** PARITY28-B: cong chuyen trang (page carry-forward). */
+export type CarryForward = {
+  pageTotal?: boolean;
+  broughtForward?: boolean;
+  columnKeys?: string[];
+  pageTotalLabel?: string;
+  broughtForwardLabel?: string;
+};
+
 export type TableColumn = {
   key: string;
   label: string;
@@ -209,6 +228,10 @@ export type TableColumn = {
   /** Header-label wrap, separate from the detail wrapMode;
    *  absent inherits wrapMode (legacy geometry unchanged). */
   headerWrapMode?: TableWrapMode;
+  /** PARITY28-B token dai: mo rong cot / thu font / be token. */
+  tokenPolicy?: TokenPolicy;
+  /** PARITY28-B: style theo dieu kien dong (AST allowlist). */
+  conditionalStyle?: ConditionalStyle;
   /** Detail-cell span (IR->native slice A: lowered natively as
    *  the table cell columnSpan/rowSpan; absent = 1). Header
    *  spans use columnGroups, footer spans use footerLabel. */
@@ -420,6 +443,14 @@ export type TableProps = {
   style?: TableStyleProps;
   rowNumber?: RowNumberProps;
   rows?: TableRowsProps;
+  /** PARITY28-B multi-table: nguon rieng cua bang nay;
+   *  vang mat = dataset cua report. */
+  dataset?: ReportDefinition["dataset"];
+  /** PARITY28-B multi-table: nhom rieng cua bang nay;
+   *  vang mat = groups cua report. */
+  groups?: ReportGroup[];
+  /** PARITY28-B: cong cuoi trang + mang sang dau trang sau. */
+  carryForward?: CarryForward;
 };
 
 export type ReportElement = {
@@ -435,6 +466,8 @@ export type ReportElement = {
   align?: "LEFT" | "CENTER" | "RIGHT" | "JUSTIFY";
   styleKey?: string;
   printWhen?: Expression;
+  /** PARITY28-B: style theo dieu kien (dong dau / tham so). */
+  conditionalStyle?: ConditionalStyle;
   table?: TableProps;
   chart?: ChartProps;
   barcode?: BarcodeProps;

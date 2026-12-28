@@ -100,9 +100,22 @@ public final class ReportContentProfile {
             Map<String, Object> definition,
             List<Map<String, Object>> rows,
             Set<String> maskedFieldKeys) {
+        return profile(definition, rows, maskedFieldKeys,
+                Map.of(), Map.of());
+    }
+
+    /** PARITY28-B: own-dataset tables profile over their own
+     *  authorised rows/fields/groups, keyed by table element. */
+    public static Map<String, Map<String, ColumnContent>> profile(
+            Map<String, Object> definition,
+            List<Map<String, Object>> rows,
+            Set<String> maskedFieldKeys,
+            Map<String, List<Map<String, Object>>> tableRows,
+            Map<String, Set<String>> tableMasked) {
         Map<String, Map<String, ColumnContent>> out =
                 new LinkedHashMap<>();
-        if (rows == null || rows.isEmpty()) {
+        if ((rows == null || rows.isEmpty())
+                && (tableRows == null || tableRows.isEmpty())) {
             return out;
         }
         Set<String> masked = maskedFieldKeys == null
@@ -120,8 +133,34 @@ public final class ReportContentProfile {
                     : list(band.get("elements"))) {
                 String type = str(element.get("type"));
                 if ("TABLE".equals(type)) {
-                    profileTable(definition, element, sample,
-                            fieldByKey, groups, masked, out);
+                    String tableKey = str(element.get("key"));
+                    List<Map<String, Object>> own = tableRows == null
+                            ? null : tableRows.get(tableKey);
+                    if (own != null && !own.isEmpty()) {
+                        Map<String, Object> scoped =
+                                ReportTableSemantics
+                                        .scopedDefinition(
+                                                definition,
+                                                element);
+                        Map<String, Map<String, Object>>
+                                ownFields = new LinkedHashMap<>();
+                        for (Map<String, Object> field
+                                : allFields(scoped)) {
+                            ownFields.putIfAbsent(
+                                    str(field.get("key")), field);
+                        }
+                        Set<String> ownMasked = tableMasked == null
+                                ? masked
+                                : tableMasked.getOrDefault(
+                                        tableKey, masked);
+                        profileTable(scoped, element,
+                                strideSample(own), ownFields,
+                                list(scoped.get("groups")),
+                                ownMasked, out);
+                    } else {
+                        profileTable(definition, element, sample,
+                                fieldByKey, groups, masked, out);
+                    }
                 } else if ("CROSSTAB".equals(type)
                         || "MATRIX".equals(type)) {
                     profileCrosstab(element, sample, fieldByKey,

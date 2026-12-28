@@ -204,6 +204,19 @@ public final class JasperDesignCompiler {
                                .ColumnContent>> contentProfile) {
     }
 
+    /** PARITY28-B: ctx scoped to one table's own dataset/groups. */
+    private Ctx scopedCtx(Ctx ctx, Map<String, Object> table) {
+        Map<String, Object> scoped = ReportTableSemantics
+                .scopedDefinition(ctx.definition(), table);
+        if (scoped == ctx.definition()) {
+            return ctx;
+        }
+        return new Ctx(ctx.design(), ctx.fieldTypes(), scoped,
+                ctx.layouts(), ctx.graph(), ctx.tainted(),
+                ctx.variablesByKey(), ctx.finalVariables(),
+                ctx.footerVariables(), ctx.contentProfile());
+    }
+
     /** Masked data feeding a group/chart/crosstab/printWhen: refuse. */
     public static final class MaskedDependency extends IllegalStateException {
         private final java.util.List<String> nodeIds;
@@ -369,7 +382,8 @@ public final class JasperDesignCompiler {
                 nativeTableElement = table;
                 nativeColumnHeaderGroup = null;
                 mergeSegmentVariable = null;
-                addNativeDataset(ctx, definition, graph);
+                addNativeDataset(ctx, ReportTableSemantics
+                        .scopedDefinition(definition, table), graph);
                 nativeDatasets.put(str(table.get("key")),
                         nativeDataset);
                 nativeColumnHeaderGroups.put(
@@ -1268,6 +1282,23 @@ public final class JasperDesignCompiler {
     private void addElement(Ctx ctx,
                             java.util.function.Consumer<JRDesignElement> group,
                             Map<String, Object> element, Double flowYMm) {
+        // PARITY28-B element conditional style: wrap the sink so
+        // every text element this element lowers to carries the
+        // conditional style reference.
+        if (ReportTableSemantics.conditionalOf(element) != null
+                && !"TABLE".equals(str(element.get("type")))) {
+            String condStyle = conditionalStyleName(ctx,
+                    "el_" + str(element.get("key")), element);
+            java.util.function.Consumer<JRDesignElement> sink =
+                    group;
+            group = jrElement -> {
+                if (jrElement instanceof JRDesignTextElement text
+                        && condStyle != null) {
+                    text.setStyleNameReference(condStyle);
+                }
+                sink.accept(jrElement);
+            };
+        }
         String type = str(element.get("type"));
         int x = pt(lengthMm(map(element.get("x"))));
         int y = flowYMm != null ? pt(flowYMm)
@@ -2411,6 +2442,66 @@ public final class JasperDesignCompiler {
                 : color(cellDef.get("borderColor"), "#cbd5e1"));
     }
 
+    /**
+     * PARITY28-B conditional style: one JR conditional style per
+     * column/element, condition compiled from the allowlist AST
+     * (never raw expression text). Returns the style name to
+     * reference, or null when no conditional style is authored.
+     * Masked holders never reach here (taint gate prints ***).
+     */
+    private String conditionalStyleName(Ctx ctx, String ownerKey,
+            Map<String, Object> holder) {
+        Map<String, Object> conditional =
+                ReportTableSemantics.conditionalOf(holder);
+        if (conditional == null) {
+            return null;
+        }
+        String name = "__cond_"
+                + String.valueOf(ownerKey)
+                        .replaceAll("[^A-Za-z0-9_]", "_");
+        if (ctx.design().getStylesMap().containsKey(name)) {
+            return name;
+        }
+        Map<String, Object> styleDef =
+                map(conditional.get("style"));
+        try {
+            JRDesignStyle jr = new JRDesignStyle();
+            jr.setName(name);
+            jr.setParentStyleNameReference("base");
+            JRDesignConditionalStyle cond =
+                    new JRDesignConditionalStyle();
+            cond.setConditionExpression(expression(
+                    "java.lang.Boolean.TRUE.equals("
+                            + expressions.compile(
+                                    map(conditional
+                                            .get("expression")))
+                            + ")"));
+            if (styleDef.get("backgroundColor") != null) {
+                cond.setMode(ModeEnum.OPAQUE);
+                cond.setBackcolor(color(
+                        styleDef.get("backgroundColor"),
+                        "#ffffff"));
+            }
+            if (styleDef.get("color") != null) {
+                cond.setForecolor(color(styleDef.get("color"),
+                        "#1f2937"));
+            }
+            if (styleDef.get("bold") instanceof Boolean bold) {
+                cond.setBold(bold);
+            }
+            if (styleDef.get("fontSizePt") instanceof Number size) {
+                cond.setFontSize((float) Math.max(6,
+                        Math.min(24, size.doubleValue())));
+            }
+            jr.addConditionalStyle(cond);
+            ctx.design().addStyle(jr);
+        } catch (JRException e) {
+            throw new IllegalStateException(
+                    "Không tạo được kiểu điều kiện", e);
+        }
+        return name;
+    }
+
     /** Detail style carrying zebra as a conditional style keyed on the
      *  record count, so shading follows rows across page breaks. */
     private String detailStyleName(Ctx ctx, Map<String, Object> tableElement,
@@ -2546,6 +2637,23 @@ public final class JasperDesignCompiler {
      *  the row, or clips/ellipsises to one line when declared. */
     private void applyWrapMode(JRDesignTextField field,
                                Map<String, Object> column) {
+        // PARITY28-B tokenPolicy wins over wrapMode for the
+        // single-long-token contract: SCALE_FONT shrinks to fit
+        // one line, BREAK_TOKEN/EXPAND_COLUMN stretch and wrap
+        // (never cut, never ellipsis a token silently).
+        String tokenPolicy = str(column.get("tokenPolicy"));
+        if (ReportTableSemantics.TOKEN_SCALE.equals(tokenPolicy)) {
+            field.setTextAdjust(net.sf.jasperreports.engine.type
+                    .TextAdjustEnum.SCALE_FONT);
+            return;
+        }
+        if (ReportTableSemantics.TOKEN_BREAK.equals(tokenPolicy)
+                || ReportTableSemantics.TOKEN_EXPAND
+                        .equals(tokenPolicy)) {
+            field.setTextAdjust(net.sf.jasperreports.engine.type
+                    .TextAdjustEnum.STRETCH_HEIGHT);
+            return;
+        }
         String mode = ReportTableLayout.wrapMode(column);
         if (mode == null) {
             throw new IllegalArgumentException(
@@ -2605,6 +2713,13 @@ public final class JasperDesignCompiler {
                     || ctx.tainted().contains("field:" + leaf.key());
             String expressionText = masked ? "\"***\""
                     : compileExpr(map(column.get("expression")));
+            if (!masked && ReportTableSemantics.TOKEN_BREAK.equals(
+                    str(column.get("tokenPolicy")))) {
+                int chars = Math.max(4,
+                        (int) (leaf.widthMm() / 1.9));
+                expressionText = DOMAIN + "ReportMath.breakToken("
+                        + expressionText + ", " + chars + ")";
+            }
             if (!masked && "ELLIPSIS".equals(
                     ReportTableLayout.wrapMode(column))
                     && str(column.get("format")) == null) {
@@ -2628,6 +2743,14 @@ public final class JasperDesignCompiler {
             applyTableCell(field, style, CellRole.DETAIL,
                     i == 0 && sttWidth == 0, i == leaves.size() - 1,
                     str(column.get("verticalAlign")), column);
+            if (!masked) {
+                String condStyle = conditionalStyleName(ctx,
+                        str(element.get("key")) + "_" + leaf.key(),
+                        column);
+                if (condStyle != null) {
+                    field.setStyleNameReference(condStyle);
+                }
+            }
             String mergeGroup = mergeColumns.get(leaf.key());
             int mergeLevel = -1;
             if (mergeGroup != null) {
@@ -2719,9 +2842,12 @@ public final class JasperDesignCompiler {
                 .orElse(1);
         int totalHeaderHeight = groupHeight
                 + headerLines * rowHeight;
+        int broughtHeight = ReportTableSemantics
+                .broughtForward(tableElement)
+                ? rowHeightPt(tableElement, "footer") : 0;
         JRDesignBand band = new JRDesignBand();
         band.setSplitType(rowSplitType(tableElement, "header"));
-        band.setHeight(totalHeaderHeight);
+        band.setHeight(totalHeaderHeight + broughtHeight);
         int originX = pt(lengthMm(map(tableElement.get("x"))));
         int sttWidth = pt(parsed.rowNumberMm());
         var leaves = parsed.result().leaves();
@@ -2841,7 +2967,91 @@ public final class JasperDesignCompiler {
                     str(column.get("verticalAlign")), column);
             band.addElement(label);
         }
+        addBroughtForwardRow(ctx, tableElement, band, parsed,
+                style, totalHeaderHeight);
         return band;
+    }
+
+    /**
+     * PARITY28-B "Mang sang" row under the repeating column
+     * header (flatten): cumulative carry values through the
+     * previous page. At header evaluation REPORT_COUNT is the
+     * rows already printed, so page 1 (count 0) hides the row
+     * values; the reserved row keeps geometry identical on
+     * every page and XLSX (no pagination) shows it blank.
+     */
+    private void addBroughtForwardRow(Ctx ctx,
+            Map<String, Object> tableElement, JRDesignBand band,
+            ReportTableLayout.Parsed parsed, TableStyle style,
+            int y) {
+        if (!ReportTableSemantics.broughtForward(tableElement)) {
+            return;
+        }
+        int height = rowHeightPt(tableElement, "footer");
+        int originX = pt(lengthMm(map(tableElement.get("x"))));
+        int sttWidth = pt(parsed.rowNumberMm());
+        Map<String, Map<String, Object>> byKey =
+                columnsByKey(parsed);
+        java.util.Set<String> carry = new java.util.HashSet<>(
+                ReportTableSemantics.carryColumnKeys(tableElement));
+        String printWhen = "$V{REPORT_COUNT} != null"
+                + " && $V{REPORT_COUNT}.intValue() > 0";
+        if (sttWidth > 0) {
+            JRDesignStaticText blank = new JRDesignStaticText();
+            blank.setText("");
+            blank.setX(originX);
+            blank.setY(y);
+            blank.setWidth(sttWidth);
+            blank.setHeight(height);
+            blank.setStyleNameReference("base");
+            blank.setKey("carrybf:__stt");
+            blank.setPrintWhenExpression(expression(printWhen));
+            applyTableCell(blank, style, CellRole.FOOTER, true,
+                    parsed.result().leaves().isEmpty());
+            band.addElement(blank);
+        }
+        var leaves = parsed.result().leaves();
+        for (int i = 0; i < leaves.size(); i++) {
+            ReportColumnLayout.Leaf leaf = leaves.get(i);
+            Map<String, Object> column = byKey.get(leaf.key());
+            CellGeom cell = geom(originX, sttWidth, leaf.xMm(),
+                    leaf.widthMm());
+            JRDesignTextField field;
+            if (i == 0 && sttWidth == 0) {
+                field = stretchText(ReportTableSemantics
+                        .broughtForwardLabel(tableElement),
+                        cell.x(), y, cell.width(), height, "base",
+                        "LEFT", null, style.footerBold());
+            } else if (carry.contains(leaf.key())
+                    && column != null) {
+                boolean masked = ctx.tainted().contains(
+                        "subtotal:" + str(tableElement.get("key"))
+                                + "." + leaf.key());
+                field = textField(masked ? "\"***\""
+                        : coalesceAggregate(ctx,
+                                carryAggregate(column),
+                                compileExpr(carryAggregate(column),
+                                        aggregate -> footerVariable(
+                                                ctx, aggregate,
+                                                null))),
+                        cell.x(), y, cell.width(), height, "base",
+                        masked ? null : str(column.get("format")),
+                        str(column.get("align")), null);
+            } else {
+                field = stretchText("", cell.x(), y, cell.width(),
+                        height, "base", "LEFT", null, false);
+            }
+            field.setKey("carrybf:" + leaf.key());
+            field.setPrintWhenExpression(expression(printWhen));
+            field.setRemoveLineWhenBlank(false);
+            applyTableCell(field, style, CellRole.FOOTER,
+                    i == 0 && sttWidth == 0,
+                    i == leaves.size() - 1,
+                    column == null ? null
+                            : str(column.get("verticalAlign")),
+                    column);
+            band.addElement(field);
+        }
     }
 
     private JRDesignBand tableFooterBand(Ctx ctx,
@@ -2892,6 +3102,16 @@ public final class JasperDesignCompiler {
         // ("Cộng chứng từ") is left exactly as authored.
         String labelText = footerLabel == null ? null
                 : str(footerLabel.get("text"));
+        if (!groupFooter
+                && ReportTableSemantics.pageTotal(tableElement)
+                && ReportTableSemantics.carryOf(tableElement)
+                        .get("pageTotal") instanceof Boolean) {
+            labelText = ReportTableSemantics
+                    .pageTotalLabel(tableElement);
+            if (labelSpan == 0) {
+                labelSpan = 1;
+            }
+        }
         String labelExpression = null;
         String labelGroupField = null;
         if (groupFooter && resetGroupKey != null
@@ -3077,7 +3297,16 @@ public final class JasperDesignCompiler {
             Map<String, Object> column = byKey.get(leaf.key());
             CellGeom cell = geom(originX, sttWidth, leaf.xMm(),
                     leaf.widthMm());
-            if (column.get(prop) != null) {
+            boolean carryValue = !groupFooter
+                    && "PAGE".equals(footerMode(tableElement))
+                    && ReportTableSemantics.carryColumnKeys(
+                            tableElement).contains(leaf.key());
+            boolean carrySubset = !groupFooter
+                    && "PAGE".equals(footerMode(tableElement))
+                    && !ReportTableSemantics.carryOf(tableElement)
+                            .isEmpty();
+            if ((column.get(prop) != null && !carrySubset)
+                    || carryValue) {
                 boolean masked = ctx.tainted().contains(
                         (groupFooter ? "groupsubtotal:" : "subtotal:")
                                 + str(tableElement.get("key")) + "."
@@ -3086,19 +3315,22 @@ public final class JasperDesignCompiler {
                         footerMode(tableElement))
                         && "VARIABLE".equals(str(
                                 map(column.get(prop)).get("kind")));
+                Map<String, Object> footerExpr = column.get(prop) != null
+                        ? map(column.get(prop))
+                        : carryAggregate(column);
                 JRDesignTextField field = textField(
                         masked ? "\"***\""
                                 : coalesceAggregate(ctx,
-                                        map(column.get(prop)),
+                                        footerExpr,
                                         // PAGE carry reads the running
                                         // variable, not the precomputed
                                         // final-total parameter that
                                         // compileExpr would bind.
                                         pageCarry
                                                 ? expressions.compile(
-                                                        map(column.get(prop)))
+                                                        footerExpr)
                                                 : compileExpr(
-                                                        map(column.get(prop)),
+                                                        footerExpr,
                                                         aggregate -> footerVariable(
                                                                 ctx, aggregate,
                                                                 resetGroup))),
@@ -3160,6 +3392,22 @@ public final class JasperDesignCompiler {
      * variables and table footers; without this the wizard's grand total
      * validated but refused at render time.
      */
+    /** PARITY28-B carry aggregate for a column: its authored
+     *  footer aggregate when present, else SUM of its field. */
+    private Map<String, Object> carryAggregate(
+            Map<String, Object> column) {
+        Map<String, Object> authored =
+                map(column.get("footerExpression"));
+        if (!authored.isEmpty()) {
+            return authored;
+        }
+        String ref = str(map(column.get("expression")).get("ref"));
+        return Map.of("kind", "FUNCTION", "function", "SUM",
+                "args", List.of(Map.of("kind", "FIELD",
+                        "ref", ref == null
+                                ? str(column.get("key")) : ref)));
+    }
+
     private String footerVariable(Ctx ctx, Map<String, Object> aggregate,
                                   String resetGroupKey) {
         String function = str(aggregate.get("function"));
@@ -3394,6 +3642,14 @@ public final class JasperDesignCompiler {
      *  on every page) or NONE (authored summary band carries the
      *  total; no auto footer row is merged into it). */
     private String footerMode(Map<String, Object> tableElement) {
+        // PARITY28-B: carryForward.pageTotal is the authored
+        // "Cong cuoi trang" declaration; footerMode PAGE is its
+        // legacy spelling. Both lower to the column-footer carry.
+        if (ReportTableSemantics.pageTotal(tableElement)
+                && !"NONE".equals(str(map(tableElement.get("table"))
+                        .get("footerMode")))) {
+            return "PAGE";
+        }
         String mode = str(map(tableElement.get("table"))
                 .get("footerMode"));
         if (mode == null) {
@@ -4300,6 +4556,12 @@ public final class JasperDesignCompiler {
     }
 
     private boolean hasFooter(Map<String, Object> tableElement, String prop) {
+        if ("footerExpression".equals(prop)
+                && ReportTableSemantics.carryEnabled(tableElement)
+                && !ReportTableSemantics.carryColumnKeys(
+                        tableElement).isEmpty()) {
+            return true;
+        }
         return list(map(tableElement.get("table")).get("columns")).stream()
                 .anyMatch(c -> c.get(prop) != null
                         && !Boolean.FALSE.equals(c.get("visible"))
@@ -4744,7 +5006,9 @@ public final class JasperDesignCompiler {
                 : allDatasetFields(map(definition.get("dataset")))) {
             String key = str(field.get("key"));
             if (!required.contains(key)
-                    && !groupFields.contains(key)) {
+                    && !groupFields.contains(key)
+                    && !ReportTableSemantics.hasOwnDataset(
+                            nativeTableElement)) {
                 continue;
             }
             JRDesignField jr = new JRDesignField();
@@ -5380,6 +5644,9 @@ public final class JasperDesignCompiler {
                 .mapToInt(ReportColumnLayout.Leaf::headerLines)
                 .max().orElse(1);
         total += headerLines * rowHeightPt(table, "header");
+        if (ReportTableSemantics.broughtForward(table)) {
+            total += rowHeightPt(table, "footer");
+        }
         return new NativeHeaderGeometry(depthHeights, total);
     }
 
@@ -5455,7 +5722,63 @@ public final class JasperDesignCompiler {
         applyTableCell(label, style, CellRole.HEADER,
                 node.start() == 0, node.end() >= leafCount,
                 str(column.get("verticalAlign")), column);
-        return nativeCell(label, height);
+        if (!ReportTableSemantics.broughtForward(table)) {
+            return nativeCell(label, height);
+        }
+        int broughtHeight = rowHeightPt(table, "footer");
+        label.setHeight(Math.max(1, height - broughtHeight));
+        DesignCell cell = nativeCell(label, height);
+        cell.addElement(nativeBroughtElement(ctx, table, style,
+                node, leafCount, height - broughtHeight,
+                broughtHeight));
+        return cell;
+    }
+
+    /**
+     * PARITY28-B native "Mang sang" cell element under the
+     * repeating column header: cumulative carry through the
+     * previous page (header evaluation precedes this page's
+     * detail rows), hidden on page 1 via REPORT_COUNT.
+     */
+    private JRDesignTextField nativeBroughtElement(Ctx ctx,
+            Map<String, Object> table, TableStyle style,
+            NativeNode node, int leafCount, int y, int height) {
+        Map<String, Object> column = node.columnDef();
+        boolean carry = column != null
+                && ReportTableSemantics.carryColumnKeys(table)
+                        .contains(node.key());
+        JRDesignTextField field;
+        if (node.start() == 0) {
+            field = stretchText(ReportTableSemantics
+                    .broughtForwardLabel(table), 0, y,
+                    node.widthPt(), height, "base", "LEFT", null,
+                    style.footerBold());
+        } else if (carry) {
+            boolean masked = ctx.tainted().contains("subtotal:"
+                    + str(table.get("key")) + "." + node.key());
+            field = textField(masked ? "\"***\""
+                    : coalesceAggregate(ctx, carryAggregate(column),
+                            compileExpr(carryAggregate(column),
+                                    aggregate ->
+                                            nativeFooterVariable(
+                                                    ctx, aggregate,
+                                                    null))),
+                    0, y, node.widthPt(), height, "base",
+                    masked ? null : str(column.get("format")),
+                    str(column.get("align")), null);
+        } else {
+            field = stretchText("", 0, y, node.widthPt(), height,
+                    "base", "LEFT", null, false);
+        }
+        field.setKey("carrybf:" + node.key());
+        field.setPrintWhenExpression(expression(
+                "$V{REPORT_COUNT} != null"
+                        + " && $V{REPORT_COUNT}.intValue() > 0"));
+        applyTableCell(field, style, CellRole.FOOTER,
+                node.start() == 0, node.end() >= leafCount,
+                column == null ? null
+                        : str(column.get("verticalAlign")), column);
+        return field;
     }
 
     private DesignCell nativeDetailCell(Ctx ctx,
@@ -5482,6 +5805,13 @@ public final class JasperDesignCompiler {
                 || ctx.tainted().contains("field:" + node.key());
         String expressionText = masked ? "\"***\""
                 : compileExpr(map(column.get("expression")));
+        if (!masked && ReportTableSemantics.TOKEN_BREAK.equals(
+                str(column.get("tokenPolicy")))) {
+            int chars = Math.max(4, (int) (node.leaf().widthMm()
+                    / 1.9));
+            expressionText = DOMAIN + "ReportMath.breakToken("
+                    + expressionText + ", " + chars + ")";
+        }
         if (!masked && "ELLIPSIS".equals(
                 ReportTableLayout.wrapMode(column))
                 && str(column.get("format")) == null) {
@@ -5503,6 +5833,14 @@ public final class JasperDesignCompiler {
         applyTableCell(field, style, CellRole.DETAIL,
                 node.start() == 0, node.end() >= leafCount,
                 str(column.get("verticalAlign")), column);
+        if (!masked) {
+            String condStyle = conditionalStyleName(ctx,
+                    str(table.get("key")) + "_" + node.key(),
+                    column);
+            if (condStyle != null) {
+                field.setStyleNameReference(condStyle);
+            }
+        }
         Map<String, String> mergeColumns =
                 ReportGroupMerge.mergeColumnsByKey(ctx.definition());
         String mergeGroup = mergeColumns.get(node.key());
@@ -5615,8 +5953,17 @@ public final class JasperDesignCompiler {
                 resetGroupKey, 0);
         String prop = groupFooter
                 ? "groupFooterExpression" : "footerExpression";
+        boolean carryValue = !groupFooter
+                && "PAGE".equals(footerMode(table))
+                && ReportTableSemantics.carryColumnKeys(table)
+                        .contains(node.key());
+        boolean carrySubset = !groupFooter
+                && "PAGE".equals(footerMode(table))
+                && !ReportTableSemantics.carryOf(table).isEmpty();
         if (node.leaf() == null || node.columnDef() == null
-                || node.columnDef().get(prop) == null) {
+                || (node.columnDef().get(prop) == null
+                        && !carryValue)
+                || (carrySubset && !carryValue)) {
             return nativeBlankCell(ctx, table, style, CellRole.FOOTER,
                     node.widthPt(), height,
                     node.start() == 0,
@@ -5631,14 +5978,16 @@ public final class JasperDesignCompiler {
                 && "VARIABLE".equals(str(
                         map(column.get(prop)).get("kind")));
         int spacing = pt(style.footerSpacingMm());
+        Map<String, Object> footerExpr = column.get(prop) != null
+                ? map(column.get(prop)) : carryAggregate(column);
         JRDesignTextField field = textField(
                 masked ? "\"***\""
-                        : coalesceAggregate(ctx, map(column.get(prop)),
+                        : coalesceAggregate(ctx, footerExpr,
                                 pageCarry
                                         ? expressions.compile(
-                                                map(column.get(prop)))
+                                                footerExpr)
                                         : compileExpr(
-                                                map(column.get(prop)),
+                                                footerExpr,
                                                 aggregate ->
                                                         nativeFooterVariable(
                                                                 ctx,
@@ -5676,6 +6025,12 @@ public final class JasperDesignCompiler {
                         ? "groupFooterLabel" : "footerLabel"));
         String labelText = footerLabel == null ? null
                 : str(footerLabel.get("text"));
+        if (!groupFooter
+                && ReportTableSemantics.pageTotal(table)
+                && ReportTableSemantics.carryOf(table)
+                        .get("pageTotal") instanceof Boolean) {
+            labelText = ReportTableSemantics.pageTotalLabel(table);
+        }
         String labelExpression = null;
         if (groupFooter && resetGroupKey != null
                 && labelText != null) {
@@ -6131,7 +6486,11 @@ public final class JasperDesignCompiler {
                 && map(tableSpec.get("footerLabel")) != null
                 && map(tableSpec.get("footerLabel"))
                         .get("colSpan") instanceof Number n
-                ? Math.max(0, n.intValue()) : 0;
+                ? Math.max(0, n.intValue())
+                : ReportTableSemantics.pageTotal(table)
+                        && ReportTableSemantics.carryOf(table)
+                                .get("pageTotal") instanceof Boolean
+                        ? 1 : 0;
         int groupSpan = hasFooter(table, "groupFooterExpression")
                 && map(tableSpec.get("groupFooterLabel")) != null
                 && map(tableSpec.get("groupFooterLabel"))
@@ -6444,8 +6803,9 @@ public final class JasperDesignCompiler {
                             map(element.get("table")))
                             == ReportTableEngine.NATIVE) {
                 activateNativeTable(element);
-                var component = nativeTableComponent(ctx,
-                        ctx.definition(), element);
+                Ctx scoped = scopedCtx(ctx, element);
+                var component = nativeTableComponent(scoped,
+                        scoped.definition(), element);
                 component.setY(cursor);
                 // S5: a filled table stretches far beyond its
                 // authored height; everything stacked below it

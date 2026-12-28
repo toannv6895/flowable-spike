@@ -351,6 +351,22 @@ public class ReportRenderController {
         payload.put("totals", jsonRow(page.totals()));
         payload.put("totalsTruncated", page.totalsTruncated());
         payload.put("mergeGroups", page.mergeGroups());
+        // PARITY28-B own-dataset table feeds, keyed by element.
+        Map<String, Object> tableRows = new java.util.LinkedHashMap<>();
+        result.tableRows().forEach((key, tablePage) -> {
+            Map<String, Object> entry =
+                    new java.util.LinkedHashMap<>();
+            entry.put("rows", tablePage.rows().stream()
+                    .map(ReportRenderController::jsonRow).toList());
+            entry.put("totalCount", tablePage.totalCount());
+            entry.put("maskedFields", tablePage.maskedFields());
+            entry.put("fieldKeys", tablePage.fieldKeys());
+            entry.put("totals", jsonRow(tablePage.totals()));
+            entry.put("truncated", tablePage.truncated());
+            entry.put("mode", tablePage.mode());
+            tableRows.put(key, entry);
+        });
+        payload.put("tableRows", tableRows);
         payload.put("version", result.version());
         payload.put("contentHash", result.contentHash());
         return ResponseEntity.ok()
