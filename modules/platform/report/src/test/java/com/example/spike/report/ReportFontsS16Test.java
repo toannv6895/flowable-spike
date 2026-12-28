@@ -25,11 +25,12 @@ import com.example.spike.report.domain.ReportFonts;
 class ReportFontsS16Test {
 
     @Test
-    void registryIsTheSevenAuthoredFamilies() {
+    void registryIsTheEightAuthoredFamilies() {
         assertEquals(List.of(
                 "Report Sans", "DejaVu Sans", "DejaVu Serif",
                 "DejaVu Sans Condensed", "DejaVu Serif Condensed",
-                "DejaVu Sans Mono", "Noto Emoji"),
+                "DejaVu Sans Mono", "Noto Emoji",
+                "Noto Sans CJK SC"),
                 ReportFonts.FAMILIES);
         assertFalse(ReportFonts.isRegistered("Arial"));
         assertFalse(ReportFonts.isRegistered("Report Mono"),

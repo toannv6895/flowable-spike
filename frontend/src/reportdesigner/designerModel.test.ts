@@ -665,10 +665,13 @@ describe("R2 render F34-1/2/3 seeded regression", () => {
 
   it("overlap is a hard error on the one validate path (QAD-D1)", () => {
     const def = many(3, true);
+    // R2 S9: fresh TITLE band is empty (no seeded title), so the
+    // overlap pair is two authored texts on the same rect.
     const text = { ...defaultElement("TEXT", def), x: mm(0),
       y: mm(2), width: mm(80), height: mm(8) };
+    const twin = { ...text, key: `${text.key}-twin` };
     const overlapped = { ...def, bands: def.bands.map((b) =>
-      b.type === "TITLE" ? { ...b, elements: [...b.elements, text] } : b) };
+      b.type === "TITLE" ? { ...b, elements: [...b.elements, text, twin] } : b) };
     expect(validateLocal(overlapped).some((i) =>
       i.code === "ELEMENT_OVERLAP" && i.severity === "error"))
       .toBe(true);
