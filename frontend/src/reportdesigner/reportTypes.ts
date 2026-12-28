@@ -171,9 +171,17 @@ export type MapProps = {
   aggregation?: "SUM" | "COUNT";
 };
 
-/** url allowlist http/https/mailto (validated locally and
- * server-side); javascript:/data:/file: fail closed. */
-export type HyperlinkProps = { url: string };
+/** Exactly one target (PARITY28-A+E): external url on the
+ * http/https/mailto allowlist, or internal anchor naming a
+ * bookmark element in the same print; javascript:/data:/file:
+ * and url+anchor together fail closed locally and server-side. */
+export type HyperlinkProps = { url?: string; anchor?: string };
+
+export type BookmarkProps = {
+  anchor: string;
+  label: string;
+  level?: 1 | 2 | 3;
+};
 
 export type HyperlinkIssue = "empty" | "scheme" | "format";
 
@@ -535,6 +543,7 @@ export type ReportElement = {
   sparkline?: SparklineProps;
   map?: MapProps;
   hyperlink?: HyperlinkProps;
+  bookmark?: BookmarkProps;
   pageNumber?: PageNumberProps;
 };
 
@@ -695,6 +704,9 @@ export type ReportStyle = {
   fontSizePt?: number;
   bold?: boolean;
   italic?: boolean;
+  underline?: boolean;
+  strikethrough?: boolean;
+  lineSpacing?: number;
   color?: string;
   backgroundColor?: string;
   align?: "LEFT" | "CENTER" | "RIGHT" | "JUSTIFY";
@@ -774,7 +786,7 @@ export type ReportDefinition = {
   description?: string;
   locale: string;
   page: {
-    size: "A4" | "A5" | "LETTER";
+    size: "A3" | "A4" | "A5" | "LETTER" | "LEGAL";
     orientation: "PORTRAIT" | "LANDSCAPE";
     margins: { top: Length; right: Length; bottom: Length; left: Length };
     watermark?: string;
@@ -806,9 +818,11 @@ export type ReportDefinition = {
 export const mm = (value: number): Length => ({ value, unit: "mm" });
 
 export const PAGE_MM: Record<string, [number, number]> = {
+  A3: [297, 420],
   A4: [210, 297],
   A5: [148, 210],
   LETTER: [216, 279],
+  LEGAL: [216, 356],
 };
 
 export function pageSizeMm(def: ReportDefinition): [number, number] {

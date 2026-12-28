@@ -129,9 +129,11 @@ public final class JasperDesignCompiler {
     public static final String FONT_FAMILY = "Report Sans";
     private static final double MM_TO_PT = 72.0 / 25.4;
     private static final Map<String, double[]> PAGE_MM = Map.of(
+            "A3", new double[]{297, 420},
             "A4", new double[]{210, 297},
             "A5", new double[]{148, 210},
-            "LETTER", new double[]{216, 279});
+            "LETTER", new double[]{216, 279},
+            "LEGAL", new double[]{216, 356});
     private static final String DOMAIN = "com.example.spike.report.domain.";
 
     private final JasperExpressionCompiler expressions = new JasperExpressionCompiler();
@@ -485,6 +487,18 @@ public final class JasperDesignCompiler {
             }
             jr.setBold(Boolean.TRUE.equals(style.get("bold")));
             jr.setItalic(Boolean.TRUE.equals(style.get("italic")));
+            // PARITY28-E style depth: underline/strikethrough/
+            // line spacing (validator bounds lineSpacing 0.8-3).
+            jr.setUnderline(Boolean.TRUE.equals(style.get("underline")));
+            jr.setStrikeThrough(
+                    Boolean.TRUE.equals(style.get("strikethrough")));
+            if (style.get("lineSpacing") instanceof Number n) {
+                jr.getParagraph().setLineSpacing(
+                        net.sf.jasperreports.engine.type
+                                .LineSpacingEnum.PROPORTIONAL);
+                jr.getParagraph().setLineSpacingSize(
+                        (float) n.doubleValue());
+            }
             if (str(style.get("color")) != null) {
                 jr.setForecolor(Color.decode(str(style.get("color"))));
             }
@@ -1302,6 +1316,26 @@ public final class JasperDesignCompiler {
                 sink.accept(jrElement);
             };
         }
+        // PARITY28-E bookmark: every element the switch emits
+        // carries the PDF outline level + anchor name, so TOC/
+        // hyperlink local anchors resolve in the same print.
+        // Composes with the conditional-style wrapper above:
+        // both mutate the emitted element before the sink.
+        Map<String, Object> bookmark = map(element.get("bookmark"));
+        if (bookmark != null && str(bookmark.get("anchor")) != null) {
+            java.util.function.Consumer<JRDesignElement> inner = group;
+            group = emitted -> {
+                int level = bookmark.get("level") instanceof Number n
+                        ? Math.max(1, Math.min(3, n.intValue())) : 1;
+                // Jasper 7: bookmark/anchor live on text fields.
+                if (emitted instanceof JRDesignTextField text) {
+                    text.setBookmarkLevel(level);
+                    text.setAnchorNameExpression(expression(
+                            literal(str(bookmark.get("anchor")))));
+                }
+                inner.accept(emitted);
+            };
+        }
         String type = str(element.get("type"));
         int x = pt(lengthMm(map(element.get("x"))));
         int y = flowYMm != null ? pt(flowYMm)
@@ -1544,10 +1578,22 @@ public final class JasperDesignCompiler {
                 JRDesignTextField field = textField(
                         literal(str(element.get("text")) == null ? "" : str(element.get("text"))),
                         x, y, width, height, style, null, null, element);
-                field.setHyperlinkType(HyperlinkTypeEnum.REFERENCE);
-                field.setHyperlinkTarget(HyperlinkTargetEnum.BLANK);
-                field.setHyperlinkReferenceExpression(expression(
-                        literal(str(map(element.get("hyperlink")).get("url")))));
+                Map<String, Object> link = map(element.get("hyperlink"));
+                String anchor = link == null ? null : str(link.get("anchor"));
+                if (anchor != null) {
+                    // PARITY28-E internal anchor: jumps to the
+                    // bookmark element in the same print; no file/
+                    // URL target is ever constructed from it.
+                    field.setHyperlinkType(HyperlinkTypeEnum.LOCAL_ANCHOR);
+                    field.setHyperlinkAnchorExpression(expression(
+                            literal(anchor)));
+                } else {
+                    field.setHyperlinkType(HyperlinkTypeEnum.REFERENCE);
+                    field.setHyperlinkTarget(HyperlinkTargetEnum.BLANK);
+                    field.setHyperlinkReferenceExpression(expression(
+                            literal(str(link == null ? null
+                                    : link.get("url")))));
+                }
                 field.setForecolor(Color.decode("#0e7490"));
                 field.setUnderline(Boolean.TRUE);
                 group.accept(field);

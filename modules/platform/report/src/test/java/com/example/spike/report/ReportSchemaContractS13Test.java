@@ -450,7 +450,7 @@ class ReportSchemaContractS13Test {
         definition.put("schemaVersion", 1);
         definition.put("key", "Bad Key!");
         definition.put("name", "x");
-        definition.put("page", Map.of("size", "A3",
+        definition.put("page", Map.of("size", "TABLOID_X"  /* PARITY28-E: A3 now valid */,
                 "orientation", "PORTRAIT", "margins", Map.of()));
         definition.put("dataset", Map.of("sourceType", "NOPE",
                 "fields", List.of()));

@@ -16,6 +16,7 @@ import {
   hyperlinkUrlIssue,
   mm,
   printableWidthMm,
+  PAGE_MM,
   type BandType,
   type DatasetField,
   type ElementType,
@@ -3126,8 +3127,7 @@ export function validateLocal(
       }
       const landscapeTable = element.type === "TABLE"
         && element.table?.overflowPolicy === "LANDSCAPE";
-      const landscapePrintable = (def.page.size === "A5" ? 210
-        : def.page.size === "LETTER" ? 279 : 297)
+      const landscapePrintable = (PAGE_MM[def.page.size]?.[1] ?? 297)
         - def.page.margins.left.value - def.page.margins.right.value;
       if (element.x.value + element.width.value > printable + 0.5
         && !(landscapeTable
@@ -3219,8 +3219,7 @@ export function validateLocal(
         }
         // Shared solver (mirror of server): hidden/dynamic/flex/shrink
         // and overflow policy decide fit, never a silent cut.
-        const landscapeUsable = (def.page.size === "A5" ? 210
-          : def.page.size === "LETTER" ? 279 : 297)
+        const landscapeUsable = (PAGE_MM[def.page.size]?.[1] ?? 297)
           - def.page.margins.left.value - def.page.margins.right.value
           - element.x.value;
         const layout = solveTableLayout(element, allDatasetFields(def),
@@ -3538,10 +3537,24 @@ export function validateLocal(
           }
           break;
         case "HYPERLINK": {
-          // Mirror server fence: http/https/mailto allowlist,
-          // host with TLD, no userinfo, port <= 65535;
-          // javascript:/data:/file: fail closed before save.
-          if (hyperlinkUrlIssue(element.hyperlink?.url)) {
+          // Mirror server fence (PARITY28-A+E): exactly one
+          // target — internal anchor key, or external url on
+          // the http/https/mailto allowlist (host with TLD, no
+          // userinfo, port <= 65535); javascript:/data:/file:
+          // and url+anchor together fail closed before save.
+          const anchor = element.hyperlink?.anchor;
+          const url = element.hyperlink?.url;
+          if (anchor && url) {
+            issues.push({ code: "HYPERLINK_ANCHOR", severity: "error",
+              ...at, property: "hyperlink",
+              message: modelT("reportDesigner.validateHyperlinkUrl") });
+          } else if (anchor) {
+            if (!/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(anchor)) {
+              issues.push({ code: "HYPERLINK_ANCHOR", severity: "error",
+                ...at, property: "hyperlink",
+                message: modelT("reportDesigner.validateHyperlinkUrl") });
+            }
+          } else if (hyperlinkUrlIssue(url)) {
             issues.push({ code: "HYPERLINK_URL", severity: "error", ...at,
               property: "hyperlink",
               message: modelT("reportDesigner.validateHyperlinkUrl") });
