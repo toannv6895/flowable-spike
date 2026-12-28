@@ -2568,8 +2568,12 @@ textarea[aria-invalid="true"] { border-color: var(--danger, #c0392b); }
 .work-list-footer{position:sticky;bottom:0;z-index:3}
 .work-no-form{max-width:none;width:100%;box-sizing:border-box}
 .work-detail-card{min-height:320px}
-.ant-message{top:auto!important;bottom:24px;right:24px;left:auto!important;transform:none!important}
-.ant-message .ant-message-notice{text-align:right}
+/* Toast: KHÔNG override vị trí holder .ant-message/.ant-notification.
+   antd 6 holder fixed height:100vh, placement class đặt top/bottom;
+   override top:auto!important + bottom thường thua specificity
+   bottom:auto của placement -> holder rơi static position sau shell
+   100vh, toast dưới viewport (QA28 DES-1). Vị trí qua
+   message.config top:72 trong components/ui.tsx. */
 .work-list-search .ant-input-clear-icon{width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;font-size:14px}
 @media (max-width:900px){
   .work-listcards{max-height:34vh}
@@ -3392,8 +3396,9 @@ button.hub-chip.selected{background:var(--ds-primary);border-color:var(--ds-prim
   max-height: var(--lifecycle-add-menu-max, min(62vh, calc(100dvh - 24px)));
 }
 @media (max-width:640px) {
-  .ant-notification { top:auto !important; bottom:16px; right:16px !important;
-    left:16px !important; width:auto !important; max-width:calc(100vw - 32px); }
+  /* Không đặt vị trí holder .ant-notification (cùng cơ chế QA28 DES-1:
+     top:auto!important + bottom thua placement -> dưới viewport);
+     chỉ co notice trong bề ngang màn hình hẹp. */
   .ant-notification-notice { width:auto !important; max-width:calc(100vw - 32px);
     box-sizing:border-box; overflow-wrap:anywhere; }
 }
