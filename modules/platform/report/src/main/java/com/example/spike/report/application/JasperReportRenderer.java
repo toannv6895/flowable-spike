@@ -1009,7 +1009,7 @@ public final class JasperReportRenderer {
         // detail rows move with the closing, no row is lost
         // or duplicated, and reports without the orphan keep
         // their original pagination byte-for-byte.
-        boolean orphan = summaryOrphaned(filled.print());
+        boolean orphan = summaryOrphaned(definition, filled.print());
         // QA28-B-1 boundary: when exactly one detail row
         // spills to the last page, Jasper has already counted
         // it at column-header evaluation, so the summary-only
@@ -1037,7 +1037,7 @@ public final class JasperReportRenderer {
                 parameters, draftSample, format, subreports,
                 sampleSource, depth, retryChain, maskedFieldKeys,
                 tables);
-        if ((!summaryOrphaned(retry.print())
+        if ((!summaryOrphaned(definition, retry.print())
                         && !repeatHeaderMissing(definition,
                                 retry.print()))
                 || retry.print().getPages().size()
@@ -1054,25 +1054,49 @@ public final class JasperReportRenderer {
     }
 
     /** Last page carries authored summary/footer elements but
-     *  no detail row: the closing is orphaned. */
-    private static boolean summaryOrphaned(JasperPrint print) {
+     *  no detail row: the closing is orphaned. Print keys are
+     *  the authored element keys since PARITY28-C (TOC anchor
+     *  lookup), so summary membership comes from the
+     *  definition, not only the legacy "summary:" tag. */
+    private static boolean summaryOrphaned(
+            Map<String, Object> definition, JasperPrint print) {
         if (print == null || print.getPages().size() < 2) {
             return false;
+        }
+        java.util.Set<String> summaryKeys = new java.util.HashSet<>();
+        if (definition != null
+                && definition.get("bands") instanceof List<?> bands) {
+            for (Object rawBand : bands) {
+                if (rawBand instanceof Map<?, ?> band
+                        && "SUMMARY".equals(
+                                String.valueOf(band.get("type")))
+                        && band.get("elements")
+                                instanceof List<?> elements) {
+                    for (Object rawElement : elements) {
+                        if (rawElement instanceof Map<?, ?> element
+                                && element.get("key") != null) {
+                            summaryKeys.add(String.valueOf(
+                                    element.get("key")));
+                        }
+                    }
+                }
+            }
         }
         java.util.List<JRPrintElement> last = print.getPages()
                 .get(print.getPages().size() - 1).getElements();
         boolean[] flags = new boolean[2];
-        collectOrphanFlags(last, flags);
+        collectOrphanFlags(last, flags, summaryKeys);
         return flags[0] && !flags[1];
     }
 
     private static void collectOrphanFlags(
             java.util.List<JRPrintElement> elements,
-            boolean[] flags) {
+            boolean[] flags, java.util.Set<String> summaryKeys) {
         for (JRPrintElement element : elements) {
             String key = element.getKey();
             if (key != null && (key.startsWith("summary:")
-                    || key.startsWith("tfooter:"))) {
+                    || key.startsWith("tfooter:")
+                    || summaryKeys.contains(key))) {
                 flags[0] = true;
             }
             if (key != null && (key.startsWith("detail:")
@@ -1080,7 +1104,7 @@ public final class JasperReportRenderer {
                 flags[1] = true;
             }
             if (element instanceof JRPrintFrame frame) {
-                collectOrphanFlags(frame.getElements(), flags);
+                collectOrphanFlags(frame.getElements(), flags, summaryKeys);
             }
         }
     }
