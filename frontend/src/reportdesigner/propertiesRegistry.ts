@@ -117,6 +117,10 @@ export const PROPERTY_OWNERS: { key: string; owner: string }[] = [
   { key: "table.columnsAndGroups", owner: "table-level-table" },
   { key: "table.addTotal", owner: "table-level-table" },
   { key: "element.printWhen", owner: "advanced" },
+  { key: "image.sizing", owner: "content" },
+  { key: "image.keepRatio", owner: "content" },
+  { key: "image.alignInFrame", owner: "content" },
+  { key: "image.altText", owner: "advanced" },
 ];
 
 /** Elements whose printed output is text: font/align/underline

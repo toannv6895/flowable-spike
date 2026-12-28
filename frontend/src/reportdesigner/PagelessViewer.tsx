@@ -35,6 +35,7 @@ import {
 import { formatDecimalPattern } from "./decimal";
 import type { Expression } from "./reportTypes";
 import {
+  lengthMm,
   mm, printableWidthMm, reportFontCss, tableBorderCss, tableCellCss,
   tableStyleOf,
   type DatasetField, type ReportBand, type ReportDefinition,
@@ -1069,13 +1070,22 @@ export default function PagelessViewer({ value, parameters = {},
         // Inline PNG/JPEG/GIF only (reportMedia gate, mirror of
         // the print renderer): URL images are never fetched.
         return (
-          <ReportImage value={raw}
-            label={t('reportPanels.pagelessImage')}
-            fallback={(
-              <div className="rd-pl-image">
-                <PictureOutlined aria-hidden /> {t('reportPanels.pagelessImage')}
-              </div>
-            )} />
+          <div className="rd-pl-image-frame" style={{
+            width: `${lengthMm(element.width)}mm`,
+            height: `${lengthMm(element.height)}mm`,
+          }}>
+            <ReportImage value={raw}
+              sizing={element.image?.sizing}
+              alignH={element.image?.alignH}
+              alignV={element.image?.alignV}
+              altText={element.image?.altText}
+              label={t('reportPanels.pagelessImage')}
+              fallback={(
+                <div className="rd-pl-image">
+                  <PictureOutlined aria-hidden /> {t('reportPanels.pagelessImage')}
+                </div>
+              )} />
+          </div>
         );
       }
       case "DATE_TIME": {

@@ -1506,10 +1506,38 @@ public final class JasperDesignCompiler {
                 }
             }
             case "TABLE" -> addTableColumns(ctx, group, element);
-            case "IMAGE" -> group.accept(imageElement(ctx, element, x, y, width, height,
-                    style, DOMAIN + "ReportImageSource.toRenderable("
-                            + compileExpr(map(element.get("expression"))) + ")",
-                    ScaleImageEnum.RETAIN_SHAPE));
+            case "IMAGE" -> {
+                // Paired C5 F-C5-1: authored sizing/align/alt.
+                // FIT_PROPORTIONAL (default, legacy behaviour) is
+                // RETAIN_SHAPE letterboxed at the alignment;
+                // STRETCH fills the frame; CLIP keeps natural
+                // size; FIT covers keeping ratio via a crop to
+                // the frame aspect, then fills without distortion.
+                Map<String, Object> imageProps = map(element.get("image"));
+                String sizing = str(imageProps.get("sizing")) == null
+                        ? "FIT_PROPORTIONAL"
+                        : str(imageProps.get("sizing"));
+                String alignH = str(imageProps.get("alignH")) == null
+                        ? "CENTER" : str(imageProps.get("alignH"));
+                String alignV = str(imageProps.get("alignV")) == null
+                        ? "MIDDLE" : str(imageProps.get("alignV"));
+                ScaleImageEnum scale = switch (sizing) {
+                    case "STRETCH", "FIT" -> ScaleImageEnum.FILL_FRAME;
+                    case "CLIP" -> ScaleImageEnum.CLIP;
+                    default -> ScaleImageEnum.RETAIN_SHAPE;
+                };
+                String compiled = compileExpr(
+                        map(element.get("expression")));
+                String expressionText = "FIT".equals(sizing)
+                        ? DOMAIN + "ReportImageSource.coverCropped("
+                                + compiled + ", " + width + ", " + height
+                                + ", \"" + alignH + "\", \"" + alignV + "\")"
+                        : DOMAIN + "ReportImageSource.toRenderable("
+                                + compiled + ")";
+                group.accept(imageElement(ctx, element, x, y, width,
+                        height, style, expressionText, scale,
+                        alignH, alignV, str(imageProps.get("altText"))));
+            }
             case "BARCODE", "QR_CODE" -> {
                 Map<String, Object> barcode = map(element.get("barcode"));
                 String symbology = str(barcode.get("symbology")) == null
@@ -1686,11 +1714,39 @@ public final class JasperDesignCompiler {
                                        int x, int y, int width, int height,
                                        String style, String expressionText,
                                        ScaleImageEnum scale) {
+        return imageElement(ctx, element, x, y, width, height, style,
+                expressionText, scale, "CENTER", "MIDDLE", null);
+    }
+
+    private JRDesignImage imageElement(Ctx ctx, Map<String, Object> element,
+                                       int x, int y, int width, int height,
+                                       String style, String expressionText,
+                                       ScaleImageEnum scale, String alignH,
+                                       String alignV, String altText) {
         JRDesignImage image = new JRDesignImage(ctx.design());
         image.setExpression(expression(expressionText));
         image.setScaleImage(scale);
-        image.setHorizontalImageAlign(HorizontalImageAlignEnum.CENTER);
-        image.setVerticalImageAlign(VerticalImageAlignEnum.MIDDLE);
+        image.setHorizontalImageAlign(switch (
+                alignH == null ? "CENTER" : alignH) {
+            case "LEFT" -> HorizontalImageAlignEnum.LEFT;
+            case "RIGHT" -> HorizontalImageAlignEnum.RIGHT;
+            default -> HorizontalImageAlignEnum.CENTER;
+        });
+        image.setVerticalImageAlign(switch (
+                alignV == null ? "MIDDLE" : alignV) {
+            case "TOP" -> VerticalImageAlignEnum.TOP;
+            case "BOTTOM" -> VerticalImageAlignEnum.BOTTOM;
+            default -> VerticalImageAlignEnum.MIDDLE;
+        });
+        // JasperReports 7.1.1 core has no alt-text attribute on
+        // JRImage; carry the authored accessible name as an
+        // element property so JRXML export/import round-trips it
+        // and HTML/Pageless renderers use the same value as img
+        // alt. Tagged-PDF alt is not claimed.
+        if (altText != null && !altText.isBlank()) {
+            image.getPropertiesMap().setProperty(
+                    "report.image.altText", altText);
+        }
         image.setOnErrorType(OnErrorTypeEnum.ERROR);
         place(image, x, y, width, height, style, element);
         return image;

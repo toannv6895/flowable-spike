@@ -168,6 +168,8 @@ export function defaultElement(
       return {
         ...base, width: w(40), height: mm(30),
         expression: imageField ? fieldExpr(imageField) : undefined,
+        image: { sizing: "FIT_PROPORTIONAL", alignH: "CENTER",
+          alignV: "MIDDLE" },
       };
     }
     case "LINE":
@@ -2970,6 +2972,57 @@ const ENGINE_LABEL_KEYS: Record<TableEngine, ModelMessageKey> = {
   DYNAMICJASPER: "reportDesigner.engineDynamicJasper",
 };
 
+/** Paired C5 F-C5-2 mirror of server ReportLiteralOnly:
+ * fail-closed — any field reference, placeholder, group or
+ * data-bound element means the report needs a dataset. */
+const LITERAL_DATA_BOUND = new Set([
+  "FIELD", "TABLE", "MATRIX", "CROSSTAB", "CHART", "SPARKLINE",
+  "MAP", "SUBREPORT", "SPI",
+]);
+
+function expressionUsesField(
+  expr: Expression | undefined,
+): boolean {
+  if (!expr) return false;
+  if (expr.kind === "FIELD") return true;
+  return (expr.args ?? []).some(expressionUsesField);
+}
+
+function elementIsLiteral(element: ReportElement): boolean {
+  if (LITERAL_DATA_BOUND.has(element.type)) return false;
+  if (expressionUsesField(element.expression)
+      || expressionUsesField(element.printWhen)
+      || expressionUsesField(element.conditionalStyle?.expression)) {
+    return false;
+  }
+  if (element.text && placeholderFields(element.text).length > 0) {
+    return false;
+  }
+  if (element.checkbox?.label
+      && placeholderFields(element.checkbox.label).length > 0) {
+    return false;
+  }
+  const children = [
+    ...(element.container?.children ?? []),
+    ...(element.container?.elements ?? []),
+  ];
+  return children.every(elementIsLiteral);
+}
+
+export function isLiteralOnlyReport(def: ReportDefinition): boolean {
+  const dataset = def.dataset;
+  if (!dataset || dataset.sourceKey) return false;
+  if (dataset.fields.length > 0 || dataset.detail
+      || (dataset.sort ?? []).length > 0
+      || (dataset.filters ?? []).length > 0) return false;
+  if ((def.groups ?? []).length > 0) return false;
+  if ((def.variables ?? []).some(
+      (v) => expressionUsesField(v.expression))) return false;
+  return def.bands.every((band) =>
+    !expressionUsesField(band.printWhen)
+    && band.elements.every(elementIsLiteral));
+}
+
 export type LocalIssue = {
   code: string;
   message: string;
@@ -2995,11 +3048,21 @@ export function validateLocal(
     issues.push({ code: "DETAIL_COUNT", severity: "error",
       message: modelT("reportDesigner.validateDetailCount") });
   }
-  if (!def.dataset.sourceKey) {
+  // Paired C5 F-C5-2: literal-only reports (static text/logo/
+  // codes, no field anywhere) need no source; mirror of the
+  // server ReportLiteralOnly predicate. Anything data-bound
+  // keeps both hard errors.
+  const literalOnly = isLiteralOnlyReport(def);
+  if (literalOnly) {
+    issues.push({ code: "DATASET_LITERAL_ONLY", severity: "warning",
+      message: modelT("reportDesigner.validateLiteralOnly"),
+      property: "dataset" });
+  }
+  if (!def.dataset.sourceKey && !literalOnly) {
     issues.push({ code: "DATASET_SOURCE", severity: "error",
       message: modelT("reportDesigner.validateDatasetSource"), property: "dataset" });
   }
-  if (def.dataset.fields.length === 0) {
+  if (def.dataset.fields.length === 0 && !literalOnly) {
     issues.push({ code: "DATASET_FIELDS", severity: "error",
       message: modelT("reportDesigner.validateDatasetFields"), property: "dataset" });
   }

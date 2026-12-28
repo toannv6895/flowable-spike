@@ -94,7 +94,7 @@ public final class ReportDefinitionValidator {
     private static final Map<String, Set<String>> TYPE_PROPS = Map.ofEntries(
             Map.entry("TEXT", Set.of("text", "align")),
             Map.entry("FIELD", Set.of("expression", "format", "align")),
-            Map.entry("IMAGE", Set.of("expression")),
+            Map.entry("IMAGE", Set.of("expression", "image")),
             Map.entry("TABLE", Set.of("table")),
             Map.entry("CHART", Set.of("chart")),
             Map.entry("BARCODE", Set.of("expression", "barcode")),
@@ -161,6 +161,7 @@ public final class ReportDefinitionValidator {
         List<Map<String, Object>> datasetFields = List.of();
         final Set<String> sensitiveFields = new HashSet<>();
         boolean draftSample;
+        boolean literalOnly;
         String definitionKey;
         int subreports;
 
@@ -255,6 +256,7 @@ public final class ReportDefinitionValidator {
                     "Kiểu chữ không thuộc danh sách phông đóng gói cho phép");
         }
         validatePermissions(ctx, definition.get("permissions"));
+        ctx.literalOnly = ReportLiteralOnly.isLiteralOnly(definition);
         validateDataset(ctx, map(definition.get("dataset")));
         validateParameters(ctx, list(definition.get("parameters")));
         List<Map<String, Object>> groups = list(definition.get("groups"));
@@ -592,13 +594,19 @@ public final class ReportDefinitionValidator {
                     "Loại nguồn dữ liệu không thuộc danh sách cho phép");
         }
         String sourceKey = str(dataset.get("sourceKey"));
-        if ((!ctx.draftSample
+        // Paired C5 F-C5-2: a literal-only report (static text /
+        // logo / literal codes, no field anywhere) needs no
+        // source; every other definition keeps the hard gate.
+        // A URL/query sourceKey is refused either way.
+        if ((!ctx.draftSample && !ctx.literalOnly
                     && (sourceKey == null || sourceKey.isBlank()))
                 || (sourceKey != null
                     && (sourceKey.contains("://")
                         || sourceKey.contains(";")))) {
             ctx.error("REPORT_DATASET_SOURCE_KEY", "$.dataset.sourceKey",
-                    "Nguồn dữ liệu phải là khoá đã đăng ký, không phải URL hay truy vấn");
+                    sourceKey == null || sourceKey.isBlank()
+                            ? "Báo cáo dùng trường dữ liệu, bảng hoặc biểu đồ nên phải chọn nguồn dữ liệu; báo cáo chỉ gồm nội dung cố định (chữ, logo, mã) thì không cần nguồn"
+                            : "Nguồn dữ liệu phải là khoá đã đăng ký, không phải URL hay truy vấn");
         }
         collectKeys(ctx, list(dataset.get("fields")), "$.dataset.fields", ctx.fields);
         ctx.datasetFields = list(dataset.get("fields"));
@@ -615,7 +623,7 @@ public final class ReportDefinitionValidator {
             }
             validateFieldSource(ctx, field, "$.dataset.fields");
         }
-        if (ctx.fields.isEmpty()) {
+        if (ctx.fields.isEmpty() && !ctx.literalOnly) {
             ctx.error("REPORT_DATASET_FIELDS", "$.dataset.fields", "Nguồn dữ liệu chưa khai trường nào");
         }
         validateDetail(ctx, dataset);
@@ -1521,6 +1529,7 @@ public final class ReportDefinitionValidator {
     }
 
     private void validateImage(Ctx ctx, Map<String, Object> element, String path) {
+        validateImageProps(ctx, element, path);
         Map<String, Object> expression = map(element.get("expression"));
         if (expression == null) {
             ctx.error("REPORT_IMAGE_SOURCE", path + ".expression",
@@ -1542,6 +1551,48 @@ public final class ReportDefinitionValidator {
         if (refType != null && !typeOk) {
             ctx.error("REPORT_IMAGE_SOURCE", path + ".expression",
                     "Trường/tham số ảnh phải có kiểu IMAGE_REF hoặc STRING");
+        }
+    }
+
+    /** Paired C5 F-C5-1: sizing/align/alt props, fail-closed enums. */
+    private void validateImageProps(Ctx ctx, Map<String, Object> element,
+                                    String path) {
+        if (!element.containsKey("image")) {
+            return;
+        }
+        Map<String, Object> props = map(element.get("image"));
+        if (props == null) {
+            ctx.error("REPORT_IMAGE_PROPS", path + ".image",
+                    "Cấu hình ảnh phải là đối tượng");
+            return;
+        }
+        checkUnknownKeys(ctx, props,
+                Set.of("sizing", "alignH", "alignV", "altText"),
+                path + ".image", "REPORT_IMAGE_PROPS");
+        String sizing = str(props.get("sizing"));
+        if (sizing != null && !Set.of("FIT", "FIT_PROPORTIONAL",
+                "STRETCH", "CLIP").contains(sizing)) {
+            ctx.error("REPORT_IMAGE_PROPS", path + ".image.sizing",
+                    "Cách vừa khung ảnh không thuộc danh sách cho phép");
+        }
+        String alignH = str(props.get("alignH"));
+        if (alignH != null
+                && !Set.of("LEFT", "CENTER", "RIGHT").contains(alignH)) {
+            ctx.error("REPORT_IMAGE_PROPS", path + ".image.alignH",
+                    "Căn ngang trong khung không thuộc danh sách cho phép");
+        }
+        String alignV = str(props.get("alignV"));
+        if (alignV != null
+                && !Set.of("TOP", "MIDDLE", "BOTTOM").contains(alignV)) {
+            ctx.error("REPORT_IMAGE_PROPS", path + ".image.alignV",
+                    "Căn dọc trong khung không thuộc danh sách cho phép");
+        }
+        Object alt = props.get("altText");
+        if (alt != null && (!(alt instanceof String text)
+                || text.length() > 300
+                || text.chars().anyMatch(ch -> ch < 0x20))) {
+            ctx.error("REPORT_IMAGE_PROPS", path + ".image.altText",
+                    "Chữ thay thế ảnh tối đa 300 ký tự, không chứa ký tự điều khiển");
         }
     }
 

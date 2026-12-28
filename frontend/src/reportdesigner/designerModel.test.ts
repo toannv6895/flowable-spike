@@ -175,7 +175,7 @@ describe("designerModel", () => {
     expect(validateLocal(withTable)).toEqual([]);
   });
 
-  it("flags overflow and missing dataset source with locations, no raw keys", () => {
+  it("flags overflow; static-only report needs no dataset source (C5 F-C5-2)", () => {
     const def = createEmptyReport("x", "X");
     const wide = {
       ...defaultElement("TEXT", def),
@@ -184,7 +184,10 @@ describe("designerModel", () => {
     };
     const issues = validateLocal(addElement(def, "title", wide));
     expect(issues.map((i) => i.code)).toContain("ELEMENT_OVERFLOW");
-    expect(issues.map((i) => i.code)).toContain("DATASET_SOURCE");
+    // Literal-only (text only, no field): no hard dataset
+    // error, just the static-content notice.
+    expect(issues.map((i) => i.code)).not.toContain("DATASET_SOURCE");
+    expect(issues.map((i) => i.code)).toContain("DATASET_LITERAL_ONLY");
     const overflow = issues.find((i) => i.code === "ELEMENT_OVERFLOW");
     expect(overflow?.bandKey).toBe("title");
     expect(overflow?.elementKey).toBe(wide.key);

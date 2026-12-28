@@ -953,6 +953,10 @@ export default function ReportDesigner({
           ? element.expression.value : undefined;
         return (
           <ReportImage value={param?.defaultValue ?? literal}
+            sizing={element.image?.sizing}
+            alignH={element.image?.alignH}
+            alignV={element.image?.alignV}
+            altText={element.image?.altText}
             label={t('reportDesigner.imagePlaceholder')}
             fallback={(
           <span className="rd-placeholder">
@@ -5143,6 +5147,71 @@ export default function ReportDesigner({
                   }} />
               </label>
             )}
+            {primary.type === "IMAGE" && (
+              <>
+                {propRow(t('reportDesigner.imageSizing'), (
+                  <Select size="small" className="rd-grow" disabled={locked}
+                    aria-label={t('reportDesigner.imageSizing')}
+                    value={primary.image?.sizing ?? "FIT_PROPORTIONAL"}
+                    options={[
+                      { value: "FIT_PROPORTIONAL",
+                        label: t('reportDesigner.imageSizingFitProportional') },
+                      { value: "FIT",
+                        label: t('reportDesigner.imageSizingFit') },
+                      { value: "STRETCH",
+                        label: t('reportDesigner.imageSizingStretch') },
+                      { value: "CLIP",
+                        label: t('reportDesigner.imageSizingClip') },
+                    ]}
+                    onChange={(sizing) => patchPrimary({
+                      image: { ...primary.image, sizing },
+                    })} />
+                ))}
+                <label className="rd-switch-row">
+                  <span>{t('reportDesigner.imageKeepRatio')}</span>
+                  <Switch size="small" disabled={locked}
+                    aria-label={t('reportDesigner.imageKeepRatio')}
+                    title={t('reportDesigner.imageKeepRatio')}
+                    checked={primary.image?.sizing !== "STRETCH"}
+                    onChange={(keep) => patchPrimary({
+                      image: { ...primary.image,
+                        sizing: keep ? "FIT_PROPORTIONAL" : "STRETCH" },
+                    })} />
+                </label>
+                {propRow(t('reportDesigner.imageAlignH'), (
+                  <Select size="small" className="rd-grow" disabled={locked}
+                    aria-label={t('reportDesigner.imageAlignH')}
+                    value={primary.image?.alignH ?? "CENTER"}
+                    options={[
+                      { value: "LEFT",
+                        label: t('reportDesigner.imageAlignLeft') },
+                      { value: "CENTER",
+                        label: t('reportDesigner.imageAlignCenter') },
+                      { value: "RIGHT",
+                        label: t('reportDesigner.imageAlignRight') },
+                    ]}
+                    onChange={(alignH) => patchPrimary({
+                      image: { ...primary.image, alignH },
+                    })} />
+                ))}
+                {propRow(t('reportDesigner.imageAlignV'), (
+                  <Select size="small" className="rd-grow" disabled={locked}
+                    aria-label={t('reportDesigner.imageAlignV')}
+                    value={primary.image?.alignV ?? "MIDDLE"}
+                    options={[
+                      { value: "TOP",
+                        label: t('reportDesigner.imageAlignTop') },
+                      { value: "MIDDLE",
+                        label: t('reportDesigner.imageAlignMiddle') },
+                      { value: "BOTTOM",
+                        label: t('reportDesigner.imageAlignBottom') },
+                    ]}
+                    onChange={(alignV) => patchPrimary({
+                      image: { ...primary.image, alignV },
+                    })} />
+                ))}
+              </>
+            )}
             {primary.type === "SPI" && (
               <>
                 {propRow(t('reportDesigner.amountWordsField'), (
@@ -6374,6 +6443,17 @@ export default function ReportDesigner({
       )}
       <PropSection id="advanced" searching={searching} query={propQuery}
         title={t('reportDesigner.advanced')}>
+        {primary.type === "IMAGE" && propRow(
+          t('reportDesigner.imageAltText'), (
+          <Input size="small" className="rd-grow" disabled={locked}
+            aria-label={t('reportDesigner.imageAltText')}
+            placeholder={t('reportDesigner.imageAltTextPlaceholder')}
+            maxLength={300}
+            value={primary.image?.altText ?? ""}
+            onChange={(e) => patchPrimary({
+              image: { ...primary.image, altText: e.target.value },
+            }, `image-alt:${primary.key}`)} />
+        ))}
         {expressionRow(t('reportDesigner.printWhen'), primary.printWhen,
           (expr) => patchPrimary({ printWhen: expr }))}
         {propRow(t('reportDesigner.layerOrder'), (

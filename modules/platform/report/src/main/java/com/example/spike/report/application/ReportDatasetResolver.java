@@ -17,6 +17,7 @@ import java.util.regex.Pattern;
 import com.example.spike.report.domain.ReportParameterPolicy;
 import com.example.spike.report.domain.ReportGroupMerge;
 import com.example.spike.report.domain.ReportExpressionEvaluator;
+import com.example.spike.report.domain.ReportLiteralOnly;
 import com.example.spike.report.domain.ReportTableSemantics;
 
 import com.example.spike.recordmodel.api.FieldDef;
@@ -324,6 +325,12 @@ public final class ReportDatasetResolver {
 
     private void authorizeExportDataset(ActorContext actor,
             Map<String, Object> definition) {
+        // Paired C5 F-C5-2: literal-only carries no record data,
+        // so there is no dataset EXPORT grant to consult. Report
+        // ACL (checked by the caller) still applies.
+        if (ReportLiteralOnly.isLiteralOnly(definition)) {
+            return;
+        }
         Map<String, Object> dataset = dataset(definition);
         String sourceType = String.valueOf(dataset.get("sourceType"));
         String sourceKey = String.valueOf(dataset.get("sourceKey"));
@@ -359,6 +366,14 @@ public final class ReportDatasetResolver {
                             List<ReportParameterPolicy.FilterBinding>
                                     paramFilters,
                             boolean sampleWhenNoExport) {
+        // Paired C5 F-C5-2: literal-only resolves to zero rows
+        // without touching the catalog or any grant; the
+        // compiler prints ALL_SECTIONS_NO_DETAIL. A definition
+        // naming any field never reaches this branch.
+        if (ReportLiteralOnly.isLiteralOnly(definition)) {
+            return new Resolved(List.of(), 0, false, List.of(),
+                    List.of(), "real");
+        }
         Map<String, Object> dataset = dataset(definition);
         String sourceType = String.valueOf(dataset.get("sourceType"));
         String sourceKey = String.valueOf(dataset.get("sourceKey"));
@@ -513,6 +528,12 @@ public final class ReportDatasetResolver {
             Map<String, Object> boundParameters,
             List<ReportParameterPolicy.FilterBinding> paramFilters,
             PageRequest request) {
+        // Paired C5 F-C5-2: literal-only Pageless page is empty;
+        // static bands render from the definition itself.
+        if (ReportLiteralOnly.isLiteralOnly(definition)) {
+            return new PageResult(List.of(), null, 0, List.of(),
+                    List.of(), Map.of(), false, "real", List.of());
+        }
         Map<String, Object> dataset = dataset(definition);
         String sourceType = String.valueOf(dataset.get("sourceType"));
         String sourceKey = String.valueOf(dataset.get("sourceKey"));

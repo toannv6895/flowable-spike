@@ -15,8 +15,9 @@ import { usePublishEditorVersion } from "../components/editorVersion";
 import { useSaveAllRegistration } from "../components/saveAll";
 import ReportDesigner, { type ReportExportFormat } from "./ReportDesigner";
 import {
-  changeDataSource, createEmptyReport, mergeAclEntries,
-  migrateFlowLayout, permissionsFromAclEntries, validateLocal,
+  changeDataSource, createEmptyReport, isLiteralOnlyReport,
+  mergeAclEntries, migrateFlowLayout, permissionsFromAclEntries,
+  validateLocal,
 } from "./designerModel";
 import { sanitizeErrorForUi } from "../api/errorSanitize";
 import {
@@ -355,8 +356,11 @@ export function ReportModelEditor({ identity, model, saveTabId,
       // Chua chon nguon/truong: preview mau (quyen update, rows mau
       // sinh tu truong da khai). Co nguon that: preview du lieu
       // that (quyen view), server resolve + masking.
-      const useSample = !def.dataset.sourceKey
-        || def.dataset.fields.length === 0;
+      // Literal-only (C5 F-C5-2) previews for real: no dataset,
+      // no synthetic rows, no sample watermark.
+      const useSample = !isLiteralOnlyReport(def)
+        && (!def.dataset.sourceKey
+          || def.dataset.fields.length === 0);
       const sampleRows = useSample
         ? [0, 1, 2].map((row) => Object.fromEntries(
           def.dataset.fields.map((f) => [f.key, sampleValue(f, row)])))

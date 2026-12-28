@@ -7,6 +7,10 @@ import {
 
 export type Length = { value: number; unit: "mm" | "pt" };
 
+export function lengthMm(length: Length): number {
+  return length.unit === "pt" ? length.value * 25.4 / 72 : length.value;
+}
+
 export type Expression = {
   kind: "LITERAL" | "PARAMETER" | "FIELD" | "VARIABLE" | "FUNCTION" | "BINARY" | "CONDITIONAL";
   ref?: string;
@@ -100,6 +104,24 @@ export type ChartProps = {
   /** Series split (stacked/time-series/scatter legend). */
   seriesExpression?: Expression;
   title?: string;
+};
+
+/** Paired C5 F-C5-1: how an image sits inside its frame.
+ * FIT_PROPORTIONAL (default) keeps the ratio letterboxed;
+ * FIT covers the frame keeping the ratio and crops overflow;
+ * STRETCH fills the frame ignoring the ratio; CLIP keeps the
+ * natural size and crops. alignH/alignV position the image in
+ * the frame; altText is the accessible name. */
+export type ImageSizing =
+  | "FIT" | "FIT_PROPORTIONAL" | "STRETCH" | "CLIP";
+export const IMAGE_SIZINGS: ImageSizing[] = [
+  "FIT_PROPORTIONAL", "FIT", "STRETCH", "CLIP",
+];
+export type ImageProps = {
+  sizing?: ImageSizing;
+  alignH?: "LEFT" | "CENTER" | "RIGHT";
+  alignV?: "TOP" | "MIDDLE" | "BOTTOM";
+  altText?: string;
 };
 
 export type BarcodeProps = {
@@ -530,6 +552,7 @@ export type ReportElement = {
   table?: TableProps;
   chart?: ChartProps;
   barcode?: BarcodeProps;
+  image?: ImageProps;
   matrix?: MatrixProps;
   crosstab?: CrosstabProps;
   spi?: SpiProps;

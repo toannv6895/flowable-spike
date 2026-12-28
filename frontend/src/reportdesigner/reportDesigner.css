@@ -1528,7 +1528,9 @@ button.rd-field:disabled { cursor: default; opacity: .65; }
 .rd-pl-map-list li { display: flex; justify-content: space-between; gap: 16px; padding: 4px 0; border-bottom: 1px solid var(--ds-border-subtle); }
 .rd-pl-toc { margin: 6px 0; padding-left: 20px; line-height: 1.7; }
 .rd-pl-container { border: 1px solid var(--ds-border-mid); border-radius: var(--ds-radius); padding: 10px 14px; }
-.rd-pl-img { max-width: 320px; max-height: 220px; object-fit: contain; }
+.rd-pl-img { display: block; width: 100%; height: 100%;
+  max-width: 100%; object-fit: contain; }
+.rd-pl-image-frame { max-width: 100%; overflow: hidden; }
 .rd-mock-rich { white-space: pre-wrap; }
 .rd-mock-shape { display: block; width: 100%; height: 100%; border: 1px solid var(--ds-text-muted); box-sizing: border-box; }
 .rd-mock-shape.shape-ellipse { border-radius: 50%; }
