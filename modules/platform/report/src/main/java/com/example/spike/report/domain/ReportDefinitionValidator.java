@@ -318,6 +318,14 @@ public final class ReportDefinitionValidator {
                         str(table.get("engine")))) {
                     continue;
                 }
+                // PARITY28-B: own-dataset/own-group tables
+                // foreign-lower beside the winner; explicit
+                // NATIVE there is honoured, not an error.
+                if (ReportTableSemantics.hasOwnDataset(element)
+                        || ReportTableSemantics
+                                .hasOwnGroups(element)) {
+                    continue;
+                }
                 ctx.error("REPORT_TABLE_ENGINE",
                         "$.bands[" + bi + "].elements[" + ei
                                 + "].table.engine",
