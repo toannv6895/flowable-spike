@@ -1764,10 +1764,20 @@ export function changeDataSource(
   const sortTail = (def.dataset.sort ?? []).filter((s) =>
     available.has(s.field)
     && !groups.some((g) => g.field === s.field));
+  // Every surviving group field heads the sort, keeping its
+  // chosen direction; the 3-key cap only trims the tail, never
+  // a group field — slicing the whole list at 3 with >3 groups
+  // recreated the GROUP_SORT invalid this rebuild exists to fix
+  // (QA28 DES-2).
   const sort = [
-    ...groups.map((g) => ({ field: g.field, direction: "ASC" as const })),
+    ...groups.map((g) => ({
+      field: g.field,
+      direction: (def.dataset.sort ?? [])
+        .find((entry) => entry.field === g.field)?.direction
+        ?? "ASC" as const,
+    })),
     ...sortTail,
-  ].slice(0, 3);
+  ].slice(0, Math.max(3, groups.length));
   const variables = (def.variables ?? []).filter((v) => {
     const ref = v.expression?.kind === "FIELD" ? v.expression.ref : null;
     const ok = (!ref || available.has(ref))

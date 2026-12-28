@@ -75,6 +75,26 @@ export function ReportModelEditor({ identity, model, saveTabId,
   onDirtyChange?: (dirty: boolean) => void;
 }) {
   const [definition, setDefinition] = useState<ReportDefinition | null>(null);
+  // Mirror of the latest definition for async paths (source switch
+  // fetches a catalog first): computing from the ref outside a
+  // setState updater keeps side effects (the dropped-bindings
+  // toast) synchronous and exactly-once — React does not run
+  // updaters synchronously, so reading a value assigned inside an
+  // updater right after setDefinition always sees the stale value
+  // (QA28 DES-1). Every definition write goes through
+  // updateDefinition so the ref can never lag the state.
+  const definitionRef = useRef<ReportDefinition | null>(null);
+  const updateDefinition = useCallback((
+    next: ReportDefinition | null
+      | ((current: ReportDefinition | null) => ReportDefinition | null),
+  ) => {
+    const value = typeof next === "function"
+      ? (next as (current: ReportDefinition | null)
+          => ReportDefinition | null)(definitionRef.current)
+      : next;
+    definitionRef.current = value;
+    setDefinition(value);
+  }, []);
   const [version, setVersion] = useState(model.version);
   const [savedJson, setSavedJson] = useState("");
   const [saving, setSaving] = useState(false);
@@ -119,7 +139,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
         const parsed = migrateFlowLayout(parseReportDefinition(
           full.content, model.refKey, model.name)
           ?? createEmptyReport(model.refKey, model.name));
-        setDefinition(parsed);
+        updateDefinition(parsed);
         setVersion(full.version);
         setSavedJson(JSON.stringify(parsed));
         // Stored ACL is the enforced truth; surface its group
@@ -133,7 +153,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
               const permissions = permissionsFromAclEntries(entries);
               if (!permissions) return;
               const withAcl = { ...parsed, permissions };
-              setDefinition((current) => current
+              updateDefinition((current) => current
                 && JSON.stringify(current) === JSON.stringify(parsed)
                 ? withAcl : current);
               setSavedJson((current) => current
@@ -146,7 +166,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
       .catch((e: unknown) => {
         if (cancelled) return;
         const empty = createEmptyReport(model.refKey, model.name);
-        setDefinition(empty);
+        updateDefinition(empty);
         setSavedJson(JSON.stringify(empty));
         toastApiError(e);
       });
@@ -171,7 +191,8 @@ export function ReportModelEditor({ identity, model, saveTabId,
       })
       .catch(() => undefined);
     return () => { cancelled = true; };
-  }, [identity, model.key, model.type, model.refKey, model.name]);
+  }, [identity, model.key, model.type, model.refKey, model.name,
+    updateDefinition]);
 
   useEffect(() => () => {
     if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
@@ -391,16 +412,18 @@ export function ReportModelEditor({ identity, model, saveTabId,
       const catalog = await fetchReportDataset(identity, sourceKey)
         .catch(() => null);
       const applySource = (fields: DatasetField[]) => {
-        let dropped = 0;
-        setDefinition((current) => {
-          if (!current) return current;
-          const result = changeDataSource(current, sourceKey, fields);
-          dropped = result.dropped;
-          return result.def;
-        });
+        const current = definitionRef.current;
+        if (!current) return;
+        // Compute from the current definition BEFORE setState:
+        // a value assigned inside a setState updater is not yet
+        // set when read after the call, which made this toast
+        // unreachable and the prune silent (QA28 DES-1).
+        const result = changeDataSource(current, sourceKey, fields);
+        updateDefinition(result.def);
         // Pruned bindings are announced, never silent (QA28-E-1).
-        if (dropped > 0) {
-          toastWarning(t('reportPanels.sourceSwitchDropped', [dropped]));
+        if (result.dropped > 0) {
+          toastWarning(
+            t('reportPanels.sourceSwitchDropped', [result.dropped]));
         }
       };
       if (catalog && catalog.length > 0) {
@@ -426,7 +449,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
     } catch (e) {
       toastApiError(e);
     }
-  }, [identity]);
+  }, [identity, updateDefinition]);
 
   const pagelessFeed = useCallback(
     (def: ReportDefinition, parameters: Record<string, unknown>,
@@ -441,7 +464,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
       readOnly={!canUpdate}
       permissionDenied={permissionState.status === "ready" && !canView}
       value={definition}
-      onChange={setDefinition}
+      onChange={updateDefinition}
       onSave={() => void save().catch(() => undefined)}
       onPublish={() => void publish()}
       onLoadVersions={() => fetchReportVersions(identity, definition.key)}
