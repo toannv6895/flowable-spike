@@ -232,8 +232,8 @@ describe("table column operations (slice G)", () => {
       subDatasetLabels: { fields: "Trường", parameters: "Tham số" },
     });
     const rowGroup = nodes.find((n) => n.kind === "rowGroup");
-    expect(rowGroup).toMatchObject({ label: "Khách hàng",
-      detail: "customer" });
+    expect(rowGroup).toMatchObject({ label: "Khách hàng" });
+    expect(rowGroup?.detail).toBeUndefined();
     expect(rowGroup?.readOnly).toBeUndefined();
     const subNodes = nodes.filter((n) => n.readOnly);
     expect(subNodes.map((n) => `${n.kind}:${n.label}`)).toEqual([
@@ -246,8 +246,9 @@ describe("table column operations (slice G)", () => {
       "subDataset:Tham số",
       "subDatasetParameter:Từ ngày",
     ]);
+    // UX28-07: outline shows the business label only, no raw key.
     expect(subNodes.find((n) => n.label === "Thành tiền")?.detail)
-      .toBe("amount · MONEY");
+      .toBeUndefined();
     // Without extra the outline is unchanged (no generated nodes).
     expect(tableOutline(element, {
       header: "Đầu bảng", detail: "Chi tiết",

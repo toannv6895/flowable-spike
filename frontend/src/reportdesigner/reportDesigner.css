@@ -1857,3 +1857,79 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
 .rd-source-panel .ant-space { flex-wrap: wrap; }
 .rd-source-panel textarea { font-family: ui-monospace, monospace;
   font-size: 11px; white-space: pre; }
+
+/* UX28 panel model: collapsible Basic/Advanced sections, toolbar
+   budget, palette label wrap, ghost sample tag, source demoted. */
+.rd-toolbar { overflow-x: hidden; }
+.rd-prop-fold > summary.rd-prop-summary {
+  display: flex; align-items: center; gap: 6px;
+  cursor: pointer; list-style: none; padding: 2px 0;
+}
+.rd-prop-fold > summary::-webkit-details-marker { display: none; }
+.rd-prop-fold > summary::before {
+  content: "›"; flex: none; font-size: 14px; line-height: 1;
+  color: var(--ds-text-muted); transition: transform .12s ease;
+}
+.rd-prop-fold[open] > summary::before { transform: rotate(90deg); }
+.rd-prop-summary-title { flex: 1 1 auto; min-width: 0; }
+.rd-prop-fold-body {
+  display: flex; flex-direction: column; gap: 10px; padding-top: 8px;
+}
+/* Author display above would override the UA rule that hides a
+   closed details body; restore the fold explicitly. */
+.rd-prop-fold:not([open]) > .rd-prop-fold-body { display: none; }
+.rd-prop-sub { border-top: 1px dashed var(--ds-border-subtle);
+  padding-top: 8px; }
+.rd-prop-sub > summary { text-transform: none; letter-spacing: 0;
+  font-size: 12px; }
+.rd-prop-body { gap: 12px; }
+.rd-prop-body.searching .rd-prop-summary { display: flex; }
+.rd-prop-body.searching .rd-prop-section:not(:has(
+  .rd-row, .rd-binding-card, .rd-switch-line,
+  .rd-switch-row:not(.rd-search-hidden))) { display: none; }
+.rd-search-hidden { display: none !important; }
+.rd-prop-body.searching .rd-style-gallery,
+.rd-prop-body.searching .rd-border-presets,
+.rd-prop-body.searching .rd-checks,
+.rd-prop-body.searching .rd-column-picker,
+.rd-prop-body.searching .rd-column-actions { display: none; }
+.rd-prop-empty { display: none; }
+.rd-prop-body.searching:not(:has(
+  .rd-row, .rd-binding-card, .rd-switch-line,
+  .rd-switch-row:not(.rd-search-hidden))) .rd-prop-empty {
+  display: flex;
+}
+.rd-tile { height: auto; min-height: 34px; }
+.rd-tile-label {
+  white-space: normal; overflow: visible; text-overflow: clip;
+  line-height: 1.25; overflow-wrap: break-word;
+}
+.rd-rail-source { margin-top: auto; opacity: .72;
+  border-top: 1px solid var(--ds-border-subtle); border-radius: 0; }
+.rd-detail-ghost { opacity: .3; }
+.rd-ghost-tag {
+  position: absolute; top: -18px; right: 0; padding: 1px 6px;
+  border-radius: 999px; background: var(--ds-surface-2);
+  color: var(--ds-text-muted); font-size: 10px; font-weight: 600;
+}
+.rd-system-fields > summary {
+  cursor: pointer; font-size: 12px; font-weight: 600;
+  color: var(--ds-text-muted); padding: 4px 0;
+}
+
+.rd-prop-body.searching .rd-unit-row,
+.rd-prop-body.searching .rd-grid2,
+.rd-prop-body.searching .rd-column-head,
+.rd-prop-body.searching .rd-column-meta,
+.rd-prop-body.searching .rd-table-level,
+.rd-prop-body.searching .rd-prop-actions { display: none; }
+.rd-prop-body.searching .rd-prop-section:not(:has(
+  .rd-row:not(.rd-search-hidden), .rd-binding-card,
+  .rd-switch-line:not(.rd-search-hidden),
+  .rd-switch-row:not(.rd-search-hidden))) { display: none; }
+.rd-prop-body.searching:not(:has(
+  .rd-row:not(.rd-search-hidden), .rd-binding-card,
+  .rd-switch-line:not(.rd-search-hidden),
+  .rd-switch-row:not(.rd-search-hidden))) .rd-prop-empty {
+  display: flex;
+}

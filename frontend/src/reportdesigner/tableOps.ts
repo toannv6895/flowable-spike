@@ -453,7 +453,9 @@ export function tableOutline(
     rowGroups?: { key: string; label: string; field: string }[];
     /** Generated native subDataset, shown read-only. */
     subDataset?: NativeSubDatasetView | null;
-    subDatasetLabels?: { fields: string; parameters: string };
+    subDatasetLabels?: {
+      fields: string; parameters: string; dataset?: string;
+    };
   },
 ): TableOutlineNode[] {
   const table = element.table;
@@ -507,12 +509,14 @@ export function tableOutline(
   }
   for (const group of extra?.rowGroups ?? []) {
     nodes.push({ kind: "rowGroup", id: `rowGroup:${group.key}`,
-      depth: 0, label: group.label, detail: group.field });
+      depth: 0, label: group.label });
   }
   const sub = extra?.subDataset;
   if (sub) {
     nodes.push({ kind: "subDataset", id: `subDataset:${sub.name}`,
-      depth: 0, label: sub.name, readOnly: true });
+      depth: 0,
+      label: extra?.subDatasetLabels?.dataset ?? sub.name,
+      readOnly: true });
     if (sub.fields.length > 0) {
       nodes.push({ kind: "subDataset",
         id: `subDataset:${sub.name}:fields`, depth: 1,
@@ -522,7 +526,6 @@ export function tableOutline(
         nodes.push({ kind: "subDatasetField",
           id: `subDataset:${sub.name}:field:${field.key}`,
           depth: 2, label: field.label,
-          detail: `${field.key} · ${field.type}`,
           readOnly: true });
       }
     }
@@ -535,7 +538,6 @@ export function tableOutline(
         nodes.push({ kind: "subDatasetParameter",
           id: `subDataset:${sub.name}:parameter:${param.key}`,
           depth: 2, label: param.label,
-          detail: `${param.key} · ${param.type}`,
           readOnly: true });
       }
     }

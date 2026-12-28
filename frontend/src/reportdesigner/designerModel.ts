@@ -263,7 +263,8 @@ export function defaultElement(
     case "GAUGE":
       return {
         ...base, width: w(56), height: mm(40),
-        expression: numberField ? fieldExpr(numberField) : undefined,
+        expression: numberField ? fieldExpr(numberField)
+          : { kind: "LITERAL", value: 0 },
         gauge: { min: 0, max: 100, label: modelT("reportDesigner.gaugeLabel") },
       };
     case "MAP": {
@@ -285,7 +286,8 @@ export function defaultElement(
         !f.sensitive && isCodeLikeField(f.key))?.key;
       return {
         ...base, width: w(64), height: mm(22),
-        expression: codeField ? fieldExpr(codeField) : undefined,
+        expression: codeField ? fieldExpr(codeField)
+          : { kind: "LITERAL", value: "000000000000" },
         barcode: { symbology: "CODE128", showText: true },
       };
     }
@@ -295,7 +297,8 @@ export function defaultElement(
         ?? pickField(def, ["STRING"], firstFieldKey);
       return {
         ...base, width: w(32), height: mm(32),
-        expression: qrField ? fieldExpr(qrField) : undefined,
+        expression: qrField ? fieldExpr(qrField)
+          : { kind: "LITERAL", value: "https://example.com" },
         barcode: { symbology: "QR", showText: false },
       };
     }
@@ -303,7 +306,8 @@ export function defaultElement(
       const boolField = pickField(def, ["BOOLEAN"], firstFieldKey);
       return {
         ...base, width: w(56), height: mm(7),
-        expression: boolField ? fieldExpr(boolField) : undefined,
+        expression: boolField ? fieldExpr(boolField)
+          : { kind: "LITERAL", value: false },
         checkbox: { label: modelT("reportDesigner.seedCheckboxLabel") },
       };
     }
@@ -312,7 +316,8 @@ export function defaultElement(
     case "HYPERLINK":
       return {
         ...base, width: w(64), height: mm(7),
-        text: modelT("reportDesigner.seedViewDetails"), hyperlink: { url: "" },
+        text: modelT("reportDesigner.seedViewDetails"),
+        hyperlink: { url: "https://example.com" },
       };
     case "DATE_TIME": {
       const dateField = def.dataset.fields.find(
@@ -365,11 +370,50 @@ export const AGGREGATE_ELEMENT_TYPES = [
   "SPI",
 ] as const;
 
+/** Free elements that may not share DETAIL with a table: save
+ *  migrates flow rows (table = one row high) and reflows the
+ *  free element into the table viewport, so the validator
+ *  rejects it wherever the canvas placed it (UX28-01). Palette
+ *  placement therefore redirects them like aggregates instead
+ *  of creating an unsaveable state by default. Background
+ *  line/shape/page-break stay exempt. */
+export const DETAIL_TABLE_CLASH_TYPES = [
+  "TEXT", "FIELD", "RICH_TEXT", "SIGNATURE", "HYPERLINK",
+  "DATE_TIME", "PAGE_NUMBER", "CHECKBOX", "CHART", "MATRIX",
+  "CROSSTAB", "IMAGE", "BARCODE", "QR_CODE", "CONTAINER",
+  "SUBREPORT", "MAP", "GAUGE", "SPARKLINE", "TOC", "SPI",
+] as const;
+
 export function placementBandKey(
   def: ReportDefinition, bandKey: string, type: ElementType,
 ): string {
-  if (!(AGGREGATE_ELEMENT_TYPES as readonly string[])
-      .includes(type)) return bandKey;
+  const targetBand = def.bands.find((b) => b.key === bandKey);
+  // Band-restricted types redirect to a legal band instead of
+  // creating a placement hard error by default (UX28-01).
+  if (type === "PAGE_NUMBER"
+      && targetBand?.type !== "PAGE_HEADER"
+      && targetBand?.type !== "PAGE_FOOTER") {
+    return def.bands.find((b) => b.type === "PAGE_FOOTER")?.key
+      ?? def.bands.find((b) => b.type === "PAGE_HEADER")?.key
+      ?? "pageFooter";
+  }
+  if (type === "TABLE" && targetBand?.type !== "DETAIL") {
+    return def.bands.find((b) => b.type === "DETAIL")?.key
+      ?? "detail";
+  }
+  if (type === "PAGE_BREAK" && targetBand
+      && ["DETAIL", "PAGE_HEADER", "PAGE_FOOTER", "NO_DATA"]
+        .includes(targetBand.type)) {
+    return def.bands.find((b) => b.type === "SUMMARY")?.key
+      ?? def.bands.find((b) => b.type === "TITLE")?.key
+      ?? "summary";
+  }
+  const detailTableClash = targetBand?.type === "DETAIL"
+    && (DETAIL_TABLE_CLASH_TYPES as readonly string[]).includes(type)
+    && targetBand.elements.some((e) => e.type === "TABLE");
+  if (!detailTableClash
+      && !(AGGREGATE_ELEMENT_TYPES as readonly string[])
+        .includes(type)) return bandKey;
   const target = def.bands.find((b) => b.key === bandKey);
   if (target && (target.type === "TITLE"
       || target.type === "SUMMARY")) return bandKey;
@@ -399,7 +443,9 @@ export function placementNotice(
     toBandKey,
     fromBandType: def.bands.find((b) => b.key === bandKey)?.type,
     toBandType: def.bands.find((b) => b.key === toBandKey)?.type
-      ?? (toBandKey === "summary" ? "SUMMARY" : undefined),
+      ?? (toBandKey === "summary" ? "SUMMARY"
+        : toBandKey === "pageFooter" ? "PAGE_FOOTER"
+        : toBandKey === "detail" ? "DETAIL" : undefined),
   };
 }
 
@@ -412,7 +458,10 @@ export function addElement(
   const withBand = def.bands.some((b) => b.key === placedBandKey)
     ? def
     : orderBands({ ...def, bands: [...def.bands, {
-        key: placedBandKey, type: "SUMMARY" as const,
+        key: placedBandKey,
+        type: (placedBandKey === "pageFooter" ? "PAGE_FOOTER"
+          : placedBandKey === "detail" ? "DETAIL"
+          : "SUMMARY") as ReportBand["type"],
         height: mm(12), elements: [],
       }] });
   return mapBand(withBand, placedBandKey, (b) => {
@@ -446,6 +495,29 @@ export function addElement(
       elements: [...b.elements, placed],
     };
   });
+}
+
+/** Placeholder shown until the user uploads a logo or binds an
+ *  image field: a plain light-grey block. Without it a palette
+ *  IMAGE with no IMAGE_REF field was a hard error by default
+ *  and the element vanished on reload (UX28-01). */
+export const PLACEHOLDER_IMAGE_DATA_URI =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2"
+  + "AAAAFklEQVR4nGN49OIDSYhhVMOohuGrAQADs7off3cyqwAAAABJRU5ErkJggg==";
+
+/** Palette add path: placement redirect + saveable defaults.
+ *  An unbound IMAGE gets the placeholder as a static parameter
+ *  (same mechanism as logo upload); the designer notices the
+ *  user to replace it. Every other add path (paste, duplicate)
+ *  already carries a binding and uses addElement directly. */
+export function addPaletteElement(
+  def: ReportDefinition, bandKey: string, element: ReportElement,
+): ReportDefinition {
+  const next = addElement(def, bandKey, element);
+  if (element.type !== "IMAGE" || element.expression) return next;
+  const placedBand = placementBandKey(def, bandKey, element.type);
+  return setStaticImage(next, placedBand, element.key,
+    PLACEHOLDER_IMAGE_DATA_URI);
 }
 
 export function removeElement(

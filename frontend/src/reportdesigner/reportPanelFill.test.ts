@@ -53,9 +53,9 @@ describe("report designer UI Gate 2026-12-25", () => {
     expect(tsx).toContain("mode === \"design\" && !permissionDenied");
     expect(tsx).toContain("const rightPanel = permissionDenied ? null");
   });
-  it("một cột thuộc tính trừ bảng (tab không còn giả)", () => {
-    expect(tsx).toContain(
-      "const leafText = !primary || primary.type !== \"TABLE\"");
+  it("một mô hình section gập cho mọi element, không tab riêng bảng", () => {
+    expect(tsx).toContain("<PropSection id=\"content\"");
+    expect(tsx).not.toContain("propTab");
   });
   it("preview không panel phải; tham số ở thanh gọn trên canvas", () => {
     expect(tsx).toContain('mode === "preview" ? null');

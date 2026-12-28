@@ -99,7 +99,9 @@ describe("S11 designer silent", () => {
   it("default binding never wrong type", () => {
     const def = invoice(); // no IMAGE_REF / BOOLEAN
     expect(defaultElement("IMAGE", def).expression).toBeUndefined();
-    expect(defaultElement("CHECKBOX", def).expression).toBeUndefined();
+    // UX28-01: saveable literal placeholder, not a wrong-type ref.
+    expect(defaultElement("CHECKBOX", def).expression)
+      .toEqual({ kind: "LITERAL", value: false });
     const withTypes = defWith([
       { key: "photo", label: "Photo", type: "IMAGE_REF" },
       { key: "paid", label: "Paid", type: "BOOLEAN" },
@@ -116,7 +118,8 @@ describe("S11 designer silent", () => {
       { key: "customer", label: "C", type: "STRING" },
       { key: "amount", label: "A", type: "MONEY" },
     ]);
-    expect(defaultElement("BARCODE", noCode).expression).toBeUndefined();
+    expect(defaultElement("BARCODE", noCode).expression?.kind)
+      .toBe("LITERAL");
     expect(defaultElement("QR_CODE", noCode).expression?.ref)
       .toBe("customer");
     // MAP never guesses coordinates from first numbers

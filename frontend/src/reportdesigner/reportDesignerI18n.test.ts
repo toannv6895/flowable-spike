@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { messages } from "../i18n/messages";
 import { designerMessages } from "./messages/designerMessages";
@@ -31,10 +31,20 @@ describe("report designer i18n", () => {
     }
   });
 
-  it("mọi key dùng trong ReportDesigner.tsx có trong fragment và ngược lại", () => {
+  it("mọi key fragment được dùng trong designer và ngược lại", () => {
+    const files = readdirSync("src/reportdesigner")
+      .filter((f) => /\.tsx?$/.test(f) && !f.includes(".test."));
+    const all = files.map((f) => readFileSync(
+      `src/reportdesigner/${f}`, "utf8")).join("\n");
     const used = new Set(
-      [...tsx.matchAll(/'(reportDesigner\.[A-Za-z0-9]+)'/g)]
+      [...all.matchAll(/'(reportDesigner\.[A-Za-z0-9.]+)'/g)]
         .map((m) => m[1]));
+    // Dynamic system-field labels: systemField.${key}.
+    for (const key of Object.keys(designerMessages.vi)) {
+      if (key.startsWith("reportDesigner.systemField.")) {
+        used.add(key);
+      }
+    }
     expect([...used].sort())
       .toEqual(Object.keys(designerMessages.vi).sort());
   });

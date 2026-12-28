@@ -7,6 +7,7 @@ import type {
   TokenPolicy,
 } from "./reportTypes";
 import { t, useLocale } from "../i18n";
+import { propSearchMatches } from "./propertiesRegistry";
 
 /**
  * PARITY28-B table semantics panel: merge-by-group
@@ -28,13 +29,16 @@ const COND_COLORS = [
 ] as const;
 
 export function TableSemanticsPanel({ value, bandKey, element,
-  locked, emit }: {
+  locked, emit, propQuery = "" }: {
   value: ReportDefinition;
   bandKey: string;
   element: ReportElement;
   locked: boolean;
   emit: (next: ReportDefinition) => void;
+  propQuery?: string;
 }) {
+  const show = (label: string) =>
+    propSearchMatches(label, propQuery);
   useLocale();
   const table = element.table!;
   const columns = table.columns;
@@ -107,7 +111,7 @@ export function TableSemanticsPanel({ value, bandKey, element,
         </div>
       )}
       {/* Merge by group */}
-      <label className="rd-switch-row">
+      <label className={`rd-switch-row${show(t("reportPanels.mergeByGroup")) ? "" : " rd-search-hidden"}`}>
         <span>{t("reportPanels.mergeByGroup")}</span>
         <Switch size="small" disabled={locked || groups.length === 0}
           aria-label={t("reportPanels.mergeByGroup")}
@@ -171,7 +175,7 @@ export function TableSemanticsPanel({ value, bandKey, element,
         </>
       )}
       {/* Carry-forward */}
-      <label className="rd-switch-row">
+      <label className={`rd-switch-row${show(t("reportPanels.carryPageTotal")) ? "" : " rd-search-hidden"}`}>
         <span>{t("reportPanels.carryPageTotal")}</span>
         <Switch size="small" disabled={locked}
           aria-label={t("reportPanels.carryPageTotal")}
@@ -187,7 +191,7 @@ export function TableSemanticsPanel({ value, bandKey, element,
               ? { footerMode: "SUMMARY" as const } : {}),
           })} />
       </label>
-      <label className="rd-switch-row">
+      <label className={`rd-switch-row${show(t("reportPanels.carryBrought")) ? "" : " rd-search-hidden"}`}>
         <span>{t("reportPanels.carryBrought")}</span>
         <Switch size="small" disabled={locked}
           aria-label={t("reportPanels.carryBrought")}

@@ -66,7 +66,7 @@ describe("report designer left panel layout", () => {
 
   it("one shared ScrollCue region per left tab, search pinned", () => {
     expect(tsx.match(/<ScrollCue className="rd-panel-body"/g))
-      .toHaveLength(4);
+      .toHaveLength(5);
     expect(tsx).toContain(
       'className="rd-panel-tools rd-palette-search"');
     expect(tsx).toContain("catalogEntries.length === 0");

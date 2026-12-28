@@ -41,15 +41,27 @@ describe("QA28 D-4/A-2 overlap parity", () => {
     expect(codes).toContain("ELEMENT_OVERLAP");
   });
 
-  it("table then label below it in DETAIL: still flagged (server migrate clash)", () => {
+  it("label added beside DETAIL table redirects; forced clash still flagged", () => {
     const { def } = applyTableWizard(base(), {
       fieldKeys: ["region", "amount"], groupFieldKeys: [], totals: [],
     });
+    // UX28-01: palette placement must not create the clash.
     const next = addElement(def, detail(def).key, {
       key: "note1", type: "TEXT", text: "Ghi chú",
       x: mm(0), y: mm(31), width: mm(80), height: mm(8),
     });
+    expect(next.bands.find((b) =>
+      b.elements.some((e) => e.key === "note1"))?.type)
+      .not.toBe("DETAIL");
     expect(validateLocal(next).map((i) => i.code))
+      .not.toContain("ELEMENT_OVERLAP");
+    // Validator parity unchanged for an authored clash.
+    const forced = JSON.parse(JSON.stringify(def)) as ReportDefinition;
+    forced.bands.find((b) => b.type === "DETAIL")!.elements.push({
+      key: "note1", type: "TEXT", text: "Ghi chú",
+      x: mm(0), y: mm(31), width: mm(80), height: mm(8),
+    });
+    expect(validateLocal(forced).map((i) => i.code))
       .toContain("ELEMENT_OVERLAP");
   });
 
@@ -181,7 +193,8 @@ describe("QA28 pairwise combos", () => {
   it("source switch does not hide a DETAIL overlap", () => {
     const { def } = applyTableWizard(base(), {
       fieldKeys: ["region", "amount"], groupFieldKeys: [], totals: [] });
-    const clashed = addElement(def, detail(def).key, {
+    const clashed = JSON.parse(JSON.stringify(def)) as ReportDefinition;
+    clashed.bands.find((b) => b.type === "DETAIL")!.elements.push({
       key: "n2", type: "TEXT", text: "x",
       x: mm(0), y: mm(31), width: mm(40), height: mm(6) });
     const { def: next } = changeDataSource(clashed, "src_b", [

@@ -1,0 +1,160 @@
+import type { ElementType } from "./reportTypes";
+
+/**
+ * Properties panel registry (UX28-03/14): one collapsible-section
+ * model for every selection context. This module is the single
+ * place that declares which sections exist, their Basic/Advanced
+ * tier, whether they open by default, and the default-visible
+ * control budget the panel must stay inside. The seeded tests in
+ * propertiesRegistry.test.ts fail with the fix spelled out when a
+ * new section/field breaks the budget, duplicates an owner, or
+ * attaches the style/bookmark tail to an element it does not
+ * belong to (UX28-04/06).
+ */
+
+export type PropContext =
+  | "report" | "band" | "table" | "leaf" | "multi";
+
+export type PropTier = "basic" | "advanced";
+
+export type PropSectionDef = {
+  id: string;
+  tier: PropTier;
+  /** Open without a click when the selection changes. */
+  defaultOpen: boolean;
+  contexts: PropContext[];
+};
+
+export const PROP_SECTIONS: PropSectionDef[] = [
+  // Report (no selection): page first — paper/orientation/margins
+  // are the frequent task (T5); grouping/permissions/bands fold.
+  { id: "page", tier: "basic", defaultOpen: true, contexts: ["report"] },
+  { id: "page-margins", tier: "advanced", defaultOpen: false, contexts: ["report"] },
+  { id: "report-info", tier: "advanced", defaultOpen: false, contexts: ["report"] },
+  { id: "group-sort", tier: "advanced", defaultOpen: false, contexts: ["report", "table"] },
+  { id: "permissions", tier: "advanced", defaultOpen: false, contexts: ["report"] },
+  { id: "bands", tier: "advanced", defaultOpen: false, contexts: ["report"] },
+  { id: "report-advanced", tier: "advanced", defaultOpen: false, contexts: ["report"] },
+  { id: "style-library", tier: "advanced", defaultOpen: false, contexts: ["report", "leaf"] },
+  // Band: the internal good example, kept near one screen.
+  { id: "band", tier: "basic", defaultOpen: true, contexts: ["band"] },
+  { id: "band-print", tier: "advanced", defaultOpen: false, contexts: ["band"] },
+  { id: "band-elements", tier: "advanced", defaultOpen: false, contexts: ["band"] },
+  // Element (leaf + table share the same section model).
+  { id: "content", tier: "basic", defaultOpen: true, contexts: ["leaf", "table"] },
+  { id: "display", tier: "basic", defaultOpen: false, contexts: ["leaf"] },
+  { id: "data", tier: "advanced", defaultOpen: false, contexts: ["table"] },
+  { id: "layout", tier: "advanced", defaultOpen: false, contexts: ["leaf", "table"] },
+  { id: "advanced", tier: "advanced", defaultOpen: false, contexts: ["leaf", "table"] },
+  // Table sub-sections inside Content.
+  { id: "table-style", tier: "advanced", defaultOpen: false, contexts: ["table"] },
+  { id: "table-structure", tier: "advanced", defaultOpen: false, contexts: ["table"] },
+  { id: "table-rows", tier: "advanced", defaultOpen: false, contexts: ["table"] },
+  { id: "table-columns", tier: "basic", defaultOpen: true, contexts: ["table"] },
+  { id: "table-column-advanced", tier: "advanced", defaultOpen: false, contexts: ["table"] },
+  { id: "table-header", tier: "basic", defaultOpen: true, contexts: ["table"] },
+  { id: "table-footer", tier: "advanced", defaultOpen: false, contexts: ["table"] },
+  { id: "table-groups", tier: "advanced", defaultOpen: false, contexts: ["table"] },
+  // Multi-select common actions.
+  { id: "multi-actions", tier: "basic", defaultOpen: true, contexts: ["multi"] },
+];
+
+export function propSection(id: string): PropSectionDef {
+  const found = PROP_SECTIONS.find((s) => s.id === id);
+  if (!found) {
+    throw new Error(
+      `Unknown properties section "${id}". Fix: declare it in `
+      + "PROP_SECTIONS (propertiesRegistry.ts) with tier, "
+      + "defaultOpen and contexts before rendering it.");
+  }
+  return found;
+}
+
+/**
+ * Default-visible control budget per context (goal contract:
+ * reference median +20% — report 8.4, text 9.6; table/column use
+ * the one-open-section budget ~10 from COMPARE). A section that
+ * opens by default must keep the visible field count inside this;
+ * move rare fields into an Advanced (folded) section instead of
+ * raising the budget.
+ */
+export const PROP_CONTROL_BUDGET: Record<PropContext, number> = {
+  report: 9,
+  band: 12,
+  table: 12,
+  leaf: 10,
+  multi: 8,
+};
+
+/** Toolbar visible-button budget per selection (UX28-02). */
+export const TOOLBAR_BUTTON_BUDGET = 12;
+
+/**
+ * One owner per property (UX28-06). `owner` is the section id that
+ * edits the property; a second editing surface for the same key
+ * must be removed or made read-only with a shortcut, and this
+ * table updated in the same change.
+ */
+export const PROPERTY_OWNERS: { key: string; owner: string }[] = [
+  { key: "table.fontFamily", owner: "table-style" },
+  { key: "table.cellPadding", owner: "table-style" },
+  { key: "column.cellPaddingOverride", owner: "table-columns" },
+  { key: "column.verticalAlign", owner: "table-columns" },
+  { key: "column.wrapModeOverride", owner: "table-columns" },
+  { key: "report.groupSort", owner: "group-sort" },
+  { key: "element.fontFamily", owner: "display" },
+  { key: "element.underline", owner: "display" },
+  { key: "element.strikethrough", owner: "display" },
+  { key: "element.lineSpacing", owner: "display" },
+  { key: "element.styleKey", owner: "style-library" },
+  { key: "element.bookmark", owner: "style-library" },
+  { key: "report.permissions", owner: "permissions" },
+  { key: "table.columnsAndGroups", owner: "content" },
+  { key: "table.addTotal", owner: "table-rows" },
+];
+
+/** Elements whose printed output is text: font/align/underline
+ *  properties are live for these (UX28-05 code oracle: chart title
+ *  font is hard-coded in the compiler, image/barcode render as
+ *  pictures — a font block there edits nothing that prints). */
+export const TEXT_BEARING_TYPES: ElementType[] = [
+  "TEXT", "RICH_TEXT", "FIELD", "SIGNATURE", "HYPERLINK",
+  "DATE_TIME", "PAGE_NUMBER", "CHECKBOX", "GAUGE", "SPI", "TOC",
+];
+
+/** Style library + bookmark tail applies only to text-bearing
+ *  elements (and hyperlink anchors); never to table/data/image/
+ *  chart selections (UX28-04). */
+export function styleBookmarkApplies(type: ElementType): boolean {
+  return TEXT_BEARING_TYPES.includes(type);
+}
+
+export function displaySectionApplies(type: ElementType): boolean {
+  return type !== "TABLE" && type !== "PAGE_BREAK";
+}
+
+/** System fields shipped with every record type: fold them under
+ *  a "system fields" group and show a business label, never the
+ *  raw key (UX28-07). Keys are the record-system field names. */
+export const SYSTEM_FIELD_KEYS = new Set([
+  "id", "businessKey", "rowVersion", "lineNo", "createdBy",
+  "updatedBy", "createdAt", "updatedAt", "status", "externalId",
+]);
+
+export function isSystemField(key: string): boolean {
+  return SYSTEM_FIELD_KEYS.has(key);
+}
+
+/** Diacritic-insensitive property search (UX28-08): one matcher
+ *  for every element, so search behaviour cannot drift per panel. */
+export function normalizePropSearch(text: string): string {
+  return text.toLowerCase().normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "").replace(/\u0111/g, "d").trim();
+}
+
+export function propSearchMatches(
+  label: string, query: string,
+): boolean {
+  const q = normalizePropSearch(query);
+  return !q || normalizePropSearch(label).includes(q);
+}

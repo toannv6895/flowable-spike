@@ -1,8 +1,8 @@
-import { Button, Input, InputNumber, Select, Switch } from "antd";
+import { Button, Input, Select, Switch } from "antd";
 import { useState } from "react";
 import { t } from "../i18n";
 import type {
-  ReportDefinition, ReportElement, ReportStyle,
+  ReportDefinition, ReportElement,
 } from "./reportTypes";
 
 /** PARITY28-E gap panel: named style library + PDF bookmark /
@@ -48,25 +48,19 @@ type Props = {
   emit: (next: ReportDefinition, history?: boolean) => void;
   primary?: ReportElement;
   patchPrimary?: (patch: Partial<ReportElement>) => void;
-  patchStyle?: (patch: Partial<ReportStyle>) => void;
   locked?: boolean;
 };
 
 export function StyleBookmarkPanel({
-  value, emit, primary, patchPrimary, patchStyle, locked,
+  value, emit, primary, patchPrimary, locked,
 }: Props) {
   const [newKey, setNewKey] = useState("");
   const styles = value.styles ?? [];
-  const primaryStyle = primary
-    ? styles.find((s) => s.key === primary.styleKey) : undefined;
 
   if (!primary) {
     // Report level: named style library (create / delete unused).
     return (
-      <div className="rd-prop-section" data-parity28-e="style-library">
-        <div className="rd-group-title">
-          {t("reportPanels.gapStyleLibrary")}
-        </div>
+      <div data-parity28-e="style-library">
         {styles.map((style) => {
           const used = styleUsage(value, style.key);
           return (
@@ -88,7 +82,8 @@ export function StyleBookmarkPanel({
         <div className="rd-row">
           <Input size="small" className="rd-grow" disabled={locked}
             aria-label={t("reportPanels.gapStyleName")}
-            placeholder={nextStyleKey(value)} value={newKey}
+            placeholder={t('reportDesigner.styleNamePlaceholder')}
+            value={newKey}
             onChange={(e) => setNewKey(e.target.value)} />
           <Button size="small" disabled={locked}
             onClick={() => {
@@ -108,10 +103,7 @@ export function StyleBookmarkPanel({
   const bookmark = primary.bookmark;
   const anchors = bookmarkAnchors(value);
   return (
-    <div className="rd-prop-section" data-parity28-e="element">
-      <div className="rd-group-title">
-        {t("reportPanels.gapStyleLibrary")}
-      </div>
+    <div data-parity28-e="element">
       <div className="rd-row">
         <span>{t("reportPanels.gapStyleName")}</span>
         <Select size="small" className="rd-grow" disabled={locked}
@@ -124,30 +116,6 @@ export function StyleBookmarkPanel({
           onChange={(key) => patchPrimary?.({
             styleKey: key || undefined,
           })} />
-      </div>
-      <div className="rd-row">
-        <span>{t("reportDesigner.underline")}</span>
-        <Switch size="small" disabled={locked} style={{ flex: "none", width: 44 }}
-          aria-label={t("reportDesigner.underline")}
-          checked={!!primaryStyle?.underline}
-          onChange={(v) => patchStyle?.({ underline: v })} />
-        <span>{t("reportPanels.gapStrikethrough")}</span>
-        <Switch size="small" disabled={locked} style={{ flex: "none", width: 44 }}
-          aria-label={t("reportPanels.gapStrikethrough")}
-          checked={!!primaryStyle?.strikethrough}
-          onChange={(v) => patchStyle?.({ strikethrough: v })} />
-      </div>
-      <div className="rd-row">
-        <span>{t("reportPanels.gapLineSpacing")}</span>
-        <InputNumber size="small" disabled={locked} min={0.8} max={3}
-          step={0.1} aria-label={t("reportPanels.gapLineSpacing")}
-          value={primaryStyle?.lineSpacing ?? 1}
-          onChange={(v) => patchStyle?.({
-            lineSpacing: typeof v === "number" ? v : undefined,
-          })} />
-      </div>
-      <div className="rd-group-title">
-        {t("reportPanels.gapBookmark")}
       </div>
       <div className="rd-row">
         <span>{t("reportPanels.gapBookmark")}</span>
@@ -179,9 +147,7 @@ export function StyleBookmarkPanel({
                 bookmark: { ...bookmark, level: level as 1 | 2 | 3 },
               })} />
           </div>
-          <div className="rd-row">
-            <span>{bookmark.anchor}</span>
-          </div>
+
         </>
       )}
       {primary.type === "HYPERLINK" && anchors.length > 0 && (

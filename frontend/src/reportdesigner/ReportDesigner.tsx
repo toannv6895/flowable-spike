@@ -27,7 +27,7 @@ import {
   ZoomInOutlined, ZoomOutOutlined,
 } from "@ant-design/icons";
 import {
-  AGGREGATE_LABEL, TEMPLATE_LABEL, addBand, addElement, addTotal,
+  AGGREGATE_LABEL, TEMPLATE_LABEL, addBand, addElement, addPaletteElement, addTotal,
   bandFlowRows,
   applyTemplate, defaultElement, duplicateElements, elementDisplayName,
   elementStyle, expressionLabel, fieldLabel, moveElements,
@@ -67,6 +67,11 @@ import { TableWizard } from "./TableWizard";
 import { TableSemanticsPanel } from "./TableSemanticsPanel";
 import PagelessViewer from "./PagelessViewer";
 import { StyleBookmarkPanel } from "./StyleBookmarkPanel";
+import { PropSection } from "./PropSection";
+import {
+  TEXT_BEARING_TYPES, displaySectionApplies, isSystemField,
+  propSearchMatches, styleBookmarkApplies,
+} from "./propertiesRegistry";
 import SourcePanel from "./SourcePanel";
 import { definitionSourceText } from "./sourcePanelLogic";
 import {
@@ -199,7 +204,6 @@ export type ReportDesignerProps = {
 
 type Mode = "design" | "pageless" | "preview";
 type LeftTab = "add" | "data" | "structure" | "templates" | "source";
-type PropTab = "content" | "data" | "layout" | "format";
 
 const ELEMENT_ICON: Record<ElementType, React.ReactNode> = {
   TEXT: <FontSizeOutlined aria-hidden />,
@@ -303,7 +307,6 @@ export default function ReportDesigner({
     setWorkspaceWidth(el.clientWidth);
     return () => observer.disconnect();
   }, []);
-  const [propTab, setPropTab] = useState<PropTab>("content");
   const [selection, setSelection] = useState<ElementRef[]>([]);
   // Container child clicked on canvas: selection stays the
   // container (children are not addressable elements), the
@@ -528,17 +531,15 @@ export default function ReportDesigner({
     // announced, never silent (QA1 P0-1/P0-2).
     const notice = placementNotice(value, targetBand, type);
     const placedBand = notice.toBandKey;
-    emit(addElement(value, targetBand, element));
+    emit(addPaletteElement(value, targetBand, element));
     setSelection([{ bandKey: placedBand, elementKey: element.key }]);
     setBandKey(placedBand);
-    setPropTab("content");
-    const unbound = ["IMAGE", "BARCODE", "QR_CODE", "CHECKBOX",
-      "GAUGE"].includes(type) && !element.expression;
-    const detailBand = value.bands.find((b) => b.key === placedBand);
-    const detailTableClash = detailBand?.type === "DETAIL"
-      && detailBand.elements.some((e) => e.type === "TABLE");
-    const message = detailTableClash
-      ? t('reportDesigner.detailTableClash', [ELEMENT_LABEL[type]])
+    const unbound = ["BARCODE", "QR_CODE", "CHECKBOX",
+      "GAUGE"].includes(type)
+      && element.expression?.kind === "LITERAL";
+    const imagePlaceholder = type === "IMAGE" && !element.expression;
+    const message = imagePlaceholder
+      ? t('reportDesigner.imagePlaceholderNotice')
       : notice.redirected
       ? t('reportDesigner.placementRedirected', [
           ELEMENT_LABEL[type],
@@ -703,7 +704,6 @@ export default function ReportDesigner({
         bandKey: issue.bandKey, elementKey: issue.elementKey,
       }]);
       setBandKey(issue.bandKey);
-      setPropTab(issue.property === "expression" ? "data" : "content");
       document.querySelector(
         `[data-element="${issue.elementKey}"]`)
         ?.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -716,7 +716,6 @@ export default function ReportDesigner({
     } else if (issue.property === "groups") {
       setSelection([]);
       setBandKey(null);
-      setPropTab("data");
     }
   };
 
@@ -840,9 +839,18 @@ export default function ReportDesigner({
   useModalFocusTrap(exportOpen || templatePending != null
     || paramDraft != null || variableDraft != null || jumpOpen || shortcutsOpen || totalOpen);
 
-  const fields = value.dataset.fields.filter((f) => !fieldQuery
-    || normalizeSearch(`${f.label} ${f.key}`)
-      .includes(normalizeSearch(fieldQuery)));
+  const fieldDisplayLabel = (field: { key: string; label: string }) =>
+    isSystemField(field.key)
+      ? t(`reportDesigner.systemField.${field.key}` as never)
+      : field.label;
+  const fieldMatches = (f: { key: string; label: string }) =>
+    !fieldQuery
+    || normalizeSearch(`${fieldDisplayLabel(f)} ${f.key}`)
+      .includes(normalizeSearch(fieldQuery));
+  const fields = value.dataset.fields.filter(
+    (f) => !isSystemField(f.key) && fieldMatches(f));
+  const systemFields = value.dataset.fields.filter(
+    (f) => isSystemField(f.key) && fieldMatches(f));
 
   const renderElementBody = (element: ReportElement) => {
     const style = elementStyle(value, element);
@@ -1668,11 +1676,10 @@ export default function ReportDesigner({
   );
 
   const primaryStyle = primary ? elementStyle(value, primary) : undefined;
-  // One scrolling column for report/band/every element except TABLE:
-  // tabs+search only earn their place on the long table panel. Other
-  // objects rendered every section regardless of tab (fake tabs) and
-  // left a large dead void under a handful of rows.
-  const leafText = !primary || primary.type !== "TABLE";
+  // One collapsible-section model for every selection (UX28-14):
+  // Basic sections open, Advanced fold, search spans the panel.
+  // Section tier/default-open live in propertiesRegistry.
+  const searching = propQuery.trim().length > 0;
   const boundField = primary?.expression?.kind === "FIELD"
     ? value.dataset.fields.find((f) => f.key === primary.expression?.ref)
     : undefined;
@@ -1697,6 +1704,117 @@ export default function ReportDesigner({
     emit(patchElementStyle(value, primaryRef.bandKey,
       primaryRef.elementKey, patch));
   };
+
+  const overflowItems = [
+    ...(selection.length > 0 ? [
+      { key: "duplicate", icon: <CopyOutlined aria-hidden />,
+        label: t('reportDesigner.duplicateShortcut'),
+        disabled: locked, onClick: duplicateSelection },
+      { key: "cut", icon: <ScissorOutlined aria-hidden />,
+        label: t('reportDesigner.cutShortcut'),
+        disabled: locked, onClick: () => copySelection(true) },
+      { key: "paste", icon: <SnippetsOutlined aria-hidden />,
+        label: t('reportDesigner.pasteShortcut'),
+        disabled: locked, onClick: pasteClipboard },
+      { key: "delete", icon: <DeleteOutlined aria-hidden />,
+        label: t('reportDesigner.deleteShortcut'), danger: true,
+        disabled: locked, onClick: deleteSelection },
+      { type: "divider" as const },
+      { key: "align-left", icon: <AlignLeftOutlined aria-hidden />,
+        label: t('reportDesigner.alignLeft'), disabled: locked,
+        onClick: () => alignSelection("left") },
+      { key: "align-center", icon: <AlignCenterOutlined aria-hidden />,
+        label: t('reportDesigner.alignCenter'), disabled: locked,
+        onClick: () => alignSelection("center") },
+      { key: "align-right", icon: <AlignRightOutlined aria-hidden />,
+        label: t('reportDesigner.alignRight'), disabled: locked,
+        onClick: () => alignSelection("right") },
+      { key: "align-top", icon: <VerticalAlignTopOutlined aria-hidden />,
+        label: t('reportDesigner.alignTop'), disabled: locked,
+        onClick: () => alignSelection("top") },
+      { key: "align-middle",
+        icon: <VerticalAlignMiddleOutlined aria-hidden />,
+        label: t('reportDesigner.alignMiddle'), disabled: locked,
+        onClick: () => alignSelection("middle") },
+      { key: "align-bottom",
+        icon: <VerticalAlignBottomOutlined aria-hidden />,
+        label: t('reportDesigner.alignBottom'), disabled: locked,
+        onClick: () => alignSelection("bottom") },
+    ] : []),
+    ...(selection.length >= 3 ? [
+      { key: "distribute-x",
+        icon: <ColumnWidthOutlined aria-hidden />,
+        label: t('reportDesigner.distributeHorizontally'),
+        disabled: locked, onClick: () => distributeSelection("x") },
+      { key: "distribute-y",
+        icon: <ColumnHeightOutlined aria-hidden />,
+        label: t('reportDesigner.distributeVertically'),
+        disabled: locked, onClick: () => distributeSelection("y") },
+    ] : []),
+    ...(selection.length >= 2 ? [
+      { key: "group", icon: <GroupOutlined aria-hidden />,
+        label: t('reportDesigner.groupElementsShortcut'),
+        disabled: locked, onClick: groupSelection },
+    ] : []),
+    ...(primary?.type === "CONTAINER" ? [
+      { key: "ungroup", icon: <UngroupOutlined aria-hidden />,
+        label: t('reportDesigner.ungroupElements'),
+        disabled: locked, onClick: ungroupSelection },
+    ] : []),
+    ...(primary?.type === "TABLE" ? [
+      { type: "divider" as const },
+      { key: "columns-groups", icon: <TableOutlined aria-hidden />,
+        label: t('reportDesigner.columnsAndGroups'),
+        disabled: locked, onClick: () => setWizardOpen(true) },
+      { key: "add-total", icon: <CalculatorOutlined aria-hidden />,
+        label: t('reportDesigner.addTotal'),
+        disabled: locked, onClick: () => setTotalOpen(true) },
+    ] : []),
+    { type: "divider" as const },
+    { key: "grid", icon: <BorderOutlined aria-hidden />,
+      label: `${grid ? "✓ " : ""}${t('reportDesigner.grid5mm')}`,
+      onClick: () => setGrid((v) => !v) },
+    { key: "snap", icon: <HolderOutlined aria-hidden />,
+      label: `${snap ? "✓ " : ""}${t('reportDesigner.snap')}`,
+      onClick: () => setSnap((v) => !v) },
+    { key: "rulers", icon: <LayoutOutlined aria-hidden />,
+      label: `${rulers ? "✓ " : ""}${t('reportDesigner.rulers')}`,
+      onClick: () => setRulers((v) => !v) },
+    ...(onPrint ? [
+      { type: "divider" as const },
+      { key: "print", icon: <PrinterOutlined aria-hidden />,
+        label: t('reportDesigner.print'),
+        onClick: () => { if (!blockedByErrors()) {
+          onPrint(value, paramValues);
+        } } },
+    ] : []),
+    ...(onLoadJrxml ? [
+      { key: "jrxml", icon: <FileTextOutlined aria-hidden />,
+        label: t('reportDesigner.jrxml'),
+        onClick: () => {
+          setJrxmlOpen(true); setJrxmlNotes([]);
+          setJrxmlPreview(null); setJrxmlApplied(false);
+        } },
+    ] : []),
+    ...(onLoadVersions ? [
+      { key: "versions", icon: <HistoryOutlined aria-hidden />,
+        label: t('reportDesigner.versionHistory'),
+        onClick: () => {
+          setVersionsOpen(true);
+          setVersions(null);
+          setVersionsError(false);
+          onLoadVersions().then(setVersions)
+            .catch(() => setVersionsError(true));
+        } },
+    ] : []),
+    ...(onPublish ? [
+      { key: "publish", label: t('reportDesigner.publish'),
+        disabled: locked || saving,
+        onClick: () => { if (!blockedByErrors()) {
+          onPublish(value);
+        } } },
+    ] : []),
+  ];
 
   const toolbar = (
     <div className="rd-toolbar" role="toolbar"
@@ -1730,19 +1848,6 @@ export default function ReportDesigner({
               undo, { disabled: undoStack.length === 0 || locked })}
             {iconBtn(t('reportDesigner.redoShortcut'), <RedoOutlined aria-hidden />,
               redo, { disabled: redoStack.length === 0 || locked })}
-            {selection.length > 0 && (
-              <>
-                <span className="rd-divider" aria-hidden />
-                {iconBtn(t('reportDesigner.duplicateShortcut'), <CopyOutlined aria-hidden />,
-                  duplicateSelection, { disabled: locked })}
-                {iconBtn(t('reportDesigner.cutShortcut'), <ScissorOutlined aria-hidden />,
-                  () => copySelection(true), { disabled: locked })}
-                {iconBtn(t('reportDesigner.pasteShortcut'), <SnippetsOutlined aria-hidden />,
-                  pasteClipboard, { disabled: locked })}
-                {iconBtn(t('reportDesigner.deleteShortcut'), <DeleteOutlined aria-hidden />,
-                  deleteSelection, { disabled: locked, danger: true })}
-              </>
-            )}
             {primary && primary.type !== "TABLE" && (
               <>
                 <span className="rd-divider" aria-hidden />
@@ -1754,59 +1859,6 @@ export default function ReportDesigner({
                   { disabled: locked, active: primaryStyle?.italic })}
               </>
             )}
-            {selection.length > 0 && (
-              <>
-                <span className="rd-divider" aria-hidden />
-                {iconBtn(t('reportDesigner.alignLeft'), <AlignLeftOutlined aria-hidden />,
-                  () => alignSelection("left"), { disabled: locked })}
-                {iconBtn(t('reportDesigner.alignCenter'), <AlignCenterOutlined aria-hidden />,
-                  () => alignSelection("center"), { disabled: locked })}
-                {iconBtn(t('reportDesigner.alignRight'), <AlignRightOutlined aria-hidden />,
-                  () => alignSelection("right"), { disabled: locked })}
-                {iconBtn(t('reportDesigner.alignTop'), <VerticalAlignTopOutlined aria-hidden />,
-                  () => alignSelection("top"), { disabled: locked })}
-                {iconBtn(t('reportDesigner.alignMiddle'), <VerticalAlignMiddleOutlined aria-hidden />,
-                  () => alignSelection("middle"), { disabled: locked })}
-                {iconBtn(t('reportDesigner.alignBottom'), <VerticalAlignBottomOutlined aria-hidden />,
-                  () => alignSelection("bottom"), { disabled: locked })}
-                {selection.length >= 3 && iconBtn(t('reportDesigner.distributeHorizontally'),
-                  <ColumnWidthOutlined aria-hidden />,
-                  () => distributeSelection("x"), { disabled: locked })}
-                {selection.length >= 3 && iconBtn(t('reportDesigner.distributeVertically'),
-                  <ColumnHeightOutlined aria-hidden />,
-                  () => distributeSelection("y"), { disabled: locked })}
-                {selection.length >= 2 && iconBtn(
-                  t('reportDesigner.groupElementsShortcut'),
-                  <GroupOutlined aria-hidden />, groupSelection,
-                  { disabled: locked })}
-                {primary?.type === "CONTAINER" && iconBtn(
-                  t('reportDesigner.ungroupElements'),
-                  <UngroupOutlined aria-hidden />, ungroupSelection,
-                  { disabled: locked })}
-              </>
-            )}
-            {primary?.type === "TABLE" && (
-              <>
-                <span className="rd-divider" aria-hidden />
-                <Button size="small" disabled={locked}
-                  icon={<TableOutlined aria-hidden />}
-                  onClick={() => setWizardOpen(true)}>
-                  {t('reportDesigner.columnsAndGroups')}
-                </Button>
-                <Button size="small" disabled={locked}
-                  icon={<CalculatorOutlined aria-hidden />}
-                  onClick={() => setTotalOpen(true)}>
-                  {t('reportDesigner.addTotal')}
-                </Button>
-              </>
-            )}
-            <span className="rd-divider" aria-hidden />
-            {iconBtn(t('reportDesigner.grid5mm'), <BorderOutlined aria-hidden />,
-              () => setGrid((v) => !v), { active: grid })}
-            {iconBtn(t('reportDesigner.snap'), <HolderOutlined aria-hidden />,
-              () => setSnap((v) => !v), { active: snap })}
-            {iconBtn(t('reportDesigner.rulers'), <LayoutOutlined aria-hidden />,
-              () => setRulers((v) => !v), { active: rulers })}
           </>
         )}
       </div>)}
@@ -1835,15 +1887,6 @@ export default function ReportDesigner({
                 Math.min(1.6, Math.round((z + 0.1) * 10) / 10)))}
           </>
         )}
-        {onPrint && (
-          <Button size="small" icon={<PrinterOutlined aria-hidden />}
-            disabled={permissionDenied}
-            onClick={() => { if (!blockedByErrors()) {
-              onPrint(value, paramValues);
-            } }}>
-            {t('reportDesigner.print')}
-          </Button>
-        )}
         <Button size="small" icon={<DownloadOutlined aria-hidden />}
           disabled={permissionDenied}
           onClick={() => { if (!blockedByErrors()) {
@@ -1851,33 +1894,12 @@ export default function ReportDesigner({
           } }}>
           {t('reportDesigner.export')}
         </Button>
-        {onLoadJrxml && (
-          <Button size="small" icon={<FileTextOutlined aria-hidden />}
-            disabled={permissionDenied}
-            onClick={() => {
-              setJrxmlOpen(true); setJrxmlNotes([]);
-              setJrxmlPreview(null); setJrxmlApplied(false);
-            }}>
-            {t('reportDesigner.jrxml')}
-          </Button>
-        )}
-        {onLoadVersions && iconBtn(
-          t('reportDesigner.versionHistory'),
-          <HistoryOutlined aria-hidden />, () => {
-            setVersionsOpen(true);
-            setVersions(null);
-            setVersionsError(false);
-            onLoadVersions().then(setVersions)
-              .catch(() => setVersionsError(true));
-          })}
-        {onPublish && (
-          <Button size="small" disabled={locked || saving}
-            onClick={() => { if (!blockedByErrors()) {
-              onPublish(value);
-            } }}>
-            {t('reportDesigner.publish')}
-          </Button>
-        )}
+        <Dropdown trigger={["click"]} menu={{ items: overflowItems }}>
+          <Button type="text" size="small" className="rd-icon-btn"
+            aria-label={t('reportDesigner.moreActions')}
+            title={t('reportDesigner.moreActions')}
+            icon={<MoreOutlined aria-hidden />} />
+        </Dropdown>
         {onSave && (
           <Button size="small" type="primary" loading={saving}
             disabled={!dirty || locked}
@@ -1901,14 +1923,14 @@ export default function ReportDesigner({
         ["structure", t('reportDesigner.structure'), <ApartmentOutlined aria-hidden />],
         ["templates", t('reportDesigner.templatesTab'), <LayoutOutlined aria-hidden />],
         ...(onValidateSource && onApplySource
-          ? [["source", t('reportDesigner.source'),
+          ? [["source", t('reportDesigner.sourceAdvanced'),
               <CodeOutlined aria-hidden />]] as
               [LeftTab, string, React.ReactNode][]
           : []),
       ] as [LeftTab, string, React.ReactNode][]).map(([key, label, icon]) => (
         <button key={key} type="button" role="tab"
           aria-selected={leftTab === key} title={label}
-          className={`rd-rail-btn${leftTab === key ? " active" : ""}`}
+          className={`rd-rail-btn${leftTab === key ? " active" : ""}${key === "source" ? " rd-rail-source" : ""}`}
           onClick={() => setLeftTab(key)}>
           {icon}
           <span>{label}</span>
@@ -2075,8 +2097,9 @@ export default function ReportDesigner({
             {field.type === "DATE" || field.type === "DATETIME"
               ? <CalendarOutlined aria-hidden />
               : <DatabaseOutlined aria-hidden />}
-            <span className="rd-field-name" title={field.label}>
-              {field.label}
+            <span className="rd-field-name"
+              title={fieldDisplayLabel(field)}>
+              {fieldDisplayLabel(field)}
             </span>
             {field.sensitive && (
               <LockOutlined aria-label={t('reportDesigner.sensitiveField')}
@@ -2092,6 +2115,44 @@ export default function ReportDesigner({
           </button>
         ))}
       </div>
+      {systemFields.length > 0 && (
+        <details className="rd-advanced rd-system-fields">
+          <summary>
+            {t('reportDesigner.systemFields')} ({systemFields.length})
+          </summary>
+          <div className="rd-fields">
+            {systemFields.map((field) => (
+          <button key={field.key} type="button" className="rd-field"
+            draggable={!locked} disabled={locked}
+            title={t('reportDesigner.dragFieldHint')}
+            onDragStart={(e) => e.dataTransfer.setData(
+              "text/report-field", field.key)}
+            onClick={() => activeBandKey
+              && addToBand(activeBandKey, "FIELD", field.key)}>
+            <HolderOutlined aria-hidden className="rd-grip" />
+            {field.type === "DATE" || field.type === "DATETIME"
+              ? <CalendarOutlined aria-hidden />
+              : <DatabaseOutlined aria-hidden />}
+            <span className="rd-field-name"
+              title={fieldDisplayLabel(field)}>
+              {fieldDisplayLabel(field)}
+            </span>
+            {field.sensitive && (
+              <LockOutlined aria-label={t('reportDesigner.sensitiveField')}
+                className="rd-sensitive" />
+            )}
+            <span className="rd-field-type">
+              {FIELD_TYPE_LABEL[field.type] ?? field.type}
+            </span>
+            <span className="rd-sr-only">
+              — {t('reportDesigner.addFieldToBand')}
+              {field.sensitive ? t('reportDesigner.sensitiveSuffix') : ""}
+            </span>
+          </button>
+            ))}
+          </div>
+        </details>
+      )}
       <details className="rd-advanced" open={!!value.dataset.detail}>
         <summary>{t('reportDesigner.detailRows')}</summary>
         {value.dataset.detail ? (
@@ -2581,6 +2642,7 @@ export default function ReportDesigner({
                         })),
                         subDataset: sub,
                         subDatasetLabels: {
+                          dataset: t('reportDesigner.subDatasetGenerated'),
                           fields: t('reportDesigner.subDatasetFields'),
                           parameters:
                             t('reportDesigner.subDatasetParameters'),
@@ -2616,18 +2678,14 @@ export default function ReportDesigner({
                         if (node.columnKey) {
                           setTableColumnKey(node.columnKey);
                           setTableLevel("column");
-                          setPropTab("content");
                         } else if (node.kind === "rowGroup") {
                           setTableLevel("table");
-                          setPropTab("layout");
                         } else if (node.section === "header"
                             || node.section === "footer"
                             || node.section === "groupFooter") {
                           setTableLevel("headerFooter");
-                          setPropTab("content");
                         } else {
                           setTableLevel("column");
-                          setPropTab("content");
                         }
                       }}>
                       <span className="rd-field-name">{node.label}</span>
@@ -3435,6 +3493,9 @@ export default function ReportDesigner({
                                 + table.height.value) * pxPerMm,
                               width: table.width.value * pxPerMm - 2,
                             }}>
+                            <span className="rd-ghost-tag">
+                              {t('reportDesigner.sampleData')}
+                            </span>
                             {Array.from({ length: Math.min(5,
                               Math.max(0, Math.floor((
                                 printableHeightMm(value)
@@ -3557,8 +3618,9 @@ export default function ReportDesigner({
   };
   const propRow = (label: string, control: React.ReactNode,
     extra?: React.ReactNode, gate?: PropGate) => {
-    if (!leafText && propQuery && !normalizeSearch(label)
-      .includes(normalizeSearch(propQuery))) return null;
+    if (searching && !propSearchMatches(label, propQuery)) {
+      return null;
+    }
     return (
       <div key={label} className="rd-row"
         data-ui-gate-prop={gate?.id}
@@ -3621,9 +3683,8 @@ export default function ReportDesigner({
   ), { id: `data.expr-${label}`, expression: !!expr });
 
   const groupSortEditor = (
-    <div className="rd-prop-section" data-ui-gate-prop-section="data">
-      <div className="rd-group-title"
-        data-ui-gate-prop-section-heading="">{t('reportDesigner.groupAndSort')}</div>
+    <PropSection id="group-sort" searching={searching}
+      title={t('reportDesigner.groupAndSort')}>
       {[0, 1, 2].map((level) => propRow(t('reportDesigner.groupLevel', [level + 1]), (
         <Select size="small" allowClear showSearch optionFilterProp="label" className="rd-grow"
           aria-label={t('reportDesigner.groupLevel', [level + 1])} placeholder={t('reportDesigner.noGrouping')}
@@ -3764,7 +3825,7 @@ export default function ReportDesigner({
             })} />
         </div>
       ))}
-    </div>
+    </PropSection>
   );
 
   const patchTable = (patch: Partial<TableProps>) => {
@@ -3795,14 +3856,10 @@ export default function ReportDesigner({
 
   const elementProps = primary && primaryRef && (
     <>
-      {(leafText || propTab === "content") && (
-          <div className="rd-prop-section"
-            data-ui-gate-prop-section={
-              primary.type === "FIELD" ? "data" : "content"}>
-            <div className="rd-group-title"
-              data-ui-gate-prop-section-heading="">
-              {primary.type === "FIELD" ? t('reportDesigner.dataSource') : t('reportDesigner.content')}
-            </div>
+      <PropSection id="content" searching={searching}
+        title={primary.type === "FIELD"
+          ? t('reportDesigner.dataSource')
+          : t('reportDesigner.content')}>
             {(primary.type === "TEXT" || primary.type === "SIGNATURE")
               && (
                 <label className="rd-row rd-row-col">
@@ -3894,7 +3951,9 @@ export default function ReportDesigner({
                 }
               };
               const switchRow = (label: string, checked: boolean,
-                onChange: (next: boolean) => void) => (
+                onChange: (next: boolean) => void) =>
+                searching && !propSearchMatches(label, propQuery)
+                  ? null : (
                 <label className="rd-switch-line">
                   <span>{label}</span>
                   <span className="rd-inline">
@@ -4043,6 +4102,20 @@ export default function ReportDesigner({
                     { value: "headerFooter",
                       label: t("reportTable.levelHeaderFooter") },
                   ]} />
+                {tableLevel === "table" && (
+                <div className="rd-inline rd-prop-actions">
+                  <Button size="small" disabled={locked}
+                    icon={<TableOutlined aria-hidden />}
+                    onClick={() => setWizardOpen(true)}>
+                    {t("reportTable.columnsAndGroups")}
+                  </Button>
+                  <Button size="small" disabled={locked}
+                    icon={<CalculatorOutlined aria-hidden />}
+                    onClick={() => setTotalOpen(true)}>
+                    {t("reportTable.addTotal")}
+                  </Button>
+                </div>
+                )}
                 {issues.filter((i) => i.elementKey === primary.key
                   && i.code === "CONTENT_UNDERFUNDED").map((i, n) => (
                   <div key={n} className="rd-prop-warning" role="status">
@@ -4050,8 +4123,8 @@ export default function ReportDesigner({
                   </div>
                 ))}
                 {tableLevel === "table" && (<>
-                <div className="rd-prop-subhead rd-group-title-row">
-                  <span>{t("reportTable.style")}</span>
+                <PropSection id="table-style" sub searching={searching}
+                  title={t("reportTable.style")}>
                   {primary.table.style
                     && Object.keys(primary.table.style).length > 0 && (
                     <span data-ui-gate-prop-section-reset="">
@@ -4060,7 +4133,6 @@ export default function ReportDesigner({
                         t("reportTable.resetAll"))}
                     </span>
                   )}
-                </div>
                 <div className="rd-style-gallery" role="radiogroup"
                   aria-label={t('reportDesigner.styleGallery')}>
                   {TABLE_STYLE_GALLERY.map((item) => (
@@ -4173,19 +4245,22 @@ export default function ReportDesigner({
                     disabled={locked}
                     aria-label={t('reportDesigner.fontFamily')}
                     value={tStyle.fontFamily}
-                    options={REPORT_FONT_FAMILIES.map((family) => ({
+                    options={REPORT_FONT_FAMILIES
+                      .filter((family) => family !== "Noto Emoji")
+                      .map((family) => ({
                       value: family, label: family,
                       style: { fontFamily: reportFontCss(family) },
                     }))}
                     onChange={(fontFamily) =>
                       patchTableStyle({ fontFamily })} />
                 ))}
-                <div className="rd-prop-subhead">
-                  {t("reportTable.structure")}
-                </div>
+                </PropSection>
+                <PropSection id="table-structure" sub
+                  searching={searching}
+                  title={t("reportTable.structure")}>
                 <TableSemanticsPanel value={value}
                   bandKey={primaryBand!.key} element={primary}
-                  locked={locked} emit={emit} />
+                  locked={locked} emit={emit} propQuery={propQuery} />
                 {propRow(t("reportTable.overflow"), (
                   <Select size="small" className="rd-grow" disabled={locked}
                     aria-label={t("reportTable.overflow")}
@@ -4241,9 +4316,9 @@ export default function ReportDesigner({
                 {expressionRow(t('reportDesigner.printWhen'),
                   primary.printWhen,
                   (expr) => patchPrimary({ printWhen: expr }))}
-                <div className="rd-prop-subhead">
-                  {t("reportTable.row")}
-                </div>
+                </PropSection>
+                <PropSection id="table-rows" sub searching={searching}
+                  title={t("reportTable.row")}>
                 {propRow(t("reportTable.rowMinHeight"), (
                   <InputNumber size="small" className="rd-grow"
                     min={3} max={40} step={1} disabled={locked}
@@ -4340,11 +4415,12 @@ export default function ReportDesigner({
                       } })} />
                   ))}
                 </>)}
+                </PropSection>
                 </>)}
                 {tableLevel === "column" && selected && (<>
-                <div className="rd-prop-subhead">
-                  {t("reportTable.columns")} ({columns.length})
-                </div>
+                <PropSection id="table-columns" sub
+                  searching={searching}
+                  title={`${t("reportTable.columns")} (${columns.length})`}>
                 <div className="rd-column-picker" role="listbox"
                   aria-label={t("reportTable.columns")}>
                   {columns.map((col, i) => (
@@ -4365,6 +4441,43 @@ export default function ReportDesigner({
                     </button>
                   ))}
                 </div>
+                </PropSection>
+                <div className="rd-column-head">
+                  <Input size="small" value={selected.label}
+                    disabled={locked}
+                    aria-label={t("reportTable.columnLabel")}
+                    title={fieldLabel(value, selected.expression.ref)}
+                    onChange={(e) => patchColumn(selectedIndex,
+                      { label: e.target.value })} />
+                  {fxButton(t("reportTable.columnExpression"),
+                    selected.expression,
+                    (expr) => expr && patchColumn(selectedIndex,
+                      { expression: expr }))}
+                </div>
+                <div className="rd-column-meta">
+                  <span title={fieldLabel(value,
+                    selected.expression.ref)}>
+                    {fieldLabel(value, selected.expression.ref)
+                      || t("reportTable.expression")}
+                  </span>
+                  <Segmented size="small" disabled={locked}
+                    aria-label={t("reportTable.align")}
+                    value={effectiveAlign(selected, selectedField)}
+                    onChange={(align) => patchColumn(selectedIndex, {
+                      align: align as "LEFT" | "CENTER" | "RIGHT",
+                    })}
+                    options={[
+                      { value: "LEFT",
+                        icon: <AlignLeftOutlined aria-hidden /> },
+                      { value: "CENTER",
+                        icon: <AlignCenterOutlined aria-hidden /> },
+                      { value: "RIGHT",
+                        icon: <AlignRightOutlined aria-hidden /> },
+                    ]} />
+                </div>
+                <PropSection id="table-column-advanced" sub
+                  searching={searching}
+                  title={t('reportDesigner.advanced')}>
                 <div className="rd-column-actions" role="toolbar"
                   aria-label={t("reportTable.columnActions")}>
                   {([
@@ -4404,39 +4517,6 @@ export default function ReportDesigner({
                         value, primaryRef!.bandKey, primary.key,
                         selected.key))} />
                   </Tooltip>
-                </div>
-                <div className="rd-column-head">
-                  <Input size="small" value={selected.label}
-                    disabled={locked}
-                    aria-label={t("reportTable.columnLabel")}
-                    title={fieldLabel(value, selected.expression.ref)}
-                    onChange={(e) => patchColumn(selectedIndex,
-                      { label: e.target.value })} />
-                  {fxButton(t("reportTable.columnExpression"),
-                    selected.expression,
-                    (expr) => expr && patchColumn(selectedIndex,
-                      { expression: expr }))}
-                </div>
-                <div className="rd-column-meta">
-                  <span title={fieldLabel(value,
-                    selected.expression.ref)}>
-                    {fieldLabel(value, selected.expression.ref)
-                      || t("reportTable.expression")}
-                  </span>
-                  <Segmented size="small" disabled={locked}
-                    aria-label={t("reportTable.align")}
-                    value={effectiveAlign(selected, selectedField)}
-                    onChange={(align) => patchColumn(selectedIndex, {
-                      align: align as "LEFT" | "CENTER" | "RIGHT",
-                    })}
-                    options={[
-                      { value: "LEFT",
-                        icon: <AlignLeftOutlined aria-hidden /> },
-                      { value: "CENTER",
-                        icon: <AlignCenterOutlined aria-hidden /> },
-                      { value: "RIGHT",
-                        icon: <AlignRightOutlined aria-hidden /> },
-                    ]} />
                 </div>
                 {propRow(t("reportTable.columnSizing"), (
                   <Select size="small" className="rd-grow"
@@ -4659,10 +4739,10 @@ export default function ReportDesigner({
                           aria-hidden /> },
                     ]} />
                 ))}
-                {propRow(t("reportTable.cellPadding"), (
+                {propRow(t('reportDesigner.cellPaddingOverride'), (
                   <InputNumber size="small" className="rd-grow"
                     min={0} max={12} step={1} disabled={locked}
-                    aria-label={t("reportTable.cellPadding")}
+                    aria-label={t('reportDesigner.cellPaddingOverride')}
                     value={selected.cell?.paddingPt}
                     placeholder={t("reportTable.auto")} addonAfter="pt"
                     onChange={(v) => patchColumn(selectedIndex, {
@@ -4688,22 +4768,6 @@ export default function ReportDesigner({
                     onChange={(format) => patchColumn(selectedIndex, {
                       format: format || undefined })} />
                 ))}
-                {propRow(t("reportTable.verticalAlign"), (
-                  <Select size="small" className="rd-grow"
-                    disabled={locked}
-                    aria-label={t("reportTable.verticalAlign")}
-                    value={selected.verticalAlign ?? "MIDDLE"}
-                    options={[
-                      { value: "TOP",
-                        label: t("reportTable.valignTop") },
-                      { value: "MIDDLE",
-                        label: t("reportTable.valignMiddle") },
-                      { value: "BOTTOM",
-                        label: t("reportTable.valignBottom") },
-                    ]}
-                    onChange={(verticalAlign) =>
-                      patchColumn(selectedIndex, { verticalAlign })} />
-                ))}
                 {switchRow(t("reportTable.visible"),
                   selected.visible !== false,
                   (visible) => patchColumn(selectedIndex, { visible }))}
@@ -4724,11 +4788,12 @@ export default function ReportDesigner({
                     {t('reportDesigner.dynamicColumnNote')}
                   </p>
                 )}
+                </PropSection>
                 </>)}
                 {tableLevel === "headerFooter" && (<>
-                <div className="rd-prop-subhead">
-                  {t("reportTable.header")}
-                </div>
+                <PropSection id="table-header" sub
+                  searching={searching}
+                  title={t("reportTable.header")}>
                 {propRow(t("reportTable.headerMode"), (
                   <Select size="small" className="rd-grow" disabled={locked}
                     aria-label={t("reportTable.headerMode")}
@@ -4758,9 +4823,10 @@ export default function ReportDesigner({
                 {switchRow(t("reportTable.headerBold"),
                   tStyle.headerBold,
                   (headerBold) => patchTableStyle({ headerBold }))}
-                <div className="rd-prop-subhead">
-                  {t("reportTable.footer")}
-                </div>
+                </PropSection>
+                <PropSection id="table-footer" sub
+                  searching={searching}
+                  title={t("reportTable.footer")}>
                 {colorRow(t("reportTable.footerBackground"),
                   tStyle.footerBackgroundColor,
                   (hex) => patchTableStyle(
@@ -4898,10 +4964,10 @@ export default function ReportDesigner({
                     onChange={(emptyDetailRow) =>
                       patchTable({ emptyDetailRow })} />
                 ))}
-                <div className="rd-prop-subhead">
-                  {t("reportTable.groups")}
-                  {" ("}{(primary.table.columnGroups ?? []).length}{")"}
-                </div>
+                </PropSection>
+                <PropSection id="table-groups" sub
+                  searching={searching}
+                  title={`${t("reportTable.groups")} (${(primary.table.columnGroups ?? []).length})`}>
                 {(primary.table.columnGroups ?? []).map((group) =>
                   renderColumnGroup(group, 0))}
                 <Button size="small" disabled={locked}
@@ -4911,19 +4977,8 @@ export default function ReportDesigner({
                     t("reportTable.groupDefaultLabel")))}>
                   {t("reportTable.groupAdd")}
                 </Button>
+                </PropSection>
                 </>)}
-                <div className="rd-inline rd-prop-actions">
-                  <Button size="small" disabled={locked}
-                    icon={<TableOutlined aria-hidden />}
-                    onClick={() => setWizardOpen(true)}>
-                    {t("reportTable.columnsAndGroups")}
-                  </Button>
-                  <Button size="small" disabled={locked}
-                    icon={<CalculatorOutlined aria-hidden />}
-                    onClick={() => setTotalOpen(true)}>
-                    {t("reportTable.addTotal")}
-                  </Button>
-                </div>
               </>
               );
             })()}
@@ -5787,15 +5842,12 @@ export default function ReportDesigner({
             {primary.type === "SIGNATURE"
               && expressionRow(t('reportDesigner.signerName'), primary.expression,
                 (expr) => patchPrimary({ expression: expr }))}
-          </div>
-      )}
-      {(leafText || propTab === "format") && (
-          <div className="rd-prop-section"
-            data-ui-gate-prop-section={primary.type === "FIELD" || primary.type === "DATE_TIME" ? "value-format" : "appearance"}>
-            <div className="rd-group-title rd-group-title-row"
-              data-ui-gate-prop-section-heading="">
-              <span>{leafText ? t('reportDesigner.display') : t('reportDesigner.format')}</span>
-              {(primary.styleKey || primary.format) && (
+      </PropSection>
+      {displaySectionApplies(primary.type) && (
+      <PropSection id="display" searching={searching}
+        title={t('reportDesigner.display')}>
+            {(primary.styleKey || primary.format) && (
+              <div className="rd-inline rd-prop-actions">
                 <span data-ui-gate-prop-section-reset="">
                   {resetButton(t('reportDesigner.resetAllFormatting'), () => {
                     emit(resetElementStyle(value, primaryRef.bandKey,
@@ -5803,8 +5855,8 @@ export default function ReportDesigner({
                     patchPrimary({ format: undefined });
                   }, t('reportDesigner.resetAll'))}
                 </span>
-              )}
-            </div>
+              </div>
+            )}
             {(primary.type === "FIELD" || primary.type === "DATE_TIME")
               && formatOptions.length > 1
               && propRow(t('reportDesigner.format'), (
@@ -5838,6 +5890,7 @@ export default function ReportDesigner({
                 <strong>{formatPreview}</strong>
               </div>
             )}
+            {TEXT_BEARING_TYPES.includes(primary.type) && (<>
             {propRow(t('reportDesigner.fontFamily'), (
               <Select size="small" className="rd-grow" disabled={locked}
                 aria-label={t('reportDesigner.fontFamily')}
@@ -5845,8 +5898,10 @@ export default function ReportDesigner({
                 options={[
                   { value: "",
                     label: t('reportDesigner.fontFamilyDefault') },
-                  ...REPORT_FONT_FAMILIES.map((family) => ({
-                    value: family, label: family })),
+                  ...REPORT_FONT_FAMILIES
+                    .filter((family) => family !== "Noto Emoji")
+                    .map((family) => ({
+                      value: family, label: family })),
                 ]}
                 onChange={(fontFamily) => patchStyle({
                   fontFamily: fontFamily || undefined })} />
@@ -5889,8 +5944,46 @@ export default function ReportDesigner({
               : undefined,
             { id: "text.align",
               changed: (primaryStyle?.align ?? "LEFT") !== "LEFT" })}
+            {propRow(t('reportDesigner.underline'), (
+              <Switch size="small" disabled={locked}
+                aria-label={t('reportDesigner.underline')}
+                checked={!!primaryStyle?.underline}
+                onChange={(underline) => patchStyle({ underline })} />
+            ), primaryStyle?.underline
+              ? resetButton(t('reportDesigner.underline'),
+                  () => patchStyle({ underline: false }))
+              : undefined,
+            { id: "text.underline",
+              changed: !!primaryStyle?.underline })}
+            {propRow(t("reportPanels.gapStrikethrough"), (
+              <Switch size="small" disabled={locked}
+                aria-label={t("reportPanels.gapStrikethrough")}
+                checked={!!primaryStyle?.strikethrough}
+                onChange={(strikethrough) =>
+                  patchStyle({ strikethrough })} />
+            ), primaryStyle?.strikethrough
+              ? resetButton(t("reportPanels.gapStrikethrough"),
+                  () => patchStyle({ strikethrough: false }))
+              : undefined,
+            { id: "text.strikethrough",
+              changed: !!primaryStyle?.strikethrough })}
+            {propRow(t("reportPanels.gapLineSpacing"), (
+              <InputNumber size="small" className="rd-grow"
+                disabled={locked} min={0.8} max={3} step={0.1}
+                aria-label={t("reportPanels.gapLineSpacing")}
+                value={primaryStyle?.lineSpacing ?? 1}
+                onChange={(v) => patchStyle({
+                  lineSpacing: typeof v === "number" ? v : undefined,
+                })} />
+            ), (primaryStyle?.lineSpacing ?? 1) !== 1
+              ? resetButton(t("reportPanels.gapLineSpacing"),
+                  () => patchStyle({ lineSpacing: undefined }))
+              : undefined,
+            { id: "text.line-spacing",
+              changed: (primaryStyle?.lineSpacing ?? 1) !== 1 })}
             {colorRow(t('reportDesigner.textColor'), primaryStyle?.color ?? "#1f2937",
               (hex) => patchStyle({ color: hex }), "#1f2937")}
+            </>)}
             {colorRow(t('reportDesigner.backgroundColor'),
               primaryStyle?.backgroundColor ?? "#ffffff",
               (hex) => patchStyle({ backgroundColor: hex }), "#ffffff")}
@@ -5917,15 +6010,16 @@ export default function ReportDesigner({
                 </span>
               </label>
             )}
-          </div>
+      </PropSection>
       )}
-      {(leafText || propTab === "layout") && (
-          <div className="rd-prop-section"
-            data-ui-gate-prop-section="layout">
-            <div className="rd-group-title"
-              data-ui-gate-prop-section-heading="">
-              {leafText ? t('reportDesigner.positionAndSize') : t('reportDesigner.layout')}
-            </div>
+      {(!searching || propSearchMatches(
+        [t('reportDesigner.positionAndSize'),
+         t('reportDesigner.unit'), t('reportDesigner.width'),
+         t('reportDesigner.height'),
+         t('reportDesigner.alignInBand'), "X Y"].join(" "),
+        propQuery)) && (
+      <PropSection id="layout" searching={searching}
+        title={t('reportDesigner.positionAndSize')}>
             <div className="rd-inline rd-unit-row">
               <Segmented size="small" disabled={locked}
                 aria-label={t('reportDesigner.unit')}
@@ -5983,64 +6077,15 @@ export default function ReportDesigner({
                       - primaryBand.height.value) <= 0.1 })}
               </span>
             ), undefined, { id: "layout.align-band" })}
-          </div>
+        {primary.type === "TABLE" && groupSortEditor}
+      </PropSection>
       )}
-      {leafText ? (
-        <details className="rd-prop-section rd-advanced rd-leaf-advanced"
-          data-ui-gate-prop-section="advanced">
-          <summary data-ui-gate-prop-section-heading="">{t('reportDesigner.advanced')}</summary>
-          {expressionRow(t('reportDesigner.printWhen'), primary.printWhen,
-            (expr) => patchPrimary({ printWhen: expr }))}
-          {propRow(t('reportDesigner.layerOrder'), (
-            <>
-              <Button size="small" disabled={locked}
-                onClick={() => zOrder(true)}>
-                {t('reportDesigner.bringForward')}
-              </Button>
-              <Button size="small" disabled={locked}
-                onClick={() => zOrder(false)}>
-                {t('reportDesigner.sendBackward')}
-              </Button>
-            </>
-          ))}
-        </details>
-      ) : propTab === "layout" && (
-        <>
-          {primary.type === "TABLE" && groupSortEditor}
-          <div className="rd-prop-section"
-            data-ui-gate-prop-section="visibility">
-            <div className="rd-group-title"
-              data-ui-gate-prop-section-heading="">{t('reportDesigner.printVisibility')}</div>
-            {expressionRow(t('reportDesigner.printWhen'), primary.printWhen,
-              (expr) => patchPrimary({ printWhen: expr }))}
-          </div>
-          <div className="rd-prop-section"
-            data-ui-gate-prop-section="advanced">
-            <div className="rd-group-title"
-              data-ui-gate-prop-section-heading="">{t('reportDesigner.layerOrder')}</div>
-            <div className="rd-inline">
-              <Button size="small" disabled={locked}
-                onClick={() => zOrder(true)}>
-                {t('reportDesigner.bringToFront')}
-              </Button>
-              <Button size="small" disabled={locked}
-                onClick={() => zOrder(false)}>
-                {t('reportDesigner.sendToBack')}
-              </Button>
-            </div>
-          </div>
-        </>
-      )}
-      {!leafText && propTab === "data" && (
-        <div className="rd-prop-section"
-          data-ui-gate-prop-section="data">
-          <div className="rd-group-title rd-group-title-row"
-            data-ui-gate-prop-section-heading="">
-            <span>{t('reportDesigner.bindData')}</span>
+      {primary.type === "TABLE" && (
+      <PropSection id="data" searching={searching}
+        title={t('reportDesigner.bindData')}>
             {sampleRows && !value.dataset.sourceKey && (
               <span className="rd-sample-tag">{t('reportDesigner.sampleTag')}</span>
             )}
-          </div>
           <p className="rd-muted">
             {value.dataset.sourceKey
               ? t('reportDesigner.realSourceRecordType')
@@ -6048,21 +6093,6 @@ export default function ReportDesigner({
                 ? t('reportDesigner.sampleDataRows', [sampleRows.length])
                 : t('reportDesigner.noDataSourceSelected')}
           </p>
-          {primary.type === "FIELD" && (
-            <label className="rd-row rd-row-col">
-              <span>{t('reportDesigner.field')}</span>
-              <Select size="small" className="rd-full" showSearch
-                disabled={locked} aria-label={t('reportDesigner.boundField')}
-                placeholder={t('reportDesigner.chooseField')}
-                value={primary.expression?.ref}
-                options={value.dataset.fields.map((fld) => ({
-                  value: fld.key, label: fld.label,
-                }))}
-                onChange={(key) => patchPrimary({
-                  expression: { kind: "FIELD", ref: key },
-                })} />
-            </label>
-          )}
           {primary.type === "TABLE" && primary.table && (
             <>
               <div className="rd-bind-map-list">
@@ -6087,47 +6117,29 @@ export default function ReportDesigner({
               </Button>
             </>
           )}
-          {(primary.type === "CHART" || primary.type === "SPARKLINE") && (
-            <p className="rd-muted">
-              {t('reportDesigner.groupValueSummary', [fieldLabel(value, (primary.chart ?? primary.sparkline)?.categoryExpression?.ref) || "—", fieldLabel(value, (primary.chart ?? primary.sparkline)?.valueExpression?.ref) || "—"])}
-            </p>
-          )}
-          {primary.type === "MATRIX" && primary.matrix && (
-            <p className="rd-muted">
-              {t('reportDesigner.rowColumnSummary', [fieldLabel(value, primary.matrix.rowField), fieldLabel(value, primary.matrix.colField)])}
-            </p>
-          )}
-          {primary.type !== "FIELD" && primary.type !== "TABLE"
-            && primary.type !== "CHART" && primary.type !== "SPARKLINE"
-            && primary.type !== "MATRIX" && (
-            <p className="rd-muted">
-              {t('reportDesigner.elementNotBound')}
-            </p>
-          )}
           {value.dataset.fields.length > 0 && (
             <>
               <div className="rd-group-title">
-                {primary.type === "FIELD"
-                  ? t('reportDesigner.changeField') : t('reportDesigner.addFieldToBand')}
+                {t('reportDesigner.addFieldToBand')}
               </div>
               <div className="rd-fields">
-                {value.dataset.fields.map((fld) => (
+                {value.dataset.fields
+                  .filter((fld) => !isSystemField(fld.key))
+                  .map((fld) => (
                   <button key={fld.key} type="button"
                     className="rd-field rd-bind-field"
                     disabled={locked}
-                    title={primary.type === "FIELD"
-                      ? t('reportDesigner.bindFieldNamed', [fld.label]) : t('reportDesigner.addFieldNamed', [fld.label])}
+                    title={t('reportDesigner.addFieldNamed',
+                      [fieldDisplayLabel(fld)])}
                     onClick={() => {
-                      if (primary.type === "FIELD") {
-                        patchPrimary({
-                          expression: { kind: "FIELD", ref: fld.key },
-                        });
-                      } else if (activeBandKey) {
+                      if (activeBandKey) {
                         addToBand(activeBandKey, "FIELD", fld.key);
                       }
                     }}>
                     <DatabaseOutlined aria-hidden />
-                    <span className="rd-field-name">{fld.label}</span>
+                    <span className="rd-field-name">
+                      {fieldDisplayLabel(fld)}
+                    </span>
                     <span className="rd-field-type">
                       {FIELD_TYPE_LABEL[fld.type] ?? fld.type}
                     </span>
@@ -6135,18 +6147,69 @@ export default function ReportDesigner({
                   </button>
                 ))}
               </div>
+              {value.dataset.fields.some(
+                (fld) => isSystemField(fld.key)) && (
+                <details className="rd-advanced rd-system-fields">
+                  <summary>
+                    {t('reportDesigner.systemFields')} ({
+                      value.dataset.fields.filter(
+                        (fld) => isSystemField(fld.key)).length})
+                  </summary>
+                  <div className="rd-fields">
+                {value.dataset.fields
+                  .filter((fld) => isSystemField(fld.key))
+                  .map((fld) => (
+                  <button key={fld.key} type="button"
+                    className="rd-field rd-bind-field"
+                    disabled={locked}
+                    title={t('reportDesigner.addFieldNamed',
+                      [fieldDisplayLabel(fld)])}
+                    onClick={() => {
+                      if (activeBandKey) {
+                        addToBand(activeBandKey, "FIELD", fld.key);
+                      }
+                    }}>
+                    <DatabaseOutlined aria-hidden />
+                    <span className="rd-field-name">
+                      {fieldDisplayLabel(fld)}
+                    </span>
+                    <span className="rd-field-type">
+                      {FIELD_TYPE_LABEL[fld.type] ?? fld.type}
+                    </span>
+                    <PlusOutlined aria-hidden className="rd-bind-add" />
+                  </button>
+                  ))}
+                  </div>
+                </details>
+              )}
             </>
           )}
-        </div>
+      </PropSection>
       )}
+      <PropSection id="advanced" searching={searching}
+        title={t('reportDesigner.advanced')}>
+        {expressionRow(t('reportDesigner.printWhen'), primary.printWhen,
+          (expr) => patchPrimary({ printWhen: expr }))}
+        {propRow(t('reportDesigner.layerOrder'), (
+          <>
+            <Button size="small" disabled={locked}
+              onClick={() => zOrder(true)}>
+              {t('reportDesigner.bringForward')}
+            </Button>
+            <Button size="small" disabled={locked}
+              onClick={() => zOrder(false)}>
+              {t('reportDesigner.sendBackward')}
+            </Button>
+          </>
+        ))}
+      </PropSection>
     </>
   );
 
   const bandProps = selectedBand && (
     <>
-      <div className="rd-prop-section" data-ui-gate-prop-section="layout">
-        <div className="rd-group-title"
-          data-ui-gate-prop-section-heading="">{t('reportDesigner.band')}</div>
+      <PropSection id="band" searching={searching}
+        title={t('reportDesigner.band')}>
         {propRow(t('reportDesigner.height'), (
           <InputNumber size="small" min={4} step={1} disabled={locked}
             className="rd-grow" value={selectedBand.height.value}
@@ -6176,12 +6239,9 @@ export default function ReportDesigner({
             </Button>
           )}
         </div>
-      </div>
-      {true && (
-        <div className="rd-prop-section"
-          data-ui-gate-prop-section="visibility">
-          <div className="rd-group-title"
-            data-ui-gate-prop-section-heading="">{t('reportDesigner.printing')}</div>
+      </PropSection>
+      <PropSection id="band-print" searching={searching}
+        title={t('reportDesigner.printing')}>
           {propRow(t('reportDesigner.bandSplit'), (
             <Select size="small" className="rd-grow" disabled={locked}
               value={selectedBand.splitType ?? (["GROUP_HEADER", "GROUP_FOOTER", "SUMMARY", "TITLE"].includes(selectedBand.type) || (selectedBand.type === "DETAIL" && selectedBand.elements.some((e) => e.type === "TABLE")) ? "PREVENT" : "STRETCH")}
@@ -6236,11 +6296,10 @@ export default function ReportDesigner({
           {expressionRow(t('reportDesigner.printWhen'), selectedBand.printWhen,
             (expr) => emit(updateBand(value, selectedBand.key,
               { printWhen: expr })))}
-        </div>
-      )}
+      </PropSection>
       {selectedBand.elements.length > 0 && (
-        <div className="rd-prop-section">
-          <div className="rd-group-title">{t('reportDesigner.elementsInBand')}</div>
+        <PropSection id="band-elements" searching={searching}
+          title={t('reportDesigner.elementsInBand')}>
           <div className="rd-tree">
             {selectedBand.elements.map((element) => (
               <button key={element.key} type="button"
@@ -6259,7 +6318,7 @@ export default function ReportDesigner({
               </button>
             ))}
           </div>
-        </div>
+        </PropSection>
       )}
     </>
   );
@@ -6284,40 +6343,8 @@ export default function ReportDesigner({
 
   const pageProps = !primary && !selectedBand && (
     <>
-      <div className="rd-prop-section" data-ui-gate-prop-section="content">
-        <div className="rd-group-title"
-          data-ui-gate-prop-section-heading="">{t('reportDesigner.report')}</div>
-        {propRow(t('reportDesigner.language'), (
-          <Select size="small" className="rd-grow" disabled={locked}
-            aria-label={t('reportDesigner.reportLanguage')}
-            value={value.locale}
-            options={[
-              { value: "vi-VN", label: t('reportDesigner.languageVietnamese') },
-              { value: "en-US", label: t('reportDesigner.languageEnglish') },
-            ]}
-            onChange={(locale) => emit({ ...value, locale })} />
-        ), value.locale !== "vi-VN"
-          ? resetButton(t('reportDesigner.resetLanguage'),
-              () => emit({ ...value, locale: "vi-VN" }))
-          : undefined,
-        { id: "content.locale", changed: value.locale !== "vi-VN" })}
-        {propRow(t('reportDesigner.description'), (
-          <Input size="small" className="rd-grow" disabled={locked}
-            aria-label={t('reportDesigner.reportDescription')}
-            placeholder={t('reportDesigner.nonePlaceholder')} value={value.description ?? ""}
-            onChange={(e) => emit({
-              ...value, description: e.target.value || undefined,
-            }, false)} />
-        ), value.description
-          ? resetButton(t('reportDesigner.clearDescription'),
-              () => emit({ ...value, description: undefined }), t('reportDesigner.delete'))
-          : undefined,
-        { id: "content.description", changed: !!value.description })}
-      </div>
-      {groupSortEditor}
-      <div className="rd-prop-section" data-ui-gate-prop-section="layout">
-        <div className="rd-group-title"
-          data-ui-gate-prop-section-heading="">{t('reportDesigner.page')}</div>
+      <PropSection id="page" searching={searching}
+        title={t('reportDesigner.page')}>
         {propRow(t('reportDesigner.paperSize'), (
           <Select size="small" className="rd-grow" disabled={locked}
             aria-label={t('reportDesigner.paperSize')}
@@ -6356,7 +6383,6 @@ export default function ReportDesigner({
           : undefined,
         { id: "layout.orientation",
           changed: value.page.orientation !== "PORTRAIT" })}
-        <div className="rd-prop-subhead">{t('reportDesigner.marginsMm')}</div>
         <Segmented size="small" block disabled={locked}
           aria-label={t('reportDesigner.marginPreset')} value={marginPreset}
           onChange={(preset) => setMarginPreset(String(preset))}
@@ -6366,6 +6392,8 @@ export default function ReportDesigner({
             { value: "WIDE", label: t('reportDesigner.marginWide') },
             { value: "CUSTOM", label: t('reportDesigner.marginCustom'), disabled: true },
           ]} />
+        <PropSection id="page-margins" sub searching={searching}
+          title={t('reportDesigner.marginsMm')}>
         <div className="rd-grid2 rd-margin-grid"
           data-ui-gate-prop="layout.margins"
           data-ui-gate-prop-changed={
@@ -6416,38 +6444,43 @@ export default function ReportDesigner({
               page: { ...value.page, watermark: undefined } }), t('reportDesigner.delete'))
           : undefined,
         { id: "layout.watermark", changed: !!value.page.watermark })}
+        </PropSection>
         <p className="rd-muted rd-prop-note">
           {t('reportDesigner.fieldsPrintableNote', [value.dataset.fields.length, Math.round(printable)])}
         </p>
-      </div>
-      <details className="rd-prop-section rd-advanced"
-        data-ui-gate-prop-section="advanced">
-        <summary data-ui-gate-prop-section-heading="">{t('reportDesigner.advanced')}</summary>
-        {propRow(t('reportDesigner.maxRows'), (
-          <InputNumber size="small" min={1} max={100000} disabled={locked}
-            aria-label={t('reportDesigner.maxRows')}
-            className="rd-grow" value={value.dataset.maxRows}
-            formatter={(v) => `${v ?? ""}`.replace(
-              /\B(?=(\d{3})+(?!\d))/g, ".")}
-            parser={(v) => Number((v ?? "").replace(/\./g, ""))}
-            onChange={(v) => emit({
-              ...value,
-              dataset: { ...value.dataset, maxRows: v ?? 10000 },
-            })} />
-        ), value.dataset.maxRows !== 10000
-          ? resetButton(t('reportDesigner.resetMaxRows'), () => emit({
-              ...value,
-              dataset: { ...value.dataset, maxRows: 10000 } }))
+      </PropSection>
+      <PropSection id="report-info" searching={searching}
+        title={t('reportDesigner.report')}>
+        {propRow(t('reportDesigner.language'), (
+          <Select size="small" className="rd-grow" disabled={locked}
+            aria-label={t('reportDesigner.reportLanguage')}
+            value={value.locale}
+            options={[
+              { value: "vi-VN", label: t('reportDesigner.languageVietnamese') },
+              { value: "en-US", label: t('reportDesigner.languageEnglish') },
+            ]}
+            onChange={(locale) => emit({ ...value, locale })} />
+        ), value.locale !== "vi-VN"
+          ? resetButton(t('reportDesigner.resetLanguage'),
+              () => emit({ ...value, locale: "vi-VN" }))
           : undefined,
-        { id: "advanced.max-rows",
-          changed: value.dataset.maxRows !== 10000 })}
-      </details>
-      <div className="rd-prop-section"
-        data-ui-gate-prop-section="permissions">
-        <div className="rd-group-title"
-          data-ui-gate-prop-section-heading="">
-          {t('reportDesigner.permissions')}
-        </div>
+        { id: "content.locale", changed: value.locale !== "vi-VN" })}
+        {propRow(t('reportDesigner.description'), (
+          <Input size="small" className="rd-grow" disabled={locked}
+            aria-label={t('reportDesigner.reportDescription')}
+            placeholder={t('reportDesigner.nonePlaceholder')} value={value.description ?? ""}
+            onChange={(e) => emit({
+              ...value, description: e.target.value || undefined,
+            }, false)} />
+        ), value.description
+          ? resetButton(t('reportDesigner.clearDescription'),
+              () => emit({ ...value, description: undefined }), t('reportDesigner.delete'))
+          : undefined,
+        { id: "content.description", changed: !!value.description })}
+      </PropSection>
+      {groupSortEditor}
+      <PropSection id="permissions" searching={searching}
+        title={t('reportDesigner.permissions')}>
         {REPORT_PERMISSION_ACTIONS.map((action) => {
           const label = t(({
             view: 'reportDesigner.permissionView',
@@ -6477,9 +6510,9 @@ export default function ReportDesigner({
             ? t('reportDesigner.permissionsNote')
             : t('reportDesigner.permissionsAdminOnly')}
         </p>
-      </div>
-      <div className="rd-prop-section">
-        <div className="rd-group-title">{t('reportDesigner.bandsInPage')}</div>
+      </PropSection>
+      <PropSection id="bands" searching={searching}
+        title={t('reportDesigner.bandsInPage')}>
         <div className="rd-tree">
           {value.bands.map((band) => (
             <button key={band.key} type="button"
@@ -6490,16 +6523,35 @@ export default function ReportDesigner({
             </button>
           ))}
         </div>
-      </div>
+      </PropSection>
+
+      <PropSection id="report-advanced" searching={searching}
+        title={t('reportDesigner.advanced')}>
+        {propRow(t('reportDesigner.maxRows'), (
+          <InputNumber size="small" min={1} max={100000} disabled={locked}
+            aria-label={t('reportDesigner.maxRows')}
+            className="rd-grow" value={value.dataset.maxRows}
+            formatter={(v) => `${v ?? ""}`.replace(
+              /\B(?=(\d{3})+(?!\d))/g, ".")}
+            parser={(v) => Number((v ?? "").replace(/\./g, ""))}
+            onChange={(v) => emit({
+              ...value,
+              dataset: { ...value.dataset, maxRows: v ?? 10000 },
+            })} />
+        ), value.dataset.maxRows !== 10000
+          ? resetButton(t('reportDesigner.resetMaxRows'), () => emit({
+              ...value,
+              dataset: { ...value.dataset, maxRows: 10000 } }))
+          : undefined,
+        { id: "advanced.max-rows",
+          changed: value.dataset.maxRows !== 10000 })}
+      </PropSection>
     </>
   );
 
   const multiProps = selection.length > 1 && (
-    <div className="rd-prop-section" data-ui-gate-prop-section="action">
-      <div className="rd-group-title"
-        data-ui-gate-prop-section-heading="">
-        {t('reportDesigner.selectedElementCount', [selection.length])}
-      </div>
+    <PropSection id="multi-actions" searching={searching}
+      title={t('reportDesigner.selectedElementCount', [selection.length])}>
       <div className="rd-inline rd-prop-actions">
         <Button size="small" disabled={locked}
           onClick={() => alignSelection("left")}>{t('reportDesigner.alignLeft')}</Button>
@@ -6521,7 +6573,7 @@ export default function ReportDesigner({
       <p className="rd-muted">
         {t('reportDesigner.arrowKeyHint')}
       </p>
-    </div>
+    </PropSection>
   );
 
   const missingParams = (value.parameters ?? []).filter((p) =>
@@ -6679,9 +6731,6 @@ export default function ReportDesigner({
                 : selectedBand ? BAND_LABEL[selectedBand.type]
                   : t('reportDesigner.reportPage')}
           </strong>
-          {primary && selection.length === 1 && (
-            <small>{ELEMENT_LABEL[primary.type]}</small>
-          )}
         </span>
         {selection.length > 0 && (
           <Dropdown trigger={["click"]} menu={{
@@ -6702,17 +6751,8 @@ export default function ReportDesigner({
           </Dropdown>
         )}
       </div>
-      {!leafText && (
-        <div className="rd-prop-level">
-          <Segmented block size="small" value={propTab} aria-label={t('reportDesigner.propertyGroups')}
-            onChange={(v) => setPropTab(v as PropTab)}
-            options={[
-              { value: "content", label: t('reportDesigner.content') },
-              { value: "data", label: t('reportDesigner.data') },
-              { value: "layout", label: t('reportDesigner.layout') },
-              { value: "format", label: t('reportDesigner.format') },
-            ]} />
-          <span data-ui-gate-prop-search="">
+      <div className="rd-prop-level">
+        <span data-ui-gate-prop-search="">
           <Input size="small"
             prefix={<SearchOutlined aria-hidden />}
             suffix={propQuery ? (
@@ -6724,25 +6764,34 @@ export default function ReportDesigner({
             placeholder={t('reportDesigner.searchProperties')} aria-label={t('reportDesigner.searchProperties')}
             value={propQuery}
             onChange={(e) => setPropQuery(e.target.value)} />
-          </span>
-        </div>
-      )}
+        </span>
+      </div>
       <div
-        className={`rd-prop-body${leafText ? " leaf" : ""}${
-        !leafText && propQuery ? " searching" : ""}`}>
+        className={`rd-prop-body${searching ? " searching" : ""}`}>
         {multiProps}
         {elementProps}
-        {/* PARITY28-E mount: style library/bookmark/anchor panel */}
-        {primary && (
-          <StyleBookmarkPanel value={value} emit={emit}
-            primary={primary} patchPrimary={patchPrimary}
-            patchStyle={patchStyle} locked={locked} />
+        {primary && styleBookmarkApplies(primary.type) && (
+          <PropSection id="style-library" searching={searching}
+            title={t("reportPanels.gapStyleLibrary")}>
+            <StyleBookmarkPanel value={value} emit={emit}
+              primary={primary} patchPrimary={patchPrimary}
+              locked={locked} />
+          </PropSection>
         )}
         {!primary && bandProps}
         {pageProps}
         {!primary && !selectedBand && (
-          <StyleBookmarkPanel value={value} emit={emit}
-            locked={locked} />
+          <PropSection id="style-library" searching={searching}
+            title={t("reportPanels.gapStyleLibrary")}>
+            <StyleBookmarkPanel value={value} emit={emit}
+              locked={locked} />
+          </PropSection>
+        )}
+        {searching && (
+          <div className="rd-empty rd-prop-empty" role="status">
+            <SearchOutlined aria-hidden />
+            <span>{t('reportDesigner.noMatchingProperties')}</span>
+          </div>
         )}
       </div>
     </aside>

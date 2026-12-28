@@ -321,7 +321,8 @@ describe("designerModel", () => {
 
     const bad = invoice();
     bad.bands[1].elements = [
-      { ...defaultElement("HYPERLINK", bad), key: "link1" },
+      { ...defaultElement("HYPERLINK", bad), key: "link1",
+        hyperlink: { url: "" } },
       { ...defaultElement("MATRIX", bad), key: "mx1",
         matrix: { rowField: "customer", colField: "customer",
           aggregation: "SUM" } },
