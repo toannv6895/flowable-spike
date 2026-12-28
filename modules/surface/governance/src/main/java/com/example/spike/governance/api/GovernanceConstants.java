@@ -59,6 +59,19 @@ public final class GovernanceConstants {
     public static final String ROLE_APP_VIEWER_NAME = "App Viewer";
     public static final String AUDIT_SEED_DESIGNER =
             "app.bootstrap.designer-seed";
+    /** Admin deleted a seed role: opt-out, seed stays deleted. */
+    public static final String AUDIT_SEED_DESIGNER_OPT_OUT =
+            "app.bootstrap.designer-seed.opt-out";
+    /** Groups seeded once per default-workspace app (SEC-3). */
+    public static final String SEED_DESIGNER_GROUP =
+            "access-modeling-write";
+    public static final List<String> SEED_VIEWER_GROUPS =
+            List.of("access-design", "access-modeling",
+                    "access-forms");
+    /** Marker sources for gov_designer_seed. */
+    public static final String SEED_SOURCE_SEEDED = "seeded";
+    public static final String SEED_SOURCE_ADOPTED =
+            "adopted-existing";
     /** Audit actions for explicit owner bootstrap (2026-12-23). */
     public static final String AUDIT_BOOTSTRAP_OWNER =
             "app.bootstrap.owner";

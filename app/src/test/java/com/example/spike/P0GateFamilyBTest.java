@@ -28,6 +28,7 @@ import com.example.spike.governance.infrastructure.persistence.GovApprovalCommen
 import com.example.spike.governance.infrastructure.persistence.GovApprovalRepository;
 import com.example.spike.governance.infrastructure.persistence.GovAssignmentEntity;
 import com.example.spike.governance.infrastructure.persistence.GovAssignmentRepository;
+import com.example.spike.governance.infrastructure.persistence.GovDesignerSeedRepository;
 import com.example.spike.governance.infrastructure.persistence.GovPolicyRepository;
 import com.example.spike.governance.infrastructure.persistence.GovRevisionRepository;
 import com.example.spike.governance.infrastructure.persistence.GovRoleRepository;
@@ -184,7 +185,9 @@ class P0GateFamilyBTest {
                 mock(GovPolicyRepository.class),
                 mock(GovApprovalRepository.class),
                 mock(GovApprovalCommentRepository.class),
-                roles, assignments, mock(AuditTrail.class),
+                roles, assignments,
+                mock(GovDesignerSeedRepository.class),
+                mock(AuditTrail.class),
                 "/tmp/flowable-governance-p0-test-git", "",
                 "group:admin");
     }

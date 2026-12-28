@@ -32,6 +32,8 @@ import com.example.spike.governance.infrastructure.persistence.GovApprovalEntity
 import com.example.spike.governance.infrastructure.persistence.GovApprovalRepository;
 import com.example.spike.governance.infrastructure.persistence.GovAssignmentEntity;
 import com.example.spike.governance.infrastructure.persistence.GovAssignmentRepository;
+import com.example.spike.governance.infrastructure.persistence.GovDesignerSeedEntity;
+import com.example.spike.governance.infrastructure.persistence.GovDesignerSeedRepository;
 import com.example.spike.governance.infrastructure.persistence.GovPolicyEntity;
 import com.example.spike.governance.infrastructure.persistence.GovPolicyRepository;
 import com.example.spike.governance.infrastructure.persistence.GovRevisionEntity;
@@ -78,6 +80,7 @@ public class GovernanceService implements GovernanceAccess {
     private final GovApprovalCommentRepository comments;
     private final GovRoleRepository roles;
     private final GovAssignmentRepository assignments;
+    private final GovDesignerSeedRepository designerSeeds;
     private final AuditTrail audit;
     private final ObjectMapper mapper = new ObjectMapper();
     /**
@@ -171,6 +174,7 @@ public class GovernanceService implements GovernanceAccess {
                              GovApprovalCommentRepository comments,
                              GovRoleRepository roles,
                              GovAssignmentRepository assignments,
+                             GovDesignerSeedRepository designerSeeds,
                              AuditTrail audit,
                              Environment environment,
                              @Value("${spike.governance.git-dir:"
@@ -191,7 +195,7 @@ public class GovernanceService implements GovernanceAccess {
                                      + ".legacy-app-owner:group:admin}")
                              String configuredLegacyOwner) {
         this(packages, differ, revisions, policies, approvals,
-                comments, roles, assignments, audit, gitDir,
+                comments, roles, assignments, designerSeeds, audit, gitDir,
                 gitRemoteAllowedDir, gitRemoteAllowedHosts,
                 isProductionProfile(environment),
                 gitLocalRemoteAllowProd, InetAddress::getAllByName,
@@ -207,10 +211,11 @@ public class GovernanceService implements GovernanceAccess {
                       GovApprovalCommentRepository comments,
                       GovRoleRepository roles,
                       GovAssignmentRepository assignments,
+                      GovDesignerSeedRepository designerSeeds,
                       AuditTrail audit, String gitDir,
                       String gitRemoteAllowedDir) {
         this(packages, differ, revisions, policies, approvals,
-                comments, roles, assignments, audit, gitDir,
+                comments, roles, assignments, designerSeeds, audit, gitDir,
                 gitRemoteAllowedDir, "", false, false,
                 InetAddress::getAllByName, "group:admin");
     }
@@ -224,11 +229,12 @@ public class GovernanceService implements GovernanceAccess {
                       GovApprovalCommentRepository comments,
                       GovRoleRepository roles,
                       GovAssignmentRepository assignments,
+                      GovDesignerSeedRepository designerSeeds,
                       AuditTrail audit, String gitDir,
                       String gitRemoteAllowedDir,
                       String configuredLegacyOwner) {
         this(packages, differ, revisions, policies, approvals,
-                comments, roles, assignments, audit, gitDir,
+                comments, roles, assignments, designerSeeds, audit, gitDir,
                 gitRemoteAllowedDir, "", false, false,
                 InetAddress::getAllByName, configuredLegacyOwner);
     }
@@ -241,6 +247,7 @@ public class GovernanceService implements GovernanceAccess {
                       GovApprovalCommentRepository comments,
                       GovRoleRepository roles,
                       GovAssignmentRepository assignments,
+                      GovDesignerSeedRepository designerSeeds,
                       AuditTrail audit, String gitDir,
                       String gitRemoteAllowedDir,
                       String gitRemoteAllowedHosts,
@@ -256,6 +263,7 @@ public class GovernanceService implements GovernanceAccess {
         this.comments = comments;
         this.roles = roles;
         this.assignments = assignments;
+        this.designerSeeds = designerSeeds;
         this.audit = audit;
         this.gitBaseDir = Path.of(gitDir).toAbsolutePath().normalize();
         // Empty allowed-dir disables local-path remotes entirely;
@@ -473,12 +481,22 @@ public class GovernanceService implements GovernanceAccess {
      * app (QA28-F-2, own-decision 2026-12-28): non-admin actors
      * with design/modeling/forms groups saw "0 ứng dụng" because
      * the seeded default app only had the group:admin owner.
-     * Explicit, audited, idempotent assignments — policy stays
-     * fail-closed: access-modeling-write gets view+edit (never
+     * Explicit, audited assignments — policy stays fail-closed:
+     * access-modeling-write gets view+edit (never
      * deploy/approve/admin), access-design/access-modeling/
      * access-forms get view. Only the default workspace is
      * seeded; other workspaces keep assignment-only access.
-     * Returns true when this call created any assignment.
+     *
+     * <p>Once-only (SEC-3): a gov_designer_seed marker row per
+     * (tenant, workspace, app) is written in the same transaction
+     * as the seed, so an admin deleting the seed roles/
+     * assignments opts out durably — the boot backfill never
+     * resurrects them. Apps seeded before the marker existed
+     * (any seed assignment already present, even if an admin
+     * already deleted part of the set) are adopted: marker
+     * written, nothing topped up. Re-granting after opt-out is
+     * an explicit admin saveRole/assignRole. Returns true when
+     * this call created any assignment.
      */
     @Transactional
     public boolean seedDesignerAssignments(String tenant,
@@ -494,34 +512,98 @@ public class GovernanceService implements GovernanceAccess {
                 tenant + "|" + workspace + "|" + appKey,
                 k -> new Object());
         synchronized (lock) {
+            if (designerSeeds
+                    .findByTenantIdAndWorkspaceKeyAndAppKey(
+                            tenant, workspace, appKey)
+                    .isPresent()) {
+                return false;
+            }
+            boolean existingSeed = assignments
+                    .findByTenantIdAndWorkspaceKeyAndAppKey(
+                            tenant, workspace, appKey)
+                    .stream().anyMatch(
+                            GovernanceService::isSeedAssignment);
+            if (existingSeed) {
+                recordDesignerSeedMarker(tenant, workspace, appKey,
+                        GovernanceConstants.SEED_SOURCE_ADOPTED);
+                audit.record(tenant, AuditDefaults.GOVERNANCE,
+                        GovernanceConstants.AUDIT_SEED_DESIGNER,
+                        "system", "app", appKey,
+                        AuditDefaults.SUCCESS,
+                        "workspace=" + workspace + " source="
+                                + GovernanceConstants
+                                        .SEED_SOURCE_ADOPTED);
+                return false;
+            }
             boolean created = false;
             created |= ensureSeedRoleAssignment(tenant, workspace,
                     appKey, GovernanceConstants.ROLE_APP_DESIGNER,
                     GovernanceConstants.ROLE_APP_DESIGNER_NAME,
                     List.of(GovernanceConstants.VIEW,
                             GovernanceConstants.EDIT),
-                    "access-modeling-write");
-            for (String group : List.of("access-design",
-                    "access-modeling", "access-forms")) {
+                    GovernanceConstants.SEED_DESIGNER_GROUP);
+            for (String group : GovernanceConstants
+                    .SEED_VIEWER_GROUPS) {
                 created |= ensureSeedRoleAssignment(tenant,
                         workspace, appKey,
                         GovernanceConstants.ROLE_APP_VIEWER,
                         GovernanceConstants.ROLE_APP_VIEWER_NAME,
                         List.of(GovernanceConstants.VIEW), group);
             }
+            recordDesignerSeedMarker(tenant, workspace, appKey,
+                    GovernanceConstants.SEED_SOURCE_SEEDED);
             if (created) {
                 audit.record(tenant, AuditDefaults.GOVERNANCE,
                         GovernanceConstants.AUDIT_SEED_DESIGNER,
                         "system", "app", appKey,
                         AuditDefaults.SUCCESS,
-                        "workspace=" + workspace
+                        "workspace=" + workspace + " source="
+                                + GovernanceConstants
+                                        .SEED_SOURCE_SEEDED
                                 + " designer=group:"
-                                + "access-modeling-write"
-                                + " viewer=group:access-design,"
-                                + "access-modeling,access-forms");
+                                + GovernanceConstants
+                                        .SEED_DESIGNER_GROUP
+                                + " viewer=group:"
+                                + String.join(",",
+                                        GovernanceConstants
+                                                .SEED_VIEWER_GROUPS));
             }
             return created;
         }
+    }
+
+    /** True for one of the four once-only seed assignments. */
+    static boolean isSeedAssignment(GovAssignmentEntity a) {
+        if (!"group".equals(a.getSubjectType())) {
+            return false;
+        }
+        if (GovernanceConstants.ROLE_APP_DESIGNER
+                .equals(a.getRoleKey())) {
+            return GovernanceConstants.SEED_DESIGNER_GROUP
+                    .equals(a.getSubjectKey());
+        }
+        if (GovernanceConstants.ROLE_APP_VIEWER
+                .equals(a.getRoleKey())) {
+            return GovernanceConstants.SEED_VIEWER_GROUPS
+                    .contains(a.getSubjectKey());
+        }
+        return false;
+    }
+
+    private void recordDesignerSeedMarker(String tenant,
+                                          String workspace,
+                                          String appKey,
+                                          String source) {
+        GovDesignerSeedEntity marker = new GovDesignerSeedEntity();
+        marker.setTenantId(tenant);
+        marker.setWorkspaceKey(workspace);
+        marker.setAppKey(appKey);
+        marker.setSource(source);
+        marker.setCreatedAt(Instant.now());
+        // Unique (tenant, workspace, app): a cross-node race
+        // loser rolls back with its seed assignments; the
+        // winner's marker makes every later boot a no-op.
+        designerSeeds.saveAndFlush(marker);
     }
 
     private boolean ensureSeedRoleAssignment(
@@ -2237,10 +2319,32 @@ public class GovernanceService implements GovernanceAccess {
                     roleKey, null, "role.delete");
             roles.delete(existingRole.get());
         }
-        assignments.findByTenantIdAndWorkspaceKeyAndAppKey(tenant,
-                        workspace, appKey).stream()
+        var appAssignments = assignments
+                .findByTenantIdAndWorkspaceKeyAndAppKey(tenant,
+                        workspace, appKey);
+        boolean seedOptOut = GovernanceConstants.DEFAULT_WORKSPACE
+                .equals(workspace)
+                && (GovernanceConstants.ROLE_APP_DESIGNER
+                        .equals(roleKey)
+                        || GovernanceConstants.ROLE_APP_VIEWER
+                                .equals(roleKey))
+                && appAssignments.stream().anyMatch(a ->
+                        a.getRoleKey().equals(roleKey)
+                                && isSeedAssignment(a));
+        appAssignments.stream()
                 .filter(a -> a.getRoleKey().equals(roleKey))
                 .forEach(assignments::delete);
+        if (seedOptOut) {
+            // SEC-3: deleting a seed role is a durable opt-out;
+            // the gov_designer_seed marker stops the boot
+            // backfill from resurrecting it.
+            audit.record(tenant, AuditDefaults.GOVERNANCE,
+                    GovernanceConstants.AUDIT_SEED_DESIGNER_OPT_OUT,
+                    identity.effectiveUser(), "app", appKey,
+                    AuditDefaults.SUCCESS, "workspace=" + workspace
+                            + " role=" + roleKey
+                            + " seed=once-only");
+        }
         audit.record(tenant, AuditDefaults.GOVERNANCE, "role.delete",
                 identity.effectiveUser(), "app", appKey,
                 AuditDefaults.SUCCESS, "role=" + roleKey);

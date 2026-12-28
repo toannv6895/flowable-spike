@@ -28,6 +28,7 @@ import com.example.spike.governance.infrastructure.persistence.GovApprovalCommen
 import com.example.spike.governance.infrastructure.persistence.GovApprovalEntity;
 import com.example.spike.governance.infrastructure.persistence.GovApprovalRepository;
 import com.example.spike.governance.infrastructure.persistence.GovAssignmentRepository;
+import com.example.spike.governance.infrastructure.persistence.GovDesignerSeedRepository;
 import com.example.spike.governance.infrastructure.persistence.GovPolicyEntity;
 import com.example.spike.governance.infrastructure.persistence.GovPolicyRepository;
 import com.example.spike.governance.infrastructure.persistence.GovPromotionEntity;
@@ -116,6 +117,7 @@ class CrossInstancePromotionTest {
                         args -> 0L)),
                 repo(GovRoleRepository.class, Map.of()),
                 repo(GovAssignmentRepository.class, Map.of()),
+                repo(GovDesignerSeedRepository.class, Map.of()),
                 audit, tmp.toString(), null);
         targets = new GitTargetResolver(governance, envRepo());
         PromotionTargetPolicy policy2 = new PromotionTargetPolicy(

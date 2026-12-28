@@ -92,10 +92,12 @@ public class GovernanceLegacyBackfill {
                         owner[1])) {
                     seeded++;
                 }
-                // QA28-F-2: default-workspace apps also get
-                // explicit designer/viewer group assignments so
-                // non-admin design/modeling/forms actors can
-                // enter the app (service scopes + idempotent).
+                // QA28-F-2 + SEC-3: default-workspace apps also
+                // get explicit designer/viewer group assignments
+                // so non-admin design/modeling/forms actors can
+                // enter the app — seeded once per app behind a
+                // gov_designer_seed marker, so an admin deleting
+                // them opts out durably across restarts.
                 governance.seedDesignerAssignments(app.tenantId(),
                         app.workspaceKey(), app.appKey());
             } catch (RuntimeException failure) {
