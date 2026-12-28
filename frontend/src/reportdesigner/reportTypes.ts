@@ -71,9 +71,13 @@ export const ELEMENT_LABELS: Record<ElementType, string> = liveRecord(
   Object.keys(ELEMENT_SHORT_KEYS) as ElementType[], elementTypeLabel);
 /** Schema/validator enum exactly; "DONUT" is not a value (the
  *  validator rejects it) — DOUGHNUT is the canonical spelling. */
-export type ChartType = "BAR" | "COLUMN" | "LINE" | "AREA" | "PIE" | "DOUGHNUT";
+export type ChartType = "BAR" | "COLUMN" | "LINE" | "AREA" | "PIE"
+  | "DOUGHNUT" | "STACKED_BAR" | "STACKED_LINE" | "STACKED_AREA"
+  | "SCATTER" | "TIME_SERIES";
 export const CHART_TYPES: ChartType[] = [
   "COLUMN", "BAR", "LINE", "AREA", "PIE", "DOUGHNUT",
+  "STACKED_BAR", "STACKED_LINE", "STACKED_AREA", "SCATTER",
+  "TIME_SERIES",
 ];
 
 // Contract (contracts/report/report-definition.schema.json + server
@@ -89,8 +93,12 @@ export const MATRIX_AGGREGATIONS: MatrixAggregation[] = [
 
 export type ChartProps = {
   chartType: ChartType;
+  /** Category; for SCATTER the X value, TIME_SERIES the date. */
   categoryExpression?: Expression;
+  /** Value; for SCATTER the Y value. */
   valueExpression?: Expression;
+  /** Series split (stacked/time-series/scatter legend). */
+  seriesExpression?: Expression;
   title?: string;
 };
 
@@ -139,7 +147,9 @@ export type SubreportProps = {
 
 export type TocProps = {
   maxLevel?: number;
-  entries?: { label: string; level?: 1 | 2 | 3 }[];
+  entries?: { label: string; level?: 1 | 2 | 3;
+    /** Element key whose printed page fills the TOC number. */
+    anchorKey?: string }[];
 };
 
 export type CheckboxProps = { label: string };

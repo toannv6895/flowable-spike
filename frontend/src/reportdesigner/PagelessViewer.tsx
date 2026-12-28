@@ -29,7 +29,7 @@ import {
 } from "./pagelessWindow";
 import { ELEMENT_LABEL } from "./designerUi";
 import {
-  categoryTotals, parseRichText, pivotRowsDecimal,
+  categoryTotals, parseRichText, pivotRowsDecimal, seriesTotals,
   type AggregateKind,
 } from "./elementRender";
 import { formatDecimalPattern } from "./decimal";
@@ -666,7 +666,82 @@ export default function PagelessViewer({ value, parameters = {},
           <figure className="rd-pl-chart-fig">
             {element.chart?.title
               && <figcaption>{element.chart.title}</figcaption>}
-            {(type === "PIE" || type === "DOUGHNUT") ? (
+            {(type === "STACKED_BAR" || type === "STACKED_LINE"
+              || type === "STACKED_AREA" || type === "TIME_SERIES"
+              || type === "SCATTER") ? (() => {
+              const seriesKey = element.chart?.seriesExpression?.ref ?? "";
+              if (type === "SCATTER") {
+                const pts = elementRows.map((r) => ({
+                  x: numericOf(r[catKey]), y: numericOf(r[valKey]),
+                  s: seriesKey ? labelOf(r[seriesKey]) : "",
+                })).filter((pt) => pt.x != null && pt.y != null)
+                  .slice(0, 500);
+                const xs = signedScale(pts.map((pt) => pt.x ?? 0));
+                const ys = signedScale(pts.map((pt) => pt.y ?? 0));
+                const names = [...new Set(pts.map((pt) => pt.s))];
+                return (<>
+                  <svg className="rd-pl-linechart" viewBox="0 0 100 40"
+                    role="img" aria-label={element.chart?.title
+                      ?? t('reportPanels.pagelessChart')}>
+                    {pts.map((pt, i) => (
+                      <circle key={i} r="1.1"
+                        cx={2 + (((pt.x ?? 0) - xs.min) / xs.range) * 96}
+                        cy={38 - (((pt.y ?? 0) - ys.min) / ys.range) * 36}
+                        fill={PIE_COLORS[Math.max(0,
+                          names.indexOf(pt.s)) % PIE_COLORS.length]} />
+                    ))}
+                  </svg>
+                  <ul className="rd-pl-legend">
+                    {names.map((name) => (
+                      <li key={name}>{name}: {pts.filter(
+                        (pt) => pt.s === name).length}</li>
+                    ))}
+                  </ul>
+                </>);
+              }
+              const grid = seriesTotals(elementRows, catKey,
+                seriesKey, valKey, numericOf, labelOf);
+              const categories = type === "TIME_SERIES"
+                ? [...grid.categories].sort() : grid.categories;
+              const totals = categories.map((category) =>
+                grid.series.reduce((sum, name) => sum
+                  + (grid.cells.get(category + "\u0001" + name) ?? 0), 0));
+              const maxTotal = Math.max(1, ...totals.map(Math.abs));
+              return (<>
+                <div className="rd-pl-bars" role="img"
+                  aria-label={element.chart?.title
+                    ?? t('reportPanels.pagelessChart')}>
+                  {categories.map((category, ci) => (
+                    <span key={category} className="rd-pl-bar"
+                      title={category + ": " + fmtNum(totals[ci])}
+                      style={{ display: "flex",
+                        flexDirection: "column-reverse" }}>
+                      {grid.series.map((name, si) => {
+                        const v = grid.cells.get(
+                          category + "\u0001" + name) ?? 0;
+                        return (
+                          <i key={name} title={name + ": " + fmtNum(v)}
+                            style={{
+                              position: "static", width: "70%",
+                              height: "calc((100% - 36px) * "
+                                + (Math.abs(v) / maxTotal) + ")",
+                              background: PIE_COLORS[
+                                si % PIE_COLORS.length] }} />
+                        );
+                      })}
+                      <small title={category}>{category}</small>
+                    </span>
+                  ))}
+                </div>
+                <ul className="rd-pl-legend">
+                  {grid.series.map((name) => (
+                    <li key={name}>{name}: {fmtNum(categories.reduce(
+                      (sum, category) => sum + (grid.cells.get(
+                        category + "\u0001" + name) ?? 0), 0))}</li>
+                  ))}
+                </ul>
+              </>);
+            })() : (type === "PIE" || type === "DOUGHNUT") ? (
               <div className="rd-pl-pie-wrap">
                 {pieNegative ? (
                   <div className="rd-pl-muted">
@@ -850,7 +925,22 @@ export default function PagelessViewer({ value, parameters = {},
           const data = categoryTotals(elementRows, m.regionField,
             m.valueField ?? "", m.aggregation === "COUNT"
               ? () => 1 : numericOf, labelOf);
-          return (
+          const maxRegion = Math.max(1,
+            ...data.map((d) => Math.abs(d.value)));
+          return (<>
+            <div className="rd-pl-map-tiles" role="img"
+              aria-label={t('reportPanels.pagelessChart')}
+              style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+              {data.map((d) => (
+                <span key={d.label} title={d.label + ": " + fmtNum(d.value)}
+                  style={{ padding: "10px 12px", borderRadius: 6,
+                    color: "#fff", background: "rgba(14,116,144,"
+                      + (0.25 + 0.75 * Math.abs(d.value) / maxRegion)
+                      + ")" }}>
+                  {d.label}<br /><strong>{fmtNum(d.value)}</strong>
+                </span>
+              ))}
+            </div>
             <ul className="rd-pl-map-list">
               {data.map((d) => (
                 <li key={d.label}><span>{d.label}</span>
@@ -858,7 +948,7 @@ export default function PagelessViewer({ value, parameters = {},
               ))}
               {data.length === 0 && <li>{t('reportPanels.pagelessNoData')}</li>}
             </ul>
-          );
+          </>);
         }
         const allPoints = elementRows.map((r) => ({
           lat: numericOf(r[m.latitudeField ?? ""]),
@@ -871,8 +961,21 @@ export default function PagelessViewer({ value, parameters = {},
           : new Intl.NumberFormat(intlLocale(locale), {
               minimumFractionDigits: 4,
               maximumFractionDigits: 4 }).format(v);
+        const lngScale = signedScale(points.map((p) => p.lng ?? 0));
+        const latScale = signedScale(points.map((p) => p.lat ?? 0));
         return (
           <>
+            <svg className="rd-pl-linechart" viewBox="0 0 100 40"
+              role="img" aria-label={t('reportPanels.pagelessChart')}>
+              {points.map((p, i) => (
+                <circle key={i} r="1.2"
+                  cx={2 + (((p.lng ?? 0) - lngScale.min)
+                    / lngScale.range) * 96}
+                  cy={38 - (((p.lat ?? 0) - latScale.min)
+                    / latScale.range) * 36}
+                  fill="var(--ds-primary)" />
+              ))}
+            </svg>
             <ul className="rd-pl-map-list">
               {points.map((p, i) => (
                 <li key={i}><span>{p.label || t('reportPanels.pagelessPoint')}</span>

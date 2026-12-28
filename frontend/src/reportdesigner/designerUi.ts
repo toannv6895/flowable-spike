@@ -77,6 +77,11 @@ const CHART_TYPE_KEYS: Record<string, ModelMessageKey> = {
   PIE: "reportDesigner.chartPie",
   DONUT: "reportDesigner.chartDonut",
   DOUGHNUT: "reportDesigner.chartDonut",
+  STACKED_BAR: "reportDesigner.chartStackedBar",
+  STACKED_LINE: "reportDesigner.chartStackedLine",
+  STACKED_AREA: "reportDesigner.chartStackedArea",
+  SCATTER: "reportDesigner.chartScatter",
+  TIME_SERIES: "reportDesigner.chartTimeSeries",
 };
 
 export function chartTypeLabel(type: string): string | undefined {

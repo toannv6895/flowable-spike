@@ -117,7 +117,9 @@ public final class ReportDefinitionValidator {
             Map.entry("DATE_TIME", Set.of("expression", "format")),
             Map.entry("SPI", Set.of("spi", "align")));
     public static final Set<String> CHART_TYPES =
-            Set.of("COLUMN", "BAR", "LINE", "AREA", "PIE", "DOUGHNUT");
+            Set.of("COLUMN", "BAR", "LINE", "AREA", "PIE", "DOUGHNUT",
+                    "STACKED_BAR", "STACKED_LINE", "STACKED_AREA",
+                    "SCATTER", "TIME_SERIES");
     public static final Set<String> BARCODE_SYMBOLOGIES =
             Set.of("CODE128", "EAN13", "QR");
     private static final Pattern REPORT_KEY =
@@ -2596,11 +2598,12 @@ public final class ReportDefinitionValidator {
             return;
         }
         checkUnknownKeys(ctx, chart,
-                Set.of("chartType", "categoryExpression", "valueExpression", "title"),
+                Set.of("chartType", "categoryExpression", "valueExpression",
+                        "seriesExpression", "title"),
                 path + ".chart", "REPORT_CHART_PROPS");
         if (!in(CHART_TYPES, str(chart.get("chartType")))) {
             ctx.error("REPORT_CHART_PROPS", path + ".chart.chartType",
-                    "Loại biểu đồ phải là COLUMN, BAR, LINE, AREA, PIE hoặc DOUGHNUT");
+                    "Loại biểu đồ không thuộc danh sách cho phép");
         }
         String title = str(chart.get("title"));
         if (chart.containsKey("title") && (title == null || title.length() > 200)) {
@@ -2614,15 +2617,41 @@ public final class ReportDefinitionValidator {
         // A string/boolean/date value passed validation and then
         // crashed the fill with a raw ClassCastException (retest
         // 2026-12-25); the binding type is known at design time.
+        String categoryChartType = str(chart.get("chartType"));
         checkExpressionType(ctx, map(chart.get("categoryExpression")),
                 path + ".chart.categoryExpression", "REPORT_CHART_PROPS",
-                Set.of("STRING", "NUMBER", "MONEY", "BOOLEAN", "ENUM",
-                        "RECORD_REF"),
-                "Nhãn biểu đồ phải là chữ hoặc số");
+                "TIME_SERIES".equals(categoryChartType)
+                        ? Set.of("DATE", "DATETIME")
+                        : "SCATTER".equals(categoryChartType)
+                        ? Set.of("NUMBER", "MONEY")
+                        : Set.of("STRING", "NUMBER", "MONEY", "BOOLEAN",
+                                "ENUM", "RECORD_REF"),
+                "TIME_SERIES".equals(categoryChartType)
+                        ? "Trục thời gian phải là biểu thức ngày/giờ"
+                        : "SCATTER".equals(categoryChartType)
+                        ? "Trục X biểu đồ phân tán phải là biểu thức số"
+                        : "Nhãn biểu đồ phải là chữ hoặc số");
         checkExpressionType(ctx, map(chart.get("valueExpression")),
                 path + ".chart.valueExpression", "REPORT_CHART_PROPS",
                 Set.of("NUMBER", "MONEY"),
                 "Giá trị biểu đồ phải là biểu thức số");
+        String chartType = str(chart.get("chartType"));
+        boolean stacked = chartType != null
+                && chartType.startsWith("STACKED_");
+        if (stacked && chart.get("seriesExpression") == null) {
+            ctx.error("REPORT_CHART_PROPS",
+                    path + ".chart.seriesExpression",
+                    "Biểu đồ xếp chồng phải khai biểu thức chuỗi");
+        }
+        if (chart.get("seriesExpression") != null) {
+            checkExpressionType(ctx,
+                    map(chart.get("seriesExpression")),
+                    path + ".chart.seriesExpression",
+                    "REPORT_CHART_PROPS",
+                    Set.of("STRING", "NUMBER", "MONEY", "BOOLEAN",
+                            "ENUM", "RECORD_REF"),
+                    "Chuỗi biểu đồ phải là chữ hoặc số");
+        }
     }
 
     private void validateBarcode(Ctx ctx, Map<String, Object> element, String path,
@@ -2877,8 +2906,16 @@ public final class ReportDefinitionValidator {
                         "Mục lục tối đa 100 mục");
             }
             for (Map<String, Object> entry : entries) {
-                checkUnknownKeys(ctx, entry, Set.of("label", "level"),
+                checkUnknownKeys(ctx, entry, Set.of("label", "level", "anchorKey"),
                         path + ".toc.entries", "REPORT_TOC_ENTRY");
+                String anchorKey = str(entry.get("anchorKey"));
+                if (entry.containsKey("anchorKey")
+                        && (anchorKey == null
+                        || !KEY.matcher(anchorKey).matches())) {
+                    ctx.error("REPORT_TOC_ENTRY",
+                            path + ".toc.entries",
+                            "Mốc mục lục phải là khoá phần tử hợp lệ");
+                }
                 String label = str(entry.get("label"));
                 Object level = entry.get("level");
                 if (label == null || label.isBlank()
@@ -2990,9 +3027,12 @@ public final class ReportDefinitionValidator {
             if (!ctx.fields.contains(field)) {
                 ctx.error("REPORT_MAP_PROPS", path + ".map." + coordinate,
                         "Trường toạ độ của bản đồ không tồn tại");
-            } else if (!"NUMBER".equals(ctx.fieldTypes.get(field))) {
+            } else if (!Set.of("NUMBER", "MONEY").contains(
+                    ctx.fieldTypes.get(field))) {
+                // Record decimal fields arrive as MONEY; a
+                // coordinate is numeric either way.
                 ctx.error("REPORT_MAP_PROPS", path + ".map." + coordinate,
-                        "Trường toạ độ của bản đồ phải có kiểu NUMBER");
+                        "Trường toạ độ của bản đồ phải là số");
             }
         }
         if (mapProps.get("labelField") != null

@@ -265,7 +265,8 @@ export function defaultElement(
         gauge: { min: 0, max: 100, label: modelT("reportDesigner.gaugeLabel") },
       };
     case "MAP": {
-      const numberFields = def.dataset.fields.filter((f) => f.type === "NUMBER");
+      const numberFields = def.dataset.fields.filter(
+        (f) => f.type === "NUMBER" || f.type === "MONEY");
       // S11: never guess coordinates from the first numbers.
       const lat = numberFields.find((f) => /lat/i.test(f.key))?.key ?? "";
       const lng = numberFields.find((f) => f.key !== lat && /lng|lon/i.test(f.key))?.key ?? "";
@@ -3453,6 +3454,18 @@ export function validateLocal(
           checkExpr(c?.valueExpression, modelT("reportDesigner.whatValueField"));
           checkExprType(c?.valueExpression, ["NUMBER", "MONEY"],
             modelT("reportDesigner.whatValueField"));
+          if (c?.chartType?.startsWith("STACKED_")) {
+            checkExpr(c?.seriesExpression,
+              modelT("reportDesigner.whatGroupField"));
+          }
+          if (c?.chartType === "SCATTER") {
+            checkExprType(c?.categoryExpression, ["NUMBER", "MONEY"],
+              modelT("reportDesigner.whatGroupField"));
+          }
+          if (c?.chartType === "TIME_SERIES") {
+            checkExprType(c?.categoryExpression, ["DATE", "DATETIME"],
+              modelT("reportDesigner.whatGroupField"));
+          }
           break;
         }
         case "SPARKLINE":
@@ -3490,7 +3503,7 @@ export function validateLocal(
           checkRef(m?.longitudeField, modelT("reportDesigner.whatLongitudeField"));
           for (const key of [m?.latitudeField, m?.longitudeField]) {
             const f = def.dataset.fields.find((x) => x.key === key);
-            if (f && f.type !== "NUMBER") {
+            if (f && f.type !== "NUMBER" && f.type !== "MONEY") {
               issues.push({ code: "MAP_FIELDS", severity: "error", ...at,
                 property: "map",
                 message: modelT("reportDesigner.mapCoordNumber") });
