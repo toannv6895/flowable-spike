@@ -208,6 +208,25 @@ export const SYSTEM_FIELD_KEYS = new Set([
   "createdBy", "updatedBy",
 ]);
 
+/** R9 HR payroll preset: detect a group field (phòng ban/nhóm)
+ *  + a net-total field (thực lĩnh/tổng) so the wizard can offer
+ *  group + subtotal + grand total in one click. Generic tokens,
+ *  no hard-coded schema. */
+export function payrollWizardPreset(
+  fields: DatasetField[],
+): { groupKey: string; totalKey: string } | null {
+  const norm = (f: DatasetField) =>
+    `${f.key} ${f.label}`.toLowerCase();
+  const group = fields.find((f) => !f.sensitive
+    && (f.type === "STRING")
+    && /(phong_ban|phòng ban|bo_phan|bộ phận|department|nhom|nhóm|group)/.test(norm(f)));
+  const total = fields.find((f) => !f.sensitive
+    && (f.type === "MONEY" || f.type === "NUMBER")
+    && /(thuc_linh|thực lĩnh|tong|tổng|net_|_net)/.test(norm(f)));
+  return group && total
+    ? { groupKey: group.key, totalKey: total.key } : null;
+}
+
 export function wizardDefaultColumns(
   fields: DatasetField[],
 ): { columns: string[]; excludedSensitive: DatasetField[] } {

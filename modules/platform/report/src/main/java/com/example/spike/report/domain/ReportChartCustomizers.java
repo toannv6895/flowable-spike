@@ -159,6 +159,9 @@ public final class ReportChartCustomizers {
                     renderer.setSeriesPaint(i, paints.get(i));
                 }
                 if (labels) {
+                    // R9: headroom so the max bar's data label
+                    // is not clipped at the plot top (preview+PDF).
+                    plot.getRangeAxis().setUpperMargin(0.18);
                     renderer.setDefaultItemLabelGenerator(
                             new StandardCategoryItemLabelGenerator());
                     renderer.setDefaultItemLabelsVisible(true);
@@ -171,6 +174,7 @@ public final class ReportChartCustomizers {
                     renderer.setSeriesPaint(i, paints.get(i));
                 }
                 if (labels) {
+                    plot.getRangeAxis().setUpperMargin(0.18);
                     renderer.setDefaultItemLabelGenerator(
                             new StandardXYItemLabelGenerator());
                     renderer.setDefaultItemLabelsVisible(true);

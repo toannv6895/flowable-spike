@@ -8,7 +8,7 @@ import {
 } from "@ant-design/icons";
 import {
   AGGREGATES, AGGREGATE_LABEL, applyTableWizard,
-  wizardDefaultColumns,
+  payrollWizardPreset, wizardDefaultColumns,
   type Aggregate, type ElementRef, type TableWizardConfig,
   type TotalSpec,
 } from "./designerModel";
@@ -264,11 +264,49 @@ export function TableWizard({ open, def, onCancel, onOk,
           { title: t('reportPanels.tableStepTotals') },
           { title: t('reportPanels.tableStepStyle') },
         ]} />
-      {step === 0 && fields.some((f) => f.sensitive) && (
+      {step === 0 && fields.some((f) => f.sensitive
+          && !columns.includes(f.key)) && (
         <p role="alert" className="rd-muted">
           {t('reportPanels.tableSensitiveExcluded', [
-            fields.filter((f) => f.sensitive)
-              .map((f) => f.label).join(", ")])}
+            fields.filter((f) => f.sensitive
+              && !columns.includes(f.key))
+              .map((f) => f.label).join(", ")])}{" "}
+          <Button size="small" type="link"
+            onClick={() => {
+              const order = fields.map((f) => f.key);
+              setColumns([...new Set([...columns,
+                ...fields.filter((f) => f.sensitive)
+                  .map((f) => f.key)])]
+                .sort((a, b) => order.indexOf(a)
+                  - order.indexOf(b)));
+            }}>
+            {t('reportPanels.tableEnableSensitive')}
+          </Button>
+        </p>
+      )}
+      {step === 0 && payrollWizardPreset(fields) && (
+        <p className="rd-muted">
+          <Button size="small"
+            onClick={() => {
+              const preset = payrollWizardPreset(fields)!;
+              const order = fields.map((f) => f.key);
+              setColumns([...new Set([...columns,
+                preset.groupKey, preset.totalKey])]
+                .sort((a, b) => order.indexOf(a)
+                  - order.indexOf(b)));
+              setGroups([preset.groupKey]);
+              setTotals([
+                { fieldKey: preset.totalKey, scope: "GROUP",
+                  aggregate: "SUM" as Aggregate },
+                { fieldKey: preset.totalKey, scope: "GRAND",
+                  aggregate: "SUM" as Aggregate },
+              ]);
+              setStep(2);
+            }}>
+            {t('reportPanels.tablePayrollPreset', [
+              labelOf(payrollWizardPreset(fields)!.groupKey),
+              labelOf(payrollWizardPreset(fields)!.totalKey)])}
+          </Button>
         </p>
       )}
       {step === 0 && columns.length > 8 && (

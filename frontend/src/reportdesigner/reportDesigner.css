@@ -2054,3 +2054,13 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
     grid-template-columns: minmax(0, 1fr) 280px;
   }
 }
+
+/* R9 zoom125/1366 + ugly data: toolbar wraps instead of
+   clipping, long Unicode names wrap anywhere in cells. */
+@media (min-width: 981px) and (max-width: 1500px) {
+  .rd-toolbar { flex-wrap: wrap; row-gap: 4px; }
+  .rd-workspace { grid-template-columns:
+    min(var(--rd-left-w, 312px), 240px) 6px minmax(0, 1fr) 280px; }
+}
+.rd-sheet td, .rd-pl td, .rd-column-chip-label {
+  overflow-wrap: anywhere; }

@@ -1163,7 +1163,8 @@ export default function ReportDesigner({
             <span className="rd-mock-chart-axis" title={catLabel + " · " + valLabel}>
               {element.chart?.categoryAxisTitle || catLabel}
               {" · "}
-              {element.chart?.valueAxisTitle || valLabel}</span>
+              {element.chart?.valueAxisTitle || valLabel}
+              {" · "}{t('reportDesigner.sampleData')}</span>
             {(element.chart?.showLegend
               ?? (chartType === "PIE" || chartType === "DOUGHNUT"
                 || !!element.chart?.seriesExpression)) && (
@@ -1183,7 +1184,7 @@ export default function ReportDesigner({
             )}
             {element.chart?.showDataLabels !== false && (
               <span className="rd-mock-chart-labels" aria-hidden>
-                {[42, 68, 54].map((h, i) => (
+                {["—", "—", "—"].map((h, i) => (
                   <span key={i}>{h}</span>))}
               </span>
             )}
@@ -4497,8 +4498,7 @@ export default function ReportDesigner({
                       || fld.type === "NUMBER"))
                   .map((fld) => ({
                     value: fld.key,
-                    label: `${fieldDisplayLabel(fld)} · ${
-                      FIELD_TYPE_LABEL[fld.type] ?? fld.type}${
+                    label: `${fieldDisplayLabel(fld)}${
                       isIndexLikeField(fld)
                         ? ` · ${t('reportDesigner.indexFieldHint')}`
                         : ""}`,
@@ -5048,7 +5048,14 @@ export default function ReportDesigner({
                   searching={searching} query={propQuery} mode={propMode}
                   open={tableLevel === "column"}
                   onOpenChange={(open) => {
-                    if (open) setTableLevel("column");
+                    if (open) {
+                      setTableLevel("column");
+                      // R9: make the level switch visible —
+                      // bring the column picker into view.
+                      requestAnimationFrame(() => document
+                        .querySelector('[data-ui-gate-prop-section="table-level-column"]')
+                        ?.scrollIntoView({ block: "start" }));
+                    }
                   }}
                   title={`${t("reportTable.levelColumn")} (${columns.length})`}>
                 <div className="rd-column-picker" role="listbox"
