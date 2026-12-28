@@ -346,7 +346,8 @@ export default function ReportDesigner({
     marqueeStart?: { x: number; y: number };
   } | null>(null);
 
-  const issues = useMemo(() => validateLocal(value), [value]);
+  const issues = useMemo(() => validateLocal(value, sampleRows),
+    [value, sampleRows]);
   const errorCount = issues.filter((i) => i.severity === "error").length;
   const printable = printableWidthMm(value);
   const [sheetWmm, sheetHmm] = pageSizeMm(value);
@@ -3572,6 +3573,12 @@ export default function ReportDesigner({
                     { value: "headerFooter",
                       label: t("reportTable.levelHeaderFooter") },
                   ]} />
+                {issues.filter((i) => i.elementKey === primary.key
+                  && i.code === "CONTENT_UNDERFUNDED").map((i, n) => (
+                  <div key={n} className="rd-prop-warning" role="status">
+                    <WarningOutlined aria-hidden /> {i.message}
+                  </div>
+                ))}
                 {tableLevel === "table" && (<>
                 <div className="rd-prop-subhead rd-group-title-row">
                   <span>{t("reportTable.style")}</span>

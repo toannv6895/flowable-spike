@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   cellClassOf, contentProfileFromRows, evalRowValue, fitFontSizePt,
@@ -285,5 +286,44 @@ describe("BE contract mirror d4f15514", () => {
     expect(layout.diagnostics.some(
       (d) => d.code === "CONTENT_UNDERFUNDED" && !d.error))
       .toBe(true);
+  });
+
+  // S16: the warning must reach the designer (properties +
+  // issue list), not die inside the solver. validateLocal
+  // previously solved without a content profile and dropped
+  // non-error diagnostics other than FLOOR_OVERFLOW.
+  it("validateLocal surfaces underfunded as a localized warning", () => {
+    const def = createEmptyReport("inv3", "Hoá đơn");
+    def.page.size = "A5";
+    def.dataset.fields = fields;
+    const element = invoiceElement();
+    element.table!.widthMode = "AUTHORED";
+    def.bands.find((b) => b.type === "DETAIL")!
+      .elements.push(element);
+    const warned = validateLocal(def, rows).filter(
+      (i) => i.code === "CONTENT_UNDERFUNDED");
+    expect(warned.length).toBeGreaterThan(0);
+    expect(warned[0].severity).toBe("warning");
+    expect(warned[0].elementKey).toBe("bang");
+    // Localized message, never the raw diagnostic code.
+    expect(warned[0].message).not.toContain("CONTENT_UNDERFUNDED");
+    expect(warned[0].message.length).toBeGreaterThan(10);
+    // No sample rows = no measured content = no warning.
+    expect(validateLocal(def).some(
+      (i) => i.code === "CONTENT_UNDERFUNDED")).toBe(false);
+  });
+
+  it("properties panel and Pageless render the warning", () => {
+    const designer = readFileSync(
+      "src/reportdesigner/ReportDesigner.tsx", "utf8");
+    const pageless = readFileSync(
+      "src/reportdesigner/PagelessViewer.tsx", "utf8");
+    expect(designer).toContain('i.code === "CONTENT_UNDERFUNDED"');
+    expect(designer).toContain("rd-prop-warning");
+    expect(designer).toContain("validateLocal(value, sampleRows)");
+    expect(pageless)
+      .toContain('d.code === "CONTENT_UNDERFUNDED"');
+    // Rendered text is the localized message, not the code.
+    expect(pageless).toContain("{d.message}");
   });
 });
