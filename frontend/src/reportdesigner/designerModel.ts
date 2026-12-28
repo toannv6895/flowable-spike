@@ -1518,6 +1518,12 @@ export type TotalSpec = {
 };
 
 export type TableWizardConfig = {
+  /** PARITY28-B: "add" appends an independent table (own
+   * dataset/groups/totals); absent/"replace" keeps the
+   * single-table wizard behaviour. */
+  mode?: "add" | "replace";
+  /** Own dataset for mode "add" (source + catalog fields). */
+  dataset?: ReportDefinition["dataset"];
   fieldKeys: string[];
   groupFieldKeys: string[];
   sortField?: string;
@@ -1979,12 +1985,83 @@ export function removeTotal(
   };
 }
 
+/** PARITY28-B add-table: append an independent table with its
+ * own dataset/groups/totals below the existing DETAIL content.
+ * Root dataset/groups and existing tables are untouched. */
+function applyAddTableWizard(
+  def: ReportDefinition,
+  config: TableWizardConfig,
+): { def: ReportDefinition; ref: ElementRef | null } {
+  const dataset = config.dataset ?? def.dataset;
+  const scoped: ReportDefinition = { ...def, dataset, groups: [] };
+  const fieldKeys = config.fieldKeys.filter(
+    (key) => dataset.fields.some((f) => f.key === key));
+  if (fieldKeys.length === 0) return { def, ref: null };
+  const detail = def.bands.find((b) => b.type === "DETAIL");
+  if (!detail) return { def, ref: null };
+  const wizardSort = config.sortField
+    ?? defaultSortField(scoped, fieldKeys);
+  const grouped = setGroups(scoped, config.groupFieldKeys,
+    wizardSort, config.sortDirection ?? "ASC");
+  const table = buildTableElement(grouped, fieldKeys,
+    config.totals.filter((t) => t.scope === "GRAND"),
+    config.repeatHeader ?? true);
+  // Group totals ride groupFooterExpression on this table only.
+  const groupTotals = config.totals.filter(
+    (t) => t.scope === "GROUP" && fieldKeys.includes(t.fieldKey));
+  if (table.table && groupTotals.length > 0) {
+    table.table = {
+      ...table.table,
+      columns: table.table.columns.map((column) => {
+        const total = groupTotals.find(
+          (t) => t.fieldKey === column.key);
+        return total ? {
+          ...column,
+          groupFooterExpression: {
+            kind: "FUNCTION" as const,
+            function: total.aggregate,
+            args: [{ kind: "FIELD" as const, ref: total.fieldKey }],
+          },
+        } : column;
+      }),
+      groupFooterLabel: table.table.groupFooterLabel ?? {
+        text: modelT("reportDesigner.seedGroupTotal"),
+        colSpan: Math.max(1, table.table.columns.findIndex(
+          (c) => groupTotals.some((t) => t.fieldKey === c.key))),
+      },
+    };
+  }
+  if (config.stylePreset && table.table) {
+    table.table = { ...table.table,
+      style: applyTableStylePreset(table.table.style,
+        config.stylePreset) };
+  }
+  table.table = {
+    ...table.table!,
+    dataset: grouped.dataset,
+    groups: grouped.groups ?? [],
+  };
+  const bottom = detail.elements.reduce(
+    (max, e) => Math.max(max, e.y.value + e.height.value), 0);
+  table.y = mm(detail.elements.length === 0 ? 0 : bottom + 4);
+  const next = updateBand(def, detail.key, {
+    height: mm(Math.max(detail.height.value,
+      table.y.value + table.height.value + 4)),
+    elements: [...detail.elements, table],
+  });
+  return { def: orderBands(next),
+    ref: { bandKey: detail.key, elementKey: table.key } };
+}
+
 /** Table wizard result: table in DETAIL (replacing an existing table),
  * groups + sort, grand totals in the footer, group totals as variables. */
 export function applyTableWizard(
   def: ReportDefinition,
   config: TableWizardConfig,
 ): { def: ReportDefinition; ref: ElementRef | null } {
+  if (config.mode === "add") {
+    return applyAddTableWizard(def, config);
+  }
   const fieldKeys = config.fieldKeys.filter(
     (key) => def.dataset.fields.some((f) => f.key === key));
   if (fieldKeys.length === 0) return { def, ref: null };

@@ -8,12 +8,11 @@ import {
 } from "@ant-design/icons";
 import {
   AGGREGATES, AGGREGATE_LABEL, applyTableWizard, defaultSortField,
-  fieldLabel,
   type Aggregate, type ElementRef, type TableWizardConfig,
   type TotalSpec,
 } from "./designerModel";
 import { FIELD_TYPE_LABEL } from "./designerUi";
-import type { ReportDefinition } from "./reportTypes";
+import type { DatasetField, ReportDefinition } from "./reportTypes";
 import { useModalFocusTrap } from "./modalFocusTrap";
 import type { TableStylePresetKey } from "./tableOps";
 import { t, useLocale } from "../i18n";
@@ -29,11 +28,16 @@ const SYSTEM_FIELD_KEYS = new Set([
   "updatedBy", "createdAt", "updatedAt", "rowVersion", "lineNo",
 ]);
 
-export function TableWizard({ open, def, onCancel, onOk }: {
+export function TableWizard({ open, def, onCancel, onOk,
+  dataSources = [], onLoadSourceFields }: {
   open: boolean;
   def: ReportDefinition;
   onCancel: () => void;
   onOk: (next: ReportDefinition, ref: ElementRef | null) => void;
+  /** PARITY28-B multi-table: sources for an added table. */
+  dataSources?: { key: string; label: string }[];
+  onLoadSourceFields?: (sourceKey: string)
+    => Promise<DatasetField[]>;
 }) {
   useModalFocusTrap(open);
   useLocale();
@@ -47,12 +51,24 @@ export function TableWizard({ open, def, onCancel, onOk }: {
   const [showSystem, setShowSystem] = useState(false);
   const [stylePreset, setStylePreset] = useState<
     TableStylePresetKey | "keep">("grid");
+  // PARITY28-B: add an independent table vs replace existing.
+  const [mode, setMode] = useState<"add" | "replace">("replace");
+  const [sourceKey, setSourceKey] = useState<string>("");
+  const [ownFields, setOwnFields] = useState<DatasetField[]>([]);
+  const hasTable = def.bands.find((b) => b.type === "DETAIL")
+    ?.elements.some((e) => e.type === "TABLE") ?? false;
+  const fields = mode === "add" ? ownFields : def.dataset.fields;
+  const labelOf = (key: string) =>
+    fields.find((f) => f.key === key)?.label ?? key;
 
   useEffect(() => {
     if (!open) return;
     setStep(0);
     const existing = def.bands.find((b) => b.type === "DETAIL")
       ?.elements.find((e) => e.type === "TABLE");
+    setMode(existing ? "add" : "replace");
+    setSourceKey(def.dataset.sourceKey);
+    setOwnFields(def.dataset.fields);
     setShowSystem(false);
     const initialColumns = existing?.table?.columns.map((c) => c.key)
       ?? def.dataset.fields
@@ -85,7 +101,7 @@ export function TableWizard({ open, def, onCancel, onOk }: {
   }, [open, def]);
 
   const numericColumns = useMemo(() => columns.filter((key) => {
-    const field = def.dataset.fields.find((f) => f.key === key);
+    const field = fields.find((f) => f.key === key);
     return field?.type === "NUMBER" || field?.type === "MONEY";
   }), [columns, def.dataset.fields]);
 
@@ -106,8 +122,33 @@ export function TableWizard({ open, def, onCancel, onOk }: {
     });
   };
 
+  const pickSource = async (key: string) => {
+    setSourceKey(key);
+    const loaded = key === def.dataset.sourceKey
+      ? def.dataset.fields
+      : await onLoadSourceFields?.(key).catch(() => [])
+        ?? [];
+    setOwnFields(loaded);
+    setColumns(loaded
+      .filter((f) => !f.sensitive
+        && !SYSTEM_FIELD_KEYS.has(f.key))
+      .slice(0, 5).map((f) => f.key));
+    setGroups([]);
+    setTotals([]);
+    setSortField(undefined);
+  };
+
   const finish = () => {
     const config: TableWizardConfig = {
+      mode,
+      ...(mode === "add" ? {
+        dataset: {
+          sourceType: def.dataset.sourceType,
+          sourceKey: sourceKey || def.dataset.sourceKey,
+          maxRows: def.dataset.maxRows,
+          fields: ownFields,
+        },
+      } : {}),
       fieldKeys: columns,
       groupFieldKeys: groups,
       sortField,
@@ -122,7 +163,7 @@ export function TableWizard({ open, def, onCancel, onOk }: {
   };
 
   const fieldRow = (fieldKey: string, index?: number) => {
-    const field = def.dataset.fields.find((f) => f.key === fieldKey);
+    const field = fields.find((f) => f.key === fieldKey);
     if (!field) return null;
     return (
       <div key={fieldKey} className="rd-wizard-row">
@@ -178,15 +219,47 @@ export function TableWizard({ open, def, onCancel, onOk }: {
         ) : (
           <Button key="ok" type="primary" disabled={columns.length === 0}
             onClick={finish}>
-            {def.bands.find((b) => b.type === "DETAIL")
-              ?.elements.some((e) => e.type === "TABLE")
-              ? t('reportPanels.tableReplace')
-              : t('reportPanels.tableCreate')}
+            {mode === "add"
+              ? t('reportPanels.tableAdd')
+              : hasTable
+                ? t('reportPanels.tableReplace')
+                : t('reportPanels.tableCreate')}
           </Button>
         ),
       ]}>
-      {def.bands.find((b) => b.type === "DETAIL")
-        ?.elements.some((e) => e.type === "TABLE") && (
+      {hasTable && (
+        <div className="rd-row">
+          <Segmented size="small" value={mode}
+            aria-label={t('reportPanels.tableAddMode')}
+            onChange={(v) => {
+              const next = v as "add" | "replace";
+              setMode(next);
+              if (next === "add") {
+                setColumns(ownFields
+                  .filter((f) => !f.sensitive
+                    && !SYSTEM_FIELD_KEYS.has(f.key))
+                  .slice(0, 5).map((f) => f.key));
+                setGroups([]);
+                setTotals([]);
+              }
+            }}
+            options={[
+              { value: "add",
+                label: t('reportPanels.tableAddMode') },
+              { value: "replace",
+                label: t('reportPanels.tableReplaceMode') },
+            ]} />
+          {mode === "add" && dataSources.length > 0 && (
+            <Select size="small" showSearch className="rd-grow"
+              aria-label={t('reportPanels.tableSource')}
+              value={sourceKey || undefined}
+              options={dataSources.map((source) => ({
+                value: source.key, label: source.label }))}
+              onChange={(key) => void pickSource(key)} />
+          )}
+        </div>
+      )}
+      {hasTable && mode === "replace" && (
         <p role="alert" className="rd-muted">
           {t('reportPanels.tableReplaceWarning')}
         </p>
@@ -202,10 +275,10 @@ export function TableWizard({ open, def, onCancel, onOk }: {
           <div className="rd-wizard-col">
             <div className="rd-wizard-head">{t('reportPanels.tableDataFields')}</div>
             <div className="rd-wizard-list">
-              {def.dataset.fields.length === 0 && (
+              {fields.length === 0 && (
                 <p className="rd-muted">{t('reportPanels.tableNoSource')}</p>
               )}
-              {def.dataset.fields
+              {fields
                 .filter((field) => showSystem
                   || !SYSTEM_FIELD_KEYS.has(field.key)
                   || columns.includes(field.key))
@@ -260,7 +333,7 @@ export function TableWizard({ open, def, onCancel, onOk }: {
                 aria-label={t('reportPanels.tableGroupLevel', [level + 1])}
                 placeholder={t('reportPanels.tableNoGroup')}
                 value={groups[level]}
-                options={def.dataset.fields
+                options={fields
                   .filter((f) => !groups.includes(f.key)
                     || groups[level] === f.key)
                   .map((f) => ({ value: f.key, label: f.label }))}
@@ -278,7 +351,7 @@ export function TableWizard({ open, def, onCancel, onOk }: {
               <Select size="small" allowClear showSearch
                 aria-label={t('reportPanels.tableSortBy')} placeholder={t('reportPanels.tableOriginalOrder')}
                 className="rd-grow" value={sortField}
-                options={def.dataset.fields
+                options={fields
                   .filter((f) => !groups.includes(f.key))
                   .map((f) => ({ value: f.key, label: f.label }))}
                 onChange={setSortField} />
@@ -291,7 +364,7 @@ export function TableWizard({ open, def, onCancel, onOk }: {
             </span>
           </label>
           {groups.length > 0 && (
-            <p className="rd-muted">{t('reportPanels.tableGroupSortNote', [groups.map((g) => fieldLabel(def, g)).join(t('reportPanels.tableGroupJoiner'))])}</p>
+            <p className="rd-muted">{t('reportPanels.tableGroupSortNote', [groups.map((g) => labelOf(g)).join(t('reportPanels.tableGroupJoiner'))])}</p>
           )}
         </div>
       )}
@@ -327,7 +400,7 @@ export function TableWizard({ open, def, onCancel, onOk }: {
             <div key={fieldKey} className="rd-total-row">
               <span className="rd-total-name">
                 <CalculatorOutlined aria-hidden />
-                {fieldLabel(def, fieldKey)}
+                {labelOf(fieldKey)}
               </span>
               {(["GROUP", "GRAND"] as const).map((scope) => {
                 const current = totals.find(
@@ -337,7 +410,7 @@ export function TableWizard({ open, def, onCancel, onOk }: {
                   <label key={scope} className="rd-total-scope">
                     <span>{scope === "GROUP" ? t('reportPanels.tableGroupTotal') : t('reportPanels.tableGrandTotal')}</span>
                     <Select size="small" allowClear disabled={disabled}
-                      aria-label={t('reportPanels.tableTotalForField', [scope === "GROUP" ? t('reportPanels.tableGroupTotal') : t('reportPanels.tableGrandTotal'), fieldLabel(def, fieldKey)])}
+                      aria-label={t('reportPanels.tableTotalForField', [scope === "GROUP" ? t('reportPanels.tableGroupTotal') : t('reportPanels.tableGrandTotal'), labelOf(fieldKey)])}
                       placeholder={disabled ? t('reportPanels.tableNotGrouped') : t('reportPanels.tableNoTotal')}
                       value={current?.aggregate}
                       options={AGGREGATES.map((a) => ({

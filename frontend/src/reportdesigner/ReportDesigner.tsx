@@ -58,6 +58,7 @@ import {
 } from "./designerUx";
 import { useModalFocusTrap } from "./modalFocusTrap";
 import { TableWizard } from "./TableWizard";
+import { TableSemanticsPanel } from "./TableSemanticsPanel";
 import PagelessViewer from "./PagelessViewer";
 import {
   ReportBarcode, ReportImage, ReportQrCode,
@@ -146,6 +147,10 @@ export type ReportDesignerProps = {
   previewError?: string | null;
   dataSources?: { key: string; label: string }[];
   onDataSourceChange?: (sourceKey: string) => void;
+  /** PARITY28-B: catalog fields for an added table's own
+   * source, without changing the report dataset. */
+  onLoadTableSourceFields?: (sourceKey: string)
+    => Promise<import("./reportTypes").DatasetField[]>;
   /** Server row feed cho Pageless (du lieu that theo trang
    * cursor); khong co thi viewer chi du lieu mau co nhan. */
   pagelessFeed?: PagelessFeedFn;
@@ -228,6 +233,7 @@ export default function ReportDesigner({
   previewUrl = null, previewLoading = false, previewError = null,
   previewMode = null,
   dataSources = [], onDataSourceChange, pagelessFeed,
+  onLoadTableSourceFields,
   subreportOptions = [], canManageReportAcl = false, onLoadVersions,
 }: ReportDesignerProps) {
   useLocale();
@@ -843,11 +849,15 @@ export default function ReportDesigner({
         );
       }
       case "TABLE": {
-        const layout = solveTableLayout(element, value.dataset.fields,
+        const tableFields = element.table?.dataset
+          ? [...element.table.dataset.fields,
+              ...(element.table.dataset.detail?.fields ?? [])]
+          : value.dataset.fields;
+        const layout = solveTableLayout(element, tableFields,
           printableWidthMm(value), 0,
           sampleRows ? contentProfileFromRows(element,
-            value.dataset.fields, sampleRows, {
-              groupFields: (value.groups ?? []).map((g) => g.field),
+            tableFields, sampleRows, {
+              groupFields: (element.table?.groups ?? value.groups ?? []).map((g) => g.field),
             }) : undefined);
         const leaves = layout.leaves;
         const tStyle = tableStyleOf(element.table);
@@ -878,7 +888,7 @@ export default function ReportDesigner({
         // MASTER_DETAIL keeps its outermost header in the group
         // band around the detail band; deeper master headers
         // render inside the table where they break segments.
-        const canvasGroups = value.groups ?? [];
+        const canvasGroups = element.table?.groups ?? value.groups ?? [];
         const innermost = canvasGroups[canvasGroups.length - 1];
         const mergeMode = canvasGroups.some(
           (g) => displayModeOf(g) === "MERGE_ROWS");
@@ -905,7 +915,7 @@ export default function ReportDesigner({
           return text.replace(
             /\{\{\s*([A-Za-z][A-Za-z0-9_]{0,63})\s*\}\}/g,
             (_m, key: string) => {
-              const f = value.dataset.fields.find(
+              const f = tableFields.find(
                 (x) => x.key === key);
               return f ? sampleValue(f, 0) : "";
             });
@@ -1077,7 +1087,7 @@ export default function ReportDesigner({
                     style={{ width: "100%", fontWeight: 600 }}>
                     {(() => {
                       const group = canvasGroups[insert.level];
-                      const field = value.dataset.fields.find(
+                      const field = tableFields.find(
                         (f) => f.key === group?.field);
                       return `${field?.label ?? group?.field ?? ""}: `
                         + (field ? sampleValue(field,
@@ -1103,7 +1113,7 @@ export default function ReportDesigner({
                 )}
                 {leaves.map((leaf) => {
                   const c = leaf.column;
-                  const field = value.dataset.fields.find(
+                  const field = tableFields.find(
                     (f) => f.key === c.expression.ref);
                   const groupLevel = c.expression.ref
                     ? canvasGroups.findIndex(
@@ -1172,7 +1182,7 @@ export default function ReportDesigner({
                     </span>
                   )];
                 }
-                const groupField = value.dataset.fields.find(
+                const groupField = tableFields.find(
                   (f) => f.key === group?.field);
                 const label = subtotalLabelText(
                   element.table?.groupFooterLabel?.text
@@ -4165,15 +4175,6 @@ export default function ReportDesigner({
                     onChange={(v) => patchColumn(selectedIndex, {
                       colSpan: v && v > 1 ? v : undefined })} />
                 ))}
-                {propRow(t('reportDesigner.columnRowSpan'), (
-                  <InputNumber size="small" className="rd-grow"
-                    min={1} max={100} step={1} precision={0}
-                    disabled={locked}
-                    value={selected.rowSpan ?? 1}
-                    aria-label={t('reportDesigner.columnRowSpan')}
-                    onChange={(v) => patchColumn(selectedIndex, {
-                      rowSpan: v && v > 1 ? v : undefined })} />
-                ))}
                 {propRow(t("reportTable.shrinkPriority"), (
                   <Select size="small" className="rd-grow"
                     disabled={locked
@@ -4341,6 +4342,9 @@ export default function ReportDesigner({
                 <div className="rd-prop-subhead">
                   {t("reportTable.header")}
                 </div>
+                <TableSemanticsPanel value={value}
+                  bandKey={primaryBand!.key} element={primary}
+                  locked={locked} emit={emit} />
                 {propRow(t("reportTable.headerMode"), (
                   <Select size="small" className="rd-grow" disabled={locked}
                     aria-label={t("reportTable.headerMode")}
@@ -6410,6 +6414,8 @@ export default function ReportDesigner({
         )}
       </Drawer>
       <TableWizard open={wizardOpen} def={value}
+        dataSources={dataSources}
+        onLoadSourceFields={onLoadTableSourceFields}
         onCancel={() => setWizardOpen(false)}
         onOk={(next, ref) => {
           emit(next);
@@ -6521,6 +6527,15 @@ export default function ReportDesigner({
           </Button>,
         ]}>
         <p>{t('reportDesigner.jrxmlHint')}</p>
+        {((value.groups ?? []).some(
+            (g) => g.displayMode === "MERGE_ROWS")
+          || value.bands.some((b) => b.elements.some((e) =>
+            (e.table?.groups ?? []).some(
+              (g) => g.displayMode === "MERGE_ROWS")))) && (
+          <p role="note">
+            {t('reportPanels.mergeFlattenStamp')}
+          </p>
+        )}
         {nativeSubDatasetViews(value).map((sub) => (
           <div key={sub.name} className="rd-subdataset"
             data-subdataset={sub.name}>
