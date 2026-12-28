@@ -221,6 +221,121 @@ class ReportParity28BTableTest {
                 || xlsx.contains("350000"), xlsx);
     }
 
+    @Test
+    void mergeContinuationAcrossPages() throws Exception {
+        Map<String, Object> def = baseDef("parity28b-merge-page");
+        def.put("groups", List.of(Map.of(
+                "key", "byItem", "field", "itemName",
+                "displayMode", "MERGE_ROWS",
+                "mergeColumnKeys", List.of("itemName"))));
+        Map<String, Object> t = tableEl("bang", List.of(
+                col("itemName", "Tên hàng", 90, Map.of()),
+                col("amount", "Thành tiền", 50,
+                        Map.of("align", "RIGHT",
+                                "format", "#,##0",
+                                "footerExpression", sum("amount"),
+                                "groupFooterExpression",
+                                sum("amount")))),
+                "TỔNG");
+        spec(t).put("engine", "FLATTEN");
+        spec(t).put("groupFooterLabel", Map.of(
+                "text", "Cộng nhóm", "colSpan", 1,
+                "align", "RIGHT"));
+        def.put("bands", List.of(titleBand(),
+                band("detail", "DETAIL", null, 6, List.of(t)),
+                band("gf", "GROUP_FOOTER", "byItem", 8,
+                        List.of())));
+        assertTrue(validator.validate(def).isEmpty(),
+                () -> validator.validate(def).toString());
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (int i = 0; i < 80; i++) {
+            rows.add(row("Bút bi", "1000"));
+        }
+        rows.add(row("Giấy A4", "50000"));
+        JasperPrint print = renderer.fill(def, rows, Map.of(),
+                Set.of(), Map.of());
+        assertTrue(print.getPages().size() >= 2,
+                "pages=" + print.getPages().size());
+        String page2 = join(pageTexts(print, 1));
+        assertTrue(page2.contains("(tiếp)"),
+                "continuation label p2: " + page2);
+        String pdf = formatText(def, rows, Map.of(), "PDF");
+        assertTrue(pdf.contains("(tiếp)"), pdf);
+        assertTrue(pdf.contains("130.000"), pdf);
+        String xlsx = formatText(def, rows, Map.of(), "XLSX");
+        assertTrue(xlsx.contains("mergeCell")
+                || xlsx.contains("130000"), xlsx);
+    }
+
+    @Test
+    void conditionalStyleWithGroup() throws Exception {
+        // Pairwise conditional x group.
+        Map<String, Object> def = baseDef("parity28b-cond-group");
+        def.put("groups", List.of(Map.of(
+                "key", "byItem", "field", "itemName",
+                "displayMode", "MASTER_DETAIL")));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> dataset = (Map<String, Object>)
+                def.get("dataset");
+        dataset.put("sort", List.of(Map.of("field", "itemName",
+                "direction", "ASC")));
+        Map<String, Object> amount = col("amount", "Thành tiền",
+                50, Map.of("align", "RIGHT", "format", "#,##0",
+                        "footerExpression", sum("amount"),
+                        "groupFooterExpression", sum("amount")));
+        amount.put("conditionalStyle", Map.of(
+                "expression", Map.of("kind", "BINARY",
+                        "operator", "GT",
+                        "args", List.of(fld("amount"),
+                                Map.of("kind", "LITERAL",
+                                        "value", 150000))),
+                "style", Map.of("backgroundColor", "#FCE8E6",
+                        "color", "#B3261E", "bold", true)));
+        Map<String, Object> t = tableEl("bang", List.of(
+                col("itemName", "Tên hàng", 90, Map.of()), amount),
+                "TỔNG");
+        spec(t).put("groupFooterLabel", Map.of(
+                "text", "Cộng nhóm", "colSpan", 1,
+                "align", "RIGHT"));
+        def.put("bands", List.of(titleBand(),
+                band("gh", "GROUP_HEADER", "byItem", 8,
+                        List.of()),
+                band("detail", "DETAIL", null, 6, List.of(t)),
+                band("gf", "GROUP_FOOTER", "byItem", 8,
+                        List.of())));
+        assertTrue(validator.validate(def).isEmpty(),
+                () -> validator.validate(def).toString());
+        JasperPrint print = renderer.fill(def,
+                List.of(row("Bút bi", "100000"),
+                        row("Bút bi", "200000"),
+                        row("Giấy", "50000")),
+                Map.of(), Set.of(), Map.of());
+        java.awt.Color big = null;
+        java.awt.Color small = null;
+        for (int page = 0; page < print.getPages().size();
+                page++) {
+            for (JRPrintText text : pageTexts(print, page)) {
+                String v = text.getFullText() == null ? ""
+                        : text.getFullText().trim();
+                if (v.equals("200.000")) {
+                    big = text.getBackcolor();
+                }
+                if (v.equals("100.000")) {
+                    small = text.getBackcolor();
+                }
+            }
+        }
+        assertTrue(big != null && big.getRed() > 200
+                && big.getGreen() < 245, "big bg " + big);
+        assertFalse(small != null && small.equals(big),
+                "small must differ: " + small);
+        String xlsx = formatText(def,
+                List.of(row("Bút bi", "100000"),
+                        row("Bút bi", "200000")),
+                Map.of(), "XLSX");
+        assertTrue(xlsx.contains("300000"), xlsx);
+    }
+
     // ---------------- 3 carry-forward ----------------
 
     @Test
