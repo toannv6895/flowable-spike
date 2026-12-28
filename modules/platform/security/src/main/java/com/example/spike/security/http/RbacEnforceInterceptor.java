@@ -224,14 +224,25 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
                         "access-modeling-write",
                         List.of("design:model:update"));
             }
+            if (path.endsWith("/jrxml/export")) {
+                // QASEC-01: JRXML embeds the canonical definition
+                // + dataset schema, so it leaves the system like
+                // every export format: report:report:export route
+                // (dataset EXPORT + ACL + tenant in the service),
+                // never the modeling-write designer route.
+                return new Route(RbacSurface.DESIGN,
+                        "report:report:export", designWrite,
+                        "access-modeling-write",
+                        List.of("design:report:export"));
+            }
             if (path.endsWith("/preview/sample")
                     || path.endsWith("/validate")
                     || path.contains("/jrxml/")
                     || path.contains("/spi/")
                     || path.contains("/source/")) {
-                // JRXML la tep thiet ke (cau truc/expression), khong
-                // phai du lieu: quyen designer update; import con
-                // khoa admin o controller.
+                // JRXML import la tep thiet ke vao he thong: quyen
+                // designer update; import con khoa admin o
+                // controller.
                 return new Route(RbacSurface.DESIGN,
                         "report:report:update", designWrite,
                         "access-modeling-write",

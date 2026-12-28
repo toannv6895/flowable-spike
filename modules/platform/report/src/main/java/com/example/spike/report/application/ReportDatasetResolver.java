@@ -16,6 +16,7 @@ import java.util.regex.Pattern;
 
 import com.example.spike.report.domain.ReportParameterPolicy;
 import com.example.spike.report.domain.ReportGroupMerge;
+import com.example.spike.report.domain.ReportTableSemantics;
 
 import com.example.spike.recordmodel.api.FieldDef;
 import com.example.spike.recordmodel.api.FieldKind;
@@ -286,6 +287,44 @@ public final class ReportDatasetResolver {
                             boolean allowTruncate) {
         return resolve(actor, definition, boundParameters,
                 operation, cap, allowTruncate, List.of(), false);
+    }
+
+    /**
+     * EXPORT authorization without fetching rows (QASEC-01):
+     * the same catalog/tenant + EXPORT gate print/export apply,
+     * for artifacts that carry the definition/schema but no
+     * rows (JRXML). Covers the main dataset, its master-detail
+     * child type, and every own-dataset table. Unknown source
+     * in the actor tenant is the unified 404; missing EXPORT
+     * is 403. Modeling-write/designer groups get no exemption:
+     * authorize() decides from the dataset grant alone.
+     */
+    public void authorizeExport(ActorContext actor,
+                                Map<String, Object> definition) {
+        authorizeExportDataset(actor, definition);
+        for (Map<String, Object> table
+                : ReportTableSemantics.tables(definition)) {
+            if (ReportTableSemantics.hasOwnDataset(table)) {
+                authorizeExportDataset(actor,
+                        ReportTableSemantics.scopedDefinition(
+                                definition, table));
+            }
+        }
+    }
+
+    private void authorizeExportDataset(ActorContext actor,
+            Map<String, Object> definition) {
+        Map<String, Object> dataset = dataset(definition);
+        String sourceType = String.valueOf(dataset.get("sourceType"));
+        String sourceKey = String.valueOf(dataset.get("sourceKey"));
+        List<DatasetField> fields = datasetFields(dataset);
+        DetailSpec detail = detailSpec(dataset, fields);
+        RecordTypeDefinition catalog = catalogDefinition(
+                actor, sourceType, sourceKey);
+        authorize(actor, catalog, sourceKey, Operation.EXPORT);
+        if (detail != null) {
+            detailContext(actor, catalog, detail, Operation.EXPORT);
+        }
     }
 
     /**
@@ -718,7 +757,7 @@ public final class ReportDatasetResolver {
                 .definition(actor, childTypeKey)
                 .orElseThrow(() -> new Refused(
                         "Loại dòng con không tồn tại hoặc không"
-                                + " có quyền: " + childTypeKey,
+                                + " có quyền",
                         404));
         CompiledAccess compiled = authorize(actor, childCatalog,
                 childTypeKey, operation);
@@ -1563,9 +1602,8 @@ public final class ReportDatasetResolver {
         if (!"RECORD_TYPE".equals(sourceType)) {
             // Tu choi tuong minh DENIED: nguon khac chua co
             // resolver server voi tenant/RBAC/ABAC + EXPORT.
-            throw new Refused("Nguồn dữ liệu " + sourceType
-                    + " chưa được nối an toàn; hiện hỗ trợ"
-                    + " Loại bản ghi", 403);
+            throw new Refused("Nguồn dữ liệu chưa được nối"
+                    + " an toàn; hiện hỗ trợ Loại bản ghi", 403);
         }
         if (sourceKey == null
                 || !SOURCE_KEY.matcher(sourceKey).matches()) {
@@ -1576,8 +1614,7 @@ public final class ReportDatasetResolver {
             return recordStore.definition(actor, sourceKey)
                     .orElseThrow(() -> new Refused(
                             "Nguồn dữ liệu không tồn tại hoặc"
-                                    + " không có quyền: "
-                                    + sourceKey, 404));
+                                    + " không có quyền", 404));
         } catch (RecordStoreException e) {
             // QA gate 2026-12-26 F4: on a profile without the
             // record store (H2/dev) definition() throws instead
@@ -1587,7 +1624,7 @@ public final class ReportDatasetResolver {
             if ("RECORD_NOT_FOUND".equals(e.errorCode())) {
                 throw new Refused(
                         "Nguồn dữ liệu không tồn tại hoặc không"
-                                + " có quyền: " + sourceKey, 404);
+                                + " có quyền", 404);
             }
             throw new Refused(
                     "Nguồn dữ liệu tạm thời không khả dụng", 503);

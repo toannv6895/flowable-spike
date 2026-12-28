@@ -131,9 +131,12 @@ public class ReportRenderController {
     }
 
     /**
-     * Designer JRXML file for the current definition (design
-     * artifact, no rows). RBAC route gate maps /jrxml/* to
-     * report:report:update: a viewer must not download the design.
+     * Designer JRXML file. The file embeds the canonical
+     * definition + dataset schema, so it is gated exactly like
+     * /export (QASEC-01): RBAC report:report:export route plus
+     * dataset EXPORT, per-report ACL and tenant checks in
+     * ReportRenderService. No modeling-write exemption.
+     * reportKey alone exports the published stored definition.
      */
     @PostMapping("/jrxml/export")
     public ResponseEntity<byte[]> exportJrxml(
@@ -146,34 +149,16 @@ public class ReportRenderController {
             @RequestBody(required = false) byte[] rawBody) {
         var identity = identity(user, tenant, groups);
         JsonNode body = parseBody(rawBody);
-        Map<String, Object> definition = definition(body);
-        ReportJrxmlService.ExportResult result;
-        try {
-            result = jrxmlService.exportJrxml(definition);
-        } catch (ReportJrxmlService.JrxmlRefused refused) {
-            service.auditJrxml(identity.effectiveTenant(),
-                    identity.userId(),
-                    String.valueOf(definition.getOrDefault(
-                            "key", "report")),
-                    "jrxml.export", null, null, 0, "INVALID");
-            throw new ResponseStatusException(
-                    HttpStatus.UNPROCESSABLE_ENTITY,
-                    refused.getMessage());
-        }
-        // Design file leaving the system: audit before bytes,
-        // fail closed when the audit write fails (QA5-02).
-        if (!service.auditJrxml(identity.effectiveTenant(),
-                identity.userId(),
-                String.valueOf(definition.getOrDefault(
-                        "key", "report")),
-                "jrxml.export", result.contentHash(),
-                result.engine(), 0, "SUCCESS")) {
-            throw new ResponseStatusException(
-                    HttpStatus.SERVICE_UNAVAILABLE,
-                    "Không ghi được nhật ký kiểm toán");
-        }
-        String fileName = sanitizeFileName(String.valueOf(
-                definition.getOrDefault("key", "bao-cao")))
+        BodyBinding binding = bindKeys(body);
+        ReportRenderService.JrxmlExport result = binding.storedKey()
+                ? service.exportJrxmlStored(
+                        identity.effectiveTenant(),
+                        identity.userId(), identity.groups(),
+                        binding.reportKey())
+                : service.exportJrxml(identity.effectiveTenant(),
+                        identity.userId(), identity.groups(),
+                        binding.definition(), binding.reportKey());
+        String fileName = sanitizeFileName(result.reportKey())
                 + ".jrxml";
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(

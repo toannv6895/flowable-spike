@@ -367,13 +367,14 @@ export function printBlob(blob: Blob): void {
   document.body.appendChild(frame);
 }
 
-/** Designer JRXML file (design artifact, no rows; server RBAC
- *  report:report:update). */
+/** Designer JRXML file (embeds definition + schema; server
+ *  gates it like every export: dataset EXPORT + ACL + tenant). */
 export async function exportReportJrxml(
   identity: Identity, definition: ReportDefinition,
 ): Promise<string> {
   const response = await reportFetch(identity, "/jrxml/export", {
-    method: "POST", body: JSON.stringify({ definition }),
+    method: "POST",
+    body: JSON.stringify({ definition, reportKey: definition.key }),
   });
   return response.text();
 }
