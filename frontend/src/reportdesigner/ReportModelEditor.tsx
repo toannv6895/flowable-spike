@@ -461,6 +461,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
           type: (FIELD_TYPE[f.type.toLowerCase()]
             ?? f.type) as DatasetField["type"],
           sensitive: f.sensitive || undefined,
+          sortable: f.sortable,
         })));
         return;
       }
@@ -473,6 +474,8 @@ export function ReportModelEditor({ identity, model, saveTabId,
           type: FIELD_TYPE[(f.typeRef ?? "string").toLowerCase()]
             ?? "STRING",
           sensitive: f.sensitive || undefined,
+          sortable: Boolean(f.indexed || f.searchable
+            || f.aggregatable || f.unique),
         })));
     } catch (e) {
       toastApiError(e);
@@ -546,6 +549,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
             type: (FIELD_TYPE[f.type.toLowerCase()]
               ?? f.type) as DatasetField["type"],
             sensitive: f.sensitive || undefined,
+            sortable: f.sortable,
           }));
         }
         const typeDef = await recordBuilderApi
@@ -559,6 +563,8 @@ export function ReportModelEditor({ identity, model, saveTabId,
             type: FIELD_TYPE[(f.typeRef ?? "string")
               .toLowerCase()] ?? "STRING",
             sensitive: f.sensitive || undefined,
+            sortable: Boolean(f.indexed || f.searchable
+              || f.aggregatable || f.unique),
           }));
       }}
       pagelessFeed={pagelessFeed}

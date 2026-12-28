@@ -36,6 +36,7 @@ import {
   previewExpression, removeBand,
   setPagelessEnabled,
   removeElements, removeTotal, resetElementStyle, resizeElement,
+  resizeTablesForPage,
   effectiveGroupPageBreakPolicy, patchVariable, sampleValue,
   subtotalLabelText,
   setDynamicColumn, setGroupDisplayMode, setGroups,
@@ -6326,9 +6327,9 @@ export default function ReportDesigner({
               value: s, label: s === "LETTER" ? "Letter"
                 : s === "LEGAL" ? "Legal" : s,
             }))}
-            onChange={(size) => emit({
+            onChange={(size) => emit(resizeTablesForPage({
               ...value, page: { ...value.page, size },
-            })} />
+            }, printable))} />
         ), value.page.size !== "A4"
           ? resetButton(t('reportDesigner.resetPaperSizeA4'), () => emit({
               ...value, page: { ...value.page, size: "A4" } }))
@@ -6338,13 +6339,13 @@ export default function ReportDesigner({
           <Segmented size="small" block disabled={locked}
             aria-label={t('reportDesigner.pageOrientation')}
             value={value.page.orientation}
-            onChange={(orientation) => emit({
+            onChange={(orientation) => emit(resizeTablesForPage({
               ...value,
               page: {
                 ...value.page,
                 orientation: orientation as "PORTRAIT" | "LANDSCAPE",
               },
-            })}
+            }, printable))}
             options={[
               { value: "PORTRAIT", label: t('reportDesigner.portrait') },
               { value: "LANDSCAPE", label: t('reportDesigner.landscape') },

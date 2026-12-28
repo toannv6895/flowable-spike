@@ -339,7 +339,8 @@ export function TableWizard({ open, def, onCancel, onOk,
                 options={fields
                   .filter((f) => !groups.includes(f.key)
                     || groups[level] === f.key)
-                  .map((f) => ({ value: f.key, label: f.label }))}
+                  .map((f) => ({ value: f.key, label: f.label,
+                    disabled: f.sortable === false }))}
                 onChange={(fieldKey) => {
                   const next = [...groups];
                   if (fieldKey) next[level] = fieldKey;
@@ -356,7 +357,8 @@ export function TableWizard({ open, def, onCancel, onOk,
                 className="rd-grow" value={sortField}
                 options={fields
                   .filter((f) => !groups.includes(f.key))
-                  .map((f) => ({ value: f.key, label: f.label }))}
+                  .map((f) => ({ value: f.key, label: f.label,
+                    disabled: f.sortable === false }))}
                 onChange={setSortField} />
               <Segmented size="small" value={sortDir} aria-label={t('reportPanels.sortDirection')}
                 onChange={(v) => setSortDir(v as "ASC" | "DESC")}

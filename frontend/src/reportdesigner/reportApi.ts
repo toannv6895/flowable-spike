@@ -298,6 +298,7 @@ export type ReportDatasetField = {
   type: string;
   sensitive: boolean;
   masked: boolean;
+  sortable?: boolean;
 };
 
 export async function fetchReportDataset(

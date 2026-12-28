@@ -15,7 +15,7 @@ import {
 import {
   allDatasetFields, amountWordsVi, derivePagelessSections,
   effectiveGroupPageBreakPolicy, fillPlaceholders,
-  elementStyle, sampleValue, subtotalLabelText,
+  elementStyle, sampleValue, subtotalLabelText, validateLocal,
 } from "./designerModel";
 import {
   aggregateGroupDecimal, buildGroupRowPlan, displayModeOf,
@@ -134,8 +134,10 @@ export default function PagelessViewer({ value, parameters = {},
     () => new Map(value.bands.map((b) => [b.key, b])),
     [value.bands]);
 
+  const hardErrors = validateLocal(value)
+    .filter((issue) => issue.severity === "error");
   const canReal = Boolean(feed && value.dataset.sourceKey
-    && value.dataset.fields.length > 0);
+    && value.dataset.fields.length > 0 && hardErrors.length === 0);
   const real = feedState.status === "real";
   // Refetch only when the data definition changes, not on every
   // band/element edit: dataset + parameters + footer columns.
@@ -157,7 +159,13 @@ export default function PagelessViewer({ value, parameters = {},
 
   useEffect(() => {
     if (!canReal || !feed) {
-      setFeedState(SAMPLE_STATE);
+      // QAD-D1 one path: hard design errors block save/export
+      // (PDF and XLSX alike) and Pageless shows labelled sample
+      // rows with the first error as the reason, never real
+      // rows behind an invalid definition.
+      setFeedState(hardErrors.length > 0
+        ? { ...SAMPLE_STATE, notice: { text: hardErrors[0].message } }
+        : SAMPLE_STATE);
       return;
     }
     const token = ++requestToken.current;
@@ -186,7 +194,8 @@ export default function PagelessViewer({ value, parameters = {},
     });
     // value identity changes on every edit; signature gates refetch.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canReal, feed, signature, debouncedQuery, sort, retryNonce]);
+  }, [canReal, feed, signature, debouncedQuery, sort, retryNonce,
+    hardErrors.length, hardErrors[0]?.message]);
 
   const sampleRows = useMemo(
     () => filterSampleRows(rowCount, query, value.dataset.fields,
