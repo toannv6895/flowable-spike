@@ -1469,8 +1469,14 @@ function collectExpressionIssues(
   aggregateScope: boolean,
   issues: string[],
 ): void {
+  // PARITY28-B: own-dataset table fields are valid refs.
+  const fieldUniverse = [...allDatasetFields(def),
+    ...def.bands.flatMap((b) => b.elements)
+      .flatMap((e) => e.table?.dataset
+        ? [...e.table.dataset.fields,
+            ...(e.table.dataset.detail?.fields ?? [])] : [])];
   if (expr.kind === "FIELD"
-    && !allDatasetFields(def).some((f) => f.key === expr.ref)) {
+    && !fieldUniverse.some((f) => f.key === expr.ref)) {
     issues.push(modelT("reportDesigner.issueFieldGone"));
   }
   if (expr.kind === "PARAMETER"
@@ -1575,7 +1581,8 @@ export function buildTableElement(
   repeatHeader = true,
 ): ReportElement {
   const fields = fieldKeys
-    .map((key) => def.dataset.fields.find((f) => f.key === key))
+    .map((key) => allDatasetFields(def)
+      .find((f) => f.key === key))
     .filter((f): f is DatasetField => Boolean(f));
   const widths = columnWidths(def, fields);
   const columns: TableColumn[] = fields.map((field, i) => {
@@ -2063,7 +2070,7 @@ export function applyTableWizard(
     return applyAddTableWizard(def, config);
   }
   const fieldKeys = config.fieldKeys.filter(
-    (key) => def.dataset.fields.some((f) => f.key === key));
+    (key) => allDatasetFields(def).some((f) => f.key === key));
   if (fieldKeys.length === 0) return { def, ref: null };
   // S8 wizard default sort: first code-like selected column
   // when the user picked no sort (QA4-01/D-02).
@@ -2441,6 +2448,7 @@ const NATIVE_UNSUPPORTED_MESSAGE_KEYS:
 
 export function nativeUnsupportedReasons(
   def: ReportDefinition,
+  forTable?: ReportElement,
 ): string[] {
   let hasTable = false;
   const collect = (element: ReportElement) => {
@@ -2503,9 +2511,28 @@ export function nativeUnsupportedReasons(
       }
     }
   }
-  if ((def.groups ?? []).some(
-    (g) => g.displayMode === "MERGE_ROWS")) {
-    reasons.push("MERGE_ROWS_GROUP");
+  // PARITY28-B: merge only blocks NATIVE for a table whose
+  // effective groups merge; a sibling own-group table lowers
+  // native beside the FLATTEN merge table (foreign subreport).
+  const effectiveGroups = forTable
+    ? (forTable.table?.groups ?? def.groups ?? [])
+    : (def.groups ?? []);
+  const anyOwnMerge = def.bands.flatMap((b) => b.elements)
+    .some((e) => e.type === "TABLE"
+      && (e.table?.groups ?? []).some(
+        (g) => g.displayMode === "MERGE_ROWS"));
+  if (effectiveGroups.some(
+        (g) => g.displayMode === "MERGE_ROWS")
+      || (!forTable && anyOwnMerge
+        && def.bands.flatMap((b) => b.elements)
+          .filter((e) => e.type === "TABLE")
+          .every((e) => e.table?.groups != null))) {
+    // Whole-report gate keeps the reason only when merge
+    // governs the report lowering (see resolveReportEngine).
+    if (forTable || effectiveGroups.some(
+          (g) => g.displayMode === "MERGE_ROWS")) {
+      reasons.push("MERGE_ROWS_GROUP");
+    }
   }
   return reasons;
 }
@@ -2535,8 +2562,14 @@ export function resolveReportEngine(
     }
   }
   if (!hasTable) return "NATIVE";
+  // PARITY28-B mirror: root merge forces FLATTEN only while
+  // some table inherits root groups; own-group merge tables
+  // foreign-lower FLATTEN beside a native winner.
+  const tables = def.bands.flatMap((b) => b.elements)
+    .filter((e) => e.type === "TABLE");
   if ((def.groups ?? []).some(
-    (g) => g.displayMode === "MERGE_ROWS")) {
+        (g) => g.displayMode === "MERGE_ROWS")
+      && tables.some((e) => e.table?.groups == null)) {
     return "FLATTEN";
   }
   if (explicit.has("DYNAMICJASPER")) return "DYNAMICJASPER";
@@ -2839,14 +2872,15 @@ export function validateLocal(
             "reportDesigner.validateEngineDeprecated") });
       }
       if (engine !== undefined && engine !== "FLATTEN"
-          && groups.some((g) => g.displayMode === "MERGE_ROWS")) {
+          && (element.table.groups ?? groups)
+            .some((g) => g.displayMode === "MERGE_ROWS")) {
         issues.push({ code: "REPORT_ENGINE_MERGE_FLATTEN",
           severity: "warning", ...at, property: "table",
           message: modelT(
             "reportDesigner.validateTableEngineMerge") });
       }
       if (engine === "NATIVE" && !nativeGateReported) {
-        const reasons = nativeUnsupportedReasons(def);
+        const reasons = nativeUnsupportedReasons(def, element);
         if (reasons.length > 0) {
           nativeGateReported = true;
           issues.push({ code: "REPORT_TABLE_ENGINE",

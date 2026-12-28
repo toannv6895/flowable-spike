@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Input, InputNumber, Select, Switch } from "antd";
-import { updateElement } from "./designerModel";
+import { setGroupDisplayMode, updateElement }
+  from "./designerModel";
 import type {
   ReportDefinition, ReportElement, ReportGroup, TableProps,
   TokenPolicy,
@@ -111,18 +112,38 @@ export function TableSemanticsPanel({ value, bandKey, element,
         <Switch size="small" disabled={locked || groups.length === 0}
           aria-label={t("reportPanels.mergeByGroup")}
           checked={mergeGroup != null}
-          onChange={(on) => patchGroups(groups.map((g, i) => {
-            if (i !== 0) return g;
-            if (!on) {
-              const { mergeColumnKeys: _drop, ...rest } = g;
-              return { ...rest,
-                displayMode: "MASTER_DETAIL" as const };
+          onChange={(on) => {
+            if (!ownGroups && groups[0]) {
+              // Root group: band contract (merge drops the
+              // GROUP_HEADER band) lives in the model.
+              const next = setGroupDisplayMode(
+                value, groups[0].key,
+                on ? "MERGE_ROWS" : "MASTER_DETAIL");
+              // Merge lowers FLATTEN (stamp): author it on the
+              // table so the engine gate agrees, never silent.
+              emit(on ? updateElement(next, bandKey,
+                element.key, { table: { ...table,
+                  engine: "FLATTEN" as const } }) : next);
+              return;
             }
-            const mergeColumn = columns.find(
-              (c) => c.key === g.field)?.key ?? columns[0]?.key;
-            return { ...g, displayMode: "MERGE_ROWS" as const,
-              mergeColumnKeys: mergeColumn ? [mergeColumn] : [] };
-          }))} />
+            if (on && table.engine !== "FLATTEN") {
+              patchTable({ engine: "FLATTEN" });
+            }
+            patchGroups(groups.map((g, i) => {
+              if (i !== 0) return g;
+              if (!on) {
+                const { mergeColumnKeys: _drop, ...rest } = g;
+                return { ...rest,
+                  displayMode: "MASTER_DETAIL" as const };
+              }
+              const mergeColumn = columns.find(
+                (c) => c.key === g.field)?.key
+                ?? columns[0]?.key;
+              return { ...g, displayMode: "MERGE_ROWS" as const,
+                mergeColumnKeys: mergeColumn
+                  ? [mergeColumn] : [] };
+            }));
+          }} />
       </label>
       {groups.length === 0 && (
         <p className="rd-muted">

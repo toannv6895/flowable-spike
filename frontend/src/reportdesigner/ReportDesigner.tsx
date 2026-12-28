@@ -3799,6 +3799,9 @@ export default function ReportDesigner({
                 <div className="rd-prop-subhead">
                   {t("reportTable.structure")}
                 </div>
+                <TableSemanticsPanel value={value}
+                  bandKey={primaryBand!.key} element={primary}
+                  locked={locked} emit={emit} />
                 {propRow(t("reportTable.overflow"), (
                   <Select size="small" className="rd-grow" disabled={locked}
                     aria-label={t("reportTable.overflow")}
@@ -4342,9 +4345,6 @@ export default function ReportDesigner({
                 <div className="rd-prop-subhead">
                   {t("reportTable.header")}
                 </div>
-                <TableSemanticsPanel value={value}
-                  bandKey={primaryBand!.key} element={primary}
-                  locked={locked} emit={emit} />
                 {propRow(t("reportTable.headerMode"), (
                   <Select size="small" className="rd-grow" disabled={locked}
                     aria-label={t("reportTable.headerMode")}

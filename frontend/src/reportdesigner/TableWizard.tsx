@@ -57,7 +57,9 @@ export function TableWizard({ open, def, onCancel, onOk,
   const [ownFields, setOwnFields] = useState<DatasetField[]>([]);
   const hasTable = def.bands.find((b) => b.type === "DETAIL")
     ?.elements.some((e) => e.type === "TABLE") ?? false;
-  const fields = mode === "add" ? ownFields : def.dataset.fields;
+  const fields = mode === "add" ? ownFields
+    : [...def.dataset.fields,
+        ...(def.dataset.detail?.fields ?? [])];
   const labelOf = (key: string) =>
     fields.find((f) => f.key === key)?.label ?? key;
 
@@ -71,7 +73,8 @@ export function TableWizard({ open, def, onCancel, onOk,
     setOwnFields(def.dataset.fields);
     setShowSystem(false);
     const initialColumns = existing?.table?.columns.map((c) => c.key)
-      ?? def.dataset.fields
+      ?? [...def.dataset.fields,
+          ...(def.dataset.detail?.fields ?? [])]
         .filter((f) => !f.sensitive && !SYSTEM_FIELD_KEYS.has(f.key))
         .slice(0, 5).map((f) => f.key);
     setColumns(initialColumns);

@@ -464,10 +464,17 @@ export function validateGroupDisplay(
   def: ReportDefinition,
 ): GroupDisplayIssue[] {
   const issues: GroupDisplayIssue[] = [];
-  const groups = def.groups ?? [];
+  // PARITY28-B: root groups validate against the first table
+  // inheriting them; own-group tables validate separately
+  // below against their own columns/fields.
+  const inheriting = def.bands.flatMap((b) => b.elements)
+    .find((e) => e.type === "TABLE"
+      && e.table?.groups == null);
+  const groups = inheriting ? (def.groups ?? []) : [];
   const fields = [...def.dataset.fields,
     ...(def.dataset.detail?.fields ?? [])];
-  const columns = detailTableColumns(def);
+  const columns = inheriting?.table?.columns
+    ?? detailTableColumns(def);
   const claimedMergeColumns = new Map<string, number>();
   groups.forEach((group, groupIndex) => {
     if (group.displayMode !== undefined
@@ -524,5 +531,47 @@ export function validateGroupDisplay(
       seen.add(key);
     }
   });
+  // Own-group tables (multi-table): same contract per table.
+  for (const element of def.bands.flatMap((b) => b.elements)) {
+    if (element.type !== "TABLE" || !element.table?.groups) {
+      continue;
+    }
+    const ownFields = element.table.dataset
+      ? [...element.table.dataset.fields,
+          ...(element.table.dataset.detail?.fields ?? [])]
+      : fields;
+    const ownColumns = element.table.columns ?? [];
+    element.table.groups.forEach((group, groupIndex) => {
+      if (ownFields.find((f) => f.key === group.field)
+          ?.sensitive) {
+        issues.push({ code: "GROUP_MASKED", groupIndex });
+      }
+      const mergeKeys = group.mergeColumnKeys ?? [];
+      if (displayModeOf(group) !== "MERGE_ROWS") {
+        if (mergeKeys.length > 0) {
+          issues.push({ code: "GROUP_MERGE_STALE", groupIndex });
+        }
+        return;
+      }
+      if (mergeKeys.length === 0) {
+        issues.push({ code: "GROUP_MERGE_EMPTY", groupIndex });
+      }
+      for (const key of mergeKeys) {
+        const column = ownColumns.find((c) => c.key === key);
+        const field = column?.expression?.kind === "FIELD"
+          ? ownFields.find(
+              (f) => f.key === column.expression.ref)
+          : undefined;
+        if (!column || column.visible === false
+            || column.dynamic === true
+            || column.expression?.kind !== "FIELD" || !field
+            || column.expression.ref !== group.field
+            || field.sensitive === true) {
+          issues.push({ code: "GROUP_MERGE_COLUMN",
+            groupIndex, columnKey: key });
+        }
+      }
+    });
+  }
   return issues;
 }
