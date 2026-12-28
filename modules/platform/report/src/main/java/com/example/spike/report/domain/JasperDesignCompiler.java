@@ -1060,7 +1060,7 @@ public final class JasperDesignCompiler {
         });
         if (band.get("printWhen") != null) {
             jr.setPrintWhenExpression(expression(
-                    compileExpr(map(band.get("printWhen")))));
+                    compilePrintWhen(map(band.get("printWhen")))));
         }
         if (detailWithTableBand && hideEmptyDetailRow(ctx, band)) {
             String notEmpty = "$F{__detailEmpty} == null"
@@ -1093,6 +1093,14 @@ public final class JasperDesignCompiler {
                     new java.util.ArrayList<>();
             addElement(ctx, added::add, element, flowY);
             for (JRDesignElement jrElement : added) {
+                // QA28-B-2: tag authored closing elements so the
+                // renderer can tell a summary-only orphan page
+                // from a page carrying detail.
+                if ("SUMMARY".equals(str(band.get("type")))
+                        && jrElement.getKey() == null) {
+                    jrElement.setKey("summary:"
+                            + str(element.get("key")));
+                }
                 jr.addElement(jrElement);
             }
             // Group footer in table geometry: a first-row footer
@@ -1782,6 +1790,12 @@ public final class JasperDesignCompiler {
                                    ChartTypeEnum type, int x, int y,
                                    int width, int height, String style) {
         JRDesignChart chart = new JRDesignChart(ctx.design(), type);
+        // QA28-C-3: the default "draw" renderer
+        // (DrawChartRendererImpl) is not painted by the PDF
+        // exporter: the chart existed in JasperPrint but the
+        // exported PDF had no title, labels or bars. Raster
+        // "image" rendering embeds in PDF/XLSX/DOCX alike.
+        chart.setRenderType("image");
         chart.setEvaluationTime(EvaluationTimeEnum.REPORT);
         chart.setTitleFont(font(12f, true));
         chart.setLegendFont(font(10f, false));
@@ -3939,7 +3953,7 @@ public final class JasperDesignCompiler {
         field.setHorizontalTextAlign(align(align));
         if (source != null && source.get("printWhen") != null) {
             field.setPrintWhenExpression(expression(
-                    compileExpr(map(source.get("printWhen")))));
+                    compilePrintWhen(map(source.get("printWhen")))));
         }
         return field;
     }
@@ -3953,7 +3967,7 @@ public final class JasperDesignCompiler {
         element.setStyleNameReference(style);
         if (source != null && source.get("printWhen") != null) {
             element.setPrintWhenExpression(expression(
-                    compileExpr(map(source.get("printWhen")))));
+                    compilePrintWhen(map(source.get("printWhen")))));
         }
     }
 
@@ -4308,6 +4322,83 @@ public final class JasperDesignCompiler {
                                        aggregateResolver) {
         return bindFinalTotals(expressions.compile(
                 bindNativeFirstRow(expr), aggregateResolver));
+    }
+
+    /**
+     * QA28-C-4: an authored printWhen must compile to Boolean.
+     * The designer Fx editor builds CONDITIONAL(cond, then,
+     * else) with string-literal branches ("Đạt"/"Chưa đạt" by
+     * default, "true"/"false" when typed); compiling that
+     * verbatim made Jasper cast String to Boolean at fill and
+     * the export failed with a generic error. Literal branches
+     * lower positionally: affirmative then / negative else (or
+     * any other literal pair) prints when cond holds, the
+     * inverted pair prints when it does not, boolean-literal
+     * branches keep their values. Every other shape goes
+     * through ReportMath.truthy.
+     */
+    private String compilePrintWhen(Map<String, Object> expr) {
+        if (expr != null
+                && "CONDITIONAL".equals(str(expr.get("kind")))) {
+            List<Map<String, Object>> args = list(expr.get("args"));
+            if (args.size() == 3
+                    && "LITERAL".equals(str(args.get(1).get("kind")))
+                    && "LITERAL".equals(str(args.get(2).get("kind")))) {
+                Object thenValue = args.get(1).get("value");
+                Object elseValue = args.get(2).get("value");
+                Boolean thenBool = booleanLiteral(thenValue);
+                Boolean elseBool = booleanLiteral(elseValue);
+                String cond = "Boolean.TRUE.equals("
+                        + compileExpr(args.get(0)) + ")";
+                if (thenBool != null && elseBool != null) {
+                    return "(" + cond + " ? " + thenBool
+                            + " : " + elseBool + ")";
+                }
+                if (isNegativeLiteral(thenValue)
+                        && isAffirmativeLiteral(elseValue)) {
+                    return "(!" + cond + ")";
+                }
+                return "(" + cond + ")";
+            }
+        }
+        return DOMAIN + "ReportMath.truthy("
+                + compileExpr(expr) + ")";
+    }
+
+    private static Boolean booleanLiteral(Object value) {
+        if (value instanceof Boolean bool) {
+            return bool;
+        }
+        if (value instanceof Number number) {
+            return number.doubleValue() != 0;
+        }
+        if (value instanceof String text) {
+            return switch (text.trim()
+                    .toLowerCase(java.util.Locale.ROOT)) {
+                case "true" -> Boolean.TRUE;
+                case "false" -> Boolean.FALSE;
+                default -> null;
+            };
+        }
+        return null;
+    }
+
+    private static boolean isAffirmativeLiteral(Object value) {
+        return value instanceof String text
+                && java.util.Set.of("true", "1", "yes", "có",
+                        "co", "đạt", "dat", "hiện", "hien",
+                        "show", "print", "in")
+                        .contains(text.trim()
+                                .toLowerCase(java.util.Locale.ROOT));
+    }
+
+    private static boolean isNegativeLiteral(Object value) {
+        return value instanceof String text
+                && java.util.Set.of("false", "0", "no", "không",
+                        "khong", "chưa đạt", "chua dat", "ẩn",
+                        "an", "hide")
+                        .contains(text.trim()
+                                .toLowerCase(java.util.Locale.ROOT));
     }
 
     /**
@@ -4718,13 +4809,8 @@ public final class JasperDesignCompiler {
                         || !dataset.getFieldsMap().containsKey(field)) {
                     continue;
                 }
-                JRDesignSortField jr = new JRDesignSortField();
-                jr.setName(field);
-                jr.setType(SortFieldTypeEnum.FIELD);
-                jr.setOrder("DESC".equals(declared.get(field))
-                        ? SortOrderEnum.DESCENDING
-                        : SortOrderEnum.ASCENDING);
-                dataset.addSortField(jr);
+                addAliasSortField(dataset, field,
+                        declared.get(field));
             }
         }
         for (Map<String, Object> sort : list(datasetDef.get("sort"))) {
@@ -4733,13 +4819,8 @@ public final class JasperDesignCompiler {
                     || !dataset.getFieldsMap().containsKey(field)) {
                 continue;
             }
-            JRDesignSortField jr = new JRDesignSortField();
-            jr.setName(field);
-            jr.setType(SortFieldTypeEnum.FIELD);
-            jr.setOrder("DESC".equals(str(sort.get("direction")))
-                    ? SortOrderEnum.DESCENDING
-                    : SortOrderEnum.ASCENDING);
-            dataset.addSortField(jr);
+            addAliasSortField(dataset, field,
+                    str(sort.get("direction")));
         }
         // S8: the subdataset re-sorts authorised rows; without a
         // tie-breaker equal declared keys shuffle away from the
@@ -4770,9 +4851,29 @@ public final class JasperDesignCompiler {
 
     private void addTieSortField(JRDesignDataset dataset,
                                  String key) throws JRException {
+        addAliasSortField(dataset, key, "ASC");
+    }
+
+    /**
+     * QA28-B-1: every native subdataset sort runs on the hidden
+     * alias field __tie_<field> (renderer copies the value),
+     * never on the column field itself. A sort field named like
+     * a table column makes Jasper draw its interactive sort
+     * header over our header cell: on REPEAT pages the authored
+     * label ("Mã KH", "Mã hợp đồng") was replaced by the sort
+     * glyph U+E001 alone. Declared and group sorts used the
+     * real field name; only the tie-breaker was aliased.
+     */
+    private void addAliasSortField(JRDesignDataset dataset,
+                                   String key, String direction)
+            throws JRException {
         String alias = "__tie_" + key;
-        if (dataset.getFieldsMap().containsKey(alias)) {
-            alias = "__tie2_" + key;
+        for (net.sf.jasperreports.engine.JRSortField sort
+                : dataset.getSortFields()) {
+            if (alias.equals(sort.getName())) {
+                alias = "__tie2_" + key;
+                break;
+            }
         }
         if (!dataset.getFieldsMap().containsKey(alias)) {
             JRDesignField field = new JRDesignField();
@@ -4784,7 +4885,9 @@ public final class JasperDesignCompiler {
         JRDesignSortField jr = new JRDesignSortField();
         jr.setName(alias);
         jr.setType(SortFieldTypeEnum.FIELD);
-        jr.setOrder(SortOrderEnum.ASCENDING);
+        jr.setOrder("DESC".equals(direction)
+                ? SortOrderEnum.DESCENDING
+                : SortOrderEnum.ASCENDING);
         dataset.addSortField(jr);
     }
 
@@ -5775,7 +5878,7 @@ public final class JasperDesignCompiler {
             }
         }
         if (band.get("printWhen") != null) {
-            String printWhen = compileExpr(
+            String printWhen = compilePrintWhen(
                     map(band.get("printWhen")));
             for (Object element : cell.getElements()) {
                 JRDesignElement jr = (JRDesignElement) element;
@@ -6270,7 +6373,7 @@ public final class JasperDesignCompiler {
             nativeFreeBand = true;
             try {
                 component.setPrintWhenExpression(expression(
-                        compileExpr(map(table.get("printWhen")))));
+                        compilePrintWhen(map(table.get("printWhen")))));
             } finally {
                 nativeFreeBand = previous;
             }
@@ -6325,7 +6428,7 @@ public final class JasperDesignCompiler {
             nativeFreeBand = true;
             try {
                 jr.setPrintWhenExpression(expression(
-                        compileExpr(map(band.get("printWhen")))));
+                        compilePrintWhen(map(band.get("printWhen")))));
             } finally {
                 nativeFreeBand = previous;
             }

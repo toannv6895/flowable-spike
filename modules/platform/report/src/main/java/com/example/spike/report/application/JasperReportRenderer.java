@@ -809,6 +809,261 @@ public final class JasperReportRenderer {
                                 java.util.Set<String> chain,
                                 java.util.Set<String> maskedFieldKeys)
             throws JRException {
+        Filled filled = fillInternalOnce(definition, rows,
+                parameters, draftSample, format, subreports,
+                sampleSource, depth, chain, maskedFieldKeys);
+        // QA28-B-2 orphan closing: Jasper summary has no
+        // keep-with-previous, so a small closing (Tổng cộng
+        // label/note/signature) that misses the last detail
+        // page by a few points strands alone on a new page.
+        // Detect that exact shape and refill once reserving
+        // the closing height at the page bottom: the last
+        // detail rows move with the closing, no row is lost
+        // or duplicated, and reports without the orphan keep
+        // their original pagination byte-for-byte.
+        boolean orphan = summaryOrphaned(filled.print());
+        // QA28-B-1 boundary: when exactly one detail row
+        // spills to the last page, Jasper has already counted
+        // it at column-header evaluation, so the summary-only
+        // header suppress (REPORT_COUNT < total) also hides
+        // the REPEAT header above that row. Same reserve
+        // refill shifts pagination so the header prints.
+        boolean headerMissing = repeatHeaderMissing(
+                definition, filled.print());
+        if (depth != 0 || format == Format.XLSX
+                || rows == null || rows.isEmpty()
+                || (!orphan && !headerMissing)) {
+            return filled;
+        }
+        double reserveMm = Math.max(
+                orphan ? summaryReserveMm(definition) : 0,
+                headerMissing ? 10 : 0);
+        if (reserveMm <= 0) {
+            return filled;
+        }
+        java.util.Set<String> retryChain =
+                new java.util.HashSet<>(chain);
+        retryChain.remove(String.valueOf(definition.get("key")));
+        Filled retry = fillInternalOnce(
+                withBottomReserve(definition, reserveMm), rows,
+                parameters, draftSample, format, subreports,
+                sampleSource, depth, retryChain, maskedFieldKeys);
+        if ((!summaryOrphaned(retry.print())
+                        && !repeatHeaderMissing(definition,
+                                retry.print()))
+                || retry.print().getPages().size()
+                        <= filled.print().getPages().size()) {
+            if (filled.virtualizer() != null) {
+                filled.virtualizer().cleanup();
+            }
+            return retry;
+        }
+        if (retry.virtualizer() != null) {
+            retry.virtualizer().cleanup();
+        }
+        return filled;
+    }
+
+    /** Last page carries authored summary/footer elements but
+     *  no detail row: the closing is orphaned. */
+    private static boolean summaryOrphaned(JasperPrint print) {
+        if (print == null || print.getPages().size() < 2) {
+            return false;
+        }
+        java.util.List<JRPrintElement> last = print.getPages()
+                .get(print.getPages().size() - 1).getElements();
+        boolean[] flags = new boolean[2];
+        collectOrphanFlags(last, flags);
+        return flags[0] && !flags[1];
+    }
+
+    private static void collectOrphanFlags(
+            java.util.List<JRPrintElement> elements,
+            boolean[] flags) {
+        for (JRPrintElement element : elements) {
+            String key = element.getKey();
+            if (key != null && (key.startsWith("summary:")
+                    || key.startsWith("tfooter:"))) {
+                flags[0] = true;
+            }
+            if (key != null && (key.startsWith("detail:")
+                    || key.startsWith("merge:"))) {
+                flags[1] = true;
+            }
+            if (element instanceof JRPrintFrame frame) {
+                collectOrphanFlags(frame.getElements(), flags);
+            }
+        }
+    }
+
+    /** REPEAT page carrying detail rows but no column header
+     *  row (thead:* keys), page 1 excluded (title/master may
+     *  carry its own header geometry). */
+    private static boolean repeatHeaderMissing(
+            Map<String, Object> definition, JasperPrint print) {
+        if (print == null || print.getPages().size() < 2
+                || definition == null
+                || !(definition.get("bands") instanceof List<?> bands)) {
+            return false;
+        }
+        boolean repeat = false;
+        for (Object rawBand : bands) {
+            if (!(rawBand instanceof Map<?, ?> band)
+                    || !(band.get("elements")
+                            instanceof List<?> elements)) {
+                continue;
+            }
+            for (Object rawElement : elements) {
+                if (rawElement instanceof Map<?, ?> element
+                        && "TABLE".equals(
+                                String.valueOf(element.get("type")))
+                        && element.get("table")
+                                instanceof Map<?, ?> table
+                        && "REPEAT".equals(String.valueOf(
+                                table.get("headerMode")))) {
+                    repeat = true;
+                }
+            }
+        }
+        if (!repeat) {
+            return false;
+        }
+        for (int i = 1; i < print.getPages().size(); i++) {
+            boolean[] flags = new boolean[2];
+            collectHeaderFlags(print.getPages().get(i)
+                    .getElements(), flags);
+            if (flags[0] && !flags[1]) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void collectHeaderFlags(
+            java.util.List<JRPrintElement> elements,
+            boolean[] flags) {
+        for (JRPrintElement element : elements) {
+            String key = element.getKey();
+            if (key != null && (key.startsWith("detail:")
+                    || key.startsWith("merge:"))) {
+                flags[0] = true;
+            }
+            if (key != null && key.startsWith("thead:")) {
+                flags[1] = true;
+            }
+            if (element instanceof JRPrintFrame frame) {
+                collectHeaderFlags(frame.getElements(), flags);
+            }
+        }
+    }
+
+    /** Authored SUMMARY band height (mm), the reserve that
+     *  keeps the closing with the last detail rows. */
+    private static double summaryReserveMm(
+            Map<String, Object> definition) {
+        if (definition == null
+                || !(definition.get("bands") instanceof List<?> bands)) {
+            return 0;
+        }
+        for (Object raw : bands) {
+            if (raw instanceof Map<?, ?> band
+                    && "SUMMARY".equals(
+                            String.valueOf(band.get("type")))) {
+                double height = lengthMm(band.get("height"));
+                // A closing taller than half a page is a page
+                // of its own by design (chart/signature block);
+                // reserving it would distort every page.
+                return height > 0 && height <= 120 ? height : 0;
+            }
+        }
+        return 10;
+    }
+
+    /**
+     * Reserve the closing height by growing the PAGE_FOOTER
+     * band and shifting its elements down by the same amount:
+     * the detail column shrinks (last rows move with the
+     * closing) while the page number stays at the page bottom.
+     * Without a page footer band, grow the bottom margin.
+     */
+    private static Map<String, Object> withBottomReserve(
+            Map<String, Object> definition, double reserveMm) {
+        Map<String, Object> copy = new HashMap<>(definition);
+        if (definition.get("bands") instanceof List<?> bands) {
+            java.util.List<Object> copiedBands =
+                    new ArrayList<>();
+            boolean reserved = false;
+            for (Object raw : bands) {
+                if (raw instanceof Map<?, ?> band
+                        && "PAGE_FOOTER".equals(
+                                String.valueOf(band.get("type")))) {
+                    Map<String, Object> bandCopy =
+                            new HashMap<>(
+                                    (Map<String, Object>) band);
+                    bandCopy.put("height", Map.of("value",
+                            lengthMm(band.get("height"))
+                                    + reserveMm,
+                            "unit", "mm"));
+                    if (band.get("elements")
+                            instanceof List<?> elements) {
+                        java.util.List<Object> copiedElements =
+                                new ArrayList<>();
+                        for (Object rawElement : elements) {
+                            if (rawElement
+                                    instanceof Map<?, ?> element) {
+                                Map<String, Object> elementCopy =
+                                        new HashMap<>(
+                                                (Map<String, Object>)
+                                                        element);
+                                elementCopy.put("y",
+                                        Map.of("value",
+                                                lengthMm(element
+                                                        .get("y"))
+                                                        + reserveMm,
+                                                "unit", "mm"));
+                                copiedElements.add(elementCopy);
+                            } else {
+                                copiedElements.add(rawElement);
+                            }
+                        }
+                        bandCopy.put("elements", copiedElements);
+                    }
+                    copiedBands.add(bandCopy);
+                    reserved = true;
+                } else {
+                    copiedBands.add(raw);
+                }
+            }
+            if (reserved) {
+                copy.put("bands", copiedBands);
+                return copy;
+            }
+        }
+        Map<String, Object> page = definition.get("page")
+                instanceof Map<?, ?> rawPage
+                ? new HashMap<>((Map<String, Object>) rawPage)
+                : new HashMap<>();
+        Map<String, Object> margins = page.get("margins")
+                instanceof Map<?, ?> rawMargins
+                ? new HashMap<>((Map<String, Object>) rawMargins)
+                : new HashMap<>();
+        double bottom = lengthMm(margins.get("bottom"));
+        margins.put("bottom", Map.of("value",
+                bottom + reserveMm, "unit", "mm"));
+        page.put("margins", margins);
+        copy.put("page", page);
+        return copy;
+    }
+
+    private Filled fillInternalOnce(Map<String, Object> definition,
+                                List<Map<String, Object>> rows,
+                                Map<String, Object> parameters,
+                                boolean draftSample, Format format,
+                                Map<String, SubreportInput> subreports,
+                                boolean sampleSource, int depth,
+                                java.util.Set<String> chain,
+                                java.util.Set<String> maskedFieldKeys)
+            throws JRException {
         // Legacy definitions print through the canonical flow
         // layout: migrate once at the render boundary (idempotent)
         // so validation, compilation and totals all see the same

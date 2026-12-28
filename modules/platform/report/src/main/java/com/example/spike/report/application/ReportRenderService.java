@@ -416,6 +416,16 @@ public class ReportRenderService {
                     "sample", "reason=output-limit");
             throw new RenderRefused(tooLarge.getMessage(), 413,
                     Kind.INVALID);
+        } catch (IllegalArgumentException e) {
+            // QA28-C-4: a definition the compiler refuses is a
+            // clear 400 with the authored reason, never a
+            // generic 500 the designer shows as silence.
+            audit(tenant, user, reportKey, "sample-export", format, 0,
+                    0, false, true, contentHash, List.of(), null,
+                    started, Kind.INVALID.name(), version, "draft",
+                    "sample", null);
+            throw new RenderRefused(e.getMessage(),
+                    Kind.INVALID);
         } catch (Exception e) {
             audit(tenant, user, reportKey, "sample-export", format, 0,
                     0, false, true, contentHash, List.of(), null,
@@ -633,6 +643,19 @@ public class ReportRenderService {
                     version, status, mode, "reason=output-limit");
             throw new RenderRefused(tooLarge.getMessage(), 413,
                     Kind.INVALID);
+        } catch (IllegalArgumentException e) {
+            // QA28-C-4: compiler refusals (REPORT_*) are clear
+            // 400s with the authored reason; the frontend
+            // sanitizer strips the code prefix for the toast.
+            LOG.warn("Report render refused action={} tenant={} "
+                    + "report={}: {}", action, tenant, reportKey,
+                    e.getMessage());
+            audit(tenant, user, reportKey, action, format, 0, 0,
+                    false, sample, contentHash, List.of(),
+                    maskedParams, started, Kind.INVALID.name(),
+                    version, status, mode, null);
+            throw new RenderRefused(e.getMessage(),
+                    Kind.INVALID);
         } catch (Exception e) {
             LOG.warn("Report render failed action={} tenant={} "
                     + "report={}: {}", action, tenant, reportKey,
@@ -643,7 +666,9 @@ public class ReportRenderService {
                     version, status, mode, null);
             String message = e.getMessage() != null
                     && e.getMessage().contains("vượt giới hạn")
-                    ? e.getMessage() : "Không tạo được báo cáo";
+                    ? e.getMessage()
+                    : "Không tạo được báo cáo. Kiểm tra lại"
+                            + " thiết kế rồi thử lại.";
             throw new RenderRefused(message, Kind.ERROR);
         } finally {
             bulkhead.release();
