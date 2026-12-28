@@ -8,7 +8,7 @@ import {
 } from "@ant-design/icons";
 import {
   AGGREGATES, AGGREGATE_LABEL, applyTableWizard,
-  payrollWizardPreset, wizardDefaultColumns,
+  businessFieldLabel, payrollWizardPreset, wizardDefaultColumns,
   type Aggregate, type ElementRef, type TableWizardConfig,
   type TotalSpec,
 } from "./designerModel";
@@ -62,7 +62,7 @@ export function TableWizard({ open, def, onCancel, onOk,
     : [...def.dataset.fields,
         ...(def.dataset.detail?.fields ?? [])];
   const labelOf = (key: string) =>
-    fields.find((f) => f.key === key)?.label ?? key;
+    businessFieldLabel(fields.find((f) => f.key === key)?.label ?? key);
 
   useEffect(() => {
     if (!open) return;
@@ -165,7 +165,7 @@ export function TableWizard({ open, def, onCancel, onOk,
     return (
       <div key={fieldKey} className="rd-wizard-row">
         <HolderOutlined aria-hidden className="rd-grip" />
-        <span className="rd-field-name">{field.label}</span>
+        <span className="rd-field-name">{businessFieldLabel(field.label)}</span>
         {field.sensitive && (
           <LockOutlined aria-label={t('reportPanels.tableSensitiveField')} className="rd-sensitive" />
         )}
@@ -270,7 +270,7 @@ export function TableWizard({ open, def, onCancel, onOk,
           {t('reportPanels.tableSensitiveExcluded', [
             fields.filter((f) => f.sensitive
               && !columns.includes(f.key))
-              .map((f) => f.label).join(", ")])}{" "}
+              .map((f) => businessFieldLabel(f.label)).join(", ")])}{" "}
           <Button size="small" type="link"
             onClick={() => {
               const order = fields.map((f) => f.key);
@@ -344,7 +344,7 @@ export function TableWizard({ open, def, onCancel, onOk,
                           - order.indexOf(b));
                       setColumns(next);
                     }} />
-                  <span className="rd-field-name">{field.label}</span>
+                  <span className="rd-field-name">{businessFieldLabel(field.label)}</span>
                   {field.sensitive && (
                     <LockOutlined aria-label={t('reportPanels.tableSensitiveField')}
                       className="rd-sensitive" />
@@ -391,7 +391,7 @@ export function TableWizard({ open, def, onCancel, onOk,
                 options={fields
                   .filter((f) => !groups.includes(f.key)
                     || groups[level] === f.key)
-                  .map((f) => ({ value: f.key, label: f.label }))}
+                  .map((f) => ({ value: f.key, label: businessFieldLabel(f.label) }))}
                 onChange={(fieldKey) => {
                   const next = [...groups];
                   if (fieldKey) next[level] = fieldKey;
@@ -408,7 +408,7 @@ export function TableWizard({ open, def, onCancel, onOk,
                 className="rd-grow" value={sortField}
                 options={fields
                   .filter((f) => !groups.includes(f.key))
-                  .map((f) => ({ value: f.key, label: f.label }))}
+                  .map((f) => ({ value: f.key, label: businessFieldLabel(f.label) }))}
                 onChange={setSortField} />
               <Segmented size="small" value={sortDir} aria-label={t('reportPanels.sortDirection')}
                 onChange={(v) => setSortDir(v as "ASC" | "DESC")}

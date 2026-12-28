@@ -208,6 +208,121 @@ export const SYSTEM_FIELD_KEYS = new Set([
   "createdBy", "updatedBy",
 ]);
 
+
+/** R11 minor (qa-r10): source field labels often arrive raw and
+ * unaccented ("Ten hang", "Tong cong", "Thuc linh") and read as
+ * code in the wizard/canvas/pickers. A small exact-match business
+ * dictionary restores the proper Vietnamese label; anything not in
+ * the dictionary (custom or already-accented labels) is untouched,
+ * so authored wording is never rewritten. */
+const BUSINESS_FIELD_LABELS: Record<string, string> = {
+  "stt": "STT", "ten hang": "Tên hàng", "ma hang": "Mã hàng",
+  "so luong": "Số lượng", "don gia": "Đơn giá",
+  "thanh tien": "Thành tiền", "tong cong": "Tổng cộng",
+  "tong tien": "Tổng tiền", "ghi chu": "Ghi chú",
+  "nhan vien": "Nhân viên", "phong ban": "Phòng ban",
+  "bo phan": "Bộ phận", "luong co ban": "Lương cơ bản",
+  "phu cap": "Phụ cấp", "thuc linh": "Thực lĩnh",
+  "ton kho": "Tồn kho", "don vi tinh": "Đơn vị tính",
+  "khach hang": "Khách hàng", "nha cung cap": "Nhà cung cấp",
+  "so hoa don": "Số hoá đơn", "ngay hoa don": "Ngày hoá đơn",
+  "ngay lap": "Ngày lập", "thue gtgt": "Thuế GTGT",
+  "tien thue": "Tiền thuế", "chiet khau": "Chiết khấu",
+  "da thanh toan": "Đã thanh toán", "cong no": "Công nợ",
+  "so chung tu": "Số chứng từ", "dien giai": "Diễn giải",
+  "tai khoan": "Tài khoản", "gia tri": "Giá trị",
+  "ten khach hang": "Tên khách hàng",
+  "ma khach hang": "Mã khách hàng",
+  "ngay thang": "Ngày tháng", "trang thai": "Trạng thái",
+};
+export function businessFieldLabel(label: string): string {
+  const key = normalizeSearch(label).replace(/\s+/g, " ");
+  return BUSINESS_FIELD_LABELS[key] ?? label;
+}
+
+/** R11 PARTIAL (qa-r10): estimate header wrap lines at the wide
+ * header style (8pt bold, 1pt padding, ~1.55mm/char) with greedy
+ * word wrap, so shortening only triggers when a header would run
+ * past 4 lines at its balanced width. */
+export function estimatedHeaderLines(
+  label: string, widthMm: number,
+): number {
+  const charsPerLine = Math.max(3,
+    Math.floor((widthMm - 0.8) / 1.55));
+  let lines = 1; let used = 0;
+  for (const word of label.split(/\s+/).filter(Boolean)) {
+    const w = Math.max(word.length, 1);
+    if (used === 0) { used = w; continue; }
+    if (used + 1 + w <= charsPerLine) { used += 1 + w; continue; }
+    lines += 1; used = w;
+    // A single over-long word wraps mid-word in the renderer.
+    while (used > charsPerLine) { lines += 1; used -= charsPerLine; }
+  }
+  return lines;
+}
+
+/** R11: shorten >20-column headers that would wrap past 4 lines.
+ * Order: strip words common to every header (prefix/suffix, the
+ * redundant part), then keep head + tail words with an ellipsis.
+ * The full label stays on the dataset field and is the canvas
+ * tooltip, so no information is lost; labels already fitting in
+ * <=4 lines are returned untouched (full text in preview/PDF). */
+export function shortenWideHeaders(
+  labels: string[], widthsMm: number[],
+): string[] {
+  if (labels.length <= 20) return labels;
+  const fits = (label: string, i: number) =>
+    estimatedHeaderLines(label, widthsMm[i] ?? 10) <= 4;
+  let out = [...labels];
+  // Strip common prefix words while some header still overflows.
+  for (;;) {
+    if (out.every((l, i) => fits(l, i))) break;
+    const firsts = out.map((l) => l.split(/\s+/)[0]);
+    const rest = out.map((l) => l.split(/\s+/).slice(1).join(" "));
+    if (!firsts.every((w) => w === firsts[0])
+        || rest.some((r) => !r)
+        || new Set(rest).size !== rest.length) break;
+    out = rest;
+  }
+  // Strip common suffix words the same way.
+  for (;;) {
+    if (out.every((l, i) => fits(l, i))) break;
+    const words = out.map((l) => l.split(/\s+/));
+    const lasts = words.map((w) => w[w.length - 1]);
+    const rest = words.map((w) => w.slice(0, -1).join(" "));
+    if (!lasts.every((w) => w === lasts[0])
+        || rest.some((r) => !r)
+        || new Set(rest).size !== rest.length) break;
+    out = rest;
+  }
+  out = out.map((label, i) => {
+    if (fits(label, i)) return label;
+    const charsPerLine = Math.max(3,
+      Math.floor(((widthsMm[i] ?? 10) - 0.8) / 1.55));
+    const budget = charsPerLine * 4 - 2;
+    const words = label.split(/\s+/).filter(Boolean);
+    const head: string[] = []; const tail: string[] = [];
+    let used = 0;
+    for (const w of words) {
+      if (used + w.length + 1 > budget * 0.6) break;
+      head.push(w); used += w.length + 1;
+    }
+    for (let k = words.length - 1; k >= head.length; k--) {
+      const w = words[k];
+      if (used + w.length + 1 > budget) break;
+      tail.unshift(w); used += w.length + 1;
+    }
+    if (head.length === 0) head.push(words[0] ?? label);
+    const joined = [...head, "…", ...tail].join(" ");
+    return joined.length < label.length ? joined : label;
+  });
+  // Shortening must never make two headers identical: fall back
+  // to the full label for any collision.
+  const seen = new Map<string, number>();
+  out.forEach((l) => seen.set(l, (seen.get(l) ?? 0) + 1));
+  return out.map((l, i) => (seen.get(l) ?? 0) > 1 ? labels[i] : l);
+}
+
 /** R9 HR payroll preset: detect a group field (phòng ban/nhóm)
  *  + a net-total field (thực lĩnh/tổng) so the wizard can offer
  *  group + subtotal + grand total in one click. Generic tokens,
@@ -1366,8 +1481,9 @@ export const OPERATOR_CATALOG: OperatorCatalogEntry[] =
   liveArray(operatorCatalog);
 
 export function fieldLabel(def: ReportDefinition, key?: string): string {
-  return allDatasetFields(def).find((f) => f.key === key)?.label
-    ?? modelT("reportDesigner.fieldNotSelected");
+  const label = allDatasetFields(def).find((f) => f.key === key)?.label;
+  return label ? businessFieldLabel(label)
+    : modelT("reportDesigner.fieldNotSelected");
 }
 
 /** Trường đầu chứng từ + trường dòng con (master-detail). */
@@ -1840,14 +1956,28 @@ function wideTablePage(
 function columnWidths(def: ReportDefinition, fields: DatasetField[]): number[] {
   const printable = printableWidthMm(def);
   if (fields.length === 0) return [];
-  const weights = fields.map((f) => f.type === "STRING" ? 2
+  // R11 PARTIAL (qa-r10): past 20 columns the old floors
+  // (STRING 24 / NUMBER 16) scaled to 13.8mm vs 9.2mm at 26
+  // columns, so the same 6-word header wrapped 3 lines on text
+  // columns and 5 on numeric ones. Very-wide tables balance
+  // text/numeric widths (ratio ~1.1) so every header wraps
+  // alike; narrower tables keep the readable type floors.
+  const veryWide = fields.length > 20;
+  const weights = fields.map((f) => veryWide
+    ? f.type === "STRING" ? 1.2 : f.type === "MONEY" ? 1.1
+      : f.type === "DATETIME" ? 1.15 : f.type === "DATE" ? 1.05 : 1
+    : f.type === "STRING" ? 2
     : f.type === "MONEY" ? 1.3 : f.type === "DATETIME" ? 1.5 : f.type === "DATE" ? 1.25 : 1);
   // Formatted columns start at a readable floor (money 24mm fits
   // 12.345.678 at 9pt with padding); pure weight sharing on A5
   // with many columns authored Thanh tien at ~12mm and relied on
   // the content solver to rescue it. Text columns absorb the
   // difference; if floors alone exceed the page, scale all.
-  const floors = fields.map((f) => f.type === "MONEY" ? 24
+  const floors = fields.map((f) => veryWide
+    ? f.type === "STRING" ? 16.5 : f.type === "MONEY" ? 16
+      : f.type === "DATETIME" ? 16.5 : f.type === "DATE" ? 15
+      : f.type === "NUMBER" ? 15 : f.type === "BOOLEAN" ? 12 : 16
+    : f.type === "MONEY" ? 24
     : f.type === "DATETIME" ? 30 : f.type === "DATE" ? 22
     : f.type === "NUMBER" ? 16 : f.type === "BOOLEAN" ? 14 : 24);
   const floorTotal = floors.reduce((a, b) => a + b, 0);
@@ -1897,12 +2027,17 @@ export function buildTableElement(
   // wrap word by word; nothing is truncated silently.
   const wide = fields.length > 12;
   const veryWide = fields.length > 20;
+  // R11: business label first, then shorten only headers that
+  // would still wrap past 4 lines at the balanced width; the
+  // full field label remains the canvas tooltip.
+  const headerLabels = shortenWideHeaders(
+    fields.map((f) => businessFieldLabel(f.label)), widths);
   const fontPt = wide ? 7.5 : DEFAULT_TABLE_FONT_PT;
   const columns: TableColumn[] = fields.map((field, i) => {
     const total = totals.find((t) => t.scope === "GRAND" && t.fieldKey === field.key);
     return {
       key: field.key,
-      label: field.label,
+      label: headerLabels[i] ?? businessFieldLabel(field.label),
       width: mm(widths[i] ?? 20),
       align: field.type === "MONEY" || field.type === "NUMBER" ? "RIGHT"
         : field.type === "BOOLEAN" ? "CENTER" : "LEFT",
@@ -1984,7 +2119,7 @@ function ensureGroupBands(
         height: mm(8),
         elements: [
           { key: nextKey("text"), type: "TEXT",
-            text: `${field?.label ?? modelT("reportDesigner.seedGroupFallback")}:`,
+            text: `${field ? businessFieldLabel(field.label) : modelT("reportDesigner.seedGroupFallback")}:`,
             x: mm(0), y: mm(1),
             width: mm(42), height: mm(6) },
           { key: nextKey("field"), type: "FIELD",
@@ -2450,8 +2585,16 @@ export function applyTableWizard(
         // new landscape widths/font/floors instead of keeping
         // the old unprintable portrait geometry.
         if (fieldKeys.length > 12) {
+          // R11: a label still equal to the raw/business field
+          // label adopts the new balanced/shortened header; a
+          // customised label is authored policy and survives.
+          const fld = allDatasetFields(def)
+            .find((f) => f.key === column.key);
+          const custom = old.label && fld
+            && old.label !== fld.label
+            && old.label !== businessFieldLabel(fld.label);
           return { ...column,
-            label: old.label ?? column.label,
+            label: custom ? old.label : column.label,
             format: old.format ?? column.format,
             footerExpression: column.footerExpression,
             groupFooterExpression: old.groupFooterExpression };
@@ -2554,7 +2697,8 @@ function applyDashboardTemplate(
       x: mm(i * (cardW + 4)), y: mm(0),
       width: mm(cardW), height: mm(24),
       container: { children: [
-        { key: nextKey("kpiLabel"), type: "TEXT", text: field.label,
+        { key: nextKey("kpiLabel"), type: "TEXT",
+          text: businessFieldLabel(field.label),
           x: mm(4), y: mm(3), width: mm(cardW - 8), height: mm(6) },
         { key: nextKey("kpiValue"), type: "FIELD",
           expression: { kind: "FIELD", ref: field.key },

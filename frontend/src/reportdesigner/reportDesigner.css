@@ -2077,8 +2077,27 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
   /* Long labels wrap between words, never mid-word. */
   .rd-tile-label { white-space: normal; overflow: visible;
     overflow-wrap: normal; word-break: normal; }
-  .rd-toolbar-title { flex-basis: 110px; min-width: 84px; }
   .rd-rail-btn { font-size: 10px; }
+  /* R11 minor (qa-r10): report title was cut at 1093
+     ("QAR10 HoaDon r10..."). Title group grows, toolbar chrome
+     shrinks (segmented/icon/button padding) so the full title
+     and Save both stay in the viewport. */
+  .rd-toolbar { gap: 6px; padding: 0 8px; }
+  .rd-toolbar-title { flex: 1 1 200px; min-width: 168px; gap: 6px; }
+  .rd-toolbar-title strong { font-size: 13px; }
+  .rd-save-state { font-size: 11px; }
+  .rd-toolbar .ant-segmented-item-label {
+    padding: 0 6px; font-size: 12px; }
+  .rd-toolbar .rd-icon-btn { width: 28px; }
+  .rd-toolbar .ant-btn { padding: 0 8px; }
+}
+/* R11 mock chart: sample bars are visibly a placeholder
+   (hatched, muted) and match the 3 sample labels/legend, never
+   a fake 5-group result. */
+.rd-chart-sample span {
+  opacity: .45;
+  background-image: repeating-linear-gradient(45deg,
+    rgba(255,255,255,.35) 0 4px, transparent 4px 8px);
 }
 /* R10 align segmented: three icon items + the "Can deu" text
    item; give the text item room so the label is never cut. */

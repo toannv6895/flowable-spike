@@ -29,7 +29,8 @@ import {
 import {
   AGGREGATE_LABEL, TEMPLATE_LABEL, addBand, addElement, addPaletteElement, addTotal,
   bandFlowRows,
-  applyTemplate, defaultElement, duplicateElements, elementDisplayName,
+  applyTemplate, businessFieldLabel, defaultElement,
+  duplicateElements, elementDisplayName,
   elementStyle, expressionLabel, fieldLabel, moveElements,
   moveBand, normalizeSearch, patchElementStyle,
   parseSampleJson, placementBandKey, placementNotice,
@@ -884,11 +885,23 @@ export default function ReportDesigner({
     return true;
   };
 
-  const fitZoom = useCallback(() => {
+  // R11 minor (qa-r10): remember a zoom that auto-fit chose so
+  // widening the viewport again can restore 100%; any manual
+  // zoom clears the marker and is respected (R10 contract).
+  const autoFitZoomRef = useRef<number | null>(null);
+  const fitZoom = useCallback((auto = false) => {
     const width = canvasRef.current?.clientWidth ?? 860;
     const fit = (width - 72) / (sheetWmm * BASE_PX_PER_MM);
-    setZoom(Math.max(0.5, Math.min(1.6, Math.round(fit * 20) / 20)));
+    const next = Math.max(0.5,
+      Math.min(1.6, Math.round(fit * 20) / 20));
+    autoFitZoomRef.current = auto ? next : null;
+    setZoom(next);
   }, [sheetWmm]);
+  const manualZoom = useCallback((
+    next: number | ((z: number) => number)) => {
+    autoFitZoomRef.current = null;
+    setZoom(next);
+  }, []);
 
   // R10 zoom 1093 (1366@125%): entering a <=1100px viewport
   // auto-fits the sheet to the canvas width once, so the
@@ -901,12 +914,19 @@ export default function ReportDesigner({
     const check = () => {
       if (window.innerWidth > 1100) {
         narrowFitRef.current = null;
+        // R11: auto-fit zoom must not stick on a wide screen
+        // (75% sheet floating in 1600px); restore 100%. A
+        // manual zoom cleared the marker, so it stands.
+        if (autoFitZoomRef.current !== null) {
+          autoFitZoomRef.current = null;
+          setZoom(1);
+        }
         return;
       }
       if (!canvasRef.current) return;
       if (narrowFitRef.current === sheetWmm) return;
       narrowFitRef.current = sheetWmm;
-      fitZoom();
+      fitZoom(true);
     };
     check();
     window.addEventListener("resize", check);
@@ -1003,10 +1023,10 @@ export default function ReportDesigner({
         e.preventDefault(); fitZoom();
       } else if (mod && (e.key === "=" || e.key === "+")) {
         e.preventDefault();
-        setZoom((z) => Math.min(1.6, Math.round((z + 0.1) * 10) / 10));
+        manualZoom((z) => Math.min(1.6, Math.round((z + 0.1) * 10) / 10));
       } else if (mod && e.key === "-") {
         e.preventDefault();
-        setZoom((z) => Math.max(0.5, Math.round((z - 0.1) * 10) / 10));
+        manualZoom((z) => Math.max(0.5, Math.round((z - 0.1) * 10) / 10));
       } else if (mod && e.key.toLowerCase() === "g"
         && (!interactive || onCanvasElement)) {
         e.preventDefault();
@@ -1079,7 +1099,7 @@ export default function ReportDesigner({
   const fieldDisplayLabel = (field: { key: string; label: string }) =>
     isSystemField(field.key)
       ? t(`reportDesigner.systemField.${field.key}` as never)
-      : field.label;
+      : businessFieldLabel(field.label);
   const fieldMatches = (f: { key: string; label: string }) =>
     !fieldQuery
     || normalizeSearch(`${fieldDisplayLabel(f)} ${f.key}`)
@@ -1158,7 +1178,7 @@ export default function ReportDesigner({
           body = (
             <span className="rd-chart-line" aria-hidden>
               <svg viewBox="0 0 100 40" preserveAspectRatio="none">
-                <polyline points="0,32 25,18 50,24 75,10 100,14"
+                <polyline points="0,32 50,14 100,22"
                   fill={chartType === "AREA"
                     ? "var(--ds-primary-tint)" : "none"}
                   stroke="currentColor" strokeWidth="2" />
@@ -1167,9 +1187,9 @@ export default function ReportDesigner({
           );
         } else {
           body = (
-            <span className={"rd-chart"
+            <span className={"rd-chart rd-chart-sample"
               + (chartType === "BAR" ? " horizontal" : "")} aria-hidden>
-              {[42, 68, 54, 86, 62].map((h, i) => (
+              {[42, 68, 54].map((h, i) => (
                 <span key={i} style={{ ...(chartType === "BAR"
                   ? { width: h + "%" } : { height: h + "%" }),
                   background: element.chart?.seriesColors?.[i % 3]
@@ -1510,7 +1530,15 @@ export default function ReportDesigner({
                 </span>
               )}
               {leaves.map((leaf) => (
-                <span key={leaf.key} title={leaf.column.label}
+                <span key={leaf.key}
+                  title={(() => {
+                    // R11: shortened wide headers keep the full
+                    // field label as tooltip; nothing is lost.
+                    const full = fieldLabel(value, leaf.key);
+                    return leaf.column.label === full
+                      ? leaf.column.label
+                      : `${leaf.column.label} — ${full}`;
+                  })()}
                   data-col-key={leaf.key}
                   data-header-wrap={leaf.headerWrapMode}
                   className={leaf.headerWrapMode === "WRAP"
@@ -2190,14 +2218,14 @@ export default function ReportDesigner({
         {mode === "design" && (
           <>
             {iconBtn(t('reportDesigner.zoomOut'), <ZoomOutOutlined aria-hidden />,
-              () => setZoom((z) =>
+              () => manualZoom((z) =>
                 Math.max(0.5, Math.round((z - 0.1) * 10) / 10)))}
             <button type="button" className="rd-zoom" title={t('reportDesigner.fitPage')}
-              onClick={fitZoom}>
+              onClick={() => fitZoom()}>
               {Math.round(zoom * 100)}%
             </button>
             {iconBtn(t('reportDesigner.zoomIn'), <ZoomInOutlined aria-hidden />,
-              () => setZoom((z) =>
+              () => manualZoom((z) =>
                 Math.min(1.6, Math.round((z + 0.1) * 10) / 10)))}
           </>
         )}
