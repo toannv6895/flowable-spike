@@ -157,7 +157,12 @@ function sensitiveHint(segments: string[]): boolean {
       .toLowerCase();
     tokens.push(...plain.split(/[^a-z0-9]+/).filter(Boolean));
   }
-  if (tokens.some((t) => SENSITIVE_TOKENS.has(t))) return true;
+  // R8: "so luong" is quantity, not salary — the token luong
+  // right after so must not hide a quantity column. A luong
+  // anywhere else (luong_co_ban, luong_thang) stays sensitive.
+  const effective = tokens.filter(
+    (t, i) => !(t === "luong" && tokens[i - 1] === "so"));
+  if (effective.some((t) => SENSITIVE_TOKENS.has(t))) return true;
   return SENSITIVE_PHRASES.some((phrase) =>
     tokens.some((_, i) =>
       phrase.every((word, j) => tokens[i + j] === word)));

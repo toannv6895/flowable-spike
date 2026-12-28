@@ -1569,6 +1569,12 @@ button.rd-field:disabled { cursor: default; opacity: .65; }
   white-space: nowrap; overflow: hidden; text-overflow: clip;
 }
 .rd-table-head > span { display: flex; align-items: center; }
+/* R8 wide table: wrapped headers in narrow columns keep every
+   word readable instead of truncating behind cell padding. */
+.rd-table-head > span.rd-cell-wrap {
+  padding-left: 3px; padding-right: 3px;
+  overflow-wrap: break-word; word-break: normal;
+}
 .rd-table-head > span[style*="right"] { justify-content: flex-end; }
 .rd-table-head > span[style*="center"] { justify-content: center; }
 .rd-pl-table th, .rd-pl-table td { vertical-align: top; }

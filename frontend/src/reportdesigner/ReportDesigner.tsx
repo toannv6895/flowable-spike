@@ -246,6 +246,21 @@ const ELEMENT_ICON: Record<ElementType, React.ReactNode> = {
 
 const HANDLES: ResizeHandle[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
 
+/** Stable JSON (sorted keys) for autosave base comparison. */
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== "object") {
+    return JSON.stringify(value) ?? "null";
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map(canonicalJson).join(",")}]`;
+  }
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, v]) => v !== undefined)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return `{${entries.map(([k, v]) =>
+    `${JSON.stringify(k)}:${canonicalJson(v)}`).join(",")}}`;
+}
+
 function footerSample(def: ReportDefinition, column: {
   label: string; footerExpression?: Expression;
 }, sampleRows?: Record<string, unknown>[] | null): string {
@@ -483,11 +498,17 @@ export default function ReportDesigner({
         hour: "2-digit", minute: "2-digit" }));
     } catch { /* storage full/blocked: beforeunload still guards */ }
   }, [draftKey, locked, dirty, value]);
+  // R8 BLIND-05 root cause: this clean-state effect is declared
+  // before the restore effect, so on reload it deleted the
+  // autosaved draft before restore could read it (work lost,
+  // label wrongly said saved). Never clean up until the restore
+  // attempt for this mount has run; after an explicit save
+  // (dirty -> clean, restore already attempted) cleanup resumes.
   useEffect(() => {
     if (!dirty) {
-      cleanBaseRef.current = JSON.stringify(value);
+      cleanBaseRef.current = canonicalJson(value);
       setAutosavedAt(null);
-      if (draftKey) {
+      if (draftKey && draftRestoredRef.current) {
         try { localStorage.removeItem(draftKey); } catch { /* noop */ }
       }
     }
@@ -499,14 +520,32 @@ export default function ReportDesigner({
       const raw = localStorage.getItem(draftKey);
       if (!raw) return;
       const draft = JSON.parse(raw) as {
+        savedAt?: number;
         baseJson?: string | null;
         definition?: ReportDefinition;
       };
-      if (!draft.definition
-          || draft.baseJson !== JSON.stringify(value)
-          || JSON.stringify(draft.definition)
-            === JSON.stringify(value)) return;
+      // Canonical compare: key order from a server round-trip
+      // must not make a same-base draft look stale.
+      let baseMatches = false;
+      try {
+        baseMatches = !!draft.baseJson
+          && canonicalJson(JSON.parse(draft.baseJson))
+            === canonicalJson(value);
+      } catch { baseMatches = false; }
+      if (!draft.definition || !baseMatches
+          || canonicalJson(draft.definition)
+            === canonicalJson(value)) {
+        // Truly stale (newer saved base elsewhere) or no-op:
+        // drop it so it cannot resurrect over a newer save.
+        try { localStorage.removeItem(draftKey); } catch { /* noop */ }
+        return;
+      }
       cleanBaseRef.current = draft.baseJson ?? null;
+      if (draft.savedAt) {
+        setAutosavedAt(new Date(draft.savedAt)
+          .toLocaleTimeString([], {
+            hour: "2-digit", minute: "2-digit" }));
+      }
       onChange(draft.definition);
       setDesignerNotice(t('reportDesigner.draftRestored'));
     } catch { /* corrupt draft ignored, saved version stands */ }
@@ -1142,7 +1181,7 @@ export default function ReportDesigner({
                 ))}
               </span>
             )}
-            {element.chart?.showDataLabels && (
+            {element.chart?.showDataLabels !== false && (
               <span className="rd-mock-chart-labels" aria-hidden>
                 {[42, 68, 54].map((h, i) => (
                   <span key={i}>{h}</span>))}
@@ -4651,6 +4690,60 @@ export default function ReportDesigner({
                     onClick={() => setTotalOpen(true)}>
                     {t("reportTable.addTotal")}
                   </Button>
+                  {/* R8 BLIND-12: computed-column action lives at
+                      table level, visible without opening the
+                      collapsed column section. */}
+                  <Button size="small" disabled={locked}
+                    icon={<CalculatorOutlined aria-hidden />}
+                    onClick={() => {
+                      const result = addComputedTableColumn(
+                        value, primaryRef!.bandKey, primary.key,
+                        selected?.key);
+                      if (!result.ok) {
+                        setDesignerNotice(t(
+                          'reportDesigner.computedColumnRefused'));
+                        return;
+                      }
+                      runColumnOp(result);
+                      const created = result.def.bands
+                        .find((b) => b.key === primaryRef!.bandKey)
+                        ?.elements.find(
+                          (e) => e.key === primary.key)
+                        ?.table?.columns.find(
+                          (c) => c.key === result.columnKey);
+                      if (created) {
+                        setExprTarget({
+                          title: t(
+                            'reportDesigner.computedColumnTitle'),
+                          initial: created.expression,
+                          apply: (expr) => {
+                            if (!expr) return;
+                            emit(updateElement(result.def,
+                              primaryRef!.bandKey, primary.key, {
+                                table: {
+                                  ...primary.table!,
+                                  columns: (result.def.bands
+                                    .find((b) => b.key
+                                      === primaryRef!.bandKey)
+                                    ?.elements.find((e) => e.key
+                                      === primary.key)
+                                    ?.table?.columns ?? [])
+                                    .map((c) => c.key
+                                        === result.columnKey
+                                      ? { ...c, expression: expr,
+                                          footerExpression: {
+                                            kind: "FUNCTION" as const,
+                                            function: "SUM",
+                                            args: [expr] } }
+                                      : c),
+                                },
+                              }));
+                          },
+                        });
+                      }
+                    }}>
+                    {t('reportDesigner.addComputedColumn')}
+                  </Button>
                 </div>
                 {issues.filter((i) => i.elementKey === primary.key
                   && i.code === "CONTENT_UNDERFUNDED").map((i, n) => (
@@ -4989,59 +5082,6 @@ export default function ReportDesigner({
                     selected.expression,
                     (expr) => expr && patchColumn(selectedIndex,
                       { expression: expr }))}
-                </div>
-                <div className="rd-inline rd-prop-actions">
-                  <Button size="small" disabled={locked}
-                    icon={<CalculatorOutlined aria-hidden />}
-                    onClick={() => {
-                      const result = addComputedTableColumn(
-                        value, primaryRef!.bandKey, primary.key,
-                        selected.key);
-                      if (!result.ok) {
-                        setDesignerNotice(t(
-                          'reportDesigner.computedColumnRefused'));
-                        return;
-                      }
-                      runColumnOp(result);
-                      const created = result.def.bands
-                        .find((b) => b.key === primaryRef!.bandKey)
-                        ?.elements.find(
-                          (e) => e.key === primary.key)
-                        ?.table?.columns.find(
-                          (c) => c.key === result.columnKey);
-                      if (created) {
-                        setExprTarget({
-                          title: t(
-                            'reportDesigner.computedColumnTitle'),
-                          initial: created.expression,
-                          apply: (expr) => {
-                            if (!expr) return;
-                            emit(updateElement(result.def,
-                              primaryRef!.bandKey, primary.key, {
-                                table: {
-                                  ...primary.table!,
-                                  columns: (result.def.bands
-                                    .find((b) => b.key
-                                      === primaryRef!.bandKey)
-                                    ?.elements.find((e) => e.key
-                                      === primary.key)
-                                    ?.table?.columns ?? [])
-                                    .map((c) => c.key
-                                        === result.columnKey
-                                      ? { ...c, expression: expr,
-                                          footerExpression: {
-                                            kind: "FUNCTION" as const,
-                                            function: "SUM",
-                                            args: [expr] } }
-                                      : c),
-                                },
-                              }));
-                          },
-                        });
-                      }
-                    }}>
-                    {t('reportDesigner.addComputedColumn')}
-                  </Button>
                 </div>
                 <div className="rd-column-meta">
                   <span title={fieldLabel(value,
@@ -6686,7 +6726,7 @@ export default function ReportDesigner({
         {propRow(t('reportDesigner.chartShowDataLabels'), (
           <Switch size="small" disabled={locked}
             aria-label={t('reportDesigner.chartShowDataLabels')}
-            checked={primary.chart?.showDataLabels ?? false}
+            checked={primary.chart?.showDataLabels ?? true}
             onChange={(showDataLabels) => patchPrimary({
               chart: { chartType: primary.chart?.chartType
                   ?? "COLUMN", ...primary.chart, showDataLabels },

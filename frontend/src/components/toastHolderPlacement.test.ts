@@ -48,7 +48,7 @@ describe('toast holder placement (QA28 DES-1)', () => {
   });
 
   it('vị trí toast qua config top-center dưới topbar, không qua CSS holder', () => {
-    expect(ui).toContain('message.config({ top: 72, maxCount: 3 })');
-    expect(ui).toContain('notification.config({ top: 72, maxCount: 3 })');
+    expect(ui).toContain('message.config({ top: 128, maxCount: 3 })');
+    expect(ui).toContain('notification.config({ top: 128, maxCount: 3 })');
   });
 });

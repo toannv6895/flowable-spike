@@ -1753,7 +1753,10 @@ public final class JasperDesignCompiler {
                         literal(str(chart.get("valueAxisTitle")))));
             }
         }
-        boolean dataLabels = Boolean.TRUE.equals(
+        // R8: data labels on unless explicitly switched off,
+        // so category/value labels are readable in preview/PDF
+        // by default (explicit false stays respected).
+        boolean dataLabels = !Boolean.FALSE.equals(
                 chart.get("showDataLabels"));
         java.util.List<?> seriesColors =
                 chart.get("seriesColors") instanceof java.util.List<?> l

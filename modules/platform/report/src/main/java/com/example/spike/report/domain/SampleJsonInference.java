@@ -531,8 +531,17 @@ public final class SampleJsonInference {
                 }
             }
         }
-        if (tokens.stream().anyMatch(SENSITIVE_TOKENS::contains)) {
-            return true;
+        // R8 mirror of the frontend: "so luong" is quantity,
+        // not salary; luong elsewhere stays sensitive.
+        for (int i = 0; i < tokens.size(); i++) {
+            String token = tokens.get(i);
+            if ("luong".equals(token) && i > 0
+                    && "so".equals(tokens.get(i - 1))) {
+                continue;
+            }
+            if (SENSITIVE_TOKENS.contains(token)) {
+                return true;
+            }
         }
         for (List<String> phrase : SENSITIVE_PHRASES) {
             for (int i = 0; i + phrase.size() <= tokens.size(); i++) {

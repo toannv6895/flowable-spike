@@ -42,6 +42,51 @@ export type TableOpResult = {
 
 export const MAX_TABLE_COLUMNS = 50;
 
+/** R8 BLIND-12: adding a column rebalances authored widths
+ *  proportionally so the table still fits its printable width
+ *  instead of breaking preview/export. Explicit min widths
+ *  above the scaled width are lowered to it (the add is the
+ *  author's decision to fit); the solver still warns when
+ *  real content is underfunded. */
+export function rebalanceColumnsToFit(
+  columns: TableColumn[], usableMm: number,
+): TableColumn[] {
+  const total = columns.reduce(
+    (sum, c) => sum + (c.preferredWidth?.value ?? c.width.value), 0);
+  if (!(usableMm > 0) || total <= usableMm + 1e-9) return columns;
+  const scale = usableMm / total;
+  const round1 = (v: number) => Math.round(v * 10) / 10;
+  let acc = 0;
+  return columns.map((c, i) => {
+    const authored = c.preferredWidth?.value ?? c.width.value;
+    const w = i === columns.length - 1
+      ? round1(usableMm - acc)
+      : Math.max(5, round1(authored * scale));
+    acc = round1(acc + w);
+    return {
+      ...c,
+      width: mm(w),
+      ...(c.preferredWidth ? { preferredWidth: mm(w) } : {}),
+      ...(c.minWidth && c.minWidth.value > w
+        ? { minWidth: mm(w) } : {}),
+    };
+  });
+}
+
+function fitTable(table: TableProps, element: ReportElement,
+  columns: TableColumn[]): TableProps {
+  return {
+    ...table,
+    columns: rebalanceColumnsToFit(columns, element.width.value),
+    // A table that fit before the add must keep printing:
+    // shrink proportionally rather than design-error overflow.
+    ...(table.overflowPolicy === "LANDSCAPE"
+        || table.overflowPolicy === "SPLIT_HORIZONTAL"
+      ? {}
+      : { overflowPolicy: "SHRINK_PROPORTIONAL" as const }),
+  };
+}
+
 function findTable(
   def: ReportDefinition, bandKey: string, elementKey: string,
 ): { bandIndex: number; element: ReportElement } | null {
@@ -229,7 +274,7 @@ export function addTableColumn(
   // edge it stays ungrouped (contiguity is preserved either way
   // because repair only prunes, never reorders).
   const next = replaceTable(def, found.bandIndex, found.element,
-    repairTableReferences({ ...table, columns }));
+    repairTableReferences(fitTable(table, found.element, columns)));
   return { def: next, ok: true, columnKey: column.key };
 }
 
@@ -285,7 +330,7 @@ export function addComputedTableColumn(
   columns.splice(anchorIndex >= 0
     ? anchorIndex + 1 : columns.length, 0, column);
   const next = replaceTable(def, found.bandIndex, found.element,
-    repairTableReferences({ ...table, columns }));
+    repairTableReferences(fitTable(table, found.element, columns)));
   return { def: next, ok: true, columnKey: key };
 }
 
