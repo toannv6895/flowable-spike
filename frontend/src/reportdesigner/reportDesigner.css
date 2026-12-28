@@ -2028,3 +2028,5 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
   display: flex; gap: 14px; justify-content: center;
   font-size: 10px; font-weight: 600;
 }
+.rd-prop-level { flex-wrap: nowrap; }
+.rd-prop-mode .ant-segmented-item-label { padding: 0 6px; font-size: 12px; }
