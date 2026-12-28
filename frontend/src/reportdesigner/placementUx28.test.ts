@@ -9,12 +9,13 @@ import { mm } from "./reportTypes";
 /**
  * Seeded gate UX28-01: adding any palette element to a report
  * whose DETAIL band already holds a table must not create a
- * hard-error (unsaveable) state by default. SUBREPORT and MAP
- * are the documented exceptions: they need a picker/coordinate
- * choice before creation and must not invent a report key or
- * coordinates — the designer notice says so (escape hatch).
+ * hard-error (unsaveable) state by default — including errors
+ * the native-table gate attaches to the table itself, which is
+ * how SPARKLINE/MAP slipped through round 3. SUBREPORT/MAP get
+ * a picker/placeholder of the right type at creation (round 4);
+ * TABLE goes through the wizard, so it is the only exclusion.
  */
-const NEEDS_PICKER = new Set(["SUBREPORT", "MAP", "TABLE"]);
+const NEEDS_PICKER = new Set(["TABLE"]);
 
 function fixture(): ReportDefinition {
   return {
@@ -84,6 +85,38 @@ describe("palette placement (UX28-01)", () => {
     }
   });
 
+  it("sparkline/map/subreport defaults carry right-type placeholders", () => {
+    const def = fixture();
+    const spark = defaultElement("SPARKLINE", def);
+    expect(spark.sparkline?.valueField,
+      "Fix: sparkline default needs valueField (number field) or "
+      + "the native-table gate blocks save beside a NATIVE table.")
+      .toBe("qty");
+    const map = defaultElement("MAP", def);
+    expect(map.map?.regionField,
+      "Fix: map without coordinate fields must default to a "
+      + "region map bound to a text field, not empty lat/lng.")
+      .toBe("itemName");
+    expect(map.map?.valueField).toBe("qty");
+    const sub = defaultElement("SUBREPORT", def);
+    expect(sub.subreport?.reportKey,
+      "Fix: subreport default needs a valid placeholder key; "
+      + "addToBand swaps in the first published report.")
+      .toMatch(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/);
+  });
+
+  it("palette adds shelf-pack instead of only stacking (Q3-05)", () => {
+    let def = fixture();
+    for (const type of ["CHECKBOX", "GAUGE", "BARCODE", "QR_CODE"] as const) {
+      def = addPaletteElement(def, "detail", defaultElement(type, def));
+    }
+    const summary = def.bands.find((b) => b.type === "SUMMARY")!;
+    expect(summary.height.value,
+      "Fix: small elements must pack beside each other; stacking "
+      + "only grew SUMMARY past the page in QA round 3.")
+      .toBeLessThan(90);
+  });
+
   it("every palette default is saveable beside a table", () => {
     for (const entry of ELEMENT_CATALOG) {
       if (NEEDS_PICKER.has(entry.type)) continue;
@@ -91,8 +124,7 @@ describe("palette placement (UX28-01)", () => {
       const element = defaultElement(entry.type, def);
       const next = addPaletteElement(def, "detail", element);
       const errors = validateLocal(next)
-        .filter((i) => i.severity === "error"
-          && i.elementKey === element.key);
+        .filter((i) => i.severity === "error");
       expect(errors,
         `Fix: default ${entry.type} must bind/place validly or `
         + "ask for data before creation; hard errors by default "

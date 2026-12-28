@@ -11,6 +11,7 @@
  */
 export const modelMessages = {
   vi: {
+    "reportDesigner.sampleGroup": "Nhóm",
     "reportDesigner.bandTitle": "Tiêu đề",
     "reportDesigner.bandPageHeader": "Đầu trang",
     "reportDesigner.bandGroupHeader": "Đầu nhóm",
@@ -336,6 +337,7 @@ export const modelMessages = {
     "reportDesigner.validateDynamicColumn": "Bảng chỉ khai tối đa một cột động, cột động không ẩn và không có biểu thức chân bảng",
   },
   en: {
+    "reportDesigner.sampleGroup": "Group",
     "reportDesigner.bandTitle": "Title",
     "reportDesigner.bandPageHeader": "Page header",
     "reportDesigner.bandGroupHeader": "Group header",

@@ -1,38 +1,92 @@
-import { useState, type ReactNode } from "react";
-import { propSection } from "./propertiesRegistry";
+import {
+  useEffect, useRef, useState, type ReactNode,
+} from "react";
+import { propSearchMatches, propSection }
+  from "./propertiesRegistry";
 
 /**
  * One collapsible properties section (UX28-03/14). Tier and
  * default-open come from propertiesRegistry — never hard-code a
  * new always-open section in the panel; declare it there so the
- * control budget gate sees it. While searching, sections force
- * open so a matching field is never hidden inside a fold
- * (UX28-08). Native details/summary keeps keyboard + screen
- * reader behaviour without extra state plumbing.
+ * control budget gate sees it.
+ *
+ * Search (UX28-08): propRow already drops non-matching rows, but
+ * custom rows (segmented, margin grid, galleries, binding card)
+ * do not go through propRow and used to leak through a nonsense
+ * query on 5/6 selections. While searching, each section scans
+ * its direct children once per render: a child whose text does
+ * not match is hidden, a section with no matching child (and no
+ * visible nested section) hides itself, and clearing the query
+ * restores everything. A section-title match shows the whole
+ * section. Nested sections decide for themselves; child effects
+ * run before the parent scan in the same commit.
  */
 export function PropSection({
-  id, title, searching, sub, children, extra,
+  id, title, searching, query = "", sub, children, extra,
+  open: controlledOpen, onOpenChange,
 }: {
   id: string;
   title: ReactNode;
   searching?: boolean;
+  query?: string;
   /** Nested table sub-section: smaller heading. */
   sub?: boolean;
   children: ReactNode;
   /** Right-aligned summary extra (e.g. section reset). */
   extra?: ReactNode;
+  /** Accordion levels (table Bảng/Cột/Đầu·chân) are controlled. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
   const def = propSection(id);
   const [open, setOpen] = useState(def.defaultOpen);
-  const shown = searching ? true : open;
+  const shown = searching ? true : controlledOpen ?? open;
+  const ref = useRef<HTMLDetailsElement>(null);
+
+  useEffect(() => {
+    const root = ref.current;
+    if (!root) return;
+    const body = root.querySelector(
+      ":scope > .rd-prop-fold-body") as HTMLElement | null;
+    if (!body) return;
+    if (!searching || !query.trim()) {
+      root.hidden = false;
+      body.querySelectorAll(":scope > .rd-search-hidden")
+        .forEach((el) => el.classList.remove("rd-search-hidden"));
+      return;
+    }
+    const titleText = root.querySelector(
+      ":scope > summary .rd-prop-summary-title")
+      ?.textContent ?? "";
+    const titleMatches = propSearchMatches(titleText, query);
+    let any = false;
+    for (const child of Array.from(body.children) as HTMLElement[]) {
+      if (child.classList.contains("rd-prop-section")) {
+        if (!child.hidden) any = true;
+        continue;
+      }
+      const match = titleMatches
+        || propSearchMatches(child.textContent ?? "", query);
+      child.classList.toggle("rd-search-hidden", !match);
+      if (match) any = true;
+    }
+    root.hidden = !any;
+  });
+
   return (
     <details
+      ref={ref}
       className={`rd-prop-section rd-prop-fold${sub ? " rd-prop-sub" : ""}`}
       data-ui-gate-prop-section={id}
       data-prop-tier={def.tier}
       open={shown}
       onToggle={(e) => {
-        if (!searching) setOpen(e.currentTarget.open);
+        if (searching) return;
+        if (controlledOpen !== undefined) {
+          onOpenChange?.(e.currentTarget.open);
+        } else {
+          setOpen(e.currentTarget.open);
+        }
       }}>
       <summary
         className="rd-group-title rd-prop-summary"

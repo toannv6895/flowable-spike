@@ -251,13 +251,22 @@ export function defaultElement(
         },
       };
     case "SPARKLINE":
+      // UX28-01: valueField is what the native-table gate reads;
+      // without it a palette sparkline beside a NATIVE table was
+      // a hard save error on the table. Literal fallbacks keep
+      // the element saveable when no suitable field exists yet
+      // (same placeholder rule as gauge/barcode, round 2).
       return {
         ...base, width: w(60), height: mm(14),
         sparkline: {
           categoryExpression: textField
-            ? fieldExpr(textField) : undefined,
+            ? fieldExpr(textField)
+            : { kind: "LITERAL",
+                value: modelT("reportDesigner.sampleGroup") },
           valueExpression: numberField
-            ? fieldExpr(numberField) : undefined,
+            ? fieldExpr(numberField)
+            : { kind: "LITERAL", value: 0 },
+          valueField: numberField || undefined,
         },
       };
     case "GAUGE":
@@ -273,9 +282,24 @@ export function defaultElement(
       // S11: never guess coordinates from the first numbers.
       const lat = numberFields.find((f) => /lat/i.test(f.key))?.key ?? "";
       const lng = numberFields.find((f) => f.key !== lat && /lng|lon/i.test(f.key))?.key ?? "";
+      if (lat && lng) {
+        return {
+          ...base, width: w(130), height: mm(72),
+          map: { latitudeField: lat, longitudeField: lng,
+            labelField: textField || undefined },
+        };
+      }
+      // UX28-01: no coordinate fields -> region map placeholder
+      // bound to real fields of the right type (region = text,
+      // value = number). Empty lat/lng was a hard save error and
+      // also tripped the native-table gate (MAP_COORDINATE).
       return {
         ...base, width: w(130), height: mm(72),
-        map: { latitudeField: lat, longitudeField: lng, labelField: textField || undefined },
+        map: {
+          regionField: textField || anyField || undefined,
+          valueField: numberField || undefined,
+          aggregation: "SUM",
+        },
       };
     }
     case "BARCODE": {
@@ -341,9 +365,13 @@ export function defaultElement(
           { label: modelT("reportDesigner.summary"), level: 1 },
         ] } };
     case "SUBREPORT":
+      // UX28-01: a valid placeholder key keeps the element
+      // saveable; addToBand replaces it with the first published
+      // report when the picker has options and notices either
+      // way. An empty key was a hard save error by default.
       return {
         ...base, width: w(150), height: mm(44),
-        subreport: { reportKey: "", parameters: [] },
+        subreport: { reportKey: "bao-cao-con", parameters: [] },
       };
   }
 }
@@ -453,6 +481,7 @@ export function addElement(
   def: ReportDefinition,
   bandKey: string,
   element: ReportElement,
+  opts?: { pack?: boolean },
 ): ReportDefinition {
   const placedBandKey = placementBandKey(def, bandKey, element.type);
   const withBand = def.bands.some((b) => b.key === placedBandKey)
@@ -465,27 +494,55 @@ export function addElement(
         height: mm(12), elements: [],
       }] });
   return mapBand(withBand, placedBandKey, (b) => {
-    // Place below anything the new element would overlap: palette
-    // clicks author at (0,0), so adding chart/barcode/QR to a band
-    // that already has content stacked them all at the origin and
-    // the flow validator refused the whole report as overlapping.
-    let y = element.y.value;
-    let moved = true;
-    while (moved) {
-      moved = false;
-      for (const other of b.elements) {
-        const overlapX = element.x.value < other.x.value + other.width.value
-          && other.x.value < element.x.value + element.width.value;
-        const overlapY = y < other.y.value + other.height.value
-          && other.y.value < y + element.height.value;
-        if (overlapX && overlapY) {
-          y = round1(other.y.value + other.height.value + 1);
-          moved = true;
+    // Shelf-pack beside existing content before stacking below
+    // it (Q3-05): palette clicks author at (0,0), and always
+    // stacking below grew SUMMARY past the page (509mm in QA
+    // round 3) while horizontal room sat unused. An authored
+    // spot that is already free is kept exactly (paste/drop).
+    const overlaps = (x: number, y: number) => b.elements.some(
+      (other) => x < other.x.value + other.width.value
+        && other.x.value < x + element.width.value
+        && y < other.y.value + other.height.value
+        && other.y.value < y + element.height.value);
+    let px = element.x.value;
+    let py = element.y.value;
+    if (overlaps(px, py) && !opts?.pack) {
+      // Authored paths (duplicate/paste/template): stack below
+      // the overlap, keep x. Palette adds pack (below).
+      let moved = true;
+      while (moved) {
+        moved = false;
+        for (const other of b.elements) {
+          if (px < other.x.value + other.width.value
+            && other.x.value < px + element.width.value
+            && py < other.y.value + other.height.value
+            && other.y.value < py + element.height.value) {
+            py = round1(other.y.value + other.height.value + 1);
+            moved = true;
+          }
         }
       }
+    } else if (overlaps(px, py)) {
+      const maxX = Math.max(0,
+        printableWidthMm(def) - element.width.value);
+      const xs = [...new Set([0, ...b.elements.map(
+        (o) => round1(o.x.value + o.width.value + 1))])]
+        .filter((x) => x <= maxX + 0.01).sort((a, c) => a - c);
+      const ys = [...new Set([0, ...b.elements.map(
+        (o) => round1(o.y.value + o.height.value + 1))])]
+        .sort((a, c) => a - c);
+      let found = false;
+      for (const y of ys) {
+        for (const x of xs) {
+          if (!overlaps(x, y)) { px = x; py = y; found = true; break; }
+        }
+        if (found) break;
+      }
+      if (!found) { px = 0; py = ys[ys.length - 1] ?? 0; }
     }
-    const placed = y === element.y.value ? element
-      : { ...element, y: mm(y) };
+    const placed = px === element.x.value && py === element.y.value
+      ? element
+      : { ...element, x: mm(px), y: mm(py) };
     return {
       ...b,
       // Grow the band to contain the new element: a 72mm chart dropped
@@ -513,7 +570,7 @@ export const PLACEHOLDER_IMAGE_DATA_URI =
 export function addPaletteElement(
   def: ReportDefinition, bandKey: string, element: ReportElement,
 ): ReportDefinition {
-  const next = addElement(def, bandKey, element);
+  const next = addElement(def, bandKey, element, { pack: true });
   if (element.type !== "IMAGE" || element.expression) return next;
   const placedBand = placementBandKey(def, bandKey, element.type);
   return setStaticImage(next, placedBand, element.key,

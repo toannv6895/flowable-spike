@@ -50,9 +50,14 @@ export const PROP_SECTIONS: PropSectionDef[] = [
   { id: "table-style", tier: "advanced", defaultOpen: false, contexts: ["table"] },
   { id: "table-structure", tier: "advanced", defaultOpen: false, contexts: ["table"] },
   { id: "table-rows", tier: "advanced", defaultOpen: false, contexts: ["table"] },
-  { id: "table-columns", tier: "basic", defaultOpen: true, contexts: ["table"] },
+  // Table levels are sections in the same model (UX28-14):
+  // Bảng/Cột/Đầu·chân accordion, one open at a time, instead of
+  // the old segmented switch. Column picker and header rows sit
+  // directly inside their level section (no second open fold).
+  { id: "table-level-table", tier: "basic", defaultOpen: true, contexts: ["table"] },
+  { id: "table-level-column", tier: "basic", defaultOpen: false, contexts: ["table"] },
+  { id: "table-level-header-footer", tier: "basic", defaultOpen: false, contexts: ["table"] },
   { id: "table-column-advanced", tier: "advanced", defaultOpen: false, contexts: ["table"] },
-  { id: "table-header", tier: "basic", defaultOpen: true, contexts: ["table"] },
   { id: "table-footer", tier: "advanced", defaultOpen: false, contexts: ["table"] },
   { id: "table-groups", tier: "advanced", defaultOpen: false, contexts: ["table"] },
   // Multi-select common actions.
@@ -98,9 +103,9 @@ export const TOOLBAR_BUTTON_BUDGET = 12;
 export const PROPERTY_OWNERS: { key: string; owner: string }[] = [
   { key: "table.fontFamily", owner: "table-style" },
   { key: "table.cellPadding", owner: "table-style" },
-  { key: "column.cellPaddingOverride", owner: "table-columns" },
-  { key: "column.verticalAlign", owner: "table-columns" },
-  { key: "column.wrapModeOverride", owner: "table-columns" },
+  { key: "column.cellPaddingOverride", owner: "table-level-column" },
+  { key: "column.verticalAlign", owner: "table-level-column" },
+  { key: "column.wrapModeOverride", owner: "table-level-column" },
   { key: "report.groupSort", owner: "group-sort" },
   { key: "element.fontFamily", owner: "display" },
   { key: "element.underline", owner: "display" },
@@ -109,8 +114,9 @@ export const PROPERTY_OWNERS: { key: string; owner: string }[] = [
   { key: "element.styleKey", owner: "style-library" },
   { key: "element.bookmark", owner: "style-library" },
   { key: "report.permissions", owner: "permissions" },
-  { key: "table.columnsAndGroups", owner: "content" },
-  { key: "table.addTotal", owner: "table-rows" },
+  { key: "table.columnsAndGroups", owner: "table-level-table" },
+  { key: "table.addTotal", owner: "table-level-table" },
+  { key: "element.printWhen", owner: "advanced" },
 ];
 
 /** Elements whose printed output is text: font/align/underline

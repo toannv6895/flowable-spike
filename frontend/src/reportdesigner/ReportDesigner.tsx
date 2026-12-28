@@ -348,6 +348,18 @@ export default function ReportDesigner({
   const [collapsedOutline, setCollapsedOutline] =
     useState<ReadonlySet<string>>(new Set());
   const [propQuery, setPropQuery] = useState("");
+  const propSelectionKey = selection.length > 1
+    ? `multi:${selection.map((r) => r.elementKey).join(",")}`
+    : selection[0]
+      ? `el:${selection[0].bandKey}:${selection[0].elementKey}`
+      : bandKey ? `band:${bandKey}` : "report";
+  const propSelectionRef = useRef(propSelectionKey);
+  useEffect(() => {
+    if (propSelectionRef.current !== propSelectionKey) {
+      propSelectionRef.current = propSelectionKey;
+      setPropQuery("");
+    }
+  }, [propSelectionKey]);
   const [exportFormat, setExportFormat] =
     useState<ReportExportFormat>("PDF");
   const [exportOpen, setExportOpen] = useState(false);
@@ -523,22 +535,49 @@ export default function ReportDesigner({
       setWizardOpen(true);
       return;
     }
-    const element = defaultElement(
+    let element = defaultElement(
       type, value, fieldKey ?? value.dataset.fields[0]?.key);
+    // UX28-01: subreport picker at creation — first published
+    // report (never self) with its parameters, instead of an
+    // empty key that blocked save. No options keeps the valid
+    // placeholder key from defaultElement, noticed below.
+    const subreportPick = type === "SUBREPORT"
+      ? subreportOptions.find((o) => o.key !== value.key)
+      : undefined;
+    if (subreportPick) {
+      element = { ...element, subreport: {
+        reportKey: subreportPick.key,
+        parameters: (subreportPick.parameters ?? []).map((param) => ({
+          key: param.key,
+          expression: { kind: "LITERAL" as const, value: "" },
+        })),
+      } };
+    }
     // Aggregate elements (chart/matrix/...) belong in
     // Title/Summary; addElement redirects, selection follows.
     // S11: the redirect and an unbound default binding are
     // announced, never silent (QA1 P0-1/P0-2).
     const notice = placementNotice(value, targetBand, type);
     const placedBand = notice.toBandKey;
-    emit(addPaletteElement(value, targetBand, element));
+    const nextDef = addPaletteElement(value, targetBand, element);
+    emit(nextDef);
     setSelection([{ bandKey: placedBand, elementKey: element.key }]);
     setBandKey(placedBand);
     const unbound = ["BARCODE", "QR_CODE", "CHECKBOX",
       "GAUGE"].includes(type)
       && element.expression?.kind === "LITERAL";
     const imagePlaceholder = type === "IMAGE" && !element.expression;
-    const message = imagePlaceholder
+    const bandOverflow = (nextDef.bands.find(
+      (b) => b.key === placedBand)?.height.value ?? 0)
+      > printableHeightMm(value);
+    const baseMessage = subreportPick
+      ? t('reportDesigner.subreportPickedNotice',
+          [subreportPick.label])
+      : type === "SUBREPORT"
+      ? t('reportDesigner.subreportPlaceholderNotice')
+      : type === "MAP" && element.map?.regionField
+      ? t('reportDesigner.mapRegionNotice')
+      : imagePlaceholder
       ? t('reportDesigner.imagePlaceholderNotice')
       : notice.redirected
       ? t('reportDesigner.placementRedirected', [
@@ -551,6 +590,10 @@ export default function ReportDesigner({
       : unbound
         ? t('reportDesigner.bindingUnbound', [ELEMENT_LABEL[type]])
         : null;
+    const message = bandOverflow
+      ? [baseMessage, t('reportDesigner.bandOverflowNotice')]
+          .filter(Boolean).join(" ")
+      : baseMessage;
     setDesignerNotice(message);
     setDropStatus(message ?? "");
   };
@@ -1153,6 +1196,9 @@ export default function ReportDesigner({
                 ["--rd-row-line-height" as string]: "1.1",
               } : {}),
             }}>
+            <span className="rd-table-sample-tag" aria-hidden>
+              {t('reportDesigner.sampleData')}
+            </span>
             {Array.from({ length: groupRows }, (_, depth) => (
               <span key={depth} className="rd-table-row rd-table-head"
                 style={{ minHeight: Math.max(
@@ -1761,15 +1807,8 @@ export default function ReportDesigner({
         label: t('reportDesigner.ungroupElements'),
         disabled: locked, onClick: ungroupSelection },
     ] : []),
-    ...(primary?.type === "TABLE" ? [
-      { type: "divider" as const },
-      { key: "columns-groups", icon: <TableOutlined aria-hidden />,
-        label: t('reportDesigner.columnsAndGroups'),
-        disabled: locked, onClick: () => setWizardOpen(true) },
-      { key: "add-total", icon: <CalculatorOutlined aria-hidden />,
-        label: t('reportDesigner.addTotal'),
-        disabled: locked, onClick: () => setTotalOpen(true) },
-    ] : []),
+    // UX28-06: columns-and-groups / add-total live only in
+    // the table panel (one owner); overflow duplicated both.
     { type: "divider" as const },
     { key: "grid", icon: <BorderOutlined aria-hidden />,
       label: `${grid ? "✓ " : ""}${t('reportDesigner.grid5mm')}`,
@@ -2277,7 +2316,7 @@ export default function ReportDesigner({
                 aria-label={t('reportDesigner.filterField', [i + 1])}
                 value={filter.field || undefined}
                 options={value.dataset.fields.map((f) => ({
-                  value: f.key, label: f.label }))}
+                  value: f.key, label: fieldDisplayLabel(f) }))}
                 onChange={(field) => emit({ ...value, dataset: {
                   ...value.dataset,
                   filters: (value.dataset.filters ?? []).map(
@@ -2625,7 +2664,10 @@ export default function ReportDesigner({
                     <span className="rd-field-name">
                       {elementDisplayName(value, element)}
                     </span>
-                    <small>{ELEMENT_LABEL[element.type]}</small>
+                    {elementDisplayName(value, element)
+                        !== ELEMENT_LABEL[element.type] && (
+                      <small>{ELEMENT_LABEL[element.type]}</small>
+                    )}
                   </button>
                   {elExpanded && element.type === "TABLE" && element.table
                     && tableOutline(element, {
@@ -2660,8 +2702,7 @@ export default function ReportDesigner({
                         ? `${node.label} · ${node.detail}`
                         : node.label}>
                       <span className="rd-field-name">{node.label}</span>
-                      <small>{node.detail
-                        ?? t('reportDesigner.subDataset')}</small>
+                      {node.detail && <small>{node.detail}</small>}
                     </div>
                   ) : (
                     <button key={node.id} type="button" role="treeitem"
@@ -3683,7 +3724,7 @@ export default function ReportDesigner({
   ), { id: `data.expr-${label}`, expression: !!expr });
 
   const groupSortEditor = (
-    <PropSection id="group-sort" searching={searching}
+    <PropSection id="group-sort" sub searching={searching} query={propQuery}
       title={t('reportDesigner.groupAndSort')}>
       {[0, 1, 2].map((level) => propRow(t('reportDesigner.groupLevel', [level + 1]), (
         <Select size="small" allowClear showSearch optionFilterProp="label" className="rd-grow"
@@ -3695,7 +3736,7 @@ export default function ReportDesigner({
               .some((g, i) => g.field === f.key && i !== level))
             .filter((f) => !f.sensitive
               || (value.groups ?? [])[level]?.field === f.key)
-            .map((f) => ({ value: f.key, label: f.label }))}
+            .map((f) => ({ value: f.key, label: fieldDisplayLabel(f) }))}
           onChange={(fieldKey) => {
             const fields = (value.groups ?? []).map((g) => g.field);
             if (fieldKey) fields[level] = fieldKey;
@@ -3725,7 +3766,7 @@ export default function ReportDesigner({
             options={value.dataset.fields
               .filter((f) => !(value.groups ?? [])
                 .some((g) => g.field === f.key))
-              .map((f) => ({ value: f.key, label: f.label }))}
+              .map((f) => ({ value: f.key, label: fieldDisplayLabel(f) }))}
             onChange={(fieldKey) => emit(setGroups(value,
               (value.groups ?? []).map((g) => g.field), fieldKey,
               (value.dataset.sort ?? []).at(-1)?.direction ?? "ASC"))} />
@@ -3856,7 +3897,7 @@ export default function ReportDesigner({
 
   const elementProps = primary && primaryRef && (
     <>
-      <PropSection id="content" searching={searching}
+      <PropSection id="content" searching={searching} query={propQuery}
         title={primary.type === "FIELD"
           ? t('reportDesigner.dataSource')
           : t('reportDesigner.content')}>
@@ -3890,7 +3931,7 @@ export default function ReportDesigner({
                     value={boundField?.key}
                     options={value.dataset.fields.map((fld) => ({
                       value: fld.key,
-                      label: `${fld.label} · ${
+                      label: `${fieldDisplayLabel(fld)} · ${
                         FIELD_TYPE_LABEL[fld.type] ?? fld.type}`,
                     }))}
                     onChange={(key) => patchPrimary({
@@ -4090,19 +4131,13 @@ export default function ReportDesigner({
               };
               return (
               <>
-                <Segmented size="small" block className="rd-table-level"
-                  aria-label={t("reportTable.level")}
-                  value={tableLevel}
-                  onChange={(level) => setTableLevel(
-                    level as "table" | "column" | "headerFooter")}
-                  options={[
-                    { value: "table", label: t("reportTable.levelTable") },
-                    { value: "column",
-                      label: t("reportTable.levelColumn") },
-                    { value: "headerFooter",
-                      label: t("reportTable.levelHeaderFooter") },
-                  ]} />
-                {tableLevel === "table" && (
+                <PropSection id="table-level-table" sub
+                  searching={searching} query={propQuery}
+                  open={tableLevel === "table"}
+                  onOpenChange={(open) => {
+                    if (open) setTableLevel("table");
+                  }}
+                  title={t("reportTable.levelTable")}>
                 <div className="rd-inline rd-prop-actions">
                   <Button size="small" disabled={locked}
                     icon={<TableOutlined aria-hidden />}
@@ -4115,15 +4150,13 @@ export default function ReportDesigner({
                     {t("reportTable.addTotal")}
                   </Button>
                 </div>
-                )}
                 {issues.filter((i) => i.elementKey === primary.key
                   && i.code === "CONTENT_UNDERFUNDED").map((i, n) => (
                   <div key={n} className="rd-prop-warning" role="status">
                     <WarningOutlined aria-hidden /> {i.message}
                   </div>
                 ))}
-                {tableLevel === "table" && (<>
-                <PropSection id="table-style" sub searching={searching}
+                <PropSection id="table-style" sub searching={searching} query={propQuery}
                   title={t("reportTable.style")}>
                   {primary.table.style
                     && Object.keys(primary.table.style).length > 0 && (
@@ -4256,7 +4289,7 @@ export default function ReportDesigner({
                 ))}
                 </PropSection>
                 <PropSection id="table-structure" sub
-                  searching={searching}
+                  searching={searching} query={propQuery}
                   title={t("reportTable.structure")}>
                 <TableSemanticsPanel value={value}
                   bandKey={primaryBand!.key} element={primary}
@@ -4313,11 +4346,8 @@ export default function ReportDesigner({
                     onChange={(engine) =>
                       patchTable({ engine })} />
                 ))}
-                {expressionRow(t('reportDesigner.printWhen'),
-                  primary.printWhen,
-                  (expr) => patchPrimary({ printWhen: expr }))}
                 </PropSection>
-                <PropSection id="table-rows" sub searching={searching}
+                <PropSection id="table-rows" sub searching={searching} query={propQuery}
                   title={t("reportTable.row")}>
                 {propRow(t("reportTable.rowMinHeight"), (
                   <InputNumber size="small" className="rd-grow"
@@ -4414,13 +4444,18 @@ export default function ReportDesigner({
                         widthMm: v ?? 12,
                       } })} />
                   ))}
-                </>)}
+                </>) }
                 </PropSection>
-                </>)}
-                {tableLevel === "column" && selected && (<>
-                <PropSection id="table-columns" sub
-                  searching={searching}
-                  title={`${t("reportTable.columns")} (${columns.length})`}>
+                {groupSortEditor}
+                </PropSection>
+                {selected && (
+                <PropSection id="table-level-column" sub
+                  searching={searching} query={propQuery}
+                  open={tableLevel === "column"}
+                  onOpenChange={(open) => {
+                    if (open) setTableLevel("column");
+                  }}
+                  title={`${t("reportTable.levelColumn")} (${columns.length})`}>
                 <div className="rd-column-picker" role="listbox"
                   aria-label={t("reportTable.columns")}>
                   {columns.map((col, i) => (
@@ -4441,7 +4476,6 @@ export default function ReportDesigner({
                     </button>
                   ))}
                 </div>
-                </PropSection>
                 <div className="rd-column-head">
                   <Input size="small" value={selected.label}
                     disabled={locked}
@@ -4476,8 +4510,8 @@ export default function ReportDesigner({
                     ]} />
                 </div>
                 <PropSection id="table-column-advanced" sub
-                  searching={searching}
-                  title={t('reportDesigner.advanced')}>
+                  searching={searching} query={propQuery}
+                  title={t('reportDesigner.columnDetail')}>
                 <div className="rd-column-actions" role="toolbar"
                   aria-label={t("reportTable.columnActions")}>
                   {([
@@ -4789,11 +4823,18 @@ export default function ReportDesigner({
                   </p>
                 )}
                 </PropSection>
-                </>)}
-                {tableLevel === "headerFooter" && (<>
-                <PropSection id="table-header" sub
-                  searching={searching}
-                  title={t("reportTable.header")}>
+                </PropSection>
+                )}
+                <PropSection id="table-level-header-footer" sub
+                  searching={searching} query={propQuery}
+                  open={tableLevel === "headerFooter"}
+                  onOpenChange={(open) => {
+                    if (open) setTableLevel("headerFooter");
+                  }}
+                  title={t("reportTable.levelHeaderFooter")}>
+                <div className="rd-group-title">
+                  {t("reportTable.header")}
+                </div>
                 {propRow(t("reportTable.headerMode"), (
                   <Select size="small" className="rd-grow" disabled={locked}
                     aria-label={t("reportTable.headerMode")}
@@ -4823,9 +4864,8 @@ export default function ReportDesigner({
                 {switchRow(t("reportTable.headerBold"),
                   tStyle.headerBold,
                   (headerBold) => patchTableStyle({ headerBold }))}
-                </PropSection>
                 <PropSection id="table-footer" sub
-                  searching={searching}
+                  searching={searching} query={propQuery}
                   title={t("reportTable.footer")}>
                 {colorRow(t("reportTable.footerBackground"),
                   tStyle.footerBackgroundColor,
@@ -4966,7 +5006,7 @@ export default function ReportDesigner({
                 ))}
                 </PropSection>
                 <PropSection id="table-groups" sub
-                  searching={searching}
+                  searching={searching} query={propQuery}
                   title={`${t("reportTable.groups")} (${(primary.table.columnGroups ?? []).length})`}>
                 {(primary.table.columnGroups ?? []).map((group) =>
                   renderColumnGroup(group, 0))}
@@ -4978,7 +5018,7 @@ export default function ReportDesigner({
                   {t("reportTable.groupAdd")}
                 </Button>
                 </PropSection>
-                </>)}
+                </PropSection>
               </>
               );
             })()}
@@ -5225,7 +5265,7 @@ export default function ReportDesigner({
                     value={primary.matrix?.rowField || undefined}
                     placeholder={t('reportDesigner.chooseField')}
                     options={value.dataset.fields.map((f) => ({
-                      value: f.key, label: f.label,
+                      value: f.key, label: fieldDisplayLabel(f),
                     }))}
                     onChange={(rowField) => patchPrimary({
                       matrix: {
@@ -5241,7 +5281,7 @@ export default function ReportDesigner({
                     value={primary.matrix?.colField || undefined}
                     placeholder={t('reportDesigner.chooseField')}
                     options={value.dataset.fields.map((f) => ({
-                      value: f.key, label: f.label,
+                      value: f.key, label: fieldDisplayLabel(f),
                     }))}
                     onChange={(colField) => patchPrimary({
                       matrix: {
@@ -5287,7 +5327,7 @@ export default function ReportDesigner({
                     value={primary.crosstab?.rowField || undefined}
                     placeholder={t('reportDesigner.chooseField')}
                     options={value.dataset.fields.map((f) => ({
-                      value: f.key, label: f.label }))}
+                      value: f.key, label: fieldDisplayLabel(f) }))}
                     onChange={(rowField) => patchPrimary({
                       crosstab: { rowField,
                         columnField: primary.crosstab?.columnField ?? "",
@@ -5304,7 +5344,7 @@ export default function ReportDesigner({
                     value={primary.crosstab?.columnField || undefined}
                     placeholder={t('reportDesigner.chooseField')}
                     options={value.dataset.fields.map((f) => ({
-                      value: f.key, label: f.label }))}
+                      value: f.key, label: fieldDisplayLabel(f) }))}
                     onChange={(columnField) => patchPrimary({
                       crosstab: {
                         rowField: primary.crosstab?.rowField ?? "",
@@ -5324,7 +5364,7 @@ export default function ReportDesigner({
                     options={value.dataset.fields
                       .filter((f) => f.type === "NUMBER"
                         || f.type === "MONEY")
-                      .map((f) => ({ value: f.key, label: f.label }))}
+                      .map((f) => ({ value: f.key, label: fieldDisplayLabel(f) }))}
                     onChange={(measureField) => patchPrimary({
                       crosstab: {
                         rowField: primary.crosstab?.rowField ?? "",
@@ -5419,7 +5459,7 @@ export default function ReportDesigner({
                         value={primary.map?.regionField || undefined}
                         placeholder={t('reportDesigner.chooseField')}
                         options={value.dataset.fields.map((f) => ({
-                          value: f.key, label: f.label }))}
+                          value: f.key, label: fieldDisplayLabel(f) }))}
                         onChange={(regionField) => patchPrimary({
                           map: { ...primary.map, regionField } })} />
                     ))}
@@ -5432,7 +5472,7 @@ export default function ReportDesigner({
                         options={value.dataset.fields
                           .filter((f) => f.type === "NUMBER"
                             || f.type === "MONEY")
-                          .map((f) => ({ value: f.key, label: f.label }))}
+                          .map((f) => ({ value: f.key, label: fieldDisplayLabel(f) }))}
                         onChange={(valueField) => patchPrimary({
                           map: { ...primary.map, valueField } })} />
                     ))}
@@ -5458,7 +5498,7 @@ export default function ReportDesigner({
                         options={value.dataset.fields
                           .filter((f) => f.type === "NUMBER"
                             || f.type === "MONEY")
-                          .map((f) => ({ value: f.key, label: f.label }))}
+                          .map((f) => ({ value: f.key, label: fieldDisplayLabel(f) }))}
                         onChange={(latitudeField) => patchPrimary({
                           map: { ...primary.map, latitudeField } })} />
                     ))}
@@ -5470,7 +5510,7 @@ export default function ReportDesigner({
                         options={value.dataset.fields
                           .filter((f) => f.type === "NUMBER"
                             || f.type === "MONEY")
-                          .map((f) => ({ value: f.key, label: f.label }))}
+                          .map((f) => ({ value: f.key, label: fieldDisplayLabel(f) }))}
                         onChange={(longitudeField) => patchPrimary({
                           map: { ...primary.map, longitudeField } })} />
                     ))}
@@ -5480,7 +5520,7 @@ export default function ReportDesigner({
                         value={primary.map?.labelField || undefined}
                         placeholder={t('reportDesigner.noLabel')}
                         options={value.dataset.fields.map((f) => ({
-                          value: f.key, label: f.label }))}
+                          value: f.key, label: fieldDisplayLabel(f) }))}
                         onChange={(labelField) => patchPrimary({
                           map: { ...primary.map, labelField } })} />
                     ))}
@@ -5679,7 +5719,7 @@ export default function ReportDesigner({
                         aria-label={t('reportDesigner.childFieldN', [i + 1])}
                         value={child.expression?.ref}
                         options={value.dataset.fields.map((f) => ({
-                          value: f.key, label: f.label }))}
+                          value: f.key, label: fieldDisplayLabel(f) }))}
                         onChange={(ref) => patchPrimary({
                           container: { children:
                             (primary.container?.children ?? [])
@@ -5844,7 +5884,7 @@ export default function ReportDesigner({
                 (expr) => patchPrimary({ expression: expr }))}
       </PropSection>
       {displaySectionApplies(primary.type) && (
-      <PropSection id="display" searching={searching}
+      <PropSection id="display" searching={searching} query={propQuery}
         title={t('reportDesigner.display')}>
             {(primary.styleKey || primary.format) && (
               <div className="rd-inline rd-prop-actions">
@@ -6018,7 +6058,7 @@ export default function ReportDesigner({
          t('reportDesigner.height'),
          t('reportDesigner.alignInBand'), "X Y"].join(" "),
         propQuery)) && (
-      <PropSection id="layout" searching={searching}
+      <PropSection id="layout" searching={searching} query={propQuery}
         title={t('reportDesigner.positionAndSize')}>
             <div className="rd-inline rd-unit-row">
               <Segmented size="small" disabled={locked}
@@ -6077,11 +6117,10 @@ export default function ReportDesigner({
                       - primaryBand.height.value) <= 0.1 })}
               </span>
             ), undefined, { id: "layout.align-band" })}
-        {primary.type === "TABLE" && groupSortEditor}
       </PropSection>
       )}
       {primary.type === "TABLE" && (
-      <PropSection id="data" searching={searching}
+      <PropSection id="data" searching={searching} query={propQuery}
         title={t('reportDesigner.bindData')}>
             {sampleRows && !value.dataset.sourceKey && (
               <span className="rd-sample-tag">{t('reportDesigner.sampleTag')}</span>
@@ -6110,11 +6149,6 @@ export default function ReportDesigner({
                 </div>
               ))}
               </div>
-              <Button size="small" disabled={locked}
-                icon={<TableOutlined aria-hidden />}
-                onClick={() => setWizardOpen(true)}>
-                {t('reportDesigner.columnsAndGroups')}
-              </Button>
             </>
           )}
           {value.dataset.fields.length > 0 && (
@@ -6186,7 +6220,7 @@ export default function ReportDesigner({
           )}
       </PropSection>
       )}
-      <PropSection id="advanced" searching={searching}
+      <PropSection id="advanced" searching={searching} query={propQuery}
         title={t('reportDesigner.advanced')}>
         {expressionRow(t('reportDesigner.printWhen'), primary.printWhen,
           (expr) => patchPrimary({ printWhen: expr }))}
@@ -6208,7 +6242,7 @@ export default function ReportDesigner({
 
   const bandProps = selectedBand && (
     <>
-      <PropSection id="band" searching={searching}
+      <PropSection id="band" searching={searching} query={propQuery}
         title={t('reportDesigner.band')}>
         {propRow(t('reportDesigner.height'), (
           <InputNumber size="small" min={4} step={1} disabled={locked}
@@ -6240,7 +6274,7 @@ export default function ReportDesigner({
           )}
         </div>
       </PropSection>
-      <PropSection id="band-print" searching={searching}
+      <PropSection id="band-print" searching={searching} query={propQuery}
         title={t('reportDesigner.printing')}>
           {propRow(t('reportDesigner.bandSplit'), (
             <Select size="small" className="rd-grow" disabled={locked}
@@ -6298,7 +6332,7 @@ export default function ReportDesigner({
               { printWhen: expr })))}
       </PropSection>
       {selectedBand.elements.length > 0 && (
-        <PropSection id="band-elements" searching={searching}
+        <PropSection id="band-elements" searching={searching} query={propQuery}
           title={t('reportDesigner.elementsInBand')}>
           <div className="rd-tree">
             {selectedBand.elements.map((element) => (
@@ -6343,7 +6377,7 @@ export default function ReportDesigner({
 
   const pageProps = !primary && !selectedBand && (
     <>
-      <PropSection id="page" searching={searching}
+      <PropSection id="page" searching={searching} query={propQuery}
         title={t('reportDesigner.page')}>
         {propRow(t('reportDesigner.paperSize'), (
           <Select size="small" className="rd-grow" disabled={locked}
@@ -6392,7 +6426,7 @@ export default function ReportDesigner({
             { value: "WIDE", label: t('reportDesigner.marginWide') },
             { value: "CUSTOM", label: t('reportDesigner.marginCustom'), disabled: true },
           ]} />
-        <PropSection id="page-margins" sub searching={searching}
+        <PropSection id="page-margins" sub searching={searching} query={propQuery}
           title={t('reportDesigner.marginsMm')}>
         <div className="rd-grid2 rd-margin-grid"
           data-ui-gate-prop="layout.margins"
@@ -6445,11 +6479,8 @@ export default function ReportDesigner({
           : undefined,
         { id: "layout.watermark", changed: !!value.page.watermark })}
         </PropSection>
-        <p className="rd-muted rd-prop-note">
-          {t('reportDesigner.fieldsPrintableNote', [value.dataset.fields.length, Math.round(printable)])}
-        </p>
       </PropSection>
-      <PropSection id="report-info" searching={searching}
+      <PropSection id="report-info" searching={searching} query={propQuery}
         title={t('reportDesigner.report')}>
         {propRow(t('reportDesigner.language'), (
           <Select size="small" className="rd-grow" disabled={locked}
@@ -6478,8 +6509,7 @@ export default function ReportDesigner({
           : undefined,
         { id: "content.description", changed: !!value.description })}
       </PropSection>
-      {groupSortEditor}
-      <PropSection id="permissions" searching={searching}
+      <PropSection id="permissions" searching={searching} query={propQuery}
         title={t('reportDesigner.permissions')}>
         {REPORT_PERMISSION_ACTIONS.map((action) => {
           const label = t(({
@@ -6511,7 +6541,7 @@ export default function ReportDesigner({
             : t('reportDesigner.permissionsAdminOnly')}
         </p>
       </PropSection>
-      <PropSection id="bands" searching={searching}
+      <PropSection id="bands" searching={searching} query={propQuery}
         title={t('reportDesigner.bandsInPage')}>
         <div className="rd-tree">
           {value.bands.map((band) => (
@@ -6525,7 +6555,7 @@ export default function ReportDesigner({
         </div>
       </PropSection>
 
-      <PropSection id="report-advanced" searching={searching}
+      <PropSection id="report-advanced" searching={searching} query={propQuery}
         title={t('reportDesigner.advanced')}>
         {propRow(t('reportDesigner.maxRows'), (
           <InputNumber size="small" min={1} max={100000} disabled={locked}
@@ -6550,7 +6580,7 @@ export default function ReportDesigner({
   );
 
   const multiProps = selection.length > 1 && (
-    <PropSection id="multi-actions" searching={searching}
+    <PropSection id="multi-actions" searching={searching} query={propQuery}
       title={t('reportDesigner.selectedElementCount', [selection.length])}>
       <div className="rd-inline rd-prop-actions">
         <Button size="small" disabled={locked}
@@ -6766,12 +6796,12 @@ export default function ReportDesigner({
             onChange={(e) => setPropQuery(e.target.value)} />
         </span>
       </div>
-      <div
+      <div key={propSelectionKey}
         className={`rd-prop-body${searching ? " searching" : ""}`}>
         {multiProps}
         {elementProps}
         {primary && styleBookmarkApplies(primary.type) && (
-          <PropSection id="style-library" searching={searching}
+          <PropSection id="style-library" searching={searching} query={propQuery}
             title={t("reportPanels.gapStyleLibrary")}>
             <StyleBookmarkPanel value={value} emit={emit}
               primary={primary} patchPrimary={patchPrimary}
@@ -6781,7 +6811,7 @@ export default function ReportDesigner({
         {!primary && bandProps}
         {pageProps}
         {!primary && !selectedBand && (
-          <PropSection id="style-library" searching={searching}
+          <PropSection id="style-library" searching={searching} query={propQuery}
             title={t("reportPanels.gapStyleLibrary")}>
             <StyleBookmarkPanel value={value} emit={emit}
               locked={locked} />
@@ -6791,6 +6821,14 @@ export default function ReportDesigner({
           <div className="rd-empty rd-prop-empty" role="status">
             <SearchOutlined aria-hidden />
             <span>{t('reportDesigner.noMatchingProperties')}</span>
+          </div>
+        )}
+        {!searching && (
+          <div className="rd-prop-foot">
+            <Button type="text" size="small"
+              onClick={() => setShortcutsOpen(true)}>
+              {t('reportDesigner.shortcuts')}
+            </Button>
           </div>
         )}
       </div>
@@ -7105,20 +7143,21 @@ export default function ReportDesigner({
           <div key={sub.name} className="rd-subdataset"
             data-subdataset={sub.name}>
             <div className="rd-group-title">
-              {t('reportDesigner.subDataset')}: {sub.name}
+              {t('reportDesigner.subDatasetGenerated')}
             </div>
             <p className="rd-muted">
               {t('reportDesigner.subDatasetFields')}:{" "}
               {sub.fields.length > 0
                 ? sub.fields.map((f) =>
-                  `${f.label} (${f.key} · ${f.type})`).join(", ")
+                  `${fieldDisplayLabel(f)} · ${
+                    FIELD_TYPE_LABEL[f.type as never] ?? f.type}`)
+                  .join(", ")
                 : t('reportDesigner.nonePlaceholder')}
             </p>
             <p className="rd-muted">
               {t('reportDesigner.subDatasetParameters')}:{" "}
               {sub.parameters.length > 0
-                ? sub.parameters.map((param) =>
-                  `${param.label} (${param.key} · ${param.type})`)
+                ? sub.parameters.map((param) => param.label)
                   .join(", ")
                 : t('reportDesigner.nonePlaceholder')}
             </p>
@@ -7418,7 +7457,7 @@ export default function ReportDesigner({
                 placeholder={t('reportDesigner.paramFilterNone')}
                 value={paramDraft.filter?.field}
                 options={value.dataset.fields.map((f) => ({
-                  value: f.key, label: f.label }))}
+                  value: f.key, label: fieldDisplayLabel(f) }))}
                 onChange={(field) => setParamDraft({
                   ...paramDraft,
                   filter: field

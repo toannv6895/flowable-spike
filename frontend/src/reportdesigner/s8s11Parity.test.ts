@@ -122,8 +122,13 @@ describe("S11 designer silent", () => {
       .toBe("LITERAL");
     expect(defaultElement("QR_CODE", noCode).expression?.ref)
       .toBe("customer");
-    // MAP never guesses coordinates from first numbers
-    expect(defaultElement("MAP", def).map?.latitudeField).toBe("");
+    // MAP never guesses coordinates from first numbers: with no
+    // lat/lng fields it defaults to a region map bound to a text
+    // field instead of an unsaveable empty coordinate pair.
+    expect(defaultElement("MAP", def).map?.latitudeField)
+      .toBeUndefined();
+    expect(defaultElement("MAP", def).map?.regionField)
+      .toBe("customer");
     // dangling explicit field stays unbound + validation flags it
     const dangling = defaultElement("FIELD", def, "gone");
     expect(dangling.expression?.ref).toBe("");

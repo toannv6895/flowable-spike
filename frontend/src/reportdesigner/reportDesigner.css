@@ -1933,3 +1933,32 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
   .rd-switch-row:not(.rd-search-hidden))) .rd-prop-empty {
   display: flex;
 }
+
+/* UX28 round 4: search empty state keys off visible sections
+   (PropSection scan sets [hidden]); panel footer anchors the
+   bottom so folded panels do not end in dead space (Q3-04);
+   sample rows/chip read as sample, not real totals (UX28-12);
+   palette tiles share one height even when a label wraps. */
+.rd-prop-section[hidden] { display: none !important; }
+.rd-prop-body.searching .rd-prop-summary .rd-prop-reset {
+  display: none;
+}
+.rd-prop-body.searching:not(:has(
+  > .rd-prop-section:not([hidden]))) .rd-prop-empty {
+  display: flex;
+}
+.rd-prop-foot {
+  margin-top: auto; padding-top: 10px;
+  border-top: 1px solid var(--ds-border-subtle);
+  display: flex; align-items: center; gap: 8px;
+}
+.rd-prop-foot .rd-muted { font-size: 11px; }
+.rd-table-sample { opacity: .72; }
+.rd-table-sample-tag {
+  position: absolute; top: -20px; right: 0; z-index: 2;
+  padding: 1px 6px; border-radius: 999px;
+  background: var(--ds-surface-2); color: var(--ds-text-muted);
+  font-size: 10px; font-weight: 600; pointer-events: none;
+}
+.rd-element.type-table { position: absolute; }
+.rd-tile { min-height: 44px; align-items: center; }
