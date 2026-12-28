@@ -100,6 +100,23 @@ export type ChartProps = {
   /** Series split (stacked/time-series/scatter legend). */
   seriesExpression?: Expression;
   title?: string;
+  /** R6 legend/axis/labels (Bold chart sections, folded). Absent
+   *  showLegend keeps the legacy rule (pie/doughnut/series). */
+  showLegend?: boolean;
+  legendPosition?: "TOP" | "BOTTOM" | "LEFT" | "RIGHT";
+  categoryAxisTitle?: string;
+  valueAxisTitle?: string;
+  showDataLabels?: boolean;
+  /** Series colours in order (hex); absent = engine palette. */
+  seriesColors?: string[];
+};
+
+/** R6 image frame: fit mode eaten by the Jasper compiler
+ *  (CONTAIN=RETAIN_SHAPE, FILL=FILL_FRAME, CLIP=CLIP) plus
+ *  alternative text for accessibility/preview. */
+export type ImageProps = {
+  fit?: "CONTAIN" | "FILL" | "CLIP";
+  altText?: string;
 };
 
 export type BarcodeProps = {
@@ -529,6 +546,7 @@ export type ReportElement = {
   conditionalStyle?: ConditionalStyle;
   table?: TableProps;
   chart?: ChartProps;
+  image?: ImageProps;
   barcode?: BarcodeProps;
   matrix?: MatrixProps;
   crosstab?: CrosstabProps;

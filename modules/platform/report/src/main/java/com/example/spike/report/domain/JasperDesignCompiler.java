@@ -14,7 +14,9 @@ import net.sf.jasperreports.charts.design.JRDesignValueDataset;
 import net.sf.jasperreports.charts.design.JRDesignValueDisplay;
 import net.sf.jasperreports.charts.design.JRDesignXyDataset;
 import net.sf.jasperreports.charts.design.JRDesignXySeries;
+import net.sf.jasperreports.charts.design.JRDesignCategoryPlot;
 import net.sf.jasperreports.charts.type.ChartTypeEnum;
+import net.sf.jasperreports.charts.type.EdgeEnum;
 import net.sf.jasperreports.charts.type.PlotOrientationEnum;
 import net.sf.jasperreports.charts.util.JRMeterInterval;
 import net.sf.jasperreports.crosstabs.design.JRDesignCellContents;
@@ -1505,7 +1507,15 @@ public final class JasperDesignCompiler {
             case "IMAGE" -> group.accept(imageElement(ctx, element, x, y, width, height,
                     style, DOMAIN + "ReportImageSource.toRenderable("
                             + compileExpr(map(element.get("expression"))) + ")",
-                    ScaleImageEnum.RETAIN_SHAPE));
+                    // R6 image fit: CONTAIN keeps ratio (default),
+                    // FILL stretches to frame, CLIP crops at frame.
+                    switch (str(map(element.get("image")).get("fit"))
+                            == null ? "CONTAIN"
+                            : str(map(element.get("image")).get("fit"))) {
+                        case "FILL" -> ScaleImageEnum.FILL_FRAME;
+                        case "CLIP" -> ScaleImageEnum.CLIP;
+                        default -> ScaleImageEnum.RETAIN_SHAPE;
+                    }));
             case "BARCODE", "QR_CODE" -> {
                 Map<String, Object> barcode = map(element.get("barcode"));
                 String symbology = str(barcode.get("symbology")) == null
@@ -1721,9 +1731,40 @@ public final class JasperDesignCompiler {
                     ? PlotOrientationEnum.HORIZONTAL
                     : PlotOrientationEnum.VERTICAL);
         }
-        jr.setShowLegend("PIE".equals(chartType)
-                || "DOUGHNUT".equals(chartType)
-                || chart.get("seriesExpression") != null);
+        // R6: explicit showLegend wins; absent keeps legacy rule.
+        jr.setShowLegend(chart.get("showLegend") instanceof Boolean b
+                ? b
+                : "PIE".equals(chartType)
+                        || "DOUGHNUT".equals(chartType)
+                        || chart.get("seriesExpression") != null);
+        if (str(chart.get("legendPosition")) != null) {
+            jr.setLegendPosition(EdgeEnum.valueOf(
+                    str(chart.get("legendPosition"))));
+        }
+        if (jr.getPlot() instanceof JRDesignCategoryPlot plot) {
+            if (str(chart.get("categoryAxisTitle")) != null
+                    && !str(chart.get("categoryAxisTitle")).isBlank()) {
+                plot.setCategoryAxisLabelExpression(expression(
+                        literal(str(chart.get("categoryAxisTitle")))));
+            }
+            if (str(chart.get("valueAxisTitle")) != null
+                    && !str(chart.get("valueAxisTitle")).isBlank()) {
+                plot.setValueAxisLabelExpression(expression(
+                        literal(str(chart.get("valueAxisTitle")))));
+            }
+        }
+        boolean dataLabels = Boolean.TRUE.equals(
+                chart.get("showDataLabels"));
+        java.util.List<?> seriesColors =
+                chart.get("seriesColors") instanceof java.util.List<?> l
+                        ? l : java.util.List.of();
+        if (dataLabels || !seriesColors.isEmpty()) {
+            jr.getPropertiesMap().setProperty("ux28.showDataLabels",
+                    String.valueOf(dataLabels));
+            jr.getPropertiesMap().setProperty("ux28.seriesColors", String.join(",",
+                    seriesColors.stream().map(String::valueOf)
+                            .toList()));
+        }
         if (title != null && !title.isBlank()) {
             jr.setTitleExpression(expression(literal(title)));
         }
@@ -1783,6 +1824,9 @@ public final class JasperDesignCompiler {
             jr.setDataset(dataset);
             if ("DOUGHNUT".equals(chartType)) {
                 jr.setCustomizerClass(DOMAIN + "ReportChartCustomizers" + (char) 36 + "Doughnut");
+            } else if (jr.getPropertiesMap().getProperty(
+                    "ux28.seriesColors") != null) {
+                jr.setCustomizerClass(DOMAIN + "ReportChartCustomizers" + (char) 36 + "LabelsColors");
             }
         } else if ("SCATTER".equals(chartType)) {
             JRDesignXyDataset dataset = new JRDesignXyDataset(null);
@@ -1821,7 +1865,9 @@ public final class JasperDesignCompiler {
             jr.setDataset(dataset);
             jr.setCustomizerClass(DOMAIN
                     + "ReportChartCustomizers" + (char) 36
-                    + "CategoryLabels");
+                    + (jr.getPropertiesMap().getProperty(
+                            "ux28.seriesColors") != null
+                            ? "LabelsColors" : "CategoryLabels"));
         }
         return jr;
     }

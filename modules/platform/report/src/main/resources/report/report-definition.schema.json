@@ -151,6 +151,36 @@
         },
         "valueExpression": {
           "$ref": "#/$defs/expression"
+        },
+        "showLegend": {
+          "type": "boolean"
+        },
+        "legendPosition": {
+          "enum": [
+            "TOP",
+            "BOTTOM",
+            "LEFT",
+            "RIGHT"
+          ]
+        },
+        "categoryAxisTitle": {
+          "maxLength": 100,
+          "type": "string"
+        },
+        "valueAxisTitle": {
+          "maxLength": 100,
+          "type": "string"
+        },
+        "showDataLabels": {
+          "type": "boolean"
+        },
+        "seriesColors": {
+          "items": {
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "type": "string"
+          },
+          "maxItems": 8,
+          "type": "array"
         }
       },
       "required": [
@@ -453,6 +483,23 @@
         },
         "chart": {
           "$ref": "#/$defs/chart"
+        },
+        "image": {
+          "additionalProperties": false,
+          "properties": {
+            "fit": {
+              "enum": [
+                "CONTAIN",
+                "FILL",
+                "CLIP"
+              ]
+            },
+            "altText": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          "type": "object"
         },
         "bookmark": {
           "$ref": "#/$defs/bookmark"

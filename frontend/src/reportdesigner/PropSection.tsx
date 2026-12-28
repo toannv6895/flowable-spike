@@ -1,7 +1,8 @@
 import {
   useEffect, useRef, useState, type ReactNode,
 } from "react";
-import { propSearchMatches, propSection }
+import { propSearchMatches, propSection, sectionVisibleInMode,
+  type PropMode }
   from "./propertiesRegistry";
 
 /**
@@ -23,7 +24,7 @@ import { propSearchMatches, propSection }
  */
 export function PropSection({
   id, title, searching, query = "", sub, children, extra,
-  open: controlledOpen, onOpenChange,
+  open: controlledOpen, onOpenChange, mode = "advanced",
 }: {
   id: string;
   title: ReactNode;
@@ -37,10 +38,15 @@ export function PropSection({
   /** Accordion levels (table Bảng/Cột/Đầu·chân) are controlled. */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /** R6 Basic/Advanced toggle: advanced sections hide in Basic
+   *  mode unless searching (search spans both modes). */
+  mode?: PropMode;
 }) {
   const def = propSection(id);
   const [open, setOpen] = useState(def.defaultOpen);
   const shown = searching ? true : controlledOpen ?? open;
+  const modeHidden = !sectionVisibleInMode(
+    def.tier, mode, !!searching);
   const ref = useRef<HTMLDetailsElement>(null);
 
   useEffect(() => {
@@ -73,6 +79,7 @@ export function PropSection({
     root.hidden = !any;
   });
 
+  if (modeHidden) return null;
   return (
     <details
       ref={ref}

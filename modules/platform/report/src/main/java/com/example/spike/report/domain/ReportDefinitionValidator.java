@@ -94,7 +94,7 @@ public final class ReportDefinitionValidator {
     private static final Map<String, Set<String>> TYPE_PROPS = Map.ofEntries(
             Map.entry("TEXT", Set.of("text", "align")),
             Map.entry("FIELD", Set.of("expression", "format", "align")),
-            Map.entry("IMAGE", Set.of("expression")),
+            Map.entry("IMAGE", Set.of("expression", "image")),
             Map.entry("TABLE", Set.of("table")),
             Map.entry("CHART", Set.of("chart")),
             Map.entry("BARCODE", Set.of("expression", "barcode")),
@@ -2626,7 +2626,10 @@ public final class ReportDefinitionValidator {
         }
         checkUnknownKeys(ctx, chart,
                 Set.of("chartType", "categoryExpression", "valueExpression",
-                        "seriesExpression", "title"),
+                        "seriesExpression", "title", "showLegend",
+                        "legendPosition", "categoryAxisTitle",
+                        "valueAxisTitle", "showDataLabels",
+                        "seriesColors"),
                 path + ".chart", "REPORT_CHART_PROPS");
         if (!in(CHART_TYPES, str(chart.get("chartType")))) {
             ctx.error("REPORT_CHART_PROPS", path + ".chart.chartType",
