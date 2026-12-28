@@ -31,7 +31,9 @@ import {
   type TableColumn,
 } from "./reportTypes";
 import { intlLocale } from "../i18n";
-import { solveTableLayout } from "./columnLayout";
+import {
+  contentProfileFromRows, solveTableLayout,
+} from "./columnLayout";
 import { validateGroupDisplay } from "./groupDisplay";
 import {
   applyTableStylePreset, repairTableReferences,
@@ -2519,8 +2521,14 @@ export type LocalIssue = {
 };
 
 /** Fast client-side checks; the server validator remains authoritative.
- * Messages name the visible label, never a raw key/sourceKey. */
-export function validateLocal(def: ReportDefinition): LocalIssue[] {
+ * Messages name the visible label, never a raw key/sourceKey.
+ * Sample rows (when loaded) feed the content profile so the
+ * CONTENT_UNDERFUNDED width warning can fire (S16); without
+ * rows there is no measured content to warn about. */
+export function validateLocal(
+  def: ReportDefinition,
+  sampleRows?: Record<string, unknown>[] | null,
+): LocalIssue[] {
   const issues: LocalIssue[] = [];
   const printable = printableWidthMm(def);
   const detailCount = def.bands.filter((b) => b.type === "DETAIL").length;
@@ -2992,7 +3000,13 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
         const layout = solveTableLayout(element, allDatasetFields(def),
           landscapeUsable,
           element.table?.overflowPolicy === "LANDSCAPE"
-            ? Math.max(0, printable - element.x.value) : 0);
+            ? Math.max(0, printable - element.x.value) : 0,
+          sampleRows?.length
+            ? contentProfileFromRows(element,
+              allDatasetFields(def), sampleRows, {
+                groupFields: (def.groups ?? []).map((g) => g.field),
+              })
+            : undefined);
         for (const diagnostic of layout.diagnostics) {
           if (diagnostic.error) {
             issues.push({ code: "TABLE_LAYOUT", severity: "error", ...at,
@@ -3000,6 +3014,13 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
           } else if (diagnostic.code === "FLOOR_OVERFLOW") {
             issues.push({ code: "TABLE_FLOOR", severity: "warning",
               ...at, property: "table",
+              message: diagnostic.message });
+          } else if (diagnostic.code === "CONTENT_UNDERFUNDED") {
+            // S16: was dropped silently; the message is already
+            // localized (columnNumericNarrow VI/EN), no raw code
+            // reaches the properties panel or the issue list.
+            issues.push({ code: "CONTENT_UNDERFUNDED",
+              severity: "warning", ...at, property: "table",
               message: diagnostic.message });
           }
         }

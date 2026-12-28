@@ -648,6 +648,12 @@
 .rd-error-row small { color: var(--ds-primary); flex: none; }
 .rd-error-icon { color: var(--ds-danger); }
 .rd-warn-icon { color: var(--ds-warning); }
+.rd-prop-warning {
+  display: flex; gap: 6px; align-items: flex-start;
+  color: var(--ds-warning); font-size: 12px; line-height: 1.45;
+  padding: 6px 8px; border: 1px solid var(--ds-border-subtle);
+  border-radius: var(--ds-radius); background: var(--ds-surface-2);
+}
 .rd-status {
   height: 28px; box-sizing: border-box; flex: none;
   display: flex; align-items: center; justify-content: space-between;

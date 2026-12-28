@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   addElement, createEmptyReport, defaultElement, placementBandKey,
@@ -5,6 +6,7 @@ import {
 import {
   alignElements, applyTableStyleGallery, datasetTableElement,
   distributeElements, dropFieldOnElement, expressionCompletions,
+  outlineTreeKey, type OutlineRow,
 } from "./designerUx";
 import { mm, type ReportDefinition } from "./reportTypes";
 
@@ -170,5 +172,59 @@ describe("table style gallery", () => {
       borderPreset: "GRID", zebra: true,
     });
     expect(applyTableStyleGallery(def, ref, "nope")).toBe(def);
+  });
+});
+
+describe("outline tree keyboard (S16 a11y)", () => {
+  // band > table > column, band collapsed, leaf element
+  const rows: OutlineRow[] = [
+    { level: 1, expanded: true },
+    { level: 2, expanded: true },
+    { level: 3, expanded: null },
+    { level: 3, expanded: null },
+    { level: 1, expanded: false },
+    { level: 1, expanded: true },
+    { level: 2, expanded: null },
+  ];
+  it("arrows move, home/end jump, edges clamp", () => {
+    expect(outlineTreeKey(rows, 0, "ArrowDown"))
+      .toEqual({ focus: 1, toggle: false });
+    expect(outlineTreeKey(rows, 0, "ArrowUp"))
+      .toEqual({ focus: 0, toggle: false });
+    expect(outlineTreeKey(rows, 6, "ArrowDown"))
+      .toEqual({ focus: 6, toggle: false });
+    expect(outlineTreeKey(rows, 3, "Home"))
+      .toEqual({ focus: 0, toggle: false });
+    expect(outlineTreeKey(rows, 3, "End"))
+      .toEqual({ focus: 6, toggle: false });
+    expect(outlineTreeKey(rows, 3, "Enter")).toBeNull();
+    expect(outlineTreeKey(rows, -1, "ArrowDown")).toBeNull();
+  });
+  it("right expands or enters, left collapses or goes to parent", () => {
+    expect(outlineTreeKey(rows, 4, "ArrowRight"))
+      .toEqual({ focus: 4, toggle: true });
+    expect(outlineTreeKey(rows, 1, "ArrowRight"))
+      .toEqual({ focus: 2, toggle: false });
+    expect(outlineTreeKey(rows, 2, "ArrowRight"))
+      .toEqual({ focus: 2, toggle: false });
+    expect(outlineTreeKey(rows, 1, "ArrowLeft"))
+      .toEqual({ focus: 1, toggle: true });
+    expect(outlineTreeKey(rows, 3, "ArrowLeft"))
+      .toEqual({ focus: 1, toggle: false });
+    expect(outlineTreeKey(rows, 6, "ArrowLeft"))
+      .toEqual({ focus: 5, toggle: false });
+    expect(outlineTreeKey(rows, 4, "ArrowLeft"))
+      .toEqual({ focus: 4, toggle: false });
+  });
+  it("tree rows declare level/expanded and wire the handler", () => {
+    const designer = readFileSync(
+      "src/reportdesigner/ReportDesigner.tsx", "utf8");
+    expect(designer).toContain("aria-level={1}");
+    expect(designer).toContain("aria-level={2}");
+    expect(designer).toContain("aria-level={3 + node.depth}");
+    expect(designer).toContain("aria-expanded={elements.length > 0");
+    expect(designer).toContain("aria-expanded={hasOutlineChildren");
+    expect(designer).toContain("outlineTreeKey(rows, current, e.key)");
+    expect(designer).toContain("data-outline-id={bandOutlineId}");
   });
 });

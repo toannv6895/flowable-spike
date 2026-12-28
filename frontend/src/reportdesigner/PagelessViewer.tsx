@@ -1455,6 +1455,13 @@ export default function PagelessViewer({ value, parameters = {},
             {t('reportPanels.pagelessGroupMasked')}
           </div>
         )}
+        {layout.diagnostics
+          .filter((d) => d.code === "CONTENT_UNDERFUNDED")
+          .map((d, n) => (
+            <div key={n} className="rd-pl-muted" role="status">
+              {d.message}
+            </div>
+          ))}
         <table className={`rd-pl-table border-${style.borderPreset.toLowerCase()}`}
           data-header-mode={headerMode}
           data-footer-mode={table?.footerMode ?? "SUMMARY"}

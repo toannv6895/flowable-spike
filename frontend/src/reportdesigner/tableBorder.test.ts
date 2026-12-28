@@ -145,6 +145,31 @@ describe("flat and grouped header geometry", () => {
       layout.leaves[2].xMm + layout.leaves[2].widthMm, 6);
   });
 
+  // S16 RG-BRD-001: the Ghi chú (group note) cell carries the
+  // preset bottom border on canvas and Pageless, matching the
+  // PDF engines (DJ note was NO_BORDER, fixed server-side).
+  it("group note cell keeps GRID bottom border both surfaces", () => {
+    // Canvas: note is an rd-table-row, its span owns right+bottom.
+    expect(designer).toContain(
+      'className="rd-table-row rd-table-group-note"');
+    const rowSpan = css.slice(css.indexOf(".rd-table-row > span {"),
+      css.indexOf("}", css.indexOf(".rd-table-row > span {")));
+    expect(rowSpan).toContain("border-bottom: var(--rd-border");
+    expect(rowSpan).toContain("border-right: var(--rd-border");
+    // No note-specific rule may strip it under GRID.
+    expect(css).not.toMatch(
+      /\.border-grid[^{]*group-note[^{]*\{[^}]*border[^}]*:\s*0/);
+    // Pageless: note td is a grid cell (right+bottom), and the
+    // note row is not exempted by the tfoot last-row rule name.
+    expect(pageless).toContain('className="rd-pl-group-note"');
+    const gridCells = css.slice(
+      css.indexOf(".rd-pl-table.border-grid th"),
+      css.indexOf("}", css.indexOf(".rd-pl-table.border-grid th")));
+    expect(gridCells).toContain("border-bottom: var(--rd-border");
+    expect(css).not.toMatch(
+      /rd-pl-group-note td \{[^}]*border/);
+  });
+
   it("canvas group row renders gap cells like Pageless", () => {
     expect(designer).toContain(
       "groupRowCells(leaves, layout.spans, depth)");

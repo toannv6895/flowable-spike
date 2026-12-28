@@ -353,3 +353,49 @@ export function applyTableStyleGallery(
     table: { ...element.table, style: { ...item.style } },
   });
 }
+
+/** Outline tree keyboard model (S16 a11y, WAI-ARIA treeview):
+ *  rows are the visible treeitems in DOM order with their
+ *  aria-level and expanded state (null = leaf). Returns the
+ *  row to focus and whether the current row toggles, or null
+ *  when the key is not a tree navigation key. */
+export type OutlineRow = { level: number; expanded: boolean | null };
+export function outlineTreeKey(
+  rows: OutlineRow[], current: number, key: string,
+): { focus: number; toggle: boolean } | null {
+  if (current < 0 || current >= rows.length) return null;
+  const row = rows[current];
+  switch (key) {
+    case "ArrowDown":
+      return { focus: Math.min(rows.length - 1, current + 1),
+        toggle: false };
+    case "ArrowUp":
+      return { focus: Math.max(0, current - 1), toggle: false };
+    case "Home":
+      return { focus: 0, toggle: false };
+    case "End":
+      return { focus: rows.length - 1, toggle: false };
+    case "ArrowRight":
+      if (row.expanded === false) {
+        return { focus: current, toggle: true };
+      }
+      if (row.expanded === true
+          && rows[current + 1]?.level > row.level) {
+        return { focus: current + 1, toggle: false };
+      }
+      return { focus: current, toggle: false };
+    case "ArrowLeft": {
+      if (row.expanded === true) {
+        return { focus: current, toggle: true };
+      }
+      for (let i = current - 1; i >= 0; i--) {
+        if (rows[i].level < row.level) {
+          return { focus: i, toggle: false };
+        }
+      }
+      return { focus: current, toggle: false };
+    }
+    default:
+      return null;
+  }
+}
