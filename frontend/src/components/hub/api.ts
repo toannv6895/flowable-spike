@@ -168,12 +168,21 @@ export interface HubIndexStatus {
   byStatus?: Record<string, number>;
   contentItems?: number;
   rebuildMode?: string;
+  /** Có job cập nhật trích xuất đang chờ (status hiện có). */
+  extractorStale?: boolean;
   lastRebuild?: {
     id: string; status: string;
     indexed?: { case?: number; process?: number; task?: number; total?: number };
     error?: string | null; startedAt?: string | null;
     finishedAt?: string | null;
   } | null;
+}
+
+export interface HubVariableExtractor {
+  key: string;
+  name: string;
+  extends?: string;
+  ruleCount: number;
 }
 
 export interface HubIdentity {
@@ -526,6 +535,35 @@ export const hubApi = {
 
   indexStatus: (identity: Identity) =>
     requestJson<HubIndexStatus>(identity, '/api/hub/indexes'),
+
+  // Chưa có endpoint Hub riêng: đọc danh sách qua quyền Design.
+  // Quyền Hub không đọc được -> caller hiện trạng thái trung tính.
+  variableExtractors: async (
+    identity: Identity,
+  ): Promise<HubVariableExtractor[]> => {
+    const raw = await requestJson<unknown>(
+      identity, '/api/platform-api/variable-extractor-models');
+    const items = (raw as { items?: unknown[] })?.items;
+    if (!Array.isArray(items)) return [];
+    return items.flatMap((item) => {
+      if (!item || typeof item !== 'object') return [];
+      const row = item as Record<string, unknown>;
+      const content = (row.content ?? {}) as Record<string, unknown>;
+      const key = typeof row.key === 'string' ? row.key
+        : typeof content.key === 'string' ? content.key : '';
+      if (!key) return [];
+      const rules = content.variableExtractors ?? row.variableExtractors;
+      const extendsValue = content.extends ?? row.extends;
+      return [{
+        key,
+        name: typeof row.name === 'string' ? row.name
+          : typeof content.name === 'string' ? content.name : key,
+        extends: typeof extendsValue === 'string'
+          ? extendsValue : undefined,
+        ruleCount: Array.isArray(rules) ? rules.length : 0,
+      }];
+    });
+  },
 
   indexRebuild: (identity: Identity) =>
     requestJson<{ id: string; status: string;

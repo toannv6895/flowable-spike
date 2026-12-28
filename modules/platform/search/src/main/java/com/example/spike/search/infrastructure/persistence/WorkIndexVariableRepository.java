@@ -1,6 +1,7 @@
 package com.example.spike.search.infrastructure.persistence;
 
 import java.util.Collection;
+import java.util.List;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -31,6 +32,27 @@ public interface WorkIndexVariableRepository
                              @Param("type") String itemType,
                              @Param("item") String itemId,
                              @Param("names") Collection<String> names);
+
+    /** Model-extractor scrub: drop one definition's rows of an item. */
+    @Modifying
+    @Query("delete from WorkIndexVariableEntity e"
+            + " where e.tenantId = :tenant and e.itemType = :type"
+            + " and e.itemId = :item"
+            + " and e.extractorKey = :extractorKey")
+    int deleteByItemAndExtractorKey(
+            @Param("tenant") String tenantId,
+            @Param("type") String itemType,
+            @Param("item") String itemId,
+            @Param("extractorKey") String extractorKey);
+
+    /** All variable/custom rows of one item (scrub precision). */
+    List<WorkIndexVariableEntity>
+            findByTenantIdAndItemTypeAndItemId(
+                    String tenantId, String itemType, String itemId);
+
+    /** Rows one extractor definition stamped (QA D1 scrub). */
+    List<WorkIndexVariableEntity> findByTenantIdAndExtractorKey(
+            String tenantId, String extractorKey);
 
     /** Orphan purge: variable rows whose item row is gone. */
     @Modifying

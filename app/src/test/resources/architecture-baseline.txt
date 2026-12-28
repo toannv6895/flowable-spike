@@ -1,3 +1,20 @@
+# Variable extractor QA fix 2026-12-27 (D5 credential guard):
+# parser in search reuses security.api.ModelContentGuard over the
+# whole definition content (unknown fields included) instead of
+# duplicating the guard; edge search->security 4->5, cross
+# 1395->1396. Exact, no buffer. Architect review at QA gate.
+# Variable extractor 2026-12-27 (PLAN-20261227 D1/D5/D9, integrator
+# review): definition service in search, design composes it through
+# the new search.api.VariableExtractorDefinitions port (design-only
+# consumer, PORT_CONSUMERS), transform runs on expression.api
+# contracts only. New edges design->search=2 (package + reference
+# scanner), search->expression=9 (ExtractorTransform api types),
+# search->engineshared 3->4 (controller EngineAccess), cross
+# 1383->1395, moduleEdges 235->237, kernelImports 152->153
+# (controller ApiHeaders), apiSurfaceSearch 3/0->4/2 framework
+# 0->2 (new port + SearchItems custom-field constructors, Jackson
+# in the port like ActionDefinitions), apiSurfaceDesign members
+# 46->47 (VARIABLE_EXTRACTOR model type). Exact, no buffer.
 # Merge-all integrator 2026-12-25 20:57: exact re-measure after merging allocation/approval/ledger/graph/schedule/marketplace/templates/report/grid; modules 44->47 (ledger/datagraph/schedule), cross 1383, edges 235, kernel 152. No buffer.
 # Vertical1 2026-12-25: hop nhat main+allocation+approval, module 44,
 # allocation->recordstore 4->6 (RecordStore/MovementApi cho consume
@@ -623,8 +640,8 @@
 # kernelImports +1 (ApiHeaders), apiSurfaceDesign +1 (model type
 # Bao cao), apiSurfaceReport tripwire tu dau. Exact, no buffer.
 metric.modules=47
-metric.crossModuleImports=1383
-metric.moduleEdges=235
+metric.crossModuleImports=1396
+metric.moduleEdges=237
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
 metric.nonApiCrossPairs=9
@@ -632,7 +649,7 @@ metric.tierViolationPairs=0
 metric.tierViolationEdges=0
 metric.domainFrameworkImports=11
 metric.apiOwnInfrastructureImports=0
-metric.kernelImports=152
+metric.kernelImports=153
 metric.kernelClasses=7
 metric.kernelPublicMembers=43
 metric.apiSurfaceContentClasses=12
@@ -668,7 +685,7 @@ metric.apiSurfaceOrgClasses=4
 metric.apiSurfaceOrgPublicMembers=32
 metric.frameworkApiOrg=2
 metric.apiSurfaceDesignClasses=13
-metric.apiSurfaceDesignPublicMembers=46
+metric.apiSurfaceDesignPublicMembers=47
 metric.frameworkApiDesign=6
 metric.apiSurfaceUsermodelClasses=0
 metric.apiSurfaceUsermodelPublicMembers=0
@@ -688,9 +705,9 @@ metric.frameworkApiQuery=3
 metric.apiSurfaceDecisionserviceClasses=3
 metric.apiSurfaceDecisionservicePublicMembers=3
 metric.frameworkApiDecisionservice=2
-metric.apiSurfaceSearchClasses=3
-metric.apiSurfaceSearchPublicMembers=0
-metric.frameworkApiSearch=0
+metric.apiSurfaceSearchClasses=4
+metric.apiSurfaceSearchPublicMembers=2
+metric.frameworkApiSearch=2
 metric.apiSurfaceNotificationClasses=8
 metric.apiSurfaceNotificationPublicMembers=24
 metric.frameworkApiNotification=2
@@ -823,6 +840,7 @@ edge.design->page=4
 edge.design->query=2
 edge.design->recordstore=6
 edge.design->report=2
+edge.design->search=2
 edge.design->security=6
 edge.design->serviceregistry=3
 edge.design->sla=2
@@ -921,10 +939,11 @@ edge.report->web=2
 edge.schedule->security=4
 edge.search->assignment=1
 edge.search->content=2
-edge.search->engineshared=3
+edge.search->engineshared=4
+edge.search->expression=9
 edge.search->form=1
 edge.search->identity=1
-edge.search->security=4
+edge.search->security=5
 edge.search->web=2
 edge.security->assignment=3
 edge.security->audit=10

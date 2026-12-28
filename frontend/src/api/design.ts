@@ -13,7 +13,7 @@ export type ModelType =
   | 'masterData' | 'sla' | 'bpmn' | 'cmmn' | 'dmn' | 'event' | 'channel'
   | 'document' | 'template' | 'action' | 'query' | 'security' | 'sequence'
   | 'dashboardComponent' | 'notification' | 'decisionService'
-  | 'user' | 'businessApi' | 'test' | 'report';
+  | 'user' | 'businessApi' | 'test' | 'report' | 'variableExtractor';
 
 export const MODEL_TYPES: { type: ModelType; label: string }[] = [
   { type: 'form', get label() { return tr('common.form'); } },
@@ -41,6 +41,8 @@ export const MODEL_TYPES: { type: ModelType; label: string }[] = [
   { type: 'businessApi', get label() { return tr('api.businessApi'); } },
   { type: 'test', get label() { return tr('api.testModel'); } },
   { type: 'report', get label() { return tr('api.report'); } },
+  { type: 'variableExtractor',
+    get label() { return tr('api.variableExtractor'); } },
 ];
 
 export interface DesignWorkspace {

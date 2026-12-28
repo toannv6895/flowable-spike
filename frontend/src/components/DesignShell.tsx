@@ -43,6 +43,7 @@ import { DecisionServiceModelEditor } from './modeltypes/DecisionServiceModelEdi
 import { UserModelEditor } from './modeltypes/UserModelEditor';
 import { BusinessApiModelEditor } from './modeltypes/BusinessApiModelEditor';
 import { TestModelEditor } from './modeltypes/TestModelEditor';
+import { VariableExtractorModelEditor } from './modeltypes/VariableExtractorModelEditor';
 import { modelTypesApi } from './modeltypes/api';
 import { defaultContent } from './modeltypes/logic';
 import { eventApi } from './eventregistry/api';
@@ -58,7 +59,7 @@ import {
   ThunderboltOutlined, UnorderedListOutlined, ApartmentOutlined,
   FileTextOutlined, SnippetsOutlined, NumberOutlined,
   InfoCircleOutlined, BarChartOutlined, BellOutlined, SwapOutlined,
-  UserOutlined, ExperimentOutlined,
+  UserOutlined, ExperimentOutlined, FilterOutlined,
   DownloadOutlined, UploadOutlined, StopOutlined, FilePdfOutlined,
 } from '@ant-design/icons';
 import {
@@ -105,6 +106,7 @@ const TYPE_ICON: Record<string, React.ReactNode> = {
   businessApi: <ApiOutlined />,
   test: <ExperimentOutlined />,
   report: <FilePdfOutlined />,
+  variableExtractor: <FilterOutlined />,
 };
 
 const FormSpikePanel = lazy(() =>
@@ -174,7 +176,7 @@ const CREATE_TYPE_GROUPS: { labelKey: string; types: ModelType[] }[] = [
     types: ['service', 'event', 'channel', 'businessApi', 'decisionService',
       'notification', 'action', 'query'] },
   { labelKey: 'design.groupOther',
-    types: ['security', 'sequence', 'user', 'test'] },
+    types: ['security', 'sequence', 'user', 'test', 'variableExtractor'] },
 ];
 
 const TYPE_LABEL = {
@@ -1741,7 +1743,7 @@ const DEFINITION_VERSION_TYPES = new Set([
   'bpmn', 'cmmn', 'dmn', 'form', 'page', 'document', 'template',
   'action', 'query', 'security', 'sequence', 'sla', 'service',
   'dashboardComponent', 'notification', 'decisionService',
-  'user', 'businessApi', 'test',
+  'user', 'businessApi', 'test', 'variableExtractor',
 ]);
 
 /**
@@ -2028,6 +2030,13 @@ function ModelEditor({ identity, model, onDirtyChange, models, onOpenModel, acti
           saveTabId={`${model.type}/${model.key}`}
           onDirtyChange={onDirtyChange} />
       );
+    case 'variableExtractor':
+      return (
+        <VariableExtractorModelEditor identity={identity}
+          modelKey={model.refKey} modelName={model.name}
+          saveTabId={`${model.type}/${model.key}`}
+          onDirtyChange={onDirtyChange} />
+      );
     case 'dataDictionary':
       return <DataDictionaryPanel identity={identity} saveTabId={`${model.type}/${model.key}`} saveLabel={model.name} onDirtyChange={onDirtyChange} />;
     case 'dataObject':
@@ -2289,7 +2298,8 @@ async function createUnderlyingDefinition(
       || type === 'security' || type === 'sequence'
       || type === 'dashboardComponent' || type === 'notification'
       || type === 'decisionService' || type === 'user'
-      || type === 'businessApi' || type === 'test') {
+      || type === 'businessApi' || type === 'test'
+      || type === 'variableExtractor') {
       await modelTypesApi.deploy(
         identity, type, key, defaultContent(type, key, name));
     } else if (type === 'event') {

@@ -698,7 +698,7 @@ class ArchitectureRatchetTest {
                     Set.of("security", "recordstore")),
             Map.entry("com.example.spike.security.api.ModelContentGuard",
                     Set.of("security", "decisionservice", "notification",
-                            "dashboard", "design")),
+                            "dashboard", "design", "search")),
             Map.entry("com.example.spike.org.api.OrgProfileSync",
                     Set.of("org", "identity")),
             // Hub RBAC lat2: recordstore SubjectAttributes provider
@@ -840,6 +840,11 @@ class ArchitectureRatchetTest {
                     Set.of("search", "hub")),
             Map.entry("com.example.spike.search.api.SearchItems",
                     Set.of("search", "query")),
+            // Variable extractor (PLAN-20261227 B9/B10): definition
+            // door for package composition + where-used, design only.
+            Map.entry("com.example.spike.search.api"
+                            + ".VariableExtractorDefinitions",
+                    Set.of("search", "design")),
             Map.entry("com.example.spike.query.api.QueryExecution",
                     Set.of("query", "page")),
             Map.entry("com.example.spike.history.api.DecisionAudit",

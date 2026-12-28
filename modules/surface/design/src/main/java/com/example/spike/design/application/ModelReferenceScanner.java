@@ -15,6 +15,7 @@ import com.example.spike.design.api.ModelTypes;
 import com.example.spike.design.api.VersionedModelReadContribution;
 import com.example.spike.design.api.VersionedModelReadContribution.VersionedRow;
 import com.example.spike.sla.api.SlaDefinitions;
+import com.example.spike.search.api.VariableExtractorDefinitions;
 import org.springframework.stereotype.Component;
 
 /**
@@ -38,6 +39,7 @@ public class ModelReferenceScanner implements ModelReferences {
     private final PageDefinitions pageDefinitions;
     private final DashboardReferenceRows dashboards;
     private final SlaDefinitions slaDefinitions;
+    private final VariableExtractorDefinitions variableExtractors;
     private final Map<String, VersionedModelReadContribution> versioned;
 
     public ModelReferenceScanner(DesignModelRepository designModels,
@@ -46,6 +48,8 @@ public class ModelReferenceScanner implements ModelReferences {
                                  PageDefinitions pageDefinitions,
                                  DashboardReferenceRows dashboards,
                                  SlaDefinitions slaDefinitions,
+                                 VariableExtractorDefinitions
+                                         variableExtractors,
                                  List<VersionedModelReadContribution>
                                          contributions) {
         this.designModels = designModels;
@@ -54,6 +58,7 @@ public class ModelReferenceScanner implements ModelReferences {
         this.pageDefinitions = pageDefinitions;
         this.dashboards = dashboards;
         this.slaDefinitions = slaDefinitions;
+        this.variableExtractors = variableExtractors;
         // Hard type set (step 6b B2): a missing or duplicated
         // contribution is a wiring error and fails startup instead
         // of silently dropping a model type from reference scans.
@@ -153,6 +158,23 @@ public class ModelReferenceScanner implements ModelReferences {
                 .rows(tenant)) {
             if (contains(row.definitionJson(), quoted)) {
                 String label = "sla/" + row.key();
+                found.put(label, label);
+            }
+        }
+        // Variable extractor definitions (B10): scopeDefinitionKey
+        // references a bpmn/cmmn definition key as a quoted string,
+        // so the same text match finds where-used. Informational
+        // only: no delete guard consults this scanner for
+        // bpmn/cmmn, so a referenced process stays deletable.
+        for (VariableExtractorDefinitions.DefinitionRow row
+                : variableExtractors.rows(tenant)) {
+            if (ModelTypes.VARIABLE_EXTRACTOR.equals(ownType)
+                    && row.key().equals(key)) {
+                continue;
+            }
+            if (contains(row.contentJson(), quoted)) {
+                String label = ModelTypes.VARIABLE_EXTRACTOR + "/"
+                        + row.key();
                 found.put(label, label);
             }
         }

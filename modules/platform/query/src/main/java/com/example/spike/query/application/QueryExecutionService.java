@@ -272,6 +272,14 @@ public class QueryExecutionService implements QueryExecution {
                 : item.endTime().toString());
         row.put("tenantId", item.tenantId());
         row.put("variables", new LinkedHashMap<>(item.variables()));
+        // Model-extractor custom fields (B8): {value, analyzer}
+        // maps + analyzer view, the shape BoolQueryEvaluator reads
+        // for variables.<field> matching.
+        Map<String, Object> customFields = new LinkedHashMap<>();
+        item.customFields().forEach((field, value) ->
+                customFields.put(field, new LinkedHashMap<>(value)));
+        row.put("customFields", customFields);
+        row.put("analyzers", new LinkedHashMap<>(item.analyzers()));
         return row;
     }
 

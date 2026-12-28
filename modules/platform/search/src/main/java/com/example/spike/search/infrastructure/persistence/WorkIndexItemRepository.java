@@ -16,6 +16,10 @@ public interface WorkIndexItemRepository
 
     List<WorkIndexItemEntity> findByTenantId(String tenantId);
 
+    /** Parent lookup for inheriting tasks (ids are engine-unique). */
+    List<WorkIndexItemEntity> findByTenantIdAndItemId(
+            String tenantId, String itemId);
+
     List<WorkIndexItemEntity> findByTenantIdAndItemType(
             String tenantId, String itemType);
 
