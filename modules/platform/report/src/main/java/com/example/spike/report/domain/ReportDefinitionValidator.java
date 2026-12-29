@@ -1572,8 +1572,14 @@ public final class ReportDefinitionValidator {
             return;
         }
         checkUnknownKeys(ctx, props,
-                Set.of("sizing", "alignH", "alignV", "altText"),
+                Set.of("sizing", "alignH", "alignV", "altText", "fit"),
                 path + ".image", "REPORT_IMAGE_PROPS");
+        String fit = str(props.get("fit"));
+        if (fit != null && !Set.of("CONTAIN", "FILL", "CLIP")
+                .contains(fit)) {
+            ctx.error("REPORT_IMAGE_PROPS", path + ".image.fit",
+                    "Cách vừa khung ảnh không thuộc danh sách cho phép");
+        }
         String sizing = str(props.get("sizing"));
         if (sizing != null && !Set.of("FIT", "FIT_PROPORTIONAL",
                 "STRETCH", "CLIP").contains(sizing)) {

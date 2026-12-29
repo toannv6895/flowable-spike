@@ -483,23 +483,6 @@
         "chart": {
           "$ref": "#/$defs/chart"
         },
-        "image": {
-          "additionalProperties": false,
-          "properties": {
-            "fit": {
-              "enum": [
-                "CONTAIN",
-                "FILL",
-                "CLIP"
-              ]
-            },
-            "altText": {
-              "maxLength": 200,
-              "type": "string"
-            }
-          },
-          "type": "object"
-        },
         "bookmark": {
           "$ref": "#/$defs/bookmark"
         },
@@ -551,6 +534,7 @@
         "alignH": { "default": "CENTER", "enum": ["LEFT", "CENTER", "RIGHT"] },
         "alignV": { "default": "MIDDLE", "enum": ["TOP", "MIDDLE", "BOTTOM"] },
         "altText": { "maxLength": 300, "type": "string" },
+        "fit": { "enum": ["CONTAIN", "FILL", "CLIP"] },
         "sizing": {
           "default": "FIT_PROPORTIONAL",
           "enum": ["FIT", "FIT_PROPORTIONAL", "STRETCH", "CLIP"]

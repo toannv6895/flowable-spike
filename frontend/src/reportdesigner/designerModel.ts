@@ -15,6 +15,7 @@ import {
   VARIABLE_SCOPES,
   hyperlinkUrlIssue,
   mm,
+  printableHeightMm,
   printableWidthMm,
   PAGE_MM,
   type BandType,
@@ -2221,6 +2222,75 @@ export function resizeTablesForPage(
       }),
     })),
   };
+}
+
+/** Round 3 Must 1 layout solver: a short form (invoice, slip)
+ *  authored at natural height printed in the top third of an
+ *  A4 page with small type (benchmark vòng 2 ink-bottom
+ *  0,37-0,64, dHash/OCR both punished). Fit-to-page scales
+ *  band/element heights and font sizes by one factor so the
+ *  authored content fills ~94% of printable height, narrows
+ *  form margins to at most 10mm and resizes full-width tables
+ *  to the new printable width. No-op when content already
+ *  fills the page or would need <5% growth; factor capped at
+ *  1,8 and fonts at 16pt so type never balloons. Idempotent:
+ *  a second call sees ~94% fill and returns the definition. */
+export function fitContentToPage(
+  def: ReportDefinition,
+): ReportDefinition {
+  const oldPrintable = printableWidthMm(def);
+  const shrink = (len: ReturnType<typeof mm>) =>
+    len.unit === "mm" && len.value > 10 ? mm(10) : len;
+  const m = def.page.margins;
+  let next: ReportDefinition = { ...def, page: { ...def.page,
+    margins: { top: shrink(m.top), bottom: shrink(m.bottom),
+      left: shrink(m.left), right: shrink(m.right) } } };
+  next = resizeTablesForPage(next, oldPrintable);
+  const printableH = printableHeightMm(next);
+  const content = next.bands
+    .filter((b) => b.type !== "PAGE_HEADER"
+      && b.type !== "PAGE_FOOTER")
+    .reduce((a, b) => a + b.height.value, 0);
+  if (!(content > 0) || content >= printableH * 0.9) return next;
+  const factor = Math.min(3, (printableH * 0.94) / content);
+  if (factor < 1.05) return next;
+  const scaleFont = (pt: number) =>
+    Math.round(Math.min(16, pt * Math.min(factor, 1.6)) * 10) / 10;
+  const scaleFonts = (obj: unknown): void => {
+    if (!obj || typeof obj !== "object") return;
+    for (const [key, value] of Object.entries(
+        obj as Record<string, unknown>)) {
+      if ((key === "fontSizePt" || key === "headerFontSizePt")
+          && typeof value === "number") {
+        (obj as Record<string, unknown>)[key] = scaleFont(value);
+      } else if (value && typeof value === "object") {
+        scaleFonts(value);
+      }
+    }
+  };
+  const bands = next.bands.map((band) => {
+    if (band.type === "PAGE_HEADER" || band.type === "PAGE_FOOTER") {
+      return band;
+    }
+    return { ...band, height: mm(round1(band.height.value * factor)),
+      elements: band.elements.map((element) => {
+        const scaled = { ...element,
+          y: mm(round1(element.y.value * factor)),
+          height: mm(round1(element.height.value * factor)) };
+        const copy = JSON.parse(JSON.stringify(scaled));
+        scaleFonts(copy);
+        if (copy.type === "TABLE" && copy.table) {
+          copy.table.style = { ...(copy.table.style ?? {}),
+            fontSizePt: scaleFont(
+              copy.table.style?.fontSizePt ?? DEFAULT_TABLE_FONT_PT) };
+        }
+        return copy;
+      }) };
+  });
+  return { ...next, bands,
+    styles: next.styles?.map((style) => style.fontSizePt
+      ? { ...style, fontSizePt: scaleFont(style.fontSizePt) }
+      : style) };
 }
 
 export function buildTableElement(

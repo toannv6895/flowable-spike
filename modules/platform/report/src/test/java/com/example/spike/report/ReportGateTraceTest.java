@@ -480,7 +480,7 @@ class ReportGateTraceTest {
             }
             String jrxml = new ReportJrxmlService()
                     .exportJrxml(def).jrxml();
-            assertTrue(jrxml.contains("DejaVu Serif"),
+            assertTrue(jrxml.contains("Report Serif"),
                     engine + " JRXML font family: " + jrxml);
         }
         Map<String, Object> bad = masterDef("FLATTEN");

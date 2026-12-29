@@ -37,7 +37,7 @@ import {
   previewExpression, removeBand,
   setPagelessEnabled,
   removeElements, removeTotal, resetElementStyle, resizeElement,
-  resizeTablesForPage,
+  fitContentToPage, resizeTablesForPage,
   effectiveGroupPageBreakPolicy, normalizedFooterExpression,
   patchVariable, sampleValue, withColumnExpression,
   CHART_SERIES_COLORS, draftBlockingIssues, isIndexLikeField,
@@ -7462,6 +7462,14 @@ export default function ReportDesigner({
             { value: "WIDE", label: t('reportDesigner.marginWide') },
             { value: "CUSTOM", label: t('reportDesigner.marginCustom'), disabled: true },
           ]} />
+        {propRow(t('reportDesigner.fitToPage'), (
+          <Button size="small" disabled={locked}
+            aria-label={t('reportDesigner.fitToPage')}
+            onClick={() => emit(fitContentToPage(value))}>
+            {t('reportDesigner.fitToPage')}
+          </Button>
+        ), undefined,
+        { id: "layout.fit-to-page", changed: false })}
         <PropSection id="page-margins" sub searching={searching} query={propQuery} mode={propMode}
           title={t('reportDesigner.marginsMm')}>
         <div className="rd-grid2 rd-margin-grid"

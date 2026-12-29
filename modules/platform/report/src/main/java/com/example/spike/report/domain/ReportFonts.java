@@ -58,7 +58,14 @@ public final class ReportFonts {
      *  Unregistered input lowers to the default set; rejecting
      *  it is the validator's fail-closed job, this is only the
      *  last-resort guard for already-stored definitions. */
+    private static final Set<String> SETS = Set.of(DEFAULT,
+            "Report Mono", "Report Serif", "Report Sans Condensed",
+            "Report Serif Condensed", "Report CJK");
+
     public static String resolve(String family) {
+        if (family != null && SETS.contains(family)) {
+            return family;
+        }
         if (!isRegistered(family)) {
             return DEFAULT;
         }
@@ -124,6 +131,9 @@ public final class ReportFonts {
     /** First registered of the candidates, else default. */
     public static String resolve(String... candidates) {
         for (String candidate : candidates) {
+            if (candidate != null && SETS.contains(candidate)) {
+                return candidate;
+            }
             if (isRegistered(candidate)) {
                 return resolve(candidate);
             }
