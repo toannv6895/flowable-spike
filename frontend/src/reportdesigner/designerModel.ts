@@ -2102,6 +2102,9 @@ export type TableWizardConfig = {
   sortDirection?: "ASC" | "DESC";
   totals: TotalSpec[];
   repeatHeader?: boolean;
+  /** Wizard STT toggle (paired C3: rowNumber existed in schema
+   * but the wizard never exposed it, STT stayed empty). */
+  rowNumber?: boolean;
   /** Wizard style step; absent keeps the authored table style. */
   stylePreset?: TableStylePresetKey;
 };
@@ -2862,7 +2865,10 @@ export function applyTableWizard(
       emptyDetailRow: prev.emptyDetailRow,
       columnGroups: prev.columnGroups,
       style: prev.style ?? table.table!.style,
-      rowNumber: prev.rowNumber ?? table.table!.rowNumber,
+      rowNumber: config.rowNumber == null
+        ? prev.rowNumber ?? table.table!.rowNumber
+        : { scope: "REPORT" as const, label: "STT", widthMm: 10,
+            ...prev.rowNumber, enabled: config.rowNumber },
       rows: prev.rows,
       repeatHeader: repeat,
       // NONE is a deliberate header policy the boolean toggle
@@ -2927,6 +2933,12 @@ export function applyTableWizard(
         style: applyTableStylePreset(
           table.table.style, config.stylePreset) };
     }
+  }
+  if (!existingTable?.table && config.rowNumber != null
+      && table.table) {
+    table.table = { ...table.table, rowNumber: {
+      scope: "REPORT" as const, label: "STT", widthMm: 10,
+      ...table.table.rowNumber, enabled: config.rowNumber } };
   }
   if (!existingTable?.table && config.stylePreset && table.table) {
     table.table = { ...table.table,
