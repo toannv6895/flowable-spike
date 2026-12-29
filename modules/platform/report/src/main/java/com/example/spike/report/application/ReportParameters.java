@@ -30,7 +30,10 @@ public final class ReportParameters {
             Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$");
     private static final Set<String> TYPES = Set.of(
             "STRING", "NUMBER", "BOOLEAN", "DATE", "DATETIME",
-            "ENUM", "RECORD_REF", "IMAGE_REF");
+            "ENUM", "RECORD_REF", "IMAGE_REF", "DATE_RANGE");
+    private static final Set<String> MULTI_TYPES = Set.of(
+            "ENUM", "STRING", "NUMBER", "RECORD_REF");
+    private static final int MAX_MULTI_VALUES = 100;
     private static final Set<String> SYSTEM_KEYS = Set.of(
             "REPORT_PARAMETERS_MAP", "JASPER_REPORTS_CONTEXT",
             "JASPER_REPORT", "REPORT_CONNECTION", "REPORT_MAX_COUNT",
@@ -104,10 +107,141 @@ public final class ReportParameters {
                 }
                 continue;
             }
-            bound.put(key, coerce(key, String.valueOf(
-                    parameter.get("type")), value, parameter));
+            Object coerced = coerceValue(key, parameter, value);
+            if (Boolean.TRUE.equals(parameter.get("required"))
+                    && coerced instanceof List<?> list
+                    && (list.isEmpty() || list.stream()
+                            .allMatch(item -> item == null))) {
+                throw new Refused("Thiếu tham số bắt buộc: " + key);
+            }
+            bound.put(key, coerced);
         }
+        validateCascade(byKey, bound);
         return bound;
+    }
+
+    /**
+     * Multi-select binds a list of coerced scalars, DATE_RANGE a
+     * two-element [from, to] list (null = open bound); both keep
+     * the same fail-closed rules as ReportParameterPolicy so the
+     * renderer re-bind can never widen what the policy accepted.
+     */
+    private static Object coerceValue(String key,
+                                      Map<String, Object> parameter,
+                                      Object value) {
+        String type = String.valueOf(parameter.get("type"));
+        boolean multi = Boolean.TRUE.equals(
+                parameter.get("multiValue"));
+        if ("DATE_RANGE".equals(type)) {
+            if (multi) {
+                throw new Refused(
+                        "Tham số khoảng ngày không chọn nhiều: "
+                                + key);
+            }
+            try {
+                return com.example.spike.report.domain
+                        .ReportParameterPolicy.dateRange(key, value);
+            } catch (com.example.spike.report.domain
+                    .ReportParameterPolicy.InvalidParameter e) {
+                throw new Refused(e.getMessage());
+            }
+        }
+        if (!multi) {
+            return coerce(key, type, value, parameter);
+        }
+        if (!MULTI_TYPES.contains(type)) {
+            throw new Refused(
+                    "Kiểu tham số không chọn nhiều được: " + key);
+        }
+        if (!(value instanceof List<?> list)) {
+            throw new Refused(
+                    "Tham số chọn nhiều cần danh sách: " + key);
+        }
+        if (list.size() > MAX_MULTI_VALUES) {
+            throw new Refused("Tham số chọn nhiều quá "
+                    + MAX_MULTI_VALUES + " giá trị: " + key);
+        }
+        List<Object> out = new java.util.ArrayList<>();
+        Set<String> seen = new java.util.LinkedHashSet<>();
+        for (Object item : list) {
+            if (item == null) {
+                throw new Refused(
+                        "Giá trị tham số không hợp lệ: " + key);
+            }
+            Object coerced = coerce(key, type, item, parameter);
+            if (seen.add(com.example.spike.report.domain
+                    .ReportAggregateMath.canonical(coerced))) {
+                out.add(coerced);
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    /** Cascade re-check at the renderer gate (see policy). */
+    private static void validateCascade(
+            Map<String, Map<String, Object>> declared,
+            Map<String, Object> bound) {
+        for (Map.Entry<String, Map<String, Object>> entry
+                : declared.entrySet()) {
+            String key = entry.getKey();
+            Object dependsOn = entry.getValue().get("dependsOn");
+            if (dependsOn == null || !bound.containsKey(key)) {
+                continue;
+            }
+            String parentKey = String.valueOf(dependsOn);
+            if (!declared.containsKey(parentKey)
+                    || parentKey.equals(key)
+                    || !bound.containsKey(parentKey)) {
+                throw new Refused(
+                        "Tham số phụ thuộc không hợp lệ: " + key);
+            }
+            Set<String> parentValues =
+                    new java.util.LinkedHashSet<>();
+            Object parent = bound.get(parentKey);
+            if (parent instanceof List<?> list) {
+                list.forEach(item -> parentValues.add(
+                        com.example.spike.report.domain
+                                .ReportAggregateMath
+                                .canonical(item)));
+            } else {
+                parentValues.add(com.example.spike.report.domain
+                        .ReportAggregateMath.canonical(parent));
+            }
+            List<Object> childValues = bound.get(key)
+                    instanceof List<?> list
+                    ? new java.util.ArrayList<>(list)
+                    : List.of(bound.get(key));
+            Object optionsRaw = entry.getValue().get("options");
+            if (!(optionsRaw instanceof List<?> options)
+                    || options.isEmpty()) {
+                throw new Refused(
+                        "Tham số phụ thuộc chưa khai lựa chọn: "
+                                + key);
+            }
+            for (Object child : childValues) {
+                boolean allowed = options.stream().anyMatch(item ->
+                        item instanceof Map<?, ?> option
+                                && com.example.spike.report.domain
+                                        .ReportAggregateMath
+                                        .canonical(option.get("value"))
+                                        .equals(com.example.spike
+                                                .report.domain
+                                                .ReportAggregateMath
+                                                .canonical(child))
+                                && option.get("parentValue") != null
+                                && parentValues.contains(
+                                        com.example.spike.report
+                                                .domain
+                                                .ReportAggregateMath
+                                                .canonical(option.get(
+                                                        "parentValue"))));
+                if (!allowed) {
+                    throw new Refused("Giá trị tham số " + key
+                            + " không thuộc lựa chọn của "
+                            + parentKey);
+                }
+            }
+        }
     }
 
     private static Object coerce(String key, String type, Object value,

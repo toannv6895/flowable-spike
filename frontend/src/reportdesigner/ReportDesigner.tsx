@@ -68,6 +68,11 @@ import { hyperlinkUrlIssue } from "./reportTypes";
 import { TableWizard } from "./TableWizard";
 import { TableSemanticsPanel } from "./TableSemanticsPanel";
 import PagelessViewer from "./PagelessViewer";
+import {
+  applyParameterChange, initialParameterValues,
+  isParameterMissing, parameterSubmitValues,
+  visibleParameterOptions,
+} from "./parameterLogic";
 import { StyleBookmarkPanel } from "./StyleBookmarkPanel";
 import { PropSection } from "./PropSection";
 import {
@@ -266,10 +271,17 @@ function footerSample(def: ReportDefinition, column: {
     const value = evalRowValue(arg, record);
     return typeof value === "number" ? value : 0;
   });
+  const mean = values.reduce((a, b) => a + b, 0) / values.length;
+  const variance = values.reduce(
+    (acc, v) => acc + (v - mean) ** 2, 0) / values.length;
   const value = expr.function === "SUM" ? values.reduce((a, b) => a + b, 0)
-    : expr.function === "AVERAGE"
-      ? values.reduce((a, b) => a + b, 0) / values.length
-      : expr.function === "MIN" ? Math.min(...values) : Math.max(...values);
+    : expr.function === "AVERAGE" ? mean
+      : expr.function === "MIN" ? Math.min(...values)
+        : expr.function === "DISTINCT_COUNT"
+          ? new Set(values).size
+          : expr.function === "VARIANCE" ? variance
+            : expr.function === "STDDEV" ? Math.sqrt(variance)
+              : Math.max(...values);
   return new Intl.NumberFormat(def.locale, { maximumFractionDigits: 2 })
     .format(value);
 }
@@ -425,8 +437,7 @@ export default function ReportDesigner({
     apply: (expr: Expression | undefined) => void;
   } | null>(null);
   const [paramValues, setParamValues] = useState<Record<string, unknown>>(
-    () => Object.fromEntries((value.parameters ?? [])
-      .map((p) => [p.key, p.defaultValue ?? ""])));
+    () => initialParameterValues(value.parameters ?? []));
   const clipboardRef = useRef<ReportElement[]>([]);
   const outlineDragRef = useRef<ElementRef | null>(null);
   const additivePointerRef = useRef<{
@@ -756,7 +767,8 @@ export default function ReportDesigner({
 
   const switchMode = (next: Mode) => {
     setMode(next);
-    if (next === "preview") onPreview?.(value, paramValues);
+    if (next === "preview") onPreview?.(value,
+        parameterSubmitValues(value.parameters ?? [], paramValues));
     // Viewing Pageless must not dirty the definition (QA28-G-3):
     // the viewer derives sections when views.pageless is absent,
     // so no emit here. Enabling the view in its panel is the
@@ -1873,7 +1885,8 @@ export default function ReportDesigner({
       { key: "print", icon: <PrinterOutlined aria-hidden />,
         label: t('reportDesigner.print'),
         onClick: () => { if (!blockedByErrors()) {
-          onPrint(value, paramValues);
+          onPrint(value, parameterSubmitValues(
+            value.parameters ?? [], paramValues));
         } } },
     ] : []),
     ...(onLoadJrxml ? [
@@ -6894,8 +6907,7 @@ export default function ReportDesigner({
   );
 
   const missingParams = (value.parameters ?? []).filter((p) =>
-    p.required && (paramValues[p.key] === ""
-      || paramValues[p.key] == null));
+    isParameterMissing(p, paramValues[p.key]));
 
   // Preview is canvas + the one toolbar: print and the
   // design/preview toggle already live there, so no right panel,
@@ -6910,15 +6922,47 @@ export default function ReportDesigner({
           {(value.parameters ?? []).map((param) => (
             <label key={param.key} className="rd-row rd-row-col">
               <span>{param.label}{param.required ? " *" : ""}</span>
-              {param.options?.length ? (
+              {param.type === "DATE_RANGE" ? (
+                <DatePicker.RangePicker size="small"
+                  className="rd-full" allowEmpty={[true, true]}
+                  aria-label={param.label} format="DD/MM/YYYY"
+                  value={(() => {
+                    const range = paramValues[param.key] as
+                      { from?: string | null;
+                        to?: string | null } | null;
+                    return range?.from || range?.to
+                      ? [range.from ? dayjs(range.from) : null,
+                          range.to ? dayjs(range.to) : null]
+                      : null;
+                  })()}
+                  onChange={(dates) => setParamValues((s) =>
+                    applyParameterChange(value.parameters ?? [],
+                      s, param.key, dates
+                        ? { from: dates[0]
+                              ? dates[0].format("YYYY-MM-DD")
+                              : null,
+                            to: dates[1]
+                              ? dates[1].format("YYYY-MM-DD")
+                              : null }
+                        : null))} />
+              ) : param.options?.length ? (
                 <Select size="small" className="rd-full" allowClear
+                  mode={param.multiValue ? "multiple" : undefined}
                   aria-label={param.label}
-                  value={(paramValues[param.key] as string) || undefined}
-                  options={param.options.map((o) => ({
+                  value={param.multiValue
+                    ? (Array.isArray(paramValues[param.key])
+                        ? (paramValues[param.key] as unknown[])
+                            .map(String) : [])
+                    : (paramValues[param.key] as string)
+                        || undefined}
+                  options={visibleParameterOptions(param,
+                    paramValues).map((o) => ({
                     value: String(o.value), label: o.label,
                   }))}
-                  onChange={(v) => setParamValues(
-                    (s) => ({ ...s, [param.key]: v ?? "" }))} />
+                  onChange={(v) => setParamValues((s) =>
+                    applyParameterChange(value.parameters ?? [],
+                      s, param.key,
+                      param.multiValue ? (v ?? []) : (v ?? "")))} />
               ) : param.type === "DATE" || param.type === "DATETIME" ? (
                 <DatePicker size="small" className="rd-full"
                   placeholder={param.type === "DATE"
@@ -6929,24 +6973,26 @@ export default function ReportDesigner({
                   showTime={param.type === "DATETIME"}
                   value={paramValues[param.key]
                     ? dayjs(String(paramValues[param.key])) : null}
-                  onChange={(date) => setParamValues((s) => ({
-                    ...s,
-                    [param.key]: date
-                      ? date.format(param.type === "DATE"
-                        ? "YYYY-MM-DD" : "YYYY-MM-DDTHH:mm") : "",
-                  }))} />
+                  onChange={(date) => setParamValues((s) =>
+                    applyParameterChange(value.parameters ?? [],
+                      s, param.key, date
+                        ? date.format(param.type === "DATE"
+                            ? "YYYY-MM-DD" : "YYYY-MM-DDTHH:mm")
+                        : ""))} />
               ) : param.type === "BOOLEAN" ? (
                 <Switch size="small" aria-label={param.label}
                   checked={Boolean(paramValues[param.key])}
-                  onChange={(v) => setParamValues(
-                    (s) => ({ ...s, [param.key]: v }))} />
+                  onChange={(v) => setParamValues((s) =>
+                    applyParameterChange(value.parameters ?? [],
+                      s, param.key, v))} />
               ) : (
                 <Input size="small" aria-label={param.label}
                   type={param.type === "NUMBER" || param.type === "MONEY"
                     ? "number" : "text"}
                   value={String(paramValues[param.key] ?? "")}
-                  onChange={(e) => setParamValues(
-                    (s) => ({ ...s, [param.key]: e.target.value }))} />
+                  onChange={(e) => setParamValues((s) =>
+                    applyParameterChange(value.parameters ?? [],
+                      s, param.key, e.target.value))} />
               )}
             </label>
           ))}
@@ -6958,7 +7004,9 @@ export default function ReportDesigner({
           <Button type="primary" block loading={previewLoading}
             disabled={missingParams.length > 0}
             icon={<EyeOutlined aria-hidden />}
-            onClick={() => onPreview?.(value, paramValues)}>
+            onClick={() => onPreview?.(value,
+              parameterSubmitValues(value.parameters ?? [],
+                paramValues))}>
             {t('reportDesigner.apply')}
           </Button>
         </div>
@@ -7243,7 +7291,9 @@ export default function ReportDesigner({
         {mode === "pageless" ? (
           <section className="rd-canvas rd-canvas-pageless" data-ui-gate-dead-area="canvas" data-ui-gate-bottom-inset="28"
             aria-label={t('reportDesigner.pagelessView')}>
-            <PagelessViewer value={value} parameters={paramValues}
+            <PagelessViewer value={value}
+              parameters={parameterSubmitValues(
+                value.parameters ?? [], paramValues)}
               feed={pagelessFeed} />
           </section>
         ) : mode === "preview" ? (
@@ -7257,7 +7307,9 @@ export default function ReportDesigner({
             )}>
               <PreviewPane url={previewUrl} loading={previewLoading}
                 error={previewError}
-                onRetry={() => onPreview?.(value, paramValues)} />
+                onRetry={() => onPreview?.(value,
+                  parameterSubmitValues(value.parameters ?? [],
+                    paramValues))} />
             </Suspense>
           </section>
         ) : canvas}
@@ -7352,7 +7404,9 @@ export default function ReportDesigner({
               if (exportBusy) return;
               setExportBusy(true);
               void Promise.resolve(
-                onExport?.(value, exportFormat, paramValues))
+                onExport?.(value, exportFormat,
+                  parameterSubmitValues(value.parameters ?? [],
+                    paramValues)))
                 .finally(() => {
                   setExportBusy(false);
                   setExportOpen(false);
@@ -7639,12 +7693,15 @@ export default function ReportDesigner({
           .some((p) => p.key === paramDraft.key)
           ? t('reportDesigner.editParameter') : t('reportDesigner.addParameter')}
         okText={t('reportDesigner.saveParameter')} cancelText={t('reportDesigner.cancel')}
-        okButtonProps={{ disabled: !paramDraft?.label.trim()
-          || (paramDraft?.type === "ENUM"
+        okButtonProps={{ disabled: Boolean(!paramDraft?.label.trim()
+          || ((paramDraft?.type === "ENUM" || paramDraft?.dependsOn)
             && (paramDraft.options ?? []).some(
-              (o) => o.value === "" || !o.label.trim()))
-          || (paramDraft?.type === "ENUM"
-            && (paramDraft.options ?? []).length === 0) }}
+              (o) => o.value === "" || !o.label.trim()
+                || (paramDraft.dependsOn
+                  && (o.parentValue === undefined
+                    || o.parentValue === ""))))
+          || ((paramDraft?.type === "ENUM" || paramDraft?.dependsOn)
+            && (paramDraft.options ?? []).length === 0)) }}
         onCancel={() => setParamDraft(null)}
         onOk={() => {
           if (!paramDraft) return;
@@ -7679,24 +7736,84 @@ export default function ReportDesigner({
                   ...paramDraft, type,
                   // ENUM binds only declared options; seed one
                   // row so the closed set is authored, not implied.
-                  options: type === "ENUM"
+                  options: type === "ENUM" || paramDraft.dependsOn
                     ? (paramDraft.options?.length
                         ? paramDraft.options
                         : [{ value: "", label: "" }])
                     : undefined,
+                  multiValue: ["ENUM", "STRING", "NUMBER",
+                      "RECORD_REF"].includes(type)
+                    ? paramDraft.multiValue : undefined,
+                  defaultValue: type === "DATE_RANGE"
+                    ? undefined : paramDraft.defaultValue,
+                  filter: paramDraft.filter
+                    ? { ...paramDraft.filter,
+                        op: paramDraft.multiValue
+                            && ["ENUM", "STRING", "NUMBER",
+                              "RECORD_REF"].includes(type)
+                          ? "IN"
+                          : type === "DATE_RANGE" ? "RANGE"
+                            : ["IN", "RANGE"].includes(
+                                paramDraft.filter.op)
+                              ? "EQ" : paramDraft.filter.op }
+                    : undefined,
                 })} />
             </label>
+            {!paramDraft.multiValue
+              && paramDraft.type !== "DATE_RANGE" && (
             <label className="rd-row">
               <span>{t('reportDesigner.defaultValue')}</span>
               <Input size="small"
                 value={paramDraft.defaultValue == null
+                    || typeof paramDraft.defaultValue === "object"
                   ? "" : String(paramDraft.defaultValue)}
                 onChange={(e) => setParamDraft({
                   ...paramDraft,
                   defaultValue: e.target.value || undefined,
                 })} />
             </label>
-            {paramDraft.type === "ENUM" && (
+            )}
+            {["ENUM", "STRING", "NUMBER", "RECORD_REF"]
+                .includes(paramDraft.type) && (
+              <Checkbox checked={paramDraft.multiValue ?? false}
+                onChange={(e) => setParamDraft({
+                  ...paramDraft,
+                  multiValue: e.target.checked || undefined,
+                  defaultValue: undefined,
+                  filter: paramDraft.filter
+                    ? { ...paramDraft.filter,
+                        op: e.target.checked ? "IN" : "EQ" }
+                    : undefined,
+                })}>
+                {t('reportDesigner.paramMultiValue')}
+              </Checkbox>
+            )}
+            <label className="rd-row">
+              <span>{t('reportDesigner.paramDependsOn')}</span>
+              <Select size="small" allowClear
+                aria-label={t('reportDesigner.paramDependsOn')}
+                placeholder={t('reportDesigner.paramDependsOnNone')}
+                value={paramDraft.dependsOn}
+                options={(value.parameters ?? [])
+                  .filter((p) => p.key !== paramDraft.key)
+                  .map((p) => ({ value: p.key, label: p.label }))}
+                onChange={(dependsOn) => setParamDraft({
+                  ...paramDraft,
+                  dependsOn: dependsOn || undefined,
+                  options: dependsOn
+                    ? (paramDraft.options?.length
+                        ? paramDraft.options
+                        : [{ value: "", label: "",
+                            parentValue: "" }])
+                    : paramDraft.type === "ENUM"
+                      ? (paramDraft.options ?? []).map(
+                          ({ parentValue: _drop, ...rest }) =>
+                            rest)
+                      : undefined,
+                })} />
+            </label>
+            {(paramDraft.type === "ENUM"
+              || paramDraft.dependsOn) && (
               <>
                 <div className="rd-group-title">
                   {t('reportDesigner.paramOptions')}
@@ -7721,6 +7838,19 @@ export default function ReportDesigner({
                           (o, j) => j === i
                             ? { ...o, label: e.target.value } : o),
                       })} />
+                    {paramDraft.dependsOn && (
+                      <Input size="small" className="rd-grow"
+                        aria-label={t('reportDesigner.paramOptionParentValue', [i + 1])}
+                        value={String(option.parentValue ?? "")}
+                        onChange={(e) => setParamDraft({
+                          ...paramDraft,
+                          options: (paramDraft.options ?? []).map(
+                            (o, j) => j === i
+                              ? { ...o,
+                                  parentValue: e.target.value }
+                              : o),
+                        })} />
+                    )}
                     <Button size="small" type="text" danger
                       aria-label={t('reportDesigner.removeParamOption', [i + 1])}
                       icon={<DeleteOutlined aria-hidden />}
@@ -7752,7 +7882,13 @@ export default function ReportDesigner({
                 onChange={(field) => setParamDraft({
                   ...paramDraft,
                   filter: field
-                    ? { field, op: paramDraft.filter?.op ?? "EQ" }
+                    ? { field, op: paramDraft.multiValue ? "IN"
+                        : paramDraft.type === "DATE_RANGE"
+                          ? "RANGE"
+                          : paramDraft.filter?.op
+                              && !["IN", "RANGE"].includes(
+                                paramDraft.filter.op)
+                            ? paramDraft.filter.op : "EQ" }
                     : undefined,
                 })} />
             </label>
@@ -7761,9 +7897,16 @@ export default function ReportDesigner({
                 <span>{t('reportDesigner.paramFilterOp')}</span>
                 <Select size="small"
                   aria-label={t('reportDesigner.paramFilterOp')}
+                  disabled={Boolean(paramDraft.multiValue)
+                    || paramDraft.type === "DATE_RANGE"}
                   value={paramDraft.filter.op}
-                  options={FILTER_OPERATORS.map((op) => ({
-                    value: op, label: op }))}
+                  options={FILTER_OPERATORS
+                    .filter((op) => paramDraft.multiValue
+                      ? op === "IN"
+                      : paramDraft.type === "DATE_RANGE"
+                        ? op === "RANGE"
+                        : op !== "IN" && op !== "RANGE")
+                    .map((op) => ({ value: op, label: op }))}
                   onChange={(op) => setParamDraft({
                     ...paramDraft,
                     filter: { ...paramDraft.filter!, op },

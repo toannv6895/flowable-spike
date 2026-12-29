@@ -47,8 +47,7 @@ public final class ReportFinalTotals {
             String calculation = str(variable.get("calculation"));
             String increment = str(variable.get("incrementScope"));
             if (key == null
-                    || !Set.of("SUM", "COUNT", "AVERAGE", "MIN", "MAX")
-                            .contains(calculation == null ? "" : calculation)
+                    || !ReportAggregateMath.isAggregate(calculation)
                     || !"REPORT".equals(str(variable.get("resetScope")))
                     || !"REPORT".equals(str(variable.get("evaluationTime")))
                     || (increment != null && !"REPORT".equals(increment))
@@ -82,10 +81,8 @@ public final class ReportFinalTotals {
                 out.put(parameterName(key), null);
                 continue;
             }
-            BigDecimal sum = BigDecimal.ZERO;
-            BigDecimal min = null;
-            BigDecimal max = null;
-            long count = 0;
+            java.util.List<Object> values =
+                    new java.util.ArrayList<>();
             for (Map<String, Object> row
                     : rows == null ? List.<Map<String, Object>>of() : rows) {
                 ReportExpressionEvaluator.TypedValue value =
@@ -100,34 +97,10 @@ public final class ReportFinalTotals {
                         || value.value() == null) {
                     continue;
                 }
-                if ("COUNT".equals(
-                        str(variable.get("calculation")))) {
-                    // Jasper COUNT counts non-null expressions of
-                    // any type; requiring Number made COUNT(code)
-                    // denominators silently zero (QA pagination).
-                    count++;
-                    continue;
-                }
-                if (!(value.value() instanceof Number number)) {
-                    continue;
-                }
-                BigDecimal decimal = new BigDecimal(number.toString());
-                sum = sum.add(decimal);
-                count++;
-                min = min == null || decimal.compareTo(min) < 0
-                        ? decimal : min;
-                max = max == null || decimal.compareTo(max) > 0
-                        ? decimal : max;
+                values.add(value.value());
             }
-            BigDecimal result = switch (str(variable.get("calculation"))) {
-                case "COUNT" -> BigDecimal.valueOf(count);
-                case "AVERAGE" -> count == 0 ? null
-                        : sum.divide(BigDecimal.valueOf(count),
-                                MathContext.DECIMAL64);
-                case "MIN" -> min;
-                case "MAX" -> max;
-                default -> sum;
-            };
+            BigDecimal result = ReportAggregateMath.compute(
+                    str(variable.get("calculation")), values);
             out.put(parameterName(key), result);
         }
         return out;

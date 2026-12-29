@@ -1269,6 +1269,9 @@ public final class DynamicJasperReportCompiler {
             case "AVERAGE" -> DJCalculation.AVERAGE;
             case "MIN" -> DJCalculation.LOWEST;
             case "MAX" -> DJCalculation.HIGHEST;
+            case "DISTINCT_COUNT" -> DJCalculation.DISTINCT_COUNT;
+            case "STDDEV" -> DJCalculation.STANDARD_DEVIATION;
+            case "VARIANCE" -> DJCalculation.VARIANCE;
             default -> throw unsupported("hàm tổng hợp "
                     + str(expression.get("function")));
         };

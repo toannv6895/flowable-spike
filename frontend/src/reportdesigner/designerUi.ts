@@ -104,6 +104,9 @@ const AGGREGATION_KEYS: Record<string, ModelMessageKey> = {
   AVERAGE: "reportDesigner.aggregateAverage",
   MIN: "reportDesigner.aggregateMin",
   MAX: "reportDesigner.aggregateMax",
+  DISTINCT_COUNT: "reportDesigner.aggregateDistinctCount",
+  STDDEV: "reportDesigner.aggregateStddev",
+  VARIANCE: "reportDesigner.aggregateVariance",
 };
 
 export function aggregationLabel(type: string): string | undefined {
@@ -163,6 +166,7 @@ const PARAM_TYPE_KEYS: Record<string, ModelMessageKey> = {
   ENUM: "reportDesigner.paramTypeSelect",
   RECORD_REF: "reportDesigner.paramTypeRecordRef",
   IMAGE_REF: "reportDesigner.paramTypeImage",
+  DATE_RANGE: "reportDesigner.paramTypeDateRange",
 };
 
 export function paramTypeLabel(type: string): string | undefined {

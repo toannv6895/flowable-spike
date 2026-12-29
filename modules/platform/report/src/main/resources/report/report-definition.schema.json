@@ -285,7 +285,10 @@
             "COUNT",
             "AVERAGE",
             "MIN",
-            "MAX"
+            "MAX",
+            "DISTINCT_COUNT",
+            "STDDEV",
+            "VARIANCE"
           ]
         },
         "columnField": {
@@ -388,7 +391,9 @@
                   "GT",
                   "GTE",
                   "CONTAINS",
-                  "STARTS_WITH"
+                  "STARTS_WITH",
+                  "IN",
+                  "RANGE"
                 ]
               },
               "parameter": {
@@ -653,6 +658,9 @@
             "AVERAGE",
             "MIN",
             "MAX",
+            "DISTINCT_COUNT",
+            "STDDEV",
+            "VARIANCE",
             "ROUND",
             "ABS",
             "COALESCE",
@@ -1050,7 +1058,9 @@
                 "GT",
                 "GTE",
                 "CONTAINS",
-                "STARTS_WITH"
+                "STARTS_WITH",
+                "IN",
+                "RANGE"
               ]
             }
           },
@@ -1069,12 +1079,27 @@
           "minLength": 1,
           "type": "string"
         },
+        "dependsOn": {
+          "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$",
+          "type": "string"
+        },
+        "multiValue": {
+          "default": false,
+          "type": "boolean"
+        },
         "options": {
           "items": {
             "additionalProperties": false,
             "properties": {
               "label": {
                 "type": "string"
+              },
+              "parentValue": {
+                "type": [
+                  "string",
+                  "number",
+                  "boolean"
+                ]
               },
               "value": {
                 "type": [
@@ -1109,7 +1134,8 @@
             "DATETIME",
             "ENUM",
             "RECORD_REF",
-            "IMAGE_REF"
+            "IMAGE_REF",
+            "DATE_RANGE"
           ]
         }
       },
@@ -1825,6 +1851,9 @@
             "AVERAGE",
             "MIN",
             "MAX",
+            "DISTINCT_COUNT",
+            "STDDEV",
+            "VARIANCE",
             "NONE"
           ]
         },

@@ -165,9 +165,11 @@ export type ContainerProps = {
 };
 
 export type CrosstabAggregation =
-  | "SUM" | "COUNT" | "AVERAGE" | "MIN" | "MAX";
+  | "SUM" | "COUNT" | "AVERAGE" | "MIN" | "MAX"
+  | "DISTINCT_COUNT" | "STDDEV" | "VARIANCE";
 export const CROSSTAB_AGGREGATIONS: CrosstabAggregation[] = [
   "SUM", "COUNT", "AVERAGE", "MIN", "MAX",
+  "DISTINCT_COUNT", "STDDEV", "VARIANCE",
 ];
 
 export type CrosstabProps = {
@@ -629,24 +631,30 @@ export type DatasetField = {
  *  are resolved server-side, never free-form class names. */
 export type ReportParameterType =
   | "STRING" | "NUMBER" | "BOOLEAN" | "DATE" | "DATETIME"
-  | "ENUM" | "RECORD_REF" | "IMAGE_REF";
+  | "ENUM" | "RECORD_REF" | "IMAGE_REF" | "DATE_RANGE";
 
 export const REPORT_PARAMETER_TYPES: ReportParameterType[] = [
   "STRING", "NUMBER", "BOOLEAN", "DATE", "DATETIME",
-  "ENUM", "RECORD_REF", "IMAGE_REF",
+  "ENUM", "RECORD_REF", "IMAGE_REF", "DATE_RANGE",
 ];
 
 export type ParameterOption = {
   value: string | number | boolean;
   label: string;
+  /** Cascade: the parent parameter value this option belongs
+   *  to. Required on every option when the parameter declares
+   *  dependsOn; the server refuses a child value whose option
+   *  belongs to another parent value. */
+  parentValue?: string | number | boolean;
 };
 
 export type FilterOperator =
   | "EQ" | "NE" | "LT" | "LTE" | "GT" | "GTE"
-  | "CONTAINS" | "STARTS_WITH";
+  | "CONTAINS" | "STARTS_WITH" | "IN" | "RANGE";
 
 export const FILTER_OPERATORS: FilterOperator[] = [
   "EQ", "NE", "LT", "LTE", "GT", "GTE", "CONTAINS", "STARTS_WITH",
+  "IN", "RANGE",
 ];
 
 export type ReportParameter = {
@@ -654,10 +662,17 @@ export type ReportParameter = {
   label: string;
   type: ReportParameterType | string;
   required: boolean;
-  defaultValue?: string | number | boolean | null;
+  /** Scalar, a list for multiValue, {from,to} for DATE_RANGE. */
+  defaultValue?: string | number | boolean | null
+    | (string | number | boolean)[]
+    | { from?: string | null; to?: string | null };
   /** ENUM only: the closed value set the server binds against. */
   options?: ParameterOption[];
   sensitive?: boolean;
+  /** Multi-select: binds a list, filters with IN. */
+  multiValue?: boolean;
+  /** Cascade parent parameter key, declared before this one. */
+  dependsOn?: string;
   filter?: { field: string; op: FilterOperator | string };
 };
 
@@ -684,9 +699,11 @@ export type ReportGroup = {
 };
 
 export type VariableCalculation =
-  | "SUM" | "COUNT" | "AVERAGE" | "MIN" | "MAX" | "NONE";
+  | "SUM" | "COUNT" | "AVERAGE" | "MIN" | "MAX"
+  | "DISTINCT_COUNT" | "STDDEV" | "VARIANCE" | "NONE";
 export const VARIABLE_CALCULATIONS: VariableCalculation[] = [
-  "SUM", "COUNT", "AVERAGE", "MIN", "MAX", "NONE",
+  "SUM", "COUNT", "AVERAGE", "MIN", "MAX",
+  "DISTINCT_COUNT", "STDDEV", "VARIANCE", "NONE",
 ];
 
 /** Reset/increment scope (Jasper resetType/incrementType).

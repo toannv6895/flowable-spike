@@ -52,11 +52,17 @@ public final class ReportParameterPolicy {
 
     public static final Set<String> TYPES = Set.of(
             "STRING", "NUMBER", "BOOLEAN", "DATE", "DATETIME",
-            "ENUM", "RECORD_REF", "IMAGE_REF");
+            "ENUM", "RECORD_REF", "IMAGE_REF", "DATE_RANGE");
 
     public static final Set<String> FILTER_OPS = Set.of(
             "EQ", "NE", "LT", "LTE", "GT", "GTE",
-            "CONTAINS", "STARTS_WITH");
+            "CONTAINS", "STARTS_WITH", "IN", "RANGE");
+
+    /** Types that may bind a list of values (multi-select). */
+    public static final Set<String> MULTI_TYPES = Set.of(
+            "ENUM", "STRING", "NUMBER", "RECORD_REF");
+
+    public static final int MAX_MULTI_VALUES = 100;
 
     /** Parameter refused: invalid input, never a permission issue. */
     public static final class InvalidParameter
@@ -119,8 +125,6 @@ public final class ReportParameterPolicy {
             }
         }
         Map<String, Object> values = new LinkedHashMap<>();
-        List<FilterBinding> filters = new ArrayList<>();
-        List<String> masked = new ArrayList<>();
         for (Map.Entry<String, Map<String, Object>> entry
                 : declared.entrySet()) {
             String key = entry.getKey();
@@ -134,8 +138,28 @@ public final class ReportParameterPolicy {
                 }
                 continue;
             }
-            Object coerced = coerce(key, param, raw);
+            Object coerced = coerceValue(key, param, raw);
+            if (Boolean.TRUE.equals(param.get("required"))
+                    && coerced instanceof List<?> list
+                    && (list.isEmpty()
+                            || list.stream().allMatch(
+                                    item -> item == null))) {
+                throw new InvalidParameter(
+                        "Thiếu tham số bắt buộc: " + key);
+            }
             values.put(key, coerced);
+        }
+        validateCascade(declared, values);
+        List<FilterBinding> filters = new ArrayList<>();
+        List<String> masked = new ArrayList<>();
+        for (Map.Entry<String, Map<String, Object>> entry
+                : declared.entrySet()) {
+            String key = entry.getKey();
+            if (!values.containsKey(key)) {
+                continue;
+            }
+            Map<String, Object> param = entry.getValue();
+            Object coerced = values.get(key);
             masked.add(key + "=" + (Boolean.TRUE.equals(
                     param.get("sensitive")) ? "***"
                     : "sha256:" + ReportContentHash
@@ -148,8 +172,8 @@ public final class ReportParameterPolicy {
                             "Toán tử lọc tham số không hợp lệ: "
                                     + key);
                 }
-                filters.add(new FilterBinding(field, op,
-                        queryValue(coerced)));
+                filters.addAll(filterBindings(key, param, field,
+                        op, coerced));
             }
         }
         return new Bound(values, List.copyOf(filters),
@@ -158,6 +182,10 @@ public final class ReportParameterPolicy {
 
     /** Query comparison value: decimals/dates as exact strings. */
     private static Object queryValue(Object coerced) {
+        if (coerced instanceof List<?> list) {
+            return list.stream().map(ReportParameterPolicy::queryValue)
+                    .toList();
+        }
         if (coerced instanceof BigDecimal decimal) {
             return decimal.toPlainString();
         }
@@ -166,6 +194,234 @@ public final class ReportParameterPolicy {
             return coerced.toString();
         }
         return coerced;
+    }
+
+    public static boolean isMulti(Map<String, Object> param) {
+        return Boolean.TRUE.equals(param.get("multiValue"));
+    }
+
+    /**
+     * Filter bindings for one bound parameter. Multi-select must
+     * declare IN and date-range must declare RANGE; a scalar must
+     * declare neither — a mismatched declaration fails closed
+     * instead of silently filtering by the wrong operator. An
+     * empty multi-select restricts nothing.
+     */
+    private static List<FilterBinding> filterBindings(
+            String key, Map<String, Object> param, String field,
+            String op, Object coerced) {
+        if ("DATE_RANGE".equals(String.valueOf(param.get("type")))) {
+            if (!"RANGE".equals(op)) {
+                throw new InvalidParameter(
+                        "Tham số khoảng ngày phải lọc RANGE: " + key);
+            }
+            List<?> range = (List<?>) coerced;
+            Object from = range.get(0);
+            Object to = range.get(1);
+            if (from != null && to != null) {
+                return List.of(new FilterBinding(field, "RANGE",
+                        queryValue(coerced)));
+            }
+            return from != null
+                    ? List.of(new FilterBinding(field, "GTE",
+                            queryValue(from)))
+                    : List.of(new FilterBinding(field, "LTE",
+                            queryValue(to)));
+        }
+        if (isMulti(param)) {
+            if (!"IN".equals(op)) {
+                throw new InvalidParameter(
+                        "Tham số chọn nhiều phải lọc IN: " + key);
+            }
+            List<?> list = (List<?>) coerced;
+            return list.isEmpty() ? List.of()
+                    : List.of(new FilterBinding(field, "IN",
+                            queryValue(coerced)));
+        }
+        if ("IN".equals(op) || "RANGE".equals(op)) {
+            throw new InvalidParameter(
+                    "Toán tử lọc tham số không hợp lệ: " + key);
+        }
+        return List.of(new FilterBinding(field, op,
+                queryValue(coerced)));
+    }
+
+    /**
+     * Cascade gate: a child parameter supplied without its parent,
+     * or with a value whose declared option belongs to another
+     * parent value, is refused. Parent multi-select allows any of
+     * its bound values.
+     */
+    private static void validateCascade(
+            Map<String, Map<String, Object>> declared,
+            Map<String, Object> values) {
+        for (Map.Entry<String, Map<String, Object>> entry
+                : declared.entrySet()) {
+            String key = entry.getKey();
+            Map<String, Object> param = entry.getValue();
+            Object dependsOn = param.get("dependsOn");
+            if (dependsOn == null) {
+                continue;
+            }
+            String parentKey = String.valueOf(dependsOn);
+            if (!declared.containsKey(parentKey)
+                    || parentKey.equals(key)) {
+                throw new InvalidParameter(
+                        "Tham số phụ thuộc không hợp lệ: " + key);
+            }
+            if (!values.containsKey(key)) {
+                continue;
+            }
+            if (!values.containsKey(parentKey)) {
+                throw new InvalidParameter(
+                        "Tham số " + key + " cần chọn "
+                                + parentKey + " trước");
+            }
+            Set<String> parentValues = new java.util.LinkedHashSet<>();
+            Object parent = values.get(parentKey);
+            if (parent instanceof List<?> list) {
+                list.forEach(item -> parentValues.add(
+                        ReportAggregateMath.canonical(item)));
+            } else {
+                parentValues.add(
+                        ReportAggregateMath.canonical(parent));
+            }
+            List<Object> childValues = values.get(key)
+                    instanceof List<?> list
+                    ? new ArrayList<>(list)
+                    : List.of(values.get(key));
+            if (!(param.get("options") instanceof List<?> options)
+                    || options.isEmpty()) {
+                throw new InvalidParameter(
+                        "Tham số phụ thuộc chưa khai lựa chọn: "
+                                + key);
+            }
+            for (Object child : childValues) {
+                boolean allowed = options.stream().anyMatch(item ->
+                        item instanceof Map<?, ?> option
+                                && ReportAggregateMath.canonical(
+                                        option.get("value")).equals(
+                                        ReportAggregateMath
+                                                .canonical(child))
+                                && option.get("parentValue") != null
+                                && parentValues.contains(
+                                        ReportAggregateMath.canonical(
+                                                option.get(
+                                                        "parentValue"))));
+                if (!allowed) {
+                    throw new InvalidParameter(
+                            "Giá trị tham số " + key
+                                    + " không thuộc lựa chọn của "
+                                    + parentKey);
+                }
+            }
+        }
+    }
+
+    /** Multi-select / date-range / scalar dispatch. */
+    private static Object coerceValue(String key,
+                                      Map<String, Object> param,
+                                      Object raw) {
+        String type = String.valueOf(param.get("type"));
+        if ("DATE_RANGE".equals(type)) {
+            if (isMulti(param)) {
+                throw new InvalidParameter(
+                        "Tham số khoảng ngày không chọn nhiều: "
+                                + key);
+            }
+            return dateRange(key, raw);
+        }
+        if (isMulti(param)) {
+            if (!MULTI_TYPES.contains(type)) {
+                throw new InvalidParameter(
+                        "Kiểu tham số không chọn nhiều được: "
+                                + key);
+            }
+            if (!(raw instanceof List<?> list)) {
+                throw new InvalidParameter(
+                        "Tham số chọn nhiều cần danh sách: " + key);
+            }
+            if (list.size() > MAX_MULTI_VALUES) {
+                throw new InvalidParameter(
+                        "Tham số chọn nhiều quá "
+                                + MAX_MULTI_VALUES + " giá trị: "
+                                + key);
+            }
+            List<Object> out = new ArrayList<>();
+            Set<String> seen = new java.util.LinkedHashSet<>();
+            for (Object item : list) {
+                if (item == null) {
+                    throw new InvalidParameter(
+                            "Tham số báo cáo không hợp lệ: " + key);
+                }
+                Object coerced = coerce(key, param, item);
+                if (seen.add(ReportAggregateMath
+                        .canonical(coerced))) {
+                    out.add(coerced);
+                }
+            }
+            return List.copyOf(out);
+        }
+        return coerce(key, param, raw);
+    }
+
+    /**
+     * DATE_RANGE value: {@code {from, to}} or {@code [from, to]},
+     * at least one bound present, from &lt;= to. Returns a
+     * two-element list with null for an open bound.
+     */
+    public static List<LocalDate> dateRange(String key, Object raw) {
+        Object fromRaw;
+        Object toRaw;
+        if (raw instanceof Map<?, ?> map) {
+            if (!Set.of("from", "to").containsAll(map.keySet()
+                    .stream().map(String::valueOf).toList())) {
+                throw new InvalidParameter(
+                        "Khoảng ngày không hợp lệ: " + key);
+            }
+            fromRaw = map.get("from");
+            toRaw = map.get("to");
+        } else if (raw instanceof List<?> list
+                && list.size() == 2) {
+            fromRaw = list.get(0);
+            toRaw = list.get(1);
+        } else {
+            throw new InvalidParameter(
+                    "Khoảng ngày cần {from, to}: " + key);
+        }
+        LocalDate from = dateBound(key, fromRaw);
+        LocalDate to = dateBound(key, toRaw);
+        if (from == null && to == null) {
+            throw new InvalidParameter(
+                    "Khoảng ngày trống: " + key);
+        }
+        if (from != null && to != null && from.isAfter(to)) {
+            throw new InvalidParameter(
+                    "Khoảng ngày bắt đầu sau kết thúc: " + key);
+        }
+        List<LocalDate> out = new ArrayList<>();
+        out.add(from);
+        out.add(to);
+        return java.util.Collections.unmodifiableList(out);
+    }
+
+    private static LocalDate dateBound(String key, Object raw) {
+        if (raw == null || "".equals(raw)) {
+            return null;
+        }
+        if (raw instanceof LocalDate date) {
+            return date;
+        }
+        if (raw instanceof LocalDateTime time) {
+            return time.toLocalDate();
+        }
+        try {
+            return LocalDate.parse(
+                    String.valueOf(raw).trim().substring(0, 10));
+        } catch (RuntimeException e) {
+            throw new InvalidParameter(
+                    "Ngày trong khoảng không hợp lệ: " + key);
+        }
     }
 
     private static Object coerce(String key,

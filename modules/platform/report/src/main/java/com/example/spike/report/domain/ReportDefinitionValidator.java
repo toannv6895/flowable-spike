@@ -63,13 +63,15 @@ public final class ReportDefinitionValidator {
             "GROUP_HEADER", "DETAIL", "GROUP_FOOTER", "SUMMARY", "PAGE_FOOTER", "NO_DATA");
     private static final Set<String> GROUP_BANDS = Set.of("GROUP_HEADER", "GROUP_FOOTER");
     public static final Set<String> FUNCTIONS = Set.of("SUM", "COUNT", "AVERAGE", "MIN",
-            "MAX", "ROUND", "ABS", "COALESCE", "FORMAT_DATE", "FORMAT_NUMBER",
+            "MAX", "DISTINCT_COUNT", "STDDEV", "VARIANCE",
+            "ROUND", "ABS", "COALESCE", "FORMAT_DATE", "FORMAT_NUMBER",
             "AMOUNT_WORDS_VI",
             // S15 (patch-request Dev B): text/date/number helpers.
             "CONCAT", "UPPER", "LOWER", "TRIM", "LENGTH",
             "YEAR", "MONTH", "DAY", "FLOOR", "CEIL", "MOD",
             "IS_NULL");
-    private static final Set<String> AGGREGATES = Set.of("SUM", "COUNT", "AVERAGE", "MIN", "MAX");
+    private static final Set<String> AGGREGATES =
+            ReportAggregateMath.AGGREGATES;
     public static final Set<String> OPERATORS = Set.of("ADD", "SUBTRACT", "MULTIPLY",
             "DIVIDE", "EQ", "NE", "GT", "GTE", "LT", "LTE", "AND", "OR", "NOT");
     private static final Set<String> LOCALES = Set.of("vi-VN", "en-US");
@@ -420,6 +422,14 @@ public final class ReportDefinitionValidator {
      */
     private void validateParameters(Ctx ctx,
                                     List<Map<String, Object>> parameters) {
+        Map<String, Map<String, Object>> byKey =
+                new java.util.LinkedHashMap<>();
+        for (Map<String, Object> param : parameters) {
+            if (str(param.get("key")) != null) {
+                byKey.putIfAbsent(str(param.get("key")), param);
+            }
+        }
+        Set<String> seenEarlier = new HashSet<>();
         for (Map<String, Object> param : parameters) {
             String key = str(param.get("key"));
             String path = "$.parameters." + key;
@@ -432,10 +442,40 @@ public final class ReportDefinitionValidator {
                 ctx.error("REPORT_PARAMETER_TYPE", path,
                         "Kiểu tham số không thuộc danh sách cho phép");
             }
+            boolean multi = Boolean.TRUE.equals(
+                    param.get("multiValue"));
+            if (param.get("multiValue") != null
+                    && !(param.get("multiValue")
+                            instanceof Boolean)) {
+                ctx.error("REPORT_PARAMETER_TYPE", path,
+                        "Chọn nhiều phải là đúng/sai");
+            }
+            if (multi && !ReportParameterPolicy.MULTI_TYPES
+                    .contains(type)) {
+                ctx.error("REPORT_PARAMETER_TYPE", path,
+                        "Kiểu tham số này không chọn nhiều được");
+            }
+            String dependsOn = str(param.get("dependsOn"));
+            if (param.get("dependsOn") != null
+                    && (dependsOn == null
+                            || dependsOn.equals(key)
+                            || !byKey.containsKey(dependsOn)
+                            || !seenEarlier.contains(dependsOn))) {
+                // Cascade parent must be declared before the
+                // child (prompt order), never itself or a cycle.
+                ctx.error("REPORT_PARAMETER_CASCADE", path,
+                        "Tham số phụ thuộc phải khai sau tham số cha");
+            }
             if ("ENUM".equals(type)
                     && list(param.get("options")).isEmpty()) {
                 ctx.error("REPORT_PARAMETER_OPTIONS", path,
                         "Tham số lựa chọn phải khai danh sách giá trị");
+            }
+            if (dependsOn != null
+                    && list(param.get("options")).isEmpty()) {
+                ctx.error("REPORT_PARAMETER_CASCADE", path,
+                        "Tham số phụ thuộc phải khai lựa chọn "
+                                + "theo tham số cha");
             }
             List<Map<String, Object>> options = list(param.get("options"));
             if (options.size() > 200) {
@@ -446,40 +486,116 @@ public final class ReportDefinitionValidator {
             for (Map<String, Object> option : options) {
                 Object value = option.get("value");
                 String label = str(option.get("label"));
+                Object parentValue = option.get("parentValue");
+                boolean parentOk = dependsOn == null
+                        ? parentValue == null
+                        : parentValue != null
+                                && (parentValue instanceof String
+                                        || parentValue
+                                                instanceof Number
+                                        || parentValue
+                                                instanceof Boolean);
                 if (value == null || "".equals(value)
                         || !(value instanceof String
                             || value instanceof Number
                             || value instanceof Boolean)
                         || label == null || label.isBlank()
+                        || !parentOk
                         || !optionValues.add(
                             value.getClass().getSimpleName()
-                                + ":" + value)) {
+                                + ":" + value
+                                + "@" + parentValue)) {
                     ctx.error("REPORT_PARAMETER_OPTIONS", path,
-                            "Lựa chọn phải có giá trị và nhãn, không trùng giá trị");
+                            "Lựa chọn phải có giá trị và nhãn, "
+                                    + "không trùng giá trị"
+                                    + (dependsOn == null ? ""
+                                            : ", kèm giá trị cha"));
                     break;
                 }
             }
             Object defaultValue = param.get("defaultValue");
-            if ("ENUM".equals(type) && defaultValue != null
-                    && !"".equals(defaultValue)
-                    && options.stream().noneMatch(option ->
-                        String.valueOf(option.get("value"))
-                            .equals(String.valueOf(defaultValue)))) {
-                ctx.error("REPORT_PARAMETER_OPTIONS", path,
-                        "Giá trị mặc định phải nằm trong danh sách lựa chọn");
+            if (defaultValue != null && !"".equals(defaultValue)) {
+                validateParameterDefault(ctx, param, type, multi,
+                        options, defaultValue, path);
             }
             Map<String, Object> filter = map(param.get("filter"));
             if (param.get("filter") != null) {
+                String op = filter == null ? null
+                        : str(filter.get("op"));
+                boolean opOk = multi ? "IN".equals(op)
+                        : "DATE_RANGE".equals(type)
+                                ? "RANGE".equals(op)
+                                : op != null && !"IN".equals(op)
+                                        && !"RANGE".equals(op);
                 if (filter == null
                         || !ctx.fields.contains(str(filter.get("field")))
                         || !ReportParameterPolicy.FILTER_OPS
-                                .contains(str(filter.get("op")))) {
+                                .contains(op)
+                        || !opOk) {
                     ctx.error("REPORT_PARAMETER_FILTER", path,
                             "Liên kết lọc của tham số phải trỏ tới "
                                     + "trường đã khai với toán tử "
-                                    + "cho phép");
+                                    + "cho phép (chọn nhiều: IN, "
+                                    + "khoảng ngày: RANGE)");
                 }
             }
+            if (key != null) {
+                seenEarlier.add(key);
+            }
+        }
+    }
+
+    /** Default value shape must match multi/range/enum rules. */
+    private void validateParameterDefault(
+            Ctx ctx, Map<String, Object> param, String type,
+            boolean multi, List<Map<String, Object>> options,
+            Object defaultValue, String path) {
+        if ("DATE_RANGE".equals(type)) {
+            try {
+                ReportParameterPolicy.dateRange(
+                        str(param.get("key")), defaultValue);
+            } catch (RuntimeException e) {
+                ctx.error("REPORT_PARAMETER_OPTIONS", path,
+                        "Khoảng ngày mặc định không hợp lệ");
+            }
+            return;
+        }
+        if (multi) {
+            if (!(defaultValue instanceof List<?> list)
+                    || list.size()
+                            > ReportParameterPolicy
+                                    .MAX_MULTI_VALUES
+                    || list.stream().anyMatch(item -> item == null
+                            || !(item instanceof String
+                                    || item instanceof Number
+                                    || item instanceof Boolean))) {
+                ctx.error("REPORT_PARAMETER_OPTIONS", path,
+                        "Giá trị mặc định chọn nhiều phải là "
+                                + "danh sách giá trị");
+                return;
+            }
+            if ("ENUM".equals(type) && list.stream().anyMatch(
+                    item -> options.stream().noneMatch(option ->
+                            String.valueOf(option.get("value"))
+                                    .equals(String.valueOf(item))))) {
+                ctx.error("REPORT_PARAMETER_OPTIONS", path,
+                        "Giá trị mặc định phải nằm trong danh sách lựa chọn");
+            }
+            return;
+        }
+        if (defaultValue instanceof List<?>
+                || defaultValue instanceof Map<?, ?>) {
+            ctx.error("REPORT_PARAMETER_OPTIONS", path,
+                    "Giá trị mặc định phải là một giá trị");
+            return;
+        }
+        if ("ENUM".equals(type)
+                && options.stream().noneMatch(option ->
+                        String.valueOf(option.get("value"))
+                                .equals(String.valueOf(
+                                        defaultValue)))) {
+            ctx.error("REPORT_PARAMETER_OPTIONS", path,
+                    "Giá trị mặc định phải nằm trong danh sách lựa chọn");
         }
     }
 
@@ -1008,7 +1124,8 @@ public final class ReportDefinitionValidator {
             // present-but-unknown value fails closed.
             if ((variable.get("calculation") != null
                     && !in(Set.of("SUM", "COUNT", "AVERAGE", "MIN",
-                        "MAX", "NONE"),
+                        "MAX", "DISTINCT_COUNT", "STDDEV",
+                        "VARIANCE", "NONE"),
                         str(variable.get("calculation"))))
                     || (reset != null && !in(Set.of(
                         "REPORT", "PAGE", "GROUP"), reset))
@@ -2974,6 +3091,8 @@ public final class ReportDefinitionValidator {
                 str(spec.get("measureField")));
         if (measureType != null && !"COUNT".equals(
                         str(spec.get("aggregation")))
+                && !"DISTINCT_COUNT".equals(
+                        str(spec.get("aggregation")))
                 && !"NUMBER".equals(measureType)
                 && !"MONEY".equals(measureType)) {
             ctx.error("REPORT_CROSSTAB_FIELDS",
@@ -3416,7 +3535,9 @@ public final class ReportDefinitionValidator {
                 List<Map<String, Object>> fnArgs = list(expr.get("args"));
                 boolean arityOk = switch (function == null ? ""
                         : function) {
-                    case "SUM", "COUNT", "AVERAGE", "MIN", "MAX", "ABS",
+                    case "SUM", "COUNT", "AVERAGE", "MIN", "MAX",
+                            "DISTINCT_COUNT", "STDDEV", "VARIANCE",
+                            "ABS",
                             "FORMAT_DATE", "FORMAT_NUMBER", "AMOUNT_WORDS_VI",
                             "UPPER", "LOWER", "TRIM", "LENGTH",
                             "YEAR", "MONTH", "DAY", "FLOOR", "CEIL",
@@ -3525,7 +3646,8 @@ public final class ReportDefinitionValidator {
                 String function = str(expr.get("function"));
                 List<Map<String, Object>> args = list(expr.get("args"));
                 return switch (function == null ? "" : function) {
-                    case "SUM", "COUNT", "AVERAGE", "ROUND", "ABS",
+                    case "SUM", "COUNT", "AVERAGE", "DISTINCT_COUNT",
+                            "STDDEV", "VARIANCE", "ROUND", "ABS",
                             "LENGTH", "YEAR", "MONTH", "DAY",
                             "FLOOR", "CEIL", "MOD" ->
                             "NUMBER";

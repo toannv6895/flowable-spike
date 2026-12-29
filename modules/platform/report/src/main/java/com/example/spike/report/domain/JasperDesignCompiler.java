@@ -565,6 +565,29 @@ public final class JasperDesignCompiler {
         };
     }
 
+    /**
+     * IR aggregate name to the Jasper calculation adopted for it:
+     * DISTINCT_COUNT/STDDEV/VARIANCE map to Jasper's native
+     * DISTINCT_COUNT/STANDARD_DEVIATION/VARIANCE (population
+     * variance/stddev, distinct non-null count); unknown names
+     * keep the caller's legacy default, the validator having
+     * already refused unknown authored values.
+     */
+    static CalculationEnum calculationEnum(String function,
+                                           CalculationEnum fallback) {
+        return switch (function == null ? "" : function) {
+            case "SUM" -> CalculationEnum.SUM;
+            case "COUNT" -> CalculationEnum.COUNT;
+            case "AVERAGE" -> CalculationEnum.AVERAGE;
+            case "MIN" -> CalculationEnum.LOWEST;
+            case "MAX" -> CalculationEnum.HIGHEST;
+            case "DISTINCT_COUNT" -> CalculationEnum.DISTINCT_COUNT;
+            case "STDDEV" -> CalculationEnum.STANDARD_DEVIATION;
+            case "VARIANCE" -> CalculationEnum.VARIANCE;
+            default -> fallback;
+        };
+    }
+
     private void addSortFields(JasperDesign design,
                                Map<String, Object> definition,
                                Map<String, Object> dataset)
@@ -621,14 +644,22 @@ public final class JasperDesignCompiler {
             }
             JRDesignParameter jr = new JRDesignParameter();
             jr.setName(str(parameter.get("key")));
-            jr.setValueClass(switch (str(parameter.get("type")) == null
-                    ? "STRING" : str(parameter.get("type"))) {
-                case "NUMBER" -> BigDecimal.class;
-                case "BOOLEAN" -> Boolean.class;
-                case "DATE" -> java.time.LocalDate.class;
-                case "DATETIME" -> java.time.LocalDateTime.class;
-                default -> String.class;
-            });
+            // Multi-select and DATE_RANGE bind a List value.
+            jr.setValueClass(Boolean.TRUE.equals(
+                    parameter.get("multiValue"))
+                    || "DATE_RANGE".equals(
+                            str(parameter.get("type")))
+                    ? java.util.List.class
+                    : switch (str(parameter.get("type")) == null
+                            ? "STRING"
+                            : str(parameter.get("type"))) {
+                        case "NUMBER" -> BigDecimal.class;
+                        case "BOOLEAN" -> Boolean.class;
+                        case "DATE" -> java.time.LocalDate.class;
+                        case "DATETIME" ->
+                                java.time.LocalDateTime.class;
+                        default -> String.class;
+                    });
             design.addParameter(jr);
         }
     }
@@ -815,15 +846,8 @@ public final class JasperDesignCompiler {
             JRDesignVariable jr = new JRDesignVariable();
             jr.setName(str(variable.get("key")));
             jr.setValueClass(BigDecimal.class);
-            jr.setCalculation(switch (str(variable.get("calculation")) == null
-                    ? "NONE" : str(variable.get("calculation"))) {
-                case "SUM" -> CalculationEnum.SUM;
-                case "COUNT" -> CalculationEnum.COUNT;
-                case "AVERAGE" -> CalculationEnum.AVERAGE;
-                case "MIN" -> CalculationEnum.LOWEST;
-                case "MAX" -> CalculationEnum.HIGHEST;
-                default -> CalculationEnum.NOTHING;
-            });
+            jr.setCalculation(calculationEnum(str(variable.get("calculation")),
+                        CalculationEnum.NOTHING));
             jr.setExpression(expression(compileExpr(map(variable.get("expression")))));
             jr.setInitialValueExpression(expression("java.math.BigDecimal.ZERO"));
             switch (str(variable.get("resetScope")) == null
@@ -2186,14 +2210,8 @@ public final class JasperDesignCompiler {
             JRDesignCrosstabMeasure measure = new JRDesignCrosstabMeasure();
             measure.setName("value");
             measure.setValueClassName(BigDecimal.class.getName());
-            measure.setCalculation(switch (str(matrix.get("aggregation")) == null
-                    ? "SUM" : str(matrix.get("aggregation"))) {
-                case "COUNT" -> CalculationEnum.COUNT;
-                case "AVERAGE" -> CalculationEnum.AVERAGE;
-                case "MIN" -> CalculationEnum.LOWEST;
-                case "MAX" -> CalculationEnum.HIGHEST;
-                default -> CalculationEnum.SUM;
-            });
+            measure.setCalculation(calculationEnum(str(matrix.get("aggregation")),
+                    CalculationEnum.SUM));
             measure.setValueExpression(expression(
                     compileExpr(map(matrix.get("valueExpression")))));
             crosstab.addMeasure(measure);
@@ -3657,13 +3675,7 @@ public final class JasperDesignCompiler {
         JRDesignVariable variable = new JRDesignVariable();
         variable.setName(name);
         variable.setValueClass(BigDecimal.class);
-        variable.setCalculation(switch (function == null ? "SUM" : function) {
-            case "COUNT" -> CalculationEnum.COUNT;
-            case "AVERAGE" -> CalculationEnum.AVERAGE;
-            case "MIN" -> CalculationEnum.LOWEST;
-            case "MAX" -> CalculationEnum.HIGHEST;
-            default -> CalculationEnum.SUM;
-        });
+        variable.setCalculation(calculationEnum(function, CalculationEnum.SUM));
         variable.setExpression(expression(argument));
         variable.setInitialValueExpression(expression("java.math.BigDecimal.ZERO"));
         if (resetGroupKey != null
@@ -4308,10 +4320,11 @@ public final class JasperDesignCompiler {
     }
 
     /**
-     * SUM/COUNT over an all-null group (empty master-detail master)
-     * evaluates to null in Jasper and prints a blank subtotal cell;
-     * a money/count total of nothing is 0. AVERAGE/MIN/MAX keep
-     * blank: no observation is not zero.
+     * SUM/COUNT/DISTINCT_COUNT over an all-null group (empty
+     * master-detail master) evaluates to null in Jasper and prints
+     * a blank subtotal cell; a money/count total of nothing is 0.
+     * AVERAGE/MIN/MAX/STDDEV/VARIANCE keep blank: no observation
+     * is not zero.
      */
     private String coalesceAggregate(Ctx ctx,
                                      Map<String, Object> expr,
@@ -4325,7 +4338,7 @@ public final class JasperDesignCompiler {
         } else if ("FUNCTION".equals(str(expr.get("kind")))) {
             calculation = str(expr.get("function"));
         }
-        if ("SUM".equals(calculation) || "COUNT".equals(calculation)) {
+        if (ReportAggregateMath.zeroWhenEmpty(calculation)) {
             return DOMAIN + "ReportMath.coalesce(" + compiled
                     + ", java.math.BigDecimal.ZERO)";
         }
@@ -4556,13 +4569,7 @@ public final class JasperDesignCompiler {
                     new JRDesignCrosstabMeasure();
             measure.setName("measure");
             measure.setValueClassName(BigDecimal.class.getName());
-            measure.setCalculation(switch (aggregation) {
-                case "COUNT" -> CalculationEnum.COUNT;
-                case "AVERAGE" -> CalculationEnum.AVERAGE;
-                case "MIN" -> CalculationEnum.LOWEST;
-                case "MAX" -> CalculationEnum.HIGHEST;
-                default -> CalculationEnum.SUM;
-            });
+            measure.setCalculation(calculationEnum(aggregation, CalculationEnum.SUM));
             measure.setValueExpression(expression(
                     "COUNT".equals(aggregation)
                             ? "java.math.BigDecimal.ONE"
@@ -5525,15 +5532,8 @@ public final class JasperDesignCompiler {
         JRDesignVariable jr = new JRDesignVariable();
         jr.setName(str(variable.get("key")));
         jr.setValueClass(BigDecimal.class);
-        jr.setCalculation(switch (str(variable.get("calculation"))
-                == null ? "NONE" : str(variable.get("calculation"))) {
-            case "SUM" -> CalculationEnum.SUM;
-            case "COUNT" -> CalculationEnum.COUNT;
-            case "AVERAGE" -> CalculationEnum.AVERAGE;
-            case "MIN" -> CalculationEnum.LOWEST;
-            case "MAX" -> CalculationEnum.HIGHEST;
-            default -> CalculationEnum.NOTHING;
-        });
+        jr.setCalculation(calculationEnum(str(variable.get("calculation")),
+                CalculationEnum.NOTHING));
         jr.setExpression(expression(
                 compileExpr(map(variable.get("expression")))));
         jr.setInitialValueExpression(
@@ -5799,14 +5799,7 @@ public final class JasperDesignCompiler {
         JRDesignVariable variable = new JRDesignVariable();
         variable.setName(name);
         variable.setValueClass(BigDecimal.class);
-        variable.setCalculation(switch (function == null
-                ? "SUM" : function) {
-            case "COUNT" -> CalculationEnum.COUNT;
-            case "AVERAGE" -> CalculationEnum.AVERAGE;
-            case "MIN" -> CalculationEnum.LOWEST;
-            case "MAX" -> CalculationEnum.HIGHEST;
-            default -> CalculationEnum.SUM;
-        });
+        variable.setCalculation(calculationEnum(function, CalculationEnum.SUM));
         variable.setExpression(expression(argument));
         variable.setInitialValueExpression(
                 expression("java.math.BigDecimal.ZERO"));

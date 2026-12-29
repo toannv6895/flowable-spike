@@ -58,7 +58,8 @@ public final class ReportDependencyGraph {
     public static final int MAX_TOTAL_COST = 5_000;
 
     private static final Set<String> CALCULATIONS =
-            Set.of("SUM", "COUNT", "AVERAGE", "MIN", "MAX", "NONE");
+            Set.of("SUM", "COUNT", "AVERAGE", "MIN", "MAX",
+                    "DISTINCT_COUNT", "STDDEV", "VARIANCE", "NONE");
     private static final Set<String> RESET_SCOPES =
             Set.of("REPORT", "PAGE", "GROUP");
     private static final Set<String> INCREMENT_SCOPES =

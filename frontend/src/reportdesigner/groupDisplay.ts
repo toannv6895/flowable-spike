@@ -302,7 +302,8 @@ export function buildGroupRowPlan(
   return out;
 }
 
-export type GroupAggregate = "SUM" | "COUNT" | "AVERAGE" | "MIN" | "MAX";
+export type GroupAggregate = "SUM" | "COUNT" | "AVERAGE" | "MIN" | "MAX"
+  | "DISTINCT_COUNT" | "STDDEV" | "VARIANCE";
 
 /**
  * Parse a raw numeric value without ever re-reading formatted
@@ -375,6 +376,17 @@ export function aggregateGroupValues(
     return values.some((v) => v !== null && v !== undefined)
       ? texts.length : null;
   }
+  if (aggregate === "DISTINCT_COUNT") {
+    const present = values.filter(
+      (v) => v !== null && v !== undefined && v !== "");
+    return present.length === 0 ? null
+      : new Set(present.map((v) => {
+          const numeric = parseNumericValue(v,
+            { canonical: true });
+          return numeric !== null ? `N:${numeric}`
+            : `${typeof v}:${String(v)}`;
+        })).size;
+  }
   if (texts.length === 0) return null;
   const parts = texts.map(scaledDecimal);
   const scale = Math.max(...parts.map((part) => part.scale));
@@ -398,6 +410,11 @@ export function aggregateGroupValues(
       return toNumber(scaled.reduce((a, b) => (b < a ? b : a)));
     case "MAX":
       return toNumber(scaled.reduce((a, b) => (b > a ? b : a)));
+    case "VARIANCE":
+    case "STDDEV": {
+      const text = aggregateDecimal(texts, aggregate);
+      return text === null ? null : Number(text);
+    }
     default: return null;
   }
 }
@@ -408,6 +425,11 @@ export function aggregateGroupValues(
 export function aggregateGroupDecimal(
   values: readonly unknown[], aggregate: GroupAggregate,
 ): string | null {
+  if (aggregate === "DISTINCT_COUNT") {
+    // Distinct over text codes too, not only numeric values.
+    const count = aggregateGroupValues(values, aggregate);
+    return count === null ? null : String(count);
+  }
   return aggregateDecimal(
     values.map((v) => parseNumericValue(v, { canonical: true })),
     aggregate);

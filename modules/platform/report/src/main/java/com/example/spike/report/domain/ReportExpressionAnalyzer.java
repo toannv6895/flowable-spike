@@ -47,12 +47,13 @@ public final class ReportExpressionAnalyzer {
      * JasperExpressionCompiler and the designer catalog; the
      * validator/schema copies are Dev A's (patch-request). */
     public static final Set<String> FUNCTIONS = Set.of("SUM", "COUNT",
-            "AVERAGE", "MIN", "MAX", "ROUND", "ABS", "COALESCE",
+            "AVERAGE", "MIN", "MAX", "DISTINCT_COUNT", "STDDEV",
+            "VARIANCE", "ROUND", "ABS", "COALESCE",
             "FORMAT_DATE", "FORMAT_NUMBER", "AMOUNT_WORDS_VI",
             "CONCAT", "UPPER", "LOWER", "TRIM", "LENGTH",
             "YEAR", "MONTH", "DAY", "FLOOR", "CEIL", "MOD", "IS_NULL");
     public static final Set<String> AGGREGATES =
-            Set.of("SUM", "COUNT", "AVERAGE", "MIN", "MAX");
+            ReportAggregateMath.AGGREGATES;
     private static final Set<String> OPERATORS = Set.of("ADD", "SUBTRACT",
             "MULTIPLY", "DIVIDE", "EQ", "NE", "GT", "GTE", "LT", "LTE",
             "AND", "OR", "NOT");
@@ -397,12 +398,12 @@ public final class ReportExpressionAnalyzer {
         ValueType first = argTypes.isEmpty() ? ValueType.UNKNOWN
                 : argTypes.get(0);
         return switch (function) {
-            case "SUM", "AVERAGE", "MIN", "MAX" -> {
+            case "SUM", "AVERAGE", "MIN", "MAX", "STDDEV", "VARIANCE" -> {
                 requireNumeric(first, path, acc,
                         "Hàm " + function + " chỉ nhận giá trị số");
                 yield ValueType.NUMBER;
             }
-            case "COUNT" -> ValueType.NUMBER;
+            case "COUNT", "DISTINCT_COUNT" -> ValueType.NUMBER;
             case "ABS" -> {
                 requireNumeric(first, path, acc, "ABS chỉ nhận giá trị số");
                 yield ValueType.NUMBER;

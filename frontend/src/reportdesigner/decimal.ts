@@ -52,11 +52,38 @@ export function canonicalDecimal(
 }
 
 export type DecimalAggregate =
-  "SUM" | "COUNT" | "AVERAGE" | "MIN" | "MAX";
+  "SUM" | "COUNT" | "AVERAGE" | "MIN" | "MAX"
+  | "DISTINCT_COUNT" | "STDDEV" | "VARIANCE";
 
 /** Aggregate canonical decimal strings exactly. COUNT counts
  *  present values; an all-null set yields null (dash, never a
- *  fabricated 0). AVERAGE keeps 10 fractional digits, trimmed. */
+ *  fabricated 0). AVERAGE/VARIANCE/STDDEV keep 10 fractional
+ *  digits, trimmed. VARIANCE/STDDEV are the population forms
+ *  (divide by n) the Jasper PDF variable computes, so Pageless
+ *  equals PDF: [2,4,4,4,5,5,7,9] -> variance 4, stddev 2. */
+/** numerator/denominator as decimal text, 10 frac digits. */
+function roundedQuotientText(
+  numerator: bigint, denominator: bigint,
+): string {
+  const scaled = numerator * 10n ** 10n;
+  let quotient = scaled / denominator;
+  const remainder = scaled % denominator;
+  if (remainder * 2n >= denominator) quotient += 1n;
+  return decimalText({ scaled: quotient, scale: 10 });
+}
+
+/** Floor integer square root (Newton) for BigInt. */
+function integerSqrt(value: bigint): bigint {
+  if (value < 2n) return value;
+  let x = value;
+  let y = (x + 1n) / 2n;
+  while (y < x) {
+    x = y;
+    y = (x + value / x) / 2n;
+  }
+  return x;
+}
+
 export function aggregateDecimal(
   values: readonly (string | number | null | undefined)[],
   kind: DecimalAggregate,
@@ -67,6 +94,11 @@ export function aggregateDecimal(
   if (kind === "COUNT") {
     return values.some((v) => v !== null && v !== undefined)
       ? String(texts.length) : null;
+  }
+  if (kind === "DISTINCT_COUNT") {
+    // Canonical texts: 1.0 and 1.00 are one value.
+    return values.some((v) => v !== null && v !== undefined)
+      ? String(new Set(texts).size) : null;
   }
   if (texts.length === 0) return null;
   const parts = texts.map((t) => parseDecimalParts(t)!);
@@ -85,6 +117,28 @@ export function aggregateDecimal(
       return decimalText({
         scaled: scaled.reduce((a, b) => (b > a ? b : a)), scale,
       });
+    case "VARIANCE":
+    case "STDDEV": {
+      // Population variance as an exact rational:
+      // (n*sum(x^2) - sum(x)^2) / n^2 / 10^(2*scale).
+      const n = BigInt(scaled.length);
+      const sumSq = scaled.reduce((a, b) => a + b * b, 0n);
+      const numerator = n * sumSq - sum * sum;
+      const denominator = n * n * 10n ** BigInt(2 * scale);
+      if (kind === "VARIANCE") {
+        return roundedQuotientText(numerator, denominator);
+      }
+      // stddev = sqrt(numerator/denominator), 10 frac digits:
+      // integer sqrt of variance * 10^20, rounded half-up.
+      const scaled20 = numerator * 10n ** 20n;
+      let root = integerSqrt(scaled20 / denominator);
+      // Round up when (root + 0.5)^2 <= variance * 10^20.
+      const twice = 2n * root + 1n;
+      if (twice * twice * denominator <= 4n * scaled20) {
+        root += 1n;
+      }
+      return decimalText({ scaled: root, scale: 10 });
+    }
     case "AVERAGE": {
       const count = BigInt(texts.length);
       const avgScale = scale + 10;
