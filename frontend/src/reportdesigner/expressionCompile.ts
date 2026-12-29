@@ -10,7 +10,8 @@ export type ExprType = "NUMBER" | "STRING" | "BOOLEAN" | "DATE"
   | "UNKNOWN";
 
 const NUMERIC_FNS = new Set(["ROUND", "FLOOR", "CEIL", "MOD", "ABS",
-  "AMOUNT_WORDS_VI", "SUM", "AVERAGE", "MIN", "MAX"]);
+  "AMOUNT_WORDS_VI", "SUM", "AVERAGE", "MIN", "MAX",
+  "STDDEV", "VARIANCE"]);
 const TEXT_FNS = new Set(["UPPER", "LOWER", "TRIM", "LENGTH"]);
 const DATE_FNS = new Set(["YEAR", "MONTH", "DAY"]);
 const RETURN_TYPE: Record<string, ExprType> = {
@@ -19,7 +20,8 @@ const RETURN_TYPE: Record<string, ExprType> = {
   LENGTH: "NUMBER", YEAR: "NUMBER", MONTH: "NUMBER", DAY: "NUMBER",
   ROUND: "NUMBER", FLOOR: "NUMBER", CEIL: "NUMBER", MOD: "NUMBER",
   ABS: "NUMBER", SUM: "NUMBER", COUNT: "NUMBER", AVERAGE: "NUMBER",
-  MIN: "NUMBER", MAX: "NUMBER", IS_NULL: "BOOLEAN",
+  MIN: "NUMBER", MAX: "NUMBER", DISTINCT_COUNT: "NUMBER",
+  STDDEV: "NUMBER", VARIANCE: "NUMBER", IS_NULL: "BOOLEAN",
 };
 const ARITHMETIC = new Set(["ADD", "SUBTRACT", "MULTIPLY", "DIVIDE"]);
 const LOGIC = new Set(["AND", "OR", "NOT"]);

@@ -37,7 +37,8 @@ export function parseRichText(input: string | undefined): RichSegment[] {
   return out;
 }
 
-export type AggregateKind = "SUM" | "COUNT" | "AVERAGE" | "MIN" | "MAX";
+export type AggregateKind = "SUM" | "COUNT" | "AVERAGE" | "MIN" | "MAX"
+  | "DISTINCT_COUNT" | "STDDEV" | "VARIANCE";
 
 export function aggregateValues(
   values: (number | null)[], kind: AggregateKind,
@@ -55,6 +56,15 @@ export function aggregateValues(
     case "AVERAGE": return sum / nums.length;
     case "MIN": return min;
     case "MAX": return max;
+    case "DISTINCT_COUNT": return new Set(nums).size;
+    case "VARIANCE":
+    case "STDDEV": {
+      // Population forms, matching the Jasper PDF variable.
+      const mean = sum / nums.length;
+      const variance = nums.reduce(
+        (acc, v) => acc + (v - mean) ** 2, 0) / nums.length;
+      return kind === "VARIANCE" ? variance : Math.sqrt(variance);
+    }
   }
 }
 

@@ -1176,7 +1176,8 @@ export function setDynamicColumn(
 /* Expression catalog, labels and sample preview                       */
 /* ------------------------------------------------------------------ */
 
-export const AGGREGATES = ["SUM", "COUNT", "AVERAGE", "MIN", "MAX"] as const;
+export const AGGREGATES = ["SUM", "COUNT", "AVERAGE", "MIN", "MAX",
+  "DISTINCT_COUNT", "STDDEV", "VARIANCE"] as const;
 export type Aggregate = (typeof AGGREGATES)[number];
 const AGGREGATE_KEYS: Record<string, ModelMessageKey> = {
   SUM: "reportDesigner.aggregateSum",
@@ -1184,6 +1185,9 @@ const AGGREGATE_KEYS: Record<string, ModelMessageKey> = {
   AVERAGE: "reportDesigner.aggregateAverage",
   MIN: "reportDesigner.aggregateMin",
   MAX: "reportDesigner.aggregateMax",
+  DISTINCT_COUNT: "reportDesigner.aggregateDistinctCount",
+  STDDEV: "reportDesigner.aggregateStddev",
+  VARIANCE: "reportDesigner.aggregateVariance",
 };
 
 export function aggregateLabel(key: string): string | undefined {
@@ -1279,6 +1283,17 @@ export function functionCatalog(): FunctionCatalogEntry[] {
       type: number, aggregate: true },
     { key: "MAX", label: modelT("reportDesigner.aggregateMax"),
       description: modelT("reportDesigner.fnMaxDesc"),
+      type: number, aggregate: true },
+    { key: "DISTINCT_COUNT",
+      label: modelT("reportDesigner.aggregateDistinctCount"),
+      description: modelT("reportDesigner.fnDistinctCountDesc"),
+      type: number, aggregate: true },
+    { key: "STDDEV", label: modelT("reportDesigner.aggregateStddev"),
+      description: modelT("reportDesigner.fnStddevDesc"),
+      type: number, aggregate: true },
+    { key: "VARIANCE",
+      label: modelT("reportDesigner.aggregateVariance"),
+      description: modelT("reportDesigner.fnVarianceDesc"),
       type: number, aggregate: true },
     { key: "ROUND", label: modelT("reportDesigner.fnRound"),
       description: modelT("reportDesigner.fnRoundDesc"), type: number },
@@ -1587,7 +1602,13 @@ function evalSample(
     }
     case "PARAMETER": {
       const param = def.parameters?.find((p) => p.key === expr.ref);
-      const raw = param?.defaultValue ?? param?.label ?? null;
+      const declared = param?.defaultValue;
+      const raw = Array.isArray(declared)
+        ? declared.join(", ")
+        : declared && typeof declared === "object"
+          ? [declared.from, declared.to]
+              .filter(Boolean).join(" – ") || null
+          : declared ?? param?.label ?? null;
       if (typeof raw === "string" && param?.type === "DATE"
         && /^\d{4}-\d{2}-\d{2}$/.test(raw)) {
         const [y, m, d] = raw.split("-").map(Number);
@@ -1621,6 +1642,17 @@ function evalSample(
           case "AVERAGE": return values.reduce((a, b) => a + b, 0) / values.length;
           case "MIN": return Math.min(...values);
           case "MAX": return Math.max(...values);
+          case "DISTINCT_COUNT": return new Set(values).size;
+          case "VARIANCE":
+          case "STDDEV": {
+            const mean = values.reduce((a, b) => a + b, 0)
+              / values.length;
+            const variance = values.reduce(
+              (acc, v) => acc + (v - mean) ** 2, 0)
+              / values.length;
+            return expr.function === "VARIANCE"
+              ? variance : Math.sqrt(variance);
+          }
           default: return null;
         }
       }
@@ -3354,6 +3386,7 @@ export function validateLocal(
       }
     }
   }
+  const seenParamKeys = new Set<string>();
   for (const param of def.parameters ?? []) {
     if (!param.label.trim()) {
       issues.push({ code: "PARAM_LABEL", severity: "error", property: "parameters",
@@ -3366,41 +3399,75 @@ export function validateLocal(
         message: modelT("reportDesigner.validateParamType",
           [param.label || param.key]) });
     }
+    if (param.multiValue
+        && !["ENUM", "STRING", "NUMBER", "RECORD_REF"]
+          .includes(param.type)) {
+      issues.push({ code: "PARAM_TYPE", severity: "error",
+        property: "parameters",
+        message: modelT("reportDesigner.validateParamType",
+          [param.label || param.key]) });
+    }
+    if (param.dependsOn
+        && (param.dependsOn === param.key
+          || !seenParamKeys.has(param.dependsOn))) {
+      issues.push({ code: "PARAM_CASCADE", severity: "error",
+        property: "parameters",
+        message: modelT("reportDesigner.validateParamFilter",
+          [param.label || param.key]) });
+    }
     const options = param.options ?? [];
     const optionValues = new Set<string>();
     const optionsInvalid = options.length > 200 || options.some((o) => {
-      const valueKey = `${typeof o.value}:${String(o.value)}`;
+      const valueKey = `${typeof o.value}:${String(o.value)}`
+        + `@${String(o.parentValue ?? "")}`;
       const bad = o.value === "" || !o.label?.trim()
-        || optionValues.has(valueKey);
+        || optionValues.has(valueKey)
+        || (param.dependsOn
+          ? o.parentValue === undefined || o.parentValue === ""
+          : o.parentValue !== undefined);
       optionValues.add(valueKey);
       return bad;
     });
     if ((param.type === "ENUM" && options.length === 0)
+        || (param.dependsOn && options.length === 0)
         || optionsInvalid) {
       issues.push({ code: "PARAM_OPTIONS", severity: "error",
         property: "parameters",
         message: modelT("reportDesigner.validateParamOptions",
           [param.label || param.key]) });
     }
-    if (param.type === "ENUM" && param.defaultValue != null
-        && param.defaultValue !== ""
-        && !options.some((o) => String(o.value)
-          === String(param.defaultValue))) {
+    const defaultValues = Array.isArray(param.defaultValue)
+      ? param.defaultValue
+      : param.defaultValue != null && param.defaultValue !== ""
+        && typeof param.defaultValue !== "object"
+        ? [param.defaultValue] : [];
+    if (param.type === "ENUM"
+        && defaultValues.some((value) => !options.some(
+          (o) => String(o.value) === String(value)))) {
       issues.push({ code: "PARAM_DEFAULT_OPTION", severity: "error",
         property: "parameters",
         message: modelT("reportDesigner.validateParamDefaultOption",
           [param.label || param.key]) });
     }
-    if (param.filter
-        && (!def.dataset.fields.some(
-              (f) => f.key === param.filter?.field)
+    if (param.filter) {
+      const opOk = param.multiValue
+        ? param.filter.op === "IN"
+        : param.type === "DATE_RANGE"
+          ? param.filter.op === "RANGE"
+          : param.filter.op !== "IN"
+            && param.filter.op !== "RANGE";
+      if (!def.dataset.fields.some(
+            (f) => f.key === param.filter?.field)
           || !(FILTER_OPERATORS as readonly string[])
-            .includes(param.filter.op))) {
-      issues.push({ code: "PARAM_FILTER", severity: "error",
-        property: "parameters",
-        message: modelT("reportDesigner.validateParamFilter",
-          [param.label || param.key]) });
+            .includes(param.filter.op)
+          || !opOk) {
+        issues.push({ code: "PARAM_FILTER", severity: "error",
+          property: "parameters",
+          message: modelT("reportDesigner.validateParamFilter",
+            [param.label || param.key]) });
+      }
     }
+    seenParamKeys.add(param.key);
   }
   for (const variable of def.variables ?? []) {
     // Absent fields keep schema defaults (legacy definitions);
