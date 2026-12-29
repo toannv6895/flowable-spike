@@ -355,6 +355,23 @@
     "dataset": {
       "additionalProperties": false,
       "properties": {
+        "secondaryDatasets": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "name": { "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$", "type": "string" },
+              "sourceType": { "type": "string" },
+              "sourceKey": { "type": "string" },
+              "fields": {
+                "items": { "$ref": "#/$defs/field" },
+                "maxItems": 200, "minItems": 1, "type": "array"
+              }
+            },
+            "required": ["name", "sourceKey", "fields"],
+            "type": "object"
+          },
+          "maxItems": 5, "minItems": 1, "type": "array"
+        },
         "detail": {
           "additionalProperties": false,
           "properties": {

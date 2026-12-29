@@ -2715,6 +2715,74 @@ export default function ReportDesigner({
         )}
       </details>
       <details className="rd-advanced"
+        open={(value.dataset.secondaryDatasets ?? []).length > 0}>
+        <summary>{t('reportDesigner.secondaryDatasets')}</summary>
+        <div className="rd-wizard-single">
+          {(value.dataset.secondaryDatasets ?? []).map(
+            (secondary, i) => (
+            <div key={i} className="rd-prop-list-row"
+              style={{ flexWrap: "wrap" }}>
+              <Input size="small" className="rd-grow" disabled={locked}
+                aria-label={t('reportDesigner.secondaryName')}
+                value={secondary.name}
+                onChange={(e) => emit({ ...value, dataset: {
+                  ...value.dataset,
+                  secondaryDatasets:
+                    value.dataset.secondaryDatasets!.map(
+                      (s, j) => j === i
+                        ? { ...s, name: e.target.value } : s),
+                } }, false)} />
+              <Select size="small" className="rd-grow" showSearch
+                disabled={locked}
+                aria-label={t('reportDesigner.secondarySource')}
+                value={secondary.sourceKey || undefined}
+                options={dataSources.map((s) => ({
+                  value: s.key, label: s.label }))}
+                onChange={async (sourceKey) => {
+                  const fields = onLoadTableSourceFields
+                    ? await onLoadTableSourceFields(sourceKey)
+                    : secondary.fields;
+                  emit({ ...value, dataset: {
+                    ...value.dataset,
+                    secondaryDatasets:
+                      value.dataset.secondaryDatasets!.map(
+                        (s, j) => j === i
+                          ? { ...s, sourceKey,
+                              fields: fields.length
+                                ? fields : s.fields } : s),
+                  } });
+                }} />
+              <span>{secondary.fields.length}</span>
+              <Button size="small" type="text" danger disabled={locked}
+                aria-label={t('reportDesigner.removeSecondary')}
+                icon={<DeleteOutlined aria-hidden />}
+                onClick={() => emit({ ...value, dataset: {
+                  ...value.dataset,
+                  secondaryDatasets:
+                    value.dataset.secondaryDatasets!
+                      .filter((_s, j) => j !== i),
+                } })} />
+            </div>
+          ))}
+          <Button size="small" disabled={locked}
+            icon={<PlusOutlined aria-hidden />}
+            onClick={() => emit({ ...value, dataset: {
+              ...value.dataset,
+              secondaryDatasets: [
+                ...(value.dataset.secondaryDatasets ?? []), {
+                  name: `header${(value.dataset.secondaryDatasets
+                    ?? []).length + 1}`,
+                  sourceType: "RECORD_TYPE",
+                  sourceKey: dataSources[0]?.key ?? "",
+                  fields: [{ key: "field1", label: "",
+                    type: "STRING" as const }],
+                }],
+            } })}>
+            {t('reportDesigner.addSecondary')}
+          </Button>
+        </div>
+      </details>
+      <details className="rd-advanced"
         open={(value.dataset.filters ?? []).length > 0}>
         <summary>{t('reportDesigner.datasetFilters')}</summary>
         <div className="rd-wizard-single">
@@ -4229,6 +4297,7 @@ export default function ReportDesigner({
     <PropSection id="group-sort" sub searching={searching} query={propQuery} mode={propMode}
       title={t('reportDesigner.groupAndSort')}>
       {[0, 1, 2].map((level) => propRow(t('reportDesigner.groupLevel', [level + 1]), (
+        <>
         <Select size="small" allowClear showSearch optionFilterProp="label" className="rd-grow"
           aria-label={t('reportDesigner.groupLevel', [level + 1])} placeholder={t('reportDesigner.noGrouping')}
           disabled={locked}
@@ -4248,6 +4317,28 @@ export default function ReportDesigner({
             emit(setGroups(value, fields.filter(Boolean),
               sort?.field, sort?.direction ?? "ASC"));
           }} />
+        {(value.groups ?? [])[level] && (
+          <Segmented size="small" disabled={locked}
+            aria-label={t('reportDesigner.sortDirection')}
+            value={(value.dataset.sort ?? []).find(
+              (s) => s.field === (value.groups ?? [])[level].field)
+              ?.direction ?? "ASC"}
+            onChange={(dir) => {
+              const groupField = (value.groups ?? [])[level].field;
+              const sort = (value.dataset.sort ?? []).find(
+                (s) => !(value.groups ?? [])
+                  .some((g) => g.field === s.field));
+              emit(setGroups(value,
+                (value.groups ?? []).map((g) => g.field),
+                sort?.field, sort?.direction ?? "ASC",
+                { [groupField]: dir as "ASC" | "DESC" }));
+            }}
+            options={[
+              { value: "ASC", label: t('reportDesigner.ascending') },
+              { value: "DESC", label: t('reportDesigner.descending') },
+            ]} />
+        )}
+        </>
       ), (value.groups ?? [])[level]
         ? resetButton(t('reportDesigner.removeGroupLevel', [level + 1]), () => {
             const fields = (value.groups ?? [])

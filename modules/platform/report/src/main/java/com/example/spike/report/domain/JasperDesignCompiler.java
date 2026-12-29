@@ -525,6 +525,17 @@ public final class JasperDesignCompiler {
         if (detail != null) {
             fields.addAll(list(detail.get("fields")));
         }
+        for (Map<String, Object> secondary
+                : list(dataset.get("secondaryDatasets"))) {
+            String name = str(secondary.get("name"));
+            for (Map<String, Object> field
+                    : list(secondary.get("fields"))) {
+                Map<String, Object> prefixed =
+                        new java.util.LinkedHashMap<>(field);
+                prefixed.put("key", name + "__" + str(field.get("key")));
+                fields.add(prefixed);
+            }
+        }
         return fields;
     }
 

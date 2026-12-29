@@ -1129,13 +1129,37 @@ export default function PagelessViewer({ value, parameters = {},
             {t('reportPanels.pagelessMasked')}</div>;
         }
         let amount: number | null = null;
-        if (props.scope === "ROW") {
+        const spiExpr = props.expression as
+          | { kind?: string; function?: string; args?: unknown[] }
+          | undefined;
+        const factor = typeof props.factor === "number"
+          ? props.factor : 1;
+        if (spiExpr?.function && spiExpr.args?.[0]) {
+          // Bound to the table grand-total expression (computed
+          // column included): aggregate it over the rows, the
+          // same value PDF prints, instead of reading a raw
+          // field total that may not exist (Pageless "—").
+          const values = elementRows.map((r) =>
+            numericOf(evalRowValue(
+              spiExpr.args![0] as never, r)) ?? 0);
+          amount = spiExpr.function === "SUM"
+            ? values.reduce((a, b) => a + b, 0)
+            : spiExpr.function === "COUNT" ? values.length
+            : spiExpr.function === "AVERAGE" && values.length
+              ? values.reduce((a, b) => a + b, 0) / values.length
+              : spiExpr.function === "MIN" && values.length
+                ? Math.min(...values)
+                : spiExpr.function === "MAX" && values.length
+                  ? Math.max(...values) : null;
+          if (amount != null) amount *= factor;
+        } else if (props.scope === "ROW") {
           amount = numericOf(elementRows[row]?.[fieldKey]);
         } else if (real && feedState.totals[fieldKey] != null) {
           amount = numericOf(feedState.totals[fieldKey]);
+          if (amount != null) amount *= factor;
         } else if (!real) {
           amount = elementRows.reduce((sum, r) =>
-            sum + (numericOf(r[fieldKey]) ?? 0), 0);
+            sum + (numericOf(r[fieldKey]) ?? 0), 0) * factor;
         }
         return (
           <div className="rd-pl-text">

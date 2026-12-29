@@ -632,6 +632,7 @@ public final class ReportDefinitionValidator {
             ctx.error("REPORT_DATASET_FIELDS", "$.dataset.fields", "Nguồn dữ liệu chưa khai trường nào");
         }
         validateDetail(ctx, dataset);
+        validateSecondary(ctx, dataset);
         Object maxRows = dataset.get("maxRows");
         if (maxRows instanceof Number n && (n.intValue() < 1 || n.intValue() > MAX_ROWS_LIMIT)) {
             ctx.error("REPORT_DATASET_MAX_ROWS", "$.dataset.maxRows",
@@ -731,6 +732,80 @@ public final class ReportDefinitionValidator {
                 ctx.sensitiveFields.add(key);
             }
             validateFieldSource(ctx, field, "$.dataset.detail.fields");
+        }
+    }
+
+    /** Named secondary datasets (round 3 Must 4): a second named
+     *  source whose first row binds header/master fields as
+     *  {@code name__field}, beside the detail lines dataset.
+     *  Names/keys are allowlisted, prefixed keys join the field
+     *  set, collisions fail closed. */
+    private void validateSecondary(Ctx ctx,
+                                   Map<String, Object> dataset) {
+        Object raw = dataset.get("secondaryDatasets");
+        if (raw == null) {
+            return;
+        }
+        List<Map<String, Object>> secondaries = list(raw);
+        if (secondaries.isEmpty() || secondaries.size() > 5) {
+            ctx.error("REPORT_SECONDARY", "$.dataset.secondaryDatasets",
+                    "Dataset phụ phải khai từ 1 đến 5 nguồn có tên");
+            return;
+        }
+        java.util.Set<String> names = new java.util.HashSet<>();
+        for (Map<String, Object> secondary : secondaries) {
+            String name = str(secondary.get("name"));
+            if (name == null || !KEY.matcher(name).matches()
+                    || !names.add(name)) {
+                ctx.error("REPORT_SECONDARY",
+                        "$.dataset.secondaryDatasets",
+                        "Tên dataset phụ không hợp lệ hoặc trùng");
+                continue;
+            }
+            for (String prop : secondary.keySet()) {
+                if (!Set.of("name", "sourceType", "sourceKey", "fields")
+                        .contains(prop)) {
+                    ctx.error("REPORT_SECONDARY",
+                            "$.dataset.secondaryDatasets." + prop,
+                            "Thuộc tính dataset phụ không thuộc danh sách cho phép");
+                }
+            }
+            if (str(secondary.get("sourceKey")) == null
+                    || str(secondary.get("sourceKey")).isBlank()) {
+                ctx.error("REPORT_SECONDARY",
+                        "$.dataset.secondaryDatasets.sourceKey",
+                        "Dataset phụ chưa chọn nguồn");
+            }
+            List<Map<String, Object>> fields = list(
+                    secondary.get("fields"));
+            if (fields.isEmpty() || fields.size() > 200) {
+                ctx.error("REPORT_SECONDARY",
+                        "$.dataset.secondaryDatasets.fields",
+                        "Dataset phụ phải khai từ 1 đến 200 trường");
+                continue;
+            }
+            for (Map<String, Object> field : fields) {
+                String key = str(field.get("key"));
+                if (key == null || !KEY.matcher(key).matches()) {
+                    ctx.error("REPORT_SECONDARY",
+                            "$.dataset.secondaryDatasets.fields",
+                            "Khoá trường dataset phụ không hợp lệ");
+                    continue;
+                }
+                String prefixed = name + "__" + key;
+                if (!ctx.fields.add(prefixed)) {
+                    ctx.error("REPORT_SECONDARY",
+                            "$.dataset.secondaryDatasets.fields",
+                            "Khoá trường dataset phụ trùng trường đã khai");
+                    continue;
+                }
+                ctx.fieldTypes.put(prefixed, str(field.get("type")));
+                if (Boolean.TRUE.equals(field.get("sensitive"))) {
+                    ctx.sensitiveFields.add(prefixed);
+                }
+                validateFieldSource(ctx, field,
+                        "$.dataset.secondaryDatasets.fields");
+            }
         }
     }
 

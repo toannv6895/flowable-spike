@@ -1630,7 +1630,12 @@ export function fieldLabel(def: ReportDefinition, key?: string): string {
 
 /** Trường đầu chứng từ + trường dòng con (master-detail). */
 export function allDatasetFields(def: ReportDefinition) {
-  return [...def.dataset.fields, ...(def.dataset.detail?.fields ?? [])];
+  return [...def.dataset.fields, ...(def.dataset.detail?.fields ?? []),
+    ...(def.dataset.secondaryDatasets ?? []).flatMap((secondary) =>
+      secondary.fields.map((field) => ({
+        ...field, key: `${secondary.name}__${field.key}`,
+        label: `${secondary.name}: ${field.label}`,
+      })))];
 }
 
 const PLACEHOLDER_RE = /\{\{\s*([A-Za-z][A-Za-z0-9_]{0,63})\s*\}\}/g;
@@ -2460,6 +2465,7 @@ export function setGroups(
   groupFieldKeys: string[],
   sortField?: string,
   sortDirection: "ASC" | "DESC" = "ASC",
+  groupDirections?: Record<string, "ASC" | "DESC">,
 ): ReportDefinition {
   const fields = [...new Set(groupFieldKeys)].slice(0, 3)
     .filter((key) => def.dataset.fields.some((f) => f.key === key));
@@ -2482,7 +2488,14 @@ export function setGroups(
     };
   });
   const sort = [
-    ...fields.map((field) => ({ field, direction: "ASC" as const })),
+    // Group order is authorable (case-06 KiotViet groups run
+    // newest first): explicit direction wins, else the direction
+    // already declared for that group field survives re-picks.
+    ...fields.map((field) => ({ field,
+      direction: groupDirections?.[field]
+        ?? (def.dataset.sort ?? []).find(
+          (s) => s.field === field)?.direction
+        ?? "ASC" as const })),
     ...(sortField && !fields.includes(sortField)
       ? [{ field: sortField, direction: sortDirection }] : []),
   ];

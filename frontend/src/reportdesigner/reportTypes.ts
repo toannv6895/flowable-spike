@@ -845,6 +845,14 @@ export type ReportDefinition = {
     /** Master-detail: dòng con của chứng từ; khóa ra gộp vào
      * tập trường dataset, source là trường thật của dòng con. */
     detail?: DatasetDetail;
+    /** Named secondary datasets: first row binds header/master
+     *  fields as name__field beside the detail lines. */
+    secondaryDatasets?: {
+      name: string;
+      sourceType?: string;
+      sourceKey: string;
+      fields: DatasetField[];
+    }[];
     sort?: { field: string; direction: "ASC" | "DESC" }[];
     filters?: DatasetFilter[];
   };

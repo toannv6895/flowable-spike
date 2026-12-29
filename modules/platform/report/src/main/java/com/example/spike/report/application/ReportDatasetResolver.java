@@ -342,6 +342,14 @@ public final class ReportDatasetResolver {
         if (detail != null) {
             detailContext(actor, catalog, detail, Operation.EXPORT);
         }
+        for (Map<String, Object> secondary
+                : listOfMaps(dataset.get("secondaryDatasets"))) {
+            String secKey = String.valueOf(secondary.get("sourceKey"));
+            RecordTypeDefinition secCatalog = catalogDefinition(actor,
+                    String.valueOf(secondary.getOrDefault(
+                            "sourceType", "RECORD_TYPE")), secKey);
+            authorize(actor, secCatalog, secKey, Operation.EXPORT);
+        }
     }
 
     /**
@@ -505,6 +513,8 @@ public final class ReportDatasetResolver {
                 rows.add(row);
             }
         }
+        rows = injectSecondary(actor, dataset, rows, operation,
+                allMasked, refCache);
         // 0 rows stay 0: compiler prints ALL_SECTIONS_NO_DETAIL
         // (or NO_DATA band); a fabricated blank row would make
         // COUNT/totals/chart see one null record. Master-detail
@@ -518,6 +528,84 @@ public final class ReportDatasetResolver {
                 "real");
     }
 
+
+    /** Named secondary datasets: first row of each named source
+     *  (same operation/tenant/masking fence as the main dataset)
+     *  injected into every row as {@code name__field} so header
+     *  master fields bind beside detail lines. */
+    private List<Map<String, Object>> injectSecondary(
+            ActorContext actor, Map<String, Object> dataset,
+            List<Map<String, Object>> rows, Operation operation,
+            Set<String> allMasked, Map<String, Object> refCache) {
+        List<Map<String, Object>> secondaries =
+                listOfMaps(dataset.get("secondaryDatasets"));
+        if (secondaries.isEmpty()) {
+            return rows;
+        }
+        Map<String, Object> injected = new LinkedHashMap<>();
+        for (Map<String, Object> secondary : secondaries) {
+            String name = String.valueOf(secondary.get("name"));
+            String sourceType = String.valueOf(
+                    secondary.getOrDefault("sourceType", "RECORD_TYPE"));
+            String sourceKey = String.valueOf(
+                    secondary.get("sourceKey"));
+            List<DatasetField> secFields = datasetFields(secondary);
+            RecordTypeDefinition catalog = catalogDefinition(
+                    actor, sourceType, sourceKey);
+            CompiledAccess compiled = authorize(actor, catalog,
+                    sourceKey, operation);
+            Map<String, FieldDef> catalogFields = new LinkedHashMap<>();
+            for (FieldDef field : catalog.safeFields()) {
+                catalogFields.put(field.name(), field);
+            }
+            Set<String> tainted = FieldSensitivity
+                    .taintedFieldNames(catalog.safeFields());
+            Set<String> masked = maskedFields(secFields,
+                    catalogFields, tainted, compiled, operation);
+            assertFieldsUsable(secFields, catalogFields, masked);
+            RecordView first = null;
+            try {
+                RecordPage page = recordStore.query(actor, sourceKey,
+                        new RecordQuery(null, List.of(), null, 1, null));
+                if (!page.items().isEmpty()) {
+                    first = page.items().get(0);
+                }
+            } catch (RecordStoreException e) {
+                throw refusedFrom(e,
+                        "Không đọc được dataset phụ " + name);
+            }
+            for (DatasetField field : secFields) {
+                String prefixed = name + "__" + field.key();
+                if (masked.contains(field.key())) {
+                    allMasked.add(prefixed);
+                }
+                injected.put(prefixed, first == null ? null
+                        : valueFor(actor, first, field, catalogFields,
+                                masked, refCache));
+            }
+        }
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Map<String, Object> row : rows) {
+            Map<String, Object> copy = new LinkedHashMap<>(row);
+            copy.putAll(injected);
+            out.add(copy);
+        }
+        return out;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> listOfMaps(Object raw) {
+        if (!(raw instanceof List<?> list)) {
+            return List.of();
+        }
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Object item : list) {
+            if (item instanceof Map<?, ?> map) {
+                out.add((Map<String, Object>) map);
+            }
+        }
+        return out;
+    }
 
     /**
      * Mot trang Pageless du lieu that, cung resolver/quyen/masking
