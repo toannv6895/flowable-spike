@@ -178,7 +178,10 @@ function clampFooterLabel(
  * verbatim even when their columns were removed.
  */
 export function repairTableReferences(table: TableProps): TableProps {
-  const surviving = new Set(table.columns.map((c) => c.key));
+  // Hidden columns leave columnGroups too (C7-F5): a group naming
+  // a hidden leaf invalidated the whole report at save/preview.
+  const surviving = new Set(table.columns
+    .filter((c) => c.visible !== false).map((c) => c.key));
   return {
     ...table,
     columnGroups: pruneColumnGroups(table.columnGroups, surviving),

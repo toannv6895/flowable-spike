@@ -87,7 +87,7 @@ import {
 import { buildGroupRowPlan, displayModeOf } from "./groupDisplay";
 import {
   addComputedTableColumn, addTableColumn, deleteTableColumn,
-  moveTableColumn,
+  moveTableColumn, repairTableReferences,
   nativeSubDatasetView, nativeSubDatasetViews, tableOutline,
   type TableOpResult,
 } from "./tableOps";
@@ -4684,9 +4684,18 @@ export default function ReportDesigner({
             {primary.type === "TABLE" && primary.table && (() => {
               const tStyle = tableStyleOf(primary.table);
               const patchColumn = (i: number,
-                patch: Partial<TableProps["columns"][number]>) =>
-                patchTable({ columns: primary.table!.columns.map(
-                  (c, j) => j === i ? { ...c, ...patch } : c) });
+                patch: Partial<TableProps["columns"][number]>) => {
+                const columns = primary.table!.columns.map(
+                  (c, j) => j === i ? { ...c, ...patch } : c);
+                // Hiding a grouped column prunes it from
+                // columnGroups in the same edit (C7-F5).
+                if (patch.visible === false) {
+                  patchTable(repairTableReferences({
+                    ...primary.table!, columns }));
+                } else {
+                  patchTable({ columns });
+                }
+              };
               const columns = primary.table.columns;
               const selectedIndex = Math.max(0, columns.findIndex(
                 (c) => c.key === tableColumnKey));
@@ -5298,7 +5307,23 @@ export default function ReportDesigner({
                     disabled={locked}
                     aria-label={t("reportTable.format")}
                     value={selected.format ?? ""}
-                    options={FORMAT_PRESETS}
+                    options={FORMAT_PRESETS.filter((option) => {
+                      if (!option.value) return true;
+                      const field = value.dataset.fields.find(
+                        (f) => f.key === selected.key);
+                      const type = field?.type;
+                      if (type === "NUMBER" || type === "MONEY") {
+                        return option.value.includes("#")
+                          || option.value.includes("%");
+                      }
+                      if (type === "DATE") {
+                        return option.value === "dd/MM/yyyy";
+                      }
+                      if (type === "DATETIME") {
+                        return option.value.startsWith("dd/MM/yyyy");
+                      }
+                      return !field;
+                    })}
                     onChange={(format) => patchColumn(selectedIndex, {
                       format: format || undefined })} />
                 ))}

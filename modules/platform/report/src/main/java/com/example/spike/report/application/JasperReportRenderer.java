@@ -1328,6 +1328,18 @@ public final class JasperReportRenderer {
         // stable group-first order before profile, totals, catalog
         // aggregates and fill all see the same row sequence.
         rows = ReportGroupMerge.sortedRows(definition, rows);
+        // C7-F2: zebra conditional style reads a synthetic row
+        // index; REPORT_COUNT is null in that style context.
+        if (rows != null && !rows.isEmpty()) {
+            List<Map<String, Object>> indexed = new ArrayList<>();
+            for (int i = 0; i < rows.size(); i++) {
+                Map<String, Object> copy =
+                        new java.util.LinkedHashMap<>(rows.get(i));
+                copy.put("__zebraIndex", i);
+                indexed.add(copy);
+            }
+            rows = indexed;
+        }
         // PARITY28-B mixed lowering: a table that cannot share
         // the report lowering (MERGE_ROWS beside native tables,
         // own-dataset table in a FLATTEN report) rides a

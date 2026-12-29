@@ -555,6 +555,12 @@ public final class JasperDesignCompiler {
         // Master-detail flattening marks the synthetic row of an
         // empty master; the detail band printWhen reads it to hide
         // the blank bordered row (emptyDetailRow=HIDE, the default).
+        if (!design.getFieldsMap().containsKey("__zebraIndex")) {
+            JRDesignField jr = new JRDesignField();
+            jr.setName("__zebraIndex");
+            jr.setValueClass(Integer.class);
+            design.addField(jr);
+        }
         if (map(dataset.get("detail")) != null
                 && !design.getFieldsMap().containsKey("__detailEmpty")) {
             JRDesignField jr = new JRDesignField();
@@ -2768,7 +2774,8 @@ public final class JasperDesignCompiler {
             even.setMode(ModeEnum.OPAQUE);
             even.setBackcolor(style.evenRow());
             even.setConditionExpression(expression(
-                    "$V{REPORT_COUNT} % 2 == 0"));
+                    "$F{__zebraIndex} != null"
+                            + " && $F{__zebraIndex} % 2 == 1"));
             jr.addConditionalStyle(even);
             ctx.design().addStyle(jr);
         } catch (JRException e) {
@@ -5294,6 +5301,12 @@ public final class JasperDesignCompiler {
             jr.setValueClass(valueClass(str(field.get("type"))));
             dataset.addField(jr);
         }
+        if (!dataset.getFieldsMap().containsKey("__zebraIndex")) {
+            JRDesignField jr = new JRDesignField();
+            jr.setName("__zebraIndex");
+            jr.setValueClass(Integer.class);
+            dataset.addField(jr);
+        }
         if (map(definition.get("dataset")).get("detail") instanceof Map
                 && !dataset.getFieldsMap()
                         .containsKey("__detailEmpty")) {
@@ -6183,6 +6196,30 @@ public final class JasperDesignCompiler {
                             : "(" + existing + ") && (" + cond
                                     + ")"));
             cell.addElement(styled);
+        } else if (style.zebra()) {
+            // C7-F2: zebra as printWhen clone like conditional
+            // above; a conditional style on a native table cell
+            // evaluates in the main (empty) dataset and never
+            // fires, so even rows printed the odd colour.
+            String cond = "$F{__zebraIndex} != null"
+                    + " && $F{__zebraIndex} % 2 == 1";
+            String existing = field.getPrintWhenExpression()
+                    == null ? null
+                    : field.getPrintWhenExpression().getText();
+            JRDesignTextField even =
+                    (JRDesignTextField) field.clone();
+            even.setMode(ModeEnum.OPAQUE);
+            even.setBackcolor(style.evenRow());
+            field.setMode(ModeEnum.OPAQUE);
+            field.setBackcolor(style.oddRow());
+            field.setPrintWhenExpression(expression(existing == null
+                    ? "!(" + cond + ")"
+                    : "(" + existing + ") && !(" + cond + ")"));
+            even.setPrintWhenExpression(expression(
+                    existing == null ? cond
+                            : "(" + existing + ") && (" + cond
+                                    + ")"));
+            cell.addElement(even);
         }
         if (column.get("rowSpan") instanceof Number n
                 && n.intValue() > 1) {
