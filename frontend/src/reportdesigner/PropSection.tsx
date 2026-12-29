@@ -80,6 +80,7 @@ export function PropSection({
     if (!body) return;
     if (!searching || !query.trim()) {
       root.hidden = false;
+      root.classList.remove("rd-search-title-match");
       body.querySelectorAll(":scope > .rd-search-hidden")
         .forEach((el) => el.classList.remove("rd-search-hidden"));
       return;
@@ -88,6 +89,7 @@ export function PropSection({
       ":scope > summary .rd-prop-summary-title")
       ?.textContent ?? "";
     const titleMatches = propSearchMatches(titleText, query);
+    root.classList.toggle("rd-search-title-match", titleMatches);
     let any = false;
     for (const child of Array.from(body.children) as HTMLElement[]) {
       if (child.classList.contains("rd-prop-section")) {

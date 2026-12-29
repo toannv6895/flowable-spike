@@ -2234,3 +2234,43 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
   border-radius: 3px; border: 1px solid var(--ds-border-mid);
   vertical-align: -2px; margin-right: 6px;
 }
+
+/* Team I round3-retest F3: affordance one fixed column
+   (menu pinned to row right edge, not after the control),
+   search mark, sparse dead-space (footer auto-margin was
+   absorbing the free space space-evenly should spread),
+   closed-section pitch 65-75 -> ~54, table scroll density,
+   search title-match section shows its grid/unit children
+   instead of opening empty (F3-01/02/03/07). */
+.rd-properties .rd-row > .rd-inline { width: 100%; }
+.rd-row .rd-prop-menu, .rd-switch-line .rd-prop-menu {
+  margin-left: auto; opacity: 0; flex: 0 0 auto;
+  width: 24px; min-width: 24px; height: 24px; padding: 0;
+  position: relative;
+}
+.rd-row:hover .rd-prop-menu,
+.rd-row:focus-within .rd-prop-menu,
+.rd-switch-line:hover .rd-prop-menu,
+.rd-switch-line:focus-within .rd-prop-menu,
+.rd-row .rd-prop-menu.bound { opacity: 1; }
+.rd-search-mark {
+  background: #fff3b0; color: inherit; padding: 0 1px;
+  border-radius: 2px;
+}
+.rd-prop-body--sparse > .rd-prop-foot { margin-top: 0; }
+.rd-prop-body { gap: 8px; }
+.rd-prop-body > .rd-prop-section + .rd-prop-section {
+  padding-top: 8px;
+}
+.rd-prop-body--table > [data-ui-gate-prop-section="content"]
+  > summary { display: none; }
+.rd-prop-body--table .rd-prop-fold-body {
+  gap: 6px; padding-top: 4px;
+}
+.rd-prop-body.searching .rd-search-title-match .rd-grid2 {
+  display: grid;
+}
+.rd-prop-body.searching .rd-search-title-match .rd-unit-row,
+.rd-prop-body.searching .rd-search-title-match .rd-checks,
+.rd-prop-body.searching .rd-search-title-match
+  .rd-column-actions { display: flex; }

@@ -232,3 +232,42 @@ export function propSearchMatches(
   return (PROP_SEARCH_SYNONYMS[q] ?? [])
     .some((synonym) => hay.includes(synonym));
 }
+
+/** F3-07 search highlight: split a label into hit/plain
+ *  segments for the query, diacritic-insensitive (query "kho"
+ *  highlights "Kho" with diacritics, "mau" highlights "Mau").
+ *  Synonym-only matches return one plain segment: the row is
+ *  shown by the synonym, there is no literal text to mark. */
+export function propSearchHighlight(
+  label: string, query: string,
+): { text: string; hit: boolean }[] {
+  const q = normalizePropSearch(query);
+  if (!q) return [{ text: label, hit: false }];
+  // Normalized label plus, per normalized char, the original
+  // index it came from (NFD strips combining marks).
+  let hay = "";
+  const origin: number[] = [];
+  [...label].forEach((ch, i) => {
+    const norm = normalizePropSearch(ch);
+    for (const c of norm) { hay += c; origin.push(i); }
+  });
+  const hits = new Set<number>();
+  for (const token of q.split(/\s+/).filter(Boolean)) {
+    let at = hay.indexOf(token);
+    while (at >= 0) {
+      for (let k = at; k < at + token.length; k++) {
+        hits.add(origin[k]);
+      }
+      at = hay.indexOf(token, at + 1);
+    }
+  }
+  if (!hits.size) return [{ text: label, hit: false }];
+  const segments: { text: string; hit: boolean }[] = [];
+  [...label].forEach((ch, i) => {
+    const hit = hits.has(i);
+    const last = segments[segments.length - 1];
+    if (last && last.hit === hit) last.text += ch;
+    else segments.push({ text: ch, hit });
+  });
+  return segments;
+}

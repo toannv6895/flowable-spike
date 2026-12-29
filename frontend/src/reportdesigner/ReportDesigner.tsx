@@ -79,7 +79,8 @@ import { PropSection, PROP_ADVANCED_REQUEST_EVENT }
   from "./PropSection";
 import {
   TEXT_BEARING_TYPES, displaySectionApplies, frameSectionApplies,
-  isSystemField, propSearchMatches, styleBookmarkApplies,
+  isSystemField, propSearchHighlight, propSearchMatches,
+  styleBookmarkApplies,
   type PropMode,
 } from "./propertiesRegistry";
 import SourcePanel from "./SourcePanel";
@@ -4248,24 +4249,30 @@ export default function ReportDesigner({
             <i className="rd-prop-marker" aria-hidden
               data-ui-gate-prop-marker="" />
           )}
-          {label}
+          {searching
+            ? propSearchHighlight(label, propQuery).map(
+              (seg, i) => seg.hit
+                ? <mark key={i} className="rd-search-mark">
+                    {seg.text}</mark>
+                : <span key={i}>{seg.text}</span>)
+            : label}
         </span>
         <span className="rd-inline"
           data-ui-gate-prop-control={gate ? "" : undefined}>
           {control}{extra}
-          {gate?.menu && (
+          {(gate?.menu ?? {}) && (
             <Dropdown trigger={["click"]} menu={{ items: [
-              ...(gate.menu.onExpression ? [{
+              ...(gate?.menu?.onExpression ? [{
                 key: "expression",
                 label: t('reportDesigner.propExpression'),
                 disabled: locked,
-                onClick: gate.menu.onExpression,
+                onClick: gate?.menu?.onExpression,
               }] : []),
-              ...(gate.menu.onReset ? [{
+              ...(gate?.menu?.onReset ? [{
                 key: "reset",
                 label: t('reportDesigner.propReset'),
                 disabled: locked,
-                onClick: gate.menu.onReset,
+                onClick: gate?.menu?.onReset,
               }] : []),
               {
                 key: "advanced",
@@ -4274,12 +4281,12 @@ export default function ReportDesigner({
               },
             ] }}>
               <Button type="text" size="small"
-                className={`rd-prop-menu${gate.menu.bound ? " bound" : ""}`}
+                className={`rd-prop-menu${gate?.menu?.bound ? " bound" : ""}`}
                 aria-label={`${t('reportDesigner.propMenu')}: ${label}`}
-                title={gate.menu.bound
+                title={gate?.menu?.bound
                   ? t('reportDesigner.propBound')
                   : t('reportDesigner.propMenu')}
-                data-prop-menu={gate.id}
+                data-prop-menu={gate?.id ?? label}
                 icon={<MoreOutlined aria-hidden />} />
             </Dropdown>
           )}
@@ -4790,12 +4797,32 @@ export default function ReportDesigner({
                 onChange: (next: boolean) => void) =>
                 searching && !propSearchMatches(label, propQuery)
                   ? null : (
-                <label className="rd-switch-line">
-                  <span>{label}</span>
+                <label className="rd-switch-line rd-row">
+                  <span>{searching
+                    ? propSearchHighlight(label, propQuery).map(
+                      (seg, i) => seg.hit
+                        ? <mark key={i}
+                            className="rd-search-mark">
+                            {seg.text}</mark>
+                        : <span key={i}>{seg.text}</span>)
+                    : label}</span>
                   <span className="rd-inline">
                     <Switch size="small" disabled={locked}
                       aria-label={label} title={label} checked={checked}
                       onChange={onChange} />
+                    <Dropdown trigger={["click"]} menu={{ items: [{
+                      key: "advanced",
+                      label: t('reportDesigner.propAdvanced'),
+                      onClick: () => setPropMode("advanced"),
+                    }] }}>
+                      <Button type="text" size="small"
+                        className="rd-prop-menu"
+                        aria-label={`${t('reportDesigner.propMenu')}: ${label}`}
+                        title={t('reportDesigner.propMenu')}
+                        data-prop-menu={label}
+                        onClick={(e) => e.preventDefault()}
+                        icon={<MoreOutlined aria-hidden />} />
+                    </Dropdown>
                   </span>
                 </label>
               );
@@ -5000,6 +5027,29 @@ export default function ReportDesigner({
                     {t('reportDesigner.addComputedColumn')}
                   </Button>
                 </div>
+                {propRow(t("reportTable.headerMode"), (
+                  <Select size="small" className="rd-grow" disabled={locked}
+                    aria-label={t("reportTable.headerMode")}
+                    value={primary.table.headerMode
+                      ?? (primary.table.repeatHeader ? "REPEAT" : "FIRST")}
+                    options={[
+                      { value: "REPEAT",
+                        label: t("reportTable.headerRepeat") },
+                      { value: "FIRST",
+                        label: t("reportTable.headerFirst") },
+                      { value: "NONE",
+                        label: t("reportTable.headerNone") },
+                    ]}
+                    onChange={(headerMode) => patchTable({
+                      headerMode,
+                      repeatHeader: headerMode === "REPEAT",
+                    })} />
+                ), undefined, { id: "table.header-mode",
+                  changed: (primary.table.headerMode
+                    ?? (primary.table.repeatHeader
+                      ? "REPEAT" : "FIRST")) !== "REPEAT" })}
+                {switchRow(t("reportTable.zebra"), tStyle.zebra,
+                  (zebra) => patchTableStyle({ zebra }))}
                 {issues.filter((i) => i.elementKey === primary.key
                   && i.code === "CONTENT_UNDERFUNDED").map((i, n) => (
                   <div key={n} className="rd-prop-warning" role="status">
@@ -5097,8 +5147,6 @@ export default function ReportDesigner({
                     (hex) => patchTableStyle({ borderColor: hex }),
                     "#94a3b8")}
                 </details>
-                {switchRow(t("reportTable.zebra"), tStyle.zebra,
-                  (zebra) => patchTableStyle({ zebra }))}
                 {tStyle.zebra && (<>
                   {colorRow(t("reportTable.oddRow"), tStyle.oddRowColor,
                     (hex) => patchTableStyle({ oddRowColor: hex }),
@@ -5800,24 +5848,6 @@ export default function ReportDesigner({
                 <div className="rd-group-title">
                   {t("reportTable.header")}
                 </div>
-                {propRow(t("reportTable.headerMode"), (
-                  <Select size="small" className="rd-grow" disabled={locked}
-                    aria-label={t("reportTable.headerMode")}
-                    value={primary.table.headerMode
-                      ?? (primary.table.repeatHeader ? "REPEAT" : "FIRST")}
-                    options={[
-                      { value: "REPEAT",
-                        label: t("reportTable.headerRepeat") },
-                      { value: "FIRST",
-                        label: t("reportTable.headerFirst") },
-                      { value: "NONE",
-                        label: t("reportTable.headerNone") },
-                    ]}
-                    onChange={(headerMode) => patchTable({
-                      headerMode,
-                      repeatHeader: headerMode === "REPEAT",
-                    })} />
-                ))}
                 {colorRow(t("reportTable.headerBackground"),
                   tStyle.headerBackgroundColor,
                   (hex) => patchTableStyle(
