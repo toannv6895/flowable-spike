@@ -355,6 +355,23 @@
     "dataset": {
       "additionalProperties": false,
       "properties": {
+        "secondaryDatasets": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "name": { "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$", "type": "string" },
+              "sourceType": { "type": "string" },
+              "sourceKey": { "type": "string" },
+              "fields": {
+                "items": { "$ref": "#/$defs/field" },
+                "maxItems": 200, "minItems": 1, "type": "array"
+              }
+            },
+            "required": ["name", "sourceKey", "fields"],
+            "type": "object"
+          },
+          "maxItems": 5, "minItems": 1, "type": "array"
+        },
         "detail": {
           "additionalProperties": false,
           "properties": {
@@ -382,7 +399,6 @@
             "$ref": "#/$defs/field"
           },
           "maxItems": 200,
-          "minItems": 1,
           "type": "array"
         },
         "filters": {
@@ -484,23 +500,6 @@
         "chart": {
           "$ref": "#/$defs/chart"
         },
-        "image": {
-          "additionalProperties": false,
-          "properties": {
-            "fit": {
-              "enum": [
-                "CONTAIN",
-                "FILL",
-                "CLIP"
-              ]
-            },
-            "altText": {
-              "maxLength": 200,
-              "type": "string"
-            }
-          },
-          "type": "object"
-        },
         "bookmark": {
           "$ref": "#/$defs/bookmark"
         },
@@ -538,11 +537,29 @@
         "hyperlink": {
           "$ref": "#/$defs/hyperlink"
         },
+        "image": {
+          "$ref": "#/$defs/image"
+        },
         "key": {
           "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$",
           "type": "string"
         },
-        "map": {
+        "image": {
+      "additionalProperties": false,
+      "description": "Paired C5 F-C5-1: image sizing inside its frame. FIT_PROPORTIONAL (default) keeps ratio letterboxed; FIT covers the frame keeping ratio and crops overflow; STRETCH fills the frame ignoring ratio; CLIP keeps natural size and crops. alignH/alignV position the image in the frame; altText is the accessible name (screen/Pageless alt, JRXML property).",
+      "properties": {
+        "alignH": { "default": "CENTER", "enum": ["LEFT", "CENTER", "RIGHT"] },
+        "alignV": { "default": "MIDDLE", "enum": ["TOP", "MIDDLE", "BOTTOM"] },
+        "altText": { "maxLength": 300, "type": "string" },
+        "fit": { "enum": ["CONTAIN", "FILL", "CLIP"] },
+        "sizing": {
+          "default": "FIT_PROPORTIONAL",
+          "enum": ["FIT", "FIT_PROPORTIONAL", "STRETCH", "CLIP"]
+        }
+      },
+      "type": "object"
+    },
+    "map": {
           "$ref": "#/$defs/map"
         },
         "matrix": {
@@ -743,6 +760,9 @@
         },
         "sensitive": {
           "default": false,
+          "type": "boolean"
+        },
+        "sortable": {
           "type": "boolean"
         },
         "source": {

@@ -97,3 +97,38 @@ export function barcodeValue(
   }
   return { ok: true, text };
 }
+
+/** Paired C5 F-C5-1: CSS mirror of the Jasper scale modes so
+ * canvas, Pageless and print agree on the same frame. */
+export type ImageSizingMode =
+  | "FIT" | "FIT_PROPORTIONAL" | "STRETCH" | "CLIP";
+
+export function imageObjectFit(
+  sizing: ImageSizingMode | undefined,
+): "contain" | "cover" | "fill" | "none" {
+  switch (sizing) {
+    case "FIT": return "cover";
+    case "STRETCH": return "fill";
+    case "CLIP": return "none";
+    default: return "contain";
+  }
+}
+
+export function imageObjectPosition(
+  alignH: "LEFT" | "CENTER" | "RIGHT" | undefined,
+  alignV: "TOP" | "MIDDLE" | "BOTTOM" | undefined,
+): string {
+  const x = alignH === "LEFT" ? "left"
+    : alignH === "RIGHT" ? "right" : "center";
+  const y = alignV === "TOP" ? "top"
+    : alignV === "BOTTOM" ? "bottom" : "center";
+  return `${x} ${y}`;
+}
+
+/** Keep-ratio is derived from sizing (single source of truth):
+ * every mode except STRETCH preserves the image ratio. */
+export function imageKeepRatio(
+  sizing: ImageSizingMode | undefined,
+): boolean {
+  return sizing !== "STRETCH";
+}

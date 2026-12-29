@@ -68,6 +68,75 @@ public final class ReportImageSource {
                         + value.getClass().getSimpleName());
     }
 
+    /**
+     * FIT sizing (paired C5 F-C5-1): cover the frame keeping the
+     * ratio, cropping overflow at the authored alignment. Jasper
+     * has no cover scale mode, so the crop happens here on the
+     * gated bytes and the compiler fills the frame with the
+     * result; the crop window has exactly the frame aspect, so
+     * filling it cannot distort. Same data gate as toRenderable:
+     * URL/path values are refused, never fetched.
+     */
+    public static Object coverCropped(Object value, int frameWidth,
+                                      int frameHeight, String alignH,
+                                      String alignV) {
+        Object renderable = toRenderable(value);
+        if (renderable == null || frameWidth <= 0 || frameHeight <= 0) {
+            return renderable;
+        }
+        if (!(renderable instanceof byte[] bytes)) {
+            // Image/InputStream supplied by the platform itself:
+            // no crop without decoding an unbounded stream.
+            return renderable;
+        }
+        java.awt.image.BufferedImage image;
+        try {
+            image = javax.imageio.ImageIO.read(
+                    new java.io.ByteArrayInputStream(bytes));
+        } catch (java.io.IOException e) {
+            throw new IllegalArgumentException(
+                    "REPORT_IMAGE_FORMAT: không đọc được dữ liệu ảnh", e);
+        }
+        if (image == null) {
+            throw new IllegalArgumentException(
+                    "REPORT_IMAGE_FORMAT: không đọc được dữ liệu ảnh");
+        }
+        int w = image.getWidth();
+        int h = image.getHeight();
+        double frameAspect = (double) frameWidth / frameHeight;
+        int cropW = w;
+        int cropH = (int) Math.round(w / frameAspect);
+        if (cropH > h) {
+            cropH = h;
+            cropW = (int) Math.round(h * frameAspect);
+        }
+        cropW = Math.max(1, Math.min(w, cropW));
+        cropH = Math.max(1, Math.min(h, cropH));
+        int x = switch (alignH == null ? "CENTER" : alignH) {
+            case "LEFT" -> 0;
+            case "RIGHT" -> w - cropW;
+            default -> (w - cropW) / 2;
+        };
+        int y = switch (alignV == null ? "MIDDLE" : alignV) {
+            case "TOP" -> 0;
+            case "BOTTOM" -> h - cropH;
+            default -> (h - cropH) / 2;
+        };
+        if (cropW == w && cropH == h) {
+            return bytes;
+        }
+        java.awt.image.BufferedImage cropped =
+                image.getSubimage(x, y, cropW, cropH);
+        var out = new java.io.ByteArrayOutputStream();
+        try {
+            javax.imageio.ImageIO.write(cropped, "png", out);
+        } catch (java.io.IOException e) {
+            throw new IllegalArgumentException(
+                    "REPORT_IMAGE_FORMAT: không cắt được ảnh theo khung", e);
+        }
+        return out.toByteArray();
+    }
+
     private static byte[] checked(byte[] bytes, String declaredMime) {
         if (bytes.length == 0 || bytes.length > MAX_IMAGE_BYTES) {
             throw new IllegalArgumentException(

@@ -101,23 +101,23 @@ class ReportS8S11ParityTest {
     }
 
     @Test
-    void noDeclaredSortDefaultsToCodeThenCreatedAt() {
+    void noDeclaredSortKeepsOriginalOrderThenCreatedAt() {
         var captured = new AtomicReference<RecordQuery>();
         resolver(false, captured).resolve(actor, sortDef(null),
                 Map.of(), Operation.READ, 500, true);
-        assertEquals(List.of("itemCode ASC", "createdAt ASC"),
+        assertEquals(List.of("createdAt ASC"),
                 sortFields(captured.get()));
     }
 
     @Test
-    void declaredSortGainsCodeAndCreatedAtTieBreakers() {
+    void declaredSortGainsCreatedAtTieBreakerOnly() {
         var captured = new AtomicReference<RecordQuery>();
         resolver(false, captured).resolve(actor,
                 sortDef(List.of(Map.of("field", "amount",
                         "direction", "DESC"))),
                 Map.of(), Operation.READ, 500, true);
-        assertEquals(List.of("amount DESC", "itemCode ASC",
-                "createdAt ASC"), sortFields(captured.get()));
+        assertEquals(List.of("amount DESC", "createdAt ASC"),
+                sortFields(captured.get()));
     }
 
     @Test
@@ -137,8 +137,8 @@ class ReportS8S11ParityTest {
                 new ReportDatasetResolver.PageRequest(
                         null, 50, null, List.of(),
                         "customer", "ASC", false));
-        assertEquals(List.of("customer ASC", "itemCode ASC",
-                "createdAt ASC"), sortFields(captured.get()));
+        assertEquals(List.of("customer ASC", "createdAt ASC"),
+                sortFields(captured.get()));
         assertTrue(captured.get().sort().size() <= 3);
     }
 

@@ -59,7 +59,7 @@ describe("ELE-02 static once-only placement", () => {
 
 describe("round-6 minors", () => {
   it("business labels restore Don vi and friends", () => {
-    expect(businessFieldLabel("Don vi")).toBe("Đơn vị");
+    expect(businessFieldLabel("Don vi")).toBe("Cái"); // vòng7 semantic unit sample
     expect(businessFieldLabel("Ghi chu noi bo"))
       .toBe("Ghi chú nội bộ");
     expect(businessFieldLabel("Nhom")).toBe("Nhóm");

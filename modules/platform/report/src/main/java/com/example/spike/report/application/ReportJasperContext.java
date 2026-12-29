@@ -95,7 +95,11 @@ public final class ReportJasperContext {
             "net.sf.jasperreports.engine.data.JRBeanCollectionDataSource",
             "net.sf.jasperreports.engine.data.JRMapCollectionDataSource");
 
-    private static final List<String[]> FENCE = List.of(
+    private static final List<String[]> FENCE = fence();
+
+    private static List<String[]> fence() {
+        List<String[]> fence =
+                new java.util.ArrayList<>(List.of(
             new String[]{PROP_FILTER_ENABLED, "true"},
             new String[]{PROP_WHITELIST,
                     String.join(",", EXTRA_WHITELIST)},
@@ -118,10 +122,25 @@ public final class ReportJasperContext {
             new String[]{"net.sf.jasperreports.web.resource"
                     + ".filter.enabled", "true"},
             new String[]{"net.sf.jasperreports.export.html.href"
-                    + ".filter.enabled", "true"},
-            // Only https hyperlinks survive HTML export.
-            new String[]{"net.sf.jasperreports.export.html.href"
-                    + ".allow.pattern.https", "https://.*"});
+                    + ".filter.enabled", "true"}
+            // Only validator-accepted hyperlink targets survive
+            // HTML export (QASEC-02 shared model): https/http/
+            // mailto URLs and internal #anchor hrefs. A target
+            // matching no allow pattern makes the href filter
+            // throw, which is how mailto/anchor exports 500ed.
+            ));
+        fence.addAll(List.of(hrefAllowPatterns()));
+        return List.copyOf(fence);
+    }
+
+    private static String[][] hrefAllowPatterns() {
+        return com.example.spike.report.domain
+                .ReportHyperlinkPolicy.HREF_ALLOW_PATTERNS.stream()
+                .map(p -> new String[]{
+                        "net.sf.jasperreports.export.html.href"
+                                + ".allow.pattern." + p[0], p[1]})
+                .toArray(String[][]::new);
+    }
 
     static {
         installDefaults();

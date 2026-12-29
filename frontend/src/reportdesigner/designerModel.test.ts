@@ -7,8 +7,10 @@ import {
   placeholderFields,
   applyTableWizard,
   applyTemplate,
+  buildTableElement,
   createEmptyReport,
   defaultElement,
+  defaultSortField,
   duplicateElements,
   ensurePagelessView,
   expressionLabel,
@@ -24,6 +26,7 @@ import {
   previewExpression,
   removeElement,
   resizeElement,
+  resizeTablesForPage,
   resolveReportEngine,
   snapRect,
   validateLocal,
@@ -102,7 +105,7 @@ describe("designerModel", () => {
   it("creates a report with exactly one detail band and page number", () => {
     const def = createEmptyReport("invoice", "Hoá đơn");
     expect(def.bands.filter((b) => b.type === "DETAIL")).toHaveLength(1);
-    expect(def.bands.at(-1)?.elements[0]?.type).toBe("PAGE_NUMBER");
+    expect(def.bands.every((b) => b.elements.length === 0)).toBe(true);
   });
 
   it("flags variable cycles, double aggregates and sensitive totals", () => {
@@ -150,17 +153,17 @@ describe("designerModel", () => {
     const def = createEmptyReport("invoice", "Hoá đơn");
     const element = defaultElement("TEXT", def);
     const added = addElement(def, "title", element);
-    expect(def.bands[0].elements).toHaveLength(1);
-    expect(added.bands[0].elements).toHaveLength(2);
+    expect(def.bands[0].elements).toHaveLength(0);
+    expect(added.bands[0].elements).toHaveLength(1);
 
     const moved = moveElement(added, "title", element.key, 9999, -5);
-    const after = moved.bands[0].elements[1];
+    const after = moved.bands[0].elements[0];
     // Printable width A4 with 12mm margins = 186mm; element width 80mm.
     expect(after.x.value).toBe(106);
     expect(after.y.value).toBe(0);
 
     const removed = removeElement(moved, "title", element.key);
-    expect(removed.bands[0].elements).toHaveLength(1);
+    expect(removed.bands[0].elements).toHaveLength(0);
   });
 
   it("builds a table from dataset fields within printable width", () => {
@@ -172,7 +175,7 @@ describe("designerModel", () => {
     expect(validateLocal(withTable)).toEqual([]);
   });
 
-  it("flags overflow and missing dataset source with locations, no raw keys", () => {
+  it("flags overflow; static-only report needs no dataset source (C5 F-C5-2)", () => {
     const def = createEmptyReport("x", "X");
     const wide = {
       ...defaultElement("TEXT", def),
@@ -181,7 +184,10 @@ describe("designerModel", () => {
     };
     const issues = validateLocal(addElement(def, "title", wide));
     expect(issues.map((i) => i.code)).toContain("ELEMENT_OVERFLOW");
-    expect(issues.map((i) => i.code)).toContain("DATASET_SOURCE");
+    // Literal-only (text only, no field): no hard dataset
+    // error, just the static-content notice.
+    expect(issues.map((i) => i.code)).not.toContain("DATASET_SOURCE");
+    expect(issues.map((i) => i.code)).toContain("DATASET_LITERAL_ONLY");
     const overflow = issues.find((i) => i.code === "ELEMENT_OVERFLOW");
     expect(overflow?.bandKey).toBe("title");
     expect(overflow?.elementKey).toBe(wide.key);
@@ -272,7 +278,7 @@ describe("designerModel", () => {
     const { def: dup, refs } = duplicateElements(added,
       [{ bandKey: "title", elementKey: element.key }]);
     expect(refs).toHaveLength(1);
-    expect(dup.bands[0].elements).toHaveLength(3);
+    expect(dup.bands[0].elements).toHaveLength(2);
   });
 
   it("snap aligns to printable centre and other elements with guides", () => {
@@ -286,8 +292,11 @@ describe("designerModel", () => {
   });
 
   it("style patch creates a per-element style entry", () => {
-    const def = invoice();
-    const next = patchElementStyle(def, "title", "titleText",
+    const seeded = invoice();
+    const def = addElement(seeded, "title",
+      defaultElement("TEXT", seeded));
+    const key = def.bands[0].elements[0].key;
+    const next = patchElementStyle(def, "title", key,
       { bold: true, fontSizePt: 16 });
     const element = next.bands[0].elements[0];
     expect(element.styleKey).toBeTruthy();
@@ -600,5 +609,95 @@ describe("S15 helper functions (patch-request Dev B)", () => {
       fn("MOD", lit(10))).error).toBeTruthy();
     expect(previewExpression(def,
       fn("CONCAT", lit("a"))).error).toBeTruthy();
+  });
+});
+
+describe("R2 render F34-1/2/3 seeded regression", () => {
+  const many = (n: number, sortable?: boolean) => {
+    const def = createEmptyReport("r2", "R2");
+    def.dataset = { sourceType: "RECORD_TYPE", sourceKey: "src",
+      maxRows: 10000,
+      fields: Array.from({ length: n }, (_, i) => ({
+        key: i === 2 ? "ma" : `f${i}`, label: `Cột ${i}`,
+        type: i === 0 ? "STRING" as const : "MONEY" as const,
+        ...(sortable === undefined ? {} : { sortable }),
+      })) };
+    return def;
+  };
+
+  it("wizard default sort never picks a non-indexed code field", () => {
+    expect(defaultSortField(many(5, false))).toBeUndefined();
+    expect(defaultSortField(many(5))).toBe("ma"); // legacy unknown metadata
+    expect(defaultSortField(many(5, true))).toBe("ma");
+  });
+
+  it("validateLocal hard-errors sort/group on non-indexed field", () => {
+    const def = many(5, false);
+    def.dataset.sort = [{ field: "ma", direction: "ASC" }];
+    const issues = validateLocal(def);
+    expect(issues.some((i) => i.code === "SORT_NOT_INDEXED"
+      && i.severity === "error"
+      && i.message.includes("Cột 2"))).toBe(true);
+  });
+
+  it("wizard column widths never sum past printable (8 cols)", () => {
+    const def = many(8, true);
+    const table = buildTableElement(def,
+      def.dataset.fields.map((f) => f.key));
+    const sum = table.table!.columns
+      .reduce((a, c) => a + c.width.value, 0);
+    expect(sum).toBeLessThanOrEqual(186);
+    expect(table.width.value).toBe(186);
+  });
+
+  it("A3 landscape resize expands full-width 20-col table to 396", () => {
+    const def = many(20, true);
+    const { def: withTable } = applyTableWizard(def, {
+      fieldKeys: def.dataset.fields.map((f) => f.key),
+      groupFieldKeys: [], totals: [] });
+    // R10: 20-col wizard table already rotated to A4 landscape
+    // (printable 273), so that is the width being resized from.
+    const before = withTable.bands.find((b) => b.type === "DETAIL")
+      ?.elements.find((e) => e.type === "TABLE");
+    expect(before?.width.value).toBe(273);
+    const a3 = resizeTablesForPage({ ...withTable,
+      page: { ...withTable.page, size: "A3",
+        orientation: "LANDSCAPE" } }, 273);
+    const table = a3.bands.find((b) => b.type === "DETAIL")
+      ?.elements.find((e) => e.type === "TABLE");
+    expect(table?.width.value).toBe(396);
+    const sum = table!.table!.columns
+      .reduce((a, c) => a + c.width.value, 0);
+    expect(Math.round(sum*10)/10).toBeLessThanOrEqual(396);
+    expect(sum).toBeGreaterThan(390);
+    expect(validateLocal(a3).filter((i) => i.severity === "error"))
+      .toEqual([]);
+  });
+
+  it("overlap is a hard error on the one validate path (QAD-D1)", () => {
+    const def = many(3, true);
+    // R2 S9: fresh TITLE band is empty (no seeded title), so the
+    // overlap pair is two authored texts on the same rect.
+    const text = { ...defaultElement("TEXT", def), x: mm(0),
+      y: mm(2), width: mm(80), height: mm(8) };
+    const twin = { ...text, key: `${text.key}-twin` };
+    const overlapped = { ...def, bands: def.bands.map((b) =>
+      b.type === "TITLE" ? { ...b, elements: [...b.elements, text, twin] } : b) };
+    expect(validateLocal(overlapped).some((i) =>
+      i.code === "ELEMENT_OVERLAP" && i.severity === "error"))
+      .toBe(true);
+  });
+});
+
+describe("R2 seeded amount-words binding", () => {
+  it("defaults to the total field, not quantity/unit price", () => {
+    const def = createEmptyReport("r2spi", "R2 SPI");
+    def.dataset.fields = [
+      { key: "soluong", label: "Số lượng", type: "NUMBER" },
+      { key: "dongia", label: "Đơn giá", type: "MONEY" },
+      { key: "thanhtien", label: "Thành tiền", type: "MONEY" },
+    ];
+    const spi = defaultElement("SPI", def);
+    expect(spi.spi?.properties?.field).toBe("thanhtien");
   });
 });

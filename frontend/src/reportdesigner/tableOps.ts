@@ -178,7 +178,10 @@ function clampFooterLabel(
  * verbatim even when their columns were removed.
  */
 export function repairTableReferences(table: TableProps): TableProps {
-  const surviving = new Set(table.columns.map((c) => c.key));
+  // Hidden columns leave columnGroups too (C7-F5): a group naming
+  // a hidden leaf invalidated the whole report at save/preview.
+  const surviving = new Set(table.columns
+    .filter((c) => c.visible !== false).map((c) => c.key));
   return {
     ...table,
     columnGroups: pruneColumnGroups(table.columnGroups, surviving),
@@ -656,16 +659,23 @@ export type TableStylePresetKey =
 
 export const TABLE_STYLE_PRESETS: Record<
   TableStylePresetKey, Partial<TableStyleProps>> = {
-  grid: { borderPreset: "GRID", zebra: false },
+  grid: { borderPreset: "GRID", zebra: false,
+    headerBackgroundColor: "#ffffff", headerColor: "#0f172a" },
   zebra: { borderPreset: "HORIZONTAL", zebra: true,
+    headerBackgroundColor: "#e2e8f0", headerColor: "#0f172a",
     oddRowColor: "#ffffff", evenRowColor: "#f6f9fb" },
-  horizontal: { borderPreset: "HORIZONTAL", zebra: false },
-  minimal: { borderPreset: "NONE", zebra: false },
+  horizontal: { borderPreset: "HORIZONTAL", zebra: false,
+    headerBackgroundColor: "#ffffff", headerColor: "#0f172a" },
+  minimal: { borderPreset: "NONE", zebra: false,
+    headerBackgroundColor: "#ffffff", headerColor: "#0f172a" },
 };
 
-/** Apply a preset over the authored style, keeping colours/padding. */
+/** Apply a preset: border/zebra from the preset, authored
+ *  colours/padding win over the preset's neutral defaults. */
 export function applyTableStylePreset(
   style: TableStyleProps | undefined, preset: TableStylePresetKey,
 ): TableStyleProps {
-  return { ...(style ?? {}), ...TABLE_STYLE_PRESETS[preset] };
+  const p = TABLE_STYLE_PRESETS[preset];
+  return { ...p, ...(style ?? {}),
+    borderPreset: p.borderPreset, zebra: p.zebra };
 }

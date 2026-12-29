@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { QRCode } from "antd";
 import JsBarcode from "jsbarcode";
-import { barcodeValue, safeReportImageSrc } from "./reportMediaLogic";
+import {
+  barcodeValue, imageObjectFit, imageObjectPosition,
+  safeReportImageSrc, type ImageSizingMode,
+} from "./reportMediaLogic";
 
 /**
  * Real barcode/QR/image rendering for Pageless + designer canvas.
@@ -87,13 +90,24 @@ export function ReportQrCode({ value, showText, label, invalidLabel,
   );
 }
 
-export function ReportImage({ value, label, fallback }: {
+export function ReportImage({ value, label, fallback, sizing,
+  alignH, alignV, altText }: {
   value: unknown;
   label: string;
   fallback: React.ReactNode;
+  sizing?: ImageSizingMode;
+  alignH?: "LEFT" | "CENTER" | "RIGHT";
+  alignV?: "TOP" | "MIDDLE" | "BOTTOM";
+  altText?: string;
 }) {
   const src = safeReportImageSrc(value);
   if (!src) return <>{fallback}</>;
-  return <img className="rd-pl-img" src={src} alt={label}
-    data-report-image="inline" />;
+  return <img className="rd-pl-img" src={src}
+    alt={altText?.trim() ? altText : label}
+    data-report-image="inline"
+    data-image-sizing={sizing ?? "FIT_PROPORTIONAL"}
+    style={{
+      objectFit: imageObjectFit(sizing),
+      objectPosition: imageObjectPosition(alignH, alignV),
+    }} />;
 }

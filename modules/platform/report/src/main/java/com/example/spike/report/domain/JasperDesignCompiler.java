@@ -288,8 +288,12 @@ public final class JasperDesignCompiler {
         // which never reaches this compiler as DynamicJasper)
         // lower every table as the resolved winner; the
         // authored definition and its findings stay untouched.
+        // PAIRED28-C3 F2: column totals over computed columns
+        // aggregate the detail expression, not the raw field
+        // sharing the column key (legacy SUM(FIELD key) shape).
         definition = ReportTableEngine.loweredDefinition(
-                definition);
+                ReportTableSemantics.normalizeColumnTotals(
+                        definition));
         ReportDependencyGraph graph = ReportDependencyGraph.build(definition);
         if (!graph.cycle().isEmpty()) {
             throw new IllegalStateException("REPORT_DEPENDENCY_CYCLE: "
@@ -521,6 +525,17 @@ public final class JasperDesignCompiler {
         if (detail != null) {
             fields.addAll(list(detail.get("fields")));
         }
+        for (Map<String, Object> secondary
+                : list(dataset.get("secondaryDatasets"))) {
+            String name = str(secondary.get("name"));
+            for (Map<String, Object> field
+                    : list(secondary.get("fields"))) {
+                Map<String, Object> prefixed =
+                        new java.util.LinkedHashMap<>(field);
+                prefixed.put("key", name + "__" + str(field.get("key")));
+                fields.add(prefixed);
+            }
+        }
         return fields;
     }
 
@@ -540,6 +555,12 @@ public final class JasperDesignCompiler {
         // Master-detail flattening marks the synthetic row of an
         // empty master; the detail band printWhen reads it to hide
         // the blank bordered row (emptyDetailRow=HIDE, the default).
+        if (!design.getFieldsMap().containsKey("__zebraIndex")) {
+            JRDesignField jr = new JRDesignField();
+            jr.setName("__zebraIndex");
+            jr.setValueClass(Integer.class);
+            design.addField(jr);
+        }
         if (map(dataset.get("detail")) != null
                 && !design.getFieldsMap().containsKey("__detailEmpty")) {
             JRDesignField jr = new JRDesignField();
@@ -922,7 +943,15 @@ public final class JasperDesignCompiler {
                         && "SUMMARY".equals(footerMode(table))
                         ? mergeSummary(ctx, jr, table) : jr);
                 case "NO_DATA" -> design.setNoData(jr);
-                case "DETAIL" -> ((JRDesignSection) design.getDetailSection()).addBand(jr);
+                case "DETAIL" -> {
+                    // Vòng7: an empty DETAIL band must not repeat
+                    // per record (60 rows -> 4 blank pages when the
+                    // report has no table/detail content yet).
+                    if (!list(band.get("elements")).isEmpty()) {
+                        ((JRDesignSection) design.getDetailSection())
+                                .addBand(jr);
+                    }
+                }
                 case "GROUP_HEADER" -> {
                     boolean carriesHeader = headerGroupKey != null
                             && headerGroupKey.equals(
@@ -1512,18 +1541,45 @@ public final class JasperDesignCompiler {
                 }
             }
             case "TABLE" -> addTableColumns(ctx, group, element);
-            case "IMAGE" -> group.accept(imageElement(ctx, element, x, y, width, height,
-                    style, DOMAIN + "ReportImageSource.toRenderable("
-                            + compileExpr(map(element.get("expression"))) + ")",
-                    // R6 image fit: CONTAIN keeps ratio (default),
-                    // FILL stretches to frame, CLIP crops at frame.
-                    switch (str(map(element.get("image")).get("fit"))
-                            == null ? "CONTAIN"
-                            : str(map(element.get("image")).get("fit"))) {
-                        case "FILL" -> ScaleImageEnum.FILL_FRAME;
-                        case "CLIP" -> ScaleImageEnum.CLIP;
-                        default -> ScaleImageEnum.RETAIN_SHAPE;
-                    }));
+            case "IMAGE" -> {
+                // Paired C5 F-C5-1: authored sizing/align/alt.
+                // FIT_PROPORTIONAL (default, legacy behaviour) is
+                // RETAIN_SHAPE letterboxed at the alignment;
+                // STRETCH fills the frame; CLIP keeps natural
+                // size; FIT covers keeping ratio via a crop to
+                // the frame aspect, then fills without distortion.
+                Map<String, Object> imageProps = map(element.get("image"));
+                // Legacy UX fit (CONTAIN/FILL/CLIP) maps onto
+                // sizing when the newer property is absent.
+                String sizing = str(imageProps.get("sizing")) != null
+                        ? str(imageProps.get("sizing"))
+                        : switch (str(imageProps.get("fit")) == null
+                                ? "CONTAIN" : str(imageProps.get("fit"))) {
+                            case "FILL" -> "STRETCH";
+                            case "CLIP" -> "CLIP";
+                            default -> "FIT_PROPORTIONAL";
+                        };
+                String alignH = str(imageProps.get("alignH")) == null
+                        ? "CENTER" : str(imageProps.get("alignH"));
+                String alignV = str(imageProps.get("alignV")) == null
+                        ? "MIDDLE" : str(imageProps.get("alignV"));
+                ScaleImageEnum scale = switch (sizing) {
+                    case "STRETCH", "FIT" -> ScaleImageEnum.FILL_FRAME;
+                    case "CLIP" -> ScaleImageEnum.CLIP;
+                    default -> ScaleImageEnum.RETAIN_SHAPE;
+                };
+                String compiled = compileExpr(
+                        map(element.get("expression")));
+                String expressionText = "FIT".equals(sizing)
+                        ? DOMAIN + "ReportImageSource.coverCropped("
+                                + compiled + ", " + width + ", " + height
+                                + ", \"" + alignH + "\", \"" + alignV + "\")"
+                        : DOMAIN + "ReportImageSource.toRenderable("
+                                + compiled + ")";
+                group.accept(imageElement(ctx, element, x, y, width,
+                        height, style, expressionText, scale,
+                        alignH, alignV, str(imageProps.get("altText"))));
+            }
             case "BARCODE", "QR_CODE" -> {
                 Map<String, Object> barcode = map(element.get("barcode"));
                 String symbology = str(barcode.get("symbology")) == null
@@ -1700,11 +1756,39 @@ public final class JasperDesignCompiler {
                                        int x, int y, int width, int height,
                                        String style, String expressionText,
                                        ScaleImageEnum scale) {
+        return imageElement(ctx, element, x, y, width, height, style,
+                expressionText, scale, "CENTER", "MIDDLE", null);
+    }
+
+    private JRDesignImage imageElement(Ctx ctx, Map<String, Object> element,
+                                       int x, int y, int width, int height,
+                                       String style, String expressionText,
+                                       ScaleImageEnum scale, String alignH,
+                                       String alignV, String altText) {
         JRDesignImage image = new JRDesignImage(ctx.design());
         image.setExpression(expression(expressionText));
         image.setScaleImage(scale);
-        image.setHorizontalImageAlign(HorizontalImageAlignEnum.CENTER);
-        image.setVerticalImageAlign(VerticalImageAlignEnum.MIDDLE);
+        image.setHorizontalImageAlign(switch (
+                alignH == null ? "CENTER" : alignH) {
+            case "LEFT" -> HorizontalImageAlignEnum.LEFT;
+            case "RIGHT" -> HorizontalImageAlignEnum.RIGHT;
+            default -> HorizontalImageAlignEnum.CENTER;
+        });
+        image.setVerticalImageAlign(switch (
+                alignV == null ? "MIDDLE" : alignV) {
+            case "TOP" -> VerticalImageAlignEnum.TOP;
+            case "BOTTOM" -> VerticalImageAlignEnum.BOTTOM;
+            default -> VerticalImageAlignEnum.MIDDLE;
+        });
+        // JasperReports 7.1.1 core has no alt-text attribute on
+        // JRImage; carry the authored accessible name as an
+        // element property so JRXML export/import round-trips it
+        // and HTML/Pageless renderers use the same value as img
+        // alt. Tagged-PDF alt is not claimed.
+        if (altText != null && !altText.isBlank()) {
+            image.getPropertiesMap().setProperty(
+                    "report.image.altText", altText);
+        }
         image.setOnErrorType(OnErrorTypeEnum.ERROR);
         place(image, x, y, width, height, style, element);
         return image;
@@ -2706,7 +2790,8 @@ public final class JasperDesignCompiler {
             even.setMode(ModeEnum.OPAQUE);
             even.setBackcolor(style.evenRow());
             even.setConditionExpression(expression(
-                    "$V{REPORT_COUNT} % 2 == 0"));
+                    "$F{__zebraIndex} != null"
+                            + " && $F{__zebraIndex} % 2 == 1"));
             jr.addConditionalStyle(even);
             ctx.design().addStyle(jr);
         } catch (JRException e) {
@@ -3583,13 +3668,18 @@ public final class JasperDesignCompiler {
         Map<String, Object> authored =
                 map(column.get("footerExpression"));
         if (!authored.isEmpty()) {
-            return authored;
+            return ReportTableSemantics.normalizedColumnTotal(
+                    column, authored);
         }
-        String ref = str(map(column.get("expression")).get("ref"));
+        Map<String, Object> detail =
+                map(column.get("expression"));
+        if (!detail.isEmpty()) {
+            return Map.of("kind", "FUNCTION", "function", "SUM",
+                    "args", List.of(detail));
+        }
         return Map.of("kind", "FUNCTION", "function", "SUM",
                 "args", List.of(Map.of("kind", "FIELD",
-                        "ref", ref == null
-                                ? str(column.get("key")) : ref)));
+                        "ref", str(column.get("key")))));
     }
 
     private String footerVariable(Ctx ctx, Map<String, Object> aggregate,
@@ -4388,7 +4478,7 @@ public final class JasperDesignCompiler {
                 : net.sf.jasperreports.engine.type.TextAdjustEnum.STRETCH_HEIGHT);
         field.setBlankWhenNull(true);
         if (format != null) {
-            field.setPattern(format);
+            field.setPattern(format.replace('"', '\''));
             // Default scale floor is 50% of the font size, still too wide
             // for a very large amount in a narrow column (tail clipped).
             field.getPropertiesMap().setProperty(
@@ -5225,6 +5315,12 @@ public final class JasperDesignCompiler {
             JRDesignField jr = new JRDesignField();
             jr.setName(key);
             jr.setValueClass(valueClass(str(field.get("type"))));
+            dataset.addField(jr);
+        }
+        if (!dataset.getFieldsMap().containsKey("__zebraIndex")) {
+            JRDesignField jr = new JRDesignField();
+            jr.setName("__zebraIndex");
+            jr.setValueClass(Integer.class);
             dataset.addField(jr);
         }
         if (map(definition.get("dataset")).get("detail") instanceof Map
@@ -6116,6 +6212,30 @@ public final class JasperDesignCompiler {
                             : "(" + existing + ") && (" + cond
                                     + ")"));
             cell.addElement(styled);
+        } else if (style.zebra()) {
+            // C7-F2: zebra as printWhen clone like conditional
+            // above; a conditional style on a native table cell
+            // evaluates in the main (empty) dataset and never
+            // fires, so even rows printed the odd colour.
+            String cond = "$F{__zebraIndex} != null"
+                    + " && $F{__zebraIndex} % 2 == 1";
+            String existing = field.getPrintWhenExpression()
+                    == null ? null
+                    : field.getPrintWhenExpression().getText();
+            JRDesignTextField even =
+                    (JRDesignTextField) field.clone();
+            even.setMode(ModeEnum.OPAQUE);
+            even.setBackcolor(style.evenRow());
+            field.setMode(ModeEnum.OPAQUE);
+            field.setBackcolor(style.oddRow());
+            field.setPrintWhenExpression(expression(existing == null
+                    ? "!(" + cond + ")"
+                    : "(" + existing + ") && !(" + cond + ")"));
+            even.setPrintWhenExpression(expression(
+                    existing == null ? cond
+                            : "(" + existing + ") && (" + cond
+                                    + ")"));
+            cell.addElement(even);
         }
         if (column.get("rowSpan") instanceof Number n
                 && n.intValue() > 1) {

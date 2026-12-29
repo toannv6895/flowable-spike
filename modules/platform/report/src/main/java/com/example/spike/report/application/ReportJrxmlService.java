@@ -113,7 +113,9 @@ public final class ReportJrxmlService {
         }
 
         public JrxmlRefused(List<ReportValidationError> errors) {
-            super("Định nghĩa báo cáo không hợp lệ: " + errors);
+            super("Định nghĩa báo cáo không hợp lệ: "
+                    + (errors.isEmpty() ? "kiểm tra lại thiết kế"
+                            : errors.get(0).message()));
             this.errors = List.copyOf(errors);
         }
 

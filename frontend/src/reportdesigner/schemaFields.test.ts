@@ -116,7 +116,7 @@ describe("style fontFamily", () => {
     expect(reportFontCss("DejaVu Sans Mono"))
       .toMatch(/^'DejaVu Sans Mono', 'DejaVu Sans',/);
     expect(reportFontCss("Noto Emoji"))
-      .toMatch(/^'DejaVu Sans', 'Noto Emoji',/);
+      .toMatch(/^'DejaVu Sans', 'Noto Sans CJK SC', 'Noto Emoji',/);
     expect(reportFontCss("Report Sans")).toContain("'Noto Emoji'");
     // Unregistered family never reaches the stack as-is.
     expect(reportFontCss("Comic Sans MS"))

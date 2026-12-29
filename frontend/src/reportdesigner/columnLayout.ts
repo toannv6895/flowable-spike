@@ -69,7 +69,8 @@ export type ColumnLayout = {
   diagnostics: ColumnDiagnostic[];
 };
 
-const NUMBER_FORMATS = new Set(["#,##0", "#,##0.##", "#,##0.00", "0.00%"]);
+const NUMBER_FORMATS = new Set(["#,##0", "#,##0.##", "#,##0.00", "0.00%",
+  "0.0%", "#,##0 ₫", '#,##0" đ"']);
 const DATE_FORMATS = new Set(["dd/MM/yyyy", "dd/MM/yyyy HH:mm",
   "dd/MM/yyyy HH:mm:ss", "yyyy-MM-dd", "HH:mm"]);
 
@@ -217,6 +218,7 @@ export function formatSample(format?: string): string | undefined {
   if (!format) return undefined;
   if (FORMAT_SAMPLE[format]) return FORMAT_SAMPLE[format];
   if (format.includes("₫")) return "12.345.678 ₫";
+  if (format.includes("đ")) return "12.345.678 đ";
   if (format.includes("%")) return "100,00%";
   if (format.includes("#")) return "12.345.678";
   return undefined;
@@ -384,7 +386,9 @@ export function formatCellValue(
       && pattern) {
     const text = formatDecimalPattern(value, pattern);
     if (text !== null) {
-      return pattern.includes("₫") ? `${text} ₫` : text;
+      if (pattern.includes("₫")) return `${text} ₫`;
+      const quoted = /"([^"]*)"\s*$/.exec(pattern);
+      return quoted ? text + quoted[1] : text;
     }
   }
   return String(value);
@@ -607,8 +611,13 @@ function aggregateForProfile(
   rows: Record<string, unknown>[],
 ): number | undefined {
   const fn = expr?.kind === "FUNCTION" ? expr.function : "SUM";
-  const arg = expr?.kind === "FUNCTION" && expr.args?.[0]
+  // PAIRED28-C3 F2: legacy SUM(FIELD columnKey) on a computed
+  // column aggregates the detail expression values.
+  const rawArg = expr?.kind === "FUNCTION" && expr.args?.[0]
     ? expr.args[0] : detail;
+  const arg = rawArg.kind === "FIELD"
+      && detail.kind !== "FIELD"
+    ? detail : rawArg;
   const values: number[] = [];
   for (const row of rows) {
     const v = evalRowValue(arg, row, {});
@@ -1045,7 +1054,9 @@ export function solveTableLayout(
   } else if (sum(width) > usable + EPS) {
     if (policy === "DESIGN_ERROR") {
       diagnostics.push({ code: "OVERFLOW", error: true,
-        message: modelT("reportDesigner.columnOverflowIssue") });
+        message: modelT("reportDesigner.columnOverflowIssue",
+          [Math.round(sum(width) * 10) / 10,
+           Math.round(usable * 10) / 10]) });
       ok = false;
     } else if (policy === "SHRINK_PROPORTIONAL"
         || policy === "HEADER_WRAP") {
@@ -1369,9 +1380,11 @@ export function addColumnGroup(groups: ColumnGroup[],
   if (visible.length === 0) return groups;
   const grouped = new Set(groups.flatMap(columnGroupLeafKeys));
   const free = visible.filter((c) => !grouped.has(c.key));
-  const seed = (free.length >= 2 ? free.slice(0, 2)
-    : free.length === 1 ? free : visible.slice(0, 2))
-    .map((c) => c.key);
+  // Never steal leaves from an existing group to seed a new
+  // one: that silently shrank the first group. With fewer than
+  // two free columns there is nothing rectangular to group.
+  if (free.length < 2) return groups;
+  const seed = free.slice(0, 2).map((c) => c.key);
   const order = new Map(columns.map((c, i) => [c.key, i]));
   seed.sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
   const used = new Set<string>();
@@ -1407,7 +1420,17 @@ export function updateColumnGroup(groups: ColumnGroup[], key: string,
     const keptNested = nested.length > 0 ? nested
       : (findGroup(next, key)?.children.filter(
           (c): c is ColumnGroup => typeof c !== "string") ?? []);
-    patch = { ...patch, children: [...leaves, ...keptNested] };
+    // Interleave leaves and subgroups by column position: a
+    // subgroup spanning columns 1-2 must precede a leaf at
+    // column 3, otherwise authored child order contradicts the
+    // header geometry (case10 3-tier header).
+    const startOf = (child: string | ColumnGroup): number =>
+      typeof child === "string" ? (order.get(child) ?? 0)
+        : Math.min(...columnGroupLeafKeys(child)
+            .map((k) => order.get(k) ?? 0));
+    patch = { ...patch,
+      children: [...leaves, ...keptNested]
+        .sort((a, b) => startOf(a) - startOf(b)) };
   }
   return mapGroup(next, key, (g) => ({ ...g, ...patch, key: g.key }));
 }

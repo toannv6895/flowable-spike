@@ -15,6 +15,7 @@ import {
   VARIABLE_SCOPES,
   hyperlinkUrlIssue,
   mm,
+  printableHeightMm,
   printableWidthMm,
   PAGE_MM,
   type BandType,
@@ -62,6 +63,63 @@ import {
 
 let sequence = 0;
 const nextKey = (prefix: string) => `${prefix}${++sequence}`;
+
+/** Every key already authored in a definition (bands, elements,
+ * nested children). The module sequence resets on reload, so a
+ * freshly minted key can collide with a persisted one
+ * (PAIRED28-C1: text1/field1 again after reload blocked save).
+ * Uniqueness is therefore enforced against the definition at the
+ * add boundary, never trusted to the session counter. */
+export function authoredKeys(def: ReportDefinition): Set<string> {
+  const keys = new Set<string>();
+  const visit = (el: ReportElement) => {
+    keys.add(el.key);
+    (el.container?.children ?? []).forEach(visit);
+    (el.container?.elements ?? []).forEach(visit);
+  };
+  for (const band of def.bands) {
+    keys.add(band.key);
+    band.elements.forEach(visit);
+  }
+  return keys;
+}
+
+export function uniqueKey(def: ReportDefinition, wanted: string): string {
+  const taken = authoredKeys(def);
+  if (!taken.has(wanted)) return wanted;
+  const match = /^(.*?)(\d+)$/.exec(wanted);
+  const prefix = match ? match[1] : wanted;
+  let n = match ? Number(match[2]) : 0;
+  let candidate = wanted;
+  while (taken.has(candidate)) candidate = `${prefix}${++n}`;
+  return candidate;
+}
+
+/** Clone with a key (and nested child keys) unique in `def`. */
+export function withUniqueKey(
+  def: ReportDefinition, element: ReportElement,
+): ReportElement {
+  const taken = authoredKeys(def);
+  const fix = (el: ReportElement): ReportElement => {
+    let key = el.key;
+    if (taken.has(key)) {
+      const match = /^(.*?)(\d+)$/.exec(key);
+      const prefix = match ? match[1] : key;
+      let n = match ? Number(match[2]) : 0;
+      while (taken.has(key)) key = `${prefix}${++n}`;
+    }
+    taken.add(key);
+    const children = el.container?.children?.map(fix);
+    const elements = el.container?.elements?.map(fix);
+    if (key === el.key && !children && !elements) return el;
+    return { ...el, key, ...(el.container ? { container: {
+      ...el.container,
+      ...(children ? { children } : {}),
+      ...(elements ? { elements } : {}),
+    } } : {}) };
+  };
+  return fix(element);
+}
 export const round1 = (n: number) => Math.round(n * 10) / 10;
 
 export function normalizeSearch(text: string): string {
@@ -82,32 +140,16 @@ export function createEmptyReport(key: string, name: string): ReportDefinition {
       margins: { top: mm(12), right: mm(12), bottom: mm(12), left: mm(12) },
     },
     dataset: { sourceType: "RECORD_TYPE", sourceKey: "", maxRows: 10000, fields: [] },
+    // R2 S9: a new report starts empty. Seeding the report name,
+    // a grand-total label and a page number printed content the
+    // author never asked for (benchmark F12-2); bands stay so the
+    // structure is visible, elements are the author's to add.
     bands: [
-      { key: "title", type: "TITLE", height: mm(18), elements: [
-        { key: "titleText", type: "TEXT", text: name.toUpperCase(),
-          x: mm(0), y: mm(2), width: mm(150), height: mm(10) },
-      ] },
+      { key: "title", type: "TITLE", height: mm(18), elements: [] },
       { key: "detail", type: "DETAIL", height: mm(12), elements: [] },
-      { key: "summary", type: "SUMMARY", height: mm(12), elements: [
-        { key: "summaryText", type: "TEXT", text: modelT("reportDesigner.seedGrandTotal"),
-          x: mm(110), y: mm(1), width: mm(40), height: mm(8) },
-      ] },
-      {
-        key: "pageFooter",
-        type: "PAGE_FOOTER",
-        height: mm(8),
-        elements: [
-          {
-            key: "pageNumber",
-            type: "PAGE_NUMBER",
-            pageNumber: { mode: "CURRENT_TOTAL" },
-            x: mm(150),
-            y: mm(0),
-            width: mm(36),
-            height: mm(6),
-          },
-        ],
-      },
+      { key: "summary", type: "SUMMARY", height: mm(12), elements: [] },
+      { key: "pageFooter", type: "PAGE_FOOTER", height: mm(8),
+        elements: [] },
     ],
   };
 }
@@ -152,7 +194,8 @@ export function defaultSortField(
   def: ReportDefinition, among?: string[],
 ): string | undefined {
   const fields = def.dataset.fields.filter((f) =>
-    !f.sensitive && (!among || among.includes(f.key)));
+    !f.sensitive && f.sortable !== false
+    && (!among || among.includes(f.key)));
   return fields.find((f) => isCodeLikeField(f.key))?.key;
 }
 
@@ -387,6 +430,8 @@ export function defaultElement(
       return {
         ...base, width: w(40), height: mm(30),
         expression: imageField ? fieldExpr(imageField) : undefined,
+        image: { sizing: "FIT_PROPORTIONAL", alignH: "CENTER",
+          alignV: "MIDDLE" },
       };
     }
     case "LINE":
@@ -435,13 +480,34 @@ export function defaultElement(
         },
       };
     }
-    case "SPI":
+    case "SPI": {
+      const numeric = def.dataset.fields.filter((f) =>
+        (f.type === "NUMBER" || f.type === "MONEY") && !f.sensitive);
+      const footerColumn = def.bands.flatMap((b) => b.elements)
+        .flatMap((e) => e.table?.columns ?? [])
+        .find((c) => c.footerExpression?.function === "SUM");
+      const footerSum = footerColumn?.key;
+      const totalLike = numeric.find((f) =>
+        /(tong|total|thanh|payable|amount|cong)/i.test(
+          normalizeSearch(`${f.key} ${f.label}`)))?.key;
+      const field = footerSum ?? totalLike
+        ?? numeric.at(-1)?.key ?? numberField;
       return {
         ...base, width: w(150), height: mm(8),
         spi: { key: "amount-words-vi", version: 1,
-          properties: { field: pickAmountWordsField(def),
+          properties: { field: pickAmountWordsField(def) ?? field,
+            // PAIRED28-C3 F3: bind the table grand total
+            // expression itself (computed column included),
+            // not one raw numeric field.
+            ...(footerColumn
+              ? {
+                  expression: normalizedFooterExpression(
+                    footerColumn),
+                }
+              : {}),
             suffix: modelT("reportDesigner.amountWordsSuffix") } },
       };
+    }
     case "CHART":
       return {
         ...base, width: w(130), height: mm(72),
@@ -729,6 +795,7 @@ export function addElement(
   element: ReportElement,
   opts?: { pack?: boolean; implicit?: boolean },
 ): ReportDefinition {
+  element = withUniqueKey(def, element);
   const placedBandKey = placementBandKey(
     def, bandKey, element.type, opts);
   const withBand = def.bands.some((b) => b.key === placedBandKey)
@@ -818,12 +885,13 @@ export function addPaletteElement(
   def: ReportDefinition, bandKey: string, element: ReportElement,
   opts?: { implicit?: boolean },
 ): ReportDefinition {
-  const next = addElement(def, bandKey, element,
+  const unique = withUniqueKey(def, element);
+  const next = addElement(def, bandKey, unique,
     { pack: true, implicit: opts?.implicit });
-  if (element.type !== "IMAGE" || element.expression) return next;
+  if (unique.type !== "IMAGE" || unique.expression) return next;
   const placedBand = placementBandKey(
-    def, bandKey, element.type, opts);
-  return setStaticImage(next, placedBand, element.key,
+    def, bandKey, unique.type, opts);
+  return setStaticImage(next, placedBand, unique.key,
     PLACEHOLDER_IMAGE_DATA_URI);
 }
 
@@ -862,7 +930,7 @@ export function duplicateElements(
     const source = band?.elements.find((e) => e.key === ref.elementKey);
     if (!band || !source) continue;
     const copy: ReportElement = JSON.parse(JSON.stringify(source)) as ReportElement;
-    copy.key = nextKey(source.type.toLowerCase());
+    copy.key = uniqueKey(next, nextKey(source.type.toLowerCase()));
     copy.x = mm(round1(Math.min(
       source.x.value + 4,
       Math.max(0, printableWidthMm(next) - source.width.value),
@@ -985,7 +1053,7 @@ export function addBand(def: ReportDefinition, type: BandType): ReportDefinition
   if (type !== "GROUP_HEADER" && type !== "GROUP_FOOTER"
     && def.bands.some((b) => b.type === type)) return def;
   const band: ReportBand = {
-    key: nextKey(type.toLowerCase()),
+    key: uniqueKey(def, nextKey(type.toLowerCase())),
     type,
     height: mm(10),
     elements: [],
@@ -1380,6 +1448,62 @@ export const AGGREGATE_LABEL: Record<string, string> = liveRecord(
   Object.keys(AGGREGATE_KEYS),
   (key) => aggregateLabel(key) ?? key);
 
+/** PAIRED28-C3 F2: a column total aggregates the column detail
+ * expression values (quantity x unit price), never the raw field
+ * that happens to share the column key. */
+export function columnTotalExpression(
+  column: TableColumn, aggregate: Aggregate,
+): Expression {
+  return {
+    kind: "FUNCTION", function: aggregate,
+    args: [structuredClone(column.expression)],
+  };
+}
+
+/** Footer aggregate with a legacy SUM(FIELD columnKey) argument
+ * normalised to the computed detail expression. */
+export function normalizedFooterExpression(
+  column: TableColumn,
+): Expression | undefined {
+  const footer = column.footerExpression;
+  if (!footer?.function) return footer;
+  const arg = footer.args?.[0];
+  if (arg?.kind === "FIELD" && arg.ref === column.key
+      && !(column.expression.kind === "FIELD"
+        && column.expression.ref === column.key)) {
+    return columnTotalExpression(
+      column, footer.function as Aggregate);
+  }
+  return footer;
+}
+
+/** Column patch for an fx edit: existing totals follow the new
+ * detail expression instead of keeping a stale/raw argument. */
+export function withColumnExpression(
+  column: TableColumn, expression: Expression,
+): Partial<TableColumn> {
+  const retotal = (
+    total: Expression | undefined,
+  ): Expression | undefined => total?.function
+    ? {
+        kind: "FUNCTION", function: total.function,
+        args: [structuredClone(expression)],
+      }
+    : total;
+  return {
+    expression,
+    ...(column.footerExpression
+      ? { footerExpression: retotal(column.footerExpression) }
+      : {}),
+    ...(column.groupFooterExpression
+      ? {
+          groupFooterExpression:
+            retotal(column.groupFooterExpression),
+        }
+      : {}),
+  };
+}
+
 export type FunctionCatalogEntry = {
   key: string; label: string; description: string; type: string;
   aggregate?: boolean;
@@ -1512,7 +1636,12 @@ export function fieldLabel(def: ReportDefinition, key?: string): string {
 
 /** Trường đầu chứng từ + trường dòng con (master-detail). */
 export function allDatasetFields(def: ReportDefinition) {
-  return [...def.dataset.fields, ...(def.dataset.detail?.fields ?? [])];
+  return [...def.dataset.fields, ...(def.dataset.detail?.fields ?? []),
+    ...(def.dataset.secondaryDatasets ?? []).flatMap((secondary) =>
+      secondary.fields.map((field) => ({
+        ...field, key: `${secondary.name}__${field.key}`,
+        label: `${secondary.name}: ${field.label}`,
+      })))];
 }
 
 const PLACEHOLDER_RE = /\{\{\s*([A-Za-z][A-Za-z0-9_]{0,63})\s*\}\}/g;
@@ -1646,6 +1775,25 @@ export function sampleValue(
       return modelMessages[locale.startsWith("en") ? "en" : "vi"][
         row % 2 ? "reportDesigner.boolNo" : "reportDesigner.boolYes"];
     default: {
+      // Vòng7: semantic samples — a unit column reading
+      // "Đơn vị / Đơn vị 2" and a status column reading its own
+      // label read as broken data.
+      const key = normalizeSearch(`${field.key} ${field.label}`);
+      const dict = modelMessages[
+        locale.startsWith("en") ? "en" : "vi"];
+      if (/(don vi|dvt|unit)/.test(key)) {
+        const units = dict["reportDesigner.sampleUnits"].split("|");
+        return units[row % units.length];
+      }
+      if (/(trang thai|status)/.test(key)) {
+        const states = dict["reportDesigner.sampleStatuses"]
+          .split("|");
+        return states[row % states.length];
+      }
+      if (/(^| )nhom( |$)|group/.test(key)) {
+        return `${dict["reportDesigner.sampleGroup"]} ${
+          "ABC"[row % 3]}`;
+      }
       const label = businessFieldLabel(field.label);
       return row === 0 ? label : `${label} ${row + 1}`;
     }
@@ -2062,6 +2210,51 @@ function collectExpressionIssues(
 /* Table wizard, groups and totals                                     */
 /* ------------------------------------------------------------------ */
 
+/** ELE-03 (vòng7): choosing a grand total while grouped also
+ *  authors the group subtotal for the same field/aggregate —
+ *  the old default silently produced a grand total with no
+ *  subtotals. Explicitly clearing the group total afterwards
+ *  still works (only the GRAND-set transition auto-adds). */
+export function withAutoGroupTotal<T extends {
+  fieldKey: string; scope: "GROUP" | "GRAND"; aggregate: string;
+}>(current: T[], next: T[], fieldKey: string,
+  scope: "GROUP" | "GRAND", aggregate: string | null,
+  hasGroups: boolean): T[] {
+  if (scope !== "GRAND" || !aggregate || !hasGroups) return next;
+  if (current.some((t) => t.fieldKey === fieldKey
+      && t.scope === "GROUP")) return next;
+  return [...next, { fieldKey, scope: "GROUP",
+    aggregate } as T];
+}
+
+/** ELE-10/C7-F4 (vòng7): sensible conditional-style default.
+ *  The old default took the last column (often a text note) with
+ *  `> 0`, which never fires. Prefer the selected numeric column,
+ *  else the first money/number field, rule `< 0` (negative red). */
+export function conditionalDefault(
+  fields: { key: string; type?: string }[],
+  columnKey: string,
+): { field: string; operator: "LT" | "GT"; value: number } {
+  const numeric = (f?: { type?: string }) =>
+    f?.type === "NUMBER" || f?.type === "MONEY";
+  const own = fields.find((f) => f.key === columnKey);
+  // Money first: an index NUMBER (STT) as condition field is as
+  // meaningless as the old trailing text column. Decimal source
+  // fields arrive as NUMBER, so money-likeness also reads the key.
+  const moneyLike = (f: { key: string; type?: string }) =>
+    f.type === "MONEY"
+    || /(thanh_tien|tong|don_gia|amount|price|luong|gia_tri)/i
+      .test(f.key);
+  const field = own && moneyLike(own) ? own
+    : fields.find(moneyLike)
+      ?? (numeric(own) && !isIndexLikeField(own as never)
+        ? own! : fields.find((f) => numeric(f)
+          && !isIndexLikeField(f as never)))
+      ?? own ?? fields[0];
+  return { field: field?.key ?? columnKey,
+    operator: "LT", value: 0 };
+}
+
 export type TotalSpec = {
   fieldKey: string;
   aggregate: Aggregate;
@@ -2135,13 +2328,16 @@ function columnWidths(def: ReportDefinition, fields: DatasetField[]): number[] {
     : f.type === "NUMBER" ? 16 : f.type === "BOOLEAN" ? 14 : 24);
   const floorTotal = floors.reduce((a, b) => a + b, 0);
   if (floorTotal >= printable) {
-    const scaled = floors.map(
-      (f) => round1(f / floorTotal * printable));
-    // Rounding drift must not push a wide table over the page.
-    const drift = round1(printable
-      - scaled.reduce((a, b) => a + b, 0));
-    scaled[scaled.length - 1] = round1(
-      scaled[scaled.length - 1] + drift);
+    // Floor to 0.1mm: rounding each column up made the authored
+    // sum exceed the printable width (8 x 23.3 = 186.4 > 186),
+    // a hard TABLE_LAYOUT error on a wizard-born table.
+    const scaled = floors.map((f) =>
+      Math.floor(f / floorTotal * printable * 10) / 10);
+    let rest = round1(printable - scaled.reduce((a, b) => a + b, 0));
+    for (let i = 0; i < scaled.length && rest >= 0.1; i++) {
+      scaled[i] = round1(scaled[i] + 0.1);
+      rest = round1(rest - 0.1);
+    }
     return scaled;
   }
   const total = weights.reduce((a, b) => a + b, 0);
@@ -2159,6 +2355,120 @@ function columnWidths(def: ReportDefinition, fields: DatasetField[]): number[] {
     .filter((i) => i >= 0).pop() ?? widths.length - 1;
   widths[lastText] = round1(widths[lastText] + drift);
   return widths;
+}
+
+/** Page size/orientation change: a table authored full-width
+ *  (width = old printable) follows the new printable width and
+ *  its columns scale proportionally, rounding-safe so the sum
+ *  never exceeds the table. Narrower authored tables keep
+ *  their geometry. */
+export function resizeTablesForPage(
+  def: ReportDefinition, oldPrintable: number,
+): ReportDefinition {
+  const nextPrintable = printableWidthMm(def);
+  if (!(oldPrintable > 0) || Math.abs(nextPrintable - oldPrintable) < 0.05) {
+    return def;
+  }
+  const ratio = nextPrintable / oldPrintable;
+  return {
+    ...def,
+    bands: def.bands.map((band) => ({
+      ...band,
+      elements: band.elements.map((element) => {
+        if (element.type !== "TABLE" || !element.table
+          || Math.abs(element.width.value - oldPrintable) > 0.6
+          || element.x.value > 0.6) {
+          return element;
+        }
+        const columns = element.table.columns.map((column) => ({
+          ...column,
+          width: mm(Math.floor(column.width.value * ratio * 10) / 10),
+          ...(column.preferredWidth ? {
+            preferredWidth: mm(Math.floor(
+              column.preferredWidth.value * ratio * 10) / 10),
+          } : {}),
+        }));
+        let rest = round1(nextPrintable
+          - columns.reduce((a, c) => a + c.width.value, 0));
+        for (let i = 0; i < columns.length && rest >= 0.1; i++) {
+          columns[i] = { ...columns[i],
+            width: mm(round1(columns[i].width.value + 0.1)) };
+          rest = round1(rest - 0.1);
+        }
+        return { ...element, width: mm(nextPrintable),
+          table: { ...element.table, columns } };
+      }),
+    })),
+  };
+}
+
+/** Round 3 Must 1 layout solver: a short form (invoice, slip)
+ *  authored at natural height printed in the top third of an
+ *  A4 page with small type (benchmark vòng 2 ink-bottom
+ *  0,37-0,64, dHash/OCR both punished). Fit-to-page scales
+ *  band/element heights and font sizes by one factor so the
+ *  authored content fills ~94% of printable height, narrows
+ *  form margins to at most 10mm and resizes full-width tables
+ *  to the new printable width. No-op when content already
+ *  fills the page or would need <5% growth; factor capped at
+ *  1,8 and fonts at 16pt so type never balloons. Idempotent:
+ *  a second call sees ~94% fill and returns the definition. */
+export function fitContentToPage(
+  def: ReportDefinition,
+): ReportDefinition {
+  const oldPrintable = printableWidthMm(def);
+  const shrink = (len: ReturnType<typeof mm>) =>
+    len.unit === "mm" && len.value > 10 ? mm(10) : len;
+  const m = def.page.margins;
+  let next: ReportDefinition = { ...def, page: { ...def.page,
+    margins: { top: shrink(m.top), bottom: shrink(m.bottom),
+      left: shrink(m.left), right: shrink(m.right) } } };
+  next = resizeTablesForPage(next, oldPrintable);
+  const printableH = printableHeightMm(next);
+  const content = next.bands
+    .filter((b) => b.type !== "PAGE_HEADER"
+      && b.type !== "PAGE_FOOTER")
+    .reduce((a, b) => a + b.height.value, 0);
+  if (!(content > 0) || content >= printableH * 0.9) return next;
+  const factor = Math.min(3, (printableH * 0.94) / content);
+  if (factor < 1.05) return next;
+  const scaleFont = (pt: number) =>
+    Math.round(Math.min(16, pt * Math.min(factor, 1.6)) * 10) / 10;
+  const scaleFonts = (obj: unknown): void => {
+    if (!obj || typeof obj !== "object") return;
+    for (const [key, value] of Object.entries(
+        obj as Record<string, unknown>)) {
+      if ((key === "fontSizePt" || key === "headerFontSizePt")
+          && typeof value === "number") {
+        (obj as Record<string, unknown>)[key] = scaleFont(value);
+      } else if (value && typeof value === "object") {
+        scaleFonts(value);
+      }
+    }
+  };
+  const bands = next.bands.map((band) => {
+    if (band.type === "PAGE_HEADER" || band.type === "PAGE_FOOTER") {
+      return band;
+    }
+    return { ...band, height: mm(round1(band.height.value * factor)),
+      elements: band.elements.map((element) => {
+        const scaled = { ...element,
+          y: mm(round1(element.y.value * factor)),
+          height: mm(round1(element.height.value * factor)) };
+        const copy = JSON.parse(JSON.stringify(scaled));
+        scaleFonts(copy);
+        if (copy.type === "TABLE" && copy.table) {
+          copy.table.style = { ...(copy.table.style ?? {}),
+            fontSizePt: scaleFont(
+              copy.table.style?.fontSizePt ?? DEFAULT_TABLE_FONT_PT) };
+        }
+        return copy;
+      }) };
+  });
+  return { ...next, bands,
+    styles: next.styles?.map((style) => style.fontSizePt
+      ? { ...style, fontSizePt: scaleFont(style.fontSizePt) }
+      : style) };
 }
 
 export function buildTableElement(
@@ -2328,6 +2638,7 @@ export function setGroups(
   groupFieldKeys: string[],
   sortField?: string,
   sortDirection: "ASC" | "DESC" = "ASC",
+  groupDirections?: Record<string, "ASC" | "DESC">,
 ): ReportDefinition {
   const fields = [...new Set(groupFieldKeys)].slice(0, 3)
     .filter((key) => def.dataset.fields.some((f) => f.key === key));
@@ -2350,7 +2661,14 @@ export function setGroups(
     };
   });
   const sort = [
-    ...fields.map((field) => ({ field, direction: "ASC" as const })),
+    // Group order is authorable (case-06 KiotViet groups run
+    // newest first): explicit direction wins, else the direction
+    // already declared for that group field survives re-picks.
+    ...fields.map((field) => ({ field,
+      direction: groupDirections?.[field]
+        ?? (def.dataset.sort ?? []).find(
+          (s) => s.field === field)?.direction
+        ?? "ASC" as const })),
     ...(sortField && !fields.includes(sortField)
       ? [{ field: sortField, direction: sortDirection }] : []),
   ];
@@ -2527,15 +2845,11 @@ export function addTotal(
     column.key === total.fieldKey ? {
       ...column,
       ...(total.scope === "GRAND" ? {
-        footerExpression: {
-          kind: "FUNCTION" as const, function: total.aggregate,
-          args: [{ kind: "FIELD" as const, ref: total.fieldKey }],
-        },
+        footerExpression:
+          columnTotalExpression(column, total.aggregate),
       } : {
-        groupFooterExpression: {
-          kind: "FUNCTION" as const, function: total.aggregate,
-          args: [{ kind: "FIELD" as const, ref: total.fieldKey }],
-        },
+        groupFooterExpression:
+          columnTotalExpression(column, total.aggregate),
       }),
     } : column);
   const firstTotal = columns.findIndex((c) =>
@@ -2633,11 +2947,8 @@ function applyAddTableWizard(
           (t) => t.fieldKey === column.key);
         return total ? {
           ...column,
-          groupFooterExpression: {
-            kind: "FUNCTION" as const,
-            function: total.aggregate,
-            args: [{ kind: "FIELD" as const, ref: total.fieldKey }],
-          },
+          groupFooterExpression:
+            columnTotalExpression(column, total.aggregate),
         } : column;
       }),
       groupFooterLabel: table.table.groupFooterLabel ?? {
@@ -3350,6 +3661,57 @@ const ENGINE_LABEL_KEYS: Record<TableEngine, ModelMessageKey> = {
   DYNAMICJASPER: "reportDesigner.engineDynamicJasper",
 };
 
+/** Paired C5 F-C5-2 mirror of server ReportLiteralOnly:
+ * fail-closed — any field reference, placeholder, group or
+ * data-bound element means the report needs a dataset. */
+const LITERAL_DATA_BOUND = new Set([
+  "FIELD", "TABLE", "MATRIX", "CROSSTAB", "CHART", "SPARKLINE",
+  "MAP", "SUBREPORT", "SPI",
+]);
+
+function expressionUsesField(
+  expr: Expression | undefined,
+): boolean {
+  if (!expr) return false;
+  if (expr.kind === "FIELD") return true;
+  return (expr.args ?? []).some(expressionUsesField);
+}
+
+function elementIsLiteral(element: ReportElement): boolean {
+  if (LITERAL_DATA_BOUND.has(element.type)) return false;
+  if (expressionUsesField(element.expression)
+      || expressionUsesField(element.printWhen)
+      || expressionUsesField(element.conditionalStyle?.expression)) {
+    return false;
+  }
+  if (element.text && placeholderFields(element.text).length > 0) {
+    return false;
+  }
+  if (element.checkbox?.label
+      && placeholderFields(element.checkbox.label).length > 0) {
+    return false;
+  }
+  const children = [
+    ...(element.container?.children ?? []),
+    ...(element.container?.elements ?? []),
+  ];
+  return children.every(elementIsLiteral);
+}
+
+export function isLiteralOnlyReport(def: ReportDefinition): boolean {
+  const dataset = def.dataset;
+  if (!dataset || dataset.sourceKey) return false;
+  if (dataset.fields.length > 0 || dataset.detail
+      || (dataset.sort ?? []).length > 0
+      || (dataset.filters ?? []).length > 0) return false;
+  if ((def.groups ?? []).length > 0) return false;
+  if ((def.variables ?? []).some(
+      (v) => expressionUsesField(v.expression))) return false;
+  return def.bands.every((band) =>
+    !expressionUsesField(band.printWhen)
+    && band.elements.every(elementIsLiteral));
+}
+
 export type LocalIssue = {
   code: string;
   message: string;
@@ -3496,18 +3858,43 @@ export function validateLocal(
     issues.push({ code: "DETAIL_COUNT", severity: "error",
       message: modelT("reportDesigner.validateDetailCount") });
   }
-  if (!def.dataset.sourceKey) {
+  // Paired C5 F-C5-2: literal-only reports (static text/logo/
+  // codes, no field anywhere) need no source; mirror of the
+  // server ReportLiteralOnly predicate. Anything data-bound
+  // keeps both hard errors.
+  const literalOnly = isLiteralOnlyReport(def);
+  if (literalOnly) {
+    issues.push({ code: "DATASET_LITERAL_ONLY", severity: "warning",
+      message: modelT("reportDesigner.validateLiteralOnly"),
+      property: "dataset" });
+  }
+  if (!def.dataset.sourceKey && !literalOnly) {
     issues.push({ code: "DATASET_SOURCE", severity: "error",
       message: modelT("reportDesigner.validateDatasetSource"), property: "dataset" });
   }
-  if (def.dataset.fields.length === 0) {
+  if (def.dataset.fields.length === 0 && !literalOnly) {
     issues.push({ code: "DATASET_FIELDS", severity: "error",
       message: modelT("reportDesigner.validateDatasetFields"), property: "dataset" });
   }
   for (const sort of def.dataset.sort ?? []) {
-    if (!def.dataset.fields.some((f) => f.key === sort.field)) {
+    const sortField = def.dataset.fields.find((f) => f.key === sort.field);
+    if (!sortField) {
       issues.push({ code: "SORT_FIELD", severity: "error", property: "dataset",
         message: modelT("reportDesigner.validateSortField") });
+    } else if (sortField.sortable === false) {
+      issues.push({ code: "SORT_NOT_INDEXED", severity: "error",
+        property: "dataset",
+        message: modelT("reportDesigner.validateSortNotIndexed",
+          [sortField.label]) });
+    }
+  }
+  for (const group of def.groups ?? []) {
+    const groupField = def.dataset.fields.find((f) => f.key === group.field);
+    if (groupField?.sortable === false) {
+      issues.push({ code: "GROUP_NOT_INDEXED", severity: "error",
+        property: "groups",
+        message: modelT("reportDesigner.validateSortNotIndexed",
+          [groupField.label]) });
     }
   }
   const detail = def.dataset.detail;

@@ -231,25 +231,31 @@ public final class ReportTableLayout {
                             column.get("shrinkPriority") != null));
                 }
             } else {
+                // Copy first: the authored definition map is never
+                // mutated. No authored align: derive from the bound
+                // field type / format (designer effectiveAlign
+                // mirror). No authored format ("Mặc định"): the
+                // type default applies, so reverting to Mặc định
+                // keeps thousand grouping (C7-F3).
+                Map<String, Object> expr =
+                        map(column.get("expression"));
+                Map<String, Object> bound = expr == null ? null
+                        : fieldByKey.get(str(expr.get("ref")));
+                Map<String, Object> copy =
+                        new LinkedHashMap<>(column);
                 if (str(column.get("align")) == null) {
-                    // No authored align: derive from the bound field
-                    // type / format, mirror of designer
-                    // effectiveAlign. Copy first: the authored
-                    // definition map is never mutated.
-                    Map<String, Object> expr =
-                            map(column.get("expression"));
-                    Map<String, Object> bound = expr == null ? null
-                            : fieldByKey.get(str(expr.get("ref")));
-                    Map<String, Object> copy =
-                            new LinkedHashMap<>(column);
                     copy.put("align", derivedAlign(
                             bound == null ? null
                                     : str(bound.get("type")),
                             str(column.get("format"))));
-                    columns.add(copy);
-                } else {
-                    columns.add(column);
                 }
+                if (str(column.get("format")) == null && bound != null) {
+                    String format = dynamicFormat(null, bound);
+                    if (format != null) {
+                        copy.put("format", format);
+                    }
+                }
+                columns.add(copy);
                 Map<String, Object> boundField = fieldByKey.get(
                         str(map(column.get("expression")).get("ref")));
                 specs.add(spec(column, sensitiveFields, cellPaddingMm,
@@ -711,7 +717,8 @@ public final class ReportTableLayout {
     }
 
     private static final Set<String> NUMBER_FORMATS =
-            Set.of("#,##0", "#,##0.##", "#,##0.00", "0.00%");
+            Set.of("#,##0", "#,##0.##", "#,##0.00", "#,##0 ₫",
+                    "#,##0\" đ\"", "0.00%", "0.0%");
     private static final Set<String> DATE_FORMATS = Set.of("dd/MM/yyyy",
             "dd/MM/yyyy HH:mm", "dd/MM/yyyy HH:mm:ss", "yyyy-MM-dd",
             "HH:mm");
@@ -739,6 +746,7 @@ public final class ReportTableLayout {
         }
         return switch (type == null ? "" : type) {
             case "MONEY" -> "#,##0";
+            case "NUMBER" -> "#,##0.##";
             case "DATE" -> "dd/MM/yyyy";
             case "DATETIME" -> "dd/MM/yyyy HH:mm";
             default -> null;

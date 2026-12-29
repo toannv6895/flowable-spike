@@ -131,9 +131,12 @@ public class ReportRenderController {
     }
 
     /**
-     * Designer JRXML file for the current definition (design
-     * artifact, no rows). RBAC route gate maps /jrxml/* to
-     * report:report:update: a viewer must not download the design.
+     * Designer JRXML file. The file embeds the canonical
+     * definition + dataset schema, so it is gated exactly like
+     * /export (QASEC-01): RBAC report:report:export route plus
+     * dataset EXPORT, per-report ACL and tenant checks in
+     * ReportRenderService. No modeling-write exemption.
+     * reportKey alone exports the published stored definition.
      */
     @PostMapping("/jrxml/export")
     public ResponseEntity<byte[]> exportJrxml(
@@ -146,34 +149,16 @@ public class ReportRenderController {
             @RequestBody(required = false) byte[] rawBody) {
         var identity = identity(user, tenant, groups);
         JsonNode body = parseBody(rawBody);
-        Map<String, Object> definition = definition(body);
-        ReportJrxmlService.ExportResult result;
-        try {
-            result = jrxmlService.exportJrxml(definition);
-        } catch (ReportJrxmlService.JrxmlRefused refused) {
-            service.auditJrxml(identity.effectiveTenant(),
-                    identity.userId(),
-                    String.valueOf(definition.getOrDefault(
-                            "key", "report")),
-                    "jrxml.export", null, null, 0, "INVALID");
-            throw new ResponseStatusException(
-                    HttpStatus.UNPROCESSABLE_ENTITY,
-                    refused.getMessage());
-        }
-        // Design file leaving the system: audit before bytes,
-        // fail closed when the audit write fails (QA5-02).
-        if (!service.auditJrxml(identity.effectiveTenant(),
-                identity.userId(),
-                String.valueOf(definition.getOrDefault(
-                        "key", "report")),
-                "jrxml.export", result.contentHash(),
-                result.engine(), 0, "SUCCESS")) {
-            throw new ResponseStatusException(
-                    HttpStatus.SERVICE_UNAVAILABLE,
-                    "Không ghi được nhật ký kiểm toán");
-        }
-        String fileName = sanitizeFileName(String.valueOf(
-                definition.getOrDefault("key", "bao-cao")))
+        BodyBinding binding = bindKeys(body);
+        ReportRenderService.JrxmlExport result = binding.storedKey()
+                ? service.exportJrxmlStored(
+                        identity.effectiveTenant(),
+                        identity.userId(), identity.groups(),
+                        binding.reportKey())
+                : service.exportJrxml(identity.effectiveTenant(),
+                        identity.userId(), identity.groups(),
+                        binding.definition(), binding.reportKey());
+        String fileName = sanitizeFileName(result.reportKey())
                 + ".jrxml";
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(
@@ -466,39 +451,41 @@ public class ReportRenderController {
                 identity.groups(), sourceType, sourceKey);
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .body(Map.of(
-                        "sourceType", catalog.sourceType(),
-                        "sourceKey", catalog.sourceKey(),
-                        "fields", catalog.fields().stream()
-                                .map(field -> Map.of(
-                                        "key", field.key(),
-                                        "label", field.label(),
-                                        "type", field.type(),
-                                        "sensitive", field.sensitive(),
-                                        "masked", field.masked()))
-                                .toList(),
-                        "details", catalog.details().stream()
-                                .map(detail -> Map.of(
-                                        "childField",
-                                        detail.childField(),
-                                        "label", detail.label(),
-                                        "childTypeKey",
-                                        detail.childTypeKey(),
-                                        "fields",
-                                        detail.fields().stream()
-                                                .map(field -> Map.of(
-                                                        "key",
-                                                        field.key(),
-                                                        "label",
-                                                        field.label(),
-                                                        "type",
-                                                        field.type(),
-                                                        "sensitive",
-                                                        field.sensitive(),
-                                                        "masked",
-                                                        field.masked()))
-                                                .toList()))
-                                .toList()));
+                .body(catalogBody(catalog));
+    }
+
+    /** R2 F34-1/2 integrator: sortable must reach the designer;
+     *  dropping it made the wizard default-sort a non-indexed
+     *  code field and Pageless/PDF hard-fail on the merged stack. */
+    static Map<String, Object> catalogBody(
+            ReportDatasetResolver.Catalog catalog) {
+        return Map.of(
+                "sourceType", catalog.sourceType(),
+                "sourceKey", catalog.sourceKey(),
+                "fields", catalog.fields().stream()
+                        .map(ReportRenderController::catalogFieldBody)
+                        .toList(),
+                "details", catalog.details().stream()
+                        .map(detail -> Map.of(
+                                "childField", detail.childField(),
+                                "label", detail.label(),
+                                "childTypeKey", detail.childTypeKey(),
+                                "fields", detail.fields().stream()
+                                        .map(ReportRenderController
+                                                ::catalogFieldBody)
+                                        .toList()))
+                        .toList());
+    }
+
+    private static Map<String, Object> catalogFieldBody(
+            ReportDatasetResolver.CatalogField field) {
+        return Map.of(
+                "key", field.key(),
+                "label", field.label(),
+                "type", field.type(),
+                "sensitive", field.sensitive(),
+                "masked", field.masked(),
+                "sortable", field.sortable());
     }
 
     private ResponseEntity<byte[]> render(

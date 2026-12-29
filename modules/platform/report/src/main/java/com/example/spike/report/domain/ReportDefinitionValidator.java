@@ -73,11 +73,16 @@ public final class ReportDefinitionValidator {
     public static final Set<String> OPERATORS = Set.of("ADD", "SUBTRACT", "MULTIPLY",
             "DIVIDE", "EQ", "NE", "GT", "GTE", "LT", "LTE", "AND", "OR", "NOT");
     private static final Set<String> LOCALES = Set.of("vi-VN", "en-US");
-    private static final Set<String> FORMATS = Set.of("#,##0", "#,##0.##", "#,##0.00",
+    // Allowlist mirrors the designer presets exactly
+    // (designerUi.formatPresets): offering 0.0% / #,##0 ₫ in the
+    // UI while refusing them here blocked save (PAIRED28-C1).
+    private static final Set<String> FORMATS = Set.of("#,##0", "#,##0.##", "#,##0.00", "#,##0;[Red]-#,##0", "#,##0;(#,##0)",
+            "#,##0 ₫", "#,##0\" đ\"",
             "dd/MM/yyyy", "dd/MM/yyyy HH:mm", "dd/MM/yyyy HH:mm:ss",
-            "yyyy-MM-dd", "HH:mm", "0.00%");
+            "yyyy-MM-dd", "HH:mm", "0.00%", "0.0%");
     private static final Set<String> NUMBER_FORMATS =
-            Set.of("#,##0", "#,##0.##", "#,##0.00", "0.00%");
+            Set.of("#,##0", "#,##0.##", "#,##0.00", "#,##0;[Red]-#,##0", "#,##0;(#,##0)", "#,##0 ₫",
+                    "#,##0\" đ\"", "0.00%", "0.0%");
     private static final Set<String> DATE_FORMATS = Set.of("dd/MM/yyyy",
             "dd/MM/yyyy HH:mm", "dd/MM/yyyy HH:mm:ss", "yyyy-MM-dd", "HH:mm");
     /** Element catalog: 24 built-in + SPI descriptor type (parity28-d). */
@@ -124,14 +129,9 @@ public final class ReportDefinitionValidator {
             Set.of("CODE128", "EAN13", "QR");
     private static final Pattern REPORT_KEY =
             Pattern.compile("^[A-Za-z][A-Za-z0-9_-]{0,63}$");
-    // Hyperlink fence (parity A4): http/https/mailto allowlist,
-    // javascript:/data:/file: fail closed. Mirrors the designer
-    // fence (reportTypes.hyperlinkUrlIssue) and the JSON schema.
-    private static final Pattern HYPERLINK_URL = Pattern.compile(
-            "^(?:https?://(?:[A-Za-z0-9-]+\\.)+[A-Za-z]{2,}"
-                    + "(?::[0-9]{1,5})?(?:/[^\\s\"'<>]*)?"
-                    + "|mailto:[A-Za-z0-9._%+-]+@"
-                    + "(?:[A-Za-z0-9-]+\\.)+[A-Za-z]{2,})$");
+    // Hyperlink fence (parity A4 + QASEC-02): one shared model
+    // in ReportHyperlinkPolicy for validator, compiler and the
+    // HTML href filter; javascript:/data:/file: fail closed.
     /** Page sizes in millimetres, portrait: width x height. */
     private static final Map<String, double[]> PAGE_MM = Map.of(
             "A3", new double[]{297, 420},
@@ -155,12 +155,18 @@ public final class ReportDefinitionValidator {
         final Map<String, Map<String, Object>> variableDefs =
                 new java.util.HashMap<>();
         final Set<String> elementKeys = new HashSet<>();
+        // QASEC-02 cross-reference: bookmark anchors declared in
+        // this definition vs hyperlink anchors pointing at them.
+        final Set<String> bookmarkAnchors = new HashSet<>();
+        final Map<String, String> hyperlinkAnchors =
+                new java.util.LinkedHashMap<>();
         int expressionNodes;
         int elements;
         double landscapePrintableMm;
         List<Map<String, Object>> datasetFields = List.of();
         final Set<String> sensitiveFields = new HashSet<>();
         boolean draftSample;
+        boolean literalOnly;
         String definitionKey;
         int subreports;
 
@@ -255,6 +261,7 @@ public final class ReportDefinitionValidator {
                     "Kiểu chữ không thuộc danh sách phông đóng gói cho phép");
         }
         validatePermissions(ctx, definition.get("permissions"));
+        ctx.literalOnly = ReportLiteralOnly.isLiteralOnly(definition);
         validateDataset(ctx, map(definition.get("dataset")));
         validateParameters(ctx, list(definition.get("parameters")));
         List<Map<String, Object>> groups = list(definition.get("groups"));
@@ -263,6 +270,16 @@ public final class ReportDefinitionValidator {
         validateVariables(ctx, list(definition.get("variables")));
         double printableMm = printableWidthMm(ctx, map(definition.get("page")));
         validateBands(ctx, list(definition.get("bands")), printableMm);
+        // QASEC-02: a hyperlink anchor must name a bookmark in
+        // the same definition; unknown targets fail here, not
+        // as a 500 at export time.
+        for (var link : ctx.hyperlinkAnchors.entrySet()) {
+            if (!ctx.bookmarkAnchors.contains(link.getKey())) {
+                ctx.error("REPORT_HYPERLINK_ANCHOR_TARGET",
+                        link.getValue(),
+                        "Liên kết tới mốc nội bộ không tồn tại trong báo cáo; hãy thêm mốc mục lục cùng tên hoặc đổi đích liên kết");
+            }
+        }
         validateTableEngine(ctx, definition);
         // Flow-layout placement gate: overlap / band overflow /
         // font-vs-height were invisible to the absolute-band
@@ -594,13 +611,19 @@ public final class ReportDefinitionValidator {
                     "Loại nguồn dữ liệu không thuộc danh sách cho phép");
         }
         String sourceKey = str(dataset.get("sourceKey"));
-        if ((!ctx.draftSample
+        // Paired C5 F-C5-2: a literal-only report (static text /
+        // logo / literal codes, no field anywhere) needs no
+        // source; every other definition keeps the hard gate.
+        // A URL/query sourceKey is refused either way.
+        if ((!ctx.draftSample && !ctx.literalOnly
                     && (sourceKey == null || sourceKey.isBlank()))
                 || (sourceKey != null
                     && (sourceKey.contains("://")
                         || sourceKey.contains(";")))) {
             ctx.error("REPORT_DATASET_SOURCE_KEY", "$.dataset.sourceKey",
-                    "Nguồn dữ liệu phải là khoá đã đăng ký, không phải URL hay truy vấn");
+                    sourceKey == null || sourceKey.isBlank()
+                            ? "Báo cáo dùng trường dữ liệu, bảng hoặc biểu đồ nên phải chọn nguồn dữ liệu; báo cáo chỉ gồm nội dung cố định (chữ, logo, mã) thì không cần nguồn"
+                            : "Nguồn dữ liệu phải là khoá đã đăng ký, không phải URL hay truy vấn");
         }
         collectKeys(ctx, list(dataset.get("fields")), "$.dataset.fields", ctx.fields);
         ctx.datasetFields = list(dataset.get("fields"));
@@ -617,10 +640,11 @@ public final class ReportDefinitionValidator {
             }
             validateFieldSource(ctx, field, "$.dataset.fields");
         }
-        if (ctx.fields.isEmpty()) {
+        if (ctx.fields.isEmpty() && !ctx.literalOnly) {
             ctx.error("REPORT_DATASET_FIELDS", "$.dataset.fields", "Nguồn dữ liệu chưa khai trường nào");
         }
         validateDetail(ctx, dataset);
+        validateSecondary(ctx, dataset);
         Object maxRows = dataset.get("maxRows");
         if (maxRows instanceof Number n && (n.intValue() < 1 || n.intValue() > MAX_ROWS_LIMIT)) {
             ctx.error("REPORT_DATASET_MAX_ROWS", "$.dataset.maxRows",
@@ -720,6 +744,80 @@ public final class ReportDefinitionValidator {
                 ctx.sensitiveFields.add(key);
             }
             validateFieldSource(ctx, field, "$.dataset.detail.fields");
+        }
+    }
+
+    /** Named secondary datasets (round 3 Must 4): a second named
+     *  source whose first row binds header/master fields as
+     *  {@code name__field}, beside the detail lines dataset.
+     *  Names/keys are allowlisted, prefixed keys join the field
+     *  set, collisions fail closed. */
+    private void validateSecondary(Ctx ctx,
+                                   Map<String, Object> dataset) {
+        Object raw = dataset.get("secondaryDatasets");
+        if (raw == null) {
+            return;
+        }
+        List<Map<String, Object>> secondaries = list(raw);
+        if (secondaries.isEmpty() || secondaries.size() > 5) {
+            ctx.error("REPORT_SECONDARY", "$.dataset.secondaryDatasets",
+                    "Dataset phụ phải khai từ 1 đến 5 nguồn có tên");
+            return;
+        }
+        java.util.Set<String> names = new java.util.HashSet<>();
+        for (Map<String, Object> secondary : secondaries) {
+            String name = str(secondary.get("name"));
+            if (name == null || !KEY.matcher(name).matches()
+                    || !names.add(name)) {
+                ctx.error("REPORT_SECONDARY",
+                        "$.dataset.secondaryDatasets",
+                        "Tên dataset phụ không hợp lệ hoặc trùng");
+                continue;
+            }
+            for (String prop : secondary.keySet()) {
+                if (!Set.of("name", "sourceType", "sourceKey", "fields")
+                        .contains(prop)) {
+                    ctx.error("REPORT_SECONDARY",
+                            "$.dataset.secondaryDatasets." + prop,
+                            "Thuộc tính dataset phụ không thuộc danh sách cho phép");
+                }
+            }
+            if (str(secondary.get("sourceKey")) == null
+                    || str(secondary.get("sourceKey")).isBlank()) {
+                ctx.error("REPORT_SECONDARY",
+                        "$.dataset.secondaryDatasets.sourceKey",
+                        "Dataset phụ chưa chọn nguồn");
+            }
+            List<Map<String, Object>> fields = list(
+                    secondary.get("fields"));
+            if (fields.isEmpty() || fields.size() > 200) {
+                ctx.error("REPORT_SECONDARY",
+                        "$.dataset.secondaryDatasets.fields",
+                        "Dataset phụ phải khai từ 1 đến 200 trường");
+                continue;
+            }
+            for (Map<String, Object> field : fields) {
+                String key = str(field.get("key"));
+                if (key == null || !KEY.matcher(key).matches()) {
+                    ctx.error("REPORT_SECONDARY",
+                            "$.dataset.secondaryDatasets.fields",
+                            "Khoá trường dataset phụ không hợp lệ");
+                    continue;
+                }
+                String prefixed = name + "__" + key;
+                if (!ctx.fields.add(prefixed)) {
+                    ctx.error("REPORT_SECONDARY",
+                            "$.dataset.secondaryDatasets.fields",
+                            "Khoá trường dataset phụ trùng trường đã khai");
+                    continue;
+                }
+                ctx.fieldTypes.put(prefixed, str(field.get("type")));
+                if (Boolean.TRUE.equals(field.get("sensitive"))) {
+                    ctx.sensitiveFields.add(prefixed);
+                }
+                validateFieldSource(ctx, field,
+                        "$.dataset.secondaryDatasets.fields");
+            }
         }
     }
 
@@ -1346,6 +1444,28 @@ public final class ReportDefinitionValidator {
                                 path + ".spi.version",
                                 "Phiên bản phần tử SPI phải >= 1");
                     }
+                    // PAIRED28-C3 F3: bound aggregate/expression
+                    // and factor are validated like any other
+                    // expression (field refs, aggregate scope),
+                    // never trusted from spi.properties blindly.
+                    Map<String, Object> spiProps =
+                            map(spi.get("properties"));
+                    if (spiProps.get("expression") != null) {
+                        validateExpression(ctx,
+                                map(spiProps.get("expression")),
+                                path + ".spi.properties.expression",
+                                true, false, 0);
+                    }
+                    Object spiFactor = spiProps.get("factor");
+                    if (spiFactor != null
+                            && (!(spiFactor instanceof Number n)
+                                    || !Double.isFinite(
+                                            n.doubleValue())
+                                    || n.doubleValue() == 0d)) {
+                        ctx.error("REPORT_SPI_PROPS",
+                                path + ".spi.properties.factor",
+                                "Hệ số phần tử SPI không hợp lệ");
+                    }
                 }
             }
             case "SUBREPORT" -> validateSubreport(ctx, element, path);
@@ -1501,6 +1621,7 @@ public final class ReportDefinitionValidator {
     }
 
     private void validateImage(Ctx ctx, Map<String, Object> element, String path) {
+        validateImageProps(ctx, element, path);
         Map<String, Object> expression = map(element.get("expression"));
         if (expression == null) {
             ctx.error("REPORT_IMAGE_SOURCE", path + ".expression",
@@ -1522,6 +1643,54 @@ public final class ReportDefinitionValidator {
         if (refType != null && !typeOk) {
             ctx.error("REPORT_IMAGE_SOURCE", path + ".expression",
                     "Trường/tham số ảnh phải có kiểu IMAGE_REF hoặc STRING");
+        }
+    }
+
+    /** Paired C5 F-C5-1: sizing/align/alt props, fail-closed enums. */
+    private void validateImageProps(Ctx ctx, Map<String, Object> element,
+                                    String path) {
+        if (!element.containsKey("image")) {
+            return;
+        }
+        Map<String, Object> props = map(element.get("image"));
+        if (props == null) {
+            ctx.error("REPORT_IMAGE_PROPS", path + ".image",
+                    "Cấu hình ảnh phải là đối tượng");
+            return;
+        }
+        checkUnknownKeys(ctx, props,
+                Set.of("sizing", "alignH", "alignV", "altText", "fit"),
+                path + ".image", "REPORT_IMAGE_PROPS");
+        String fit = str(props.get("fit"));
+        if (fit != null && !Set.of("CONTAIN", "FILL", "CLIP")
+                .contains(fit)) {
+            ctx.error("REPORT_IMAGE_PROPS", path + ".image.fit",
+                    "Cách vừa khung ảnh không thuộc danh sách cho phép");
+        }
+        String sizing = str(props.get("sizing"));
+        if (sizing != null && !Set.of("FIT", "FIT_PROPORTIONAL",
+                "STRETCH", "CLIP").contains(sizing)) {
+            ctx.error("REPORT_IMAGE_PROPS", path + ".image.sizing",
+                    "Cách vừa khung ảnh không thuộc danh sách cho phép");
+        }
+        String alignH = str(props.get("alignH"));
+        if (alignH != null
+                && !Set.of("LEFT", "CENTER", "RIGHT").contains(alignH)) {
+            ctx.error("REPORT_IMAGE_PROPS", path + ".image.alignH",
+                    "Căn ngang trong khung không thuộc danh sách cho phép");
+        }
+        String alignV = str(props.get("alignV"));
+        if (alignV != null
+                && !Set.of("TOP", "MIDDLE", "BOTTOM").contains(alignV)) {
+            ctx.error("REPORT_IMAGE_PROPS", path + ".image.alignV",
+                    "Căn dọc trong khung không thuộc danh sách cho phép");
+        }
+        Object alt = props.get("altText");
+        if (alt != null && (!(alt instanceof String text)
+                || text.length() > 300
+                || text.chars().anyMatch(ch -> ch < 0x20))) {
+            ctx.error("REPORT_IMAGE_PROPS", path + ".image.altText",
+                    "Chữ thay thế ảnh tối đa 300 ký tự, không chứa ký tự điều khiển");
         }
     }
 
@@ -3121,32 +3290,21 @@ public final class ReportDefinitionValidator {
             return;
         }
         if (anchor != null) {
-            if (!ANCHOR_KEY.matcher(anchor).matches()) {
+            if (!ReportHyperlinkPolicy.isAnchorKey(anchor)) {
                 ctx.error("REPORT_HYPERLINK_ANCHOR",
                         path + ".hyperlink.anchor",
                         "Mốc nội bộ phải là khoá chữ/số/gạch, tối đa 64 ký tự");
+            } else {
+                ctx.hyperlinkAnchors.put(anchor,
+                        path + ".hyperlink.anchor");
             }
             return;
         }
-        // Length cap plus encoded-control/backslash refusal:
-        // %0a/%0d/%00 and \ in an annotation URL are header/
-        // viewer confusion tricks, never a fixed https link.
-        String lower = url == null ? "" : url.toLowerCase(
-                java.util.Locale.ROOT);
-        boolean mailto = lower.startsWith("mailto:");
-        if (url == null || url.length() > 2_048
-                || !HYPERLINK_URL.matcher(url).matches()
-                || (!mailto && url.contains("@"))
-                || url.contains("\\")
-                || lower.contains("%0a") || lower.contains("%0d")
-                || lower.contains("%00") || !validPort(url)) {
+        if (ReportHyperlinkPolicy.urlIssue(url) != null) {
             ctx.error("REPORT_HYPERLINK_URL", path + ".hyperlink.url",
                     "Liên kết chỉ nhận địa chỉ http://, https:// hoặc mailto: cố định, không chứa thông tin đăng nhập");
         }
     }
-
-    private static final Pattern ANCHOR_KEY =
-            Pattern.compile("^[A-Za-z][A-Za-z0-9_-]{0,63}$");
 
     /** PARITY28-E bookmark: PDF outline + internal anchor target.
      *  Anchor is a plain key (never a URL/path), label is printed
@@ -3162,9 +3320,11 @@ public final class ReportDefinitionValidator {
         checkUnknownKeys(ctx, bookmark, Set.of("anchor", "label", "level"),
                 path + ".bookmark", "REPORT_BOOKMARK_PROPS");
         String anchor = str(bookmark.get("anchor"));
-        if (anchor == null || !ANCHOR_KEY.matcher(anchor).matches()) {
+        if (!ReportHyperlinkPolicy.isAnchorKey(anchor)) {
             ctx.error("REPORT_BOOKMARK_ANCHOR", path + ".bookmark.anchor",
                     "Mốc nội bộ phải là khoá chữ/số/gạch, tối đa 64 ký tự");
+        } else {
+            ctx.bookmarkAnchors.add(anchor);
         }
         String label = str(bookmark.get("label"));
         if (label == null || label.isBlank() || label.length() > 200) {
@@ -3180,13 +3340,6 @@ public final class ReportDefinitionValidator {
         }
     }
 
-    private static boolean validPort(String url) {
-        java.util.regex.Matcher matcher = Pattern
-                .compile("^https?://[^/:]+:([0-9]{1,5})(?:/|$)")
-                .matcher(url);
-        return !matcher.find()
-                || Integer.parseInt(matcher.group(1)) <= 65_535;
-    }
 
     private Map<String, Object> requireProps(Ctx ctx, Map<String, Object> element,
                                              String prop, String path, String code) {

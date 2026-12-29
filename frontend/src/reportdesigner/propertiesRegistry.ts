@@ -69,7 +69,7 @@ export const PROP_SECTIONS: PropSectionDef[] = [
   { id: "advanced", tier: "advanced", defaultOpen: false, contexts: ["leaf", "table"] },
   // Table sub-sections inside Content.
   { id: "table-style", tier: "advanced", defaultOpen: false, contexts: ["table"] },
-  { id: "table-structure", tier: "basic", defaultOpen: false, contexts: ["table"] },
+  { id: "table-structure", tier: "basic", defaultOpen: true, contexts: ["table"] },
   { id: "table-rows", tier: "advanced", defaultOpen: false, contexts: ["table"] },
   // Table levels are sections in the same model (UX28-14):
   // Bảng/Cột/Đầu·chân accordion, one open at a time, instead of
@@ -78,9 +78,9 @@ export const PROP_SECTIONS: PropSectionDef[] = [
   { id: "table-level-table", tier: "basic", defaultOpen: true, contexts: ["table"] },
   { id: "table-level-column", tier: "basic", defaultOpen: false, contexts: ["table"] },
   { id: "table-level-header-footer", tier: "basic", defaultOpen: false, contexts: ["table"] },
-  { id: "table-column-advanced", tier: "advanced", defaultOpen: false, contexts: ["table"] },
+  { id: "table-column-advanced", tier: "basic", defaultOpen: false, contexts: ["table"] },
   { id: "table-footer", tier: "advanced", defaultOpen: false, contexts: ["table"] },
-  { id: "table-groups", tier: "advanced", defaultOpen: false, contexts: ["table"] },
+  { id: "table-groups", tier: "basic", defaultOpen: false, contexts: ["table"] },
   // Multi-select common actions.
   { id: "multi-actions", tier: "basic", defaultOpen: true, contexts: ["multi"] },
 ];
@@ -138,6 +138,10 @@ export const PROPERTY_OWNERS: { key: string; owner: string }[] = [
   { key: "table.columnsAndGroups", owner: "table-level-table" },
   { key: "table.addTotal", owner: "table-level-table" },
   { key: "element.printWhen", owner: "advanced" },
+  { key: "image.sizing", owner: "content" },
+  { key: "image.keepRatio", owner: "content" },
+  { key: "image.alignInFrame", owner: "content" },
+  { key: "image.altText", owner: "advanced" },
 ];
 
 /** Elements whose printed output is text: font/align/underline

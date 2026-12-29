@@ -32,7 +32,7 @@ describe("ux28 round12 merged", () => {
       .toEqual(["1", "2", "3"]);
     expect(sampleNumber(F("so_luong", "So luong", "NUMBER"), 0))
       .toBe(2);
-    expect(sampleValue(F("don_vi", "Don vi"), 0)).toBe("Đơn vị");
+    expect(sampleValue(F("don_vi", "Don vi"), 0)).toBe("Cái"); // v7 semantic unit sample
   });
 
   it("zoom ladder includes 125%", () => {

@@ -127,6 +127,8 @@ public class ReportRenderService {
     static final int MAX_CONCURRENT_RENDERS = 4;
 
     private final ReportDatasetResolver resolver;
+    private final ReportJrxmlService jrxmlService =
+            new ReportJrxmlService();
     private final AuditTrail auditTrail;
     private final JasperReportRenderer renderer;
     private final ReportDefinitionValidator validator =
@@ -289,6 +291,173 @@ public class ReportRenderService {
         return renderInternal(tenant, user, groups,
                 stored.definition(), parameters, format, action,
                 false, null, true, reportKey);
+    }
+
+    /** JRXML design file leaving the system (QASEC-01). */
+    public record JrxmlExport(String jrxml, String contentHash,
+                              String engine, String reportKey) {
+    }
+
+    /**
+     * JRXML export of a supplied (designer) definition. The
+     * file embeds the canonical definition + dataset schema, so
+     * it is an export like every other format: explicit dataset
+     * EXPORT, per-report ACL export action and tenant-scoped
+     * catalog all apply, with no modeling-write exemption. The
+     * unchecked supplied-definition path is removed; supplied
+     * content additionally binds to the stored report for
+     * non-designer groups (enforceInlineBinding).
+     */
+    public JrxmlExport exportJrxml(String tenant, String user,
+                                   Set<String> groups,
+                                   Map<String, Object> definition,
+                                   String aclReportKey) {
+        String reportKey = aclReportKey != null
+                && !aclReportKey.isBlank() ? aclReportKey
+                : reportKey(definition);
+        return exportJrxmlInternal(tenant, user, groups, definition,
+                reportKey, false);
+    }
+
+    /** JRXML export of the published stored definition by key. */
+    public JrxmlExport exportJrxmlStored(String tenant, String user,
+                                         Set<String> groups,
+                                         String reportKey) {
+        ReportPolicyStore store = policyStore();
+        if (store == null) {
+            throw new RenderRefused(
+                    "Lưu trữ định nghĩa báo cáo chưa sẵn sàng",
+                    Kind.ERROR);
+        }
+        ReportPolicyStore.StoredDefinition stored = store
+                .findPublished(tenant, reportKey)
+                .orElseThrow(() -> new RenderRefused(
+                        "Không tìm thấy báo cáo đã phát hành",
+                        Kind.DENIED));
+        if (!ReportContentHash.matches(stored.definition(),
+                stored.contentHash())) {
+            throw new RenderRefused(
+                    "Định nghĩa báo cáo đã phát hành không khớp"
+                            + " dấu vân tay nội dung", Kind.ERROR);
+        }
+        return exportJrxmlInternal(tenant, user, groups,
+                stored.definition(), reportKey, true);
+    }
+
+    private JrxmlExport exportJrxmlInternal(String tenant, String user,
+            Set<String> groups, Map<String, Object> definition,
+            String reportKey, boolean stored) {
+        try {
+            Map<String, Object> expanded;
+            try {
+                expanded = ReportSpiRegistry.current()
+                        .expand(definition, tenant);
+            } catch (IllegalArgumentException spiRefused) {
+                throw new RenderRefused(spiRefused.getMessage(),
+                        Kind.INVALID);
+            }
+            List<ReportValidationError> errors =
+                    validator.validate(expanded);
+            if (!errors.isEmpty()) {
+                throw new RenderRefused(
+                        "Định nghĩa báo cáo không hợp lệ: "
+                                + errors.get(0).message(), 422,
+                        Kind.INVALID);
+            }
+            enforceInlineBinding(tenant, groups, definition,
+                    reportKey, stored);
+            enforceAcl(tenant, user, groups, reportKey, "export");
+            ActorContext actor = new ActorContext(tenant, user,
+                    groups, ActorContext.Source.UI);
+            try {
+                resolver.authorizeExport(actor, expanded);
+            } catch (ReportDatasetResolver.Refused refused) {
+                throw new RenderRefused(refused.getMessage(),
+                        refused.status());
+            }
+            authorizeSubreportExports(tenant, user, groups, expanded,
+                    0, java.util.Set.of(reportKey));
+            ReportJrxmlService.ExportResult result;
+            try {
+                result = jrxmlService.exportJrxml(definition);
+            } catch (ReportJrxmlService.JrxmlRefused refused) {
+                throw new RenderRefused(refused.getMessage(), 422,
+                        Kind.INVALID);
+            }
+            // Audit before bytes leave, fail closed (QA5-02).
+            if (!auditJrxml(tenant, user, reportKey, "jrxml.export",
+                    result.contentHash(), result.engine(), 0,
+                    "SUCCESS")) {
+                throw new RenderRefused(
+                        "Không ghi được nhật ký kiểm toán", 503,
+                        Kind.ERROR);
+            }
+            return new JrxmlExport(result.jrxml(),
+                    result.contentHash(), result.engine(), reportKey);
+        } catch (RenderRefused refused) {
+            auditJrxml(tenant, user, reportKey, "jrxml.export", null,
+                    null, 0, refused.kind().name());
+            throw refused;
+        }
+    }
+
+    /**
+     * Subreport definitions embedded by reference: same tenant
+     * published store, ACL export action and dataset EXPORT as
+     * the parent, recursively (mirrors resolveSubreports).
+     */
+    private void authorizeSubreportExports(String tenant, String user,
+            Set<String> groups, Map<String, Object> definition,
+            int depth, java.util.Set<String> chain) {
+        Map<String, List<Map<String, Object>>> mappingsByKey =
+                new java.util.LinkedHashMap<>();
+        collectSubreportMappings(definition, mappingsByKey);
+        if (mappingsByKey.isEmpty()) {
+            return;
+        }
+        if (depth > 2) {
+            throw new RenderRefused("Báo cáo con lồng quá sâu",
+                    Kind.INVALID);
+        }
+        ReportPolicyStore store = policyStore();
+        if (store == null) {
+            throw new RenderRefused(
+                    "Lưu trữ định nghĩa báo cáo chưa sẵn sàng",
+                    Kind.ERROR);
+        }
+        for (String childKey : mappingsByKey.keySet()) {
+            if (chain.contains(childKey)) {
+                throw new RenderRefused(
+                        "Báo cáo con vòng lặp: " + childKey,
+                        Kind.INVALID);
+            }
+            ReportPolicyStore.StoredDefinition stored = store
+                    .findPublished(tenant, childKey)
+                    .orElseThrow(() -> new RenderRefused(
+                            "Không tìm thấy báo cáo con đã phát hành: "
+                                    + childKey, Kind.DENIED));
+            if (!ReportContentHash.matches(stored.definition(),
+                    stored.contentHash())) {
+                throw new RenderRefused(
+                        "Báo cáo con không khớp dấu vân tay nội dung",
+                        Kind.ERROR);
+            }
+            Map<String, Object> child = stored.definition();
+            enforceAcl(tenant, user, groups, childKey, "export");
+            ActorContext actor = new ActorContext(tenant, user,
+                    groups, ActorContext.Source.UI);
+            try {
+                resolver.authorizeExport(actor, child);
+            } catch (ReportDatasetResolver.Refused refused) {
+                throw new RenderRefused(refused.getMessage(),
+                        refused.status());
+            }
+            java.util.Set<String> nextChain =
+                    new java.util.HashSet<>(chain);
+            nextChain.add(childKey);
+            authorizeSubreportExports(tenant, user, groups, child,
+                    depth + 1, nextChain);
+        }
     }
 
     /**

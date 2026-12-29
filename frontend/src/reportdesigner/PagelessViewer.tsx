@@ -15,7 +15,7 @@ import {
 import {
   allDatasetFields, amountWordsVi, derivePagelessSections,
   effectiveGroupPageBreakPolicy, fillPlaceholders,
-  elementStyle, sampleValue, subtotalLabelText,
+  elementStyle, sampleValue, subtotalLabelText, validateLocal,
 } from "./designerModel";
 import {
   aggregateGroupDecimal, buildGroupRowPlan, displayModeOf,
@@ -35,6 +35,7 @@ import {
 import { formatDecimalPattern } from "./decimal";
 import type { Expression } from "./reportTypes";
 import {
+  lengthMm,
   mm, printableWidthMm, reportFontCss, tableBorderCss, tableCellCss,
   tableStyleOf,
   type DatasetField, type ReportBand, type ReportDefinition,
@@ -134,8 +135,10 @@ export default function PagelessViewer({ value, parameters = {},
     () => new Map(value.bands.map((b) => [b.key, b])),
     [value.bands]);
 
+  const hardErrors = validateLocal(value)
+    .filter((issue) => issue.severity === "error");
   const canReal = Boolean(feed && value.dataset.sourceKey
-    && value.dataset.fields.length > 0);
+    && value.dataset.fields.length > 0 && hardErrors.length === 0);
   const real = feedState.status === "real";
   // Refetch only when the data definition changes, not on every
   // band/element edit: dataset + parameters + footer columns.
@@ -157,7 +160,13 @@ export default function PagelessViewer({ value, parameters = {},
 
   useEffect(() => {
     if (!canReal || !feed) {
-      setFeedState(SAMPLE_STATE);
+      // QAD-D1 one path: hard design errors block save/export
+      // (PDF and XLSX alike) and Pageless shows labelled sample
+      // rows with the first error as the reason, never real
+      // rows behind an invalid definition.
+      setFeedState(hardErrors.length > 0
+        ? { ...SAMPLE_STATE, notice: { text: hardErrors[0].message } }
+        : SAMPLE_STATE);
       return;
     }
     const token = ++requestToken.current;
@@ -186,7 +195,8 @@ export default function PagelessViewer({ value, parameters = {},
     });
     // value identity changes on every edit; signature gates refetch.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canReal, feed, signature, debouncedQuery, sort, retryNonce]);
+  }, [canReal, feed, signature, debouncedQuery, sort, retryNonce,
+    hardErrors.length, hardErrors[0]?.message]);
 
   const sampleRows = useMemo(
     () => filterSampleRows(rowCount, query, value.dataset.fields,
@@ -1060,13 +1070,22 @@ export default function PagelessViewer({ value, parameters = {},
         // Inline PNG/JPEG/GIF only (reportMedia gate, mirror of
         // the print renderer): URL images are never fetched.
         return (
-          <ReportImage value={raw}
-            label={t('reportPanels.pagelessImage')}
-            fallback={(
-              <div className="rd-pl-image">
-                <PictureOutlined aria-hidden /> {t('reportPanels.pagelessImage')}
-              </div>
-            )} />
+          <div className="rd-pl-image-frame" style={{
+            width: `${lengthMm(element.width)}mm`,
+            height: `${lengthMm(element.height)}mm`,
+          }}>
+            <ReportImage value={raw}
+              sizing={element.image?.sizing}
+              alignH={element.image?.alignH}
+              alignV={element.image?.alignV}
+              altText={element.image?.altText}
+              label={t('reportPanels.pagelessImage')}
+              fallback={(
+                <div className="rd-pl-image">
+                  <PictureOutlined aria-hidden /> {t('reportPanels.pagelessImage')}
+                </div>
+              )} />
+          </div>
         );
       }
       case "DATE_TIME": {
@@ -1110,13 +1129,37 @@ export default function PagelessViewer({ value, parameters = {},
             {t('reportPanels.pagelessMasked')}</div>;
         }
         let amount: number | null = null;
-        if (props.scope === "ROW") {
+        const spiExpr = props.expression as
+          | { kind?: string; function?: string; args?: unknown[] }
+          | undefined;
+        const factor = typeof props.factor === "number"
+          ? props.factor : 1;
+        if (spiExpr?.function && spiExpr.args?.[0]) {
+          // Bound to the table grand-total expression (computed
+          // column included): aggregate it over the rows, the
+          // same value PDF prints, instead of reading a raw
+          // field total that may not exist (Pageless "—").
+          const values = elementRows.map((r) =>
+            numericOf(evalRowValue(
+              spiExpr.args![0] as never, r)) ?? 0);
+          amount = spiExpr.function === "SUM"
+            ? values.reduce((a, b) => a + b, 0)
+            : spiExpr.function === "COUNT" ? values.length
+            : spiExpr.function === "AVERAGE" && values.length
+              ? values.reduce((a, b) => a + b, 0) / values.length
+              : spiExpr.function === "MIN" && values.length
+                ? Math.min(...values)
+                : spiExpr.function === "MAX" && values.length
+                  ? Math.max(...values) : null;
+          if (amount != null) amount *= factor;
+        } else if (props.scope === "ROW") {
           amount = numericOf(elementRows[row]?.[fieldKey]);
         } else if (real && feedState.totals[fieldKey] != null) {
           amount = numericOf(feedState.totals[fieldKey]);
+          if (amount != null) amount *= factor;
         } else if (!real) {
           amount = elementRows.reduce((sum, r) =>
-            sum + (numericOf(r[fieldKey]) ?? 0), 0);
+            sum + (numericOf(r[fieldKey]) ?? 0), 0) * factor;
         }
         return (
           <div className="rd-pl-text">
@@ -1735,6 +1778,8 @@ export default function PagelessViewer({ value, parameters = {},
                         height: groupRowHeights[depth] }} />
                   ) : (
                     <th key={cell.span.key} colSpan={cell.colSpan}
+                      aria-label={cell.span.label}
+                      data-header-label={cell.span.label}
                       className={[cell.span.align === "CENTER" ? "center"
                         : cell.span.align === "RIGHT" ? "num" : undefined,
                         cell.span.headerWrapMode === "WRAP"
@@ -1769,6 +1814,9 @@ export default function PagelessViewer({ value, parameters = {},
                   leaf.column.expression.ref ?? leaf.key);
                 return (
                 <th key={leaf.key} data-col-key={leaf.key}
+                  title={leaf.column.label}
+                  aria-label={leaf.column.label}
+                  data-header-label={leaf.column.label}
                   data-header-wrap={leaf.headerWrapMode}
                   className={[leaf.headerAlign === "CENTER" ? "center"
                     : leaf.headerAlign === "RIGHT" ? "num" : undefined,
@@ -1880,7 +1928,8 @@ export default function PagelessViewer({ value, parameters = {},
                           tTotals[leaf.key])
                       : pagelessFooterValue(fields,
                         leaf.column.footerExpression, sampleRows,
-                        (f, row) => sampleValue(f, row))
+                        (f, row) => sampleValue(f, row),
+                        undefined, leaf.column.expression)
                     : leafIdx === 0 && footerSpan === 0
                       ? table?.footerLabel?.text
                         ?? t('reportPanels.pagelessGrandTotal') : "";

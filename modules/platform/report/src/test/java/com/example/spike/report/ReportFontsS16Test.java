@@ -25,11 +25,12 @@ import com.example.spike.report.domain.ReportFonts;
 class ReportFontsS16Test {
 
     @Test
-    void registryIsTheSevenAuthoredFamilies() {
+    void registryIsTheEightAuthoredFamilies() {
         assertEquals(List.of(
                 "Report Sans", "DejaVu Sans", "DejaVu Serif",
                 "DejaVu Sans Condensed", "DejaVu Serif Condensed",
-                "DejaVu Sans Mono", "Noto Emoji"),
+                "DejaVu Sans Mono", "Noto Emoji",
+                "Noto Sans CJK SC"),
                 ReportFonts.FAMILIES);
         assertFalse(ReportFonts.isRegistered("Arial"));
         assertFalse(ReportFonts.isRegistered("Report Mono"),
@@ -46,11 +47,15 @@ class ReportFontsS16Test {
         assertEquals("Report Mono", ReportFonts.resolve(
                 "Arial", "DejaVu Sans Mono"),
                 "first registered candidate wins, then lowers");
-        for (String family : List.of("Report Sans", "DejaVu Sans",
-                "DejaVu Serif", "DejaVu Sans Condensed",
-                "DejaVu Serif Condensed")) {
-            assertEquals(family, ReportFonts.resolve(family), family);
-        }
+        // Round 3 Must 2: bare families lost cross-script glyphs
+        // silently (case-16), so all lower to fallback sets now.
+        assertEquals("Report Sans", ReportFonts.resolve("Report Sans"));
+        assertEquals("Report Sans", ReportFonts.resolve("DejaVu Sans"));
+        assertEquals("Report Serif", ReportFonts.resolve("DejaVu Serif"));
+        assertEquals("Report Sans Condensed",
+                ReportFonts.resolve("DejaVu Sans Condensed"));
+        assertEquals("Report Serif Condensed",
+                ReportFonts.resolve("DejaVu Serif Condensed"));
         assertEquals("Report Sans", ReportFonts.resolve("Arial"));
         assertEquals("Report Sans", ReportFonts.resolve((String) null));
     }

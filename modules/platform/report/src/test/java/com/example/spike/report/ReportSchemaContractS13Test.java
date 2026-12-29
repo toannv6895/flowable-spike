@@ -505,4 +505,16 @@ class ReportSchemaContractS13Test {
                         .message().contains("patternProperties")),
                 "unsupported keyword must fail closed: " + errors);
     }
+    @Test
+    void datasetFieldSortableIsInSchema() throws Exception {
+        // R2 F34-1/2 integrator: catalog sortable persisted into
+        // dataset.fields must validate (additionalProperties=false
+        // rejected every save once the controller carried it).
+        var field = map(map(schema().get("$defs")).get("field"));
+        var props = map(field.get("properties"));
+        assertEquals("boolean",
+                map(props.get("sortable")).get("type"));
+        assertTrue(feTypes().contains("sortable?: boolean"));
+    }
+
 }

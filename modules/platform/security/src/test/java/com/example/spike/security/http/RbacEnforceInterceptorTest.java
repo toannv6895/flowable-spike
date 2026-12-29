@@ -250,6 +250,17 @@ class RbacEnforceInterceptorTest {
                 "u-rexport", null).passed()).isTrue();
         assertThat(call("POST", "/api/report-templates/export",
                 "u-rexport", null).passed()).isTrue();
+        // QASEC-01: JRXML export la export, khong phai update;
+        // update-only bi chan, export mo, import van update.
+        assertThat(call("POST",
+                "/api/report-templates/jrxml/export",
+                "u-rupdate", null).passed()).isFalse();
+        assertThat(call("POST",
+                "/api/report-templates/jrxml/export",
+                "u-rexport", null).passed()).isTrue();
+        assertThat(call("POST",
+                "/api/report-templates/jrxml/import",
+                "u-rupdate", null).passed()).isTrue();
         // Export-only khong tu mo Pageless (view tach export).
         assertThat(call("POST",
                 "/api/report-templates/pageless/rows",

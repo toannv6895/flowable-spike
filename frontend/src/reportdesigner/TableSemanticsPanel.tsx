@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Input, InputNumber, Select, Switch } from "antd";
-import { setGroupDisplayMode, updateElement }
+import { conditionalDefault, setGroupDisplayMode, updateElement }
   from "./designerModel";
 import type {
   ReportDefinition, ReportElement, ReportGroup, TableProps,
@@ -42,8 +42,15 @@ export function TableSemanticsPanel({ value, bandKey, element,
   useLocale();
   const table = element.table!;
   const columns = table.columns;
+  // Vòng7: default to a numeric column, not the trailing text
+  // note column, so conditional/carry controls start meaningful.
   const [columnKey, setColumnKey] = useState<string>(
-    columns[columns.length - 1]?.key ?? "");
+    columns.find((c) => {
+      const f = (table.dataset?.fields ?? value.dataset.fields)
+        .find((x) => x.key === c.key);
+      return f?.type === "MONEY"
+        || /(thanh_tien|tong|don_gia|amount|price)/i.test(c.key);
+    })?.key ?? columns[0]?.key ?? "");
   const column = columns.find((c) => c.key === columnKey)
     ?? columns[0];
   const fields = table.dataset?.fields ?? value.dataset.fields;
@@ -254,10 +261,15 @@ export function TableSemanticsPanel({ value, bandKey, element,
             <Switch size="small" disabled={locked}
               aria-label={t("reportPanels.conditionalStyle")}
               checked={cond != null}
-              onChange={(on) => on
-                ? setConditional(column.key, "GT", 0,
-                    COND_COLORS[0].value)
-                : patchColumn({ conditionalStyle: undefined })} />
+              onChange={(on) => {
+                if (!on) {
+                  patchColumn({ conditionalStyle: undefined });
+                  return;
+                }
+                const dflt = conditionalDefault(fields, column.key);
+                setConditional(dflt.field, dflt.operator,
+                  dflt.value, COND_COLORS[0].value);
+              }} />
           </label>
           {cond && (
             <div className="rd-row">
@@ -309,6 +321,16 @@ export function TableSemanticsPanel({ value, bandKey, element,
                   condField ?? column.key, condOp,
                   condValue as number, pair)} />
             </div>
+          )}
+          {cond && (
+            <p className="rd-muted" role="note">
+              {t("reportPanels.conditionalHint", [
+                fields.find((f) => f.key === condField)?.label
+                  ?? condField ?? "",
+                OPERATOR_LABEL[condOp] ?? condOp,
+                String(condValue ?? ""),
+              ])}
+            </p>
           )}
         </>
       )}

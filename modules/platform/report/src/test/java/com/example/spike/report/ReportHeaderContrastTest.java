@@ -11,18 +11,19 @@ import com.example.spike.report.domain.ReportFlowLayout;
 
 /** Đội C 2026-12-26: hoá đơn nền header sáng (#E0F2F7) không khai màu
  * chữ từng in chữ trắng không đọc được. Migrate phải suy chữ tối;
- * màu chữ khai rõ và nền teal mặc định giữ nguyên. */
+ * màu chữ khai rõ giữ nguyên; R2 S7 mặc định trắng/chữ tối trung tính. */
 class ReportHeaderContrastTest {
 
     @Test
     void lightHeaderBackgroundGetsDarkText() {
-        assertEquals("#164e63", headerColor(Map.of(
+        assertEquals("#0f172a", headerColor(Map.of(
                 "headerBackgroundColor", "#E0F2F7")));
     }
 
     @Test
-    void defaultTealHeaderKeepsWhiteText() {
-        assertEquals("#ffffff", headerColor(Map.of()));
+    void defaultWhiteHeaderKeepsDarkText() {
+        // R2 S7: neutral white default header, dark text.
+        assertEquals("#0f172a", headerColor(Map.of()));
     }
 
     @Test

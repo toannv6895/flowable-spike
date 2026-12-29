@@ -305,15 +305,15 @@ export type TableStyleGalleryItem = {
 
 /** One-click table looks; each applies a complete TableStyleProps so
  *  canvas, pageless and print share the same contract. Colours stay
- *  inside the design system (teal/slate), no arbitrary per-element
+ *  inside the design system (neutral/slate), no arbitrary per-element
  *  colour. */
 export const TABLE_STYLE_GALLERY: TableStyleGalleryItem[] = [
   {
     key: "classic", labelKey: "reportDesigner.styleGalleryClassic",
     style: {
-      borderPreset: "GRID", headerBackgroundColor: "#0e7490",
-      headerColor: "#ffffff", headerBold: true, zebra: false,
-      footerBackgroundColor: "#eef6f8", footerBold: true,
+      borderPreset: "GRID", headerBackgroundColor: "#ffffff",
+      headerColor: "#0f172a", headerBold: true, zebra: false,
+      footerBackgroundColor: "#ffffff", footerBold: true,
     },
   },
   {
@@ -327,8 +327,8 @@ export const TABLE_STYLE_GALLERY: TableStyleGalleryItem[] = [
   {
     key: "zebra", labelKey: "reportDesigner.styleGalleryZebra",
     style: {
-      borderPreset: "GRID", headerBackgroundColor: "#0e7490",
-      headerColor: "#ffffff", headerBold: true, zebra: true,
+      borderPreset: "GRID", headerBackgroundColor: "#e2e8f0",
+      headerColor: "#0f172a", headerBold: true, zebra: true,
       oddRowColor: "#ffffff", evenRowColor: "#eef6f8",
       footerBackgroundColor: "#dbeafe", footerBold: true,
     },

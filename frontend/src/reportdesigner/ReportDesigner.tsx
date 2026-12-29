@@ -38,7 +38,9 @@ import {
   previewExpression, removeBand,
   setPagelessEnabled,
   removeElements, removeTotal, resetElementStyle, resizeElement,
-  effectiveGroupPageBreakPolicy, patchVariable, sampleValue,
+  fitContentToPage, resizeTablesForPage,
+  effectiveGroupPageBreakPolicy, normalizedFooterExpression,
+  patchVariable, sampleValue, withColumnExpression,
   CHART_SERIES_COLORS, draftBlockingIssues, isIndexLikeField,
   pickAmountWordsField, evalSampleRow, isQuantityLikeField,
   SYSTEM_FIELD_KEYS,
@@ -87,7 +89,7 @@ import {
 import { buildGroupRowPlan, displayModeOf } from "./groupDisplay";
 import {
   addComputedTableColumn, addTableColumn, deleteTableColumn,
-  moveTableColumn,
+  moveTableColumn, repairTableReferences,
   nativeSubDatasetView, nativeSubDatasetViews, tableOutline,
   type TableOpResult,
 } from "./tableOps";
@@ -185,6 +187,11 @@ export type ReportDesignerProps = {
   pagelessFeed?: PagelessFeedFn;
   subreportOptions?: { key: string; label: string;
     parameters?: { key: string; label: string }[] }[];
+  subreportOptionsLoading?: boolean;
+  /** Lazy parameter load for a picked subreport whose definition
+   *  has not been read yet (QAD-D4 progressive picker). */
+  onLoadSubreportParameters?: (reportKey: string) =>
+    Promise<{ key: string; label: string }[]>;
   /** Tenant admin: may edit the per-report ACL. The server
    *  refuses ACL replacement for anyone else, so the section
    *  renders read-only instead of collecting a doomed edit. */
@@ -266,19 +273,25 @@ function canonicalJson(value: unknown): string {
 }
 
 function footerSample(def: ReportDefinition, column: {
-  label: string; footerExpression?: Expression;
+  key?: string; label: string; expression?: Expression;
+  footerExpression?: Expression;
+  groupFooterExpression?: Expression;
 }, sampleRows?: Record<string, unknown>[] | null): string {
-  const expr = column.footerExpression;
+  // PAIRED28-C3 F2: total over the column detail expression
+  // (computed column included), not the raw field sharing the key.
+  const expr = normalizedFooterExpression(
+    column as Parameters<typeof normalizedFooterExpression>[0])
+    ?? column.groupFooterExpression ?? column.footerExpression;
   if (!expr?.function) return "";
   // R7 BLIND-03: no entered sample rows -> no invented grand
   // total on canvas (the old invented ghost total).
-  if (!sampleRows?.length) return "—";
+  if (!sampleRows?.length) return "\u2014";
   const argField = expr.args?.[0]?.kind === "FIELD"
     ? expr.args[0].ref : undefined;
   if (!argField) {
     // Computed-column total: sum the AST over entered rows.
     const inner = expr.args?.[0];
-    if (!inner) return "—";
+    if (!inner) return "\u2014";
     const values = sampleRows.map((row) =>
       Number(evalSampleRow(def, inner, row)) || 0);
     const total = expr.function === "SUM"
@@ -315,7 +328,9 @@ export default function ReportDesigner({
   dataSources = [], onDataSourceChange, onCreateDataSource,
   draftKey, pagelessFeed,
   onLoadTableSourceFields,
-  subreportOptions = [], canManageReportAcl = false, onLoadVersions,
+  subreportOptions = [], subreportOptionsLoading = false,
+  onLoadSubreportParameters,
+  canManageReportAcl = false, onLoadVersions,
 }: ReportDesignerProps) {
   useLocale();
   const locked = readOnly || permissionDenied;
@@ -458,6 +473,9 @@ export default function ReportDesigner({
   const [exprTarget, setExprTarget] = useState<{
     title: string; initial?: Expression | null; allowAggregate?: boolean;
     apply: (expr: Expression | undefined) => void;
+    /** C7-F6: cancel (Escape/Cancel) rolls back a just-created
+     *  computed column instead of leaving it behind. */
+    cancel?: () => void;
   } | null>(null);
   const [paramValues, setParamValues] = useState<Record<string, unknown>>(
     () => Object.fromEntries((value.parameters ?? [])
@@ -729,7 +747,15 @@ export default function ReportDesigner({
       : type === "MAP" && element.map?.regionField
       ? t('reportDesigner.mapRegionNotice')
       : imagePlaceholder
-      ? t('reportDesigner.imagePlaceholderNotice')
+      ? [t('reportDesigner.imagePlaceholderNotice'),
+          notice.once
+            ? t('reportDesigner.placementOnce', [
+                ELEMENT_LABEL[type],
+                notice.toBandType
+                  ? BAND_LABEL[notice.toBandType as never]
+                  : placedBand,
+              ])
+            : null].filter(Boolean).join(" ")
       : notice.once
       ? t('reportDesigner.placementOnce', [
           ELEMENT_LABEL[type],
@@ -1161,6 +1187,10 @@ export default function ReportDesigner({
               || t('reportDesigner.imagePlaceholder')}
             title={element.image?.altText || undefined}>
           <ReportImage value={param?.defaultValue ?? literal}
+            sizing={element.image?.sizing}
+            alignH={element.image?.alignH}
+            alignV={element.image?.alignV}
+            altText={element.image?.altText}
             label={element.image?.altText
               || t('reportDesigner.imagePlaceholder')}
             fallback={(
@@ -2698,6 +2728,74 @@ export default function ReportDesigner({
         )}
       </details>
       <details className="rd-advanced"
+        open={(value.dataset.secondaryDatasets ?? []).length > 0}>
+        <summary>{t('reportDesigner.secondaryDatasets')}</summary>
+        <div className="rd-wizard-single">
+          {(value.dataset.secondaryDatasets ?? []).map(
+            (secondary, i) => (
+            <div key={i} className="rd-prop-list-row"
+              style={{ flexWrap: "wrap" }}>
+              <Input size="small" className="rd-grow" disabled={locked}
+                aria-label={t('reportDesigner.secondaryName')}
+                value={secondary.name}
+                onChange={(e) => emit({ ...value, dataset: {
+                  ...value.dataset,
+                  secondaryDatasets:
+                    value.dataset.secondaryDatasets!.map(
+                      (s, j) => j === i
+                        ? { ...s, name: e.target.value } : s),
+                } }, false)} />
+              <Select size="small" className="rd-grow" showSearch
+                disabled={locked}
+                aria-label={t('reportDesigner.secondarySource')}
+                value={secondary.sourceKey || undefined}
+                options={dataSources.map((s) => ({
+                  value: s.key, label: s.label }))}
+                onChange={async (sourceKey) => {
+                  const fields = onLoadTableSourceFields
+                    ? await onLoadTableSourceFields(sourceKey)
+                    : secondary.fields;
+                  emit({ ...value, dataset: {
+                    ...value.dataset,
+                    secondaryDatasets:
+                      value.dataset.secondaryDatasets!.map(
+                        (s, j) => j === i
+                          ? { ...s, sourceKey,
+                              fields: fields.length
+                                ? fields : s.fields } : s),
+                  } });
+                }} />
+              <span>{secondary.fields.length}</span>
+              <Button size="small" type="text" danger disabled={locked}
+                aria-label={t('reportDesigner.removeSecondary')}
+                icon={<DeleteOutlined aria-hidden />}
+                onClick={() => emit({ ...value, dataset: {
+                  ...value.dataset,
+                  secondaryDatasets:
+                    value.dataset.secondaryDatasets!
+                      .filter((_s, j) => j !== i),
+                } })} />
+            </div>
+          ))}
+          <Button size="small" disabled={locked}
+            icon={<PlusOutlined aria-hidden />}
+            onClick={() => emit({ ...value, dataset: {
+              ...value.dataset,
+              secondaryDatasets: [
+                ...(value.dataset.secondaryDatasets ?? []), {
+                  name: `header${(value.dataset.secondaryDatasets
+                    ?? []).length + 1}`,
+                  sourceType: "RECORD_TYPE",
+                  sourceKey: dataSources[0]?.key ?? "",
+                  fields: [{ key: "field1", label: "",
+                    type: "STRING" as const }],
+                }],
+            } })}>
+            {t('reportDesigner.addSecondary')}
+          </Button>
+        </div>
+      </details>
+      <details className="rd-advanced"
         open={(value.dataset.filters ?? []).length > 0}>
         <summary>{t('reportDesigner.datasetFilters')}</summary>
         <div className="rd-wizard-single">
@@ -4212,6 +4310,7 @@ export default function ReportDesigner({
     <PropSection id="group-sort" sub searching={searching} query={propQuery} mode={propMode}
       title={t('reportDesigner.groupAndSort')}>
       {[0, 1, 2].map((level) => propRow(t('reportDesigner.groupLevel', [level + 1]), (
+        <>
         <Select size="small" allowClear showSearch optionFilterProp="label" className="rd-grow"
           aria-label={t('reportDesigner.groupLevel', [level + 1])} placeholder={t('reportDesigner.noGrouping')}
           disabled={locked}
@@ -4231,6 +4330,28 @@ export default function ReportDesigner({
             emit(setGroups(value, fields.filter(Boolean),
               sort?.field, sort?.direction ?? "ASC"));
           }} />
+        {(value.groups ?? [])[level] && (
+          <Segmented size="small" disabled={locked}
+            aria-label={t('reportDesigner.sortDirection')}
+            value={(value.dataset.sort ?? []).find(
+              (s) => s.field === (value.groups ?? [])[level].field)
+              ?.direction ?? "ASC"}
+            onChange={(dir) => {
+              const groupField = (value.groups ?? [])[level].field;
+              const sort = (value.dataset.sort ?? []).find(
+                (s) => !(value.groups ?? [])
+                  .some((g) => g.field === s.field));
+              emit(setGroups(value,
+                (value.groups ?? []).map((g) => g.field),
+                sort?.field, sort?.direction ?? "ASC",
+                { [groupField]: dir as "ASC" | "DESC" }));
+            }}
+            options={[
+              { value: "ASC", label: t('reportDesigner.ascending') },
+              { value: "DESC", label: t('reportDesigner.descending') },
+            ]} />
+        )}
+        </>
       ), (value.groups ?? [])[level]
         ? resetButton(t('reportDesigner.removeGroupLevel', [level + 1]), () => {
             const fields = (value.groups ?? [])
@@ -4582,9 +4703,18 @@ export default function ReportDesigner({
             {primary.type === "TABLE" && primary.table && (() => {
               const tStyle = tableStyleOf(primary.table);
               const patchColumn = (i: number,
-                patch: Partial<TableProps["columns"][number]>) =>
-                patchTable({ columns: primary.table!.columns.map(
-                  (c, j) => j === i ? { ...c, ...patch } : c) });
+                patch: Partial<TableProps["columns"][number]>) => {
+                const columns = primary.table!.columns.map(
+                  (c, j) => j === i ? { ...c, ...patch } : c);
+                // Hiding a grouped column prunes it from
+                // columnGroups in the same edit (C7-F5).
+                if (patch.visible === false) {
+                  patchTable(repairTableReferences({
+                    ...primary.table!, columns }));
+                } else {
+                  patchTable({ columns });
+                }
+              };
               const columns = primary.table.columns;
               const selectedIndex = Math.max(0, columns.findIndex(
                 (c) => c.key === tableColumnKey));
@@ -4812,10 +4942,12 @@ export default function ReportDesigner({
                         ?.table?.columns.find(
                           (c) => c.key === result.columnKey);
                       if (created) {
+                        const beforeComputed = value;
                         setExprTarget({
                           title: t(
                             'reportDesigner.computedColumnTitle'),
                           initial: created.expression,
+                          cancel: () => emit(beforeComputed),
                           apply: (expr) => {
                             if (!expr) return;
                             emit(updateElement(result.def,
@@ -5168,7 +5300,7 @@ export default function ReportDesigner({
                   {fxButton(t("reportTable.columnExpression"),
                     selected.expression,
                     (expr) => expr && patchColumn(selectedIndex,
-                      { expression: expr }))}
+                      withColumnExpression(selected, expr)))}
                 </div>
                 <div className="rd-column-meta">
                   <span title={fieldLabel(value,
@@ -5196,7 +5328,23 @@ export default function ReportDesigner({
                     disabled={locked}
                     aria-label={t("reportTable.format")}
                     value={selected.format ?? ""}
-                    options={FORMAT_PRESETS}
+                    options={FORMAT_PRESETS.filter((option) => {
+                      if (!option.value) return true;
+                      const field = value.dataset.fields.find(
+                        (f) => f.key === selected.key);
+                      const type = field?.type;
+                      if (type === "NUMBER" || type === "MONEY") {
+                        return option.value.includes("#")
+                          || option.value.includes("%");
+                      }
+                      if (type === "DATE") {
+                        return option.value === "dd/MM/yyyy";
+                      }
+                      if (type === "DATETIME") {
+                        return option.value.startsWith("dd/MM/yyyy");
+                      }
+                      return !field;
+                    })}
                     onChange={(format) => patchColumn(selectedIndex, {
                       format: format || undefined })} />
                 ))}
@@ -5498,6 +5646,74 @@ export default function ReportDesigner({
                           cell: { ...selected.cell,
                             fontSizePt: undefined } })
                       : undefined } })}
+                {(selected.cell?.fontSizePt ?? 0) >= 12 && (
+                  <p className="rd-prop-warning" role="alert">
+                    {t('reportDesigner.cellFontSizePageWarning')}
+                  </p>
+                )}
+                {propRow(t('reportDesigner.headerCellFontSize'), (
+                  <InputNumber size="small" className="rd-grow"
+                    min={6} max={24} step={1} disabled={locked}
+                    aria-label={t('reportDesigner.headerCellFontSize')}
+                    value={selected.headerCell?.fontSizePt}
+                    placeholder={t("reportTable.auto")} addonAfter="pt"
+                    onChange={(v) => patchColumn(selectedIndex, {
+                      headerCell: { ...selected.headerCell,
+                        fontSizePt: v ?? undefined } })} />
+                ))}
+                {colorRow(t('reportDesigner.cellTextColor'),
+                  selected.cell?.color ?? "#1f2937",
+                  (hex) => patchColumn(selectedIndex, {
+                    cell: { ...selected.cell, color: hex } }),
+                  "#1f2937")}
+                {colorRow(t('reportDesigner.headerCellColor'),
+                  selected.headerCell?.color ?? tStyle.headerColor,
+                  (hex) => patchColumn(selectedIndex, {
+                    headerCell: { ...selected.headerCell,
+                      color: hex } }),
+                  tStyle.headerColor)}
+                {colorRow(t('reportDesigner.headerCellBackground'),
+                  selected.headerCell?.backgroundColor
+                    ?? tStyle.headerBackgroundColor,
+                  (hex) => patchColumn(selectedIndex, {
+                    headerCell: { ...selected.headerCell,
+                      backgroundColor: hex } }),
+                  tStyle.headerBackgroundColor)}
+                {colorRow(t('reportDesigner.footerCellColor'),
+                  selected.footerCell?.color ?? "#1f2937",
+                  (hex) => patchColumn(selectedIndex, {
+                    footerCell: { ...selected.footerCell,
+                      color: hex } }),
+                  "#1f2937")}
+                {colorRow(t('reportDesigner.footerCellBackground'),
+                  selected.footerCell?.backgroundColor
+                    ?? tStyle.footerBackgroundColor,
+                  (hex) => patchColumn(selectedIndex, {
+                    footerCell: { ...selected.footerCell,
+                      backgroundColor: hex } }),
+                  tStyle.footerBackgroundColor)}
+                {propRow(t('reportDesigner.cellBorderPreset'), (
+                  <Select size="small" className="rd-grow"
+                    disabled={locked}
+                    aria-label={t('reportDesigner.cellBorderPreset')}
+                    value={selected.cell?.borderPreset ?? ""}
+                    options={[
+                      { value: "", label: t("reportTable.auto") },
+                      { value: "GRID",
+                        label: t("reportTable.borderGrid") },
+                      { value: "HORIZONTAL",
+                        label: t("reportTable.borderHorizontal") },
+                      { value: "OUTER",
+                        label: t("reportTable.borderOuter") },
+                      { value: "NONE",
+                        label: t("reportTable.borderNone") },
+                    ]}
+                    onChange={(borderPreset: string) =>
+                      patchColumn(selectedIndex, {
+                        cell: { ...selected.cell,
+                          borderPreset: (borderPreset
+                            || undefined) as never } })} />
+                ))}
                 {switchRow(t("reportTable.visible"),
                   selected.visible !== false,
                   (visible) => patchColumn(selectedIndex, { visible }))}
@@ -5552,11 +5768,11 @@ export default function ReportDesigner({
                 {colorRow(t("reportTable.headerBackground"),
                   tStyle.headerBackgroundColor,
                   (hex) => patchTableStyle(
-                    { headerBackgroundColor: hex }), "#0e7490")}
+                    { headerBackgroundColor: hex }), "#ffffff")}
                 {colorRow(t("reportTable.headerColor"),
                   tStyle.headerColor,
                   (hex) => patchTableStyle({ headerColor: hex }),
-                  "#ffffff")}
+                  "#0f172a")}
                 {switchRow(t("reportTable.headerBold"),
                   tStyle.headerBold,
                   (headerBold) => patchTableStyle({ headerBold }))}
@@ -5566,7 +5782,7 @@ export default function ReportDesigner({
                 {colorRow(t("reportTable.footerBackground"),
                   tStyle.footerBackgroundColor,
                   (hex) => patchTableStyle(
-                    { footerBackgroundColor: hex }), "#eef6f8")}
+                    { footerBackgroundColor: hex }), "#ffffff")}
                 {switchRow(t("reportTable.footerBold"),
                   tStyle.footerBold,
                   (footerBold) => patchTableStyle({ footerBold }))}
@@ -5703,6 +5919,7 @@ export default function ReportDesigner({
                       patchTable({ emptyDetailRow })} />
                 ))}
                 </PropSection>
+                </PropSection>
                 <PropSection id="table-groups" sub
                   searching={searching} query={propQuery} mode={propMode}
                   title={`${t("reportTable.groups")} (${(primary.table.columnGroups ?? []).length})`}>
@@ -5716,7 +5933,7 @@ export default function ReportDesigner({
                   {t("reportTable.groupAdd")}
                 </Button>
                 </PropSection>
-                </PropSection>
+                
               </>
               );
             })()}
@@ -5870,6 +6087,194 @@ export default function ReportDesigner({
                   }} />
               </label>
             )}
+            {primary.type === "IMAGE" && (
+              <>
+                {propRow(t('reportDesigner.imageSizing'), (
+                  <Select size="small" className="rd-grow" disabled={locked}
+                    aria-label={t('reportDesigner.imageSizing')}
+                    value={primary.image?.sizing ?? "FIT_PROPORTIONAL"}
+                    options={[
+                      { value: "FIT_PROPORTIONAL",
+                        label: t('reportDesigner.imageSizingFitProportional') },
+                      { value: "FIT",
+                        label: t('reportDesigner.imageSizingFit') },
+                      { value: "STRETCH",
+                        label: t('reportDesigner.imageSizingStretch') },
+                      { value: "CLIP",
+                        label: t('reportDesigner.imageSizingClip') },
+                    ]}
+                    onChange={(sizing) => patchPrimary({
+                      image: { ...primary.image, sizing },
+                    })} />
+                ))}
+                <label className="rd-switch-row">
+                  <span>{t('reportDesigner.imageKeepRatio')}</span>
+                  <Switch size="small" disabled={locked}
+                    aria-label={t('reportDesigner.imageKeepRatio')}
+                    title={t('reportDesigner.imageKeepRatio')}
+                    checked={primary.image?.sizing !== "STRETCH"}
+                    onChange={(keep) => patchPrimary({
+                      image: { ...primary.image,
+                        sizing: keep ? "FIT_PROPORTIONAL" : "STRETCH" },
+                    })} />
+                </label>
+                {propRow(t('reportDesigner.imageAlignH'), (
+                  <Select size="small" className="rd-grow" disabled={locked}
+                    aria-label={t('reportDesigner.imageAlignH')}
+                    value={primary.image?.alignH ?? "CENTER"}
+                    options={[
+                      { value: "LEFT",
+                        label: t('reportDesigner.imageAlignLeft') },
+                      { value: "CENTER",
+                        label: t('reportDesigner.imageAlignCenter') },
+                      { value: "RIGHT",
+                        label: t('reportDesigner.imageAlignRight') },
+                    ]}
+                    onChange={(alignH) => patchPrimary({
+                      image: { ...primary.image, alignH },
+                    })} />
+                ))}
+                {propRow(t('reportDesigner.imageAlignV'), (
+                  <Select size="small" className="rd-grow" disabled={locked}
+                    aria-label={t('reportDesigner.imageAlignV')}
+                    value={primary.image?.alignV ?? "MIDDLE"}
+                    options={[
+                      { value: "TOP",
+                        label: t('reportDesigner.imageAlignTop') },
+                      { value: "MIDDLE",
+                        label: t('reportDesigner.imageAlignMiddle') },
+                      { value: "BOTTOM",
+                        label: t('reportDesigner.imageAlignBottom') },
+                    ]}
+                    onChange={(alignV) => patchPrimary({
+                      image: { ...primary.image, alignV },
+                    })} />
+                ))}
+              </>
+            )}
+            {primary.type === "SPI" && (
+              <>
+                {propRow(t('reportDesigner.amountWordsField'), (
+                  <Select size="small" className="rd-grow" showSearch
+                    optionFilterProp="label" disabled={locked}
+                    aria-label={t('reportDesigner.amountWordsField')}
+                    value={primary.spi?.properties?.expression
+                      ? `total:${String(
+                          primary.spi.properties.field ?? "")}`
+                      : typeof primary.spi?.properties?.field
+                          === "string"
+                        ? primary.spi.properties.field : undefined}
+                    placeholder={t('reportDesigner.chooseField')}
+                    options={[
+                      // PAIRED28-C3 F3: table grand totals
+                      // (aggregate over the computed column)
+                      // are bindable, not only raw fields.
+                      ...value.bands.flatMap((b) => b.elements)
+                        .flatMap((e) => e.table?.columns ?? [])
+                        .filter((c) => c.footerExpression
+                          ?.function === "SUM")
+                        .map((c) => ({
+                          value: `total:${c.key}`,
+                          label: t(
+                            'reportDesigner.amountWordsTotalOption',
+                            [c.label]),
+                        })),
+                      ...value.dataset.fields
+                        .filter((f) => (f.type === "NUMBER"
+                          || f.type === "MONEY") && !f.sensitive)
+                        .map((f) => ({
+                          value: f.key,
+                          label: fieldDisplayLabel(f),
+                        })),
+                    ]}
+                    onChange={(selected: string) => {
+                      const totalColumn = selected
+                        .startsWith("total:")
+                        ? value.bands.flatMap((b) => b.elements)
+                            .flatMap((e) => e.table?.columns ?? [])
+                            .find((c) => c.key
+                              === selected.slice(6))
+                        : undefined;
+                      patchPrimary({
+                        spi: {
+                          key: primary.spi?.key
+                            ?? "amount-words-vi",
+                          version: primary.spi?.version ?? 1,
+                          properties: {
+                            ...primary.spi?.properties,
+                            field: totalColumn
+                              ? totalColumn.key : selected,
+                            expression: totalColumn
+                              ? normalizedFooterExpression(
+                                  totalColumn)
+                              : undefined,
+                          },
+                        },
+                      });
+                    }} />
+                ))}
+                {propRow(t('reportDesigner.amountWordsFactor'), (
+                  <Input size="small" className="rd-grow"
+                    disabled={locked} inputMode="decimal"
+                    aria-label={t('reportDesigner.amountWordsFactor')}
+                    placeholder="1"
+                    key={`${primary.key}:${
+                      primary.spi?.properties?.factor ?? ""}`}
+                    defaultValue={typeof primary.spi?.properties?.factor
+                        === "number"
+                      ? String(primary.spi.properties.factor)
+                          .replace(".", ",")
+                      : ""}
+                    onBlur={(e) => {
+                      const raw = e.target.value.trim()
+                        .replace(",", ".");
+                      const factor = raw === "" ? undefined
+                        : Number(raw);
+                      if (factor !== undefined
+                          && (!Number.isFinite(factor)
+                            || factor === 0)) return;
+                      patchPrimary({
+                        spi: {
+                          key: primary.spi?.key
+                            ?? "amount-words-vi",
+                          version: primary.spi?.version ?? 1,
+                          properties: {
+                            ...primary.spi?.properties,
+                            factor,
+                          },
+                        },
+                      }, `spi-factor:${primary.key}`);
+                    }}
+                    onPressEnter={(e) => e.currentTarget.blur()} />
+                ))}
+                {propRow(t('reportDesigner.amountWordsSuffixLabel'), (
+                  <Input size="small" className="rd-grow"
+                    disabled={locked}
+                    aria-label={t('reportDesigner.amountWordsSuffixLabel')}
+                    value={typeof primary.spi?.properties?.suffix === "string"
+                      ? primary.spi.properties.suffix : ""}
+                    onChange={(e) => patchPrimary({
+                      spi: { key: primary.spi?.key ?? "amount-words-vi",
+                        version: primary.spi?.version ?? 1,
+                        properties: { ...primary.spi?.properties,
+                          suffix: e.target.value } },
+                    }, `spi-suffix:${primary.key}`)} />
+                ))}
+              </>
+            )}
+            {primary.type === "QR_CODE" && propRow(
+              t('reportDesigner.qrFreeValue'), (
+              <Input size="small" className="rd-grow" disabled={locked}
+                aria-label={t('reportDesigner.qrFreeValue')}
+                placeholder={t('reportDesigner.qrFreeValuePlaceholder')}
+                value={primary.expression?.kind === "LITERAL"
+                  ? String(primary.expression.value ?? "") : ""}
+                onChange={(e) => patchPrimary({
+                  expression: e.target.value
+                    ? { kind: "LITERAL" as const, value: e.target.value }
+                    : undefined,
+                }, `qr-value:${primary.key}`)} />
+            ))}
             {primary.type === "BARCODE" && (
               <>
                 {propRow(t('reportDesigner.barcodeSymbology'), (
@@ -6383,9 +6788,13 @@ export default function ReportDesigner({
             )}
             {primary.type === "SUBREPORT" && (
               <>
-                {propRow(t('reportDesigner.subreportLabel'), subreportOptions.length > 0 ? (
+                {propRow(t('reportDesigner.subreportLabel'), subreportOptions.length > 0 || subreportOptionsLoading ? (
                   <Select size="small" className="rd-grow" showSearch
                     optionFilterProp="label"
+                    loading={subreportOptionsLoading}
+                    notFoundContent={subreportOptionsLoading
+                      ? t('reportDesigner.subreportLoading')
+                      : undefined}
                     disabled={locked} aria-label={t('reportDesigner.chooseSubreport')}
                     value={primary.subreport?.placeholder ? undefined
                       : primary.subreport?.reportKey || undefined}
@@ -6393,15 +6802,22 @@ export default function ReportDesigner({
                     options={subreportOptions
                       .filter((o) => o.key !== value.key)
                       .map((o) => ({ value: o.key, label: o.label }))}
-                    onChange={(reportKey) => patchPrimary({
-                      subreport: { reportKey,
-                        parameters: (subreportOptions
-                          .find((o) => o.key === reportKey)
-                          ?.parameters ?? []).map((p) => ({
+                    onChange={(reportKey) => {
+                      const known = subreportOptions
+                        .find((o) => o.key === reportKey)?.parameters;
+                      const apply = (params:
+                        { key: string; label: string }[]) =>
+                        patchPrimary({ subreport: { reportKey,
+                          parameters: params.map((p) => ({
                             key: p.key,
                             expression: { kind: "LITERAL" as const,
-                              value: "" } })) },
-                    })} />
+                              value: "" } })) } });
+                      apply(known ?? []);
+                      if (!known && onLoadSubreportParameters) {
+                        void onLoadSubreportParameters(reportKey)
+                          .then(apply).catch(() => undefined);
+                      }
+                    }} />
                 ) : (
                   <span className="rd-muted">
                     {t('reportDesigner.noPublishedSubreport')}
@@ -6487,6 +6903,9 @@ export default function ReportDesigner({
             {primary.type === "CONTAINER" && (<>
               <p className="rd-muted">
                 {t('reportDesigner.childElementCount', [primary.container?.children?.length ?? 0])}
+              </p>
+              <p className="rd-muted" role="note">
+                {t('reportDesigner.containerNoNest')}
               </p>
               <div className="rd-prop-list">
                 {(primary.container?.children ?? []).map((child, i) => (
@@ -7041,6 +7460,17 @@ export default function ReportDesigner({
       )}
       <PropSection id="advanced" searching={searching} query={propQuery} mode={propMode}
         title={t('reportDesigner.advanced')}>
+        {primary.type === "IMAGE" && propRow(
+          t('reportDesigner.imageAltText'), (
+          <Input size="small" className="rd-grow" disabled={locked}
+            aria-label={t('reportDesigner.imageAltText')}
+            placeholder={t('reportDesigner.imageAltTextPlaceholder')}
+            maxLength={300}
+            value={primary.image?.altText ?? ""}
+            onChange={(e) => patchPrimary({
+              image: { ...primary.image, altText: e.target.value },
+            }, `image-alt:${primary.key}`)} />
+        ))}
         {expressionRow(t('reportDesigner.printWhen'), primary.printWhen,
           (expr) => patchPrimary({ printWhen: expr }))}
         {propRow(t('reportDesigner.layerOrder'), (
@@ -7208,9 +7638,9 @@ export default function ReportDesigner({
               value: s, label: s === "LETTER" ? "Letter"
                 : s === "LEGAL" ? "Legal" : s,
             }))}
-            onChange={(size) => emit({
+            onChange={(size) => emit(resizeTablesForPage({
               ...value, page: { ...value.page, size },
-            })} />
+            }, printable))} />
         ), value.page.size !== "A4"
           ? resetButton(t('reportDesigner.resetPaperSizeA4'), () => emit({
               ...value, page: { ...value.page, size: "A4" } }))
@@ -7220,13 +7650,13 @@ export default function ReportDesigner({
           <Segmented size="small" block disabled={locked}
             aria-label={t('reportDesigner.pageOrientation')}
             value={value.page.orientation}
-            onChange={(orientation) => emit({
+            onChange={(orientation) => emit(resizeTablesForPage({
               ...value,
               page: {
                 ...value.page,
                 orientation: orientation as "PORTRAIT" | "LANDSCAPE",
               },
-            })}
+            }, printable))}
             options={[
               { value: "PORTRAIT", label: t('reportDesigner.portrait') },
               { value: "LANDSCAPE", label: t('reportDesigner.landscape') },
@@ -7247,6 +7677,14 @@ export default function ReportDesigner({
             { value: "WIDE", label: t('reportDesigner.marginWide') },
             { value: "CUSTOM", label: t('reportDesigner.marginCustom'), disabled: true },
           ]} />
+        {propRow(t('reportDesigner.fitToPage'), (
+          <Button size="small" disabled={locked}
+            aria-label={t('reportDesigner.fitToPage')}
+            onClick={() => emit(fitContentToPage(value))}>
+            {t('reportDesigner.fitToPage')}
+          </Button>
+        ), undefined,
+        { id: "layout.fit-to-page", changed: false })}
         <PropSection id="page-margins" sub searching={searching} query={propQuery} mode={propMode}
           title={t('reportDesigner.marginsMm')}>
         <div className="rd-grid2 rd-margin-grid"
@@ -7521,7 +7959,10 @@ export default function ReportDesigner({
             <span data-ui-gate-prop-control="">
             <Switch size="small" disabled={locked}
               aria-label={t('reportDesigner.enablePagelessView')} title={t('reportDesigner.enablePagelessView')}
-              checked={value.views?.pageless?.enabled ?? false}
+              // C7-F9: this panel only exists inside pageless mode, so
+              // an unset flag means the view IS on — never show
+              // OFF while the pageless canvas is showing.
+              checked={value.views?.pageless?.enabled ?? true}
               onChange={(checked) =>
                 emit(setPagelessEnabled(value, checked))} />
             </span>
@@ -7961,7 +8402,10 @@ export default function ReportDesigner({
         title={exprTarget?.title ?? t('reportDesigner.expression')}
         initial={exprTarget?.initial}
         allowAggregate={exprTarget?.allowAggregate}
-        onCancel={() => setExprTarget(null)}
+        onCancel={() => {
+          exprTarget?.cancel?.();
+          setExprTarget(null);
+        }}
         onOk={(expr) => {
           exprTarget?.apply(expr);
           setExprTarget(null);
@@ -8700,8 +9144,15 @@ function AddTotalModal({ open, def, bandKey, tableKey, onCancel,
   useLocale();
   const table = def.bands.find((b) => b.key === bandKey)
     ?.elements.find((e) => e.key === tableKey);
+  // Detail (child-line) and own-dataset table fields are total
+  // candidates too: looking only at def.dataset.fields hid the
+  // amount column of a master-detail table (R2 S11).
+  const allFields = [...def.dataset.fields,
+    ...(def.dataset.detail?.fields ?? []),
+    ...(table?.table?.dataset?.fields ?? []),
+    ...(table?.table?.dataset?.detail?.fields ?? [])];
   const numeric = (table?.table?.columns ?? []).filter((c) => {
-    const field = def.dataset.fields.find((f) => f.key === c.key);
+    const field = allFields.find((f) => f.key === c.key);
     return field?.type === "NUMBER" || field?.type === "MONEY";
   });
   const [fieldKey, setFieldKey] = useState<string | undefined>();
