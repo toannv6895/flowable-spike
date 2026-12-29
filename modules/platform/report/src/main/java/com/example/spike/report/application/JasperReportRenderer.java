@@ -51,7 +51,11 @@ import net.sf.jasperreports.engine.design.JasperDesign;
 import net.sf.jasperreports.engine.export.HtmlExporter;
 import net.sf.jasperreports.engine.export.JRCsvExporter;
 import net.sf.jasperreports.engine.export.JRGraphics2DExporter;
+import net.sf.jasperreports.engine.export.JRRtfExporter;
+import net.sf.jasperreports.engine.export.JRTextExporter;
+import net.sf.jasperreports.engine.export.oasis.JROdtExporter;
 import net.sf.jasperreports.engine.export.ooxml.JRDocxExporter;
+import net.sf.jasperreports.engine.export.ooxml.JRPptxExporter;
 import net.sf.jasperreports.engine.export.ooxml.JRXlsxExporter;
 import net.sf.jasperreports.engine.fill.JRSwapFileVirtualizer;
 import net.sf.jasperreports.engine.util.JRSwapFile;
@@ -62,6 +66,12 @@ import net.sf.jasperreports.export.SimpleGraphics2DReportConfiguration;
 import net.sf.jasperreports.export.SimpleHtmlExporterConfiguration;
 import net.sf.jasperreports.export.SimpleHtmlExporterOutput;
 import net.sf.jasperreports.export.SimpleHtmlReportConfiguration;
+import net.sf.jasperreports.export.SimpleOdtReportConfiguration;
+import net.sf.jasperreports.export.SimplePptxExporterConfiguration;
+import net.sf.jasperreports.export.SimplePptxReportConfiguration;
+import net.sf.jasperreports.export.SimpleRtfReportConfiguration;
+import net.sf.jasperreports.export.SimpleTextExporterConfiguration;
+import net.sf.jasperreports.export.SimpleTextReportConfiguration;
 import net.sf.jasperreports.export.SimpleExporterInput;
 import net.sf.jasperreports.export.SimpleOutputStreamExporterOutput;
 import net.sf.jasperreports.export.SimpleWriterExporterOutput;
@@ -93,7 +103,12 @@ import net.sf.jasperreports.pdf.SimplePdfExporterConfiguration;
 public final class JasperReportRenderer {
 
     public enum Format {
-        PDF, XLSX, DOCX, HTML, CSV, PNG
+        PDF, XLSX, DOCX, HTML, CSV, PNG, RTF, TEXT, ODT, PPTX;
+
+        /** File extension for downloads (TEXT ships as .txt). */
+        public String extension() {
+            return this == TEXT ? "txt" : name().toLowerCase();
+        }
     }
 
     /** Data exports fill without pagination (one logical cell
@@ -212,7 +227,13 @@ public final class JasperReportRenderer {
 
         private static String message(Format format, int maxPages,
                                       int estimatedPages) {
-            String kind = format == Format.DOCX ? "Word" : "PDF";
+            String kind = switch (format) {
+                case DOCX -> "Word";
+                case XLSX -> "Excel";
+                case TEXT -> "văn bản";
+                case PPTX -> "PowerPoint";
+                default -> format.name();
+            };
             String estimate = estimatedPages > 0
                     ? " dự kiến khoảng " + estimatedPages + " trang,"
                     : "";
@@ -2607,6 +2628,10 @@ public final class JasperReportRenderer {
                     exporter.setConfiguration(config);
                     exporter.exportReport();
                 }
+                case RTF -> exportRtf(print, out);
+                case TEXT -> exportText(print, out);
+                case ODT -> exportOdt(print, out);
+                case PPTX -> exportPptx(print, definition, out);
                 case HTML -> exportHtml(print, out);
                 case CSV -> exportCsv(print, out);
                 case PNG -> exportPng(print, out);
@@ -2652,7 +2677,8 @@ public final class JasperReportRenderer {
                         .fixXlsxMergedBorders(exported);
                 case DOCX -> ReportOfficeExportBorders
                         .fixDocxMergedBorders(exported);
-                case PDF, HTML, CSV, PNG -> exported;
+                case PDF, HTML, CSV, PNG, RTF, TEXT, ODT, PPTX ->
+                        exported;
             };
         } catch (OutputTooLarge tooLarge) {
             throw tooLarge;
@@ -2731,6 +2757,115 @@ public final class JasperReportRenderer {
         config.setRecordDelimiter("\r\n");
         config.setWriteBOM(true);
         config.setEscapeFormula(true);
+        exporter.setConfiguration(config);
+        exporter.exportReport();
+    }
+
+    /** RTF export (MISSING-A): JasperReports core JRRtfExporter
+     * (already-adopted LGPL-3.0 library, no new dependency) on the
+     * same paginated JasperPrint as PDF, so page cap, output cap
+     * and the Report Gate geometry apply unchanged. */
+    private static void exportRtf(JasperPrint print,
+                                  BoundedOutputStream out)
+            throws JRException {
+        JRRtfExporter exporter = new JRRtfExporter(
+                ReportJasperContext.create());
+        exporter.setExporterInput(new SimpleExporterInput(print));
+        exporter.setExporterOutput(new SimpleWriterExporterOutput(
+                out, "UTF-8"));
+        SimpleRtfReportConfiguration config =
+                new SimpleRtfReportConfiguration();
+        // Authored https hyperlinks stay clickable like HTML/DOCX;
+        // the validator scheme allowlist blocks javascript:/file:.
+        config.setIgnoreHyperlink(false);
+        exporter.setConfiguration(config);
+        exporter.exportReport();
+    }
+
+    /** Plain-text export (MISSING-A): JRTextExporter on the same
+     * paginated print. Character grid is derived from the authored
+     * page width so a full-width table line is not clipped at a
+     * fixed 80 columns; UTF-8 with BOM so Vietnamese opens
+     * correctly in Windows editors, CRLF line endings. */
+    private static void exportText(JasperPrint print,
+                                   BoundedOutputStream out)
+            throws JRException {
+        JRTextExporter exporter = new JRTextExporter(
+                ReportJasperContext.create());
+        exporter.setExporterInput(new SimpleExporterInput(print));
+        exporter.setExporterOutput(new SimpleWriterExporterOutput(
+                out, "UTF-8"));
+        SimpleTextReportConfiguration reportConfig =
+                new SimpleTextReportConfiguration();
+        int pageWidth = Math.max(1, print.getPageWidth());
+        int pageHeight = Math.max(1, print.getPageHeight());
+        // ~5pt per character keeps A4 portrait near 119 columns:
+        // wide enough for the authored table, still monospace.
+        float charWidth = 5.0f;
+        float charHeight = 10.0f;
+        reportConfig.setCharWidth(charWidth);
+        reportConfig.setCharHeight(charHeight);
+        reportConfig.setPageWidthInChars(
+                Math.max(40, Math.round(pageWidth / charWidth)));
+        reportConfig.setPageHeightInChars(
+                Math.max(20, Math.round(pageHeight / charHeight)));
+        exporter.setConfiguration(reportConfig);
+        SimpleTextExporterConfiguration config =
+                new SimpleTextExporterConfiguration();
+        config.setLineSeparator("\r\n");
+        config.setPageSeparator("\r\n");
+        config.setTrimLineRight(true);
+        exporter.setConfiguration(config);
+        // UTF-8 BOM, same rationale as CSV (Excel/editors on
+        // Windows otherwise guess a legacy code page).
+        try {
+            out.write(new byte[] {(byte) 0xEF, (byte) 0xBB,
+                    (byte) 0xBF});
+        } catch (java.io.IOException e) {
+            throw new JRException(e);
+        }
+        exporter.exportReport();
+    }
+
+    /** ODT export (MISSING-A): JROdtExporter grid layout like
+     * DOCX, so native-table cell frames unwrap first and row
+     * height stays flexible under Writer font metrics. */
+    private static void exportOdt(JasperPrint print,
+                                  BoundedOutputStream out)
+            throws JRException {
+        unwrapPrintFramesForDocx(print);
+        JROdtExporter exporter = new JROdtExporter(
+                ReportJasperContext.create());
+        exporter.setExporterInput(new SimpleExporterInput(print));
+        exporter.setExporterOutput(
+                new SimpleOutputStreamExporterOutput(out));
+        SimpleOdtReportConfiguration config =
+                new SimpleOdtReportConfiguration();
+        config.setFlexibleRowHeight(true);
+        config.setIgnoreHyperlink(false);
+        exporter.setConfiguration(config);
+        exporter.exportReport();
+    }
+
+    /** PPTX export (MISSING-A): JRPptxExporter, one slide per
+     * print page at authored geometry; page cap therefore bounds
+     * slide count exactly as it bounds PDF pages. */
+    private void exportPptx(JasperPrint print,
+                                   Map<String, Object> definition,
+                                   BoundedOutputStream out)
+            throws JRException {
+        JRPptxExporter exporter = new JRPptxExporter(
+                ReportJasperContext.create());
+        exporter.setExporterInput(new SimpleExporterInput(print));
+        exporter.setExporterOutput(
+                new SimpleOutputStreamExporterOutput(out));
+        SimplePptxReportConfiguration reportConfig =
+                new SimplePptxReportConfiguration();
+        reportConfig.setIgnoreHyperlink(false);
+        exporter.setConfiguration(reportConfig);
+        SimplePptxExporterConfiguration config =
+                new SimplePptxExporterConfiguration();
+        config.setMetadataTitle(safeTitle(definition));
         exporter.setConfiguration(config);
         exporter.exportReport();
     }

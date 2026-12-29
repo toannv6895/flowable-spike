@@ -561,7 +561,7 @@ public class ReportRenderController {
         String fileName = sanitizeFileName(storedKey ? reportKey
                 : String.valueOf(definition.getOrDefault("key",
                         "bao-cao")))
-                + "." + format.name().toLowerCase();
+                + "." + format.extension();
         MediaType mediaType = switch (format) {
             case PDF -> MediaType.APPLICATION_PDF;
             case XLSX -> MediaType.parseMediaType(
@@ -575,6 +575,15 @@ public class ReportRenderController {
             case CSV -> MediaType.parseMediaType(
                     "text/csv;charset=UTF-8");
             case PNG -> MediaType.IMAGE_PNG;
+            case RTF -> MediaType.parseMediaType(
+                    "application/rtf");
+            case TEXT -> MediaType.parseMediaType(
+                    "text/plain;charset=UTF-8");
+            case ODT -> MediaType.parseMediaType(
+                    "application/vnd.oasis.opendocument.text");
+            case PPTX -> MediaType.parseMediaType(
+                    "application/vnd.openxmlformats-officedocument"
+                            + ".presentationml.presentation");
         };
         ResponseEntity.BodyBuilder response = ResponseEntity.ok()
                 .contentType(mediaType)

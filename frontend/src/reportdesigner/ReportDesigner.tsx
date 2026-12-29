@@ -7322,6 +7322,10 @@ export default function ReportDesigner({
                 { value: "HTML", label: EXPORT_LABEL.HTML },
                 { value: "CSV", label: EXPORT_LABEL.CSV },
                 { value: "PNG", label: EXPORT_LABEL.PNG },
+                { value: "RTF", label: EXPORT_LABEL.RTF },
+                { value: "TEXT", label: EXPORT_LABEL.TEXT },
+                { value: "ODT", label: EXPORT_LABEL.ODT },
+                { value: "PPTX", label: EXPORT_LABEL.PPTX },
               ]} />
           </label>
           {missingParams.length > 0 && (
