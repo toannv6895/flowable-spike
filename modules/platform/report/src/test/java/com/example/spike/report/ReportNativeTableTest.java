@@ -679,9 +679,9 @@ class ReportNativeTableTest {
                         + format.name().toLowerCase(), bytes);
                 String text = switch (format) {
                     case PDF -> pdfText(bytes);
-                    case XLSX, DOCX -> String.join(" ",
+                    case XLSX, DOCX, ODT, PPTX -> String.join(" ",
                             zipXml(bytes).values());
-                    case HTML, CSV -> new String(bytes,
+                    case HTML, CSV, RTF, TEXT -> new String(bytes,
                             java.nio.charset.StandardCharsets.UTF_8);
                     case PNG -> {
                         org.junit.jupiter.api.Assertions
@@ -1166,6 +1166,32 @@ class ReportNativeTableTest {
                             : JasperReportRenderer.Format
                                     .values()) {
                         long exportStart = System.nanoTime();
+                        if (format == JasperReportRenderer.Format.RTF) {
+                            // JRRtfExporter writes one shape per
+                            // print element (~9KB/row measured
+                            // 2026-12-29): 10k-row RTF sits at
+                            // this test's 64MB cap (flatten arm
+                            // fits, native arm may not). Either
+                            // outcome is recorded; a refusal must
+                            // be the explicit friendly cap, never
+                            // a truncated file. Production cap is
+                            // 20MB, so large RTF refuses there.
+                            try {
+                                byte[] rtf = big.render(def, rows,
+                                        Map.of(), format);
+                                metrics.append(arm)
+                                        .append(" 10000 RTF bytes=")
+                                        .append(rtf.length)
+                                        .append('\n');
+                            } catch (JasperReportRenderer
+                                    .OutputTooLarge refused) {
+                                metrics.append(arm)
+                                        .append(" 10000 RTF refused: ")
+                                        .append(refused.getMessage())
+                                        .append('\n');
+                            }
+                            continue;
+                        }
                         byte[] bytes = big.render(def, rows,
                                 Map.of(), format);
                         long exportMs = (System.nanoTime()

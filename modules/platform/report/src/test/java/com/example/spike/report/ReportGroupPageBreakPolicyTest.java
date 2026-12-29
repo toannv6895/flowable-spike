@@ -384,10 +384,14 @@ class ReportGroupPageBreakPolicyTest {
                     def("NEW_PAGE_PER_GROUP"), rows, Map.of(),
                     format);
             assertTrue(bytes.length > (format
-                    == JasperReportRenderer.Format.CSV ? 10 : 1000),
+                    == JasperReportRenderer.Format.CSV
+                    || format == JasperReportRenderer.Format.TEXT
+                    ? 10 : 1000),
                     format + " rong");
             if (format == JasperReportRenderer.Format.HTML
-                    || format == JasperReportRenderer.Format.CSV) {
+                    || format == JasperReportRenderer.Format.CSV
+                    || format == JasperReportRenderer.Format.TEXT
+                    || format == JasperReportRenderer.Format.RTF) {
                 String text = new String(bytes,
                         StandardCharsets.UTF_8);
                 assertTrue(text.contains("HD-001")

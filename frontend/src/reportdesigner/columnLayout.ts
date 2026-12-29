@@ -603,7 +603,7 @@ export function evalRowValue(
 }
 
 /** Aggregate one footer/group-footer expression over rows.
- *  FUNCTION SUM/COUNT/AVERAGE/MIN/MAX over a field or computed
+ *  FUNCTION aggregate (SUM..VARIANCE) over a field or computed
  *  argument; anything else falls back to summing the detail
  *  expression (the historical footer shape). */
 function aggregateForProfile(
@@ -632,6 +632,15 @@ function aggregateForProfile(
       return values.reduce((a, b) => a + b, 0) / values.length;
     case "MIN": return Math.min(...values);
     case "MAX": return Math.max(...values);
+    case "DISTINCT_COUNT": return new Set(values).size;
+    case "VARIANCE":
+    case "STDDEV": {
+      const mean = values.reduce((a, b) => a + b, 0)
+        / values.length;
+      const variance = values.reduce(
+        (acc, v) => acc + (v - mean) ** 2, 0) / values.length;
+      return fn === "VARIANCE" ? variance : Math.sqrt(variance);
+    }
     default: return values.reduce((a, b) => a + b, 0);
   }
 }

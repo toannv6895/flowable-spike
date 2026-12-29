@@ -14,11 +14,17 @@ import {
   VARIABLE_EVALUATION_TIMES,
   VARIABLE_SCOPES,
   hyperlinkUrlIssue,
+  isTenantFontRef,
   mm,
   printableHeightMm,
   printableWidthMm,
+  columnWidthMm,
+  ROTATABLE_TYPES,
+  ROTATION_DEGREES,
   PAGE_MM,
   type BandType,
+  type ChartProps,
+  type ChartType,
   type DatasetField,
   type ElementType,
   type Expression,
@@ -1237,12 +1243,40 @@ export function parseSampleJson(text: string): SampleParseResult {
   }
 }
 
+/** Shared-style catalog fetched for the current tenant; the
+ *  panel refreshes it, canvas/Pageless resolve through it so a
+ *  sharedRef style shows its real props before print. */
+export type SharedStyleCatalogEntry = {
+  key: string; version: number;
+  props: Partial<ReportStyle>;
+};
+let sharedStyleCatalog: SharedStyleCatalogEntry[] = [];
+export function setSharedStyleCatalog(
+  entries: SharedStyleCatalogEntry[],
+): void {
+  sharedStyleCatalog = entries;
+}
+export function resolveStyleProps(
+  style: ReportStyle | undefined,
+  catalog: SharedStyleCatalogEntry[] = sharedStyleCatalog,
+): ReportStyle | undefined {
+  if (!style) return undefined;
+  if (!style.sharedRef) return style;
+  const shared = catalog.find((e) => e.key === style.sharedRef!.key
+    && e.version === style.sharedRef!.version);
+  if (!shared) return style;
+  const { sharedRef: _ref, ...inline } = style;
+  return { ...shared.props, ...inline, key: style.key,
+    sharedRef: style.sharedRef };
+}
+
 /** Per-element style entry (bold/size/colour compile server-side). */
 export function elementStyle(
   def: ReportDefinition,
   element: ReportElement,
 ): ReportStyle | undefined {
-  return def.styles?.find((s) => s.key === element.styleKey);
+  return resolveStyleProps(
+    def.styles?.find((s) => s.key === element.styleKey));
 }
 
 export function patchElementStyle(
@@ -1425,7 +1459,8 @@ export function setDynamicColumn(
 /* Expression catalog, labels and sample preview                       */
 /* ------------------------------------------------------------------ */
 
-export const AGGREGATES = ["SUM", "COUNT", "AVERAGE", "MIN", "MAX"] as const;
+export const AGGREGATES = ["SUM", "COUNT", "AVERAGE", "MIN", "MAX",
+  "DISTINCT_COUNT", "STDDEV", "VARIANCE"] as const;
 export type Aggregate = (typeof AGGREGATES)[number];
 const AGGREGATE_KEYS: Record<string, ModelMessageKey> = {
   SUM: "reportDesigner.aggregateSum",
@@ -1433,6 +1468,9 @@ const AGGREGATE_KEYS: Record<string, ModelMessageKey> = {
   AVERAGE: "reportDesigner.aggregateAverage",
   MIN: "reportDesigner.aggregateMin",
   MAX: "reportDesigner.aggregateMax",
+  DISTINCT_COUNT: "reportDesigner.aggregateDistinctCount",
+  STDDEV: "reportDesigner.aggregateStddev",
+  VARIANCE: "reportDesigner.aggregateVariance",
 };
 
 export function aggregateLabel(key: string): string | undefined {
@@ -1528,6 +1566,17 @@ export function functionCatalog(): FunctionCatalogEntry[] {
       type: number, aggregate: true },
     { key: "MAX", label: modelT("reportDesigner.aggregateMax"),
       description: modelT("reportDesigner.fnMaxDesc"),
+      type: number, aggregate: true },
+    { key: "DISTINCT_COUNT",
+      label: modelT("reportDesigner.aggregateDistinctCount"),
+      description: modelT("reportDesigner.fnDistinctCountDesc"),
+      type: number, aggregate: true },
+    { key: "STDDEV", label: modelT("reportDesigner.aggregateStddev"),
+      description: modelT("reportDesigner.fnStddevDesc"),
+      type: number, aggregate: true },
+    { key: "VARIANCE",
+      label: modelT("reportDesigner.aggregateVariance"),
+      description: modelT("reportDesigner.fnVarianceDesc"),
       type: number, aggregate: true },
     { key: "ROUND", label: modelT("reportDesigner.fnRound"),
       description: modelT("reportDesigner.fnRoundDesc"), type: number },
@@ -1892,7 +1941,13 @@ function evalSample(
     }
     case "PARAMETER": {
       const param = def.parameters?.find((p) => p.key === expr.ref);
-      const raw = param?.defaultValue ?? param?.label ?? null;
+      const declared = param?.defaultValue;
+      const raw = Array.isArray(declared)
+        ? declared.join(", ")
+        : declared && typeof declared === "object"
+          ? [declared.from, declared.to]
+              .filter(Boolean).join(" – ") || null
+          : declared ?? param?.label ?? null;
       if (typeof raw === "string" && param?.type === "DATE"
         && /^\d{4}-\d{2}-\d{2}$/.test(raw)) {
         const [y, m, d] = raw.split("-").map(Number);
@@ -1926,6 +1981,17 @@ function evalSample(
           case "AVERAGE": return values.reduce((a, b) => a + b, 0) / values.length;
           case "MIN": return Math.min(...values);
           case "MAX": return Math.max(...values);
+          case "DISTINCT_COUNT": return new Set(values).size;
+          case "VARIANCE":
+          case "STDDEV": {
+            const mean = values.reduce((a, b) => a + b, 0)
+              / values.length;
+            const variance = values.reduce(
+              (acc, v) => acc + (v - mean) ** 2, 0)
+              / values.length;
+            return expr.function === "VARIANCE"
+              ? variance : Math.sqrt(variance);
+          }
           default: return null;
         }
       }
@@ -3606,6 +3672,29 @@ export type LocalIssue = {
   property?: string;
 };
 
+/**
+ * Switch chart type without leaving bindings the new type
+ * refuses (QA MISSING F-01): a chart auto-bound with a Value
+ * switched to GANTT kept valueExpression, validation blocked
+ * saving with a misleading message, and the Gantt panel has no
+ * Value row to unbind. GANTT drops Value; leaving GANTT drops
+ * the Gantt-only start/end/progress for the same reason (the
+ * server validator refuses those on flat charts too).
+ */
+export function withChartType(
+  chart: ChartProps | undefined, chartType: ChartType,
+): ChartProps {
+  const next: ChartProps = { ...chart, chartType };
+  if (chartType === "GANTT") {
+    delete next.valueExpression;
+  } else {
+    delete next.startExpression;
+    delete next.endExpression;
+    delete next.progressExpression;
+  }
+  return next;
+}
+
 /** Fast client-side checks; the server validator remains authoritative.
  * Messages name the visible label, never a raw key/sourceKey.
  * Sample rows (when loaded) feed the content profile so the
@@ -3841,7 +3930,8 @@ export function validateLocal(
   }
   if (def.defaultFontFamily !== undefined
       && !(REPORT_FONT_FAMILIES as readonly string[])
-        .includes(def.defaultFontFamily)) {
+        .includes(def.defaultFontFamily)
+      && !isTenantFontRef(def.defaultFontFamily)) {
     issues.push({ code: "STYLE_FONT_FAMILY", severity: "error",
       property: "defaultFontFamily",
       message: modelT("reportDesigner.validateStyleFontFamily") });
@@ -3849,7 +3939,8 @@ export function validateLocal(
   for (const style of def.styles ?? []) {
     if (style.fontFamily !== undefined
         && !(REPORT_FONT_FAMILIES as readonly string[])
-          .includes(style.fontFamily)) {
+          .includes(style.fontFamily)
+        && !isTenantFontRef(style.fontFamily)) {
       issues.push({ code: "STYLE_FONT_FAMILY", severity: "error",
         property: "styles",
         message: modelT("reportDesigner.validateStyleFontFamily") });
@@ -3869,6 +3960,57 @@ export function validateLocal(
       }
     }
   }
+  const seenParamKeys = new Set<string>();
+  // Lane D layout/rotation/shared-style mirror of the server
+  // validator (ReportPageLayout/ReportRotatedText bounds).
+  const columnCount = def.page.columnCount ?? 1;
+  if (!Number.isInteger(columnCount)
+      || columnCount < 1 || columnCount > 8
+      || (def.page.columnSpacingMm ?? 0) < 0
+      || (def.page.columnSpacingMm ?? 0) > 20
+      || (columnCount > 1 && columnWidthMm(def) < 20)) {
+    issues.push({ code: "REPORT_PAGE_COLUMNS", severity: "error",
+      property: "page",
+      message: modelT("reportDesigner.validatePageColumns") });
+  }
+  if (def.page.printOrder !== undefined
+      && !["VERTICAL", "HORIZONTAL"].includes(def.page.printOrder)) {
+    issues.push({ code: "REPORT_PAGE_PRINT_ORDER",
+      severity: "error", property: "page",
+      message: modelT("reportDesigner.validatePageColumns") });
+  }
+  for (const style of def.styles ?? []) {
+    if (style.sharedRef !== undefined
+        && (!/^[a-z][a-z0-9-]{2,63}$/.test(style.sharedRef.key)
+          || !Number.isInteger(style.sharedRef.version)
+          || style.sharedRef.version < 1)) {
+      issues.push({ code: "REPORT_SHARED_STYLE_REF",
+        severity: "error", property: "styles",
+        message: modelT("reportDesigner.validateSharedStyleRef") });
+    }
+  }
+  for (const band of def.bands) {
+    for (const element of band.elements) {
+      const deg = element.rotationDeg ?? 0;
+      if (!(ROTATION_DEGREES as readonly number[]).includes(deg)
+          || (deg !== 0 && !ROTATABLE_TYPES.has(element.type))) {
+        issues.push({ code: "REPORT_ELEMENT_ROTATION",
+          severity: "error", bandKey: band.key,
+          elementKey: element.key, property: "rotationDeg",
+          message: modelT("reportDesigner.validateRotation") });
+      }
+      if (columnCount > 1
+          && ["DETAIL", "GROUP_HEADER", "GROUP_FOOTER"]
+            .includes(band.type)
+          && element.x.value + element.width.value
+            > columnWidthMm(def) + 0.5) {
+        issues.push({ code: "REPORT_ELEMENT_COLUMN_OVERFLOW",
+          severity: "error", bandKey: band.key,
+          elementKey: element.key, property: "page",
+          message: modelT("reportDesigner.validateColumnOverflow") });
+      }
+    }
+  }
   for (const param of def.parameters ?? []) {
     if (!param.label.trim()) {
       issues.push({ code: "PARAM_LABEL", severity: "error", property: "parameters",
@@ -3881,41 +4023,75 @@ export function validateLocal(
         message: modelT("reportDesigner.validateParamType",
           [param.label || param.key]) });
     }
+    if (param.multiValue
+        && !["ENUM", "STRING", "NUMBER", "RECORD_REF"]
+          .includes(param.type)) {
+      issues.push({ code: "PARAM_TYPE", severity: "error",
+        property: "parameters",
+        message: modelT("reportDesigner.validateParamType",
+          [param.label || param.key]) });
+    }
+    if (param.dependsOn
+        && (param.dependsOn === param.key
+          || !seenParamKeys.has(param.dependsOn))) {
+      issues.push({ code: "PARAM_CASCADE", severity: "error",
+        property: "parameters",
+        message: modelT("reportDesigner.validateParamFilter",
+          [param.label || param.key]) });
+    }
     const options = param.options ?? [];
     const optionValues = new Set<string>();
     const optionsInvalid = options.length > 200 || options.some((o) => {
-      const valueKey = `${typeof o.value}:${String(o.value)}`;
+      const valueKey = `${typeof o.value}:${String(o.value)}`
+        + `@${String(o.parentValue ?? "")}`;
       const bad = o.value === "" || !o.label?.trim()
-        || optionValues.has(valueKey);
+        || optionValues.has(valueKey)
+        || (param.dependsOn
+          ? o.parentValue === undefined || o.parentValue === ""
+          : o.parentValue !== undefined);
       optionValues.add(valueKey);
       return bad;
     });
     if ((param.type === "ENUM" && options.length === 0)
+        || (param.dependsOn && options.length === 0)
         || optionsInvalid) {
       issues.push({ code: "PARAM_OPTIONS", severity: "error",
         property: "parameters",
         message: modelT("reportDesigner.validateParamOptions",
           [param.label || param.key]) });
     }
-    if (param.type === "ENUM" && param.defaultValue != null
-        && param.defaultValue !== ""
-        && !options.some((o) => String(o.value)
-          === String(param.defaultValue))) {
+    const defaultValues = Array.isArray(param.defaultValue)
+      ? param.defaultValue
+      : param.defaultValue != null && param.defaultValue !== ""
+        && typeof param.defaultValue !== "object"
+        ? [param.defaultValue] : [];
+    if (param.type === "ENUM"
+        && defaultValues.some((value) => !options.some(
+          (o) => String(o.value) === String(value)))) {
       issues.push({ code: "PARAM_DEFAULT_OPTION", severity: "error",
         property: "parameters",
         message: modelT("reportDesigner.validateParamDefaultOption",
           [param.label || param.key]) });
     }
-    if (param.filter
-        && (!def.dataset.fields.some(
-              (f) => f.key === param.filter?.field)
+    if (param.filter) {
+      const opOk = param.multiValue
+        ? param.filter.op === "IN"
+        : param.type === "DATE_RANGE"
+          ? param.filter.op === "RANGE"
+          : param.filter.op !== "IN"
+            && param.filter.op !== "RANGE";
+      if (!def.dataset.fields.some(
+            (f) => f.key === param.filter?.field)
           || !(FILTER_OPERATORS as readonly string[])
-            .includes(param.filter.op))) {
-      issues.push({ code: "PARAM_FILTER", severity: "error",
-        property: "parameters",
-        message: modelT("reportDesigner.validateParamFilter",
-          [param.label || param.key]) });
+            .includes(param.filter.op)
+          || !opOk) {
+        issues.push({ code: "PARAM_FILTER", severity: "error",
+          property: "parameters",
+          message: modelT("reportDesigner.validateParamFilter",
+            [param.label || param.key]) });
+      }
     }
+    seenParamKeys.add(param.key);
   }
   for (const variable of def.variables ?? []) {
     // Absent fields keep schema defaults (legacy definitions);
@@ -4358,9 +4534,30 @@ export function validateLocal(
               message: modelT("reportDesigner.validateChartType") });
           }
           checkExpr(c?.categoryExpression, modelT("reportDesigner.whatGroupField"));
-          checkExpr(c?.valueExpression, modelT("reportDesigner.whatValueField"));
-          checkExprType(c?.valueExpression, ["NUMBER", "MONEY"],
-            modelT("reportDesigner.whatValueField"));
+          if (c?.chartType === "GANTT") {
+            checkExpr(c?.startExpression,
+              modelT("reportDesigner.whatGroupField"));
+            checkExpr(c?.endExpression,
+              modelT("reportDesigner.whatGroupField"));
+            checkExprType(c?.startExpression, ["DATE", "DATETIME"],
+              modelT("reportDesigner.whatGroupField"));
+            checkExprType(c?.endExpression, ["DATE", "DATETIME"],
+              modelT("reportDesigner.whatGroupField"));
+            if (c?.progressExpression) {
+              checkExprType(c.progressExpression, ["NUMBER"],
+                modelT("reportDesigner.whatValueField"));
+            }
+            if (c?.valueExpression) {
+              issues.push({ code: "CHART_GANTT_VALUE",
+                severity: "error", ...at, property: "chart",
+                message: modelT(
+                  "reportDesigner.validateChartGanttValue") });
+            }
+          } else {
+            checkExpr(c?.valueExpression, modelT("reportDesigner.whatValueField"));
+            checkExprType(c?.valueExpression, ["NUMBER", "MONEY"],
+              modelT("reportDesigner.whatValueField"));
+          }
           if (c?.chartType?.startsWith("STACKED_")) {
             checkExpr(c?.seriesExpression,
               modelT("reportDesigner.whatGroupField"));

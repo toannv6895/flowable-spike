@@ -597,9 +597,9 @@ public class ReportSpiRegistry {
                 String function = String.valueOf(
                         expr.getOrDefault("function", ""));
                 if (insideAggregate
-                        || !java.util.Set.of("SUM", "COUNT",
-                                "AVERAGE", "MIN", "MAX")
-                                .contains(function)
+                        || !com.example.spike.report.domain
+                                .ReportAggregateMath
+                                .isAggregate(function)
                         || !(expr.get("args") instanceof List<?> args)
                         || args.size() != 1) {
                     throw new IllegalArgumentException(

@@ -63,13 +63,15 @@ public final class ReportDefinitionValidator {
             "GROUP_HEADER", "DETAIL", "GROUP_FOOTER", "SUMMARY", "PAGE_FOOTER", "NO_DATA");
     private static final Set<String> GROUP_BANDS = Set.of("GROUP_HEADER", "GROUP_FOOTER");
     public static final Set<String> FUNCTIONS = Set.of("SUM", "COUNT", "AVERAGE", "MIN",
-            "MAX", "ROUND", "ABS", "COALESCE", "FORMAT_DATE", "FORMAT_NUMBER",
+            "MAX", "DISTINCT_COUNT", "STDDEV", "VARIANCE",
+            "ROUND", "ABS", "COALESCE", "FORMAT_DATE", "FORMAT_NUMBER",
             "AMOUNT_WORDS_VI",
             // S15 (patch-request Dev B): text/date/number helpers.
             "CONCAT", "UPPER", "LOWER", "TRIM", "LENGTH",
             "YEAR", "MONTH", "DAY", "FLOOR", "CEIL", "MOD",
             "IS_NULL");
-    private static final Set<String> AGGREGATES = Set.of("SUM", "COUNT", "AVERAGE", "MIN", "MAX");
+    private static final Set<String> AGGREGATES =
+            ReportAggregateMath.AGGREGATES;
     public static final Set<String> OPERATORS = Set.of("ADD", "SUBTRACT", "MULTIPLY",
             "DIVIDE", "EQ", "NE", "GT", "GTE", "LT", "LTE", "AND", "OR", "NOT");
     private static final Set<String> LOCALES = Set.of("vi-VN", "en-US");
@@ -120,7 +122,7 @@ public final class ReportDefinitionValidator {
     public static final int MAX_SUBREPORTS = 10;
     private static final Set<String> BASE_ELEMENT_PROPS = Set.of(
             "key", "type", "x", "y", "width", "height", "styleKey", "printWhen",
-            "conditionalStyle", "bookmark");
+            "conditionalStyle", "bookmark", "rotationDeg");
     private static final Map<String, Set<String>> TYPE_PROPS = Map.ofEntries(
             Map.entry("TEXT", Set.of("text", "align")),
             Map.entry("FIELD", Set.of("expression", "format", "align")),
@@ -149,9 +151,11 @@ public final class ReportDefinitionValidator {
     public static final Set<String> CHART_TYPES =
             Set.of("COLUMN", "BAR", "LINE", "AREA", "PIE", "DOUGHNUT",
                     "STACKED_BAR", "STACKED_LINE", "STACKED_AREA",
-                    "SCATTER", "TIME_SERIES");
+                    "SCATTER", "TIME_SERIES",
+                    "COLUMN_3D", "BAR_3D", "PIE_3D", "GANTT");
     public static final Set<String> BARCODE_SYMBOLOGIES =
-            Set.of("CODE128", "EAN13", "QR");
+            Set.of("CODE128", "CODE39", "EAN13", "EAN8", "UPCA", "UPCE",
+                    "ITF", "DATAMATRIX", "QR");
     private static final Pattern REPORT_KEY =
             Pattern.compile("^[A-Za-z][A-Za-z0-9_-]{0,63}$");
     // Hyperlink fence (parity A4 + QASEC-02): one shared model
@@ -188,6 +192,8 @@ public final class ReportDefinitionValidator {
         int expressionNodes;
         int elements;
         double landscapePrintableMm;
+        int columnCount = 1;
+        double columnWidthMm;
         List<Map<String, Object>> datasetFields = List.of();
         final Set<String> sensitiveFields = new HashSet<>();
         boolean draftSample;
@@ -280,7 +286,7 @@ public final class ReportDefinitionValidator {
         validateStyles(ctx, list(definition.get("styles")));
         Object defaultFont = definition.get("defaultFontFamily");
         if (defaultFont != null
-                && !ReportFonts.isRegistered(str(defaultFont))) {
+                && !ReportFonts.isAllowedInDefinition(str(defaultFont))) {
             ctx.error("REPORT_STYLE_FONT_FAMILY",
                     "$.defaultFontFamily",
                     "Kiểu chữ không thuộc danh sách phông đóng gói cho phép");
@@ -443,6 +449,14 @@ public final class ReportDefinitionValidator {
      */
     private void validateParameters(Ctx ctx,
                                     List<Map<String, Object>> parameters) {
+        Map<String, Map<String, Object>> byKey =
+                new java.util.LinkedHashMap<>();
+        for (Map<String, Object> param : parameters) {
+            if (str(param.get("key")) != null) {
+                byKey.putIfAbsent(str(param.get("key")), param);
+            }
+        }
+        Set<String> seenEarlier = new HashSet<>();
         for (Map<String, Object> param : parameters) {
             String key = str(param.get("key"));
             String path = "$.parameters." + key;
@@ -455,10 +469,40 @@ public final class ReportDefinitionValidator {
                 ctx.error("REPORT_PARAMETER_TYPE", path,
                         "Kiểu tham số không thuộc danh sách cho phép");
             }
+            boolean multi = Boolean.TRUE.equals(
+                    param.get("multiValue"));
+            if (param.get("multiValue") != null
+                    && !(param.get("multiValue")
+                            instanceof Boolean)) {
+                ctx.error("REPORT_PARAMETER_TYPE", path,
+                        "Chọn nhiều phải là đúng/sai");
+            }
+            if (multi && !ReportParameterPolicy.MULTI_TYPES
+                    .contains(type)) {
+                ctx.error("REPORT_PARAMETER_TYPE", path,
+                        "Kiểu tham số này không chọn nhiều được");
+            }
+            String dependsOn = str(param.get("dependsOn"));
+            if (param.get("dependsOn") != null
+                    && (dependsOn == null
+                            || dependsOn.equals(key)
+                            || !byKey.containsKey(dependsOn)
+                            || !seenEarlier.contains(dependsOn))) {
+                // Cascade parent must be declared before the
+                // child (prompt order), never itself or a cycle.
+                ctx.error("REPORT_PARAMETER_CASCADE", path,
+                        "Tham số phụ thuộc phải khai sau tham số cha");
+            }
             if ("ENUM".equals(type)
                     && list(param.get("options")).isEmpty()) {
                 ctx.error("REPORT_PARAMETER_OPTIONS", path,
                         "Tham số lựa chọn phải khai danh sách giá trị");
+            }
+            if (dependsOn != null
+                    && list(param.get("options")).isEmpty()) {
+                ctx.error("REPORT_PARAMETER_CASCADE", path,
+                        "Tham số phụ thuộc phải khai lựa chọn "
+                                + "theo tham số cha");
             }
             List<Map<String, Object>> options = list(param.get("options"));
             if (options.size() > 200) {
@@ -469,40 +513,116 @@ public final class ReportDefinitionValidator {
             for (Map<String, Object> option : options) {
                 Object value = option.get("value");
                 String label = str(option.get("label"));
+                Object parentValue = option.get("parentValue");
+                boolean parentOk = dependsOn == null
+                        ? parentValue == null
+                        : parentValue != null
+                                && (parentValue instanceof String
+                                        || parentValue
+                                                instanceof Number
+                                        || parentValue
+                                                instanceof Boolean);
                 if (value == null || "".equals(value)
                         || !(value instanceof String
                             || value instanceof Number
                             || value instanceof Boolean)
                         || label == null || label.isBlank()
+                        || !parentOk
                         || !optionValues.add(
                             value.getClass().getSimpleName()
-                                + ":" + value)) {
+                                + ":" + value
+                                + "@" + parentValue)) {
                     ctx.error("REPORT_PARAMETER_OPTIONS", path,
-                            "Lựa chọn phải có giá trị và nhãn, không trùng giá trị");
+                            "Lựa chọn phải có giá trị và nhãn, "
+                                    + "không trùng giá trị"
+                                    + (dependsOn == null ? ""
+                                            : ", kèm giá trị cha"));
                     break;
                 }
             }
             Object defaultValue = param.get("defaultValue");
-            if ("ENUM".equals(type) && defaultValue != null
-                    && !"".equals(defaultValue)
-                    && options.stream().noneMatch(option ->
-                        String.valueOf(option.get("value"))
-                            .equals(String.valueOf(defaultValue)))) {
-                ctx.error("REPORT_PARAMETER_OPTIONS", path,
-                        "Giá trị mặc định phải nằm trong danh sách lựa chọn");
+            if (defaultValue != null && !"".equals(defaultValue)) {
+                validateParameterDefault(ctx, param, type, multi,
+                        options, defaultValue, path);
             }
             Map<String, Object> filter = map(param.get("filter"));
             if (param.get("filter") != null) {
+                String op = filter == null ? null
+                        : str(filter.get("op"));
+                boolean opOk = multi ? "IN".equals(op)
+                        : "DATE_RANGE".equals(type)
+                                ? "RANGE".equals(op)
+                                : op != null && !"IN".equals(op)
+                                        && !"RANGE".equals(op);
                 if (filter == null
                         || !ctx.fields.contains(str(filter.get("field")))
                         || !ReportParameterPolicy.FILTER_OPS
-                                .contains(str(filter.get("op")))) {
+                                .contains(op)
+                        || !opOk) {
                     ctx.error("REPORT_PARAMETER_FILTER", path,
                             "Liên kết lọc của tham số phải trỏ tới "
                                     + "trường đã khai với toán tử "
-                                    + "cho phép");
+                                    + "cho phép (chọn nhiều: IN, "
+                                    + "khoảng ngày: RANGE)");
                 }
             }
+            if (key != null) {
+                seenEarlier.add(key);
+            }
+        }
+    }
+
+    /** Default value shape must match multi/range/enum rules. */
+    private void validateParameterDefault(
+            Ctx ctx, Map<String, Object> param, String type,
+            boolean multi, List<Map<String, Object>> options,
+            Object defaultValue, String path) {
+        if ("DATE_RANGE".equals(type)) {
+            try {
+                ReportParameterPolicy.dateRange(
+                        str(param.get("key")), defaultValue);
+            } catch (RuntimeException e) {
+                ctx.error("REPORT_PARAMETER_OPTIONS", path,
+                        "Khoảng ngày mặc định không hợp lệ");
+            }
+            return;
+        }
+        if (multi) {
+            if (!(defaultValue instanceof List<?> list)
+                    || list.size()
+                            > ReportParameterPolicy
+                                    .MAX_MULTI_VALUES
+                    || list.stream().anyMatch(item -> item == null
+                            || !(item instanceof String
+                                    || item instanceof Number
+                                    || item instanceof Boolean))) {
+                ctx.error("REPORT_PARAMETER_OPTIONS", path,
+                        "Giá trị mặc định chọn nhiều phải là "
+                                + "danh sách giá trị");
+                return;
+            }
+            if ("ENUM".equals(type) && list.stream().anyMatch(
+                    item -> options.stream().noneMatch(option ->
+                            String.valueOf(option.get("value"))
+                                    .equals(String.valueOf(item))))) {
+                ctx.error("REPORT_PARAMETER_OPTIONS", path,
+                        "Giá trị mặc định phải nằm trong danh sách lựa chọn");
+            }
+            return;
+        }
+        if (defaultValue instanceof List<?>
+                || defaultValue instanceof Map<?, ?>) {
+            ctx.error("REPORT_PARAMETER_OPTIONS", path,
+                    "Giá trị mặc định phải là một giá trị");
+            return;
+        }
+        if ("ENUM".equals(type)
+                && options.stream().noneMatch(option ->
+                        String.valueOf(option.get("value"))
+                                .equals(String.valueOf(
+                                        defaultValue)))) {
+            ctx.error("REPORT_PARAMETER_OPTIONS", path,
+                    "Giá trị mặc định phải nằm trong danh sách lựa chọn");
         }
     }
 
@@ -560,6 +680,36 @@ public final class ReportDefinitionValidator {
         }
         for (Map<String, Object> style : styles) {
             String path = "$.styles." + str(style.get("key"));
+            // Cross-report shared style (lane D): a style entry
+            // may pin a tenant-scoped shared style by key+version
+            // instead of inline props. Shape is checked here;
+            // existence/tenant scope resolve fail-closed when the
+            // service materialises it before validate/render, so
+            // a definition can be saved before the shared style
+            // is published but can never render another tenant's.
+            Object sharedRef = style.get("sharedRef");
+            if (sharedRef != null) {
+                Map<String, Object> ref = map(sharedRef);
+                String refKey = ref == null ? null
+                        : str(ref.get("key"));
+                Object refVersion = ref == null ? null
+                        : ref.get("version");
+                if (ref == null || refKey == null
+                        || !refKey.matches("[a-z][a-z0-9-]{2,63}")
+                        || !(refVersion instanceof Number rv)
+                        || rv.intValue() < 1
+                        || rv.doubleValue() != rv.intValue()) {
+                    ctx.error("REPORT_SHARED_STYLE_REF",
+                            path + ".sharedRef",
+                            "Kiểu dùng chung phải khai khoá và phiên bản hợp lệ");
+                }
+                if (ref != null) {
+                    checkUnknownKeys(ctx, ref,
+                            Set.of("key", "version"),
+                            path + ".sharedRef",
+                            "REPORT_SHARED_STYLE_REF");
+                }
+            }
             Object fontSize = style.get("fontSizePt");
             if (fontSize != null
                     && (!(fontSize instanceof Number n)
@@ -582,7 +732,7 @@ public final class ReportDefinitionValidator {
             // at print time and would silently fall back.
             Object fontFamily = style.get("fontFamily");
             if (fontFamily != null
-                    && !ReportFonts.isRegistered(str(fontFamily))) {
+                    && !ReportFonts.isAllowedInDefinition(str(fontFamily))) {
                 ctx.error("REPORT_STYLE_FONT_FAMILY",
                         path + ".fontFamily",
                         "Kiểu chữ không thuộc danh sách phông đóng gói cho phép");
@@ -1131,7 +1281,8 @@ public final class ReportDefinitionValidator {
             // present-but-unknown value fails closed.
             if ((variable.get("calculation") != null
                     && !in(Set.of("SUM", "COUNT", "AVERAGE", "MIN",
-                        "MAX", "NONE"),
+                        "MAX", "DISTINCT_COUNT", "STDDEV",
+                        "VARIANCE", "NONE"),
                         str(variable.get("calculation"))))
                     || (reset != null && !in(Set.of(
                         "REPORT", "PAGE", "GROUP"), reset))
@@ -1174,7 +1325,51 @@ public final class ReportDefinitionValidator {
         // coi như PORTRAIT). Mẫu hoá đơn/phiếu thu chỉ cần
         // size/orientation/margins/watermark.
         checkUnknownKeys(ctx, page, Set.of("size", "orientation",
-                "margins", "watermark"), "$.page", "REPORT_PAGE_PROPS");
+                "margins", "watermark", "columnCount",
+                "columnSpacingMm", "printOrder", "titleNewPage"),
+                "$.page", "REPORT_PAGE_PROPS");
+        // Multi-column layout (lane D): native JasperReports
+        // columnCount/printOrder/titleNewPage, bounds shared
+        // with the compiler via ReportPageLayout.
+        Object columnCount = page.get("columnCount");
+        if (columnCount != null
+                && (!(columnCount instanceof Number cn)
+                        || cn.doubleValue() != cn.intValue()
+                        || cn.intValue()
+                                < ReportPageLayout.MIN_COLUMNS
+                        || cn.intValue()
+                                > ReportPageLayout.MAX_COLUMNS)) {
+            ctx.error("REPORT_PAGE_COLUMNS", "$.page.columnCount",
+                    "Số cột trang phải từ 1 đến "
+                            + ReportPageLayout.MAX_COLUMNS);
+        }
+        Object columnSpacing = page.get("columnSpacingMm");
+        if (columnSpacing != null
+                && (!(columnSpacing instanceof Number cs)
+                        || !Double.isFinite(cs.doubleValue())
+                        || cs.doubleValue() < 0
+                        || cs.doubleValue()
+                                > ReportPageLayout.MAX_SPACING_MM)) {
+            ctx.error("REPORT_PAGE_COLUMNS",
+                    "$.page.columnSpacingMm",
+                    "Khoảng cách cột phải từ 0 đến "
+                            + (int) ReportPageLayout.MAX_SPACING_MM
+                            + "mm");
+        }
+        Object printOrder = page.get("printOrder");
+        if (printOrder != null && !ReportPageLayout.PRINT_ORDERS
+                .contains(str(printOrder))) {
+            ctx.error("REPORT_PAGE_PRINT_ORDER",
+                    "$.page.printOrder",
+                    "Thứ tự điền cột chỉ nhận VERTICAL hoặc HORIZONTAL");
+        }
+        Object titleNewPage = page.get("titleNewPage");
+        if (titleNewPage != null
+                && !(titleNewPage instanceof Boolean)) {
+            ctx.error("REPORT_PAGE_TITLE_NEW_PAGE",
+                    "$.page.titleNewPage",
+                    "Tiêu đề trang riêng phải là đúng/sai");
+        }
         String orientation = str(page.get("orientation"));
         if (orientation != null && !"PORTRAIT".equals(orientation)
                 && !"LANDSCAPE".equals(orientation)) {
@@ -1195,6 +1390,18 @@ public final class ReportDefinitionValidator {
         ctx.landscapePrintableMm = Math.max(size[0], size[1]) - left - right;
         if (printable <= 0) {
             ctx.error("REPORT_PAGE_MARGINS", "$.page.margins", "Lề trang vượt quá chiều rộng trang");
+        }
+        ReportPageLayout.Layout layout = ReportPageLayout.of(page);
+        ctx.columnCount = layout.columnCount();
+        ctx.columnWidthMm = layout.columnWidthMm(printable);
+        if (layout.multiColumn() && printable > 0
+                && ctx.columnWidthMm
+                        < ReportPageLayout.MIN_COLUMN_WIDTH_MM) {
+            ctx.error("REPORT_PAGE_COLUMNS", "$.page.columnCount",
+                    "Cột trang quá hẹp (dưới "
+                            + (int) ReportPageLayout
+                                    .MIN_COLUMN_WIDTH_MM
+                            + "mm); giảm số cột hoặc khoảng cách cột");
         }
         return printable;
     }
@@ -1381,6 +1588,33 @@ public final class ReportDefinitionValidator {
         String styleKey = str(element.get("styleKey"));
         if (styleKey != null && !ctx.styles.contains(styleKey)) {
             ctx.error("REPORT_STYLE_REF", path, "Kiểu trình bày không tồn tại");
+        }
+        // Element rotation (lane D): closed degree set, rotatable
+        // types only; a table/chart rotated silently would break
+        // pagination maths, so it fails here, not at print.
+        Object rotation = element.get("rotationDeg");
+        if (rotation != null) {
+            if (!ReportRotatedText.isAllowed(rotation)) {
+                ctx.error("REPORT_ELEMENT_ROTATION",
+                        path + ".rotationDeg",
+                        "Góc xoay chỉ nhận 0, 90, 270 hoặc -45 độ");
+            } else if (ReportRotatedText.degreesOf(rotation) != 0
+                    && !ReportRotatedText.ROTATABLE_TYPES
+                            .contains(type)) {
+                ctx.error("REPORT_ELEMENT_ROTATION",
+                        path + ".rotationDeg",
+                        "Phần tử này không hỗ trợ xoay");
+            }
+        }
+        // Multi-column: detail/group elements live inside one
+        // column; title/page/summary span the full width.
+        if (!inContainer && ctx.columnCount > 1
+                && ctx.columnWidthMm > 0 && bandType != null
+                && Set.of("DETAIL", "GROUP_HEADER", "GROUP_FOOTER")
+                        .contains(bandType)
+                && x + width > ctx.columnWidthMm + EPSILON_MM) {
+            ctx.error("REPORT_ELEMENT_COLUMN_OVERFLOW", path,
+                    "Phần tử vượt quá chiều rộng một cột trang");
         }
         if (element.get("bookmark") != null) {
             validateBookmark(ctx, element, path);
@@ -1778,7 +2012,7 @@ public final class ReportDefinitionValidator {
             }
             Object tableFont = style.get("fontFamily");
             if (tableFont != null
-                    && !ReportFonts.isRegistered(str(tableFont))) {
+                    && !ReportFonts.isAllowedInDefinition(str(tableFont))) {
                 ctx.error("REPORT_STYLE_FONT_FAMILY",
                         path + ".table.style.fontFamily",
                         "Kiểu chữ không thuộc danh sách phông đóng gói cho phép");
@@ -2848,7 +3082,8 @@ public final class ReportDefinitionValidator {
                         "seriesExpression", "title", "showLegend",
                         "legendPosition", "categoryAxisTitle",
                         "valueAxisTitle", "showDataLabels",
-                        "seriesColors"),
+                        "seriesColors", "startExpression",
+                        "endExpression", "progressExpression"),
                 path + ".chart", "REPORT_CHART_PROPS");
         if (!in(CHART_TYPES, str(chart.get("chartType")))) {
             ctx.error("REPORT_CHART_PROPS", path + ".chart.chartType",
@@ -2859,10 +3094,51 @@ public final class ReportDefinitionValidator {
             ctx.error("REPORT_CHART_PROPS", path + ".chart.title",
                     "Tiêu đề biểu đồ phải là chữ tối đa 200 ký tự");
         }
+        boolean gantt = "GANTT".equals(str(chart.get("chartType")));
         requireNestedExpression(ctx, chart, "categoryExpression",
                 path + ".chart", "REPORT_CHART_PROPS");
-        requireNestedExpression(ctx, chart, "valueExpression",
-                path + ".chart", "REPORT_CHART_PROPS");
+        if (gantt) {
+            // Gantt reads task (category) + start/end dates and an
+            // optional progress fraction; a valueExpression would
+            // be silently ignored, so refuse it instead.
+            requireNestedExpression(ctx, chart, "startExpression",
+                    path + ".chart", "REPORT_CHART_PROPS");
+            requireNestedExpression(ctx, chart, "endExpression",
+                    path + ".chart", "REPORT_CHART_PROPS");
+            if (chart.get("valueExpression") != null) {
+                ctx.error("REPORT_CHART_PROPS",
+                        path + ".chart.valueExpression",
+                        "Biểu đồ Gantt không dùng biểu thức giá trị; "
+                                + "tiến độ khai ở progressExpression");
+            }
+            for (String dateProp : List.of("startExpression",
+                    "endExpression")) {
+                checkExpressionType(ctx, map(chart.get(dateProp)),
+                        path + ".chart." + dateProp, "REPORT_CHART_PROPS",
+                        Set.of("DATE", "DATETIME"),
+                        "Ngày bắt đầu/kết thúc Gantt phải là biểu thức "
+                                + "ngày/giờ");
+            }
+            if (chart.get("progressExpression") != null) {
+                checkExpressionType(ctx,
+                        map(chart.get("progressExpression")),
+                        path + ".chart.progressExpression",
+                        "REPORT_CHART_PROPS", Set.of("NUMBER"),
+                        "Tiến độ Gantt phải là biểu thức số 0-1");
+            }
+        } else {
+            requireNestedExpression(ctx, chart, "valueExpression",
+                    path + ".chart", "REPORT_CHART_PROPS");
+            for (String ganttProp : List.of("startExpression",
+                    "endExpression", "progressExpression")) {
+                if (chart.get(ganttProp) != null) {
+                    ctx.error("REPORT_CHART_PROPS",
+                            path + ".chart." + ganttProp,
+                            "Chỉ biểu đồ Gantt mới khai ngày bắt đầu/kết "
+                                    + "thúc và tiến độ");
+                }
+            }
+        }
         // A string/boolean/date value passed validation and then
         // crashed the fill with a raw ClassCastException (retest
         // 2026-12-25); the binding type is known at design time.
@@ -2880,10 +3156,12 @@ public final class ReportDefinitionValidator {
                         : "SCATTER".equals(categoryChartType)
                         ? "Trục X biểu đồ phân tán phải là biểu thức số"
                         : "Nhãn biểu đồ phải là chữ hoặc số");
-        checkExpressionType(ctx, map(chart.get("valueExpression")),
-                path + ".chart.valueExpression", "REPORT_CHART_PROPS",
-                Set.of("NUMBER", "MONEY"),
-                "Giá trị biểu đồ phải là biểu thức số");
+        if (!gantt) {
+            checkExpressionType(ctx, map(chart.get("valueExpression")),
+                    path + ".chart.valueExpression", "REPORT_CHART_PROPS",
+                    Set.of("NUMBER", "MONEY"),
+                    "Giá trị biểu đồ phải là biểu thức số");
+        }
         String chartType = str(chart.get("chartType"));
         boolean stacked = chartType != null
                 && chartType.startsWith("STACKED_");
@@ -2926,7 +3204,9 @@ public final class ReportDefinitionValidator {
                 || ("QR_CODE".equals(type) && !"QR".equals(symbology))
                 || ("BARCODE".equals(type) && "QR".equals(symbology))) {
             ctx.error("REPORT_BARCODE_PROPS", path + ".barcode.symbology",
-                    "Loại mã phải là CODE128, EAN13 hoặc QR (QR_CODE chỉ nhận QR)");
+                    "Loại mã phải là CODE128, CODE39, EAN13, EAN8, UPCA, "
+                            + "UPCE, ITF, DATAMATRIX hoặc QR "
+                            + "(QR_CODE chỉ nhận QR)");
             return;
         }
         Map<String, Object> expression = map(element.get("expression"));
@@ -2935,6 +3215,21 @@ public final class ReportDefinitionValidator {
             String text = value == null ? "" : String.valueOf(value);
             boolean valid = switch (symbology) {
                 case "EAN13" -> validEan13(text);
+                case "EAN8" -> validGs1Digits(text, 7, 3);
+                case "UPCA" -> validGs1Digits(text, 11, 3);
+                case "UPCE" -> validUpcE(text);
+                case "ITF" -> text.matches("\\d{2,80}")
+                        && text.length() % 2 == 0;
+                // CODE39 alphabet only (lowercase is normalised to
+                // uppercase at render, label shows the scanned form).
+                case "CODE39" -> !text.isEmpty() && text.length() <= 80
+                        && text.toUpperCase(java.util.Locale.ROOT).chars()
+                                .allMatch(c -> "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-. $/+%"
+                                        .indexOf(c) >= 0);
+                // DataMatrix via ZXing is Latin-1 only; Vietnamese
+                // literals fail here, not at fill time.
+                case "DATAMATRIX" -> !text.isEmpty() && text.length() <= 1000
+                        && text.chars().allMatch(c -> c <= 0xFF);
                 // CODE128 encodes ASCII only: a Vietnamese literal
                 // passed validation and crashed the fill (retest
                 // 2026-12-25). QR keeps full Unicode.
@@ -3043,6 +3338,8 @@ public final class ReportDefinitionValidator {
         String measureType = ctx.fieldTypes.get(
                 str(spec.get("measureField")));
         if (measureType != null && !"COUNT".equals(
+                        str(spec.get("aggregation")))
+                && !"DISTINCT_COUNT".equals(
                         str(spec.get("aggregation")))
                 && !"NUMBER".equals(measureType)
                 && !"MONEY".equals(measureType)) {
@@ -3496,7 +3793,9 @@ public final class ReportDefinitionValidator {
                 List<Map<String, Object>> fnArgs = list(expr.get("args"));
                 boolean arityOk = switch (function == null ? ""
                         : function) {
-                    case "SUM", "COUNT", "AVERAGE", "MIN", "MAX", "ABS",
+                    case "SUM", "COUNT", "AVERAGE", "MIN", "MAX",
+                            "DISTINCT_COUNT", "STDDEV", "VARIANCE",
+                            "ABS",
                             "FORMAT_DATE", "FORMAT_NUMBER", "AMOUNT_WORDS_VI",
                             "UPPER", "LOWER", "TRIM", "LENGTH",
                             "YEAR", "MONTH", "DAY", "FLOOR", "CEIL",
@@ -3605,7 +3904,8 @@ public final class ReportDefinitionValidator {
                 String function = str(expr.get("function"));
                 List<Map<String, Object>> args = list(expr.get("args"));
                 return switch (function == null ? "" : function) {
-                    case "SUM", "COUNT", "AVERAGE", "ROUND", "ABS",
+                    case "SUM", "COUNT", "AVERAGE", "DISTINCT_COUNT",
+                            "STDDEV", "VARIANCE", "ROUND", "ABS",
                             "LENGTH", "YEAR", "MONTH", "DAY",
                             "FLOOR", "CEIL", "MOD" ->
                             "NUMBER";
@@ -3693,18 +3993,40 @@ public final class ReportDefinitionValidator {
 
     /** 12 digits (check digit computed at render) or 13 verified. */
     private static boolean validEan13(String text) {
-        if (!text.matches("\\d{12,13}")) {
+        return validGs1Digits(text, 12, 1);
+    }
+
+    /** GS1 payload (check computed) or payload+check (verified). */
+    private static boolean validGs1Digits(String text, int payload,
+                                          int firstWeight) {
+        if (!text.matches("\\d{" + payload + "," + (payload + 1) + "}")) {
             return false;
         }
-        if (text.length() == 12) {
+        if (text.length() == payload) {
             return true;
         }
         int sum = 0;
-        for (int i = 0; i < 12; i++) {
-            int digit = text.charAt(i) - '0';
-            sum += i % 2 == 0 ? digit : digit * 3;
+        for (int i = 0; i < payload; i++) {
+            int weight = i % 2 == 0 ? firstWeight : 4 - firstWeight;
+            sum += (text.charAt(i) - '0') * weight;
         }
-        return (10 - sum % 10) % 10 == text.charAt(12) - '0';
+        return (10 - sum % 10) % 10 == text.charAt(payload) - '0';
+    }
+
+    /** UPC-E: [0|1] + 6 digits (+ optional verified check digit). */
+    private static boolean validUpcE(String text) {
+        if (!text.matches("[01]\\d{6,7}")) {
+            return false;
+        }
+        if (text.length() == 7) {
+            return true;
+        }
+        try {
+            ReportBarcodeRenderer.normaliseUpcE(text);
+            return true;
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
     }
 
     private void requireRef(Ctx ctx, Set<String> known, Map<String, Object> expr,

@@ -598,8 +598,8 @@ class ReportPagelessPerfQaTest {
             long ms = (System.nanoTime() - t0) / 1_000_000;
             String text = switch (format) {
                 case PDF -> pdfText(out.bytes());
-                case XLSX, DOCX -> unzipText(out.bytes());
-                case HTML, CSV -> new String(out.bytes(),
+                case XLSX, DOCX, ODT, PPTX -> unzipText(out.bytes());
+                case HTML, CSV, RTF, TEXT -> new String(out.bytes(),
                         java.nio.charset.StandardCharsets.UTF_8);
                 // PNG is an image: signature + non-trivial size
                 // is the oracle here; text oracle lives in the
@@ -707,6 +707,11 @@ class ReportPagelessPerfQaTest {
     }
 
     private static String unzipText(byte[] bytes) throws Exception {
+        // Visible text only: raw package XML also carries shape
+        // coordinates/ids (PPTX EMU offsets such as 777000), which
+        // made the masked-salary oracle false-positive depending
+        // on pagination. A real leak still lands in a text node
+        // (a:t / w:t / sharedStrings / ODT text) and is caught.
         StringBuilder out = new StringBuilder();
         try (ZipInputStream zip = new ZipInputStream(
                 new ByteArrayInputStream(bytes))) {
@@ -714,7 +719,9 @@ class ReportPagelessPerfQaTest {
             while (entry != null) {
                 if (entry.getName().endsWith(".xml")) {
                     out.append(new String(zip.readAllBytes(),
-                            StandardCharsets.UTF_8)).append('\n');
+                                    StandardCharsets.UTF_8)
+                            .replaceAll("<[^>]+>", " "))
+                            .append('\n');
                 }
                 entry = zip.getNextEntry();
             }

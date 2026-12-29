@@ -473,6 +473,8 @@ class ReportRenderServiceTest {
                                 "export"));
         assertEquals(ReportRenderService.Kind.DENIED,
                 refused.kind());
+        // F-H1-01: unified 404, not 403.
+        assertEquals(404, refused.status());
         // Non-designer cannot publish; non-admin cannot set ACL.
         assertThrows(
                 ReportDefinitionService.DefinitionRefused.class,
@@ -506,6 +508,78 @@ class ReportRenderServiceTest {
                 service.render("tenant-a", "user-a",
                         Set.of("access-design"), draft, Map.of(),
                         JasperReportRenderer.Format.PDF, "preview"));
+    }
+
+    /**
+     * F-H1-01 seeded regression: stored cross-tenant and missing
+     * keys are the unified 404 (same status and message) on every
+     * stored path and export format; own tenant still works.
+     */
+    @Test
+    void storedCrossTenantAndMissingUnified404AllFormats() {
+        var store = new FakePolicyStore();
+        Map<String, Object> body = definition("RECORD_TYPE");
+        store.published.put("tenant-a/hoa-don",
+                new ReportPolicyStore.StoredDefinition("tenant-a",
+                        "hoa-don", 1, "published", body,
+                        ReportContentHash.of(body)));
+        var service = new ReportRenderService(
+                new StubRecordStore(oneRow()), auditTrail(), store);
+        for (var format : JasperReportRenderer.Format.values()) {
+            var cross = assertThrows(
+                    ReportRenderService.RenderRefused.class, () ->
+                            service.renderStored("tenant-b",
+                                    "user-x", Set.of(), "hoa-don",
+                                    Map.of(), format, "export"));
+            var missing = assertThrows(
+                    ReportRenderService.RenderRefused.class, () ->
+                            service.renderStored("tenant-b",
+                                    "user-x", Set.of(), "khong-co",
+                                    Map.of(), format, "export"));
+            assertEquals(404, cross.status(), format.name());
+            assertEquals(404, missing.status(), format.name());
+            assertEquals(cross.getMessage(),
+                    missing.getMessage(), format.name());
+            assertEquals(ReportRenderService.Kind.DENIED,
+                    cross.kind(), format.name());
+        }
+        var jrxmlCross = assertThrows(
+                ReportRenderService.RenderRefused.class, () ->
+                        service.exportJrxmlStored("tenant-b",
+                                "user-x", Set.of(), "hoa-don"));
+        var jrxmlMissing = assertThrows(
+                ReportRenderService.RenderRefused.class, () ->
+                        service.exportJrxmlStored("tenant-b",
+                                "user-x", Set.of(), "khong-co"));
+        assertEquals(404, jrxmlCross.status());
+        assertEquals(404, jrxmlMissing.status());
+        assertEquals(jrxmlCross.getMessage(),
+                jrxmlMissing.getMessage());
+        var pageCross = assertThrows(
+                ReportRenderService.RenderRefused.class, () ->
+                        service.pagelessStored("tenant-b",
+                                "user-x", Set.of(), "hoa-don",
+                                Map.of(), pageRequest()));
+        var pageMissing = assertThrows(
+                ReportRenderService.RenderRefused.class, () ->
+                        service.pagelessStored("tenant-b",
+                                "user-x", Set.of(), "khong-co",
+                                Map.of(), pageRequest()));
+        assertEquals(404, pageCross.status());
+        assertEquals(404, pageMissing.status());
+        assertEquals(pageCross.getMessage(),
+                pageMissing.getMessage());
+        // Own tenant unaffected on all three stored paths.
+        assertTrue(service.renderStored("tenant-a", "user-a",
+                Set.of(), "hoa-don", Map.of(),
+                JasperReportRenderer.Format.PDF, "export")
+                .bytes().length > 100);
+        assertTrue(service.exportJrxmlStored("tenant-a",
+                "user-a", Set.of(), "hoa-don").jrxml()
+                .contains("jasperReport"));
+        assertEquals(1, service.pagelessStored("tenant-a",
+                "user-a", Set.of(), "hoa-don", Map.of(),
+                pageRequest()).page().totalCount());
     }
 
     /**

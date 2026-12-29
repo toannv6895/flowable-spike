@@ -48,6 +48,58 @@ public final class ReportFonts {
 
     private static final Set<String> REGISTERED = Set.copyOf(FAMILIES);
 
+    /**
+     * Tenant-uploaded font reference as authored in a definition:
+     * {@code tenant:<key>@v<version>}. The definition never names
+     * a file or a raw family; the tenant font registry resolves
+     * the reference (tenant scope + pinned version, fail-closed)
+     * and rewrites it to an internal family name before compile.
+     */
+    public static final java.util.regex.Pattern TENANT_REF =
+            java.util.regex.Pattern.compile(
+                    "^tenant:([a-z][a-z0-9-]{2,63})@v([1-9][0-9]*)$");
+
+    /** Internal family-name prefix only the registry may mint.
+     *  Authored definitions carrying it are rejected by the
+     *  validator, so a tenant cannot forge another tenant's
+     *  internal name. */
+    public static final String TENANT_INTERNAL_PREFIX = "TenantFont-";
+
+    public static boolean isTenantRef(String family) {
+        return family != null
+                && TENANT_REF.matcher(family).matches();
+    }
+
+    public static boolean isTenantInternal(String family) {
+        return family != null
+                && family.startsWith(TENANT_INTERNAL_PREFIX);
+    }
+
+    /** What an authored definition may name: a bundled family or
+     *  a tenant font reference. */
+    public static boolean isAllowedAuthored(String family) {
+        return isRegistered(family) || isTenantRef(family);
+    }
+
+    /**
+     * Validator acceptance, including registry-minted internal
+     * names on a prepared definition (the renderer re-validates
+     * after preparation). Safe against forgery: an internal
+     * name only resolves when that exact font was resolved for
+     * the caller's tenant and registered on this render's
+     * context; another tenant's internal name has no family
+     * registered and fails at fill, never silently prints.
+     * The designer mirror stays strict (never authors these).
+     */
+    public static boolean isAllowedInDefinition(String family) {
+        return isAllowedAuthored(family)
+                || (isTenantInternal(family)
+                        && family.matches(
+                                "TenantFont-[0-9a-f]{8}"
+                                        + "-[a-z][a-z0-9-]{2,63}"
+                                        + "-v[1-9][0-9]*"));
+    }
+
     private ReportFonts() {
     }
 
@@ -66,10 +118,19 @@ public final class ReportFonts {
             "Report Serif Condensed", "Report CJK");
 
     public static String resolve(String family) {
-        if (family != null && SETS.contains(family)) {
+        if (isTenantInternal(family)
+                || (family != null && SETS.contains(family))) {
+            // Tenant-internal: registry-minted name, registered
+            // in the per-render JasperReportsContext by the
+            // tenant font registry, never globally. Font sets
+            // pass through as themselves.
             return family;
         }
         if (!isRegistered(family)) {
+            // Includes an unresolved tenant: reference: the
+            // service materialises refs fail-closed before
+            // compile, so reaching here means a direct compiler
+            // call; default set, never a silent raw family.
             return DEFAULT;
         }
         // Round 3 Must 2: every authored family lowers to a font
@@ -155,13 +216,21 @@ public final class ReportFonts {
         return false;
     }
 
-    /** First registered of the candidates, else default. */
+    /**
+     * First usable of the candidates, else default. A
+     * registry-minted tenant-internal name is usable (the
+     * family is registered on this render's context by
+     * prepare()); dropping it here silently fell back to the
+     * default font for tenant fonts named through a style
+     * (QA đội D FAIL-2, 2026-12-29). Authored forged internal
+     * names never reach compile: prepare() refuses them.
+     * Font-set names pass through resolve() unchanged.
+     */
     public static String resolve(String... candidates) {
         for (String candidate : candidates) {
-            if (candidate != null && SETS.contains(candidate)) {
-                return candidate;
-            }
-            if (isRegistered(candidate)) {
+            if (isTenantInternal(candidate)
+                    || (candidate != null && SETS.contains(candidate))
+                    || isRegistered(candidate)) {
                 return resolve(candidate);
             }
         }

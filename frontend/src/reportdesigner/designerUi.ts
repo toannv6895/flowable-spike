@@ -82,6 +82,10 @@ const CHART_TYPE_KEYS: Record<string, ModelMessageKey> = {
   STACKED_AREA: "reportDesigner.chartStackedArea",
   SCATTER: "reportDesigner.chartScatter",
   TIME_SERIES: "reportDesigner.chartTimeSeries",
+  COLUMN_3D: "reportDesigner.chartColumn3d",
+  BAR_3D: "reportDesigner.chartBar3d",
+  PIE_3D: "reportDesigner.chartPie3d",
+  GANTT: "reportDesigner.chartGantt",
 };
 
 export function chartTypeLabel(type: string): string | undefined {
@@ -100,6 +104,9 @@ const AGGREGATION_KEYS: Record<string, ModelMessageKey> = {
   AVERAGE: "reportDesigner.aggregateAverage",
   MIN: "reportDesigner.aggregateMin",
   MAX: "reportDesigner.aggregateMax",
+  DISTINCT_COUNT: "reportDesigner.aggregateDistinctCount",
+  STDDEV: "reportDesigner.aggregateStddev",
+  VARIANCE: "reportDesigner.aggregateVariance",
 };
 
 export function aggregationLabel(type: string): string | undefined {
@@ -159,6 +166,7 @@ const PARAM_TYPE_KEYS: Record<string, ModelMessageKey> = {
   ENUM: "reportDesigner.paramTypeSelect",
   RECORD_REF: "reportDesigner.paramTypeRecordRef",
   IMAGE_REF: "reportDesigner.paramTypeImage",
+  DATE_RANGE: "reportDesigner.paramTypeDateRange",
 };
 
 export function paramTypeLabel(type: string): string | undefined {
@@ -172,14 +180,30 @@ export const PARAM_TYPE_LABEL: Record<string, string> = liveRecord(
   (type) => paramTypeLabel(type) ?? type);
 
 export type ReportExportFormat =
-  | "PDF" | "XLSX" | "DOCX" | "HTML" | "CSV" | "PNG";
+  | "PDF" | "XLSX" | "DOCX" | "HTML" | "CSV" | "PNG"
+  | "RTF" | "TEXT" | "ODT" | "PPTX";
+
+/** Every format the export dialog offers, in dialog order. The
+ * server parses the same names (JasperReportRenderer.Format) and
+ * gates each one on the explicit EXPORT grant. */
+export const EXPORT_FORMATS: ReportExportFormat[] = [
+  "PDF", "XLSX", "DOCX", "HTML", "CSV", "PNG",
+  "RTF", "TEXT", "ODT", "PPTX",
+];
 
 export function exportLabel(format: ReportExportFormat): string {
   return { PDF: "PDF", XLSX: "Excel", DOCX: "Word",
-    HTML: "HTML", CSV: "CSV", PNG: "PNG" }[format];
+    HTML: "HTML", CSV: "CSV", PNG: "PNG", RTF: "RTF",
+    TEXT: "Text", ODT: "ODT", PPTX: "PowerPoint" }[format];
+}
+
+/** Download file extension (TEXT ships as .txt, mirroring the
+ * server Content-Disposition filename). */
+export function exportExtension(
+    format: ReportExportFormat): string {
+  return format === "TEXT" ? "txt" : format.toLowerCase();
 }
 
 /** @deprecated Prefer exportLabel(format); kept live for readers. */
 export const EXPORT_LABEL: Record<ReportExportFormat, string> =
-  liveRecord(["PDF", "XLSX", "DOCX", "HTML", "CSV", "PNG"],
-    exportLabel);
+  liveRecord(EXPORT_FORMATS, exportLabel);

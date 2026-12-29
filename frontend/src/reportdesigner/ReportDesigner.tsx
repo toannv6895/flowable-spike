@@ -47,7 +47,7 @@ import {
   subtotalLabelText,
   setDynamicColumn, setGroupDisplayMode, setGroups,
   setPermissionGroups, setStaticImage, snapRect,
-  uniqueKey, uniqueKeyFrom, updateBand, updateElement,
+  uniqueKey, uniqueKeyFrom, updateBand, updateElement, withChartType,
   validateLocal, type Aggregate, type ElementRef, type Guide,
   type LocalIssue, type ResizeHandle, type TemplateKey,
   allDatasetFields,
@@ -74,6 +74,11 @@ import { hyperlinkUrlIssue } from "./reportTypes";
 import { TableWizard } from "./TableWizard";
 import { TableSemanticsPanel } from "./TableSemanticsPanel";
 import PagelessViewer from "./PagelessViewer";
+import {
+  applyParameterChange, initialParameterValues,
+  isParameterMissing, parameterSubmitValues,
+  visibleParameterOptions,
+} from "./parameterLogic";
 import { StyleBookmarkPanel } from "./StyleBookmarkPanel";
 import { PropSection } from "./PropSection";
 import {
@@ -99,13 +104,15 @@ import {
   ELEMENT_GROUPS, filterCatalog,
 } from "./elementCatalog";
 import {
-  BARCODE_SYMBOLOGIES, CHART_TYPES, CROSSTAB_AGGREGATIONS,
+  BARCODE_SYMBOLOGIES, BARCODE_SYMBOLOGY_LABELS, CHART_TYPES,
+  CROSSTAB_AGGREGATIONS,
   FILTER_OPERATORS, MATRIX_AGGREGATIONS, PERMISSION_GROUPS_KEY,
   REPORT_FONT_FAMILIES, REPORT_PERMISSION_ACTIONS,
   VARIABLE_CALCULATIONS, VARIABLE_EVALUATION_TIMES,
   VARIABLE_SCOPES,
   mm, pageSizeMm, printableHeightMm, printableWidthMm,
-  reportFontCss, tableBorderCss, tableCellCss, tableStyleOf,
+  reportFontCss, rotationCss, tableBorderCss, tableCellCss,
+  tableStyleOf,
   type ElementType, type Expression, type ReportBand,
   type ColumnGroup, type ReportDefinition, type ReportElement,
   type ReportParameter, type ReportVariable,
@@ -222,6 +229,9 @@ export type ReportDesignerProps = {
     contentHash: string;
     notes: string[];
   }>;
+  /** Identity for shared-style/tenant-font panels (lane D);
+   *  absent hides those server-backed sections. */
+  identity?: import("../api/types").Identity;
 };
 
 type Mode = "design" | "pageless" | "preview";
@@ -288,31 +298,26 @@ function footerSample(def: ReportDefinition, column: {
   if (!sampleRows?.length) return "\u2014";
   const argField = expr.args?.[0]?.kind === "FIELD"
     ? expr.args[0].ref : undefined;
-  if (!argField) {
-    // Computed-column total: sum the AST over entered rows.
-    const inner = expr.args?.[0];
-    if (!inner) return "\u2014";
-    const values = sampleRows.map((row) =>
-      Number(evalSampleRow(def, inner, row)) || 0);
-    const total = expr.function === "SUM"
-      ? values.reduce((a, b) => a + b, 0)
-      : expr.function === "COUNT" ? values.length
-      : expr.function === "AVERAGE"
-        ? values.reduce((a, b) => a + b, 0) / values.length
-        : expr.function === "MIN" ? Math.min(...values)
-        : Math.max(...values);
-    return new Intl.NumberFormat(def.locale,
-      { maximumFractionDigits: 2 }).format(total);
-  }
-  const rows = sampleRows
-    .map((row) => Number(row[argField]) || 0);
+  const values = argField
+    ? sampleRows.map((row) => Number(row[argField]) || 0)
+    : (() => {
+        const inner = expr.args?.[0];
+        return inner ? sampleRows.map((row) =>
+          Number(evalSampleRow(def, inner, row)) || 0) : [];
+      })();
+  if (!values.length) return "\u2014";
+  const mean = values.reduce((a, b) => a + b, 0) / values.length;
+  const variance = values.reduce(
+    (acc, v) => acc + (v - mean) ** 2, 0) / values.length;
   const total = expr.function === "SUM"
-    ? rows.reduce((a, b) => a + b, 0)
-    : expr.function === "COUNT" ? rows.length
-    : expr.function === "AVERAGE"
-      ? rows.reduce((a, b) => a + b, 0) / rows.length
-      : expr.function === "MIN" ? Math.min(...rows)
-      : Math.max(...rows);
+    ? values.reduce((a, b) => a + b, 0)
+    : expr.function === "COUNT" ? values.length
+    : expr.function === "AVERAGE" ? mean
+    : expr.function === "MIN" ? Math.min(...values)
+    : expr.function === "DISTINCT_COUNT" ? new Set(values).size
+    : expr.function === "VARIANCE" ? variance
+    : expr.function === "STDDEV" ? Math.sqrt(variance)
+    : Math.max(...values);
   return new Intl.NumberFormat(def.locale,
     { maximumFractionDigits: 2 }).format(total);
 }
@@ -330,7 +335,7 @@ export default function ReportDesigner({
   onLoadTableSourceFields,
   subreportOptions = [], subreportOptionsLoading = false,
   onLoadSubreportParameters,
-  canManageReportAcl = false, onLoadVersions,
+  canManageReportAcl = false, onLoadVersions, identity,
 }: ReportDesignerProps) {
   useLocale();
   const locked = readOnly || permissionDenied;
@@ -475,8 +480,7 @@ export default function ReportDesigner({
     apply: (expr: Expression | undefined) => void;
   } | null>(null);
   const [paramValues, setParamValues] = useState<Record<string, unknown>>(
-    () => Object.fromEntries((value.parameters ?? [])
-      .map((p) => [p.key, p.defaultValue ?? ""])));
+    () => initialParameterValues(value.parameters ?? []));
   const clipboardRef = useRef<ReportElement[]>([]);
   const outlineDragRef = useRef<ElementRef | null>(null);
   const additivePointerRef = useRef<{
@@ -959,7 +963,8 @@ export default function ReportDesigner({
 
   const switchMode = (next: Mode) => {
     setMode(next);
-    if (next === "preview") onPreview?.(value, paramValues);
+    if (next === "preview") onPreview?.(value,
+        parameterSubmitValues(value.parameters ?? [], paramValues));
     // Viewing Pageless must not dirty the definition (QA28-G-3):
     // the viewer derives sections when views.pageless is absent,
     // so no emit here. Enabling the view in its panel is the
@@ -1199,9 +1204,24 @@ export default function ReportDesigner({
         const title = element.chart?.title?.trim()
           || ELEMENT_LABEL.CHART;
         let body: React.ReactNode;
-        if (chartType === "PIE" || chartType === "DOUGHNUT") {
+        if (chartType === "GANTT") {
+          body = (
+            <span className="rd-chart-gantt" aria-hidden>
+              {[[4, 46, 70], [30, 52, 40], [58, 38, 90]].map(
+                ([left, width, done], i) => (
+                  <span key={i} className="rd-chart-gantt-row">
+                    <i style={{ left: left + "%", width: width + "%" }}>
+                      <b style={{ width: done + "%" }} />
+                    </i>
+                  </span>
+                ))}
+            </span>
+          );
+        } else if (chartType === "PIE" || chartType === "DOUGHNUT"
+            || chartType === "PIE_3D") {
           body = <span aria-hidden className={"rd-chart-pie"
-            + (chartType === "DOUGHNUT" ? " donut" : "")} />;
+            + (chartType === "DOUGHNUT" ? " donut" : "")
+            + (chartType === "PIE_3D" ? " pie3d" : "")} />;
         } else if (chartType === "LINE" || chartType === "AREA") {
           body = (
             <span className="rd-chart-line" aria-hidden>
@@ -1216,9 +1236,13 @@ export default function ReportDesigner({
         } else {
           body = (
             <span className={"rd-chart rd-chart-sample"
-              + (chartType === "BAR" ? " horizontal" : "")} aria-hidden>
+              + (chartType === "BAR" || chartType === "BAR_3D"
+                ? " horizontal" : "")
+              + (chartType === "COLUMN_3D" || chartType === "BAR_3D"
+                ? " bars3d" : "")} aria-hidden>
               {[42, 68, 54].map((h, i) => (
                 <span key={i} style={{ ...(chartType === "BAR"
+                    || chartType === "BAR_3D"
                   ? { width: h + "%" } : { height: h + "%" }),
                   background: element.chart?.seriesColors?.[i % 3]
                     ?? CHART_SERIES_COLORS[i % 3] }} />
@@ -1277,8 +1301,13 @@ export default function ReportDesigner({
           : param?.defaultValue
             ?? (boundField
               ? element.type === "BARCODE"
-                ? element.barcode?.symbology === "EAN13"
-                  ? "5901234123457" : "HD-0001"
+                ? ({
+                    EAN13: "5901234123457", EAN8: "96385074",
+                    UPCA: "036000291452", UPCE: "01234565",
+                    ITF: "12345670", CODE39: "HD-0001",
+                    DATAMATRIX: "HD-2026-001",
+                  } as Record<string, string>)[
+                    element.barcode?.symbology ?? "CODE128"] ?? "HD-0001"
                 : sampleValue(boundField, 0)
               : undefined);
         if (raw == null || raw === "") {
@@ -1293,8 +1322,7 @@ export default function ReportDesigner({
             invalidLabel={t('reportPanels.pagelessCodeInvalid')} />
         ) : (
           <ReportBarcode value={raw}
-            symbology={element.barcode?.symbology === "EAN13"
-              ? "EAN13" : "CODE128"}
+            symbology={element.barcode?.symbology ?? "CODE128"}
             showText={element.barcode?.showText ?? true}
             label={t('reportPanels.pagelessBarcode')}
             invalidLabel={t('reportPanels.pagelessCodeInvalid')} />
@@ -2138,7 +2166,8 @@ export default function ReportDesigner({
       { key: "print", icon: <PrinterOutlined aria-hidden />,
         label: t('reportDesigner.print'),
         onClick: () => { if (!blockedByErrors("print")) {
-          onPrint(value, paramValues);
+          onPrint(value, parameterSubmitValues(
+            value.parameters ?? [], paramValues));
         } } },
     ] : []),
     ...(onLoadJrxml ? [
@@ -3897,6 +3926,10 @@ export default function ReportDesigner({
                                 "left" | "center" | "right" | undefined,
                               fontSize: style?.fontSizePt
                                 ? style.fontSizePt * zoom * 1.12 : undefined,
+                              fontFamily: style?.fontFamily
+                                ? reportFontCss(style.fontFamily)
+                                : undefined,
+                              transform: rotationCss(element),
                             }}
                             onFocus={() => {
                               // Shift-click multi-select: focus
@@ -6251,7 +6284,7 @@ export default function ReportDesigner({
                   <Select size="small" className="rd-grow" disabled={locked}
                     value={primary.barcode?.symbology ?? "CODE128"}
                     options={BARCODE_SYMBOLOGIES.map((x) => ({
-                      value: x, label: x,
+                      value: x, label: BARCODE_SYMBOLOGY_LABELS[x],
                     }))}
                     onChange={(symbology) => patchPrimary({
                       barcode: {
@@ -6319,7 +6352,7 @@ export default function ReportDesigner({
                       value: x, label: CHART_TYPE_LABEL[x] ?? x,
                     }))}
                     onChange={(chartType) => patchPrimary({
-                      chart: { ...primary.chart, chartType },
+                      chart: withChartType(primary.chart, chartType),
                     })} />
                 ))}
                 {propRow(t('reportDesigner.title'), (
@@ -6336,7 +6369,9 @@ export default function ReportDesigner({
                     ? t('reportDesigner.chartAxisX')
                     : primary.chart?.chartType === "TIME_SERIES"
                       ? t('reportDesigner.chartDateAxis')
-                      : t('reportDesigner.groupBy'),
+                      : primary.chart?.chartType === "GANTT"
+                        ? t('reportDesigner.chartTask')
+                        : t('reportDesigner.groupBy'),
                   primary.chart?.categoryExpression,
                   (expr) => patchPrimary({
                     chart: {
@@ -6344,7 +6379,33 @@ export default function ReportDesigner({
                       ...primary.chart, categoryExpression: expr,
                     },
                   }))}
-                {expressionRow(primary.chart?.chartType === "SCATTER"
+                {primary.chart?.chartType === "GANTT" ? (<>
+                  {expressionRow(t('reportDesigner.chartStart'),
+                    primary.chart?.startExpression,
+                    (expr) => patchPrimary({
+                      chart: {
+                        chartType: "GANTT", ...primary.chart,
+                        startExpression: expr,
+                      },
+                    }))}
+                  {expressionRow(t('reportDesigner.chartEnd'),
+                    primary.chart?.endExpression,
+                    (expr) => patchPrimary({
+                      chart: {
+                        chartType: "GANTT", ...primary.chart,
+                        endExpression: expr,
+                      },
+                    }))}
+                  {expressionRow(t('reportDesigner.chartProgress'),
+                    primary.chart?.progressExpression,
+                    (expr) => patchPrimary({
+                      chart: {
+                        chartType: "GANTT", ...primary.chart,
+                        progressExpression: expr,
+                      },
+                    }))}
+                </>) : expressionRow(
+                  primary.chart?.chartType === "SCATTER"
                     ? t('reportDesigner.chartAxisY')
                     : t('reportDesigner.value'),
                   primary.chart?.valueExpression,
@@ -7699,6 +7760,76 @@ export default function ReportDesigner({
               page: { ...value.page, watermark: undefined } }), t('reportDesigner.delete'))
           : undefined,
         { id: "layout.watermark", changed: !!value.page.watermark })}
+        {propRow(t("reportPanels.pageColumns"), (
+          <InputNumber size="small" min={1} max={8} disabled={locked}
+            aria-label={t("reportPanels.pageColumns")}
+            value={value.page.columnCount ?? 1}
+            onChange={(v) => emit({
+              ...value,
+              page: { ...value.page,
+                columnCount: v ?? 1 },
+            })} />
+        ), (value.page.columnCount ?? 1) !== 1
+          ? resetButton(t("reportPanels.pageColumns"), () => emit({
+              ...value,
+              page: { ...value.page, columnCount: undefined,
+                columnSpacingMm: undefined,
+                printOrder: undefined } }))
+          : undefined,
+        { id: "layout.columns",
+          changed: (value.page.columnCount ?? 1) !== 1 })}
+        {(value.page.columnCount ?? 1) > 1 && propRow(
+          t("reportPanels.pageColumnSpacing"), (
+          <InputNumber size="small" min={0} max={20} disabled={locked}
+            aria-label={t("reportPanels.pageColumnSpacing")}
+            value={value.page.columnSpacingMm ?? 0}
+            onChange={(v) => emit({
+              ...value,
+              page: { ...value.page,
+                columnSpacingMm: v ?? 0 },
+            })} />
+        ), undefined,
+        { id: "layout.column-spacing",
+          changed: (value.page.columnSpacingMm ?? 0) !== 0 })}
+        {(value.page.columnCount ?? 1) > 1 && propRow(
+          t("reportPanels.pagePrintOrder"), (
+          <Segmented size="small" block disabled={locked}
+            aria-label={t("reportPanels.pagePrintOrder")}
+            value={value.page.printOrder ?? "VERTICAL"}
+            onChange={(printOrder) => emit({
+              ...value,
+              page: { ...value.page,
+                printOrder: printOrder as
+                  "VERTICAL" | "HORIZONTAL" },
+            })}
+            options={[
+              { value: "VERTICAL",
+                label: t("reportPanels.pagePrintVertical") },
+              { value: "HORIZONTAL",
+                label: t("reportPanels.pagePrintHorizontal") },
+            ]} />
+        ), undefined,
+        { id: "layout.print-order",
+          changed: (value.page.printOrder ?? "VERTICAL")
+            !== "VERTICAL" })}
+        {propRow(t("reportPanels.pageTitleNewPage"), (
+          <Switch size="small" disabled={locked}
+            aria-label={t("reportPanels.pageTitleNewPage")}
+            checked={!!value.page.titleNewPage}
+            onChange={(titleNewPage) => emit({
+              ...value,
+              page: { ...value.page,
+                titleNewPage: titleNewPage || undefined },
+            })} />
+        ), value.page.titleNewPage
+          ? resetButton(t("reportPanels.pageTitleNewPage"),
+              () => emit({
+                ...value,
+                page: { ...value.page,
+                  titleNewPage: undefined } }))
+          : undefined,
+        { id: "layout.title-new-page",
+          changed: !!value.page.titleNewPage })}
         </PropSection>
       </PropSection>
       <PropSection id="report-info" searching={searching} query={propQuery} mode={propMode}
@@ -7814,8 +7945,7 @@ export default function ReportDesigner({
   );
 
   const missingParams = (value.parameters ?? []).filter((p) =>
-    p.required && (paramValues[p.key] === ""
-      || paramValues[p.key] == null));
+    isParameterMissing(p, paramValues[p.key]));
 
   // Preview is canvas + the one toolbar: print and the
   // design/preview toggle already live there, so no right panel,
@@ -7830,15 +7960,47 @@ export default function ReportDesigner({
           {(value.parameters ?? []).map((param) => (
             <label key={param.key} className="rd-row rd-row-col">
               <span>{param.label}{param.required ? " *" : ""}</span>
-              {param.options?.length ? (
+              {param.type === "DATE_RANGE" ? (
+                <DatePicker.RangePicker size="small"
+                  className="rd-full" allowEmpty={[true, true]}
+                  aria-label={param.label} format="DD/MM/YYYY"
+                  value={(() => {
+                    const range = paramValues[param.key] as
+                      { from?: string | null;
+                        to?: string | null } | null;
+                    return range?.from || range?.to
+                      ? [range.from ? dayjs(range.from) : null,
+                          range.to ? dayjs(range.to) : null]
+                      : null;
+                  })()}
+                  onChange={(dates) => setParamValues((s) =>
+                    applyParameterChange(value.parameters ?? [],
+                      s, param.key, dates
+                        ? { from: dates[0]
+                              ? dates[0].format("YYYY-MM-DD")
+                              : null,
+                            to: dates[1]
+                              ? dates[1].format("YYYY-MM-DD")
+                              : null }
+                        : null))} />
+              ) : param.options?.length ? (
                 <Select size="small" className="rd-full" allowClear
+                  mode={param.multiValue ? "multiple" : undefined}
                   aria-label={param.label}
-                  value={(paramValues[param.key] as string) || undefined}
-                  options={param.options.map((o) => ({
+                  value={param.multiValue
+                    ? (Array.isArray(paramValues[param.key])
+                        ? (paramValues[param.key] as unknown[])
+                            .map(String) : [])
+                    : (paramValues[param.key] as string)
+                        || undefined}
+                  options={visibleParameterOptions(param,
+                    paramValues).map((o) => ({
                     value: String(o.value), label: o.label,
                   }))}
-                  onChange={(v) => setParamValues(
-                    (s) => ({ ...s, [param.key]: v ?? "" }))} />
+                  onChange={(v) => setParamValues((s) =>
+                    applyParameterChange(value.parameters ?? [],
+                      s, param.key,
+                      param.multiValue ? (v ?? []) : (v ?? "")))} />
               ) : param.type === "DATE" || param.type === "DATETIME" ? (
                 <DatePicker size="small" className="rd-full"
                   placeholder={param.type === "DATE"
@@ -7849,24 +8011,26 @@ export default function ReportDesigner({
                   showTime={param.type === "DATETIME"}
                   value={paramValues[param.key]
                     ? dayjs(String(paramValues[param.key])) : null}
-                  onChange={(date) => setParamValues((s) => ({
-                    ...s,
-                    [param.key]: date
-                      ? date.format(param.type === "DATE"
-                        ? "YYYY-MM-DD" : "YYYY-MM-DDTHH:mm") : "",
-                  }))} />
+                  onChange={(date) => setParamValues((s) =>
+                    applyParameterChange(value.parameters ?? [],
+                      s, param.key, date
+                        ? date.format(param.type === "DATE"
+                            ? "YYYY-MM-DD" : "YYYY-MM-DDTHH:mm")
+                        : ""))} />
               ) : param.type === "BOOLEAN" ? (
                 <Switch size="small" aria-label={param.label}
                   checked={Boolean(paramValues[param.key])}
-                  onChange={(v) => setParamValues(
-                    (s) => ({ ...s, [param.key]: v }))} />
+                  onChange={(v) => setParamValues((s) =>
+                    applyParameterChange(value.parameters ?? [],
+                      s, param.key, v))} />
               ) : (
                 <Input size="small" aria-label={param.label}
                   type={param.type === "NUMBER" || param.type === "MONEY"
                     ? "number" : "text"}
                   value={String(paramValues[param.key] ?? "")}
-                  onChange={(e) => setParamValues(
-                    (s) => ({ ...s, [param.key]: e.target.value }))} />
+                  onChange={(e) => setParamValues((s) =>
+                    applyParameterChange(value.parameters ?? [],
+                      s, param.key, e.target.value))} />
               )}
             </label>
           ))}
@@ -7878,7 +8042,9 @@ export default function ReportDesigner({
           <Button type="primary" block loading={previewLoading}
             disabled={missingParams.length > 0}
             icon={<EyeOutlined aria-hidden />}
-            onClick={() => onPreview?.(value, paramValues)}>
+            onClick={() => onPreview?.(value,
+              parameterSubmitValues(value.parameters ?? [],
+                paramValues))}>
             {t('reportDesigner.apply')}
           </Button>
         </div>
@@ -8022,11 +8188,20 @@ export default function ReportDesigner({
             title={t("reportPanels.gapStyleLibrary")}>
             <StyleBookmarkPanel value={value} emit={emit}
               primary={primary} patchPrimary={patchPrimary}
+              identity={identity}
               locked={locked} />
           </PropSection>
         )}
         {!primary && bandProps}
         {pageProps}
+        {!primary && !selectedBand && (
+          <PropSection id="style-library" searching={searching} query={propQuery}
+            title={t("reportPanels.gapStyleLibrary")}>
+            <StyleBookmarkPanel value={value} emit={emit}
+              identity={identity}
+              locked={locked} />
+          </PropSection>
+        )}
         {searching && (
           <div className="rd-empty rd-prop-empty" role="status">
             <SearchOutlined aria-hidden />
@@ -8257,7 +8432,9 @@ export default function ReportDesigner({
         {mode === "pageless" ? (
           <section className="rd-canvas rd-canvas-pageless" data-ui-gate-dead-area="canvas" data-ui-gate-bottom-inset="28"
             aria-label={t('reportDesigner.pagelessView')}>
-            <PagelessViewer value={value} parameters={paramValues}
+            <PagelessViewer value={value}
+              parameters={parameterSubmitValues(
+                value.parameters ?? [], paramValues)}
               feed={pagelessFeed} />
           </section>
         ) : mode === "preview" ? (
@@ -8271,7 +8448,9 @@ export default function ReportDesigner({
             )}>
               <PreviewPane url={previewUrl} loading={previewLoading}
                 error={previewError}
-                onRetry={() => onPreview?.(value, paramValues)} />
+                onRetry={() => onPreview?.(value,
+                  parameterSubmitValues(value.parameters ?? [],
+                    paramValues))} />
             </Suspense>
           </section>
         ) : canvas}
@@ -8418,7 +8597,9 @@ export default function ReportDesigner({
               if (exportBusy) return;
               setExportBusy(true);
               void Promise.resolve(
-                onExport?.(value, exportFormat, paramValues))
+                onExport?.(value, exportFormat,
+                  parameterSubmitValues(value.parameters ?? [],
+                    paramValues)))
                 .finally(() => {
                   setExportBusy(false);
                   setExportOpen(false);
@@ -8440,6 +8621,10 @@ export default function ReportDesigner({
                 { value: "HTML", label: EXPORT_LABEL.HTML },
                 { value: "CSV", label: EXPORT_LABEL.CSV },
                 { value: "PNG", label: EXPORT_LABEL.PNG },
+                { value: "RTF", label: EXPORT_LABEL.RTF },
+                { value: "TEXT", label: EXPORT_LABEL.TEXT },
+                { value: "ODT", label: EXPORT_LABEL.ODT },
+                { value: "PPTX", label: EXPORT_LABEL.PPTX },
               ]} />
           </label>
           {strictIssues.length > 0 && (
@@ -8714,12 +8899,15 @@ export default function ReportDesigner({
           .some((p) => p.key === paramDraft.key)
           ? t('reportDesigner.editParameter') : t('reportDesigner.addParameter')}
         okText={t('reportDesigner.saveParameter')} cancelText={t('reportDesigner.cancel')}
-        okButtonProps={{ disabled: !paramDraft?.label.trim()
-          || (paramDraft?.type === "ENUM"
+        okButtonProps={{ disabled: Boolean(!paramDraft?.label.trim()
+          || ((paramDraft?.type === "ENUM" || paramDraft?.dependsOn)
             && (paramDraft.options ?? []).some(
-              (o) => o.value === "" || !o.label.trim()))
-          || (paramDraft?.type === "ENUM"
-            && (paramDraft.options ?? []).length === 0) }}
+              (o) => o.value === "" || !o.label.trim()
+                || (paramDraft.dependsOn
+                  && (o.parentValue === undefined
+                    || o.parentValue === ""))))
+          || ((paramDraft?.type === "ENUM" || paramDraft?.dependsOn)
+            && (paramDraft.options ?? []).length === 0)) }}
         onCancel={() => setParamDraft(null)}
         onOk={() => {
           if (!paramDraft) return;
@@ -8754,24 +8942,84 @@ export default function ReportDesigner({
                   ...paramDraft, type,
                   // ENUM binds only declared options; seed one
                   // row so the closed set is authored, not implied.
-                  options: type === "ENUM"
+                  options: type === "ENUM" || paramDraft.dependsOn
                     ? (paramDraft.options?.length
                         ? paramDraft.options
                         : [{ value: "", label: "" }])
                     : undefined,
+                  multiValue: ["ENUM", "STRING", "NUMBER",
+                      "RECORD_REF"].includes(type)
+                    ? paramDraft.multiValue : undefined,
+                  defaultValue: type === "DATE_RANGE"
+                    ? undefined : paramDraft.defaultValue,
+                  filter: paramDraft.filter
+                    ? { ...paramDraft.filter,
+                        op: paramDraft.multiValue
+                            && ["ENUM", "STRING", "NUMBER",
+                              "RECORD_REF"].includes(type)
+                          ? "IN"
+                          : type === "DATE_RANGE" ? "RANGE"
+                            : ["IN", "RANGE"].includes(
+                                paramDraft.filter.op)
+                              ? "EQ" : paramDraft.filter.op }
+                    : undefined,
                 })} />
             </label>
+            {!paramDraft.multiValue
+              && paramDraft.type !== "DATE_RANGE" && (
             <label className="rd-row">
               <span>{t('reportDesigner.defaultValue')}</span>
               <Input size="small"
                 value={paramDraft.defaultValue == null
+                    || typeof paramDraft.defaultValue === "object"
                   ? "" : String(paramDraft.defaultValue)}
                 onChange={(e) => setParamDraft({
                   ...paramDraft,
                   defaultValue: e.target.value || undefined,
                 })} />
             </label>
-            {paramDraft.type === "ENUM" && (
+            )}
+            {["ENUM", "STRING", "NUMBER", "RECORD_REF"]
+                .includes(paramDraft.type) && (
+              <Checkbox checked={paramDraft.multiValue ?? false}
+                onChange={(e) => setParamDraft({
+                  ...paramDraft,
+                  multiValue: e.target.checked || undefined,
+                  defaultValue: undefined,
+                  filter: paramDraft.filter
+                    ? { ...paramDraft.filter,
+                        op: e.target.checked ? "IN" : "EQ" }
+                    : undefined,
+                })}>
+                {t('reportDesigner.paramMultiValue')}
+              </Checkbox>
+            )}
+            <label className="rd-row">
+              <span>{t('reportDesigner.paramDependsOn')}</span>
+              <Select size="small" allowClear
+                aria-label={t('reportDesigner.paramDependsOn')}
+                placeholder={t('reportDesigner.paramDependsOnNone')}
+                value={paramDraft.dependsOn}
+                options={(value.parameters ?? [])
+                  .filter((p) => p.key !== paramDraft.key)
+                  .map((p) => ({ value: p.key, label: p.label }))}
+                onChange={(dependsOn) => setParamDraft({
+                  ...paramDraft,
+                  dependsOn: dependsOn || undefined,
+                  options: dependsOn
+                    ? (paramDraft.options?.length
+                        ? paramDraft.options
+                        : [{ value: "", label: "",
+                            parentValue: "" }])
+                    : paramDraft.type === "ENUM"
+                      ? (paramDraft.options ?? []).map(
+                          ({ parentValue: _drop, ...rest }) =>
+                            rest)
+                      : undefined,
+                })} />
+            </label>
+            {(paramDraft.type === "ENUM"
+              || paramDraft.dependsOn) && (
               <>
                 <div className="rd-group-title">
                   {t('reportDesigner.paramOptions')}
@@ -8796,6 +9044,19 @@ export default function ReportDesigner({
                           (o, j) => j === i
                             ? { ...o, label: e.target.value } : o),
                       })} />
+                    {paramDraft.dependsOn && (
+                      <Input size="small" className="rd-grow"
+                        aria-label={t('reportDesigner.paramOptionParentValue', [i + 1])}
+                        value={String(option.parentValue ?? "")}
+                        onChange={(e) => setParamDraft({
+                          ...paramDraft,
+                          options: (paramDraft.options ?? []).map(
+                            (o, j) => j === i
+                              ? { ...o,
+                                  parentValue: e.target.value }
+                              : o),
+                        })} />
+                    )}
                     <Button size="small" type="text" danger
                       aria-label={t('reportDesigner.removeParamOption', [i + 1])}
                       icon={<DeleteOutlined aria-hidden />}
@@ -8827,7 +9088,13 @@ export default function ReportDesigner({
                 onChange={(field) => setParamDraft({
                   ...paramDraft,
                   filter: field
-                    ? { field, op: paramDraft.filter?.op ?? "EQ" }
+                    ? { field, op: paramDraft.multiValue ? "IN"
+                        : paramDraft.type === "DATE_RANGE"
+                          ? "RANGE"
+                          : paramDraft.filter?.op
+                              && !["IN", "RANGE"].includes(
+                                paramDraft.filter.op)
+                            ? paramDraft.filter.op : "EQ" }
                     : undefined,
                 })} />
             </label>
@@ -8836,9 +9103,16 @@ export default function ReportDesigner({
                 <span>{t('reportDesigner.paramFilterOp')}</span>
                 <Select size="small"
                   aria-label={t('reportDesigner.paramFilterOp')}
+                  disabled={Boolean(paramDraft.multiValue)
+                    || paramDraft.type === "DATE_RANGE"}
                   value={paramDraft.filter.op}
-                  options={FILTER_OPERATORS.map((op) => ({
-                    value: op, label: op }))}
+                  options={FILTER_OPERATORS
+                    .filter((op) => paramDraft.multiValue
+                      ? op === "IN"
+                      : paramDraft.type === "DATE_RANGE"
+                        ? op === "RANGE"
+                        : op !== "IN" && op !== "RANGE")
+                    .map((op) => ({ value: op, label: op }))}
                   onChange={(op) => setParamDraft({
                     ...paramDraft,
                     filter: { ...paramDraft.filter!, op },

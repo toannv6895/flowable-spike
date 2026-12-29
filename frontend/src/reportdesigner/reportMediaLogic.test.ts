@@ -65,6 +65,31 @@ describe("barcodeValue (mirror BE ReportBarcodeRenderer)", () => {
       .toEqual({ ok: false, reason: "ean13" });
     expect(barcodeValue("12345", "EAN13").ok).toBe(false);
   });
+  it("CODE39 upper-cases to its alphabet, rejects other chars", () => {
+    expect(barcodeValue("abc-123", "CODE39"))
+      .toEqual({ ok: true, text: "ABC-123" });
+    expect(barcodeValue("ABC*123", "CODE39").ok).toBe(false);
+    expect(barcodeValue("Hóa", "CODE39").ok).toBe(false);
+  });
+  it("EAN8/UPC-A/UPC-E complete and verify check digits", () => {
+    expect(barcodeValue("9638507", "EAN8"))
+      .toEqual({ ok: true, text: "96385074" });
+    expect(barcodeValue("96385075", "EAN8").ok).toBe(false);
+    expect(barcodeValue("03600029145", "UPCA"))
+      .toEqual({ ok: true, text: "036000291452" });
+    expect(barcodeValue("036000291453", "UPCA").ok).toBe(false);
+    expect(barcodeValue("0123456", "UPCE"))
+      .toEqual({ ok: true, text: "01234565" });
+    expect(barcodeValue("01234560", "UPCE").ok).toBe(false);
+    expect(barcodeValue("2123456", "UPCE").ok).toBe(false);
+  });
+  it("ITF needs even digits, DataMatrix is Latin-1 only", () => {
+    expect(barcodeValue("12345670", "ITF").ok).toBe(true);
+    expect(barcodeValue("12345678901231", "ITF").ok).toBe(true);
+    expect(barcodeValue("1234567", "ITF").ok).toBe(false);
+    expect(barcodeValue("HD-2026-001", "DATAMATRIX").ok).toBe(true);
+    expect(barcodeValue("Hóa đơn", "DATAMATRIX").ok).toBe(false);
+  });
   it("QR accepts unicode, empty/too-long rejected for all", () => {
     expect(barcodeValue("Hóa đơn HD-1", "QR").ok).toBe(true);
     expect(barcodeValue("  ", "QR"))

@@ -22,7 +22,8 @@ public final class JasperExpressionCompiler {
 
     /**
      * @param aggregateResolver when non-null, aggregate functions
-     *        (SUM/COUNT/AVERAGE/MIN/MAX) compile through it — the table
+     *        (SUM/COUNT/AVERAGE/MIN/MAX/DISTINCT_COUNT/STDDEV/VARIANCE)
+     *        compile through it — the table
      *        footer uses this to bind each aggregate to a synthetic
      *        report variable the engine maintains. Null keeps the
      *        fail-closed behaviour everywhere else.
@@ -89,7 +90,8 @@ public final class JasperExpressionCompiler {
             // table footer supplies a resolver (synthetic variable); a raw
             // aggregate anywhere else means the validator scope rule was
             // bypassed and stays fail-closed.
-            case "SUM", "COUNT", "AVERAGE", "MIN", "MAX" -> {
+            case "SUM", "COUNT", "AVERAGE", "MIN", "MAX",
+                    "DISTINCT_COUNT", "STDDEV", "VARIANCE" -> {
                 if (aggregateResolver == null) {
                     throw new IllegalStateException(
                             "Hàm tổng hợp phải khai thành biến: " + function);

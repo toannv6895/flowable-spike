@@ -251,6 +251,31 @@ public class ReportRenderService {
     }
 
     /**
+     * Stored lookup shared by every stored path (render/export in
+     * every format, JRXML, Pageless, subreport): a key owned by
+     * another tenant is indistinguishable from a missing key, the
+     * unified 404 like the inline catalog (F-H1-01), never 403.
+     * Audit kind stays DENIED.
+     */
+    private static ReportPolicyStore.StoredDefinition requireStored(
+            ReportPolicyStore store, String tenant,
+            String reportKey) {
+        return store.findPublished(tenant, reportKey)
+                .orElseThrow(() -> new RenderRefused(
+                        "Không tìm thấy báo cáo đã phát hành",
+                        404, Kind.DENIED));
+    }
+
+    private static ReportPolicyStore.StoredDefinition
+            requireStoredChild(ReportPolicyStore store,
+                    String tenant, String childKey) {
+        return store.findPublished(tenant, childKey)
+                .orElseThrow(() -> new RenderRefused(
+                        "Không tìm thấy báo cáo con đã phát hành: "
+                                + childKey, 404, Kind.DENIED));
+    }
+
+    /**
      * Published definition render by key: definition nap tu server
      * store theo tenant + kiem content hash truoc khi dung. Key
      * khong ton tai va key tenant khac tu choi nhu nhau.
@@ -270,10 +295,7 @@ public class ReportRenderService {
                         "Lưu trữ định nghĩa báo cáo chưa sẵn sàng",
                         Kind.ERROR);
             }
-            stored = store.findPublished(tenant, reportKey)
-                    .orElseThrow(() -> new RenderRefused(
-                            "Không tìm thấy báo cáo đã phát hành",
-                            Kind.DENIED));
+            stored = requireStored(store, tenant, reportKey);
             if (!ReportContentHash.matches(stored.definition(),
                     stored.contentHash())) {
                 throw new RenderRefused(
@@ -329,11 +351,8 @@ public class ReportRenderService {
                     "Lưu trữ định nghĩa báo cáo chưa sẵn sàng",
                     Kind.ERROR);
         }
-        ReportPolicyStore.StoredDefinition stored = store
-                .findPublished(tenant, reportKey)
-                .orElseThrow(() -> new RenderRefused(
-                        "Không tìm thấy báo cáo đã phát hành",
-                        Kind.DENIED));
+        ReportPolicyStore.StoredDefinition stored =
+                requireStored(store, tenant, reportKey);
         if (!ReportContentHash.matches(stored.definition(),
                 stored.contentHash())) {
             throw new RenderRefused(
@@ -352,6 +371,12 @@ public class ReportRenderService {
             try {
                 expanded = ReportSpiRegistry.current()
                         .expand(definition, tenant);
+                expanded = ReportSharedStyleRegistry.current()
+                        .expand(expanded, tenant);
+                // Tenant font refs must resolve for this tenant
+                // before a design file leaves the system.
+                ReportTenantFontRegistry.current()
+                        .prepare(expanded, tenant);
             } catch (IllegalArgumentException spiRefused) {
                 throw new RenderRefused(spiRefused.getMessage(),
                         Kind.INVALID);
@@ -379,7 +404,8 @@ public class ReportRenderService {
                     0, java.util.Set.of(reportKey));
             ReportJrxmlService.ExportResult result;
             try {
-                result = jrxmlService.exportJrxml(definition);
+                result = jrxmlService.exportJrxml(definition,
+                        tenant);
             } catch (ReportJrxmlService.JrxmlRefused refused) {
                 throw new RenderRefused(refused.getMessage(), 422,
                         Kind.INVALID);
@@ -431,11 +457,8 @@ public class ReportRenderService {
                         "Báo cáo con vòng lặp: " + childKey,
                         Kind.INVALID);
             }
-            ReportPolicyStore.StoredDefinition stored = store
-                    .findPublished(tenant, childKey)
-                    .orElseThrow(() -> new RenderRefused(
-                            "Không tìm thấy báo cáo con đã phát hành: "
-                                    + childKey, Kind.DENIED));
+            ReportPolicyStore.StoredDefinition stored =
+                    requireStoredChild(store, tenant, childKey);
             if (!ReportContentHash.matches(stored.definition(),
                     stored.contentHash())) {
                 throw new RenderRefused(
@@ -493,6 +516,13 @@ public class ReportRenderService {
         }
         try {
           try {
+            try {
+                definition = ReportSharedStyleRegistry.current()
+                        .expand(definition, tenant);
+            } catch (IllegalArgumentException refused) {
+                throw new RenderRefused(refused.getMessage(),
+                        Kind.INVALID);
+            }
             List<ReportValidationError> errors =
                     validator.validate(definition);
             if (!errors.isEmpty()) {
@@ -531,8 +561,29 @@ public class ReportRenderService {
                 throw new RenderRefused(refused.getMessage(),
                         Kind.INVALID);
             }
-            byte[] bytes = renderer.renderSample(definition,
-                    coercedRows, bound.values(), format);
+            ReportTenantFontRegistry.Prepared preparedFonts;
+            try {
+                preparedFonts = ReportTenantFontRegistry.current()
+                        .prepare(definition, tenant);
+            } catch (IllegalArgumentException fontRefused) {
+                throw new RenderRefused(fontRefused.getMessage(),
+                        Kind.INVALID);
+            }
+            var sampleBoundValues = bound.values();
+            byte[] bytes;
+            try {
+                bytes = ReportJasperContext.withFontFamilies(
+                        preparedFonts.fontFamilies(),
+                        preparedFonts.repository(), () -> renderer.renderSample(
+                                preparedFonts.definition(),
+                                coercedRows, sampleBoundValues,
+                                format));
+            } catch (Exception renderFailed) {
+                if (renderFailed instanceof RuntimeException re) {
+                    throw re;
+                }
+                throw new IllegalStateException(renderFailed);
+            }
             if (bytes.length > renderer.limits().maxOutputBytes()) {
                 throw new RenderRefused(
                         "Báo cáo vượt giới hạn kích thước", 413,
@@ -661,6 +712,10 @@ public class ReportRenderService {
             try {
                 definition = ReportSpiRegistry.current()
                         .expand(definition, tenant);
+                // Shared styles materialise tenant-scoped and
+                // fail-closed beside SPI expansion (lane D).
+                definition = ReportSharedStyleRegistry.current()
+                        .expand(definition, tenant);
             } catch (IllegalArgumentException spiRefused) {
                 throw new RenderRefused(spiRefused.getMessage(),
                         Kind.INVALID);
@@ -773,11 +828,41 @@ public class ReportRenderService {
                             groups, definition, bound.values(),
                             action, 0,
                             java.util.Set.of(reportKey));
-            byte[] bytes = renderer.render(
-                    sampleMode ? markedSample(definition) : definition,
-                    resolved.rows(), bound.values(), format, sample,
-                    java.util.Set.copyOf(resolved.maskedFields()),
-                    subreports, tableInputs);
+            // Tenant fonts resolve fail-closed and register
+            // only on this render's JasperReportsContext.
+            ReportTenantFontRegistry.Prepared preparedFonts;
+            try {
+                preparedFonts = ReportTenantFontRegistry.current()
+                        .prepare(definition, tenant);
+            } catch (IllegalArgumentException fontRefused) {
+                throw new RenderRefused(fontRefused.getMessage(),
+                        Kind.INVALID);
+            }
+            Map<String, Object> renderDefinition =
+                    preparedFonts.definition();
+            var boundValues = bound.values();
+            var resolvedRows = resolved.rows();
+            var masked = java.util.Set.copyOf(
+                    resolved.maskedFields());
+            boolean sampleModeFinal = sampleMode;
+            byte[] bytes;
+            try {
+                bytes = ReportJasperContext.withFontFamilies(
+                        preparedFonts.fontFamilies(),
+                        preparedFonts.repository(), () -> renderer.render(
+                                sampleModeFinal
+                                        ? markedSample(
+                                                renderDefinition)
+                                        : renderDefinition,
+                                resolvedRows, boundValues,
+                                format, sample, masked,
+                                subreports, tableInputs));
+            } catch (Exception renderFailed) {
+                if (renderFailed instanceof RuntimeException re) {
+                    throw re;
+                }
+                throw new IllegalStateException(renderFailed);
+            }
             if (bytes.length > renderer.limits().maxOutputBytes()) {
                 throw new RenderRefused(
                         "Báo cáo vượt giới hạn kích thước", 413,
@@ -882,6 +967,24 @@ public class ReportRenderService {
             throw new RenderRefused(e.getMessage(),
                     Kind.INVALID);
         } catch (Exception e) {
+            // QA MISSING F-03 belt-and-braces: a coded REPORT_*
+            // refusal wrapped by Jasper/an exporter anywhere in
+            // the render path is a 400 with its code (barcode
+            // data invalid for the symbology), never a generic
+            // 500. Only our authored prefix qualifies.
+            IllegalArgumentException coded =
+                    JasperReportRenderer.codedRefusal(e);
+            if (coded != null) {
+                LOG.warn("Report render refused action={} "
+                        + "tenant={} report={}: {}", action, tenant,
+                        reportKey, coded.getMessage());
+                audit(tenant, user, reportKey, action, format, 0,
+                        0, false, sample, contentHash, List.of(),
+                        maskedParams, started, Kind.INVALID.name(),
+                        version, status, mode, null);
+                throw new RenderRefused(coded.getMessage(),
+                        Kind.INVALID);
+            }
             LOG.warn("Report render failed action={} tenant={} "
                     + "report={}: {}", action, tenant, reportKey,
                     e.getMessage(), e);
@@ -942,11 +1045,8 @@ public class ReportRenderService {
                         "Báo cáo con vòng lặp: " + childKey,
                         Kind.INVALID);
             }
-            ReportPolicyStore.StoredDefinition stored = store
-                    .findPublished(tenant, childKey)
-                    .orElseThrow(() -> new RenderRefused(
-                            "Không tìm thấy báo cáo con đã phát hành: "
-                                    + childKey, Kind.DENIED));
+            ReportPolicyStore.StoredDefinition stored =
+                    requireStoredChild(store, tenant, childKey);
             if (!ReportContentHash.matches(stored.definition(),
                     stored.contentHash())) {
                 throw new RenderRefused(
@@ -1231,10 +1331,7 @@ public class ReportRenderService {
                         "Lưu trữ định nghĩa báo cáo chưa sẵn sàng",
                         Kind.ERROR);
             }
-            stored = store.findPublished(tenant, reportKey)
-                    .orElseThrow(() -> new RenderRefused(
-                            "Không tìm thấy báo cáo đã phát hành",
-                            Kind.DENIED));
+            stored = requireStored(store, tenant, reportKey);
             if (!ReportContentHash.matches(stored.definition(),
                     stored.contentHash())) {
                 throw new RenderRefused(
@@ -1278,6 +1375,15 @@ public class ReportRenderService {
         }
         String maskedParams = null;
         try {
+            try {
+                definition = ReportSharedStyleRegistry.current()
+                        .expand(definition, tenant);
+                ReportTenantFontRegistry.current()
+                        .prepare(definition, tenant);
+            } catch (IllegalArgumentException refused) {
+                throw new RenderRefused(refused.getMessage(),
+                        Kind.INVALID);
+            }
             List<ReportValidationError> errors =
                     validator.validate(definition);
             if (!errors.isEmpty()) {
@@ -1421,8 +1527,21 @@ public class ReportRenderService {
             String tenant, String user,
             Map<String, Object> definition) {
         long started = System.nanoTime();
-        List<ReportValidationError> errors =
-                validator.validate(definition);
+        List<ReportValidationError> errors;
+        try {
+            Map<String, Object> expanded =
+                    ReportSharedStyleRegistry.current()
+                            .expand(definition, tenant);
+            // Font refs resolve-check only; validation runs on
+            // the authored tenant: references, not internal names.
+            ReportTenantFontRegistry.current()
+                    .prepare(expanded, tenant);
+            errors = validator.validate(expanded);
+        } catch (IllegalArgumentException refused) {
+            errors = List.of(new ReportValidationError(
+                    "REPORT_SHARED_ASSET_REF", "$.styles",
+                    refused.getMessage()));
+        }
         audit(tenant, user, reportKey(definition), "validate", null,
                 errors.size(), errors.size(), false, false,
                 ReportContentHash.of(definition), List.of(), null,

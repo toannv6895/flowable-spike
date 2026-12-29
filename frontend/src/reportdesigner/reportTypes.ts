@@ -77,17 +77,33 @@ export const ELEMENT_LABELS: Record<ElementType, string> = liveRecord(
  *  validator rejects it) — DOUGHNUT is the canonical spelling. */
 export type ChartType = "BAR" | "COLUMN" | "LINE" | "AREA" | "PIE"
   | "DOUGHNUT" | "STACKED_BAR" | "STACKED_LINE" | "STACKED_AREA"
-  | "SCATTER" | "TIME_SERIES";
+  | "SCATTER" | "TIME_SERIES"
+  | "COLUMN_3D" | "BAR_3D" | "PIE_3D" | "GANTT";
 export const CHART_TYPES: ChartType[] = [
   "COLUMN", "BAR", "LINE", "AREA", "PIE", "DOUGHNUT",
   "STACKED_BAR", "STACKED_LINE", "STACKED_AREA", "SCATTER",
-  "TIME_SERIES",
+  "TIME_SERIES", "COLUMN_3D", "BAR_3D", "PIE_3D", "GANTT",
 ];
 
 // Contract (contracts/report/report-definition.schema.json + server
-// validator): barcode accepts CODE128/EAN13 (QR only via QR_CODE).
-export type BarcodeSymbology = "CODE128" | "EAN13";
-export const BARCODE_SYMBOLOGIES: BarcodeSymbology[] = ["CODE128", "EAN13"];
+// validator): barcode accepts these symbologies (QR only via
+// QR_CODE). Display labels are the standard symbology names.
+export type BarcodeSymbology = "CODE128" | "CODE39" | "EAN13" | "EAN8"
+  | "UPCA" | "UPCE" | "ITF" | "DATAMATRIX";
+export const BARCODE_SYMBOLOGIES: BarcodeSymbology[] = [
+  "CODE128", "CODE39", "EAN13", "EAN8", "UPCA", "UPCE", "ITF",
+  "DATAMATRIX",
+];
+export const BARCODE_SYMBOLOGY_LABELS: Record<BarcodeSymbology, string> = {
+  CODE128: "Code 128",
+  CODE39: "Code 39",
+  EAN13: "EAN-13",
+  EAN8: "EAN-8",
+  UPCA: "UPC-A",
+  UPCE: "UPC-E",
+  ITF: "ITF (2 of 5)",
+  DATAMATRIX: "DataMatrix",
+};
 
 // Contract: matrix aggregation is SUM/COUNT/AVERAGE only.
 export type MatrixAggregation = "SUM" | "COUNT" | "AVERAGE";
@@ -97,12 +113,17 @@ export const MATRIX_AGGREGATIONS: MatrixAggregation[] = [
 
 export type ChartProps = {
   chartType: ChartType;
-  /** Category; for SCATTER the X value, TIME_SERIES the date. */
+  /** Category; SCATTER: X value, TIME_SERIES: date, GANTT: task. */
   categoryExpression?: Expression;
-  /** Value; for SCATTER the Y value. */
+  /** Value; for SCATTER the Y value. Unused (refused) for GANTT. */
   valueExpression?: Expression;
-  /** Series split (stacked/time-series/scatter legend). */
+  /** Series split (stacked/time-series/scatter/gantt legend). */
   seriesExpression?: Expression;
+  /** GANTT only: task start/end dates. */
+  startExpression?: Expression;
+  endExpression?: Expression;
+  /** GANTT only: progress fraction 0-1. */
+  progressExpression?: Expression;
   title?: string;
   /** R6 legend/axis/labels (Bold chart sections, folded). Absent
    *  showLegend keeps the legacy rule (pie/doughnut/series). */
@@ -158,9 +179,11 @@ export type ContainerProps = {
 };
 
 export type CrosstabAggregation =
-  | "SUM" | "COUNT" | "AVERAGE" | "MIN" | "MAX";
+  | "SUM" | "COUNT" | "AVERAGE" | "MIN" | "MAX"
+  | "DISTINCT_COUNT" | "STDDEV" | "VARIANCE";
 export const CROSSTAB_AGGREGATIONS: CrosstabAggregation[] = [
   "SUM", "COUNT", "AVERAGE", "MIN", "MAX",
+  "DISTINCT_COUNT", "STDDEV", "VARIANCE",
 ];
 
 export type CrosstabProps = {
@@ -565,6 +588,9 @@ export type ReportElement = {
   format?: string;
   align?: "LEFT" | "CENTER" | "RIGHT" | "JUSTIFY";
   styleKey?: string;
+  /** Clockwise rotation (lane D): 90/270 native JasperReports,
+   *  -45 rasterised server-side; canvas/Pageless CSS transform. */
+  rotationDeg?: 0 | 90 | 270 | -45;
   printWhen?: Expression;
   /** PARITY28-B: style theo dieu kien (dong dau / tham so). */
   conditionalStyle?: ConditionalStyle;
@@ -627,24 +653,30 @@ export type DatasetField = {
  *  are resolved server-side, never free-form class names. */
 export type ReportParameterType =
   | "STRING" | "NUMBER" | "BOOLEAN" | "DATE" | "DATETIME"
-  | "ENUM" | "RECORD_REF" | "IMAGE_REF";
+  | "ENUM" | "RECORD_REF" | "IMAGE_REF" | "DATE_RANGE";
 
 export const REPORT_PARAMETER_TYPES: ReportParameterType[] = [
   "STRING", "NUMBER", "BOOLEAN", "DATE", "DATETIME",
-  "ENUM", "RECORD_REF", "IMAGE_REF",
+  "ENUM", "RECORD_REF", "IMAGE_REF", "DATE_RANGE",
 ];
 
 export type ParameterOption = {
   value: string | number | boolean;
   label: string;
+  /** Cascade: the parent parameter value this option belongs
+   *  to. Required on every option when the parameter declares
+   *  dependsOn; the server refuses a child value whose option
+   *  belongs to another parent value. */
+  parentValue?: string | number | boolean;
 };
 
 export type FilterOperator =
   | "EQ" | "NE" | "LT" | "LTE" | "GT" | "GTE"
-  | "CONTAINS" | "STARTS_WITH";
+  | "CONTAINS" | "STARTS_WITH" | "IN" | "RANGE";
 
 export const FILTER_OPERATORS: FilterOperator[] = [
   "EQ", "NE", "LT", "LTE", "GT", "GTE", "CONTAINS", "STARTS_WITH",
+  "IN", "RANGE",
 ];
 
 export type ReportParameter = {
@@ -652,10 +684,17 @@ export type ReportParameter = {
   label: string;
   type: ReportParameterType | string;
   required: boolean;
-  defaultValue?: string | number | boolean | null;
+  /** Scalar, a list for multiValue, {from,to} for DATE_RANGE. */
+  defaultValue?: string | number | boolean | null
+    | (string | number | boolean)[]
+    | { from?: string | null; to?: string | null };
   /** ENUM only: the closed value set the server binds against. */
   options?: ParameterOption[];
   sensitive?: boolean;
+  /** Multi-select: binds a list, filters with IN. */
+  multiValue?: boolean;
+  /** Cascade parent parameter key, declared before this one. */
+  dependsOn?: string;
   filter?: { field: string; op: FilterOperator | string };
 };
 
@@ -682,9 +721,11 @@ export type ReportGroup = {
 };
 
 export type VariableCalculation =
-  | "SUM" | "COUNT" | "AVERAGE" | "MIN" | "MAX" | "NONE";
+  | "SUM" | "COUNT" | "AVERAGE" | "MIN" | "MAX"
+  | "DISTINCT_COUNT" | "STDDEV" | "VARIANCE" | "NONE";
 export const VARIABLE_CALCULATIONS: VariableCalculation[] = [
-  "SUM", "COUNT", "AVERAGE", "MIN", "MAX", "NONE",
+  "SUM", "COUNT", "AVERAGE", "MIN", "MAX",
+  "DISTINCT_COUNT", "STDDEV", "VARIANCE", "NONE",
 ];
 
 /** Reset/increment scope (Jasper resetType/incrementType).
@@ -739,13 +780,24 @@ export function reportFontCss(family?: string): string {
     case "Noto Emoji":
       return `'DejaVu Sans', 'Noto Sans CJK SC', 'Noto Emoji', Arial, Helvetica, sans-serif`;
     default:
+      if (family && TENANT_FONT_REF.test(family)) {
+        // Tenant font: PDF embeds the uploaded font; canvas and
+        // Pageless use the bundled stack until a tenant
+        // @font-face endpoint ships (declared fallback).
+        return `'DejaVu Sans', 'Noto Sans CJK SC', 'Noto Emoji', Arial, Helvetica, sans-serif`;
+      }
       return `'DejaVu Sans', 'Noto Sans CJK SC', 'Noto Emoji', Arial, Helvetica, sans-serif`;
   }
 }
 export type ReportFontFamily = typeof REPORT_FONT_FAMILIES[number];
 
+export type SharedStyleRef = { key: string; version: number };
+
 export type ReportStyle = {
   key: string;
+  /** Cross-report shared style (tenant-scoped, pinned version);
+   *  inline props beside it override the shared props. */
+  sharedRef?: SharedStyleRef;
   fontFamily?: ReportFontFamily | string;
   fontSizePt?: number;
   bold?: boolean;
@@ -836,6 +888,12 @@ export type ReportDefinition = {
     orientation: "PORTRAIT" | "LANDSCAPE";
     margins: { top: Length; right: Length; bottom: Length; left: Length };
     watermark?: string;
+    /** Multi-column detail layout (native JasperReports
+     *  columnCount/printOrder/titleNewPage, lane D). */
+    columnCount?: number;
+    columnSpacingMm?: number;
+    printOrder?: "VERTICAL" | "HORIZONTAL";
+    titleNewPage?: boolean;
   };
   dataset: {
     sourceType: "RECORD_TYPE" | "GRID_VIEW" | "SAVED_QUERY" | "DATA_OBJECT" | "SAMPLE";
@@ -896,4 +954,36 @@ export function printableWidthMm(def: ReportDefinition): number {
 export function printableHeightMm(def: ReportDefinition): number {
   const [, pageHeight] = pageSizeMm(def);
   return pageHeight - def.page.margins.top.value - def.page.margins.bottom.value;
+}
+
+/** One column's width in a multi-column page (mirror of the
+ *  server ReportPageLayout model). */
+export function columnWidthMm(def: ReportDefinition): number {
+  const count = def.page.columnCount ?? 1;
+  const printable = printableWidthMm(def);
+  if (count <= 1) return printable;
+  return (printable - (count - 1) * (def.page.columnSpacingMm ?? 0))
+    / count;
+}
+
+export const ROTATION_DEGREES = [0, 90, 270, -45] as const;
+export const ROTATABLE_TYPES: ReadonlySet<string> = new Set([
+  "TEXT", "FIELD", "RICH_TEXT", "DATE_TIME", "HYPERLINK",
+  "SIGNATURE", "IMAGE", "SHAPE", "LINE", "CHECKBOX",
+  "PAGE_NUMBER",
+]);
+
+/** CSS transform shared by canvas and Pageless so both show
+ *  the rotation the print renderer produces. */
+export function rotationCss(
+  element: Pick<ReportElement, "rotationDeg">,
+): string | undefined {
+  const deg = element.rotationDeg ?? 0;
+  return deg === 0 ? undefined : `rotate(${deg}deg)`;
+}
+
+/** Tenant font reference as authored: tenant:<key>@v<version>. */
+export const TENANT_FONT_REF = /^tenant:([a-z][a-z0-9-]{2,63})@v([1-9][0-9]*)$/;
+export function isTenantFontRef(family?: string): boolean {
+  return !!family && TENANT_FONT_REF.test(family);
 }

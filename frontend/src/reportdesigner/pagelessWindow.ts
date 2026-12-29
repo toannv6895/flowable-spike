@@ -123,13 +123,22 @@ export function pagelessFooterValue(
     : arg;
   if (rows.length === 0) return "—";
   if (!field && effectiveArg?.kind === "FIELD") return "—";
+  if (expr.function === "DISTINCT_COUNT"
+      && (!effectiveArg || effectiveArg.kind === "FIELD")) {
+    if (field?.sensitive) return "•••";
+    const distinct = new Set(rows
+      .map((row) => field ? valueOf(field, row) : "")
+      .filter((v) => v !== null && v !== undefined && v !== ""));
+    return new Intl.NumberFormat(locale).format(distinct.size);
+  }
   // Tong mau tren truong nhay cam: che, khong hien 0 gay hieu
   // nham la tong that bang khong.
   if (field?.sensitive) return "•••";
   // S10 exact decimal footer (no float round-trip).
-  const kind = expr.function === "SUM" ? "SUM"
-    : expr.function === "AVERAGE" ? "AVERAGE"
-      : expr.function === "MIN" ? "MIN" : "MAX";
+  const kind = (["SUM", "AVERAGE", "MIN", "MAX", "DISTINCT_COUNT",
+    "STDDEV", "VARIANCE"].includes(expr.function)
+    ? expr.function : "MAX") as Parameters<
+      typeof aggregateDecimal>[1];
   const value = aggregateDecimal(
     rows.map((row) => {
       if (!effectiveArg || effectiveArg.kind === "FIELD") {

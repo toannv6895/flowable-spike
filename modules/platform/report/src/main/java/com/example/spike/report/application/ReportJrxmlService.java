@@ -141,6 +141,18 @@ public final class ReportJrxmlService {
      * the file is the design artifact, not a data export.
      */
     public ExportResult exportJrxml(Map<String, Object> definition) {
+        return exportJrxml(definition, null);
+    }
+
+    /**
+     * Tenant-aware export (lane D): shared styles materialise
+     * inline into the JRXML and tenant font references lower to
+     * the internal family name (declared as a loss: the font
+     * file itself is not embedded in JRXML). The embedded
+     * canonical definition keeps the authored references.
+     */
+    public ExportResult exportJrxml(Map<String, Object> definition,
+                                    String tenant) {
         // Migrate first, like save/render: an absent table engine
         // stamps NATIVE inside the capability gate or explicit
         // FLATTEN outside it, so the exported file, its embedded
@@ -155,9 +167,14 @@ public final class ReportJrxmlService {
         // canonical definition keeps the SPI reference so import
         // round-trips it (loss note added below).
         Map<String, Object> expanded;
+        ReportTenantFontRegistry.Prepared preparedFonts;
         try {
             expanded = ReportSpiRegistry.current()
                     .expand(definition, null);
+            expanded = ReportSharedStyleRegistry.current()
+                    .expand(expanded, tenant);
+            preparedFonts = ReportTenantFontRegistry.current()
+                    .prepare(expanded, tenant);
         } catch (IllegalArgumentException spiRefused) {
             throw new JrxmlRefused(spiRefused.getMessage());
         }
@@ -194,9 +211,9 @@ public final class ReportJrxmlService {
                         ReportTableSemantics.foreignTables(
                                 expanded, engine);
                 Map<String, Object> lowered = foreign.isEmpty()
-                        ? expanded
+                        ? preparedFonts.definition()
                         : ReportTableSemantics.parentWithForeign(
-                                expanded, foreign);
+                                preparedFonts.definition(), foreign);
                 JasperDesign design = new JasperDesignCompiler()
                         .compile(lowered, Set.of(), false, Map.of());
                 jrxml = write(sanitise(design, definition, engine));
@@ -223,16 +240,33 @@ public final class ReportJrxmlService {
         fence(jrxml);
         // Parse-back + compile differential: the file we hand out
         // must load and compile as a JasperDesign on this engine.
+        String jrxmlFinal = jrxml;
         try {
-            JasperCompileManager.getInstance(
-                    ReportJasperContext.create())
-                    .compile(parse(jrxml));
-        } catch (JRException e) {
+            ReportJasperContext.withFontFamilies(
+                    preparedFonts.fontFamilies(),
+                    preparedFonts.repository(), () -> {
+                        JasperCompileManager.getInstance(
+                                ReportJasperContext.create())
+                                .compile(parse(jrxmlFinal));
+                        return null;
+                    });
+        } catch (Exception e) {
             throw new JrxmlRefused(
                     "Tệp JRXML tạo ra không biên dịch được", e);
         }
         List<String> losses = new ArrayList<>(
                 exportLosses(definition, engine));
+        if (!preparedFonts.fontFamilies().isEmpty()) {
+            losses.add("Phông chữ tải lên của đơn vị chỉ được "
+                    + "tham chiếu theo tên nội bộ trong JRXML; "
+                    + "tệp phông không nhúng trong tệp thiết kế");
+        }
+        if (String.valueOf(definition).contains("sharedRef")) {
+            losses.add("Kiểu dùng chung đã được vật chất hoá "
+                    + "thành thuộc tính inline trong JRXML; "
+                    + "định nghĩa nhúng vẫn giữ tham chiếu "
+                    + "khoá/phiên bản");
+        }
         // S12: an engine override is a stated loss of the
         // export, never silent.
         for (ReportValidationError finding : ReportTableEngine

@@ -173,13 +173,32 @@ class ReportRetestExport20261225Test {
                 .length - 1;
     }
 
+    /** RTF backslash-u escapes decoded for parse-back. */
+    static String decodeRtf(String rtf) {
+        StringBuilder decoded = new StringBuilder();
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("\\\\u(-?\\d+)\\??").matcher(rtf);
+        int last = 0;
+        while (matcher.find()) {
+            decoded.append(rtf, last, matcher.start());
+            int code = Integer.parseInt(matcher.group(1));
+            decoded.append((char) (code < 0 ? code + 65536 : code));
+            last = matcher.end();
+        }
+        decoded.append(rtf.substring(last));
+        return decoded.toString();
+    }
+
     static String allText(JasperReportRenderer.Format format, byte[] out)
             throws Exception {
         return switch (format) {
             case PDF -> pdfText(out);
-            case XLSX, DOCX -> String.join("\n", unzip(out).values());
-            case HTML, CSV -> new String(out,
+            case XLSX, DOCX, ODT, PPTX -> String.join("\n",
+                    unzip(out).values());
+            case HTML, CSV, TEXT -> new String(out,
                     java.nio.charset.StandardCharsets.UTF_8);
+            case RTF -> decodeRtf(new String(out,
+                    java.nio.charset.StandardCharsets.UTF_8));
             case PNG -> {
                 // Image: signature is the parse-back oracle;
                 // text oracles for PNG live in parity28-d tests.
@@ -320,9 +339,12 @@ class ReportRetestExport20261225Test {
                     ? new String(out, StandardCharsets.ISO_8859_1)
                     : all;
             // CSV is a data export (link text only, no target
-            // column) and PNG is an image: hyperlink target is
-            // asserted for document formats only.
+            // column), TEXT is plain text (label only, no link
+            // metadata exists in the format) and PNG is an image:
+            // hyperlink target is asserted for document formats
+            // only. RTF/ODT/PPTX carry the target and are checked.
             if (format != JasperReportRenderer.Format.CSV
+                    && format != JasperReportRenderer.Format.TEXT
                     && format != JasperReportRenderer.Format.PNG) {
                 assertTrue(linkHaystack.contains("example.com"),
                         format + " hyperlink target");
@@ -441,8 +463,13 @@ class ReportRetestExport20261225Test {
                     List.of(rows().get(0)))) {
                 byte[] out = renderer.render(definition(), rs, Map.of(),
                         format);
+                // TEXT/CSV empty exports are naturally tiny
+                // (header lines only); the header-content
+                // assertion below is the real oracle.
                 assertTrue(out.length > (format
-                        == JasperReportRenderer.Format.CSV ? 10 : 1_000),
+                        == JasperReportRenderer.Format.CSV
+                        || format == JasperReportRenderer.Format.TEXT
+                        ? 10 : 1_000),
                         format + " n=" + rs.size());
                 assertTrue(allText(format, out).contains("Khách hàng"),
                         format + " header at n=" + rs.size());

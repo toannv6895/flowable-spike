@@ -1277,10 +1277,8 @@ public final class ReportDatasetResolver {
         if (scannable.isEmpty()) {
             return new TotalsOutcome(values, false);
         }
-        Map<String, BigDecimal> sums = new LinkedHashMap<>();
-        Map<String, BigDecimal> mins = new LinkedHashMap<>();
-        Map<String, BigDecimal> maxs = new LinkedHashMap<>();
-        Map<String, Long> counts = new LinkedHashMap<>();
+        Map<String, java.util.List<Object>> collected =
+                new LinkedHashMap<>();
         long flatRows = 0;
         boolean truncated = false;
         String cursor = null;
@@ -1304,16 +1302,15 @@ public final class ReportDatasetResolver {
                         continue;
                     }
                     Object raw = row.get(total.fieldKey());
-                    if (!(raw instanceof BigDecimal decimal)) {
+                    if (raw == null) {
                         continue;
                     }
-                    String key = total.columnKey();
-                    sums.merge(key, decimal, BigDecimal::add);
-                    counts.merge(key, 1L, Long::sum);
-                    mins.merge(key, decimal,
-                            (a, b) -> a.compareTo(b) <= 0 ? a : b);
-                    maxs.merge(key, decimal,
-                            (a, b) -> a.compareTo(b) >= 0 ? a : b);
+                    // DISTINCT_COUNT folds values of any type;
+                    // numeric aggregates skip non-numbers inside
+                    // ReportAggregateMath, never coerce text.
+                    collected.computeIfAbsent(total.columnKey(),
+                            key -> new java.util.ArrayList<>())
+                            .add(raw);
                 }
             }
             cursor = page.nextCursor();
@@ -1326,20 +1323,13 @@ public final class ReportDatasetResolver {
         }
         for (FooterTotal total : scannable) {
             String key = total.columnKey();
-            long count = counts.getOrDefault(key, 0L);
-            Object value = truncated ? null : switch (
-                    total.function()) {
-                case "COUNT" -> flatRows;
-                case "SUM" -> sums.getOrDefault(key,
-                        BigDecimal.ZERO);
-                case "AVERAGE" -> count == 0 ? null
-                        : sums.getOrDefault(key, BigDecimal.ZERO)
-                                .divide(BigDecimal.valueOf(count),
-                                        MathContext.DECIMAL64);
-                case "MIN" -> mins.get(key);
-                case "MAX" -> maxs.get(key);
-                default -> null;
-            };
+            Object value = truncated ? null
+                    : "COUNT".equals(total.function()) ? flatRows
+                    : com.example.spike.report.domain
+                            .ReportAggregateMath.compute(
+                                    total.function(),
+                                    collected.getOrDefault(key,
+                                            java.util.List.of()));
             values.put(key, value);
         }
         return new TotalsOutcome(values, truncated);
@@ -1668,10 +1658,8 @@ public final class ReportDatasetResolver {
         }
         Map<String, DatasetField> byKey = new LinkedHashMap<>();
         fields.forEach(f -> byKey.put(f.key(), f));
-        Map<String, BigDecimal> sums = new LinkedHashMap<>();
-        Map<String, BigDecimal> mins = new LinkedHashMap<>();
-        Map<String, BigDecimal> maxs = new LinkedHashMap<>();
-        Map<String, Long> counts = new LinkedHashMap<>();
+        Map<String, java.util.List<Object>> collected =
+                new LinkedHashMap<>();
         long scanned = 0;
         String cursor = null;
         int maxPages = TOTALS_SCAN_CAP / MAX_PAGE_SIZE + 2;
@@ -1702,22 +1690,12 @@ public final class ReportDatasetResolver {
                     } catch (RuntimeException e) {
                         continue;
                     }
-                    BigDecimal decimal = raw instanceof BigDecimal bd
-                            ? bd
-                            : raw instanceof Number number
-                                    ? BigDecimal.valueOf(
-                                            number.doubleValue())
-                                    : null;
-                    if (decimal == null) {
+                    if (raw == null) {
                         continue;
                     }
-                    String key = total.columnKey();
-                    sums.merge(key, decimal, BigDecimal::add);
-                    counts.merge(key, 1L, Long::sum);
-                    mins.merge(key, decimal,
-                            (a, b) -> a.compareTo(b) <= 0 ? a : b);
-                    maxs.merge(key, decimal,
-                            (a, b) -> a.compareTo(b) >= 0 ? a : b);
+                    collected.computeIfAbsent(total.columnKey(),
+                            key -> new java.util.ArrayList<>())
+                            .add(raw);
                 }
             }
             cursor = page.nextCursor();
@@ -1728,19 +1706,12 @@ public final class ReportDatasetResolver {
         boolean truncated = scanned < totalCount;
         for (FooterTotal total : scannable) {
             String key = total.columnKey();
-            long count = counts.getOrDefault(key, 0L);
-            Object value = truncated ? null : switch (
-                    total.function()) {
-                case "SUM" -> sums.getOrDefault(key,
-                        BigDecimal.ZERO);
-                case "AVERAGE" -> count == 0 ? null
-                        : sums.getOrDefault(key, BigDecimal.ZERO)
-                                .divide(BigDecimal.valueOf(count),
-                                        MathContext.DECIMAL64);
-                case "MIN" -> mins.get(key);
-                case "MAX" -> maxs.get(key);
-                default -> null;
-            };
+            Object value = truncated ? null
+                    : com.example.spike.report.domain
+                            .ReportAggregateMath.compute(
+                                    total.function(),
+                                    collected.getOrDefault(key,
+                                            java.util.List.of()));
             values.put(key, value);
         }
         return new TotalsOutcome(values, truncated);
@@ -1821,8 +1792,9 @@ public final class ReportDatasetResolver {
                                     : String.valueOf(ref);
                         }
                     }
-                    if (!Set.of("SUM", "COUNT", "AVERAGE", "MIN",
-                            "MAX").contains(function)) {
+                    if (!com.example.spike.report.domain
+                            .ReportAggregateMath
+                            .isAggregate(function)) {
                         continue;
                     }
                     Object columnKey = column.get("key");
@@ -1879,8 +1851,8 @@ public final class ReportDatasetResolver {
             }
             String calculation = String.valueOf(
                     variable.get("calculation"));
-            if (!Set.of("SUM", "COUNT", "AVERAGE", "MIN", "MAX")
-                    .contains(calculation)) {
+            if (!com.example.spike.report.domain
+                    .ReportAggregateMath.isAggregate(calculation)) {
                 return null;
             }
             if (variable.get("expression") instanceof Map<?, ?> expr
@@ -2157,24 +2129,93 @@ public final class ReportDatasetResolver {
                 throw new Refused(
                         "Toán tử lọc không hỗ trợ: " + operator);
             }
-            if (op == RecordQuery.FilterOp.IN
-                    || op == RecordQuery.FilterOp.RANGE) {
-                throw new Refused(
-                        "Toán tử lọc không hỗ trợ: " + operator);
-            }
             assertQueryable(compiled, declared.source());
             Object value = boundParameters.get(parameter);
-            if (value instanceof BigDecimal decimal) {
-                value = decimal.toPlainString();
-            } else if (value instanceof LocalDate
-                    || value instanceof LocalDateTime) {
-                value = value.toString();
+            if (op == RecordQuery.FilterOp.IN
+                    || op == RecordQuery.FilterOp.RANGE) {
+                // Multi-select (IN) and date-range (RANGE) bind a
+                // list; a scalar under IN/RANGE, or a list under a
+                // scalar operator, fails closed. An empty
+                // multi-select restricts nothing; a one-bound
+                // date range degrades to GTE/LTE because RANGE
+                // downstream needs exactly two non-null bounds.
+                if (!(value instanceof List<?> boundList)) {
+                    throw new Refused(
+                            "Bộ lọc " + operator
+                                    + " cần tham số danh sách: "
+                                    + parameter);
+                }
+                if (op == RecordQuery.FilterOp.IN) {
+                    if (boundList.isEmpty()) {
+                        continue;
+                    }
+                    if (boundList.size() > 100
+                            || boundList.stream().anyMatch(
+                                    boundItem -> boundItem == null)) {
+                        throw new Refused(
+                                "Bộ lọc IN không hợp lệ: "
+                                        + parameter);
+                    }
+                    nodes.add(new RecordQuery.FilterNode
+                            .Comparison(declared.source(), op,
+                                    queryValues(boundList)));
+                    continue;
+                }
+                if (boundList.size() != 2) {
+                    throw new Refused(
+                            "Bộ lọc RANGE cần [từ, đến]: "
+                                    + parameter);
+                }
+                Object from = boundList.get(0);
+                Object to = boundList.get(1);
+                if (from != null && to != null) {
+                    nodes.add(new RecordQuery.FilterNode
+                            .Comparison(declared.source(), op,
+                                    queryValues(boundList)));
+                } else if (from != null) {
+                    nodes.add(new RecordQuery.FilterNode
+                            .Comparison(declared.source(),
+                                    RecordQuery.FilterOp.GTE,
+                                    queryValue(from)));
+                } else if (to != null) {
+                    nodes.add(new RecordQuery.FilterNode
+                            .Comparison(declared.source(),
+                                    RecordQuery.FilterOp.LTE,
+                                    queryValue(to)));
+                } else {
+                    throw new Refused(
+                            "Bộ lọc RANGE trống: " + parameter);
+                }
+                continue;
+            }
+            if (value instanceof List<?>) {
+                throw new Refused(
+                        "Bộ lọc " + operator
+                                + " không nhận tham số danh sách: "
+                                + parameter);
             }
             nodes.add(new RecordQuery.FilterNode.Comparison(
-                    declared.source(), op, value));
+                    declared.source(), op, queryValue(value)));
         }
         nodes.addAll(paramNodes);
         return combine(nodes);
+    }
+
+    /** Filter comparison value: decimals/dates as exact strings. */
+    private static Object queryValue(Object value) {
+        if (value instanceof BigDecimal decimal) {
+            return decimal.toPlainString();
+        }
+        if (value instanceof LocalDate
+                || value instanceof LocalDateTime) {
+            return value.toString();
+        }
+        return value;
+    }
+
+    private static List<Object> queryValues(List<?> values) {
+        return values.stream()
+                .map(ReportDatasetResolver::queryValue).toList();
     }
 
     private static RecordQuery.FilterNode combine(

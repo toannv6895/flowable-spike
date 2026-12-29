@@ -51,7 +51,11 @@ import net.sf.jasperreports.engine.design.JasperDesign;
 import net.sf.jasperreports.engine.export.HtmlExporter;
 import net.sf.jasperreports.engine.export.JRCsvExporter;
 import net.sf.jasperreports.engine.export.JRGraphics2DExporter;
+import net.sf.jasperreports.engine.export.JRRtfExporter;
+import net.sf.jasperreports.engine.export.JRTextExporter;
+import net.sf.jasperreports.engine.export.oasis.JROdtExporter;
 import net.sf.jasperreports.engine.export.ooxml.JRDocxExporter;
+import net.sf.jasperreports.engine.export.ooxml.JRPptxExporter;
 import net.sf.jasperreports.engine.export.ooxml.JRXlsxExporter;
 import net.sf.jasperreports.engine.fill.JRSwapFileVirtualizer;
 import net.sf.jasperreports.engine.util.JRSwapFile;
@@ -62,6 +66,12 @@ import net.sf.jasperreports.export.SimpleGraphics2DReportConfiguration;
 import net.sf.jasperreports.export.SimpleHtmlExporterConfiguration;
 import net.sf.jasperreports.export.SimpleHtmlExporterOutput;
 import net.sf.jasperreports.export.SimpleHtmlReportConfiguration;
+import net.sf.jasperreports.export.SimpleOdtReportConfiguration;
+import net.sf.jasperreports.export.SimplePptxExporterConfiguration;
+import net.sf.jasperreports.export.SimplePptxReportConfiguration;
+import net.sf.jasperreports.export.SimpleRtfReportConfiguration;
+import net.sf.jasperreports.export.SimpleTextExporterConfiguration;
+import net.sf.jasperreports.export.SimpleTextReportConfiguration;
 import net.sf.jasperreports.export.SimpleExporterInput;
 import net.sf.jasperreports.export.SimpleOutputStreamExporterOutput;
 import net.sf.jasperreports.export.SimpleWriterExporterOutput;
@@ -93,7 +103,12 @@ import net.sf.jasperreports.pdf.SimplePdfExporterConfiguration;
 public final class JasperReportRenderer {
 
     public enum Format {
-        PDF, XLSX, DOCX, HTML, CSV, PNG
+        PDF, XLSX, DOCX, HTML, CSV, PNG, RTF, TEXT, ODT, PPTX;
+
+        /** File extension for downloads (TEXT ships as .txt). */
+        public String extension() {
+            return this == TEXT ? "txt" : name().toLowerCase();
+        }
     }
 
     /** Data exports fill without pagination (one logical cell
@@ -212,7 +227,13 @@ public final class JasperReportRenderer {
 
         private static String message(Format format, int maxPages,
                                       int estimatedPages) {
-            String kind = format == Format.DOCX ? "Word" : "PDF";
+            String kind = switch (format) {
+                case DOCX -> "Word";
+                case XLSX -> "Excel";
+                case TEXT -> "văn bản";
+                case PPTX -> "PowerPoint";
+                default -> format.name();
+            };
             String estimate = estimatedPages > 0
                     ? " dự kiến khoảng " + estimatedPages + " trang,"
                     : "";
@@ -1671,6 +1692,16 @@ public final class JasperReportRenderer {
             if (virtualizer != null) {
                 virtualizer.cleanup();
             }
+            // QA MISSING F-03: a coded refusal raised inside a
+            // generated expression (barcode data invalid for its
+            // symbology) reaches here wrapped by Jasper; surface
+            // the coded IllegalArgumentException itself so the
+            // service maps it to 400 with the code, not a generic
+            // 500. Uncoded failures keep their original shape.
+            IllegalArgumentException coded = codedRefusal(e);
+            if (coded != null) {
+                throw coded;
+            }
             throw e;
         }
     }
@@ -1715,6 +1746,29 @@ public final class JasperReportRenderer {
             }
         }
     }
+    /**
+     * The coded (REPORT_*) IllegalArgumentException in a cause
+     * chain, or null. Only our own authored refusals carry that
+     * prefix; anything else is an internal failure and must not
+     * be re-labelled as a client error.
+     */
+    static IllegalArgumentException codedRefusal(Throwable error) {
+        Throwable current = error;
+        for (int depth = 0; current != null && depth < 20;
+                depth++) {
+            if (current instanceof IllegalArgumentException coded
+                    && coded.getMessage() != null
+                    && coded.getMessage().startsWith("REPORT_")) {
+                return coded;
+            }
+            if (current.getCause() == current) {
+                break;
+            }
+            current = current.getCause();
+        }
+        return null;
+    }
+
     /**
      * Report Gate RG-ORD-001 supplement for DynamicJasper: its
      * group-footer note prints inside the last group footer, i.e.
@@ -2672,6 +2726,10 @@ public final class JasperReportRenderer {
                     exporter.setConfiguration(config);
                     exporter.exportReport();
                 }
+                case RTF -> exportRtf(print, out);
+                case TEXT -> exportText(print, out);
+                case ODT -> exportOdt(print, out);
+                case PPTX -> exportPptx(print, definition, out);
                 case HTML -> exportHtml(print, out);
                 case CSV -> exportCsv(print, out);
                 case PNG -> exportPng(print, out);
@@ -2717,7 +2775,8 @@ public final class JasperReportRenderer {
                         .fixXlsxMergedBorders(exported);
                 case DOCX -> ReportOfficeExportBorders
                         .fixDocxMergedBorders(exported);
-                case PDF, HTML, CSV, PNG -> exported;
+                case PDF, HTML, CSV, PNG, RTF, TEXT, ODT, PPTX ->
+                        exported;
             };
         } catch (OutputTooLarge tooLarge) {
             throw tooLarge;
@@ -2726,6 +2785,10 @@ public final class JasperReportRenderer {
             // rieng (ExceptionConverter) lam mat cause chain.
             if (out.exceeded) {
                 throw new OutputTooLarge(limits.maxOutputBytes());
+            }
+            IllegalArgumentException coded = codedRefusal(e);
+            if (coded != null) {
+                throw coded;
             }
             throw e;
         } finally {
@@ -2796,6 +2859,187 @@ public final class JasperReportRenderer {
         config.setRecordDelimiter("\r\n");
         config.setWriteBOM(true);
         config.setEscapeFormula(true);
+        exporter.setConfiguration(config);
+        exporter.exportReport();
+    }
+
+    /** RTF export (MISSING-A): JasperReports core JRRtfExporter
+     * (already-adopted LGPL-3.0 library, no new dependency) on the
+     * same paginated JasperPrint as PDF, so page cap, output cap
+     * and the Report Gate geometry apply unchanged. */
+    private static void exportRtf(JasperPrint print,
+                                  BoundedOutputStream out)
+            throws JRException {
+        JRRtfExporter exporter = new JRRtfExporter(
+                ReportJasperContext.create());
+        exporter.setExporterInput(new SimpleExporterInput(print));
+        exporter.setExporterOutput(new SimpleWriterExporterOutput(
+                out, "UTF-8"));
+        SimpleRtfReportConfiguration config =
+                new SimpleRtfReportConfiguration();
+        // Authored https hyperlinks stay clickable like HTML/DOCX;
+        // the validator scheme allowlist blocks javascript:/file:.
+        config.setIgnoreHyperlink(false);
+        exporter.setConfiguration(config);
+        exporter.exportReport();
+    }
+
+    /** Plain-text export (MISSING-A): JRTextExporter on the same
+     * paginated print. Character grid is derived from the authored
+     * page width so a full-width table line is not clipped at a
+     * fixed 80 columns; UTF-8 with BOM so Vietnamese opens
+     * correctly in Windows editors, CRLF line endings. */
+    private static void exportText(JasperPrint print,
+                                   BoundedOutputStream out)
+            throws JRException {
+        JRTextExporter exporter = new JRTextExporter(
+                ReportJasperContext.create());
+        exporter.setExporterInput(new SimpleExporterInput(print));
+        exporter.setExporterOutput(new SimpleWriterExporterOutput(
+                out, "UTF-8"));
+        SimpleTextReportConfiguration reportConfig =
+                new SimpleTextReportConfiguration();
+        int pageWidth = Math.max(1, print.getPageWidth());
+        int pageHeight = Math.max(1, print.getPageHeight());
+        // ~5pt per character keeps A4 portrait near 119 columns:
+        // wide enough for the authored table, still monospace.
+        // Narrower only when a formatted value would otherwise
+        // be silently truncated (see textCharWidth).
+        float charWidth = textCharWidth(print);
+        float charHeight = 10.0f;
+        reportConfig.setCharWidth(charWidth);
+        reportConfig.setCharHeight(charHeight);
+        reportConfig.setPageWidthInChars(
+                Math.max(40, Math.round(pageWidth / charWidth)));
+        reportConfig.setPageHeightInChars(
+                Math.max(20, Math.round(pageHeight / charHeight)));
+        exporter.setConfiguration(reportConfig);
+        SimpleTextExporterConfiguration config =
+                new SimpleTextExporterConfiguration();
+        config.setLineSeparator("\r\n");
+        config.setPageSeparator("\r\n");
+        config.setTrimLineRight(true);
+        exporter.setConfiguration(config);
+        // UTF-8 BOM, same rationale as CSV (Excel/editors on
+        // Windows otherwise guess a legacy code page).
+        try {
+            out.write(new byte[] {(byte) 0xEF, (byte) 0xBB,
+                    (byte) 0xBF});
+        } catch (java.io.IOException e) {
+            throw new JRException(e);
+        }
+        exporter.exportReport();
+    }
+
+    /**
+     * Character width for TEXT export. The default 5pt grid
+     * silently truncated a formatted VARIANCE footer in a
+     * 22.5mm column to "118.749.99" (QA MISSING F-04) — a
+     * partial number reads as a different amount, the exact
+     * failure the money-no-ellipsis gate forbids in PDF. PDF
+     * shrinks the font to fit; TEXT cannot, so the grid narrows
+     * instead: charWidth drops just enough that every formatted
+     * (pattern) value fits its cell on one line. Reports whose
+     * formatted values already fit keep the 5pt grid byte-for-
+     * byte. The 0.25pt floor bounds the grid (A4 portrait stays
+     * under ~2,400 columns) for pathological values.
+     */
+    private static float textCharWidth(JasperPrint print) {
+        float charWidth = 5.0f;
+        for (JRPrintPage page : print.getPages()) {
+            charWidth = textCharWidth(page.getElements(), charWidth);
+        }
+        return Math.max(0.25f, charWidth);
+    }
+
+    private static float textCharWidth(
+            List<net.sf.jasperreports.engine.JRPrintElement> elements,
+            float charWidth) {
+        for (var element : elements) {
+            if (element instanceof JRPrintFrame frame) {
+                charWidth = textCharWidth(frame.getElements(),
+                        charWidth);
+                continue;
+            }
+            if (!(element instanceof JRPrintText text)
+                    || text.getPattern() == null
+                    || text.getFullText() == null
+                    || (text.getRotation() != null
+                            && text.getRotation()
+                                    != net.sf.jasperreports.engine
+                                            .type.RotationEnum.NONE)) {
+                continue;
+            }
+            // A formatted number/date is one logical line; a
+            // newline is Jasper's wrap artefact (same reading as
+            // shrinkFormattedTextToFit).
+            String value = text.getFullText()
+                    .replace("\n", "").replace("\r", "").trim();
+            if (value.isEmpty()) {
+                continue;
+            }
+            int padLeft = 0;
+            int padRight = 0;
+            if (text.getLineBox() != null) {
+                if (text.getLineBox().getLeftPadding() != null) {
+                    padLeft = text.getLineBox().getLeftPadding();
+                }
+                if (text.getLineBox().getRightPadding() != null) {
+                    padRight = text.getLineBox().getRightPadding();
+                }
+            }
+            double available = text.getWidth() - padLeft - padRight;
+            if (available <= 0) {
+                continue;
+            }
+            // 2% guard for the exporter's rounding of the cell
+            // box onto the character grid.
+            float required = (float) (available * 0.98
+                    / value.length());
+            charWidth = Math.min(charWidth, required);
+        }
+        return charWidth;
+    }
+
+    /** ODT export (MISSING-A): JROdtExporter grid layout like
+     * DOCX, so native-table cell frames unwrap first and row
+     * height stays flexible under Writer font metrics. */
+    private static void exportOdt(JasperPrint print,
+                                  BoundedOutputStream out)
+            throws JRException {
+        unwrapPrintFramesForDocx(print);
+        JROdtExporter exporter = new JROdtExporter(
+                ReportJasperContext.create());
+        exporter.setExporterInput(new SimpleExporterInput(print));
+        exporter.setExporterOutput(
+                new SimpleOutputStreamExporterOutput(out));
+        SimpleOdtReportConfiguration config =
+                new SimpleOdtReportConfiguration();
+        config.setFlexibleRowHeight(true);
+        config.setIgnoreHyperlink(false);
+        exporter.setConfiguration(config);
+        exporter.exportReport();
+    }
+
+    /** PPTX export (MISSING-A): JRPptxExporter, one slide per
+     * print page at authored geometry; page cap therefore bounds
+     * slide count exactly as it bounds PDF pages. */
+    private void exportPptx(JasperPrint print,
+                                   Map<String, Object> definition,
+                                   BoundedOutputStream out)
+            throws JRException {
+        JRPptxExporter exporter = new JRPptxExporter(
+                ReportJasperContext.create());
+        exporter.setExporterInput(new SimpleExporterInput(print));
+        exporter.setExporterOutput(
+                new SimpleOutputStreamExporterOutput(out));
+        SimplePptxReportConfiguration reportConfig =
+                new SimplePptxReportConfiguration();
+        reportConfig.setIgnoreHyperlink(false);
+        exporter.setConfiguration(reportConfig);
+        SimplePptxExporterConfiguration config =
+                new SimplePptxExporterConfiguration();
+        config.setMetadataTitle(safeTitle(definition));
         exporter.setConfiguration(config);
         exporter.exportReport();
     }
@@ -3184,6 +3428,9 @@ public final class JasperReportRenderer {
             Map<String, Object> params) {
         String chartType = String.valueOf(
                 spec.getOrDefault("chartType", "COLUMN"));
+        if ("GANTT".equals(chartType)) {
+            return ganttDataSource(spec, rows, params);
+        }
         Map<String, Object> categoryExpr = specOf(spec,
                 "categoryExpression");
         Map<String, Object> valueExpr = specOf(spec,
@@ -3306,6 +3553,84 @@ public final class JasperReportRenderer {
                     point.put("__value", running);
                 }
             }
+        }
+        @SuppressWarnings("unchecked")
+        java.util.List<Map<String, ?>> cast =
+                (java.util.List<Map<String, ?>>) (java.util.List<?>) data;
+        return new JRMapCollectionDataSource(cast);
+    }
+
+    /**
+     * Gantt rows are tasks, not aggregates: one subdataset row per
+     * authorised row, in input order, with the exact start/end
+     * dates and progress fraction (0-1) the data carries. A task
+     * without a name, a missing/reversed date range or progress
+     * outside 0-1 refuses explicitly instead of printing a bar in
+     * the wrong place.
+     */
+    private static JRMapCollectionDataSource ganttDataSource(
+            Map<String, Object> spec,
+            List<Map<String, Object>> rows,
+            Map<String, Object> params) {
+        Map<String, Object> taskExpr = specOf(spec, "categoryExpression");
+        Map<String, Object> startExpr = specOf(spec, "startExpression");
+        Map<String, Object> endExpr = specOf(spec, "endExpression");
+        Map<String, Object> progressExpr = specOf(spec,
+                "progressExpression");
+        Map<String, Object> seriesExpr = specOf(spec, "seriesExpression");
+        boolean hasSeries = !seriesExpr.isEmpty();
+        String defaultSeries = spec.get("title") instanceof String t
+                && !t.isBlank() ? t : "Tiến độ";
+        ReportExpressionEvaluator evaluator =
+                new ReportExpressionEvaluator();
+        java.util.List<Map<String, Object>> data =
+                new java.util.ArrayList<>();
+        for (Map<String, Object> row
+                : rows == null ? List.<Map<String, Object>>of() : rows) {
+            if (data.size() >= 500) {
+                throw new IllegalArgumentException(
+                        "REPORT_CHART_GANTT: biểu đồ Gantt tối đa 500 "
+                                + "công việc");
+            }
+            ReportExpressionEvaluator.Context ctx =
+                    new ReportExpressionEvaluator.Context(
+                            row, params, Map.of());
+            Object task = evaluator.evaluate(taskExpr, ctx);
+            String taskName = task == null ? "" : String.valueOf(task).trim();
+            java.util.Date start = toChartDate(
+                    evaluator.evaluate(startExpr, ctx));
+            java.util.Date end = toChartDate(
+                    evaluator.evaluate(endExpr, ctx));
+            Object progressValue = progressExpr.isEmpty() ? null
+                    : evaluator.evaluate(progressExpr, ctx);
+            double progress = progressValue instanceof Number n
+                    ? n.doubleValue() : 0.0;
+            if (taskName.isEmpty() || start == null || end == null
+                    || end.before(start)
+                    || !Double.isFinite(progress)
+                    || progress < 0.0 || progress > 1.0) {
+                throw new IllegalArgumentException(
+                        "REPORT_CHART_GANTT: công việc Gantt cần tên, "
+                                + "ngày bắt đầu <= ngày kết thúc và tiến "
+                                + "độ 0-1 (công việc: "
+                                + (taskName.isEmpty() ? "(trống)" : taskName)
+                                + ")");
+            }
+            Object seriesValue = hasSeries
+                    ? evaluator.evaluate(seriesExpr, ctx) : null;
+            Map<String, Object> point = new java.util.LinkedHashMap<>();
+            point.put("__category", taskName);
+            point.put("__series", seriesValue == null
+                    ? defaultSeries : String.valueOf(seriesValue));
+            point.put("__value", java.math.BigDecimal.ZERO);
+            point.put("__x", java.math.BigDecimal.ZERO);
+            point.put("__y", java.math.BigDecimal.ZERO);
+            point.put("__date", start);
+            point.put("__task", taskName);
+            point.put("__start", start);
+            point.put("__end", end);
+            point.put("__progress", progress);
+            data.add(point);
         }
         @SuppressWarnings("unchecked")
         java.util.List<Map<String, ?>> cast =

@@ -2124,3 +2124,20 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
 .rd-align-seg .ant-segmented-item-label {
   padding: 0 2px; white-space: nowrap; overflow: visible;
 }
+/* 3D chart variants + Gantt (2026-12-29): same geometry/numbers as
+   the flat chart, depth is a shadow/skew cue only. */
+.rd-chart.bars3d span { box-shadow: 4px -4px 0 rgba(14, 116, 144, .35); }
+.rd-chart-pie.pie3d { transform: scaleY(.82); box-shadow: 0 8px 0 rgba(14, 116, 144, .3); }
+.rd-chart-gantt { display: flex; flex-direction: column; gap: 10px; width: 100%; padding: 8px; box-sizing: border-box; }
+.rd-chart-gantt-row { position: relative; height: 12px; background: var(--ds-surface-2); border-radius: 3px; }
+.rd-chart-gantt-row i { position: absolute; top: 0; height: 100%; background: rgba(14, 116, 144, .35); border-radius: 3px; overflow: hidden; }
+.rd-chart-gantt-row i b { display: block; height: 100%; background: var(--ds-primary); }
+.rd-pl-bars.bars3d .rd-pl-bar i { box-shadow: 5px -5px 0 rgba(14, 116, 144, .35); }
+.rd-pl-pie.pie3d { transform: scaleY(.82); box-shadow: 0 10px 0 rgba(14, 116, 144, .3); }
+.rd-pl-gantt { display: flex; flex-direction: column; gap: 6px; }
+.rd-pl-gantt-row { display: flex; align-items: center; gap: 10px; }
+.rd-pl-gantt-row > small { flex: 0 0 130px; text-align: right; overflow-wrap: break-word; color: var(--ds-text-muted); font-size: 12px; }
+.rd-pl-gantt-track { position: relative; flex: 1 1 auto; height: 16px; background: var(--ds-surface-2); border-radius: 4px; min-width: 80px; }
+.rd-pl-gantt-track i { position: absolute; top: 0; height: 100%; background: rgba(14, 116, 144, .35); border-radius: 4px; overflow: hidden; }
+.rd-pl-gantt-track i b { display: block; height: 100%; background: var(--ds-primary); }
+.rd-pl-gantt-dates { flex: 0 0 auto; font-size: 12px; color: var(--ds-text-muted); font-variant-numeric: tabular-nums; }

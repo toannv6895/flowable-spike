@@ -86,7 +86,13 @@
         "symbology": {
           "enum": [
             "CODE128",
+            "CODE39",
             "EAN13",
+            "EAN8",
+            "UPCA",
+            "UPCE",
+            "ITF",
+            "DATAMATRIX",
             "QR"
           ]
         }
@@ -139,10 +145,23 @@
             "STACKED_LINE",
             "STACKED_AREA",
             "SCATTER",
-            "TIME_SERIES"
+            "TIME_SERIES",
+            "COLUMN_3D",
+            "BAR_3D",
+            "PIE_3D",
+            "GANTT"
           ]
         },
+        "endExpression": {
+          "$ref": "#/$defs/expression"
+        },
+        "progressExpression": {
+          "$ref": "#/$defs/expression"
+        },
         "seriesExpression": {
+          "$ref": "#/$defs/expression"
+        },
+        "startExpression": {
           "$ref": "#/$defs/expression"
         },
         "title": {
@@ -185,8 +204,7 @@
       },
       "required": [
         "chartType",
-        "categoryExpression",
-        "valueExpression"
+        "categoryExpression"
       ],
       "type": "object"
     },
@@ -297,7 +315,10 @@
             "COUNT",
             "AVERAGE",
             "MIN",
-            "MAX"
+            "MAX",
+            "DISTINCT_COUNT",
+            "STDDEV",
+            "VARIANCE"
           ]
         },
         "columnField": {
@@ -419,7 +440,9 @@
                   "GT",
                   "GTE",
                   "CONTAINS",
-                  "STARTS_WITH"
+                  "STARTS_WITH",
+                  "IN",
+                  "RANGE"
                 ]
               },
               "parameter": {
@@ -606,6 +629,16 @@
           "maxLength": 100,
           "type": "string"
         },
+        "rotationDeg": {
+          "default": 0,
+          "description": "Clockwise element rotation; 90/270 native JasperReports, -45 rasterised.",
+          "enum": [
+            0,
+            90,
+            270,
+            -45
+          ]
+        },
         "subreport": {
           "$ref": "#/$defs/subreport"
         },
@@ -685,6 +718,9 @@
             "AVERAGE",
             "MIN",
             "MAX",
+            "DISTINCT_COUNT",
+            "STDDEV",
+            "VARIANCE",
             "ROUND",
             "ABS",
             "COALESCE",
@@ -1054,6 +1090,30 @@
         "watermark": {
           "maxLength": 100,
           "type": "string"
+        },
+        "columnCount": {
+          "default": 1,
+          "description": "Multi-column detail layout (JasperReports columnCount).",
+          "maximum": 8,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "columnSpacingMm": {
+          "default": 0,
+          "maximum": 20,
+          "minimum": 0,
+          "type": "number"
+        },
+        "printOrder": {
+          "default": "VERTICAL",
+          "enum": [
+            "VERTICAL",
+            "HORIZONTAL"
+          ]
+        },
+        "titleNewPage": {
+          "default": false,
+          "type": "boolean"
         }
       },
       "required": [
@@ -1082,7 +1142,9 @@
                 "GT",
                 "GTE",
                 "CONTAINS",
-                "STARTS_WITH"
+                "STARTS_WITH",
+                "IN",
+                "RANGE"
               ]
             }
           },
@@ -1101,12 +1163,27 @@
           "minLength": 1,
           "type": "string"
         },
+        "dependsOn": {
+          "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$",
+          "type": "string"
+        },
+        "multiValue": {
+          "default": false,
+          "type": "boolean"
+        },
         "options": {
           "items": {
             "additionalProperties": false,
             "properties": {
               "label": {
                 "type": "string"
+              },
+              "parentValue": {
+                "type": [
+                  "string",
+                  "number",
+                  "boolean"
+                ]
               },
               "value": {
                 "type": [
@@ -1141,7 +1218,8 @@
             "DATETIME",
             "ENUM",
             "RECORD_REF",
-            "IMAGE_REF"
+            "IMAGE_REF",
+            "DATE_RANGE"
           ]
         }
       },
@@ -1258,6 +1336,25 @@
         "key": {
           "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
           "type": "string"
+        },
+        "sharedRef": {
+          "additionalProperties": false,
+          "description": "Cross-report shared style, tenant-scoped, pinned version; materialised server-side before validate/render.",
+          "properties": {
+            "key": {
+              "pattern": "^[a-z][a-z0-9-]{2,63}$",
+              "type": "string"
+            },
+            "version": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "key",
+            "version"
+          ],
+          "type": "object"
         }
       },
       "required": [
@@ -1860,6 +1957,9 @@
             "AVERAGE",
             "MIN",
             "MAX",
+            "DISTINCT_COUNT",
+            "STDDEV",
+            "VARIANCE",
             "NONE"
           ]
         },

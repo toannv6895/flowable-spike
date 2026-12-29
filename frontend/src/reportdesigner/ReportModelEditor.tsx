@@ -14,6 +14,7 @@ import {
 import { usePublishEditorVersion } from "../components/editorVersion";
 import { useSaveAllRegistration } from "../components/saveAll";
 import ReportDesigner, { type ReportExportFormat } from "./ReportDesigner";
+import { exportExtension } from "./designerUi";
 import {
   changeDataSource, createEmptyReport, isLiteralOnlyReport,
   draftBlockingIssues,
@@ -470,7 +471,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
     try {
       const blob = await renderReport(
         identity, "export", def, format, parameters);
-      downloadBlob(blob, `${def.key}.${format.toLowerCase()}`);
+      downloadBlob(blob, `${def.key}.${exportExtension(format)}`);
     } catch (e) {
       toastApiError(e, t('reportPanels.modelExportFailed'));
     } finally {
@@ -566,6 +567,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
 
   return (
     <ReportDesigner
+      identity={identity}
       readOnly={!canUpdate}
       permissionDenied={permissionState.status === "ready" && !canView}
       value={definition}

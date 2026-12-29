@@ -4,6 +4,8 @@ import net.sf.jasperreports.charts.design.JRDesignCategoryDataset;
 import net.sf.jasperreports.charts.design.JRDesignCategorySeries;
 import net.sf.jasperreports.charts.design.JRDesignChart;
 import net.sf.jasperreports.charts.design.JRDesignDataRange;
+import net.sf.jasperreports.charts.design.JRDesignGanttDataset;
+import net.sf.jasperreports.charts.design.JRDesignGanttSeries;
 import net.sf.jasperreports.charts.design.JRDesignMeterPlot;
 import net.sf.jasperreports.charts.design.JRDesignPieDataset;
 import net.sf.jasperreports.charts.design.JRDesignScatterPlot;
@@ -81,6 +83,8 @@ import net.sf.jasperreports.engine.type.ModeEnum;
 import net.sf.jasperreports.engine.type.OnErrorTypeEnum;
 import net.sf.jasperreports.engine.type.ResetTypeEnum;
 import net.sf.jasperreports.engine.type.PositionTypeEnum;
+import net.sf.jasperreports.engine.type.PrintOrderEnum;
+import net.sf.jasperreports.engine.type.RotationEnum;
 import net.sf.jasperreports.engine.type.ScaleImageEnum;
 import net.sf.jasperreports.engine.type.SortFieldTypeEnum;
 import net.sf.jasperreports.engine.type.SortOrderEnum;
@@ -105,8 +109,10 @@ import java.util.Map;
  *
  * <p>Element catalog (24 types): text/field/line/shape/page-number/table
  * flattened as before; image (embedded data only, see
- * {@link ReportImageSource}), chart bar/line/area/pie/doughnut, barcode
- * CODE128/EAN13 and QR (ZXing, see {@link ReportBarcodeRenderer}), matrix
+ * {@link ReportImageSource}), chart bar/line/area/pie/doughnut plus
+     * native JasperReports BAR3D/PIE3D/GANTT, barcode
+ * CODE128/CODE39/EAN13/EAN8/UPC-A/UPC-E/ITF/DataMatrix and QR (ZXing,
+ * see {@link ReportBarcodeRenderer}), matrix
  * as a real Jasper crosstab, rich text (sanitised styled markup),
  * container frame with offset children, page break, checkbox, gauge
  * meter, sparkline, date-time, hyperlink, signature, and map as a
@@ -463,7 +469,24 @@ public final class JasperDesignCompiler {
         design.setRightMargin(right);
         design.setTopMargin(pt(lengthMm(map(margins.get("top")))));
         design.setBottomMargin(pt(lengthMm(map(margins.get("bottom")))));
-        design.setColumnWidth(width - left - right);
+        // Multi-column layout (lane D): native JasperReports
+        // columnCount/columnSpacing/printOrder/titleNewPage.
+        // Detail/group bands repeat per column; title, page
+        // header/footer and summary span the printable width.
+        ReportPageLayout.Layout layout = ReportPageLayout.of(page);
+        int printable = width - left - right;
+        int spacing = pt(layout.columnSpacingMm());
+        design.setColumnCount(layout.columnCount());
+        design.setColumnSpacing(layout.multiColumn() ? spacing : 0);
+        design.setColumnWidth(layout.multiColumn()
+                ? Math.max(1, (printable
+                        - (layout.columnCount() - 1) * spacing)
+                        / layout.columnCount())
+                : printable);
+        design.setPrintOrder("HORIZONTAL".equals(layout.printOrder())
+                ? PrintOrderEnum.HORIZONTAL
+                : PrintOrderEnum.VERTICAL);
+        design.setTitleNewPage(layout.titleNewPage());
     }
 
     private void addStyles(JasperDesign design,
@@ -580,6 +603,50 @@ public final class JasperDesignCompiler {
         };
     }
 
+    /**
+     * IR aggregate name to the Jasper calculation adopted for it:
+     * DISTINCT_COUNT/STDDEV/VARIANCE map to Jasper's native
+     * DISTINCT_COUNT/STANDARD_DEVIATION/VARIANCE (population
+     * variance/stddev, distinct non-null count); unknown names
+     * keep the caller's legacy default, the validator having
+     * already refused unknown authored values.
+     */
+    static CalculationEnum calculationEnum(String function,
+                                           CalculationEnum fallback) {
+        return switch (function == null ? "" : function) {
+            case "SUM" -> CalculationEnum.SUM;
+            case "COUNT" -> CalculationEnum.COUNT;
+            case "AVERAGE" -> CalculationEnum.AVERAGE;
+            case "MIN" -> CalculationEnum.LOWEST;
+            case "MAX" -> CalculationEnum.HIGHEST;
+            case "DISTINCT_COUNT" -> CalculationEnum.DISTINCT_COUNT;
+            case "STDDEV" -> CalculationEnum.STANDARD_DEVIATION;
+            case "VARIANCE" -> CalculationEnum.VARIANCE;
+            default -> fallback;
+        };
+    }
+
+    /**
+     * Initial value for one aggregate variable. SUM / COUNT /
+     * DISTINCT_COUNT of nothing print 0; AVERAGE / MIN / MAX /
+     * STDDEV / VARIANCE of nothing print blank (no observation
+     * is not zero, ReportAggregateMath). Seeding every variable
+     * with ZERO broke the second rule on zero rows: the
+     * calculator never increments, so VARIANCE/STDDEV printed
+     * a fabricated 0, while all-null rows printed blank
+     * (QA đội D F-P1, 2026-12-29). Blank aggregates therefore
+     * start null; the calculator replaces it on first value.
+     */
+    private void setAggregateInitial(
+            JRDesignVariable variable, String function) {
+        if (ReportAggregateMath.isAggregate(function)
+                && !ReportAggregateMath.zeroWhenEmpty(function)) {
+            return;
+        }
+        variable.setInitialValueExpression(
+                expression("java.math.BigDecimal.ZERO"));
+    }
+
     private void addSortFields(JasperDesign design,
                                Map<String, Object> definition,
                                Map<String, Object> dataset)
@@ -636,14 +703,22 @@ public final class JasperDesignCompiler {
             }
             JRDesignParameter jr = new JRDesignParameter();
             jr.setName(str(parameter.get("key")));
-            jr.setValueClass(switch (str(parameter.get("type")) == null
-                    ? "STRING" : str(parameter.get("type"))) {
-                case "NUMBER" -> BigDecimal.class;
-                case "BOOLEAN" -> Boolean.class;
-                case "DATE" -> java.time.LocalDate.class;
-                case "DATETIME" -> java.time.LocalDateTime.class;
-                default -> String.class;
-            });
+            // Multi-select and DATE_RANGE bind a List value.
+            jr.setValueClass(Boolean.TRUE.equals(
+                    parameter.get("multiValue"))
+                    || "DATE_RANGE".equals(
+                            str(parameter.get("type")))
+                    ? java.util.List.class
+                    : switch (str(parameter.get("type")) == null
+                            ? "STRING"
+                            : str(parameter.get("type"))) {
+                        case "NUMBER" -> BigDecimal.class;
+                        case "BOOLEAN" -> Boolean.class;
+                        case "DATE" -> java.time.LocalDate.class;
+                        case "DATETIME" ->
+                                java.time.LocalDateTime.class;
+                        default -> String.class;
+                    });
             design.addParameter(jr);
         }
     }
@@ -830,17 +905,11 @@ public final class JasperDesignCompiler {
             JRDesignVariable jr = new JRDesignVariable();
             jr.setName(str(variable.get("key")));
             jr.setValueClass(BigDecimal.class);
-            jr.setCalculation(switch (str(variable.get("calculation")) == null
-                    ? "NONE" : str(variable.get("calculation"))) {
-                case "SUM" -> CalculationEnum.SUM;
-                case "COUNT" -> CalculationEnum.COUNT;
-                case "AVERAGE" -> CalculationEnum.AVERAGE;
-                case "MIN" -> CalculationEnum.LOWEST;
-                case "MAX" -> CalculationEnum.HIGHEST;
-                default -> CalculationEnum.NOTHING;
-            });
+            jr.setCalculation(calculationEnum(str(variable.get("calculation")),
+                        CalculationEnum.NOTHING));
             jr.setExpression(expression(compileExpr(map(variable.get("expression")))));
-            jr.setInitialValueExpression(expression("java.math.BigDecimal.ZERO"));
+            setAggregateInitial(jr,
+                    str(variable.get("calculation")));
             switch (str(variable.get("resetScope")) == null
                     ? "REPORT" : str(variable.get("resetScope"))) {
                 case "PAGE" -> jr.setResetType(ResetTypeEnum.PAGE);
@@ -1313,6 +1382,144 @@ public final class JasperDesignCompiler {
         }
     }
 
+    /** Apply authored rotation to one emitted element. */
+    private JRDesignElement rotated(Ctx ctx,
+            Map<String, Object> element, JRDesignElement emitted,
+            int rotationDeg) {
+        if (rotationDeg == 90 || rotationDeg == 270) {
+            RotationEnum rotation = rotationDeg == 90
+                    ? RotationEnum.RIGHT : RotationEnum.LEFT;
+            if (emitted instanceof JRDesignTextElement text) {
+                text.setRotation(rotation);
+                return emitted;
+            }
+            if (emitted instanceof JRDesignImage image) {
+                image.setRotation(rotation);
+                return emitted;
+            }
+            // Graphic element: rotate the frame about its centre
+            // (swap width/height), the print-truth equivalent.
+            int cx = emitted.getX() + emitted.getWidth() / 2;
+            int cy = emitted.getY() + emitted.getHeight() / 2;
+            int w = emitted.getHeight();
+            int h = emitted.getWidth();
+            emitted.setX(cx - w / 2);
+            emitted.setY(cy - h / 2);
+            emitted.setWidth(Math.max(1, w));
+            emitted.setHeight(Math.max(1, h));
+            return emitted;
+        }
+        // -45 degrees: raster replacement, same frame/key/style.
+        Map<String, Object> style = styleOf(ctx, element);
+        String family = str(style.get("fontFamily"));
+        float size = style.get("fontSizePt") instanceof Number n
+                ? n.floatValue() : 10f;
+        boolean bold = Boolean.TRUE.equals(style.get("bold"));
+        boolean italic = Boolean.TRUE.equals(style.get("italic"));
+        String color = str(style.get("color"));
+        String align = str(element.get("align")) != null
+                ? str(element.get("align")) : str(style.get("align"));
+        String expressionText;
+        if (emitted instanceof JRDesignTextField field
+                && field.getExpression() != null) {
+            String pattern = field.getPattern();
+            expressionText = DOMAIN + "ReportRotatedText.renderText("
+                    + field.getExpression().getText() + ", "
+                    + (pattern == null ? "null"
+                            : literal(pattern))
+                    + ", " + rotationDeg + ", "
+                    + emitted.getWidth() + ", "
+                    + emitted.getHeight() + ", "
+                    + literal(family == null ? "" : family)
+                    + ", " + size + "f, " + bold + ", " + italic
+                    + ", " + literal(color == null ? "" : color)
+                    + ", " + literal(align == null ? "LEFT" : align)
+                    + ")";
+        } else if (emitted instanceof JRDesignStaticText text) {
+            expressionText = DOMAIN + "ReportRotatedText.renderText("
+                    + literal(text.getText() == null ? ""
+                            : text.getText())
+                    + ", null, " + rotationDeg + ", "
+                    + emitted.getWidth() + ", "
+                    + emitted.getHeight() + ", "
+                    + literal(family == null ? "" : family)
+                    + ", " + size + "f, " + bold + ", " + italic
+                    + ", " + literal(color == null ? "" : color)
+                    + ", " + literal(align == null ? "LEFT" : align)
+                    + ")";
+        } else if (emitted instanceof JRDesignImage image
+                && image.getExpression() != null) {
+            expressionText = DOMAIN + "ReportRotatedText.rotateImage("
+                    + image.getExpression().getText() + ", "
+                    + rotationDeg + ", " + emitted.getWidth()
+                    + ", " + emitted.getHeight() + ")";
+        } else {
+            String kind = "LINE".equals(str(element.get("type")))
+                    ? "LINE"
+                    : str(element.get("shapeKind")) == null
+                            ? "RECTANGLE"
+                            : str(element.get("shapeKind"));
+            expressionText = DOMAIN + "ReportRotatedText.renderShape("
+                    + literal(kind) + ", " + rotationDeg + ", "
+                    + emitted.getWidth() + ", "
+                    + emitted.getHeight() + ", "
+                    + literal(color == null ? "" : color) + ")";
+        }
+        JRDesignImage raster = new JRDesignImage(ctx.design());
+        raster.setExpression(expression(expressionText));
+        raster.setScaleImage(
+                net.sf.jasperreports.engine.type.ScaleImageEnum
+                        .FILL_FRAME);
+        raster.setOnErrorType(OnErrorTypeEnum.BLANK);
+        // The raster canvas is the rotated bounding box about
+        // the frame centre (ReportRotatedText.bounds*Pt), so
+        // the image element takes that box too; keeping the
+        // unrotated frame clipped the rotated content
+        // (F-ROT45-CLIP). Centre stays the authored centre,
+        // matching the canvas CSS transform.
+        int boundsWidth = ReportRotatedText.boundsWidthPt(
+                emitted.getWidth(), emitted.getHeight(),
+                rotationDeg);
+        int boundsHeight = ReportRotatedText.boundsHeightPt(
+                emitted.getWidth(), emitted.getHeight(),
+                rotationDeg);
+        raster.setX(emitted.getX()
+                - (boundsWidth - emitted.getWidth()) / 2);
+        raster.setY(emitted.getY()
+                - (boundsHeight - emitted.getHeight()) / 2);
+        raster.setWidth(boundsWidth);
+        raster.setHeight(boundsHeight);
+        raster.setStyleNameReference(
+                emitted.getStyleNameReference());
+        raster.setKey(emitted.getKey());
+        if (emitted.getPrintWhenExpression() != null) {
+            raster.setPrintWhenExpression(
+                    emitted.getPrintWhenExpression());
+        }
+        if (emitted instanceof JRDesignTextField field
+                && field.getAnchorNameExpression() != null) {
+            raster.setAnchorNameExpression(
+                    field.getAnchorNameExpression());
+            raster.setBookmarkLevel(field.getBookmarkLevel());
+        }
+        return raster;
+    }
+
+    private Map<String, Object> styleOf(Ctx ctx,
+            Map<String, Object> element) {
+        String styleKey = str(element.get("styleKey"));
+        if (styleKey == null) {
+            return Map.of();
+        }
+        for (Map<String, Object> style
+                : list(ctx.definition().get("styles"))) {
+            if (styleKey.equals(str(style.get("key")))) {
+                return style;
+            }
+        }
+        return Map.of();
+    }
+
     private void addElement(Ctx ctx,
                             java.util.function.Consumer<JRDesignElement> group,
                             Map<String, Object> element) {
@@ -1358,6 +1565,20 @@ public final class JasperDesignCompiler {
                 }
                 inner.accept(emitted);
             };
+        }
+        // Element rotation (lane D): 90/270 lower to the native
+        // JasperReports RotationEnum on text/image (RIGHT =
+        // 90 clockwise, LEFT = 270 clockwise); graphic elements
+        // rotate their geometry. -45 has no native enum, so the
+        // emitted element is replaced by a raster of the same
+        // frame (ReportRotatedText), matching canvas/Pageless.
+        int rotationDeg = ReportRotatedText.degreesOf(
+                element.get("rotationDeg"));
+        if (rotationDeg != 0) {
+            java.util.function.Consumer<JRDesignElement> inner =
+                    group;
+            group = emitted -> inner.accept(
+                    rotated(ctx, element, emitted, rotationDeg));
         }
         String type = str(element.get("type"));
         int x = pt(lengthMm(map(element.get("x"))));
@@ -1574,7 +1795,10 @@ public final class JasperDesignCompiler {
                         DOMAIN + "ReportBarcodeRenderer.render("
                                 + compileExpr(map(element.get("expression")))
                                 + ", \"" + symbology + "\", " + showText + ")",
+                        // 2D codes keep square modules; stretching
+                        // them to the frame makes them unscannable.
                         "QR".equals(symbology)
+                                || "DATAMATRIX".equals(symbology)
                                 ? ScaleImageEnum.RETAIN_SHAPE
                                 : ScaleImageEnum.FILL_FRAME));
             }
@@ -1797,13 +2021,18 @@ public final class JasperDesignCompiler {
             case "SCATTER" -> ChartTypeEnum.SCATTER;
             case "TIME_SERIES" -> ChartTypeEnum.TIMESERIES;
             case "PIE", "DOUGHNUT" -> ChartTypeEnum.PIE;
+            case "PIE_3D" -> ChartTypeEnum.PIE3D;
             case "COLUMN", "BAR" -> ChartTypeEnum.BAR;
+            case "COLUMN_3D", "BAR_3D" -> ChartTypeEnum.BAR3D;
+            case "GANTT" -> ChartTypeEnum.GANTT;
             default -> throw new IllegalArgumentException(
                     "REPORT_CHART_TYPE: " + chartType);
         };
         JRDesignChart jr = newChart(ctx, element, jrType, x, y, width, height, style);
-        if (jrType == ChartTypeEnum.BAR && jr.getPlot() != null) {
+        if ((jrType == ChartTypeEnum.BAR
+                || jrType == ChartTypeEnum.BAR3D) && jr.getPlot() != null) {
             jr.getPlot().setOrientation("BAR".equals(chartType)
+                    || "BAR_3D".equals(chartType)
                     ? PlotOrientationEnum.HORIZONTAL
                     : PlotOrientationEnum.VERTICAL);
         }
@@ -1811,6 +2040,7 @@ public final class JasperDesignCompiler {
         jr.setShowLegend(chart.get("showLegend") instanceof Boolean b
                 ? b
                 : "PIE".equals(chartType)
+                        || "PIE_3D".equals(chartType)
                         || "DOUGHNUT".equals(chartType)
                         || chart.get("seriesExpression") != null);
         if (str(chart.get("legendPosition")) != null) {
@@ -1878,7 +2108,11 @@ public final class JasperDesignCompiler {
                         {"__series", "java.lang.String"},
                         {"__x", "java.math.BigDecimal"},
                         {"__y", "java.math.BigDecimal"},
-                        {"__date", "java.util.Date"}}) {
+                        {"__date", "java.util.Date"},
+                        {"__task", "java.lang.String"},
+                        {"__start", "java.util.Date"},
+                        {"__end", "java.util.Date"},
+                        {"__progress", "java.lang.Double"}}) {
                     JRDesignField f = new JRDesignField();
                     f.setName(extra[0]);
                     f.setValueClassName(extra[1]);
@@ -1897,7 +2131,26 @@ public final class JasperDesignCompiler {
                 expression("$P{__chartdata_" + key + "}"));
         String category = "$F{__category}";
         String value = "$F{__value}";
-        if (jrType == ChartTypeEnum.PIE) {
+        if ("GANTT".equals(chartType)) {
+            JRDesignGanttDataset dataset = new JRDesignGanttDataset(null);
+            aggregateDataset(dataset);
+            dataset.setDatasetRun(run);
+            JRDesignGanttSeries series = new JRDesignGanttSeries();
+            series.setSeriesExpression(expression("$F{__series}"));
+            series.setTaskExpression(expression("$F{__task}"));
+            // JasperReports Gantt fill builds a JFreeChart Task per
+            // subtask; without a subtask expression it passes a
+            // null description and the fill dies. One row is one
+            // task here, so the subtask is the task itself.
+            series.setSubtaskExpression(expression("$F{__task}"));
+            series.setStartDateExpression(expression("$F{__start}"));
+            series.setEndDateExpression(expression("$F{__end}"));
+            series.setPercentExpression(expression("$F{__progress}"));
+            series.setLabelExpression(expression("$F{__task}"));
+            dataset.addGanttSeries(series);
+            jr.setDataset(dataset);
+        } else if (jrType == ChartTypeEnum.PIE
+                || jrType == ChartTypeEnum.PIE3D) {
             JRDesignPieDataset dataset = new JRDesignPieDataset(null);
             aggregateDataset(dataset);
             dataset.setDatasetRun(run);
@@ -2225,14 +2478,8 @@ public final class JasperDesignCompiler {
             JRDesignCrosstabMeasure measure = new JRDesignCrosstabMeasure();
             measure.setName("value");
             measure.setValueClassName(BigDecimal.class.getName());
-            measure.setCalculation(switch (str(matrix.get("aggregation")) == null
-                    ? "SUM" : str(matrix.get("aggregation"))) {
-                case "COUNT" -> CalculationEnum.COUNT;
-                case "AVERAGE" -> CalculationEnum.AVERAGE;
-                case "MIN" -> CalculationEnum.LOWEST;
-                case "MAX" -> CalculationEnum.HIGHEST;
-                default -> CalculationEnum.SUM;
-            });
+            measure.setCalculation(calculationEnum(str(matrix.get("aggregation")),
+                    CalculationEnum.SUM));
             measure.setValueExpression(expression(
                     compileExpr(map(matrix.get("valueExpression")))));
             crosstab.addMeasure(measure);
@@ -3697,15 +3944,9 @@ public final class JasperDesignCompiler {
         JRDesignVariable variable = new JRDesignVariable();
         variable.setName(name);
         variable.setValueClass(BigDecimal.class);
-        variable.setCalculation(switch (function == null ? "SUM" : function) {
-            case "COUNT" -> CalculationEnum.COUNT;
-            case "AVERAGE" -> CalculationEnum.AVERAGE;
-            case "MIN" -> CalculationEnum.LOWEST;
-            case "MAX" -> CalculationEnum.HIGHEST;
-            default -> CalculationEnum.SUM;
-        });
+        variable.setCalculation(calculationEnum(function, CalculationEnum.SUM));
         variable.setExpression(expression(argument));
-        variable.setInitialValueExpression(expression("java.math.BigDecimal.ZERO"));
+        setAggregateInitial(variable, function);
         if (resetGroupKey != null
                 && ctx.design().getGroupsMap().containsKey(resetGroupKey)) {
             variable.setResetType(ResetTypeEnum.GROUP);
@@ -4348,10 +4589,11 @@ public final class JasperDesignCompiler {
     }
 
     /**
-     * SUM/COUNT over an all-null group (empty master-detail master)
-     * evaluates to null in Jasper and prints a blank subtotal cell;
-     * a money/count total of nothing is 0. AVERAGE/MIN/MAX keep
-     * blank: no observation is not zero.
+     * SUM/COUNT/DISTINCT_COUNT over an all-null group (empty
+     * master-detail master) evaluates to null in Jasper and prints
+     * a blank subtotal cell; a money/count total of nothing is 0.
+     * AVERAGE/MIN/MAX/STDDEV/VARIANCE keep blank: no observation
+     * is not zero.
      */
     private String coalesceAggregate(Ctx ctx,
                                      Map<String, Object> expr,
@@ -4365,7 +4607,7 @@ public final class JasperDesignCompiler {
         } else if ("FUNCTION".equals(str(expr.get("kind")))) {
             calculation = str(expr.get("function"));
         }
-        if ("SUM".equals(calculation) || "COUNT".equals(calculation)) {
+        if (ReportAggregateMath.zeroWhenEmpty(calculation)) {
             return DOMAIN + "ReportMath.coalesce(" + compiled
                     + ", java.math.BigDecimal.ZERO)";
         }
@@ -4596,13 +4838,7 @@ public final class JasperDesignCompiler {
                     new JRDesignCrosstabMeasure();
             measure.setName("measure");
             measure.setValueClassName(BigDecimal.class.getName());
-            measure.setCalculation(switch (aggregation) {
-                case "COUNT" -> CalculationEnum.COUNT;
-                case "AVERAGE" -> CalculationEnum.AVERAGE;
-                case "MIN" -> CalculationEnum.LOWEST;
-                case "MAX" -> CalculationEnum.HIGHEST;
-                default -> CalculationEnum.SUM;
-            });
+            measure.setCalculation(calculationEnum(aggregation, CalculationEnum.SUM));
             measure.setValueExpression(expression(
                     "COUNT".equals(aggregation)
                             ? "java.math.BigDecimal.ONE"
@@ -5555,19 +5791,11 @@ public final class JasperDesignCompiler {
         JRDesignVariable jr = new JRDesignVariable();
         jr.setName(str(variable.get("key")));
         jr.setValueClass(BigDecimal.class);
-        jr.setCalculation(switch (str(variable.get("calculation"))
-                == null ? "NONE" : str(variable.get("calculation"))) {
-            case "SUM" -> CalculationEnum.SUM;
-            case "COUNT" -> CalculationEnum.COUNT;
-            case "AVERAGE" -> CalculationEnum.AVERAGE;
-            case "MIN" -> CalculationEnum.LOWEST;
-            case "MAX" -> CalculationEnum.HIGHEST;
-            default -> CalculationEnum.NOTHING;
-        });
+        jr.setCalculation(calculationEnum(str(variable.get("calculation")),
+                CalculationEnum.NOTHING));
         jr.setExpression(expression(
                 compileExpr(map(variable.get("expression")))));
-        jr.setInitialValueExpression(
-                expression("java.math.BigDecimal.ZERO"));
+        setAggregateInitial(jr, str(variable.get("calculation")));
         switch (str(variable.get("resetScope")) == null
                 ? "REPORT" : str(variable.get("resetScope"))) {
             case "PAGE" -> jr.setResetType(ResetTypeEnum.PAGE);
@@ -5829,17 +6057,9 @@ public final class JasperDesignCompiler {
         JRDesignVariable variable = new JRDesignVariable();
         variable.setName(name);
         variable.setValueClass(BigDecimal.class);
-        variable.setCalculation(switch (function == null
-                ? "SUM" : function) {
-            case "COUNT" -> CalculationEnum.COUNT;
-            case "AVERAGE" -> CalculationEnum.AVERAGE;
-            case "MIN" -> CalculationEnum.LOWEST;
-            case "MAX" -> CalculationEnum.HIGHEST;
-            default -> CalculationEnum.SUM;
-        });
+        variable.setCalculation(calculationEnum(function, CalculationEnum.SUM));
         variable.setExpression(expression(argument));
-        variable.setInitialValueExpression(
-                expression("java.math.BigDecimal.ZERO"));
+        setAggregateInitial(variable, function);
         if (resetGroupKey != null
                 && nativeDataset.getGroupsMap()
                         .containsKey(resetGroupKey)) {
