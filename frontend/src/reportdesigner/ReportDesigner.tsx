@@ -46,7 +46,7 @@ import {
   subtotalLabelText,
   setDynamicColumn, setGroupDisplayMode, setGroups,
   setPermissionGroups, setStaticImage, snapRect,
-  updateBand, updateElement,
+  uniqueKey, updateBand, updateElement,
   validateLocal, type Aggregate, type ElementRef, type Guide,
   type LocalIssue, type ResizeHandle, type TemplateKey,
 } from "./designerModel";
@@ -6891,10 +6891,12 @@ export default function ReportDesigner({
                     icon={<PlusOutlined aria-hidden />}
                     onClick={() => {
                       const children = primary.container?.children ?? [];
-                      let n = children.length + 1;
-                      while (children.some((c) => c.key === "child" + n)) n += 1;
                       patchPrimary({ container: { children: [...children, {
-                        key: "child" + n, type: "TEXT" as const,
+                        // Unique in the whole definition, not only
+                        // among siblings: another container may
+                        // already hold childN (B2 duplicate identity).
+                        key: uniqueKey(value, `child${children.length + 1}`),
+                        type: "TEXT" as const,
                         text: t('reportDesigner.content'), x: mm(4),
                         y: mm(4 + children.length * 9),
                         width: mm(80), height: mm(8),
@@ -6906,10 +6908,9 @@ export default function ReportDesigner({
                     icon={<PlusOutlined aria-hidden />}
                     onClick={() => {
                       const children = primary.container?.children ?? [];
-                      let n = children.length + 1;
-                      while (children.some((c) => c.key === "child" + n)) n += 1;
                       patchPrimary({ container: { children: [...children, {
-                        key: "child" + n, type: "FIELD" as const,
+                        key: uniqueKey(value, `child${children.length + 1}`),
+                        type: "FIELD" as const,
                         expression: { kind: "FIELD" as const,
                           ref: value.dataset.fields[0]?.key ?? "" },
                         x: mm(4), y: mm(4 + children.length * 9),

@@ -524,7 +524,7 @@ public final class ReportDatasetResolver {
                 ReportGroupMerge.sortedRows(definition, rows),
                 resolvedTotal, truncated,
                 List.copyOf(allMasked),
-                allFields.stream().map(DatasetField::key).toList(),
+                fieldKeys(allFields, dataset),
                 "real");
     }
 
@@ -605,6 +605,33 @@ public final class ReportDatasetResolver {
             }
         }
         return out;
+    }
+
+    /** Prefixed {@code name__field} keys of every named
+     *  secondary dataset, for fieldKeys/sample parity with the
+     *  rows injectSecondary produces. */
+    private List<DatasetField> secondaryFields(
+            Map<String, Object> dataset) {
+        List<DatasetField> out = new ArrayList<>();
+        for (Map<String, Object> secondary
+                : listOfMaps(dataset.get("secondaryDatasets"))) {
+            String name = String.valueOf(secondary.get("name"));
+            for (DatasetField field : datasetFields(secondary)) {
+                String prefixed = name + "__" + field.key();
+                out.add(new DatasetField(prefixed, prefixed,
+                        field.type(), field.declaredSensitive()));
+            }
+        }
+        return out;
+    }
+
+    private List<String> fieldKeys(List<DatasetField> allFields,
+                                   Map<String, Object> dataset) {
+        List<String> keys = new ArrayList<>(allFields.stream()
+                .map(DatasetField::key).toList());
+        secondaryFields(dataset).forEach(
+                field -> keys.add(field.key()));
+        return List.copyOf(keys);
     }
 
     /**
@@ -723,6 +750,11 @@ public final class ReportDatasetResolver {
                         catalogFields, masked, refCache));
             }
         }
+        // Named secondary header fields bind in Pageless too
+        // (READ fence, same masking as the main dataset);
+        // without this header__* renders blank only here.
+        rows = injectSecondary(actor, dataset, rows,
+                Operation.READ, allMasked, new LinkedHashMap<>());
         Map<String, Object> totals = Map.of();
         boolean totalsTruncated = false;
         if (request.includeTotals()) {
@@ -743,7 +775,7 @@ public final class ReportDatasetResolver {
                 page.nextCursor() != null);
         return new PageResult(rows, page.nextCursor(),
                 page.totalCount(), List.copyOf(allMasked),
-                allFields.stream().map(DatasetField::key).toList(),
+                fieldKeys(allFields, dataset),
                 totals, totalsTruncated, "real",
                 ReportGroupMerge.groupMetadata(definition));
     }
@@ -1752,8 +1784,9 @@ public final class ReportDatasetResolver {
                            int cap) {
         Map<String, Object> dataset = dataset(definition);
         List<DatasetField> header = datasetFields(dataset);
-        List<DatasetField> fields = allFields(header,
-                detailSpec(dataset, header));
+        List<DatasetField> fields = new ArrayList<>(
+                allFields(header, detailSpec(dataset, header)));
+        fields.addAll(secondaryFields(dataset));
         List<Map<String, Object>> input = clientRows == null
                 ? List.of() : clientRows;
         if (input.size() > cap) {

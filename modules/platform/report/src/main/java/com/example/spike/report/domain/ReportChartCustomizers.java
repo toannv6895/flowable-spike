@@ -46,17 +46,50 @@ public final class ReportChartCustomizers {
                 ring.setDefaultSectionOutlinePaint(Color.WHITE);
                 ring.setDefaultSectionOutlineStroke(new BasicStroke(1.5f));
                 if (pie.getDataset() != null) {
+                    // B4: authored series colours win; the pie
+                    // paints are only the fallback (the compiler
+                    // stamps ux28.seriesColors for every chart,
+                    // but Doughnut replaces LabelsColors).
+                    java.util.List<Color> paints =
+                            seriesPaints(jrChart);
+                    int i = 0;
                     for (Object key : pie.getDataset().getKeys()) {
-                        java.awt.Paint paint = pie.getSectionPaint(
-                                (Comparable<?>) key);
+                        java.awt.Paint paint = i < paints.size()
+                                ? paints.get(i)
+                                : pie.getSectionPaint(
+                                        (Comparable<?>) key);
                         if (paint != null) {
                             ring.setSectionPaint((Comparable<?>) key, paint);
                         }
+                        i++;
                     }
+                }
+                if ("true".equals(jrChart.getPropertiesMap()
+                        .getProperty("ux28.showDataLabels"))) {
+                    ring.setLabelGenerator(
+                            new StandardPieSectionLabelGenerator(
+                                    "{0}: {1}"));
                 }
                 swapPlot(chart, pie, ring);
             }
         }
+    }
+
+    /** Authored series colours stamped by the compiler. */
+    static java.util.List<Color> seriesPaints(JRChart jrChart) {
+        String colors = jrChart.getPropertiesMap()
+                .getProperty("ux28.seriesColors");
+        java.util.List<Color> paints = new java.util.ArrayList<>();
+        if (colors != null) {
+            for (String hex : colors.split(",")) {
+                try {
+                    paints.add(Color.decode(hex.trim()));
+                } catch (NumberFormatException ignored) {
+                    // schema fences hex; skip a bad entry
+                }
+            }
+        }
+        return paints;
     }
 
     /**
@@ -134,18 +167,7 @@ public final class ReportChartCustomizers {
             boolean labels = "true".equals(
                     jrChart.getPropertiesMap()
                             .getProperty("ux28.showDataLabels"));
-            String colors = jrChart.getPropertiesMap()
-                    .getProperty("ux28.seriesColors");
-            java.util.List<Color> paints = new java.util.ArrayList<>();
-            if (colors != null) {
-                for (String hex : colors.split(",")) {
-                    try {
-                        paints.add(Color.decode(hex.trim()));
-                    } catch (NumberFormatException ignored) {
-                        // schema fences hex; skip a bad entry
-                    }
-                }
-            }
+            java.util.List<Color> paints = seriesPaints(jrChart);
             if (chart.getPlot() instanceof CategoryPlot plot) {
                 plot.getDomainAxis().setTickLabelFont(
                         new Font("DejaVu Sans", Font.PLAIN, 7));

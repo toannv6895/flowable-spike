@@ -2301,13 +2301,25 @@ public final class JasperReportRenderer {
                                 .map(m -> (java.util.Map<String, Object>) m)
                                 .toList()
                         : java.util.List.of();
+        java.util.Map<String, String> groupDirections =
+                new java.util.HashMap<>();
+        for (java.util.Map<String, Object> sort : sorts) {
+            groupDirections.putIfAbsent(
+                    String.valueOf(sort.get("field")),
+                    String.valueOf(sort.get("direction")));
+        }
         out.sort((a, b) -> {
             for (java.util.Map<String, Object> group : groups) {
                 int cmp = compareValues(
                         a.get(String.valueOf(group.get("field"))),
                         b.get(String.valueOf(group.get("field"))));
                 if (cmp != 0) {
-                    return cmp;
+                    // B4: group direction is authorable; the
+                    // group loop must honour DESC instead of
+                    // returning ASC before the sort loop runs.
+                    return "DESC".equals(groupDirections.get(
+                            String.valueOf(group.get("field"))))
+                            ? -cmp : cmp;
                 }
             }
             for (java.util.Map<String, Object> sort : sorts) {
@@ -3230,7 +3242,14 @@ public final class JasperReportRenderer {
             if (!categoryOrder.contains(label)) {
                 categoryOrder.add(label);
             }
-            String key = label + "\u0001" + series;
+            // B4: pie/doughnut have no series dimension in the
+            // Jasper dataset; aggregating per series produced
+            // duplicate pie keys and crashed the fill when a
+            // series expression was authored. Sum by category.
+            boolean pieLike = "PIE".equals(chartType)
+                    || "DOUGHNUT".equals(chartType);
+            String key = pieLike ? label
+                    : label + "\u0001" + series;
             Map<String, Object> point = points.get(key);
             if (point == null) {
                 point = new java.util.LinkedHashMap<>();

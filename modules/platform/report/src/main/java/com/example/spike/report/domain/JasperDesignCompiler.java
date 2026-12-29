@@ -1922,6 +1922,9 @@ public final class JasperDesignCompiler {
             series.setLabelExpression(expression("$F{__series}"));
             dataset.addXySeries(series);
             jr.setDataset(dataset);
+            // B4: series colours/labels must reach XY plots too.
+            jr.setCustomizerClass(DOMAIN
+                    + "ReportChartCustomizers$LabelsColors");
         } else if ("TIME_SERIES".equals(chartType)) {
             JRDesignTimeSeriesDataset dataset =
                     new JRDesignTimeSeriesDataset(null);
@@ -1935,6 +1938,9 @@ public final class JasperDesignCompiler {
             series.setLabelExpression(expression("$F{__series}"));
             dataset.addTimeSeries(series);
             jr.setDataset(dataset);
+            // B4: series colours/labels must reach XY plots too.
+            jr.setCustomizerClass(DOMAIN
+                    + "ReportChartCustomizers$LabelsColors");
         } else {
             JRDesignCategoryDataset dataset = categoryDataset(
                     category, value,
