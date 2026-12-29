@@ -50,16 +50,19 @@ public class DesignRegistryService {
     private final DesignAppRepository apps;
     private final DesignModelRepository models;
     private final DesignPackageRepository packages;
+    private final ReportDesignModelGuard reportGuard;
     private final tools.jackson.databind.ObjectMapper objectMapper =
             new tools.jackson.databind.ObjectMapper();
 
     public DesignRegistryService(DesignWorkspaceRepository workspaces, DesignAppRepository apps,
                                  DesignModelRepository models,
-                                 DesignPackageRepository packages) {
+                                 DesignPackageRepository packages,
+                                 ReportDesignModelGuard reportGuard) {
         this.workspaces = workspaces;
         this.apps = apps;
         this.models = models;
         this.packages = packages;
+        this.reportGuard = reportGuard;
         seedSamples();
     }
 
@@ -219,6 +222,14 @@ public class DesignRegistryService {
         requireLength(DesignFields.CONTENT,
                 text(body, DesignFields.CONTENT, null),
                 MAX_CONTENT_LENGTH);
+        // Vòng 9: a report definition saved straight through the
+        // registry must pass the same parameter-default gate as
+        // validate/draft/render, before any version bump. Only
+        // report models are judged; other types keep their
+        // owning-module validation.
+        if (ModelTypes.REPORT.equals(type)) {
+            reportGuard.requireValidRegistryBody(body);
+        }
         int currentVersion = previous.map(e -> e.getVersion()).orElse(0);
         // Overwrite protection is not opt-in (style guide 7.5): updating
         // an existing model requires the version the caller loaded.

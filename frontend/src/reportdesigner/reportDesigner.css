@@ -2057,7 +2057,17 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
    panel never covers the page edge and horizontal scroll can
    reach both sheet edges. */
 .rd-canvas { display: flex; flex-direction: column;
-  align-items: safe center; }
+  align-items: safe center;
+  /* Vong 9: explicit scroll cue — at manual 160% the sheet is
+     wider than the canvas and the horizontal scrollbar is the
+     sign both sheet edges are reachable, not panel-covered. */
+  scrollbar-width: thin;
+  scrollbar-color: var(--ds-border-mid) transparent;
+  scrollbar-gutter: stable; }
+.rd-canvas::-webkit-scrollbar { width: 8px; height: 8px; }
+.rd-canvas::-webkit-scrollbar-thumb {
+  background: var(--ds-border-mid); border-radius: 999px; }
+.rd-canvas::-webkit-scrollbar-track { background: transparent; }
 /* 1280px: wrap 700 + margins must fit canvas 716 (minor vòng6:
    12px inline margins overflowed by exactly 8px). Safe-centre
    supplies the gutter on wide screens. */

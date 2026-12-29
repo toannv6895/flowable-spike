@@ -1801,7 +1801,7 @@ export function sampleValue(
 }
 
 /** Sample numbers follow field semantics (minor vòng6, partial
- *  vòng8): HR/Kho/26-column tables showed the same generic
+ *  vong8): HR/Kho/26-column tables showed the same generic
  *  12/8/25 integers in every decimal column. Index counts
  *  1,2,3…; coefficient/percent/workday/hour/weight/dimension
  *  read as decimals in their own range; stock in/out/on-hand
@@ -1926,6 +1926,23 @@ export function nextZoomStep(current: number, dir: 1 | -1): number {
   }
   return [...ZOOM_STEPS].reverse()
     .find((z) => z < current - 0.001) ?? ZOOM_STEPS[0];
+}
+
+/**
+ * Horizontal canvas scroll that centres the sheet after a
+ * manual zoom (vong 9 minor: zoom tay 160% ở 1366/1280 sheet
+ * wider than the canvas, right edge out of sight
+ * next to the properties panel). The panel never overlays the
+ * canvas — the sheet is clipped by the scrolling canvas and
+ * both edges stay reachable — so manual zoom centres the
+ * sheet in the canvas instead of leaving it pinned to the
+ * left edge with the right columns out of sight. No overflow
+ * means no scroll.
+ */
+export function centeredCanvasScrollLeft(
+  scrollWidth: number, clientWidth: number,
+): number {
+  return Math.max(0, Math.round((scrollWidth - clientWidth) / 2));
 }
 
 /** Evaluate an allowlisted AST expression against one entered
