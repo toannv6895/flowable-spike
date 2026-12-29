@@ -47,7 +47,7 @@ import {
   pickAmountWordsField, evalSampleRow, isQuantityLikeField,
   SYSTEM_FIELD_KEYS,
   nextZoomStep,
-  subtotalLabelText,
+  subtotalLabelText, footerLabelSpan,
   setDynamicColumn, setGroupDisplayMode, setGroups,
   setPermissionGroups, setStaticImage, snapRect,
   uniqueKey, uniqueKeyFrom, updateBand, updateElement, withChartType,
@@ -1387,9 +1387,8 @@ export default function ReportDesigner({
         const hasFooter = leaves.some((leaf) => leaf.column.footerExpression)
           && element.table?.footerMode !== "NONE";
         const footerLabel = element.table?.footerLabel;
-        const footerSpan = footerLabel?.text
-          ? Math.max(1, Math.min(leaves.length,
-              footerLabel.colSpan ?? 1)) : 0;
+        const footerSpan = footerLabelSpan(
+          leaves.map((leaf) => leaf.column), footerLabel);
         const groupRows = layout.spans.length
           ? Math.max(...layout.spans.map((span) => span.depth)) + 1 : 0;
         const pct = (widthMm: number) =>
@@ -5869,8 +5868,9 @@ export default function ReportDesigner({
                       footerLabel: e.target.value ? {
                         ...primary.table!.footerLabel,
                         text: e.target.value,
-                        colSpan: primary.table!.footerLabel?.colSpan
-                          ?? 1,
+                        ...(primary.table!.footerLabel?.colSpan
+                          != null ? { colSpan: primary.table!
+                            .footerLabel.colSpan } : {}),
                       } : undefined })} />
                 ))}
                 {primary.table.footerLabel?.text && (
@@ -5879,7 +5879,8 @@ export default function ReportDesigner({
                     min={1} max={Math.max(1, columns.length)} step={1}
                     disabled={locked}
                     aria-label={t("reportTable.footerLabelSpan")}
-                    value={primary.table.footerLabel.colSpan ?? 1}
+                    value={footerLabelSpan(columns,
+                      primary.table.footerLabel)}
                     onChange={(v) => patchTable({
                       footerLabel: {
                         ...primary.table!.footerLabel!,
@@ -5896,8 +5897,10 @@ export default function ReportDesigner({
                       groupFooterLabel: e.target.value ? {
                         ...primary.table!.groupFooterLabel,
                         text: e.target.value,
-                        colSpan: primary.table!.groupFooterLabel
-                          ?.colSpan ?? 1,
+                        ...(primary.table!.groupFooterLabel
+                          ?.colSpan != null ? { colSpan: primary
+                            .table!.groupFooterLabel.colSpan }
+                          : {}),
                       } : undefined })} />
                 ))}
                 {primary.table.groupFooterLabel?.text && (
@@ -5906,7 +5909,8 @@ export default function ReportDesigner({
                     min={1} max={Math.max(1, columns.length)} step={1}
                     disabled={locked}
                     aria-label={t("reportTable.footerLabelSpan")}
-                    value={primary.table.groupFooterLabel.colSpan ?? 1}
+                    value={footerLabelSpan(columns,
+                      primary.table.groupFooterLabel, true)}
                     onChange={(v) => patchTable({
                       groupFooterLabel: {
                         ...primary.table!.groupFooterLabel!,

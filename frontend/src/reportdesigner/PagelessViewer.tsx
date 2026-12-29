@@ -15,7 +15,8 @@ import {
 import {
   allDatasetFields, amountWordsVi, derivePagelessSections,
   effectiveGroupPageBreakPolicy, fillPlaceholders,
-  elementStyle, sampleValue, subtotalLabelText, validateLocal,
+  elementStyle, footerLabelSpan, sampleValue, subtotalLabelText,
+  validateLocal,
 } from "./designerModel";
 import {
   aggregateGroupDecimal, buildGroupRowPlan, displayModeOf,
@@ -1388,9 +1389,8 @@ export default function PagelessViewer({ value, parameters = {},
       (leaf) => leaf.column.groupFooterExpression)
       && table?.footerMode !== "NONE";
     const footerLabel = table?.footerLabel;
-    const footerSpan = footerLabel?.text
-      ? Math.max(1, Math.min(leaves.length,
-          footerLabel.colSpan ?? 1)) : 0;
+    const footerSpan = footerLabelSpan(
+      leaves.map((leaf) => leaf.column), footerLabel);
     const headerMode = table?.headerMode
       ?? (table?.repeatHeader === false ? "FIRST" : "REPEAT");
     const groupDepths = layout.spans.length

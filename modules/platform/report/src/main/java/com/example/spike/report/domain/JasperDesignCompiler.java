@@ -3639,9 +3639,10 @@ public final class JasperDesignCompiler {
         Map<String, Object> footerLabel = map(map(
                 tableElement.get("table")).get(groupFooter
                         ? "groupFooterLabel" : "footerLabel"));
-        int labelSpan = footerLabel != null
-                && footerLabel.get("colSpan") instanceof Number n
-                ? Math.min(n.intValue(), leaves.size()) : 0;
+        int labelSpan = footerLabelSpan(leaves, byKey,
+                footerLabel, groupFooter
+                        ? "groupFooterExpression"
+                        : "footerExpression");
         int height = rowHeight;
         // Subtotal label semantics: a bare generic label
         // ("Cộng" / "Subtotal") is indistinguishable from the
@@ -6504,6 +6505,35 @@ public final class JasperDesignCompiler {
         return cell;
     }
 
+    /** G2 P2 mirror of FE footerLabelSpan: authored colSpan
+     *  is exact; absent colSpan auto-spans leading columns
+     *  before the first total column (never trapped in the
+     *  narrow STT column splitting Cong), all columns when
+     *  no total, 1 when the first column is a total. Absent
+     *  label text spans 0. */
+    public static int footerLabelSpan(
+            java.util.List<ReportColumnLayout.Leaf> leaves,
+            Map<String, Map<String, Object>> byKey,
+            Map<String, Object> footerLabel, String totalProp) {
+        if (footerLabel == null || leaves.isEmpty()
+                || str(footerLabel.get("text")) == null
+                || str(footerLabel.get("text")).isBlank()) {
+            return 0;
+        }
+        if (footerLabel.get("colSpan") instanceof Number n) {
+            return Math.max(1, Math.min(leaves.size(),
+                    n.intValue()));
+        }
+        for (int i = 0; i < leaves.size(); i++) {
+            Map<String, Object> column =
+                    byKey.get(leaves.get(i).key());
+            if (column != null && column.get(totalProp) != null) {
+                return Math.max(1, i);
+            }
+        }
+        return leaves.size();
+    }
+
     private int nativeFooterRowHeight(Ctx ctx,
                                       Map<String, Object> table,
                                       boolean groupFooter,
@@ -7086,19 +7116,26 @@ public final class JasperDesignCompiler {
         // the maximum span.
         int grandSpan = hasFooter(table, "footerExpression")
                 && !"NONE".equals(footerMode(table))
-                && map(tableSpec.get("footerLabel")) != null
-                && map(tableSpec.get("footerLabel"))
-                        .get("colSpan") instanceof Number n
-                ? Math.max(0, n.intValue())
+                ? footerLabelSpan(parsed.result().leaves(),
+                        columnsByKey(parsed),
+                        map(tableSpec.get("footerLabel")),
+                        "footerExpression")
                 : ReportTableSemantics.pageTotal(table)
                         && ReportTableSemantics.carryOf(table)
                                 .get("pageTotal") instanceof Boolean
                         ? 1 : 0;
         int groupSpan = hasFooter(table, "groupFooterExpression")
-                && map(tableSpec.get("groupFooterLabel")) != null
-                && map(tableSpec.get("groupFooterLabel"))
-                        .get("colSpan") instanceof Number n
-                ? Math.max(0, n.intValue()) : 0;
+                ? footerLabelSpan(parsed.result().leaves(),
+                        columnsByKey(parsed),
+                        map(tableSpec.get("groupFooterLabel")),
+                        "groupFooterExpression")
+                : 0;
+        if (grandSpan == 0
+                && ReportTableSemantics.pageTotal(table)
+                && ReportTableSemantics.carryOf(table)
+                        .get("pageTotal") instanceof Boolean) {
+            grandSpan = 1;
+        }
         int labelSpan = Math.max(grandSpan, groupSpan);
         if (labelSpan > 0) {
             int labelEnd = Math.min(leafCount,

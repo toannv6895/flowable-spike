@@ -19,6 +19,7 @@ import {
   printableHeightMm,
   printableWidthMm,
   columnWidthMm,
+  lengthMm,
   ROTATABLE_TYPES,
   ROTATION_DEGREES,
   PAGE_MM,
@@ -38,10 +39,12 @@ import {
   type ReportStyle,
   type ReportVariable,
   type TableColumn,
+  type TableFooterLabel,
 } from "./reportTypes";
 import { intlLocale } from "../i18n";
 import {
-  contentProfileFromRows, solveTableLayout,
+  contentProfileFromRows, measureTextMm, solveTableLayout,
+  DEFAULT_CELL_PADDING_MM,
 } from "./columnLayout";
 import { validateGroupDisplay } from "./groupDisplay";
 import {
@@ -791,6 +794,57 @@ export function placementNotice(
         : toBandKey === "pageFooter" ? "PAGE_FOOTER"
         : toBandKey === "detail" ? "DETAIL" : undefined),
   };
+}
+
+/** G2 P2: footer label span. An authored colSpan is exact;
+ *  absent colSpan auto-spans every leading column before the
+ *  first total column, so "Cộng" / "Tổng cộng (Total):" is
+ *  never trapped in the narrow STT column splitting Cộn/g
+ *  (the old typing default stamped colSpan=1). No total
+ *  column: the label spans all columns. First column total:
+ *  1 (the validator refuses covering a total cell, so the
+ *  author must widen/move explicitly). Mirror of the server
+ *  JasperDesignCompiler/validator auto-span. */
+export function footerLabelSpan(
+  columns: TableColumn[],
+  label: TableFooterLabel | undefined,
+  groupFooter = false,
+): number {
+  if (!label?.text?.trim() || columns.length === 0) return 0;
+  if (label.colSpan != null) {
+    return Math.max(1, Math.min(columns.length,
+      Math.floor(label.colSpan)));
+  }
+  const firstTotal = columns.findIndex((c) => groupFooter
+    ? c.groupFooterExpression : c.footerExpression);
+  return firstTotal === -1 ? columns.length
+    : Math.max(1, firstTotal);
+}
+
+/** G2 P1: single unbreakable header tokens wider than their
+ *  column split mid-word in print (Q4.2025 -> Q4./2025,
+ *  Thuế -> Thu/ế). Word-boundary wrap cannot help; surface a
+ *  warning so the author widens the column or shrinks the
+ *  header font instead of discovering it in the PDF. */
+export function headerTokenWarnings(
+  columns: TableColumn[],
+): { columnKey: string; token: string; widthMm: number }[] {
+  const warnings: { columnKey: string; token: string;
+    widthMm: number }[] = [];
+  for (const column of columns) {
+    if (column.visible === false) continue;
+    const available = lengthMm(column.width)
+      - DEFAULT_CELL_PADDING_MM - 0.8;
+    for (const token of (column.label ?? "").normalize("NFC")
+      .split(/\s+/).filter(Boolean)) {
+      if (measureTextMm(token, true, 9) > available) {
+        warnings.push({ columnKey: column.key, token,
+          widthMm: lengthMm(column.width) });
+        break;
+      }
+    }
+  }
+  return warnings;
 }
 
 export function addElement(
@@ -3727,6 +3781,20 @@ export function validateLocal(
   // codes, no field anywhere) need no source; mirror of the
   // server ReportLiteralOnly predicate. Anything data-bound
   // keeps both hard errors.
+  for (const band of def.bands) {
+    for (const element of band.elements) {
+      if (element.type !== "TABLE" || !element.table) continue;
+      for (const warn of headerTokenWarnings(
+        element.table.columns ?? [])) {
+        issues.push({ code: "HEADER_TOKEN_OVERFLOW",
+          severity: "warning", property: "table",
+          bandKey: band.key, elementKey: element.key,
+          message: modelT(
+            "reportDesigner.validateHeaderTokenOverflow",
+            [warn.token]) });
+      }
+    }
+  }
   const literalOnly = isLiteralOnlyReport(def);
   if (literalOnly) {
     issues.push({ code: "DATASET_LITERAL_ONLY", severity: "warning",

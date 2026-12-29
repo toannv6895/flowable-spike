@@ -3004,8 +3004,12 @@ public final class ReportDefinitionValidator {
             if (label == null) {
                 continue;
             }
+            // Absent colSpan auto-spans before the first
+            // total column (G2 P2, mirror of compiler/FE).
             int colSpan = label.get("colSpan") instanceof Number n
-                    ? n.intValue() : 1;
+                    ? n.intValue()
+                    : JasperDesignCompiler.footerLabelSpan(
+                            leaves, byKey, label, spec[1]);
             if (colSpan > leaves.size()) {
                 ctx.error("REPORT_TABLE_PROPS",
                         path + ".table." + spec[0] + ".colSpan",
