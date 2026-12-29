@@ -24,6 +24,7 @@ import {
   type ReportBand,
   type ReportDefinition,
   type ReportElement,
+  type ReportParameter,
   type PagelessSection,
   type ReportGroup,
   type ReportPermissionAction,
@@ -636,6 +637,11 @@ export const STATIC_ONCE_BAND: Partial<Record<ElementType, string>> = {
   // code (payment/label), not a per-row cell; explicit drop
   // into DETAIL keeps per-row codes.
   BARCODE: "SUMMARY", QR_CODE: "SUMMARY",
+  // R7QA2-02: a palette container is a once-only card (like a
+  // chart in Summary); landing in an empty DETAIL repeated it
+  // per data row (36 rows / 9 pages) with no notice. Explicit
+  // drop into DETAIL keeps per-row cards, warned in validate.
+  CONTAINER: "SUMMARY",
 };
 
 export function placementBandKey(
@@ -1598,7 +1604,7 @@ export function expressionLabel(
 // pageless filter, so building an Intl formatter per call is too
 // slow (regression caught by pagelessWindow.test timeout).
 const sampleDateFormat = new Map<string, Intl.DateTimeFormat>();
-const sampleMoneyCache = new Map<string, string[]>();
+const sampleNumberFormat = new Map<string, Intl.NumberFormat>();
 
 function sampleDate(day: number, locale = intlLocale()): string {
   let format = sampleDateFormat.get(locale);
@@ -1611,14 +1617,13 @@ function sampleDate(day: number, locale = intlLocale()): string {
   return format.format(new Date(Date.UTC(2026, 11, day)));
 }
 
-function sampleMoney(row: number, locale = intlLocale()): string {
-  let values = sampleMoneyCache.get(locale);
-  if (!values) {
-    values = [1250000, 860000, 2400000, 475000, 990000]
-      .map((value) => new Intl.NumberFormat(locale).format(value));
-    sampleMoneyCache.set(locale, values);
+function sampleNumberText(value: number, locale: string): string {
+  let format = sampleNumberFormat.get(locale);
+  if (!format) {
+    format = new Intl.NumberFormat(locale);
+    sampleNumberFormat.set(locale, format);
   }
-  return values[row % 5];
+  return format.format(value);
 }
 
 /** Deterministic sample values for design-time preview only; never sent
@@ -1628,9 +1633,13 @@ export function sampleValue(
 ): string {
   if (field.sensitive) return "•••";
   switch (field.type) {
-    case "MONEY": return sampleMoney(row, locale);
-    case "NUMBER": return new Intl.NumberFormat(locale)
-      .format(sampleNumber(field, row));
+    case "MONEY":
+      // Field semantics (salary vs allowance vs total), same
+      // numbers evalSample aggregates use; the old row-only
+      // cycle showed 1.250.000 in every money column.
+      return sampleNumberText(sampleNumber(field, row), locale);
+    case "NUMBER":
+      return sampleNumberText(sampleNumber(field, row), locale);
     case "DATE": return sampleDate([5, 12, 19][row % 3], locale);
     case "DATETIME": return `${sampleDate(5, locale)} 09:30`;
     case "BOOLEAN":
@@ -1643,20 +1652,120 @@ export function sampleValue(
   }
 }
 
-/** Sample numbers follow field semantics (minor vòng6): an
- *  index column counts 1,2,3…, quantity stays small, a
- *  total-like NUMBER reads as money — the old one-pattern
- *  12/8/25 in every numeric column read as broken data. */
+/** Sample numbers follow field semantics (minor vòng6, partial
+ *  vòng8): HR/Kho/26-column tables showed the same generic
+ *  12/8/25 integers in every decimal column. Index counts
+ *  1,2,3…; coefficient/percent/workday/hour/weight/dimension
+ *  read as decimals in their own range; stock in/out/on-hand
+ *  and headcount read as quantities; salary components read
+ *  as money. Unknown NUMBER fields vary deterministically by
+ *  field key (decimal, matching the #,##0.## default format)
+ *  instead of repeating one sequence down every column. */
+const sampleCycleCache = new Map<string, number[]>();
+
 export function sampleNumber(field?: DatasetField, row = 0): number {
   if (!field) return 0;
   if (isIndexLikeField(field)) return row + 1;
-  if (isQuantityLikeField(field)) return [2, 5, 3, 8, 4][row % 5];
-  if (field.type === "MONEY"
-      || /(tong|total|thanh_?tien|so_?tien|amount|don_?gia|unit_?price|price|luong|salary)/i
-        .test(`${field.key} ${normalizeSearch(field.label)}`)) {
-    return [1250000, 860000, 2400000, 475000, 990000][row % 5];
+  // Semantic classification is regex work; sampleValue runs
+  // per row in the 100k-row pageless filter, so cache the
+  // 5-value cycle per field signature.
+  const cacheKey = `${field.type}|${field.key}|${field.label}`
+    + `|${field.format ?? ""}`;
+  let cycle = sampleCycleCache.get(cacheKey);
+  if (!cycle) {
+    if (sampleCycleCache.size > 500) sampleCycleCache.clear();
+    cycle = [0, 1, 2, 3, 4].map(
+      (r) => sampleNumberUncached(field, r));
+    sampleCycleCache.set(cacheKey, cycle);
   }
-  return [12, 8, 25, 4, 16][row % 5];
+  return cycle[row % cycle.length];
+}
+
+function sampleNumberUncached(
+  field: DatasetField, row = 0,
+): number {
+  const text = `${field.key} ${normalizeSearch(field.label)}`
+    .toLowerCase().replace(/[_-]+/g, " ");
+  const pick = (values: number[]) => values[row % values.length];
+  let seed = 0;
+  for (const ch of field.key) {
+    seed = (seed * 31 + ch.charCodeAt(0)) % 9973;
+  }
+  const pickOffset = (values: number[]) =>
+    values[(row + seed) % values.length];
+  if (/(^| )(he so|coefficient|factor)( |$)/.test(text)) {
+    return pick([2.34, 3.12, 1.86, 2.67, 3.45]);
+  }
+  if (/(^| )(ty gia|exchange rate)( |$)/.test(text)) {
+    return pick([25450, 26100, 24800, 25750, 26300]);
+  }
+  if (/(phan tram|ti le|ty le|percent|percentage|tax rate|vat rate)/
+      .test(text) || field.format?.includes("%")) {
+    const pct = pick([10, 8.5, 5, 12.5, 0]);
+    return field.format?.includes("%") ? pct / 100 : pct;
+  }
+  if (/(ngay cong|cong chuan|working days?|workdays?)/.test(text)) {
+    return pick([22, 21.5, 23, 20.5, 22.5]);
+  }
+  if (/(tang ca|overtime|ot hours?)/.test(text)) {
+    return pick([4, 6.5, 2, 8, 3.5]);
+  }
+  if (/(so gio|gio lam|working hours?|hours?)( |$)/.test(text)) {
+    return pick([8, 7.5, 8, 6.5, 8]);
+  }
+  if (/(ngay nghi|nghi phep|leave days?|phep nam)/.test(text)) {
+    return pick([1, 0.5, 2, 0, 1.5]);
+  }
+  if (/(^| )(tuoi|age)( |$)/.test(text)) {
+    return pick([32, 45, 28, 51, 37]);
+  }
+  if (/(trong luong|khoi luong|weight)( |$)/.test(text)
+      || /(^| )kg( |$)/.test(text)) {
+    return pick([25.5, 18.2, 40.75, 12.4, 30.6]);
+  }
+  if (/(dien tich|chieu dai|chieu rong|chieu cao|area|length|width|height)/
+      .test(text)) {
+    return pick([12.5, 8.25, 25.75, 4.5, 16.25]);
+  }
+  if (isQuantityLikeField(field)
+      || /(so luong|quantity|qty|ton kho|ton dau|ton cuoi|nhap kho|xuat kho|so hop|so thung|so cai|so chiec|so nhan vien|headcount|stock|inventory)/
+        .test(text)
+      || /(^| )(ton|nhap|xuat)( |$)/.test(text)) {
+    // Exact so_luong keeps its pinned sequence; stock variants
+    // offset per field so ton/nhap/xuat columns differ per row.
+    return isQuantityLikeField(field)
+      ? pick([2, 5, 3, 8, 4])
+      : pickOffset([120, 45, 80, 200, 65]);
+  }
+  if (field.type === "MONEY"
+      || /(tong|total|thanh tien|so tien|amount|don gia|unit price|price|luong|salary|phu cap|allowance|thuong|bonus|khau tru|deduction|bhxh|bao hiem|tam ung|thuc linh|thuc nhan|net|gross|chi phi|cost|doanh thu|revenue|gia tri|thanh toan|payment)/
+        .test(text)
+      || /(^| )tien( |$)/.test(text)) {
+    if (/(phu cap|allowance|thuong|bonus|khau tru|deduction|bhxh|bao hiem|tam ung)/
+        .test(text)) {
+      return pickOffset([500000, 750000, 300000, 1000000, 450000]);
+    }
+    if (/(luong|salary)/.test(text)) {
+      return pickOffset(
+        [15000000, 12000000, 18500000, 9800000, 21000000]);
+    }
+    return pickOffset([1250000, 860000, 2400000, 475000, 990000]);
+  }
+  if (/(^| )(thang|month)( |$)/.test(text)) {
+    return pick([12, 11, 10, 9, 8]);
+  }
+  if (/(nam sinh|birth year|(^| )(nam|year)( |$))/.test(text)) {
+    return /(nam sinh|birth year)/.test(text)
+      ? pick([1990, 1985, 1996, 1978, 2001])
+      : pick([2026, 2025, 2024, 2026, 2025]);
+  }
+  // Unknown NUMBER: deterministic per-field variation so a
+  // 26-column table does not repeat 12/8/25 in every column.
+  if (field.format === "#,##0") {
+    return ((seed * 37 + row * 53) % 90) + 2;
+  }
+  return Math.round((((seed * 37 + row * 53) % 900) / 10
+    + 1.5) * 10) / 10;
 }
 
 /** Designer zoom ladder (minor vòng6): standard steps with
@@ -3250,6 +3359,127 @@ export type LocalIssue = {
   property?: string;
 };
 
+
+/** R7QA2-01: a declared parameter value (default or supplied at
+ *  preview/export) must match its declared type, mirroring the
+ *  server coerce (ReportParameterPolicy): NUMBER is a bounded
+ *  decimal, BOOLEAN true/false, DATE/DATETIME ISO, RECORD_REF a
+ *  UUID, IMAGE_REF an inline data URI, STRING bounded. The old
+ *  validator only checked ENUM defaults, so a NUMBER parameter
+ *  with default "abc-sai" saved cleanly and only died at render
+ *  with a raw server message. Empty string is absent only for
+ *  STRING/ENUM; a typed "" default is invalid, never saved. */
+export function parameterValueValid(
+  param: Pick<ReportParameter, "type" | "options">,
+  value: unknown,
+): boolean {
+  if (value == null) return true;
+  if (typeof value !== "string" && typeof value !== "number"
+      && typeof value !== "boolean") return false;
+  const text = String(value).trim();
+  switch (param.type) {
+    case "STRING": return text.length <= 2000;
+    case "ENUM":
+      return text === "" || (param.options ?? [])
+        .some((o) => String(o.value) === text);
+    case "NUMBER": {
+      if (text.length === 0 || text.length > 50) return false;
+      const m = text.match(
+        /^[+-]?(?:(\d+)(?:\.(\d*))?|\.(\d+))(?:[eE]([+-]?\d+))?$/);
+      if (!m) return false;
+      const intPart = m[1] ?? "";
+      const fracPart = m[2] ?? m[3] ?? "";
+      const exp = Number(m[4] ?? 0);
+      const digits = (intPart + fracPart).replace(/^0+/, "");
+      const precision = Math.max(1, digits.length);
+      const scale = fracPart.length - exp;
+      return precision <= 38 && scale <= 20 && scale >= -20
+        && Number.isFinite(Number(text));
+    }
+    case "BOOLEAN":
+      return typeof value === "boolean"
+        || /^(true|false)$/i.test(text);
+    case "DATE": {
+      const m = text.slice(0, 10)
+        .match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (!m) return false;
+      const d = new Date(Date.UTC(
+        Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+      return d.getUTCFullYear() === Number(m[1])
+        && d.getUTCMonth() === Number(m[2]) - 1
+        && d.getUTCDate() === Number(m[3]);
+    }
+    case "DATETIME": {
+      const m = text.replace(" ", "T").match(
+        /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?$/);
+      if (!m || Number(m[4]) > 23 || Number(m[5]) > 59
+          || Number(m[6] ?? 0) > 59) {
+        return false;
+      }
+      return parameterValueValid(
+        { type: "DATE" }, text.slice(0, 10));
+    }
+    case "RECORD_REF":
+      return /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/
+        .test(text);
+    case "IMAGE_REF":
+      return text.length <= 7_000_000
+        && /^data:image\/(png|jpeg|gif);base64,[A-Za-z0-9+/=\s]+$/
+          .test(text);
+    default: return false;
+  }
+}
+
+/** Runtime parameter values supplied for preview/export/print:
+ *  same type gate as defaults, sanitized messages naming the
+ *  label only (never the raw value). An empty optional value is
+ *  absent (the caller strips it so the declared default or no
+ *  value binds); an empty required value is named, not sent. */
+export function parameterValueIssues(
+  def: ReportDefinition,
+  values: Record<string, unknown>,
+): LocalIssue[] {
+  const issues: LocalIssue[] = [];
+  for (const param of def.parameters ?? []) {
+    if (!(param.key in values)) continue;
+    const value = values[param.key];
+    const empty = value == null
+      || (typeof value === "string" && value.trim() === "");
+    if (empty) {
+      if (param.required) {
+        issues.push({ code: "PARAM_VALUE_REQUIRED",
+          severity: "error", property: "parameters",
+          message: modelT(
+            "reportDesigner.validateParamValueRequired",
+            [param.label || param.key]) });
+      }
+      continue;
+    }
+    if (!parameterValueValid(param, value)) {
+      issues.push({ code: "PARAM_VALUE_TYPE",
+        severity: "error", property: "parameters",
+        message: modelT("reportDesigner.validateParamValueType",
+          [param.label || param.key]) });
+    }
+  }
+  return issues;
+}
+
+/** Drop empty typed values before render: "" for a NUMBER/DATE
+ *  parameter is not a value the server can bind; absent lets
+ *  the declared default (already type-checked) apply. STRING
+ *  keeps its authored empty value. */
+export function stripEmptyParameterValues(
+  def: ReportDefinition,
+  values: Record<string, unknown>,
+): Record<string, unknown> {
+  const typed = new Set((def.parameters ?? [])
+    .filter((p) => p.type !== "STRING").map((p) => p.key));
+  return Object.fromEntries(Object.entries(values).filter(
+    ([key, value]) => !(typed.has(key)
+      && typeof value === "string" && value.trim() === "")));
+}
+
 /** Fast client-side checks; the server validator remains authoritative.
  * Messages name the visible label, never a raw key/sourceKey.
  * Sample rows (when loaded) feed the content profile so the
@@ -3523,6 +3753,16 @@ export function validateLocal(
       issues.push({ code: "PARAM_DEFAULT_OPTION", severity: "error",
         property: "parameters",
         message: modelT("reportDesigner.validateParamDefaultOption",
+          [param.label || param.key]) });
+    }
+    if (param.type !== "ENUM"
+        && (REPORT_PARAMETER_TYPES as readonly string[])
+          .includes(param.type)
+        && param.defaultValue != null
+        && !parameterValueValid(param, param.defaultValue)) {
+      issues.push({ code: "PARAM_DEFAULT_TYPE", severity: "error",
+        property: "parameters",
+        message: modelT("reportDesigner.validateParamDefaultType",
           [param.label || param.key]) });
     }
     if (param.filter
@@ -4096,6 +4336,13 @@ export function validateLocal(
               message: modelT("reportDesigner.validateTocLevel") });
           }
           const entries = element.toc?.entries ?? [];
+          if (entries.length > 0
+              && entries.some((e) => !e.anchorKey)) {
+            issues.push({ code: "TOC_ANCHOR", severity: "warning",
+              ...at, property: "toc",
+              message: modelT(
+                "reportDesigner.validateTocAnchor") });
+          }
           if (entries.length === 0 || entries.length > 100
             || entries.some((e) => !e.label?.trim()
               || e.label.length > 200
@@ -4110,6 +4357,13 @@ export function validateLocal(
           break;
         }
         case "CONTAINER": {
+          if (band.type === "DETAIL"
+              && !band.elements.some((e) => e.type === "TABLE")) {
+            issues.push({ code: "DETAIL_CONTAINER_REPEAT",
+              severity: "warning", ...at, property: "container",
+              message: modelT(
+                "reportDesigner.validateContainerDetailRepeat") });
+          }
           const children = element.container?.children
             ?? element.container?.elements ?? [];
           const banned = ["CONTAINER", "SUBREPORT", "PAGE_BREAK",

@@ -239,6 +239,24 @@ class ReportFlowLayoutTest {
     }
 
     @Test
+    void emptyDetailBandTakesNoRowHeight() {
+        // Chart-without-table minor: empty DETAIL repeated its
+        // authored height per row behind blank pages.
+        Map<String, Object> empty = Map.of(
+                "key", "detail", "type", "DETAIL",
+                "height", Map.of("value", 12, "unit", "mm"),
+                "elements", List.of());
+        assertEquals(0.0,
+                ReportFlowLayout.bandFlow(empty).heightMm());
+        Map<String, Object> title = Map.of(
+                "key", "title", "type", "TITLE",
+                "height", Map.of("value", 12, "unit", "mm"),
+                "elements", List.of());
+        assertEquals(12.0,
+                ReportFlowLayout.bandFlow(title).heightMm());
+    }
+
+    @Test
     void migrationIsIdempotentAndKeepsExpressions() throws Exception {
         Map<String, Object> def =
                 fixture("sales-invoice-master-detail.report.json");

@@ -33,6 +33,7 @@ import {
   duplicateElements, elementDisplayName,
   elementStyle, expressionLabel, fieldLabel, moveElements,
   moveBand, normalizeSearch, patchElementStyle,
+  parameterValueIssues, parameterValueValid,
   parseSampleJson, placementBandKey, placementNotice,
   previewExpression, removeBand,
   setPagelessEnabled,
@@ -6311,6 +6312,12 @@ export default function ReportDesigner({
                         entries: primary.toc?.entries ?? [] },
                     })} />
                 ))}
+                {(primary.toc?.entries ?? []).some(
+                  (entry) => !entry.anchorKey) && (
+                  <p className="rd-muted" role="note">
+                    {t('reportDesigner.validateTocAnchor')}
+                  </p>
+                )}
                 <div className="rd-prop-list">
                   {(primary.toc?.entries ?? []).map((entry, i) => (
                     <div key={i} className="rd-prop-list-row">
@@ -7409,6 +7416,16 @@ export default function ReportDesigner({
   const missingParams = (value.parameters ?? []).filter((p) =>
     p.required && (paramValues[p.key] === ""
       || paramValues[p.key] == null));
+  // R7QA2-01: a supplied/default value that does not match the
+  // declared type blocks preview-apply and export here, with
+  // the sanitized label-only message; the host re-checks.
+  const invalidParamIssues = parameterValueIssues(
+    value, paramValues).filter(
+      (issue) => issue.code === "PARAM_VALUE_TYPE");
+  const paramDraftDefaultInvalid = !!paramDraft
+    && paramDraft.defaultValue != null
+    && paramDraft.defaultValue !== ""
+    && !parameterValueValid(paramDraft, paramDraft.defaultValue);
 
   // Preview is canvas + the one toolbar: print and the
   // design/preview toggle already live there, so no right panel,
@@ -7468,8 +7485,14 @@ export default function ReportDesigner({
               {t('reportDesigner.missingParams', [missingParams.map((p) => p.label).join(', ')])}
             </p>
           )}
+          {invalidParamIssues.length > 0 && (
+            <p className="rd-param-missing" role="alert">
+              {invalidParamIssues[0].message}
+            </p>
+          )}
           <Button type="primary" block loading={previewLoading}
-            disabled={missingParams.length > 0}
+            disabled={missingParams.length > 0
+              || invalidParamIssues.length > 0}
             icon={<EyeOutlined aria-hidden />}
             onClick={() => onPreview?.(value, paramValues)}>
             {t('reportDesigner.apply')}
@@ -7742,7 +7765,11 @@ export default function ReportDesigner({
       [t('reportDesigner.fontSize'), ["TEXT", "FIELD"]],
       [t('reportDesigner.textAlign'), ["TEXT", "FIELD"]],
       [t('reportDesigner.format'), ["FIELD", "TABLE"]],
-      [t('reportDesigner.chartLegend'), ["CHART"]],
+      [t('reportDesigner.chartLegend'), ["CHART"],
+        "chu thich ghi chu legend"],
+      [t('reportDesigner.backgroundColor'),
+        ["TEXT", "FIELD", "CONTAINER", "TABLE", "CHART"],
+        "nen background mau nen"],
       [t('reportDesigner.chartAxis'), ["CHART"]],
       [t('reportDesigner.chartLabelsColors'), ["CHART"]],
       [t('reportDesigner.imageFit'), ["IMAGE"]],
@@ -7753,10 +7780,12 @@ export default function ReportDesigner({
       [t('reportDesigner.positionAndSize'), null],
       [t('reportDesigner.paperSize'), []],
       [t("reportPanels.conditionalStyle"), ["TABLE"]],
-    ] as [string, string[] | null][]).map(([label, types]) => ({
+    ] as [string, string[] | null, string?][]).map(
+      ([label, types, keywords]) => ({
       key: `prop-${label}`,
       label: t('reportDesigner.jumpProperty', [label]),
       hint: t('reportDesigner.properties'),
+      keywords: keywords ?? "",
       run: () => {
         if (types && types.length > 0) {
           const owner = value.bands.flatMap((band) =>
@@ -7815,7 +7844,9 @@ export default function ReportDesigner({
     { key: "preview", label: t('reportDesigner.previewPdf'), hint: t('reportDesigner.modePreview'),
       run: () => switchMode("preview") },
   ].filter((item) => !jumpQuery
-    || normalizeSearch(`${item.label} ${item.hint}`)
+    || normalizeSearch(
+      `${item.label} ${item.hint} ${"keywords" in item
+        ? item.keywords : ""}`)
       .includes(normalizeSearch(jumpQuery)));
 
   const workspaceStyle = {
@@ -8010,7 +8041,8 @@ export default function ReportDesigner({
           <Button key="export" type="primary"
             icon={<DownloadOutlined aria-hidden />}
             disabled={missingParams.length > 0 || exportBusy
-              || strictIssues.length > 0}
+              || strictIssues.length > 0
+              || invalidParamIssues.length > 0}
             loading={exportBusy}
             onClick={() => {
               // In-flight guard (QA28-G-2): double-click = one
@@ -8058,6 +8090,15 @@ export default function ReportDesigner({
           {missingParams.length > 0 && (
             <p className="rd-export-warn" role="alert">
               <WarningOutlined aria-hidden /> {t('reportDesigner.missingRequiredParams', [missingParams.map((p) => p.label).join(", ")])}
+            </p>
+          )}
+          {strictIssues.length === 0
+            && invalidParamIssues.length > 0 && (
+            <p className="rd-export-warn" role="alert">
+              <WarningOutlined aria-hidden /> {t(
+                'reportDesigner.exportBlockedReason',
+                [invalidParamIssues[0].message,
+                  invalidParamIssues.length])}
             </p>
           )}
         </div>
@@ -8314,7 +8355,8 @@ export default function ReportDesigner({
           .some((p) => p.key === paramDraft.key)
           ? t('reportDesigner.editParameter') : t('reportDesigner.addParameter')}
         okText={t('reportDesigner.saveParameter')} cancelText={t('reportDesigner.cancel')}
-        okButtonProps={{ disabled: !paramDraft?.label.trim()
+        okButtonProps={{ disabled: paramDraftDefaultInvalid
+          || !paramDraft?.label.trim()
           || (paramDraft?.type === "ENUM"
             && (paramDraft.options ?? []).some(
               (o) => o.value === "" || !o.label.trim()))
@@ -8371,6 +8413,12 @@ export default function ReportDesigner({
                   defaultValue: e.target.value || undefined,
                 })} />
             </label>
+            {paramDraftDefaultInvalid && (
+              <p className="rd-param-missing" role="alert">
+                {t('reportDesigner.validateParamDefaultType',
+                  [paramDraft.label || paramDraft.key])}
+              </p>
+            )}
             {paramDraft.type === "ENUM" && (
               <>
                 <div className="rd-group-title">

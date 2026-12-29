@@ -186,9 +186,25 @@ export function normalizePropSearch(text: string): string {
     .replace(/[\u0300-\u036f]/g, "").replace(/\u0111/g, "d").trim();
 }
 
+/** Search synonyms (minor vòng8): users type the everyday word
+ *  ("Chú thích", "Nền", "background", "legend") while labels use
+ *  the product term ("Chú giải", "Màu nền"). One map here so
+ *  panel search and section matching cannot drift. */
+const PROP_SEARCH_SYNONYMS: Record<string, string[]> = {
+  "chu thich": ["chu giai"],
+  "ghi chu": ["chu giai"],
+  legend: ["chu giai", "legend"],
+  nen: ["mau nen"],
+  background: ["mau nen", "background"],
+};
+
 export function propSearchMatches(
   label: string, query: string,
 ): boolean {
   const q = normalizePropSearch(query);
-  return !q || normalizePropSearch(label).includes(q);
+  if (!q) return true;
+  const hay = normalizePropSearch(label);
+  if (hay.includes(q)) return true;
+  return (PROP_SEARCH_SYNONYMS[q] ?? [])
+    .some((synonym) => hay.includes(synonym));
 }

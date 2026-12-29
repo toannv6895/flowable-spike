@@ -1193,6 +1193,14 @@ public final class JasperDesignCompiler {
         if (detailWithTable && contentBottom > 0) {
             jr.setHeight(contentBottom);
         }
+        // Chart-without-table minor: an empty DETAIL band still
+        // repeats its authored height per data row, pushing a
+        // Summary chart onto page 3 behind blank pages. Empty
+        // detail prints nothing, so it takes no row height.
+        if ("DETAIL".equals(str(band.get("type")))
+                && list(band.get("elements")).isEmpty()) {
+            jr.setHeight(1);
+        }
         return jr;
     }
 

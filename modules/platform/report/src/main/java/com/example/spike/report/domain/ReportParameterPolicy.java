@@ -156,6 +156,34 @@ public final class ReportParameterPolicy {
                 String.join(",", masked));
     }
 
+    /**
+     * True when a declared default value matches its declared
+     * type (R7QA2-01): the definition validator uses this so a
+     * NUMBER parameter defaulting to "abc-sai" is refused at
+     * save/validate time, not only when a render binds it. An
+     * empty string is a value only for STRING/ENUM; for typed
+     * parameters it is invalid, mirroring the designer check.
+     * Never throws and never echoes the raw value.
+     */
+    public static boolean validDeclaredValue(
+            Map<String, Object> param, Object value) {
+        if (value == null) {
+            return true;
+        }
+        String type = String.valueOf(param.get("type"));
+        if ("".equals(value)
+                && !"STRING".equals(type)
+                && !"ENUM".equals(type)) {
+            return false;
+        }
+        try {
+            coerce(String.valueOf(param.get("key")), param, value);
+            return true;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
     /** Query comparison value: decimals/dates as exact strings. */
     private static Object queryValue(Object coerced) {
         if (coerced instanceof BigDecimal decimal) {

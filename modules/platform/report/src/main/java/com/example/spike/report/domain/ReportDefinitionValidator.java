@@ -441,6 +441,18 @@ public final class ReportDefinitionValidator {
                 }
             }
             Object defaultValue = param.get("defaultValue");
+            // R7QA2-01: typed defaults must match the declared
+            // type at save time (NUMBER "abc-sai" saved cleanly
+            // before and only failed at render). ENUM keeps its
+            // options check below; message never echoes the value.
+            if (!"ENUM".equals(type) && defaultValue != null
+                    && ReportParameterPolicy.TYPES.contains(type)
+                    && !ReportParameterPolicy.validDeclaredValue(
+                            param, defaultValue)) {
+                ctx.error("REPORT_PARAMETER_DEFAULT", path,
+                        "Giá trị mặc định của tham số không đúng "
+                                + "kiểu đã chọn");
+            }
             if ("ENUM".equals(type) && defaultValue != null
                     && !"".equals(defaultValue)
                     && options.stream().noneMatch(option ->

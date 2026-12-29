@@ -16,7 +16,8 @@ import { useSaveAllRegistration } from "../components/saveAll";
 import ReportDesigner, { type ReportExportFormat } from "./ReportDesigner";
 import {
   changeDataSource, createEmptyReport, draftBlockingIssues,
-  mergeAclEntries, migrateFlowLayout, permissionsFromAclEntries,
+  mergeAclEntries, migrateFlowLayout, parameterValueIssues,
+  permissionsFromAclEntries, stripEmptyParameterValues,
   validateLocal,
 } from "./designerModel";
 import { sanitizeErrorForUi } from "../api/errorSanitize";
@@ -374,6 +375,21 @@ export function ReportModelEditor({ identity, model, saveTabId,
   const preview = useCallback(async (
     def: ReportDefinition, parameters: Record<string, unknown> = {},
   ) => {
+    // R7QA2-01: preview fail-closed on a mistyped parameter
+    // default/value BEFORE the server call, with the sanitized
+    // local message (label only, never the raw value/server
+    // string). Other draft issues still preview as sample.
+    const paramIssues = [
+      ...validateLocal(def).filter((issue) =>
+        issue.code === "PARAM_DEFAULT_TYPE"
+        || issue.code === "PARAM_DEFAULT_OPTION"),
+      ...parameterValueIssues(def, parameters),
+    ];
+    if (paramIssues.length > 0) {
+      setPreviewError(paramIssues[0].message);
+      toastError(paramIssues[0].message);
+      return;
+    }
     setPreviewLoading(true);
     setPreviewError(null);
     try {
@@ -388,7 +404,8 @@ export function ReportModelEditor({ identity, model, saveTabId,
         : undefined;
       const result = await renderReportWithMeta(
         identity, useSample ? "preview/sample" : "preview",
-        def, "PDF", parameters, sampleRows);
+        def, "PDF",
+        stripEmptyParameterValues(def, parameters), sampleRows);
       // Server may fall back to synthetic rows (no EXPORT grant):
       // X-Report-Mode: sample must reach the UI label.
       setPreviewMode(result.sample ? "sample" : result.mode);
@@ -412,6 +429,14 @@ export function ReportModelEditor({ identity, model, saveTabId,
   const samplePreview = useCallback(async (
     def: ReportDefinition, rows: Record<string, unknown>[],
   ) => {
+    const paramIssue = validateLocal(def).find((issue) =>
+      issue.code === "PARAM_DEFAULT_TYPE"
+      || issue.code === "PARAM_DEFAULT_OPTION");
+    if (paramIssue) {
+      setPreviewError(paramIssue.message);
+      toastError(paramIssue.message);
+      return;
+    }
     setPreviewLoading(true);
     setPreviewError(null);
     try {
@@ -443,13 +468,17 @@ export function ReportModelEditor({ identity, model, saveTabId,
     parameters: Record<string, unknown> = {},
   ) => {
     if (exportInFlight.current) return;
-    const local = validateLocal(def)
-      .filter((issue) => issue.severity === "error");
+    const local = [
+      ...validateLocal(def)
+        .filter((issue) => issue.severity === "error"),
+      ...parameterValueIssues(def, parameters),
+    ];
     if (local.length > 0) { toastError(local[0].message); return; }
     exportInFlight.current = true;
     try {
       const blob = await renderReport(
-        identity, "export", def, format, parameters);
+        identity, "export", def, format,
+        stripEmptyParameterValues(def, parameters));
       downloadBlob(blob, `${def.key}.${format.toLowerCase()}`);
     } catch (e) {
       toastApiError(e, t('reportPanels.modelExportFailed'));
@@ -463,13 +492,17 @@ export function ReportModelEditor({ identity, model, saveTabId,
     parameters: Record<string, unknown> = {},
   ) => {
     if (exportInFlight.current) return;
-    const local = validateLocal(def)
-      .filter((issue) => issue.severity === "error");
+    const local = [
+      ...validateLocal(def)
+        .filter((issue) => issue.severity === "error"),
+      ...parameterValueIssues(def, parameters),
+    ];
     if (local.length > 0) { toastError(local[0].message); return; }
     exportInFlight.current = true;
     try {
       const blob = await renderReport(
-        identity, "print", def, "PDF", parameters);
+        identity, "print", def, "PDF",
+        stripEmptyParameterValues(def, parameters));
       printBlob(blob);
     } catch (e) {
       toastApiError(e, t('reportPanels.modelPrintFailed'));
@@ -527,7 +560,8 @@ export function ReportModelEditor({ identity, model, saveTabId,
   const pagelessFeed = useCallback(
     (def: ReportDefinition, parameters: Record<string, unknown>,
       request: Parameters<typeof fetchPagelessRows>[3]) =>
-      fetchPagelessRows(identity, def, parameters, request),
+      fetchPagelessRows(identity, def,
+        stripEmptyParameterValues(def, parameters), request),
     [identity]);
 
   const validateSource = useCallback(

@@ -131,6 +131,25 @@ class ReportDefinitionValidatorTest {
     }
 
     @Test
+    void mistypedParameterDefaultFailsAtSave() {
+        // R7QA2-01: NUMBER default "abc-sai" must refuse at
+        // validate/save, not only at render bind.
+        Map<String, Object> def = invoice();
+        def.put("parameters", List.of(Map.of(
+                "key", "rate", "label", "Ty le", "type", "NUMBER",
+                "required", false, "defaultValue", "abc-sai")));
+        assertTrue(codes(def).contains("REPORT_PARAMETER_DEFAULT"));
+        def.put("parameters", List.of(Map.of(
+                "key", "rate", "label", "Ty le", "type", "NUMBER",
+                "required", false, "defaultValue", "12.5")));
+        assertTrue(!codes(def).contains("REPORT_PARAMETER_DEFAULT"));
+        def.put("parameters", List.of(Map.of(
+                "key", "from", "label", "Tu ngay", "type", "DATE",
+                "required", false, "defaultValue", "2026-02-31")));
+        assertTrue(codes(def).contains("REPORT_PARAMETER_DEFAULT"));
+    }
+
+    @Test
     void urlSourceKeyRejected() {
         Map<String, Object> def = invoice();
         Map<String, Object> dataset = new LinkedHashMap<>((Map<String, Object>) def.get("dataset"));

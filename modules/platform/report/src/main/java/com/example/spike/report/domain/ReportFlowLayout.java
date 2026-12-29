@@ -336,7 +336,10 @@ public final class ReportFlowLayout {
         // height is the row, not the canvas viewport. Other bands
         // keep authored height as a floor (intentional spacing)
         // and grow to flow content, never clip it.
+        boolean emptyDetail = "DETAIL".equals(
+                str(band.get("type"))) && elements.isEmpty();
         double height = detailTable ? cursor
+                : emptyDetail ? 0
                 : Math.max(authoredBand, cursor);
         for (Map<String, Object> element : elements) {
             if (isBackground(str(element.get("type")))) {

@@ -80,7 +80,8 @@ describe("report i18n format theo locale báo cáo", () => {
     expect(formatPagelessCell(money, "1250000", false, "en-US"))
       .toBe("1,250,000");
     expect(formatPagelessTotal("4510000", "en-US")).toBe("4,510,000");
-    expect(sampleValue(money, 0, "en-US")).toBe("1,250,000");
+    // Vòng8: money sample follows field semantics/offset.
+    expect(sampleValue(money, 0, "en-US")).toBe("2,400,000");
   });
   it("ngày VI dd/MM/yyyy, EN MM/dd/yyyy; boolean Có/Yes", () => {
     expect(formatPagelessCell(date, "2026-12-05", false, "vi-VN"))

@@ -97,7 +97,7 @@ describe("pageless filter + footer trên tập đã lọc", () => {
       { ...sum, function: "COUNT" }, all, valueOf)).toBe("100.000");
     expect(pagelessFooterValue(FIELDS,
       { ...sum, function: "AVERAGE" }, [0, 1], valueOf))
-      .toBe("1.055.000");
+      .toBe("1.437.500");
     expect(pagelessFooterValue(FIELDS, undefined, all, valueOf)).toBe("");
     expect(pagelessFooterValue(
       [{ ...FIELDS[2], sensitive: true }], sum, [0, 1],
