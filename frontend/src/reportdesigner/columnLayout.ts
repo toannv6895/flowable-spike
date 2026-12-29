@@ -602,6 +602,71 @@ export function evalRowValue(
   }
 }
 
+/** I4-07: evaluate an expression that may contain dataset
+ *  aggregates (SUM/COUNT/AVERAGE/MIN/MAX over a per-row
+ *  argument) against the full row set, for printWhen.
+ *  Non-aggregate parts read the first row, matching the
+ *  compiler's free-band field binding. Undefined when any
+ *  aggregate has no numeric values (caller stays visible,
+ *  never silently drops content). */
+export function evalAggregateValue(
+  expr: Expression | undefined,
+  rows: Record<string, unknown>[],
+  parameters: Record<string, unknown> = {},
+): unknown {
+  if (!expr) return undefined;
+  if (expr.kind === "FUNCTION"
+      && ["SUM", "COUNT", "AVERAGE", "MIN", "MAX"]
+        .includes(expr.function ?? "")) {
+    const arg = expr.args?.[0];
+    if (!arg) return undefined;
+    const values: number[] = [];
+    for (const row of rows) {
+      const v = evalRowValue(arg, row, parameters);
+      const n = typeof v === "number" ? v
+        : typeof v === "string" && v.trim() !== ""
+          ? Number(v) : NaN;
+      if (Number.isFinite(n)) values.push(n);
+    }
+    if (expr.function === "COUNT") return values.length;
+    // SUM over no rows is 0: an exists-warning must hide on
+    // the empty variant, not stay visible as unevaluable.
+    if (expr.function === "SUM" && !values.length) return 0;
+    if (!values.length) return undefined;
+    switch (expr.function) {
+      case "AVERAGE":
+        return values.reduce((a, b) => a + b, 0)
+          / values.length;
+      case "MIN": return Math.min(...values);
+      case "MAX": return Math.max(...values);
+      default: return values.reduce((a, b) => a + b, 0);
+    }
+  }
+  if (expr.kind === "BINARY" || expr.kind === "CONDITIONAL"
+      || expr.kind === "FUNCTION") {
+    const args = (expr.args ?? []).map((arg) => {
+      const value = evalAggregateValue(arg, rows, parameters);
+      return { kind: "LITERAL" as const, value: value as never };
+    });
+    if (args.some((arg) => arg.value === undefined)) {
+      return undefined;
+    }
+    return evalRowValue({ ...expr, args },
+      rows[0] ?? {}, parameters);
+  }
+  return evalRowValue(expr, rows[0] ?? {}, parameters);
+}
+
+export function expressionHasAggregate(
+  expr: Expression | undefined,
+): boolean {
+  if (!expr) return false;
+  if (expr.kind === "FUNCTION"
+      && ["SUM", "COUNT", "AVERAGE", "MIN", "MAX"]
+        .includes(expr.function ?? "")) return true;
+  return (expr.args ?? []).some(expressionHasAggregate);
+}
+
 /** Aggregate one footer/group-footer expression over rows.
  *  FUNCTION SUM/COUNT/AVERAGE/MIN/MAX over a field or computed
  *  argument; anything else falls back to summing the detail

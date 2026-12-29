@@ -2725,9 +2725,17 @@ public final class JasperDesignCompiler {
      */
     private String conditionalStyleName(Ctx ctx, String ownerKey,
             Map<String, Object> holder) {
-        Map<String, Object> conditional =
-                ReportTableSemantics.conditionalOf(holder);
-        if (conditional == null) {
+        return conditionalStyleName(ctx, ownerKey,
+                ReportTableSemantics.conditionalRulesOf(holder));
+    }
+
+    /** I4-06: one JR style carrying every applicable rule as
+     *  its own conditional entry, in order; Jasper merges
+     *  matching entries per property (later wins), so a ROW
+     *  text colour composes with a CELL background. */
+    private String conditionalStyleName(Ctx ctx, String ownerKey,
+            List<Map<String, Object>> rules) {
+        if (rules == null || rules.isEmpty()) {
             return null;
         }
         String name = "__cond_"
@@ -2736,38 +2744,41 @@ public final class JasperDesignCompiler {
         if (ctx.design().getStylesMap().containsKey(name)) {
             return name;
         }
-        Map<String, Object> styleDef =
-                map(conditional.get("style"));
         try {
             JRDesignStyle jr = new JRDesignStyle();
             jr.setName(name);
             jr.setParentStyleNameReference("base");
-            JRDesignConditionalStyle cond =
-                    new JRDesignConditionalStyle();
-            cond.setConditionExpression(expression(
-                    "java.lang.Boolean.TRUE.equals("
-                            + expressions.compile(
-                                    map(conditional
-                                            .get("expression")))
-                            + ")"));
-            if (styleDef.get("backgroundColor") != null) {
-                cond.setMode(ModeEnum.OPAQUE);
-                cond.setBackcolor(color(
-                        styleDef.get("backgroundColor"),
-                        "#ffffff"));
+            for (Map<String, Object> conditional : rules) {
+                Map<String, Object> styleDef =
+                        map(conditional.get("style"));
+                JRDesignConditionalStyle cond =
+                        new JRDesignConditionalStyle();
+                cond.setConditionExpression(expression(
+                        "java.lang.Boolean.TRUE.equals("
+                                + expressions.compile(
+                                        map(conditional
+                                                .get("expression")))
+                                + ")"));
+                if (styleDef.get("backgroundColor") != null) {
+                    cond.setMode(ModeEnum.OPAQUE);
+                    cond.setBackcolor(color(
+                            styleDef.get("backgroundColor"),
+                            "#ffffff"));
+                }
+                if (styleDef.get("color") != null) {
+                    cond.setForecolor(color(
+                            styleDef.get("color"), "#1f2937"));
+                }
+                if (styleDef.get("bold") instanceof Boolean bold) {
+                    cond.setBold(bold);
+                }
+                if (styleDef.get("fontSizePt")
+                        instanceof Number size) {
+                    cond.setFontSize((float) Math.max(6,
+                            Math.min(24, size.doubleValue())));
+                }
+                jr.addConditionalStyle(cond);
             }
-            if (styleDef.get("color") != null) {
-                cond.setForecolor(color(styleDef.get("color"),
-                        "#1f2937"));
-            }
-            if (styleDef.get("bold") instanceof Boolean bold) {
-                cond.setBold(bold);
-            }
-            if (styleDef.get("fontSizePt") instanceof Number size) {
-                cond.setFontSize((float) Math.max(6,
-                        Math.min(24, size.doubleValue())));
-            }
-            jr.addConditionalStyle(cond);
             ctx.design().addStyle(jr);
         } catch (JRException e) {
             throw new IllegalStateException(
@@ -3021,7 +3032,8 @@ public final class JasperDesignCompiler {
             if (!masked) {
                 String condStyle = conditionalStyleName(ctx,
                         str(element.get("key")) + "_" + leaf.key(),
-                        column);
+                        ReportTableSemantics.applicableRules(
+                                element, leaf.key()));
                 if (condStyle != null) {
                     field.setStyleNameReference(condStyle);
                     field.setBackcolor(null);
@@ -6182,44 +6194,100 @@ public final class JasperDesignCompiler {
                     + node.key());
         }
         DesignCell cell = nativeCell(field, height);
-        Map<String, Object> conditional = masked ? null
-                : ReportTableSemantics.conditionalOf(column);
-        if (conditional != null) {
-            String cond = "java.lang.Boolean.TRUE.equals("
-                    + expressions.compile(map(conditional
-                            .get("expression"))) + ")";
+        // I4-06: every applicable rule (ROW from any column +
+        // CELL of this column) gets a printWhen clone stacked
+        // in order; background clones sit below text clones so
+        // a pink amount cell keeps the red row text on top.
+        List<Map<String, Object>> condRules = masked
+                ? List.of()
+                : ReportTableSemantics.applicableRules(
+                        table, node.key());
+        Map<String, Object> conditional = condRules.isEmpty()
+                ? null : condRules.get(0);
+        if (!condRules.isEmpty()) {
             String existing = field.getPrintWhenExpression()
                     == null ? null
                     : field.getPrintWhenExpression().getText();
-            JRDesignTextField styled =
-                    (JRDesignTextField) field.clone();
-            Map<String, Object> styleDef =
-                    map(conditional.get("style"));
-            if (styleDef.get("backgroundColor") != null) {
-                styled.setMode(ModeEnum.OPAQUE);
-                styled.setBackcolor(color(
-                        styleDef.get("backgroundColor"),
-                        "#ffffff"));
+            List<String> conds = new ArrayList<>();
+            for (Map<String, Object> rule : condRules) {
+                conds.add("java.lang.Boolean.TRUE.equals("
+                        + expressions.compile(
+                                map(rule.get("expression")))
+                        + ")");
             }
-            if (styleDef.get("color") != null) {
-                styled.setForecolor(color(styleDef.get("color"),
-                        "#1f2937"));
-            }
-            if (styleDef.get("bold") instanceof Boolean bold) {
-                styled.setBold(bold);
-            }
-            if (styleDef.get("fontSizePt") instanceof Number size) {
-                styled.setFontSize((float) Math.max(6,
-                        Math.min(24, size.doubleValue())));
-            }
+            String anyCond = "(" + String.join(") || (", conds)
+                    + ")";
+            boolean zebra = style.zebra();
+            String zebraCond = "$F{__zebraIndex} != null"
+                    + " && $F{__zebraIndex} % 2 == 1";
+            // Base prints only when no rule fires (and not on
+            // a zebra-even row, whose clone carries the text).
+            String baseHide = zebra
+                    ? "(" + anyCond + ") || (" + zebraCond + ")"
+                    : anyCond;
             field.setPrintWhenExpression(expression(existing == null
-                    ? "!(" + cond + ")"
-                    : "(" + existing + ") && !(" + cond + ")"));
-            styled.setPrintWhenExpression(expression(
-                    existing == null ? cond
-                            : "(" + existing + ") && (" + cond
-                                    + ")"));
-            cell.addElement(styled);
+                    ? "!(" + baseHide + ")"
+                    : "(" + existing + ") && !(" + baseHide + ")"));
+            if (zebra) {
+                JRDesignTextField even =
+                        (JRDesignTextField) field.clone();
+                even.setMode(ModeEnum.OPAQUE);
+                even.setBackcolor(style.evenRow());
+                field.setMode(ModeEnum.OPAQUE);
+                field.setBackcolor(style.oddRow());
+                even.setPrintWhenExpression(expression(
+                        existing == null ? zebraCond
+                                : "(" + existing + ") && ("
+                                        + zebraCond + ")"));
+                cell.addElement(even);
+            }
+            // Background-only clones first (below), then clones
+            // carrying text colour/bold (above).
+            List<Integer> order = new ArrayList<>();
+            for (int pass = 0; pass < 2; pass++) {
+                for (int r = 0; r < condRules.size(); r++) {
+                    Map<String, Object> styleDef =
+                            map(condRules.get(r).get("style"));
+                    boolean texty = styleDef.get("color") != null
+                            || styleDef.get("bold") != null
+                            || styleDef.get("fontSizePt") != null;
+                    if ((pass == 1) == texty) {
+                        order.add(r);
+                    }
+                }
+            }
+            for (int r : order) {
+                Map<String, Object> styleDef =
+                        map(condRules.get(r).get("style"));
+                JRDesignTextField styled =
+                        (JRDesignTextField) field.clone();
+                if (styleDef.get("backgroundColor") != null) {
+                    styled.setMode(ModeEnum.OPAQUE);
+                    styled.setBackcolor(color(
+                            styleDef.get("backgroundColor"),
+                            "#ffffff"));
+                } else {
+                    styled.setMode(ModeEnum.TRANSPARENT);
+                    styled.setBackcolor(null);
+                }
+                if (styleDef.get("color") != null) {
+                    styled.setForecolor(color(
+                            styleDef.get("color"), "#1f2937"));
+                }
+                if (styleDef.get("bold") instanceof Boolean bold) {
+                    styled.setBold(bold);
+                }
+                if (styleDef.get("fontSizePt")
+                        instanceof Number size) {
+                    styled.setFontSize((float) Math.max(6,
+                            Math.min(24, size.doubleValue())));
+                }
+                styled.setPrintWhenExpression(expression(
+                        existing == null ? conds.get(r)
+                                : "(" + existing + ") && ("
+                                        + conds.get(r) + ")"));
+                cell.addElement(styled);
+            }
         } else if (style.zebra()) {
             // C7-F2: zebra as printWhen clone like conditional
             // above; a conditional style on a native table cell

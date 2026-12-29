@@ -319,6 +319,43 @@ public final class ReportTableSemantics {
         return conditional.isEmpty() ? null : conditional;
     }
 
+    /** I4-06 multi-rule: conditionalStyles when present,
+     *  else the legacy single conditionalStyle. */
+    public static List<Map<String, Object>> conditionalRulesOf(
+            Map<String, Object> holder) {
+        if (holder != null
+                && holder.get("conditionalStyles")
+                        instanceof List<?> raw
+                && !raw.isEmpty()) {
+            return list(holder.get("conditionalStyles"));
+        }
+        Map<String, Object> single = conditionalOf(holder);
+        return single == null ? List.of() : List.of(single);
+    }
+
+    /** Rules painting one cell: ROW rules from every column
+     *  plus CELL rules of the owning column, in column/rule
+     *  order; later rules win per property. */
+    public static List<Map<String, Object>> applicableRules(
+            Map<String, Object> tableElement, String columnKey) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        Map<String, Object> table =
+                map(tableElement == null ? null
+                        : tableElement.get("table"));
+        for (Map<String, Object> column
+                : list(table.get("columns"))) {
+            for (Map<String, Object> rule
+                    : conditionalRulesOf(column)) {
+                if ("ROW".equals(str(rule.get("scope")))
+                        || columnKey != null && columnKey.equals(
+                                str(column.get("key")))) {
+                    out.add(rule);
+                }
+            }
+        }
+        return out;
+    }
+
     // ---- foreign (mixed-lowering) tables -------------------------
 
     /**

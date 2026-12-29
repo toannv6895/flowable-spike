@@ -1231,8 +1231,10 @@ public final class ReportDefinitionValidator {
                         "Chiều cao dải vượt giới hạn");
             }
             if (band.get("printWhen") != null) {
+                // I4-07: aggregate printWhen resolved by the
+                // renderer over the authorised rows pre-fill.
                 validateExpression(ctx, map(band.get("printWhen")),
-                        path + ".printWhen", false, false, 0);
+                        path + ".printWhen", true, false, 0);
             }
             for (Map<String, Object> element : list(band.get("elements"))) {
                 validateElement(ctx, element, path, printableMm, type);
@@ -1374,7 +1376,7 @@ public final class ReportDefinitionValidator {
         }
         if (element.get("printWhen") != null) {
             validateExpression(ctx, map(element.get("printWhen")),
-                    path + ".printWhen", false, false, 0);
+                    path + ".printWhen", true, false, 0);
         }
         if (element.get("conditionalStyle") != null
                 && !"TABLE".equals(type)) {
@@ -2132,6 +2134,23 @@ public final class ReportDefinitionValidator {
                         map(column.get("conditionalStyle")),
                         columnPath + ".conditionalStyle");
             }
+            if (column.get("conditionalStyles") != null) {
+                List<?> rawRules = rawList(
+                        column.get("conditionalStyles"));
+                List<Map<String, Object>> rules =
+                        list(column.get("conditionalStyles"));
+                if (rawRules == null || rawRules.isEmpty()
+                        || rawRules.size() > 6
+                        || rawRules.size() != rules.size()) {
+                    ctx.error("REPORT_CONDITIONAL_STYLE",
+                            columnPath + ".conditionalStyles",
+                            "Mỗi cột tối đa 6 quy tắc đổi màu");
+                }
+                for (Map<String, Object> rule : rules) {
+                    validateConditionalStyle(ctx, rule,
+                            columnPath + ".conditionalStyles");
+                }
+            }
         }
     }
 
@@ -2143,7 +2162,8 @@ public final class ReportDefinitionValidator {
             return;
         }
         for (String prop : conditional.keySet()) {
-            if (!Set.of("expression", "style").contains(prop)) {
+            if (!Set.of("expression", "style", "scope")
+                    .contains(prop)) {
                 ctx.error("REPORT_CONDITIONAL_STYLE",
                         path + "." + prop,
                         "Thuộc tính kiểu điều kiện không hỗ trợ");
@@ -2159,6 +2179,13 @@ public final class ReportDefinitionValidator {
             validateExpression(ctx,
                     map(conditional.get("expression")),
                     path + ".expression", false, false, 0);
+        }
+        if (conditional.containsKey("scope")
+                && !Set.of("CELL", "ROW").contains(
+                        String.valueOf(conditional.get("scope")))) {
+            ctx.error("REPORT_CONDITIONAL_STYLE",
+                    path + ".scope",
+                    "Phạm vi tô chỉ nhận ô này hoặc toàn dòng");
         }
         validateTableCell(ctx, conditional.get("style"),
                 path + ".style");
@@ -2255,7 +2282,8 @@ public final class ReportDefinitionValidator {
                             "rowSpan", "cell",
                             "headerCell", "footerCell",
                             "shrinkPriority", "tokenPolicy",
-                            "conditionalStyle"),
+                            "conditionalStyle",
+                            "conditionalStyles"),
                     path + ".table.columns", "REPORT_TABLE_PROPS");
             String columnKey = str(column.get("key"));
             String label = str(column.get("label"));

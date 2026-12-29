@@ -1,10 +1,12 @@
 import { useState } from "react";
-import { Input, InputNumber, Select, Switch } from "antd";
-import { conditionalDefault, setGroupDisplayMode, updateElement }
-  from "./designerModel";
+import { Button, Input, InputNumber, Select, Switch } from "antd";
+import {
+  conditionalDefault, conditionalRulesOf, setGroupDisplayMode,
+  updateElement,
+} from "./designerModel";
 import type {
-  ReportDefinition, ReportElement, ReportGroup, TableProps,
-  TokenPolicy,
+  ConditionalStyle, ReportDefinition, ReportElement,
+  ReportGroup, TableProps, TokenPolicy,
 } from "./reportTypes";
 import { t, useLocale } from "../i18n";
 import { propSearchMatches } from "./propertiesRegistry";
@@ -21,12 +23,20 @@ const OPERATORS = ["GT", "GTE", "LT", "LTE", "EQ", "NE"] as const;
 const OPERATOR_LABEL: Record<string, string> = {
   GT: ">", GTE: "≥", LT: "<", LTE: "≤", EQ: "=", NE: "≠",
 };
+// Preset = background|text|bold; empty side = not painted,
+// so red-text-only / grey-text / pink-fill compose (C6).
 const COND_COLORS = [
-  { value: "#FCE8E6|#B3261E", labelKey: "reportPanels.condColorRed" },
-  { value: "#FEF7E0|#B06000", labelKey: "reportPanels.condColorYellow" },
-  { value: "#E6F4EA|#137333", labelKey: "reportPanels.condColorGreen" },
-  { value: "#E8F0FE|#1A56DB", labelKey: "reportPanels.condColorBlue" },
+  { value: "|#C00000|1", labelKey: "reportPanels.condColorRedText" },
+  { value: "|#808080|0", labelKey: "reportPanels.condColorGray" },
+  { value: "#FCE4E4||0", labelKey: "reportPanels.condColorPink" },
+  { value: "#FCE8E6|#B3261E|1", labelKey: "reportPanels.condColorRed" },
+  { value: "#FEF7E0|#B06000|1", labelKey: "reportPanels.condColorYellow" },
+  { value: "#E6F4EA|#137333|1", labelKey: "reportPanels.condColorGreen" },
+  { value: "#E8F0FE|#1A56DB|1", labelKey: "reportPanels.condColorBlue" },
 ] as const;
+const HEX = /^#[0-9A-Fa-f]{6}$/;
+const presetOf = (rule: ConditionalStyle) =>
+  `${rule.style.backgroundColor ?? ""}|${rule.style.color ?? ""}|${rule.style.bold ? 1 : 0}`;
 
 export function TableSemanticsPanel({ value, bandKey, element,
   locked, emit, propQuery = "" }: {
@@ -79,29 +89,42 @@ export function TableSemanticsPanel({ value, bandKey, element,
     (g) => g.displayMode === "MERGE_ROWS");
   const carry = table.carryForward ?? {};
   const moneyColumns = columns.slice(1);
-  const cond = column?.conditionalStyle;
-  const condExpr = cond?.expression;
-  const condField = condExpr?.args?.[0]?.ref ?? column?.key;
-  const condOp = condExpr?.operator ?? "GT";
-  const condValue = condExpr?.args?.[1]?.value;
-
-  const setConditional = (field: string, op: string,
-    raw: string | number | null, colorPair: string) => {
+  // I4-06 multi-rule: legacy single rule migrates into the
+  // list on first edit; conditionalStyles is the only writer.
+  const rules = conditionalRulesOf(column);
+  const setRules = (next: ConditionalStyle[]) =>
+    patchColumn({
+      conditionalStyles: next.length ? next : undefined,
+      conditionalStyle: undefined,
+    });
+  const patchRule = (index: number,
+    patch: Partial<ConditionalStyle>) =>
+    setRules(rules.map((rule, i) => i === index
+      ? { ...rule, ...patch } : rule));
+  const ruleExpr = (field: string, op: string,
+    raw: string | number | null) => {
     const fieldDef = fields.find((f) => f.key === field);
     const numeric = fieldDef?.type === "NUMBER"
       || fieldDef?.type === "MONEY";
-    const literal = numeric ? Number(raw ?? 0) : String(raw ?? "");
-    const [backgroundColor, color] = colorPair.split("|");
-    patchColumn({ conditionalStyle: {
-      expression: {
-        kind: "BINARY", operator: op as never,
-        args: [
-          { kind: "FIELD", ref: field },
-          { kind: "LITERAL", value: literal },
-        ],
-      },
-      style: { backgroundColor, color, bold: true },
-    } });
+    return {
+      kind: "BINARY" as const, operator: op as never,
+      args: [
+        { kind: "FIELD" as const, ref: field },
+        { kind: "LITERAL" as const,
+          value: numeric ? Number(raw ?? 0)
+            : String(raw ?? "") },
+      ],
+    };
+  };
+  const addRule = () => {
+    if (!column || rules.length >= 6) return;
+    const dflt = conditionalDefault(fields, column.key);
+    setRules([...rules, {
+      expression: ruleExpr(dflt.field, dflt.operator,
+        dflt.value),
+      style: { color: "#C00000", bold: true },
+      scope: "CELL",
+    }]);
   };
 
   return (
@@ -260,75 +283,169 @@ export function TableSemanticsPanel({ value, bandKey, element,
             <span>{t("reportPanels.conditionalStyle")}</span>
             <Switch size="small" disabled={locked}
               aria-label={t("reportPanels.conditionalStyle")}
-              checked={cond != null}
-              onChange={(on) => {
-                if (!on) {
-                  patchColumn({ conditionalStyle: undefined });
-                  return;
-                }
-                const dflt = conditionalDefault(fields, column.key);
-                setConditional(dflt.field, dflt.operator,
-                  dflt.value, COND_COLORS[0].value);
-              }} />
+              checked={rules.length > 0}
+              onChange={(on) => on ? addRule() : setRules([])} />
           </label>
-          {cond && (
-            <div className="rd-row">
-              <Select size="small" className="rd-grow"
-                disabled={locked}
-                aria-label={t("reportPanels.conditionalField")}
-                value={condField}
-                options={fields.map((f) => ({
-                  value: f.key, label: f.label }))}
-                onChange={(field) => setConditional(field,
-                  condOp, condValue as number,
-                  `${cond.style.backgroundColor ?? "#FCE8E6"}|${cond.style.color ?? "#B3261E"}`)} />
-              <Select size="small" disabled={locked}
-                aria-label={t("reportPanels.conditionalOp")}
-                value={condOp}
-                options={OPERATORS.map((op) => ({
-                  value: op, label: OPERATOR_LABEL[op] }))}
-                onChange={(op) => setConditional(
-                  condField ?? column.key, op,
-                  condValue as number,
-                  `${cond.style.backgroundColor ?? "#FCE8E6"}|${cond.style.color ?? "#B3261E"}`)} />
-              {typeof condValue === "number"
-                || fields.find((f) => f.key === condField)
-                    ?.type === "MONEY"
-                || fields.find((f) => f.key === condField)
-                    ?.type === "NUMBER" ? (
-                <InputNumber size="small" disabled={locked}
-                  aria-label={t("reportPanels.conditionalValue")}
-                  value={typeof condValue === "number"
-                    ? condValue : 0}
-                  onChange={(v) => setConditional(
-                    condField ?? column.key, condOp, v ?? 0,
-                    `${cond.style.backgroundColor ?? "#FCE8E6"}|${cond.style.color ?? "#B3261E"}`)} />
-              ) : (
-                <Input size="small" disabled={locked}
-                  aria-label={t("reportPanels.conditionalValue")}
-                  value={String(condValue ?? "")}
-                  onChange={(e) => setConditional(
-                    condField ?? column.key, condOp,
-                    e.target.value,
-                    `${cond.style.backgroundColor ?? "#FCE8E6"}|${cond.style.color ?? "#B3261E"}`)} />
-              )}
-              <Select size="small" disabled={locked}
-                aria-label={t("reportPanels.conditionalColor")}
-                value={`${cond.style.backgroundColor ?? "#FCE8E6"}|${cond.style.color ?? "#B3261E"}`}
-                options={COND_COLORS.map((c) => ({
-                  value: c.value, label: t(c.labelKey) }))}
-                onChange={(pair) => setConditional(
-                  condField ?? column.key, condOp,
-                  condValue as number, pair)} />
-            </div>
+          {rules.map((rule, index) => {
+            const expr = rule.expression;
+            const field = expr.args?.[0]?.ref ?? column.key;
+            const op = expr.operator ?? "GT";
+            const rawValue = expr.args?.[1]?.value;
+            const numeric = typeof rawValue === "number"
+              || ["NUMBER", "MONEY"].includes(
+                fields.find((f) => f.key === field)?.type ?? "");
+            const setStyle = (style: ConditionalStyle["style"]) =>
+              patchRule(index, { style });
+            return (
+              <div key={index} className="rd-cond-rule">
+                <div className="rd-cond-rule-head">
+                  <span>{t("reportPanels.conditionalRuleN",
+                    [index + 1])}</span>
+                  <Select size="small" disabled={locked}
+                    aria-label={t("reportPanels.conditionalScope")}
+                    value={rule.scope ?? "CELL"}
+                    options={[
+                      { value: "CELL", label: t(
+                        "reportPanels.conditionalScopeCell") },
+                      { value: "ROW", label: t(
+                        "reportPanels.conditionalScopeRow") },
+                    ]}
+                    onChange={(scope) => patchRule(index,
+                      { scope })} />
+                  <Button size="small" type="text" danger
+                    disabled={locked}
+                    aria-label={t(
+                      "reportPanels.conditionalRemoveRule",
+                      [index + 1])}
+                    onClick={() => setRules(
+                      rules.filter((_, i) => i !== index))}>
+                    ×
+                  </Button>
+                </div>
+                <div className="rd-row">
+                  <Select size="small" className="rd-grow"
+                    disabled={locked} showSearch
+                    aria-label={t("reportPanels.conditionalField")}
+                    value={field}
+                    options={fields.map((f) => ({
+                      value: f.key, label: f.label }))}
+                    onChange={(next) => patchRule(index, {
+                      expression: ruleExpr(next, op,
+                        rawValue as number) })} />
+                  <Select size="small" disabled={locked}
+                    aria-label={t("reportPanels.conditionalOp")}
+                    value={op}
+                    options={OPERATORS.map((value) => ({
+                      value, label: OPERATOR_LABEL[value] }))}
+                    onChange={(next) => patchRule(index, {
+                      expression: ruleExpr(field, next,
+                        rawValue as number) })} />
+                  {numeric ? (
+                    <InputNumber size="small" disabled={locked}
+                      aria-label={t("reportPanels.conditionalValue")}
+                      value={typeof rawValue === "number"
+                        ? rawValue : 0}
+                      onChange={(v) => patchRule(index, {
+                        expression: ruleExpr(field, op, v ?? 0) })} />
+                  ) : (
+                    <Input size="small" disabled={locked}
+                      aria-label={t("reportPanels.conditionalValue")}
+                      value={String(rawValue ?? "")}
+                      onChange={(e) => patchRule(index, {
+                        expression: ruleExpr(field, op,
+                          e.target.value) })} />
+                  )}
+                </div>
+                <div className="rd-row">
+                  <Select size="small" className="rd-grow"
+                    disabled={locked}
+                    aria-label={t("reportPanels.conditionalColor")}
+                    value={COND_COLORS.some(
+                      (c) => c.value === presetOf(rule))
+                      ? presetOf(rule) : undefined}
+                    placeholder={t("reportPanels.conditionalColor")}
+                    options={COND_COLORS.map((c) => ({
+                      value: c.value, label: t(c.labelKey) }))}
+                    onChange={(pair) => {
+                      const [bg, fg, bold] = pair.split("|");
+                      setStyle({
+                        backgroundColor: bg || undefined,
+                        color: fg || undefined,
+                        bold: bold === "1",
+                      });
+                    }} />
+                  <label className="rd-switch-row">
+                    <span>{t("reportPanels.conditionalBold")}</span>
+                    <Switch size="small" disabled={locked}
+                      aria-label={t("reportPanels.conditionalBold")}
+                      checked={rule.style.bold === true}
+                      onChange={(bold) => setStyle(
+                        { ...rule.style, bold })} />
+                  </label>
+                </div>
+                <div className="rd-row">
+                  <span>
+                    <span className="rd-cond-swatch" style={{
+                      background: rule.style.color
+                        ?? "transparent" }} />
+                    {t("reportPanels.conditionalTextColor")}
+                  </span>
+                  <Input size="small" className="rd-cond-hex"
+                    disabled={locked}
+                    aria-label={t(
+                      "reportPanels.conditionalTextColor")}
+                    placeholder="#C00000"
+                    key={`fg-${index}-${rule.style.color ?? ""}`}
+                    defaultValue={rule.style.color ?? ""}
+                    onBlur={(e) => {
+                      const v = e.target.value.trim();
+                      if (v === "" || HEX.test(v)) {
+                        setStyle({ ...rule.style,
+                          color: v ? v.toUpperCase()
+                            : undefined });
+                      }
+                    }} />
+                  <span>
+                    <span className="rd-cond-swatch" style={{
+                      background: rule.style.backgroundColor
+                        ?? "transparent" }} />
+                    {t("reportPanels.conditionalBgColor")}
+                  </span>
+                  <Input size="small" className="rd-cond-hex"
+                    disabled={locked}
+                    aria-label={t(
+                      "reportPanels.conditionalBgColor")}
+                    placeholder="#FCE4E4"
+                    key={`bg-${index}-${rule.style.backgroundColor ?? ""}`}
+                    defaultValue={rule.style.backgroundColor ?? ""}
+                    onBlur={(e) => {
+                      const v = e.target.value.trim();
+                      if (v === "" || HEX.test(v)) {
+                        setStyle({ ...rule.style,
+                          backgroundColor: v
+                            ? v.toUpperCase() : undefined });
+                      }
+                    }} />
+                </div>
+              </div>
+            );
+          })}
+          {rules.length > 0 && rules.length < 6 && (
+            <Button size="small" disabled={locked}
+              onClick={addRule}>
+              {t("reportPanels.conditionalAddRule")}
+            </Button>
           )}
-          {cond && (
+          {rules.length > 0 && (
             <p className="rd-muted" role="note">
               {t("reportPanels.conditionalHint", [
-                fields.find((f) => f.key === condField)?.label
-                  ?? condField ?? "",
-                OPERATOR_LABEL[condOp] ?? condOp,
-                String(condValue ?? ""),
+                fields.find((f) => f.key
+                  === rules[0].expression.args?.[0]?.ref)?.label
+                  ?? rules[0].expression.args?.[0]?.ref ?? "",
+                OPERATOR_LABEL[rules[0].expression.operator
+                  ?? "GT"] ?? "",
+                String(rules[0].expression.args?.[1]?.value
+                  ?? ""),
               ])}
             </p>
           )}

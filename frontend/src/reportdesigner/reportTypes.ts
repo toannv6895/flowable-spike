@@ -293,11 +293,16 @@ export type TableWrapMode = "WRAP" | "CLIP" | "ELLIPSIS" | "SCALE_FONT";
 /** PARITY28-B RG-TXT-004: single long token policy. */
 export type TokenPolicy = "EXPAND_COLUMN" | "SCALE_FONT" | "BREAK_TOKEN";
 
-/** PARITY28-B: style applied only when the allowlist AST
- *  expression is true for the row. */
+/** PARITY28-B + Team I round3 (I4-06): style applied only
+ *  when the allowlist AST expression is true for the row.
+ *  scope ROW paints every cell of the row (red overdue /
+ *  grey paid), CELL (default) only the owning column cell
+ *  (pink amount). Rules merge per property in order, so a
+ *  ROW text colour and a CELL background compose. */
 export type ConditionalStyle = {
   expression: Expression;
   style: TableCellProps;
+  scope?: "CELL" | "ROW";
 };
 
 /** PARITY28-B: cong chuyen trang (page carry-forward). */
@@ -326,8 +331,12 @@ export type TableColumn = {
   headerWrapMode?: TableWrapMode;
   /** PARITY28-B token dai: mo rong cot / thu font / be token. */
   tokenPolicy?: TokenPolicy;
-  /** PARITY28-B: style theo dieu kien dong (AST allowlist). */
+  /** PARITY28-B: style theo dieu kien dong (AST allowlist).
+   *  Legacy single rule; read through conditionalRulesOf. */
   conditionalStyle?: ConditionalStyle;
+  /** I4-06 multi-rule: up to 6 rules on one column; when
+   *  present it replaces the legacy single rule. */
+  conditionalStyles?: ConditionalStyle[];
   /** Detail-cell span (IR->native slice A: lowered natively as
    *  the table cell columnSpan/rowSpan; absent = 1). Header
    *  spans use columnGroups, footer spans use footerLabel. */

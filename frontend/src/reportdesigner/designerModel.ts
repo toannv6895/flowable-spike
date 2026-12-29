@@ -32,6 +32,8 @@ import {
   type ReportPermissions,
   type ReportStyle,
   type ReportVariable,
+  type ConditionalStyle,
+  type TableCellProps,
   type TableColumn,
 } from "./reportTypes";
 import { intlLocale } from "../i18n";
@@ -2239,6 +2241,83 @@ export function withAutoGroupTotal<T extends {
  *  The old default took the last column (often a text note) with
  *  `> 0`, which never fires. Prefer the selected numeric column,
  *  else the first money/number field, rule `< 0` (negative red). */
+/** I4-06: every rule on a column, legacy single rule first
+ *  class. conditionalStyles wins when present (the panel
+ *  migrates the legacy rule into the list on first edit). */
+export function conditionalRulesOf(column: {
+  conditionalStyle?: ConditionalStyle;
+  conditionalStyles?: ConditionalStyle[];
+} | undefined): ConditionalStyle[] {
+  if (!column) return [];
+  if (column.conditionalStyles?.length) {
+    return column.conditionalStyles;
+  }
+  return column.conditionalStyle
+    ? [column.conditionalStyle] : [];
+}
+
+/** I4-06: resolved cell style for one row. ROW rules from
+ *  every column plus CELL rules of the owning column, in
+ *  column/rule order, merged per property (later wins).
+ *  Returns null when no rule fires (zebra/base applies). */
+export function resolveConditionalCellStyle(
+  columns: TableColumn[], columnKey: string,
+  evaluate: (expr: Expression) => unknown,
+): TableCellProps | null {
+  let merged: TableCellProps | null = null;
+  for (const column of columns) {
+    for (const rule of conditionalRulesOf(column)) {
+      const applies = rule.scope === "ROW"
+        || column.key === columnKey;
+      if (!applies) continue;
+      if (evaluate(rule.expression) !== true) continue;
+      merged = { ...(merged ?? {}), ...rule.style };
+    }
+  }
+  return merged;
+}
+
+/** I4-08: one-click anchor assignment for TOC entries that
+ *  have no page anchor yet. Bookmarked elements first (the
+ *  authored outline), then heading-like text elements in
+ *  band order; entries keep their label/level, already
+ *  anchored entries and used anchors are never reused. */
+export function autoAnchorTocEntries(
+  def: ReportDefinition, tocKey: string,
+): ReportDefinition {
+  const elements = def.bands.flatMap((band) => band.elements);
+  const toc = elements.find((el) => el.key === tocKey);
+  const entries = toc?.toc?.entries ?? [];
+  if (!toc || !entries.some((entry) => !entry.anchorKey)) {
+    return def;
+  }
+  const used = new Set(entries
+    .map((entry) => entry.anchorKey).filter(Boolean));
+  const candidates = [
+    ...elements.filter((el) => el.key !== tocKey
+      && el.bookmark?.anchor),
+    ...elements.filter((el) => el.key !== tocKey
+      && !el.bookmark?.anchor
+      && (el.type === "TEXT" || el.type === "TABLE")),
+  ].filter((el) => !used.has(el.key));
+  let next = 0;
+  const anchored = entries.map((entry) => {
+    if (entry.anchorKey || next >= candidates.length) {
+      return entry;
+    }
+    return { ...entry, anchorKey: candidates[next++].key };
+  });
+  return {
+    ...def,
+    bands: def.bands.map((band) => ({
+      ...band,
+      elements: band.elements.map((el) => el.key === tocKey
+        ? { ...el, toc: { ...el.toc, entries: anchored } }
+        : el),
+    })),
+  };
+}
+
 export function conditionalDefault(
   fields: { key: string; type?: string }[],
   columnKey: string,
@@ -3689,7 +3768,10 @@ function elementIsLiteral(element: ReportElement): boolean {
   if (LITERAL_DATA_BOUND.has(element.type)) return false;
   if (expressionUsesField(element.expression)
       || expressionUsesField(element.printWhen)
-      || expressionUsesField(element.conditionalStyle?.expression)) {
+      || expressionUsesField(element.conditionalStyle?.expression)
+      || (element.table?.columns ?? []).some((column) =>
+        conditionalRulesOf(column).some((rule) =>
+          expressionUsesField(rule.expression)))) {
     return false;
   }
   if (element.text && placeholderFields(element.text).length > 0) {
@@ -4348,7 +4430,10 @@ export function validateLocal(
         exprIssues.push(modelT("reportDesigner.issueFieldNotSelected"));
       }
       if (element.printWhen) {
-        collectExpressionIssues(def, element.printWhen, false, exprIssues);
+        // I4-07: printWhen may aggregate over the dataset
+        // (SUM(CONDITIONAL(status = ..., 1, 0)) > 0); the
+        // renderer resolves it before fill, any band.
+        collectExpressionIssues(def, element.printWhen, true, exprIssues);
       }
       for (const message of [...new Set(exprIssues)]) {
         issues.push({ code: "BINDING", severity: "error", ...at,

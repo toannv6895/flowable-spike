@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  cellClassOf, contentProfileFromRows, evalRowValue, fitFontSizePt,
+  cellClassOf, contentProfileFromRows, evalAggregateValue,
+  evalRowValue, expressionHasAggregate, fitFontSizePt,
   formatCellValue, groupRowCells, layoutPercents, measureTextMm,
   solveTableLayout,
 } from "./columnLayout";
@@ -14,6 +15,7 @@ import {
 } from "./ReportMedia";
 import {
   allDatasetFields, amountWordsVi, derivePagelessSections,
+  resolveConditionalCellStyle,
   effectiveGroupPageBreakPolicy, fillPlaceholders,
   elementStyle, sampleValue, subtotalLabelText, validateLocal,
 } from "./designerModel";
@@ -427,11 +429,17 @@ export default function PagelessViewer({ value, parameters = {},
       e.kind === "VARIABLE" && e.ref
         ? { kind: "FIELD", ref: `__var_${e.ref}` }
         : { ...e, args: e.args?.map(rewrite) };
-    const result = evalRowValue(rewrite(expr), withVars, {
+    const params = {
       ...Object.fromEntries((value.parameters ?? [])
         .map((param) => [param.key, param.defaultValue])),
       ...parameters,
-    });
+    };
+    // I4-07: aggregate printWhen (exists overdue row) reads
+    // the whole row set, not the first row; masked fields
+    // already failed closed above.
+    const result = expressionHasAggregate(expr)
+      ? evalAggregateValue(rewrite(expr), elementRows, params)
+      : evalRowValue(rewrite(expr), withVars, params);
     return result === undefined ? true : Boolean(result);
   };
   const exprRaw = (element: ReportElement, row = 0): unknown => {
@@ -1485,11 +1493,10 @@ export default function PagelessViewer({ value, parameters = {},
               className={cellClass(leaf)
                 + (cell && cell.span > 1 ? " rd-pl-merged" : "")}
               title={text}
-              data-conditional={leaf.column.conditionalStyle
-                && evalRowValue(
-                  leaf.column.conditionalStyle.expression,
-                  tElementRows[rowIndex] ?? {}) === true
-                ? "" : undefined}
+              data-conditional={resolveConditionalCellStyle(
+                table?.columns ?? [leaf.column], leaf.key,
+                (expr) => evalRowValue(expr,
+                  tElementRows[rowIndex] ?? {})) ? "" : undefined}
               data-token-policy={leaf.column.tokenPolicy}
               style={{
                 ...tableCellCss(leaf.column, "cell"),
@@ -1503,19 +1510,23 @@ export default function PagelessViewer({ value, parameters = {},
                         leaf.widthMm,
                         leaf.column.cell?.fontSizePt ?? 9,
                         false)}pt` } : {}),
-                ...(leaf.column.conditionalStyle
-                  && evalRowValue(
-                    leaf.column.conditionalStyle.expression,
-                    tElementRows[rowIndex] ?? {}) === true
-                  ? { background: leaf.column
-                        .conditionalStyle.style
-                        .backgroundColor,
-                      color: leaf.column.conditionalStyle
-                        .style.color,
-                      fontWeight: leaf.column
-                        .conditionalStyle.style.bold
-                        ? 700 : undefined }
-                  : {}),
+                ...(() => {
+                  // I4-06: ROW + CELL rules merged per
+                  // property (red row text on pink amount).
+                  const resolved = resolveConditionalCellStyle(
+                    table?.columns ?? [leaf.column], leaf.key,
+                    (expr) => evalRowValue(expr,
+                      tElementRows[rowIndex] ?? {}));
+                  return resolved ? {
+                    background: resolved.backgroundColor,
+                    color: resolved.color,
+                    fontWeight: resolved.bold === undefined
+                      ? undefined
+                      : resolved.bold ? 700 : 400,
+                    fontSize: resolved.fontSizePt
+                      ? `${resolved.fontSizePt}pt` : undefined,
+                  } : {};
+                })(),
                 verticalAlign: cell && cell.span > 1 ? "top"
                   : leaf.verticalAlign.toLowerCase() as
                     "top" | "middle" | "bottom",

@@ -116,6 +116,7 @@
       "description": "PARITY28-B: style applied only when the allowlist AST expression is true for the row (column) or first row (element).",
       "properties": {
         "expression": { "$ref": "#/$defs/expression" },
+        "scope": { "enum": ["CELL", "ROW"], "type": "string" },
         "style": { "$ref": "#/$defs/tableCellDef" }
       },
       "required": ["expression", "style"],
@@ -1351,6 +1352,12 @@
               },
               "conditionalStyle": {
                 "$ref": "#/$defs/conditionalStyle"
+              },
+              "conditionalStyles": {
+                "items": { "$ref": "#/$defs/conditionalStyle" },
+                "maxItems": 6,
+                "minItems": 1,
+                "type": "array"
               },
               "dynamic": {
                 "default": false,

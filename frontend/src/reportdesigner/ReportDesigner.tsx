@@ -48,7 +48,7 @@ import {
   subtotalLabelText,
   setDynamicColumn, setGroupDisplayMode, setGroups,
   setPermissionGroups, setStaticImage, snapRect,
-  updateBand, updateElement,
+  autoAnchorTocEntries, updateBand, updateElement,
   validateLocal, type Aggregate, type ElementRef, type Guide,
   type LocalIssue, type ResizeHandle, type TemplateKey,
 } from "./designerModel";
@@ -6675,9 +6675,16 @@ export default function ReportDesigner({
                 ))}
                 {(primary.toc?.entries ?? []).some(
                   (entry) => !entry.anchorKey) && (
-                  <p className="rd-muted" role="note">
-                    {t('reportDesigner.validateTocAnchor')}
-                  </p>
+                  <>
+                    <p className="rd-muted" role="note">
+                      {t('reportDesigner.validateTocAnchor')}
+                    </p>
+                    <Button size="small" disabled={locked}
+                      onClick={() => emit(autoAnchorTocEntries(
+                        value, primary.key))}>
+                      {t('reportDesigner.tocAutoAnchor')}
+                    </Button>
+                  </>
                 )}
                 <div className="rd-prop-list">
                   {(primary.toc?.entries ?? []).map((entry, i) => (
@@ -7505,7 +7512,7 @@ export default function ReportDesigner({
             }, `image-alt:${primary.key}`)} />
         ))}
         {expressionRow(t('reportDesigner.printWhen'), primary.printWhen,
-          (expr) => patchPrimary({ printWhen: expr }))}
+          (expr) => patchPrimary({ printWhen: expr }), true)}
         {propRow(t('reportDesigner.layerOrder'), (
           <>
             <Button size="small" disabled={locked}
@@ -7613,7 +7620,7 @@ export default function ReportDesigner({
           </div>
           {expressionRow(t('reportDesigner.printWhen'), selectedBand.printWhen,
             (expr) => emit(updateBand(value, selectedBand.key,
-              { printWhen: expr })))}
+              { printWhen: expr })), true)}
       </PropSection>
       {selectedBand.elements.length > 0 && (
         <PropSection id="band-elements" searching={searching} query={propQuery} mode={propMode}
@@ -8144,7 +8151,11 @@ export default function ReportDesigner({
           ]} />
       </div>
       <div key={propSelectionKey}
-        className={`rd-prop-body${searching ? " searching" : ""}`}>
+        className={`rd-prop-body${searching ? " searching" : ""}${
+          primary?.type === "TABLE" ? " rd-prop-body--table"
+          : !primary || ["IMAGE", "CONTAINER", "TOC"]
+              .includes(primary.type)
+            ? " rd-prop-body--sparse" : ""}`}>
         {multiProps}
         {elementProps}
         {primary && styleBookmarkApplies(primary.type) && (

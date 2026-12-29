@@ -2194,3 +2194,43 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
   border: 1px solid var(--ds-border-subtle);
   border-radius: var(--ds-radius);
 }
+
+/* Team I round3 S10 + table density: sparse selections
+   (report/image/container/TOC) spread their folded sections
+   over the panel height instead of one dead block before the
+   footer (measured dead 163-266px, gate <=120); table
+   selections pack denser (measured scroll 940/687, 14
+   summaries) without dropping any control. */
+.rd-prop-body--sparse {
+  justify-content: space-evenly;
+}
+.rd-prop-body--sparse > .rd-prop-section + .rd-prop-section {
+  padding-top: 10px;
+}
+.rd-prop-body--table { gap: 8px; }
+.rd-prop-body--table > .rd-prop-section + .rd-prop-section {
+  padding-top: 10px;
+}
+.rd-prop-body--table .rd-prop-fold-body {
+  gap: 8px; padding-top: 6px;
+}
+.rd-prop-body--table .rd-prop-sub { padding-top: 6px; }
+.rd-prop-body--table .rd-row { min-height: 30px; }
+.rd-prop-body--table .rd-switch-row { min-height: 32px; }
+.rd-cond-rule {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 8px 0;
+  border-top: 1px dashed var(--ds-border-subtle);
+}
+.rd-cond-rule-head {
+  display: flex; align-items: center; gap: 6px;
+}
+.rd-cond-rule-head > span:first-child {
+  flex: 1 1 auto; font-size: 12px; font-weight: 600;
+}
+.rd-cond-hex { width: 92px; flex: none; }
+.rd-cond-swatch {
+  display: inline-block; width: 14px; height: 14px;
+  border-radius: 3px; border: 1px solid var(--ds-border-mid);
+  vertical-align: -2px; margin-right: 6px;
+}

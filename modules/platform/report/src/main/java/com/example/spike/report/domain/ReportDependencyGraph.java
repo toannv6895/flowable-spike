@@ -581,7 +581,7 @@ public final class ReportDependencyGraph {
             if (band.get("printWhen") instanceof Map) {
                 analyzeInto(bandId, map(band.get("printWhen")),
                         "$.bands." + bandKey + ".printWhen",
-                        new Context(false, phase));
+                        new Context(true, Phase.REPORT));
                 structuralOwners.add(bandId);
             }
             for (Map<String, Object> element : list(band.get("elements"))) {
@@ -605,8 +605,10 @@ public final class ReportDependencyGraph {
         String path = bandPath + ".elements." + key;
         addNode(id, NodeKind.ELEMENT, key, path, bandPhase);
         if (element.get("printWhen") instanceof Map) {
+            // I4-07: aggregate printWhen reads the whole
+            // dataset; phase REPORT, aggregate scope on.
             analyzeInto(id, map(element.get("printWhen")),
-                    path + ".printWhen", new Context(false, bandPhase));
+                    path + ".printWhen", new Context(true, Phase.REPORT));
             structuralOwners.add(id);
         }
         if (element.get("conditionalStyle") instanceof Map) {
@@ -829,13 +831,24 @@ public final class ReportDependencyGraph {
                         new Context(true, Phase.REPORT));
                 edge(subtotalId, elementId);
             }
-            if (column.get("conditionalStyle") instanceof Map) {
-                Map<String, Object> conditional = map(
-                        column.get("conditionalStyle"));
+            for (Map<String, Object> conditional
+                    : ReportTableSemantics
+                            .conditionalRulesOf(column)) {
                 if (conditional.get("expression") instanceof Map) {
                     // Style-by-value is a visibility decision:
-                    // sensitive input must refuse, not leak.
-                    structuralOwners.add(columnId);
+                    // sensitive input must refuse, not leak. A
+                    // ROW rule paints every column, so every
+                    // column is a structural owner (I4-06).
+                    if ("ROW".equals(str(conditional.get("scope")))) {
+                        for (Map<String, Object> other
+                                : list(table.get("columns"))) {
+                            structuralOwners.add("column:"
+                                    + elementKey + "."
+                                    + str(other.get("key")));
+                        }
+                    } else {
+                        structuralOwners.add(columnId);
+                    }
                     analyzeInto(columnId,
                             map(conditional.get("expression")),
                             path + ".table.columns." + columnKey

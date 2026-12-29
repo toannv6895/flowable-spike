@@ -875,6 +875,240 @@ public final class JasperReportRenderer {
         return java.util.List.of();
     }
 
+    private static final java.util.Set<String> AGGREGATES =
+            java.util.Set.of("SUM", "COUNT", "AVERAGE", "MIN",
+                    "MAX");
+
+    private static boolean hasAggregate(Object expr) {
+        if (!(expr instanceof Map<?, ?> map)) {
+            return false;
+        }
+        if ("FUNCTION".equals(map.get("kind"))
+                && AGGREGATES.contains(
+                        String.valueOf(map.get("function")))) {
+            return true;
+        }
+        if (map.get("args") instanceof java.util.List<?> args) {
+            for (Object arg : args) {
+                if (hasAggregate(arg)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static void collectFieldRefs(Object expr,
+            java.util.Set<String> out) {
+        if (!(expr instanceof Map<?, ?> map)) {
+            return;
+        }
+        if ("FIELD".equals(map.get("kind"))
+                && map.get("ref") instanceof String ref) {
+            out.add(ref);
+        }
+        if (map.get("args") instanceof java.util.List<?> args) {
+            for (Object arg : args) {
+                collectFieldRefs(arg, out);
+            }
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> resolveAggregatePrintWhen(
+            Map<String, Object> definition,
+            List<Map<String, Object>> rows,
+            Map<String, Object> parameters,
+            java.util.Set<String> maskedFieldKeys) {
+        List<Map<String, Object>> holders = new ArrayList<>();
+        if (definition.get("bands") instanceof List<?> bands) {
+            for (Object bandObj : bands) {
+                if (bandObj instanceof Map<?, ?> band) {
+                    holders.add((Map<String, Object>) band);
+                    if (band.get("elements") instanceof List<?> els) {
+                        for (Object el : els) {
+                            if (el instanceof Map<?, ?> element) {
+                                holders.add((Map<String, Object>)
+                                        element);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        boolean any = holders.stream().anyMatch(
+                h -> hasAggregate(h.get("printWhen")));
+        if (!any) {
+            return definition;
+        }
+        // Deep copy only when resolving: the authored
+        // definition must never be mutated by a render.
+        Map<String, Object> copy = deepCopy(definition);
+        List<Map<String, Object>> copyHolders = new ArrayList<>();
+        if (copy.get("bands") instanceof List<?> bands) {
+            for (Object bandObj : bands) {
+                if (bandObj instanceof Map<?, ?> band) {
+                    copyHolders.add((Map<String, Object>) band);
+                    if (band.get("elements") instanceof List<?> els) {
+                        for (Object el : els) {
+                            if (el instanceof Map<?, ?> element) {
+                                copyHolders.add(
+                                        (Map<String, Object>)
+                                                element);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Map<String, Object> params = parameters == null
+                ? Map.of() : parameters;
+        for (Map<String, Object> holder : copyHolders) {
+            Object printWhen = holder.get("printWhen");
+            if (!hasAggregate(printWhen)) {
+                continue;
+            }
+            java.util.Set<String> refs = new java.util.HashSet<>();
+            collectFieldRefs(printWhen, refs);
+            boolean masked = maskedFieldKeys != null
+                    && refs.stream().anyMatch(
+                            maskedFieldKeys::contains);
+            Object value;
+            if (masked) {
+                value = Boolean.FALSE;
+            } else {
+                try {
+                    value = evalAggregate(
+                            (Map<String, Object>) printWhen,
+                            rows == null ? List.of() : rows,
+                            params);
+                } catch (RuntimeException unevaluable) {
+                    value = null;
+                }
+            }
+            // Unevaluable stays visible, never silently drops
+            // content the PDF might print (pageless parity).
+            holder.put("printWhen", Map.of(
+                    "kind", "LITERAL",
+                    "value", value == null
+                            || Boolean.TRUE.equals(value)
+                            || (value instanceof Number n
+                                    && n.doubleValue() != 0)));
+        }
+        return copy;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> deepCopy(
+            Map<String, Object> map) {
+        Map<String, Object> out = new HashMap<>();
+        map.forEach((key, value) -> out.put(key,
+                value instanceof Map<?, ?> nested
+                        ? deepCopy((Map<String, Object>) nested)
+                        : value instanceof List<?> list
+                                ? list.stream().map(item ->
+                                        item instanceof Map<?, ?> m
+                                                ? deepCopy(
+                                                        (Map<String,
+                                                                Object>)
+                                                                m)
+                                                : item).toList()
+                                : value));
+        return out;
+    }
+
+    private static Object evalAggregate(
+            Map<String, Object> expr,
+            List<Map<String, Object>> rows,
+            Map<String, Object> parameters) {
+        String kind = String.valueOf(expr.get("kind"));
+        List<Map<String, Object>> args = new ArrayList<>();
+        if (expr.get("args") instanceof List<?> raw) {
+            for (Object arg : raw) {
+                if (arg instanceof Map<?, ?> map) {
+                    args.add((Map<String, Object>) map);
+                }
+            }
+        }
+        if ("FUNCTION".equals(kind) && AGGREGATES.contains(
+                String.valueOf(expr.get("function")))) {
+            if (args.isEmpty()) {
+                return null;
+            }
+            ReportExpressionEvaluator evaluator =
+                    new ReportExpressionEvaluator();
+            List<java.math.BigDecimal> values = new ArrayList<>();
+            for (Map<String, Object> row : rows) {
+                Object v = evaluator.evaluate(args.get(0),
+                        new ReportExpressionEvaluator.Context(
+                                row, parameters, Map.of()));
+                if (v instanceof Number n) {
+                    values.add(new java.math.BigDecimal(
+                            n.toString()));
+                } else if (v instanceof String text
+                        && !text.isBlank()) {
+                    try {
+                        values.add(new java.math.BigDecimal(
+                                text.trim()));
+                    } catch (NumberFormatException ignored) {
+                        // non-numeric row: skipped, like FE
+                    }
+                }
+            }
+            String function = String.valueOf(expr.get("function"));
+            if ("COUNT".equals(function)) {
+                return values.size();
+            }
+            if (values.isEmpty()) {
+                // SUM over no rows is 0 (exists-warning hides
+                // on the empty variant); other aggregates
+                // stay unevaluable.
+                return "SUM".equals(function)
+                        ? java.math.BigDecimal.ZERO : null;
+            }
+            java.math.BigDecimal sum = values.stream().reduce(
+                    java.math.BigDecimal.ZERO,
+                    java.math.BigDecimal::add);
+            return switch (function) {
+                case "AVERAGE" -> sum.divide(
+                        java.math.BigDecimal.valueOf(
+                                values.size()),
+                        java.math.MathContext.DECIMAL64);
+                case "MIN" -> values.stream().min(
+                        java.math.BigDecimal::compareTo)
+                        .orElse(null);
+                case "MAX" -> values.stream().max(
+                        java.math.BigDecimal::compareTo)
+                        .orElse(null);
+                default -> sum;
+            };
+        }
+        if (("BINARY".equals(kind) || "CONDITIONAL".equals(kind)
+                || "FUNCTION".equals(kind)) && !args.isEmpty()) {
+            List<Object> resolved = new ArrayList<>();
+            for (Map<String, Object> arg : args) {
+                Object value = evalAggregate(arg, rows, parameters);
+                if (value == null) {
+                    return null;
+                }
+                resolved.add(Map.of("kind", "LITERAL",
+                        "value", value));
+            }
+            Map<String, Object> rewritten = new HashMap<>(expr);
+            rewritten.put("args", resolved);
+            return new ReportExpressionEvaluator().evaluate(
+                    rewritten,
+                    new ReportExpressionEvaluator.Context(
+                            rows.isEmpty() ? Map.of()
+                                    : rows.get(0),
+                            parameters, Map.of()));
+        }
+        return new ReportExpressionEvaluator().evaluate(expr,
+                new ReportExpressionEvaluator.Context(
+                        rows.isEmpty() ? Map.of() : rows.get(0),
+                        parameters, Map.of()));
+    }
+
     private static Map<String, Map<String, Integer>> tocPages(
             Map<String, Object> definition, JasperPrint print) {
         Map<String, Map<String, Integer>> out = new HashMap<>();
@@ -917,7 +1151,13 @@ public final class JasperReportRenderer {
     private static boolean containsKey(
             java.util.List<JRPrintElement> elements, String anchor) {
         for (JRPrintElement element : elements) {
-            if (anchor.equals(element.getKey())) {
+            // I4-08: a native table prints under the component
+            // key native-table:<elementKey>, so an anchor on
+            // the table element itself never matched exactly
+            // and its TOC entry lost the page number (C6).
+            if (anchor.equals(element.getKey())
+                    || ("native-table:" + anchor)
+                            .equals(element.getKey())) {
                 return true;
             }
             if (element instanceof JRPrintFrame frame
@@ -961,6 +1201,12 @@ public final class JasperReportRenderer {
         // both; neither fence is dropped.
         definition = ReportSpiRegistry.current()
                 .expand(definition, null);
+        // I4-07: aggregate printWhen (exists overdue row) is
+        // resolved over the authorised rows before fill, so a
+        // title-band warning is right on both dataset variants
+        // even though it prints before any detail row.
+        definition = resolveAggregatePrintWhen(
+                definition, rows, parameters, maskedFieldKeys);
         // TOC real page numbers (PARITY28-C): fill once, locate
         // each anchor element key in the print, refill with the
         // page map. TOC height is fixed, so pagination cannot
