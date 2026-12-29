@@ -68,6 +68,61 @@ public final class ReportRotatedText {
     }
 
     /**
+     * Width (pt) of the axis-aligned bounding box of a
+     * {@code widthPt x heightPt} frame rotated by
+     * {@code degrees} about its centre. The raster canvas and
+     * the emitted image element both use this box: rasterising
+     * into the unrotated frame clipped whatever the rotation
+     * carried outside it (QA đội D F-ROT45-CLIP: left-anchored
+     * -45 text printed as only its tail), while the designer
+     * canvas rotates the box with visible overflow.
+     */
+    public static int boundsWidthPt(int widthPt, int heightPt,
+            int degrees) {
+        double rad = Math.toRadians(degrees);
+        return Math.max(1, (int) Math.ceil(
+                Math.abs(clampFrame(widthPt) * Math.cos(rad))
+                        + Math.abs(clampFrame(heightPt)
+                                * Math.sin(rad))));
+    }
+
+    /** Height (pt) of the rotated bounding box; see above. */
+    public static int boundsHeightPt(int widthPt, int heightPt,
+            int degrees) {
+        double rad = Math.toRadians(degrees);
+        return Math.max(1, (int) Math.ceil(
+                Math.abs(clampFrame(widthPt) * Math.sin(rad))
+                        + Math.abs(clampFrame(heightPt)
+                                * Math.cos(rad))));
+    }
+
+    /**
+     * Graphics for one rotated raster: canvas is the rotated
+     * bounding box, origin translated so callers draw in
+     * unrotated frame coordinates and rotate about the frame
+     * centre exactly like the canvas CSS transform.
+     */
+    private static Graphics2D rotatedGraphics(
+            BufferedImage image, int widthPt, int heightPt,
+            int degrees) {
+        Graphics2D g = image.createGraphics();
+        int w = clampFrame(widthPt) * SCALE;
+        int h = clampFrame(heightPt) * SCALE;
+        g.translate((image.getWidth() - w) / 2.0,
+                (image.getHeight() - h) / 2.0);
+        g.rotate(Math.toRadians(degrees), w / 2.0, h / 2.0);
+        return g;
+    }
+
+    private static BufferedImage boundsImage(int widthPt,
+            int heightPt, int degrees) {
+        return new BufferedImage(
+                boundsWidthPt(widthPt, heightPt, degrees) * SCALE,
+                boundsHeightPt(widthPt, heightPt, degrees) * SCALE,
+                BufferedImage.TYPE_INT_ARGB);
+    }
+
+    /**
      * Rasterise one text value rotated by {@code degrees} inside
      * a {@code widthPt x heightPt} frame. Returns PNG bytes, or
      * null for a blank value (blankWhenNull semantics).
@@ -82,9 +137,10 @@ public final class ReportRotatedText {
         }
         int w = clampFrame(widthPt) * SCALE;
         int h = clampFrame(heightPt) * SCALE;
-        BufferedImage image = new BufferedImage(
-                w, h, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D g = image.createGraphics();
+        BufferedImage image = boundsImage(widthPt, heightPt,
+                degrees);
+        Graphics2D g = rotatedGraphics(image, widthPt, heightPt,
+                degrees);
         try {
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
                     RenderingHints.VALUE_ANTIALIAS_ON);
@@ -95,7 +151,6 @@ public final class ReportRotatedText {
             g.setFont(font);
             g.setColor(parseColor(colorHex));
             AffineTransform original = g.getTransform();
-            g.rotate(Math.toRadians(degrees), w / 2.0, h / 2.0);
             var metrics = g.getFontMetrics();
             String[] lines = text.split("\n", -1);
             int lineHeight = metrics.getHeight();
@@ -132,13 +187,13 @@ public final class ReportRotatedText {
         }
         int w = clampFrame(widthPt) * SCALE;
         int h = clampFrame(heightPt) * SCALE;
-        BufferedImage image = new BufferedImage(
-                w, h, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D g = image.createGraphics();
+        BufferedImage image = boundsImage(widthPt, heightPt,
+                degrees);
+        Graphics2D g = rotatedGraphics(image, widthPt, heightPt,
+                degrees);
         try {
             g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
                     RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-            g.rotate(Math.toRadians(degrees), w / 2.0, h / 2.0);
             // Fit-proportional inside the unrotated frame, then
             // the rotation carries it about the centre.
             double scale = Math.min(
@@ -162,14 +217,14 @@ public final class ReportRotatedText {
             int widthPt, int heightPt, String colorHex) {
         int w = clampFrame(widthPt) * SCALE;
         int h = clampFrame(heightPt) * SCALE;
-        BufferedImage image = new BufferedImage(
-                w, h, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D g = image.createGraphics();
+        BufferedImage image = boundsImage(widthPt, heightPt,
+                degrees);
+        Graphics2D g = rotatedGraphics(image, widthPt, heightPt,
+                degrees);
         try {
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
                     RenderingHints.VALUE_ANTIALIAS_ON);
             g.setColor(parseColor(colorHex));
-            g.rotate(Math.toRadians(degrees), w / 2.0, h / 2.0);
             switch (kind == null ? "RECTANGLE" : kind) {
                 case "ELLIPSE" -> g.fillOval(0, 0, w, h);
                 case "LINE" -> {

@@ -607,6 +607,27 @@ public final class JasperDesignCompiler {
         };
     }
 
+    /**
+     * Initial value for one aggregate variable. SUM / COUNT /
+     * DISTINCT_COUNT of nothing print 0; AVERAGE / MIN / MAX /
+     * STDDEV / VARIANCE of nothing print blank (no observation
+     * is not zero, ReportAggregateMath). Seeding every variable
+     * with ZERO broke the second rule on zero rows: the
+     * calculator never increments, so VARIANCE/STDDEV printed
+     * a fabricated 0, while all-null rows printed blank
+     * (QA đội D F-P1, 2026-12-29). Blank aggregates therefore
+     * start null; the calculator replaces it on first value.
+     */
+    private void setAggregateInitial(
+            JRDesignVariable variable, String function) {
+        if (ReportAggregateMath.isAggregate(function)
+                && !ReportAggregateMath.zeroWhenEmpty(function)) {
+            return;
+        }
+        variable.setInitialValueExpression(
+                expression("java.math.BigDecimal.ZERO"));
+    }
+
     private void addSortFields(JasperDesign design,
                                Map<String, Object> definition,
                                Map<String, Object> dataset)
@@ -868,7 +889,8 @@ public final class JasperDesignCompiler {
             jr.setCalculation(calculationEnum(str(variable.get("calculation")),
                         CalculationEnum.NOTHING));
             jr.setExpression(expression(compileExpr(map(variable.get("expression")))));
-            jr.setInitialValueExpression(expression("java.math.BigDecimal.ZERO"));
+            setAggregateInitial(jr,
+                    str(variable.get("calculation")));
             switch (str(variable.get("resetScope")) == null
                     ? "REPORT" : str(variable.get("resetScope"))) {
                 case "PAGE" -> jr.setResetType(ResetTypeEnum.PAGE);
@@ -1430,10 +1452,24 @@ public final class JasperDesignCompiler {
                 net.sf.jasperreports.engine.type.ScaleImageEnum
                         .FILL_FRAME);
         raster.setOnErrorType(OnErrorTypeEnum.BLANK);
-        raster.setX(emitted.getX());
-        raster.setY(emitted.getY());
-        raster.setWidth(emitted.getWidth());
-        raster.setHeight(emitted.getHeight());
+        // The raster canvas is the rotated bounding box about
+        // the frame centre (ReportRotatedText.bounds*Pt), so
+        // the image element takes that box too; keeping the
+        // unrotated frame clipped the rotated content
+        // (F-ROT45-CLIP). Centre stays the authored centre,
+        // matching the canvas CSS transform.
+        int boundsWidth = ReportRotatedText.boundsWidthPt(
+                emitted.getWidth(), emitted.getHeight(),
+                rotationDeg);
+        int boundsHeight = ReportRotatedText.boundsHeightPt(
+                emitted.getWidth(), emitted.getHeight(),
+                rotationDeg);
+        raster.setX(emitted.getX()
+                - (boundsWidth - emitted.getWidth()) / 2);
+        raster.setY(emitted.getY()
+                - (boundsHeight - emitted.getHeight()) / 2);
+        raster.setWidth(boundsWidth);
+        raster.setHeight(boundsHeight);
         raster.setStyleNameReference(
                 emitted.getStyleNameReference());
         raster.setKey(emitted.getKey());
@@ -3834,7 +3870,7 @@ public final class JasperDesignCompiler {
         variable.setValueClass(BigDecimal.class);
         variable.setCalculation(calculationEnum(function, CalculationEnum.SUM));
         variable.setExpression(expression(argument));
-        variable.setInitialValueExpression(expression("java.math.BigDecimal.ZERO"));
+        setAggregateInitial(variable, function);
         if (resetGroupKey != null
                 && ctx.design().getGroupsMap().containsKey(resetGroupKey)) {
             variable.setResetType(ResetTypeEnum.GROUP);
@@ -5693,8 +5729,7 @@ public final class JasperDesignCompiler {
                 CalculationEnum.NOTHING));
         jr.setExpression(expression(
                 compileExpr(map(variable.get("expression")))));
-        jr.setInitialValueExpression(
-                expression("java.math.BigDecimal.ZERO"));
+        setAggregateInitial(jr, str(variable.get("calculation")));
         switch (str(variable.get("resetScope")) == null
                 ? "REPORT" : str(variable.get("resetScope"))) {
             case "PAGE" -> jr.setResetType(ResetTypeEnum.PAGE);
@@ -5958,8 +5993,7 @@ public final class JasperDesignCompiler {
         variable.setValueClass(BigDecimal.class);
         variable.setCalculation(calculationEnum(function, CalculationEnum.SUM));
         variable.setExpression(expression(argument));
-        variable.setInitialValueExpression(
-                expression("java.math.BigDecimal.ZERO"));
+        setAggregateInitial(variable, function);
         if (resetGroupKey != null
                 && nativeDataset.getGroupsMap()
                         .containsKey(resetGroupKey)) {

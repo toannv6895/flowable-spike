@@ -376,17 +376,17 @@ class ReportMissingLayoutStyleFontTest {
         // Authored ref validates; internal name never authored.
         assertFalse(codes(def)
                 .contains("REPORT_STYLE_FONT_FAMILY"));
-        // A forged internal name resolves nothing: prepare
-        // registers no family for it, so it can never print
-        // another tenant's font (designer mirror rejects it
-        // at author time; server accepts the shape only so a
-        // prepared definition re-validates in the renderer).
+        // A forged internal name is refused by prepare()
+        // fail-closed (QA đội D FAIL-3): only the registry
+        // mints internal names, on the prepared copy, so an
+        // authored TenantFont-* never reaches compile to fall
+        // back silently (style) or fail the fill (default).
         Map<String, Object> forged = labelDef(Map.of());
         forged.put("styles", List.of(Map.of(
                 "key", "body",
                 "fontFamily", "TenantFont-deadbeef-brand-font-v1")));
-        assertTrue(registry.prepare(forged, "tenant-a")
-                .fontFamilies().isEmpty());
+        assertThrows(IllegalArgumentException.class,
+                () -> registry.prepare(forged, "tenant-a"));
         var prepared = registry.prepare(def, "tenant-a");
         assertEquals(1, prepared.fontFamilies().size());
         @SuppressWarnings("unchecked")

@@ -414,6 +414,19 @@ public class ReportTenantFontRegistry {
 
     private Object rewriteFamily(Object value, String tenant,
             Map<String, TenantFont> resolved) {
+        if (value instanceof String authored
+                && ReportFonts.isTenantInternal(authored)) {
+            // Only this registry mints internal names, on the
+            // prepared copy. An authored TenantFont-* is a
+            // forgery attempt (or a leaked internal name from
+            // another tenant): refuse fail-closed with a clean
+            // 400 instead of silently falling back through a
+            // style (200) or failing the fill (500) through the
+            // default font (QA đội D FAIL-3, 2026-12-29).
+            throw new IllegalArgumentException(
+                    "Tên phông nội bộ không được khai trực tiếp; "
+                            + "hãy chọn phông đã tải lên của đơn vị");
+        }
         if (!(value instanceof String family)
                 || !ReportFonts.isTenantRef(family)) {
             return value;

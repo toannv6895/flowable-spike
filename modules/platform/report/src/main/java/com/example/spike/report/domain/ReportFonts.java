@@ -131,10 +131,19 @@ public final class ReportFonts {
         };
     }
 
-    /** First registered of the candidates, else default. */
+    /**
+     * First usable of the candidates, else default. A
+     * registry-minted tenant-internal name is usable (the
+     * family is registered on this render's context by
+     * prepare()); dropping it here silently fell back to the
+     * default font for tenant fonts named through a style
+     * (QA đội D FAIL-2, 2026-12-29). Authored forged internal
+     * names never reach compile: prepare() refuses them.
+     */
     public static String resolve(String... candidates) {
         for (String candidate : candidates) {
-            if (isRegistered(candidate)) {
+            if (isTenantInternal(candidate)
+                    || isRegistered(candidate)) {
                 return resolve(candidate);
             }
         }
