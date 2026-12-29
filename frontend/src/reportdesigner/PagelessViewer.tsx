@@ -1778,6 +1778,8 @@ export default function PagelessViewer({ value, parameters = {},
                         height: groupRowHeights[depth] }} />
                   ) : (
                     <th key={cell.span.key} colSpan={cell.colSpan}
+                      aria-label={cell.span.label}
+                      data-header-label={cell.span.label}
                       className={[cell.span.align === "CENTER" ? "center"
                         : cell.span.align === "RIGHT" ? "num" : undefined,
                         cell.span.headerWrapMode === "WRAP"
@@ -1812,6 +1814,9 @@ export default function PagelessViewer({ value, parameters = {},
                   leaf.column.expression.ref ?? leaf.key);
                 return (
                 <th key={leaf.key} data-col-key={leaf.key}
+                  title={leaf.column.label}
+                  aria-label={leaf.column.label}
+                  data-header-label={leaf.column.label}
                   data-header-wrap={leaf.headerWrapMode}
                   className={[leaf.headerAlign === "CENTER" ? "center"
                     : leaf.headerAlign === "RIGHT" ? "num" : undefined,

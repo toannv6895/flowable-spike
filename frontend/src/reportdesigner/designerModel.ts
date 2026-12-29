@@ -1766,6 +1766,25 @@ export function sampleValue(
       return modelMessages[locale.startsWith("en") ? "en" : "vi"][
         row % 2 ? "reportDesigner.boolNo" : "reportDesigner.boolYes"];
     default: {
+      // Vòng7: semantic samples — a unit column reading
+      // "Đơn vị / Đơn vị 2" and a status column reading its own
+      // label read as broken data.
+      const key = normalizeSearch(`${field.key} ${field.label}`);
+      const dict = modelMessages[
+        locale.startsWith("en") ? "en" : "vi"];
+      if (/(don vi|dvt|unit)/.test(key)) {
+        const units = dict["reportDesigner.sampleUnits"].split("|");
+        return units[row % units.length];
+      }
+      if (/(trang thai|status)/.test(key)) {
+        const states = dict["reportDesigner.sampleStatuses"]
+          .split("|");
+        return states[row % states.length];
+      }
+      if (/(^| )nhom( |$)|group/.test(key)) {
+        return `${dict["reportDesigner.sampleGroup"]} ${
+          "ABC"[row % 3]}`;
+      }
       const label = businessFieldLabel(field.label);
       return row === 0 ? label : `${label} ${row + 1}`;
     }
@@ -2081,6 +2100,51 @@ function collectExpressionIssues(
 /* ------------------------------------------------------------------ */
 /* Table wizard, groups and totals                                     */
 /* ------------------------------------------------------------------ */
+
+/** ELE-03 (vòng7): choosing a grand total while grouped also
+ *  authors the group subtotal for the same field/aggregate —
+ *  the old default silently produced a grand total with no
+ *  subtotals. Explicitly clearing the group total afterwards
+ *  still works (only the GRAND-set transition auto-adds). */
+export function withAutoGroupTotal<T extends {
+  fieldKey: string; scope: "GROUP" | "GRAND"; aggregate: string;
+}>(current: T[], next: T[], fieldKey: string,
+  scope: "GROUP" | "GRAND", aggregate: string | null,
+  hasGroups: boolean): T[] {
+  if (scope !== "GRAND" || !aggregate || !hasGroups) return next;
+  if (current.some((t) => t.fieldKey === fieldKey
+      && t.scope === "GROUP")) return next;
+  return [...next, { fieldKey, scope: "GROUP",
+    aggregate } as T];
+}
+
+/** ELE-10/C7-F4 (vòng7): sensible conditional-style default.
+ *  The old default took the last column (often a text note) with
+ *  `> 0`, which never fires. Prefer the selected numeric column,
+ *  else the first money/number field, rule `< 0` (negative red). */
+export function conditionalDefault(
+  fields: { key: string; type?: string }[],
+  columnKey: string,
+): { field: string; operator: "LT" | "GT"; value: number } {
+  const numeric = (f?: { type?: string }) =>
+    f?.type === "NUMBER" || f?.type === "MONEY";
+  const own = fields.find((f) => f.key === columnKey);
+  // Money first: an index NUMBER (STT) as condition field is as
+  // meaningless as the old trailing text column. Decimal source
+  // fields arrive as NUMBER, so money-likeness also reads the key.
+  const moneyLike = (f: { key: string; type?: string }) =>
+    f.type === "MONEY"
+    || /(thanh_tien|tong|don_gia|amount|price|luong|gia_tri)/i
+      .test(f.key);
+  const field = own && moneyLike(own) ? own
+    : fields.find(moneyLike)
+      ?? (numeric(own) && !isIndexLikeField(own as never)
+        ? own! : fields.find((f) => numeric(f)
+          && !isIndexLikeField(f as never)))
+      ?? own ?? fields[0];
+  return { field: field?.key ?? columnKey,
+    operator: "LT", value: 0 };
+}
 
 export type TotalSpec = {
   fieldKey: string;

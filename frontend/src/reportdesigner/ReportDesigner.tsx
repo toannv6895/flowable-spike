@@ -471,6 +471,9 @@ export default function ReportDesigner({
   const [exprTarget, setExprTarget] = useState<{
     title: string; initial?: Expression | null; allowAggregate?: boolean;
     apply: (expr: Expression | undefined) => void;
+    /** C7-F6: cancel (Escape/Cancel) rolls back a just-created
+     *  computed column instead of leaving it behind. */
+    cancel?: () => void;
   } | null>(null);
   const [paramValues, setParamValues] = useState<Record<string, unknown>>(
     () => Object.fromEntries((value.parameters ?? [])
@@ -742,7 +745,15 @@ export default function ReportDesigner({
       : type === "MAP" && element.map?.regionField
       ? t('reportDesigner.mapRegionNotice')
       : imagePlaceholder
-      ? t('reportDesigner.imagePlaceholderNotice')
+      ? [t('reportDesigner.imagePlaceholderNotice'),
+          notice.once
+            ? t('reportDesigner.placementOnce', [
+                ELEMENT_LABEL[type],
+                notice.toBandType
+                  ? BAND_LABEL[notice.toBandType as never]
+                  : placedBand,
+              ])
+            : null].filter(Boolean).join(" ")
       : notice.once
       ? t('reportDesigner.placementOnce', [
           ELEMENT_LABEL[type],
@@ -4923,10 +4934,12 @@ export default function ReportDesigner({
                         ?.table?.columns.find(
                           (c) => c.key === result.columnKey);
                       if (created) {
+                        const beforeComputed = value;
                         setExprTarget({
                           title: t(
                             'reportDesigner.computedColumnTitle'),
                           initial: created.expression,
+                          cancel: () => emit(beforeComputed),
                           apply: (expr) => {
                             if (!expr) return;
                             emit(updateElement(result.def,
@@ -5625,6 +5638,74 @@ export default function ReportDesigner({
                           cell: { ...selected.cell,
                             fontSizePt: undefined } })
                       : undefined } })}
+                {(selected.cell?.fontSizePt ?? 0) >= 12 && (
+                  <p className="rd-prop-warning" role="alert">
+                    {t('reportDesigner.cellFontSizePageWarning')}
+                  </p>
+                )}
+                {propRow(t('reportDesigner.headerCellFontSize'), (
+                  <InputNumber size="small" className="rd-grow"
+                    min={6} max={24} step={1} disabled={locked}
+                    aria-label={t('reportDesigner.headerCellFontSize')}
+                    value={selected.headerCell?.fontSizePt}
+                    placeholder={t("reportTable.auto")} addonAfter="pt"
+                    onChange={(v) => patchColumn(selectedIndex, {
+                      headerCell: { ...selected.headerCell,
+                        fontSizePt: v ?? undefined } })} />
+                ))}
+                {colorRow(t('reportDesigner.cellTextColor'),
+                  selected.cell?.color ?? "#1f2937",
+                  (hex) => patchColumn(selectedIndex, {
+                    cell: { ...selected.cell, color: hex } }),
+                  "#1f2937")}
+                {colorRow(t('reportDesigner.headerCellColor'),
+                  selected.headerCell?.color ?? tStyle.headerColor,
+                  (hex) => patchColumn(selectedIndex, {
+                    headerCell: { ...selected.headerCell,
+                      color: hex } }),
+                  tStyle.headerColor)}
+                {colorRow(t('reportDesigner.headerCellBackground'),
+                  selected.headerCell?.backgroundColor
+                    ?? tStyle.headerBackgroundColor,
+                  (hex) => patchColumn(selectedIndex, {
+                    headerCell: { ...selected.headerCell,
+                      backgroundColor: hex } }),
+                  tStyle.headerBackgroundColor)}
+                {colorRow(t('reportDesigner.footerCellColor'),
+                  selected.footerCell?.color ?? "#1f2937",
+                  (hex) => patchColumn(selectedIndex, {
+                    footerCell: { ...selected.footerCell,
+                      color: hex } }),
+                  "#1f2937")}
+                {colorRow(t('reportDesigner.footerCellBackground'),
+                  selected.footerCell?.backgroundColor
+                    ?? tStyle.footerBackgroundColor,
+                  (hex) => patchColumn(selectedIndex, {
+                    footerCell: { ...selected.footerCell,
+                      backgroundColor: hex } }),
+                  tStyle.footerBackgroundColor)}
+                {propRow(t('reportDesigner.cellBorderPreset'), (
+                  <Select size="small" className="rd-grow"
+                    disabled={locked}
+                    aria-label={t('reportDesigner.cellBorderPreset')}
+                    value={selected.cell?.borderPreset ?? ""}
+                    options={[
+                      { value: "", label: t("reportTable.auto") },
+                      { value: "GRID",
+                        label: t("reportTable.borderGrid") },
+                      { value: "HORIZONTAL",
+                        label: t("reportTable.borderHorizontal") },
+                      { value: "OUTER",
+                        label: t("reportTable.borderOuter") },
+                      { value: "NONE",
+                        label: t("reportTable.borderNone") },
+                    ]}
+                    onChange={(borderPreset: string) =>
+                      patchColumn(selectedIndex, {
+                        cell: { ...selected.cell,
+                          borderPreset: (borderPreset
+                            || undefined) as never } })} />
+                ))}
                 {switchRow(t("reportTable.visible"),
                   selected.visible !== false,
                   (visible) => patchColumn(selectedIndex, { visible }))}
@@ -5830,6 +5911,7 @@ export default function ReportDesigner({
                       patchTable({ emptyDetailRow })} />
                 ))}
                 </PropSection>
+                </PropSection>
                 <PropSection id="table-groups" sub
                   searching={searching} query={propQuery} mode={propMode}
                   title={`${t("reportTable.groups")} (${(primary.table.columnGroups ?? []).length})`}>
@@ -5843,7 +5925,7 @@ export default function ReportDesigner({
                   {t("reportTable.groupAdd")}
                 </Button>
                 </PropSection>
-                </PropSection>
+                
               </>
               );
             })()}
@@ -6807,6 +6889,9 @@ export default function ReportDesigner({
             {primary.type === "CONTAINER" && (<>
               <p className="rd-muted">
                 {t('reportDesigner.childElementCount', [primary.container?.children?.length ?? 0])}
+              </p>
+              <p className="rd-muted" role="note">
+                {t('reportDesigner.containerNoNest')}
               </p>
               <div className="rd-prop-list">
                 {(primary.container?.children ?? []).map((child, i) => (
@@ -7844,7 +7929,10 @@ export default function ReportDesigner({
             <span data-ui-gate-prop-control="">
             <Switch size="small" disabled={locked}
               aria-label={t('reportDesigner.enablePagelessView')} title={t('reportDesigner.enablePagelessView')}
-              checked={value.views?.pageless?.enabled ?? false}
+              // C7-F9: this panel only exists inside pageless mode, so
+              // an unset flag means the view IS on — never show
+              // OFF while the pageless canvas is showing.
+              checked={value.views?.pageless?.enabled ?? true}
               onChange={(checked) =>
                 emit(setPagelessEnabled(value, checked))} />
             </span>
@@ -8269,7 +8357,10 @@ export default function ReportDesigner({
         title={exprTarget?.title ?? t('reportDesigner.expression')}
         initial={exprTarget?.initial}
         allowAggregate={exprTarget?.allowAggregate}
-        onCancel={() => setExprTarget(null)}
+        onCancel={() => {
+          exprTarget?.cancel?.();
+          setExprTarget(null);
+        }}
         onOk={(expr) => {
           exprTarget?.apply(expr);
           setExprTarget(null);

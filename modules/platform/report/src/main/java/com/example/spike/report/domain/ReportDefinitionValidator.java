@@ -76,12 +76,12 @@ public final class ReportDefinitionValidator {
     // Allowlist mirrors the designer presets exactly
     // (designerUi.formatPresets): offering 0.0% / #,##0 ₫ in the
     // UI while refusing them here blocked save (PAIRED28-C1).
-    private static final Set<String> FORMATS = Set.of("#,##0", "#,##0.##", "#,##0.00",
+    private static final Set<String> FORMATS = Set.of("#,##0", "#,##0.##", "#,##0.00", "#,##0;[Red]-#,##0", "#,##0;(#,##0)",
             "#,##0 ₫", "#,##0\" đ\"",
             "dd/MM/yyyy", "dd/MM/yyyy HH:mm", "dd/MM/yyyy HH:mm:ss",
             "yyyy-MM-dd", "HH:mm", "0.00%", "0.0%");
     private static final Set<String> NUMBER_FORMATS =
-            Set.of("#,##0", "#,##0.##", "#,##0.00", "#,##0 ₫",
+            Set.of("#,##0", "#,##0.##", "#,##0.00", "#,##0;[Red]-#,##0", "#,##0;(#,##0)", "#,##0 ₫",
                     "#,##0\" đ\"", "0.00%", "0.0%");
     private static final Set<String> DATE_FORMATS = Set.of("dd/MM/yyyy",
             "dd/MM/yyyy HH:mm", "dd/MM/yyyy HH:mm:ss", "yyyy-MM-dd", "HH:mm");

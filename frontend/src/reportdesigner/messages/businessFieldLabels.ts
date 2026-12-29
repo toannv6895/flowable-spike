@@ -28,4 +28,15 @@ export const BUSINESS_FIELD_LABELS: Record<string, string> = {
   "ten khach hang": "Tên khách hàng",
   "ma khach hang": "Mã khách hàng",
   "ngay thang": "Ngày tháng", "trang thai": "Trạng thái",
+  // System fields (vòng7): sort/column pickers showed raw EN.
+  "status": "Trạng thái", "externalid": "Mã ngoài",
+  "external id": "Mã ngoài", "id": "Mã",
+  "businesskey": "Khóa nghiệp vụ", "business key": "Khóa nghiệp vụ",
+  "rowversion": "Phiên bản dòng", "row version": "Phiên bản dòng",
+  "lineno": "Số dòng", "line no": "Số dòng",
+  "createdby": "Người tạo", "created by": "Người tạo",
+  "createdat": "Ngày tạo", "created at": "Ngày tạo",
+  "updatedby": "Người cập nhật", "updated by": "Người cập nhật",
+  "updatedat": "Ngày cập nhật", "updated at": "Ngày cập nhật",
+  "tenantid": "Đơn vị dữ liệu", "tenant id": "Đơn vị dữ liệu",
 };

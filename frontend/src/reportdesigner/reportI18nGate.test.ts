@@ -60,6 +60,26 @@ const ALLOWLIST: { file: string; text: string; reason: string }[] = [
     reason: "catalog search strips đ when folding search text",
   },
   {
+    file: "designerUi.ts", text: '#,##0" đ"',
+    reason: "number-format pattern offered to the engine, not UI prose",
+  },
+  {
+    file: "designerUi.ts", text: "12.345.678 đ",
+    reason: "format-pattern example value, same in both locales",
+  },
+  {
+    file: "columnLayout.ts", text: '#,##0" đ"',
+    reason: "number-format pattern key for width estimation",
+  },
+  {
+    file: "columnLayout.ts", text: "đ",
+    reason: "detects the đ suffix inside a user format pattern",
+  },
+  {
+    file: "columnLayout.ts", text: "12.345.678 đ",
+    reason: "format-pattern sample for width estimation",
+  },
+  {
     file: "elementRender.ts",
     text: "^(?:tháng|thang|t)s*(d{1,2})(?:s*[-/](d{4}))?$",
     reason: "S8 domain-order matches user month labels, not UI text",

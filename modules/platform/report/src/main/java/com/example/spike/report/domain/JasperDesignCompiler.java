@@ -943,7 +943,15 @@ public final class JasperDesignCompiler {
                         && "SUMMARY".equals(footerMode(table))
                         ? mergeSummary(ctx, jr, table) : jr);
                 case "NO_DATA" -> design.setNoData(jr);
-                case "DETAIL" -> ((JRDesignSection) design.getDetailSection()).addBand(jr);
+                case "DETAIL" -> {
+                    // Vòng7: an empty DETAIL band must not repeat
+                    // per record (60 rows -> 4 blank pages when the
+                    // report has no table/detail content yet).
+                    if (!list(band.get("elements")).isEmpty()) {
+                        ((JRDesignSection) design.getDetailSection())
+                                .addBand(jr);
+                    }
+                }
                 case "GROUP_HEADER" -> {
                     boolean carriesHeader = headerGroupKey != null
                             && headerGroupKey.equals(

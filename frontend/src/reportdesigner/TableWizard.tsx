@@ -11,6 +11,7 @@ import {
   businessFieldLabel, payrollWizardPreset, wizardDefaultColumns,
   type Aggregate, type ElementRef, type TableWizardConfig,
   type TotalSpec,
+  withAutoGroupTotal,
 } from "./designerModel";
 import { FIELD_TYPE_LABEL } from "./designerUi";
 import type { DatasetField, ReportDefinition } from "./reportTypes";
@@ -118,7 +119,11 @@ export function TableWizard({ open, def, onCancel, onOk,
     setTotals((current) => {
       const rest = current.filter(
         (t) => !(t.fieldKey === fieldKey && t.scope === scope));
-      return aggregate ? [...rest, { fieldKey, scope, aggregate }] : rest;
+      const next = aggregate
+        ? [...rest, { fieldKey, scope, aggregate }] : rest;
+      // ELE-03: grand total + grouping => group subtotal too.
+      return withAutoGroupTotal(current, next, fieldKey, scope,
+        aggregate, groups.length > 0);
     });
   };
 
@@ -489,6 +494,11 @@ export function TableWizard({ open, def, onCancel, onOk,
               })}
             </div>
           ))}
+          {groups.length > 0 && (
+            <p className="rd-muted" role="note">
+              {t('reportPanels.tableGroupTotalAutoHint')}
+            </p>
+          )}
           <p className="rd-muted">
             <PlusOutlined aria-hidden /> {t('reportPanels.tableAddTotalLater')}
           </p>
