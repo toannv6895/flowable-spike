@@ -403,7 +403,7 @@ export function defaultElement(
 ): ReportElement {
   const width = printableWidthMm(def);
   const w = (value: number) => mm(Math.min(value, width));
-  const base = { key: nextKey(type.toLowerCase()), type, x: mm(0), y: mm(0) };
+  const base = { key: uniqueKey(def, nextKey(type.toLowerCase())), type, x: mm(0), y: mm(0) };
   const anyField = pickField(def, [], firstFieldKey);
   const textField = pickField(def, ["STRING", "DATE", "DATETIME"], firstFieldKey);
   const numberField = def.dataset.fields.find((f) =>
@@ -442,7 +442,7 @@ export function defaultElement(
       return {
         ...base, width: w(140), height: mm(40),
         container: { children: [{
-          key: nextKey("text"), type: "TEXT", text: modelT("reportDesigner.content"),
+          key: uniqueKeyFrom(new Set([...authoredKeys(def), base.key]), nextKey("text")), type: "TEXT", text: modelT("reportDesigner.content"),
           x: mm(4), y: mm(4), width: w(80), height: mm(8),
         }] },
       };
@@ -2363,7 +2363,7 @@ export function buildTableElement(
     };
   });
   return {
-    key: nextKey("table"), type: "TABLE", x: mm(0), y: mm(0),
+    key: uniqueKey(def, nextKey("table")), type: "TABLE", x: mm(0), y: mm(0),
     width: mm(printableWidthMm(def)), height: mm(30),
     table: {
       repeatHeader, columns,
@@ -2993,15 +2993,16 @@ function applyDashboardTemplate(
   const cardW = Math.floor((printable - (kpis.length - 1) * 4)
     / kpis.length);
   kpis.forEach((field, i) => {
+    const taken = authoredKeys(next);
     next = addElement(next, detail.key, {
-      key: nextKey("kpi"), type: "CONTAINER",
+      key: uniqueKeyFrom(taken, nextKey("kpi")), type: "CONTAINER",
       x: mm(i * (cardW + 4)), y: mm(0),
       width: mm(cardW), height: mm(24),
       container: { children: [
-        { key: nextKey("kpiLabel"), type: "TEXT",
+        { key: uniqueKeyFrom(taken, nextKey("kpiLabel")), type: "TEXT",
           text: businessFieldLabel(field.label),
           x: mm(4), y: mm(3), width: mm(cardW - 8), height: mm(6) },
-        { key: nextKey("kpiValue"), type: "FIELD",
+        { key: uniqueKeyFrom(taken, nextKey("kpiValue")), type: "FIELD",
           expression: { kind: "FIELD", ref: field.key },
           x: mm(4), y: mm(11), width: mm(cardW - 8), height: mm(8) },
       ] },

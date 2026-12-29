@@ -2,6 +2,7 @@ import {
   Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState,
 } from "react";
 import {
+  AutoComplete,
   Button, Checkbox, DatePicker, Drawer, Dropdown, Input, InputNumber, Modal, Segmented,
   Select, Switch, Tooltip,
 } from "antd";
@@ -46,9 +47,10 @@ import {
   subtotalLabelText,
   setDynamicColumn, setGroupDisplayMode, setGroups,
   setPermissionGroups, setStaticImage, snapRect,
-  uniqueKey, updateBand, updateElement,
+  uniqueKey, uniqueKeyFrom, updateBand, updateElement,
   validateLocal, type Aggregate, type ElementRef, type Guide,
   type LocalIssue, type ResizeHandle, type TemplateKey,
+  allDatasetFields,
 } from "./designerModel";
 import {
   AGGREGATION_LABEL, BAND_ADDABLE, BAND_LABEL, CHART_TYPE_LABEL,
@@ -2048,7 +2050,7 @@ export default function ReportDesigner({
   // Section tier/default-open live in propertiesRegistry.
   const searching = propQuery.trim().length > 0;
   const boundField = primary?.expression?.kind === "FIELD"
-    ? value.dataset.fields.find((f) => f.key === primary.expression?.ref)
+    ? allDatasetFields(value).find((f) => f.key === primary.expression?.ref)
     : undefined;
   const formatOptions = FORMAT_PRESETS.filter((option) => {
     if (!option.value) return true;
@@ -2686,7 +2688,10 @@ export default function ReportDesigner({
                   ...value.dataset,
                   detail: { ...value.dataset.detail!,
                     fields: [...value.dataset.detail!.fields, {
-                      key: `detailField${value.dataset.detail!.fields.length + 1}`,
+                      key: uniqueKeyFrom(new Set([
+                        ...value.dataset.fields.map((f) => f.key),
+                        ...value.dataset.detail!.fields.map((f) => f.key),
+                      ]), `detailField${value.dataset.detail!.fields.length + 1}`),
                       label: "", type: "STRING" as const,
                     }] },
                 } })}>
@@ -2753,6 +2758,48 @@ export default function ReportDesigner({
                   } });
                 }} />
               <span>{secondary.fields.length}</span>
+              <Select size="small" className="rd-grow" showSearch allowClear
+                disabled={locked}
+                aria-label={t('reportDesigner.secondaryMasterField')}
+                placeholder={t('reportDesigner.secondaryJoinNone')}
+                value={secondary.masterField || undefined}
+                options={value.dataset.fields.map((f) => ({
+                  value: f.key, label: fieldDisplayLabel(f) }))}
+                onChange={(masterField) => emit({ ...value, dataset: {
+                  ...value.dataset,
+                  secondaryDatasets:
+                    value.dataset.secondaryDatasets!.map(
+                      (s, j) => j === i
+                        ? { ...s, masterField: masterField || undefined,
+                            joinField: !masterField ? undefined
+                              : s.joinField
+                                ?? (s.fields.some(
+                                      (f) => f.key === masterField)
+                                    ? masterField
+                                    : s.fields[0]?.key) }
+                        : s),
+                } })} />
+              <Select size="small" className="rd-grow" showSearch allowClear
+                disabled={locked}
+                aria-label={t('reportDesigner.secondaryJoinField')}
+                placeholder={t('reportDesigner.secondaryJoinNone')}
+                value={secondary.joinField || undefined}
+                options={secondary.fields.map((f) => ({
+                  value: f.key, label: fieldDisplayLabel(f) }))}
+                onChange={(joinField) => emit({ ...value, dataset: {
+                  ...value.dataset,
+                  secondaryDatasets:
+                    value.dataset.secondaryDatasets!.map(
+                      (s, j) => j === i
+                        ? { ...s, joinField: joinField || undefined,
+                            masterField: !joinField ? undefined
+                              : s.masterField
+                                ?? (value.dataset.fields.some(
+                                      (f) => f.key === joinField)
+                                    ? joinField
+                                    : value.dataset.fields[0]?.key) }
+                        : s),
+                } })} />
               <Button size="small" type="text" danger disabled={locked}
                 aria-label={t('reportDesigner.removeSecondary')}
                 icon={<DeleteOutlined aria-hidden />}
@@ -2770,8 +2817,11 @@ export default function ReportDesigner({
               ...value.dataset,
               secondaryDatasets: [
                 ...(value.dataset.secondaryDatasets ?? []), {
-                  name: `header${(value.dataset.secondaryDatasets
-                    ?? []).length + 1}`,
+                  name: uniqueKeyFrom(new Set(
+                    (value.dataset.secondaryDatasets ?? [])
+                      .map((s) => s.name)),
+                    `header${(value.dataset.secondaryDatasets
+                      ?? []).length + 1}`),
                   sourceType: "RECORD_TYPE",
                   sourceKey: dataSources[0]?.key ?? "",
                   fields: [{ key: "field1", label: "",
@@ -2929,7 +2979,9 @@ export default function ReportDesigner({
           <Button type="text" size="small" aria-label={t('reportDesigner.addParameter')}
             icon={<PlusOutlined aria-hidden />} disabled={locked}
             onClick={() => setParamDraft({
-              key: `tham_so_${(value.parameters ?? []).length + 1}`,
+              key: uniqueKeyFrom(new Set(
+                (value.parameters ?? []).map((p) => p.key)),
+                `tham_so_${(value.parameters ?? []).length + 1}`),
               label: "", type: "STRING", required: false,
             })} />
         </Tooltip>
@@ -4495,12 +4547,14 @@ export default function ReportDesigner({
             {(primary.type === "FIELD" || primary.type === "DATE_TIME")
               && formatOptions.length > 1
               && propRow(t('reportDesigner.format'), (
-              <Select size="small" className="rd-grow" disabled={locked}
+              <AutoComplete size="small" className="rd-grow" disabled={locked}
                 aria-label={t('reportDesigner.valueFormat')}
+                placeholder={t('reportDesigner.formatCustomHint')}
                 value={primary.format ?? ""} options={formatOptions}
+                filterOption={false}
                 onChange={(format) => patchPrimary({
                   format: format || undefined,
-                })} />
+                }, `format:${primary.key}`)} />
             ), primary.format
               ? resetButton(t('reportDesigner.resetFormat'),
                   () => patchPrimary({ format: undefined }))
@@ -4828,8 +4882,12 @@ export default function ReportDesigner({
                       icon={<PlusOutlined aria-hidden />}
                       onClick={() => {
                         const seed = directLeaves.slice(0, 2);
-                        const subKey = `${group.key}Sub${
-                          nested.length + 1}`;
+                        const subKey = uniqueKeyFrom(new Set([
+                          ...columns.map((c) => c.key),
+                          ...columnGroups.map((g) => g.key),
+                          group.key,
+                          ...nested.map((n) => n.key),
+                        ]), `${group.key}Sub${nested.length + 1}`);
                         patchGroups(updateColumnGroup(
                           columnGroups, group.key, {
                             children: [
@@ -5303,13 +5361,15 @@ export default function ReportDesigner({
                     ]} />
                 </div>
                 {propRow(t("reportTable.format"), (
-                  <Select size="small" className="rd-grow"
+                  <AutoComplete size="small" className="rd-grow"
                     disabled={locked}
                     aria-label={t("reportTable.format")}
+                    placeholder={t('reportDesigner.formatCustomHint')}
+                    filterOption={false}
                     value={selected.format ?? ""}
                     options={FORMAT_PRESETS.filter((option) => {
                       if (!option.value) return true;
-                      const field = value.dataset.fields.find(
+                      const field = allDatasetFields(value).find(
                         (f) => f.key === selected.key);
                       const type = field?.type;
                       if (type === "NUMBER" || type === "MONEY") {
