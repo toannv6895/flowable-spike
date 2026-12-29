@@ -59,7 +59,7 @@ export function TableSemanticsPanel({ value, bandKey, element,
       const f = (table.dataset?.fields ?? value.dataset.fields)
         .find((x) => x.key === c.key);
       return f?.type === "MONEY"
-        || /(thanh_tien|tong|don_gia|amount|price)/i.test(c.key);
+        || /(so_tien|thanh_tien|tong|don_gia|amount|price|tien)/i.test(c.key);
     })?.key ?? columns[0]?.key ?? "");
   const column = columns.find((c) => c.key === columnKey)
     ?? columns[0];
@@ -368,9 +368,11 @@ export function TableSemanticsPanel({ value, bandKey, element,
                       value: c.value, label: t(c.labelKey) }))}
                     onChange={(pair) => {
                       const [bg, fg, bold] = pair.split("|");
+                      // R4-01: omit the empty side instead of
+                      // authoring explicit undefined keys.
                       setStyle({
-                        backgroundColor: bg || undefined,
-                        color: fg || undefined,
+                        ...(bg ? { backgroundColor: bg } : {}),
+                        ...(fg ? { color: fg } : {}),
                         bold: bold === "1",
                       });
                     }} />

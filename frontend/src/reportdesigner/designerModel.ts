@@ -2271,7 +2271,17 @@ export function resolveConditionalCellStyle(
         || column.key === columnKey;
       if (!applies) continue;
       if (evaluate(rule.expression) !== true) continue;
-      merged = { ...(merged ?? {}), ...rule.style };
+      // R4-01: skip undefined — panel presets author the
+      // empty side as an explicit undefined key, and a
+      // plain spread erased an earlier rule's background
+      // (pageless pink∩grey 0/3, pink 7/10; PDF was right
+      // because JSON drops undefined keys).
+      merged = { ...(merged ?? {}) };
+      for (const [k, v] of Object.entries(rule.style)) {
+        if (v !== undefined) {
+          (merged as Record<string, unknown>)[k] = v;
+        }
+      }
     }
   }
   return merged;
@@ -2330,7 +2340,7 @@ export function conditionalDefault(
   // fields arrive as NUMBER, so money-likeness also reads the key.
   const moneyLike = (f: { key: string; type?: string }) =>
     f.type === "MONEY"
-    || /(thanh_tien|tong|don_gia|amount|price|luong|gia_tri)/i
+    || /(so_tien|thanh_tien|tong|don_gia|amount|price|luong|gia_tri|tien)/i
       .test(f.key);
   const field = own && moneyLike(own) ? own
     : fields.find(moneyLike)
