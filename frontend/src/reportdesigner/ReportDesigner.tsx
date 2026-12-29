@@ -7900,7 +7900,7 @@ export default function ReportDesigner({
             <span data-ui-gate-prop-control="">
             <Switch size="small" disabled={locked}
               aria-label={t('reportDesigner.enablePagelessView')} title={t('reportDesigner.enablePagelessView')}
-              checked={value.views?.pageless?.enabled ?? false}
+              checked={value.views?.pageless?.enabled ?? true}
               onChange={(checked) =>
                 emit(setPagelessEnabled(value, checked))} />
             </span>
