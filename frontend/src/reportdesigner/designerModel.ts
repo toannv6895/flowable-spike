@@ -3586,6 +3586,20 @@ export function validateLocal(
       message: modelT("reportDesigner.validateLiteralOnly"),
       property: "dataset" });
   }
+  // C7 S3: font 14 + padding blew a 45-row table to 9 pages
+  // with no warning. Warn (never block) from 13pt up.
+  for (const band of def.bands) {
+    for (const el of band.elements) {
+      if (el.type === "TABLE"
+        && (el.table?.style?.fontSizePt ?? 0) >= 13) {
+        issues.push({ code: "TABLE_FONT_LARGE",
+          severity: "warning",
+          message: modelT(
+            "reportDesigner.validateTableFontLarge"),
+          property: "table" });
+      }
+    }
+  }
   if (!def.dataset.sourceKey && !literalOnly) {
     issues.push({ code: "DATASET_SOURCE", severity: "error",
       message: modelT("reportDesigner.validateDatasetSource"), property: "dataset" });

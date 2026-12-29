@@ -250,7 +250,7 @@ public final class ReportGroupMerge {
     }
 
     /** Total order across the scalar shapes rows can carry. */
-    static int compareValues(Object a, Object b) {
+    public static int compareValues(Object a, Object b) {
         if (a == b) {
             return 0;
         }
@@ -273,7 +273,14 @@ public final class ReportGroupMerge {
         if (timeA != null && timeB != null) {
             return timeA.compareTo(timeB);
         }
-        return String.valueOf(a).compareTo(String.valueOf(b));
+        // Vietnamese collation so Pageless group order matches
+        // preview/PDF (Kế toán < Kinh doanh < Kỹ thuật);
+        // codepoint order put Kinh doanh first (C2).
+        int cmp = java.text.Collator.getInstance(
+                java.util.Locale.forLanguageTag("vi-VN"))
+                .compare(String.valueOf(a), String.valueOf(b));
+        return cmp != 0 ? cmp
+                : String.valueOf(a).compareTo(String.valueOf(b));
     }
 
     private static BigDecimal asNumber(Object value) {

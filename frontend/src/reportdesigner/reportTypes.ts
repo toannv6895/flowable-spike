@@ -108,6 +108,8 @@ export type ChartProps = {
    *  showLegend keeps the legacy rule (pie/doughnut/series). */
   showLegend?: boolean;
   legendPosition?: "TOP" | "BOTTOM" | "LEFT" | "RIGHT";
+  /** Value-axis gridlines (paired C4); absent = engine default off. */
+  showGridlines?: boolean;
   categoryAxisTitle?: string;
   valueAxisTitle?: string;
   showDataLabels?: boolean;
@@ -434,6 +436,10 @@ export type TableBorderStyle = "SOLID" | "DASHED" | "DOTTED" | "DOUBLE";
  *  matching the designer canvas instead of printing borderless. */
 export type TableStyleProps = {
   borderPreset?: TableBorderPreset;
+  /** Per-side outer border override (C7): absent side keeps the
+   *  preset; explicit false removes that outer edge, true forces it. */
+  borderSides?: { top?: boolean; bottom?: boolean;
+    left?: boolean; right?: boolean };
   borderStyle?: TableBorderStyle;
   borderColor?: string;
   borderWidthPt?: number;
@@ -460,6 +466,7 @@ export const DEFAULT_TABLE_FONT_PT = 9;
 
 export const DEFAULT_TABLE_STYLE: Required<TableStyleProps> = {
   borderPreset: "GRID",
+  borderSides: {},
   borderStyle: "SOLID",
   borderColor: "#94a3b8",
   borderWidthPt: 0.5,
@@ -768,6 +775,9 @@ export type ReportStyle = {
   backgroundColor?: string;
   align?: "LEFT" | "CENTER" | "RIGHT" | "JUSTIFY";
   border?: boolean;
+  /** Element outline colour/width (paired C1: 0.5pt #B45F06). */
+  borderColor?: string;
+  borderWidthPt?: number;
 };
 
 /** Pageless (continuous scroll) view: sections reference existing bands

@@ -512,6 +512,24 @@ public final class JasperDesignCompiler {
                 jr.setBackcolor(Color.decode(str(style.get("backgroundColor"))));
                 jr.setMode(ModeEnum.OPAQUE);
             }
+            if (Boolean.TRUE.equals(style.get("border"))) {
+                float width = style.get("borderWidthPt")
+                        instanceof Number n
+                        ? (float) Math.max(0.25,
+                                Math.min(3, n.doubleValue()))
+                        : 0.5f;
+                Color colour = str(style.get("borderColor")) != null
+                        ? Color.decode(str(style.get("borderColor")))
+                        : Color.decode("#94a3b8");
+                for (var pen : new net.sf.jasperreports.engine.base.JRBoxPen[] {
+                        jr.getLineBox().getTopPen(),
+                        jr.getLineBox().getBottomPen(),
+                        jr.getLineBox().getLeftPen(),
+                        jr.getLineBox().getRightPen() }) {
+                    pen.setLineWidth(width);
+                    pen.setLineColor(colour);
+                }
+            }
             design.addStyle(jr);
         }
     }
@@ -1844,6 +1862,9 @@ public final class JasperDesignCompiler {
             // so panel blue = preview/PDF blue, never JFree red.
             jr.getPropertiesMap().setProperty("ux28.showDataLabels",
                     String.valueOf(dataLabels));
+            jr.getPropertiesMap().setProperty("ux28.showGridlines",
+                    String.valueOf(Boolean.TRUE.equals(
+                            chart.get("showGridlines"))));
             for (String axisProp : new String[] {"valueAxisStep",
                     "valueAxisMin", "valueAxisMax"}) {
                 if (chart.get(axisProp) instanceof Number n) {
@@ -2453,7 +2474,8 @@ public final class JasperDesignCompiler {
                               double footerSpacingMm,
                               int cellPaddingPt,
                               int cellPaddingVerticalPt,
-                              String fontFamily, double fontSizePt) {
+                              String fontFamily, double fontSizePt,
+                              Map<String, Object> borderSides) {
     }
 
     private TableStyle tableStyle(Map<String, Object> tableElement) {
@@ -2500,7 +2522,8 @@ public final class JasperDesignCompiler {
                 style.get("fontSizePt") instanceof Number size
                         && Double.isFinite(size.doubleValue())
                         ? Math.max(6, Math.min(24, size.doubleValue()))
-                        : ReportFlowLayout.DEFAULT_TABLE_FONT_PT);
+                        : ReportFlowLayout.DEFAULT_TABLE_FONT_PT,
+                map(style.get("borderSides")));
     }
 
     private static Color color(Object raw, String fallback) {
@@ -2638,6 +2661,16 @@ public final class JasperDesignCompiler {
                 || ("OUTER".equals(preset) && first);
         boolean right = "GRID".equals(preset)
                 || ("OUTER".equals(preset) && last);
+        // C7 border từng cạnh: explicit side toggles override the
+        // preset on the outer edge only; inner grid stays preset.
+        Map<String, Object> sides = style.borderSides() == null
+                ? Map.of() : style.borderSides();
+        if (role == CellRole.HEADER
+                && sides.get("top") instanceof Boolean b) top = b;
+        if (role == CellRole.FOOTER
+                && sides.get("bottom") instanceof Boolean b) bottom = b;
+        if (first && sides.get("left") instanceof Boolean b) left = b;
+        if (last && sides.get("right") instanceof Boolean b) right = b;
         pen(cell.getLineBox().getTopPen(), style, top, cellDef);
         pen(cell.getLineBox().getBottomPen(), style, bottom, cellDef);
         pen(cell.getLineBox().getLeftPen(), style, left, cellDef);

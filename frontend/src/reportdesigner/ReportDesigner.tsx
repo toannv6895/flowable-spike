@@ -2082,6 +2082,7 @@ export default function ReportDesigner({
   });
   const formatPreview = !boundField ? "—"
     : primary?.format?.includes("₫") ? `${sampleValue(boundField, 0, value.locale)} ₫`
+    : primary?.format?.includes("đ") ? `${sampleValue(boundField, 0, value.locale)} đ`
     : primary?.format === "#,##0.00" ? `${sampleValue(boundField, 0, value.locale)},00`
     : primary?.format === "0.0%" ? "12,5%"
     : sampleValue(boundField, 0, value.locale);
@@ -3859,7 +3860,7 @@ export default function ReportDesigner({
                               color: style?.color,
                               background: style?.backgroundColor,
                               border: style?.border
-                                ? "1px solid var(--ds-border-mid)" : undefined,
+                                ? `${Math.max(1, (style.borderWidthPt ?? 0.5) * 96 / 72)}px solid ${style.borderColor ?? "var(--ds-border-mid)"}` : undefined,
                               textAlign: style?.align?.toLowerCase() as
                                 "left" | "center" | "right" | undefined,
                               fontSize: style?.fontSizePt
@@ -5077,6 +5078,21 @@ export default function ReportDesigner({
                     tStyle.borderColor,
                     (hex) => patchTableStyle({ borderColor: hex }),
                     "#94a3b8")}
+                  {([["top", "borderSideTop"],
+                    ["bottom", "borderSideBottom"],
+                    ["left", "borderSideLeft"],
+                    ["right", "borderSideRight"]] as const).map(
+                    ([side, key]) => propRow(
+                      t(`reportDesigner.${key}`), (
+                      <Switch size="small" disabled={locked}
+                        aria-label={t(`reportDesigner.${key}`)}
+                        checked={tStyle.borderSides?.[side]
+                          ?? tStyle.borderPreset !== "NONE"}
+                        onChange={(on) => patchTableStyle({
+                          borderSides: {
+                            ...tStyle.borderSides,
+                            [side]: on } })} />
+                    )))}
                 </details>
                 {switchRow(t("reportTable.zebra"), tStyle.zebra,
                   (zebra) => patchTableStyle({ zebra }))}
@@ -7116,6 +7132,21 @@ export default function ReportDesigner({
                 </span>
               </label>
             )}
+            {primary.type !== "TABLE" && primaryStyle?.border && (<>
+              {colorRow(t('reportDesigner.elementBorderColor'),
+                primaryStyle?.borderColor ?? "#94a3b8",
+                (hex) => patchStyle({ borderColor: hex }),
+                "#94a3b8")}
+              {propRow(t('reportDesigner.elementBorderWidth'), (
+                <InputNumber size="small" className="rd-grow"
+                  min={0.25} max={3} step={0.25} disabled={locked}
+                  aria-label={t('reportDesigner.elementBorderWidth')}
+                  value={primaryStyle?.borderWidthPt ?? 0.5}
+                  addonAfter="pt"
+                  onChange={(v) => patchStyle({
+                    borderWidthPt: v ?? 0.5 })} />
+              ))}
+            </>)}
       </PropSection>
       )}
       {primary.type === "CHART" && (<>
@@ -7159,6 +7190,15 @@ export default function ReportDesigner({
       </PropSection>
       <PropSection id="chart-axis" searching={searching} query={propQuery} mode={propMode}
         title={t('reportDesigner.chartAxis')}>
+        {propRow(t('reportDesigner.chartShowGridlines'), (
+          <Switch size="small" disabled={locked}
+            aria-label={t('reportDesigner.chartShowGridlines')}
+            checked={primary.chart?.showGridlines ?? false}
+            onChange={(showGridlines) => patchPrimary({
+              chart: { chartType: primary.chart?.chartType
+                  ?? "COLUMN", ...primary.chart, showGridlines },
+            })} />
+        ))}
         {propRow(t('reportDesigner.chartCategoryAxisTitle'), (
           <Input size="small" className="rd-grow" disabled={locked}
             aria-label={t('reportDesigner.chartCategoryAxisTitle')}

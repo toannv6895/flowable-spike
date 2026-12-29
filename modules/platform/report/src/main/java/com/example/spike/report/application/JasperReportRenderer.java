@@ -2374,6 +2374,13 @@ public final class JasperReportRenderer {
         if (b == null || String.valueOf(b).isBlank()) {
             return 1;
         }
+        if (a instanceof String && b instanceof String) {
+            int cmp = java.text.Collator.getInstance(
+                    java.util.Locale.forLanguageTag("vi-VN"))
+                    .compare((String) a, (String) b);
+            return cmp != 0 ? cmp
+                    : ((String) a).compareTo((String) b);
+        }
         if (a instanceof Comparable<?> comparable
                 && a.getClass().isInstance(b)) {
             @SuppressWarnings("unchecked")

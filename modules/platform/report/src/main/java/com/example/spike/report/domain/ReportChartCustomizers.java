@@ -177,6 +177,17 @@ public final class ReportChartCustomizers {
                         CategoryLabelPositions.UP_45);
                 plot.getRangeAxis().setTickLabelFont(
                         new Font("DejaVu Sans", Font.PLAIN, 8));
+                boolean gridlines = "true".equals(
+                        jrChart.getPropertiesMap()
+                                .getProperty("ux28.showGridlines"));
+                plot.setRangeGridlinesVisible(gridlines);
+                plot.setDomainGridlinesVisible(gridlines);
+                if (gridlines) {
+                    plot.setRangeGridlinePaint(
+                            Color.decode("#d1d5db"));
+                    plot.setDomainGridlinePaint(
+                            Color.decode("#e5e7eb"));
+                }
                 var renderer = plot.getRenderer();
                 for (int i = 0; i < paints.size(); i++) {
                     renderer.setSeriesPaint(i, paints.get(i));
