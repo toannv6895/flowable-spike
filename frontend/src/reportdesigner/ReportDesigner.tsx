@@ -1,5 +1,6 @@
 import {
-  Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState,
+  Component, Suspense, lazy, useCallback, useEffect, useMemo,
+  useRef, useState, type ReactNode,
 } from "react";
 import {
   Button, Checkbox, DatePicker, Drawer, Dropdown, Input, InputNumber, Modal, Segmented,
@@ -28,6 +29,7 @@ import {
 } from "@ant-design/icons";
 import {
   AGGREGATE_LABEL, TEMPLATE_LABEL, addBand, addElement, addPaletteElement, addTotal,
+  allDatasetFields,
   bandFlowRows,
   applyTemplate, businessFieldLabel, defaultElement,
   duplicateElements, elementDisplayName,
@@ -129,6 +131,22 @@ import {
 import "./reportDesigner.css";
 
 const PreviewPane = lazy(() => import("./PreviewPane"));
+
+/** Paired F1/F3: a lazy-chunk/worker failure in the PDF preview
+ * (useCallback null, worker 403) used to blank the whole designer.
+ * Contain it: preview shows a retryable notice, design/pageless
+ * and the toolbar stay alive. */
+class PreviewErrorBoundary extends Component<
+  { fallback: ReactNode; children: ReactNode },
+  { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch() { /* contained: fallback carries retry */ }
+  render() {
+    return this.state.failed ? this.props.fallback
+      : this.props.children;
+  }
+}
 
 /**
  * Report designer (desktop): contextual toolbar, left rail
@@ -2049,7 +2067,7 @@ export default function ReportDesigner({
   // Section tier/default-open live in propertiesRegistry.
   const searching = propQuery.trim().length > 0;
   const boundField = primary?.expression?.kind === "FIELD"
-    ? value.dataset.fields.find((f) => f.key === primary.expression?.ref)
+    ? allDatasetFields(value).find((f) => f.key === primary.expression?.ref)
     : undefined;
   const formatOptions = FORMAT_PRESETS.filter((option) => {
     if (!option.value) return true;
@@ -4611,7 +4629,7 @@ export default function ReportDesigner({
                     disabled={locked} aria-label={t('reportDesigner.boundField')}
                     placeholder={t('reportDesigner.chooseField')}
                     value={boundField?.key}
-                    options={value.dataset.fields.map((fld) => ({
+                    options={allDatasetFields(value).map((fld) => ({
                       value: fld.key,
                       label: `${fieldDisplayLabel(fld)} · ${
                         FIELD_TYPE_LABEL[fld.type] ?? fld.type}`,
@@ -6194,6 +6212,18 @@ export default function ReportDesigner({
             ))}
             {primary.type === "BARCODE" && (
               <>
+                {propRow(t('reportDesigner.barcodeFreeValue'), (
+                  <Input size="small" className="rd-grow" disabled={locked}
+                    aria-label={t('reportDesigner.barcodeFreeValue')}
+                    placeholder={t('reportDesigner.barcodeFreeValuePlaceholder')}
+                    value={primary.expression?.kind === "LITERAL"
+                      ? String(primary.expression.value ?? "") : ""}
+                    onChange={(e) => patchPrimary({
+                      expression: e.target.value
+                        ? { kind: "LITERAL" as const, value: e.target.value }
+                        : undefined,
+                    }, `barcode-value:${primary.key}`)} />
+                ))}
                 {propRow(t('reportDesigner.barcodeSymbology'), (
                   <Select size="small" className="rd-grow" disabled={locked}
                     value={primary.barcode?.symbology ?? "CODE128"}
@@ -8210,6 +8240,16 @@ export default function ReportDesigner({
           <section className="rd-canvas rd-canvas-preview" data-ui-gate-dead-area="preview" data-ui-gate-bottom-inset="28"
             aria-label={t('reportDesigner.previewReport')}>
             {previewParamBar}
+            <PreviewErrorBoundary
+              fallback={(
+                <div className="rd-preview" role="alert">
+                  <p>{t('reportDesigner.previewUnavailable')}</p>
+                  <Button size="small"
+                    onClick={() => onPreview?.(value, paramValues)}>
+                    {t('reportDesigner.previewRetry')}
+                  </Button>
+                </div>
+              )}>
             <Suspense fallback={(
               <div className="rd-preview">
                 <div className="rd-preview-skeleton" />
@@ -8226,6 +8266,7 @@ export default function ReportDesigner({
                 error={previewError}
                 onRetry={() => onPreview?.(value, paramValues)} />
             </Suspense>
+            </PreviewErrorBoundary>
           </section>
         ) : canvas}
         {!permissionDenied && rightPanel}

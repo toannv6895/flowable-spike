@@ -617,7 +617,7 @@ export default function PagelessViewer({ value, parameters = {},
             <span>{param?.label ?? field?.label
               ?? t('reportPanels.pagelessCalculated')}</span>
             <strong>{element.expression?.kind === "FIELD"
-              ? cellText(field, row)
+              ? cellText(field, row, element.format)
               : param ? paramText
               : raw == null ? "—"
               : typeof raw === "number"
