@@ -131,9 +131,29 @@ class ReportIReportTableOpsOracleTest {
     static String allText(JasperReportRenderer.Format format, byte[] out)
             throws Exception {
         if (format == JasperReportRenderer.Format.HTML
-                || format == JasperReportRenderer.Format.CSV) {
+                || format == JasperReportRenderer.Format.CSV
+                || format == JasperReportRenderer.Format.TEXT) {
             return new String(out,
                     java.nio.charset.StandardCharsets.UTF_8);
+        }
+        if (format == JasperReportRenderer.Format.RTF) {
+            // Decode RTF backslash-u escapes for parse-back.
+            String rtf = new String(out,
+                    java.nio.charset.StandardCharsets.UTF_8);
+            StringBuilder decoded = new StringBuilder();
+            java.util.regex.Matcher matcher = java.util.regex
+                    .Pattern.compile("\\\\u(-?\\d+)\\??")
+                    .matcher(rtf);
+            int last = 0;
+            while (matcher.find()) {
+                decoded.append(rtf, last, matcher.start());
+                int code = Integer.parseInt(matcher.group(1));
+                decoded.append((char) (code < 0
+                        ? code + 65536 : code));
+                last = matcher.end();
+            }
+            decoded.append(rtf.substring(last));
+            return decoded.toString();
         }
         if (format == JasperReportRenderer.Format.PNG) {
             org.junit.jupiter.api.Assertions.assertEquals(
@@ -173,7 +193,9 @@ class ReportIReportTableOpsOracleTest {
             byte[] out = renderer.render(definition(true), rows(),
                     Map.of(), format);
             assertTrue(out.length > (format
-                    == JasperReportRenderer.Format.CSV ? 10 : 1000),
+                    == JasperReportRenderer.Format.CSV
+                    || format == JasperReportRenderer.Format.TEXT
+                    ? 10 : 1000),
                     format + " too small");
             String all = allText(format, out);
             for (String marker : List.of("Khách A", "Khách C",

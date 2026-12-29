@@ -577,6 +577,8 @@ class ReportSliceCQaMatrix20261226Test {
                 String xml = format
                         == JasperReportRenderer.Format.HTML
                         || format == JasperReportRenderer.Format.CSV
+                        || format == JasperReportRenderer.Format.TEXT
+                        || format == JasperReportRenderer.Format.RTF
                         ? new String(bytes, StandardCharsets.UTF_8)
                         : unzipText(bytes);
                 assertTrue(xml.contains("XF-37"),

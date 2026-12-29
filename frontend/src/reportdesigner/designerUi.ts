@@ -172,14 +172,30 @@ export const PARAM_TYPE_LABEL: Record<string, string> = liveRecord(
   (type) => paramTypeLabel(type) ?? type);
 
 export type ReportExportFormat =
-  | "PDF" | "XLSX" | "DOCX" | "HTML" | "CSV" | "PNG";
+  | "PDF" | "XLSX" | "DOCX" | "HTML" | "CSV" | "PNG"
+  | "RTF" | "TEXT" | "ODT" | "PPTX";
+
+/** Every format the export dialog offers, in dialog order. The
+ * server parses the same names (JasperReportRenderer.Format) and
+ * gates each one on the explicit EXPORT grant. */
+export const EXPORT_FORMATS: ReportExportFormat[] = [
+  "PDF", "XLSX", "DOCX", "HTML", "CSV", "PNG",
+  "RTF", "TEXT", "ODT", "PPTX",
+];
 
 export function exportLabel(format: ReportExportFormat): string {
   return { PDF: "PDF", XLSX: "Excel", DOCX: "Word",
-    HTML: "HTML", CSV: "CSV", PNG: "PNG" }[format];
+    HTML: "HTML", CSV: "CSV", PNG: "PNG", RTF: "RTF",
+    TEXT: "Text", ODT: "ODT", PPTX: "PowerPoint" }[format];
+}
+
+/** Download file extension (TEXT ships as .txt, mirroring the
+ * server Content-Disposition filename). */
+export function exportExtension(
+    format: ReportExportFormat): string {
+  return format === "TEXT" ? "txt" : format.toLowerCase();
 }
 
 /** @deprecated Prefer exportLabel(format); kept live for readers. */
 export const EXPORT_LABEL: Record<ReportExportFormat, string> =
-  liveRecord(["PDF", "XLSX", "DOCX", "HTML", "CSV", "PNG"],
-    exportLabel);
+  liveRecord(EXPORT_FORMATS, exportLabel);

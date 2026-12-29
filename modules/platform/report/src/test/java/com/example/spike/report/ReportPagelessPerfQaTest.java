@@ -598,8 +598,8 @@ class ReportPagelessPerfQaTest {
             long ms = (System.nanoTime() - t0) / 1_000_000;
             String text = switch (format) {
                 case PDF -> pdfText(out.bytes());
-                case XLSX, DOCX -> unzipText(out.bytes());
-                case HTML, CSV -> new String(out.bytes(),
+                case XLSX, DOCX, ODT, PPTX -> unzipText(out.bytes());
+                case HTML, CSV, RTF, TEXT -> new String(out.bytes(),
                         java.nio.charset.StandardCharsets.UTF_8);
                 // PNG is an image: signature + non-trivial size
                 // is the oracle here; text oracle lives in the

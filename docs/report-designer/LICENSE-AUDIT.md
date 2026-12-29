@@ -18,3 +18,27 @@ sự thật nên thay engine (ReportWright/open-reports MIT) là đổi adapter,
 không đổi định nghĩa báo cáo của khách. Trước phát hành on-prem:
 đóng gói THIRD-PARTY-LICENSES + nguồn LGPL tương ứng version.
 | DynamicJasper | 7.0.0 (Maven) | LGPL-3.0 | chỉ spike đánh giá builder crosstab/subreport 2026-12-25 | không adopt: builder hẹp tự viết trên API Jasper trực tiếp rẻ hơn thêm schema/API song song + rủi ro tương thích version; không fork |
+
+## Export RTF/TEXT/ODT/PPTX (MISSING-A, 2026-12-29)
+
+Adopt, không build, không thêm dependency: `JRRtfExporter`,
+`JRTextExporter`, `JROdtExporter`, `JRPptxExporter` nằm sẵn trong
+core jar JasperReports 7.1.1 đã adopt ở trên (LGPL-3.0, bản mới
+nhất 7.1.1 phát hành 2026-11, dự án còn maintain; cùng nghĩa vụ
+LGPL như PDF/XLSX/DOCX, không fork/patch, link động qua Maven).
+Tự viết exporter RTF/ODT/PPTX là cơ học khó (grid layout, zip
+package, font/unicode escape) không có lợi thế; phần tự sở hữu chỉ
+là adapter mỏng trong `JasperReportRenderer` (config, trần trang/
+output như PDF, extension/media type) + gate EXPORT/ACL dùng chung
+mọi format. TEXT là format phân trang như PDF (không phải data
+export như XLSX/CSV) nên trần 500 trang áp dụng; lưới ký tự suy từ
+bề rộng trang tác giả, UTF-8 BOM + CRLF.
+Giới hạn đã đo (2026-12-29, parse-back + perf): RTF của
+JRRtfExporter ghi một shape cho mỗi print element (~9,3KB/dòng
+bảng 4 cột; 1.000 dòng = 9,3MB) nên bảng rộng 10.000 dòng có thể chạm trần
+output 20MB và bị từ chối tường minh (không cắt file im lặng);
+definition chuẩn ở trần 10.000 dòng vẫn qua governor test.
+Muốn hết giới hạn cho bảng rộng phải tự viết RTF table writer
+(build) hoặc chấp nhận trần hiện tại.
+TEXT là plain text: hyperlink chỉ còn nhãn (không có metadata
+link), file rỗng nhỏ tự nhiên; ODT/PPTX/RTF giữ hyperlink target.
