@@ -112,7 +112,14 @@ export function PropSection({
       onToggle={(e) => {
         if (searching || foldedBasic) return;
         if (controlledOpen !== undefined) {
-          onOpenChange?.(e.currentTarget.open);
+          // Programmatic close (accordion level switch) also
+          // fires toggle; only a user toggle disagrees with
+          // the controlled prop. Without this guard the
+          // closing level overwrites the newly opened one
+          // (COT click -> tableLevel none, I8 round2).
+          if (e.currentTarget.open !== controlledOpen) {
+            onOpenChange?.(e.currentTarget.open);
+          }
         } else {
           setOpen(e.currentTarget.open);
           if (e.currentTarget.open

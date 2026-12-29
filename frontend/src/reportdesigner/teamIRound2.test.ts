@@ -126,3 +126,10 @@ describe("I6 S7 bound dot", () => {
       .toContain("changed: !!expr");
   });
 });
+
+describe("I8 COT click khong bi level dong ghi de", () => {
+  it("controlled toggle guard: programmatic close ignored", () => {
+    expect(section).toContain(
+      "e.currentTarget.open !== controlledOpen");
+  });
+});
