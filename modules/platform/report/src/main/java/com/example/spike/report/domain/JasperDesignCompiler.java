@@ -1863,6 +1863,14 @@ public final class JasperDesignCompiler {
             jr.getPropertiesMap().setProperty("ux28.seriesColors", String.join(",",
                     seriesColors.stream().map(String::valueOf)
                             .toList()));
+            // C4 axis step: stamped for the customiser, which
+            // pins the JFreeChart range-axis tick unit.
+            if (chart.get("valueAxisStep") instanceof Number step
+                    && step.doubleValue() > 0) {
+                jr.getPropertiesMap().setProperty(
+                        "ux28.valueAxisStep",
+                        String.valueOf(step.doubleValue()));
+            }
         }
         if (title != null && !title.isBlank()) {
             jr.setTitleExpression(expression(literal(title)));

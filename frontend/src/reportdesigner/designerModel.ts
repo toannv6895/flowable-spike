@@ -761,6 +761,10 @@ export function placementBandKey(
  *  the element silently (QA1 P0-1). */
 export type PlacementNotice = {
   redirected: boolean;
+  /** I4-02: explicit container in DETAIL without a table
+   *  repeats per data row — announced at placement, not only
+   *  in the validation list. */
+  repeatsPerRow?: boolean;
   /** Redirected because the element prints once (ELE-02). */
   once?: boolean;
   fromBandKey: string;
@@ -774,8 +778,12 @@ export function placementNotice(
   opts?: { implicit?: boolean },
 ): PlacementNotice {
   const toBandKey = placementBandKey(def, bandKey, type, opts);
+  const target = def.bands.find((b) => b.key === toBandKey);
   return {
     redirected: toBandKey !== bandKey,
+    repeatsPerRow: type === "CONTAINER"
+      && target?.type === "DETAIL"
+      && !target.elements.some((e) => e.type === "TABLE"),
     once: !!opts?.implicit && toBandKey !== bandKey
       && !!STATIC_ONCE_BAND[type]
       && def.bands.find((b) => b.key === bandKey)?.type === "DETAIL",

@@ -1,6 +1,12 @@
 import {
   useEffect, useRef, useState, type ReactNode,
 } from "react";
+
+/** I4-05 disclosure ceiling: opening one advanced section
+ *  closes every other advanced section (accordion), so the
+ *  panel cannot phình to 14-17 controls by stacking folds.
+ *  Basic/content and controlled table levels are exempt. */
+export const PROP_SECTION_OPEN_EVENT = "rd-prop-section-open";
 import { propSearchMatches, propSection, sectionVisibleInMode,
   type PropMode }
   from "./propertiesRegistry";
@@ -50,6 +56,19 @@ export function PropSection({
   const ref = useRef<HTMLDetailsElement>(null);
 
   useEffect(() => {
+    if (def.tier !== "advanced"
+        || controlledOpen !== undefined) return;
+    const onOtherOpen = (e: Event) => {
+      if ((e as CustomEvent<string>).detail !== id) {
+        setOpen(false);
+      }
+    };
+    window.addEventListener(PROP_SECTION_OPEN_EVENT, onOtherOpen);
+    return () => window.removeEventListener(
+      PROP_SECTION_OPEN_EVENT, onOtherOpen);
+  }, [def.tier, controlledOpen, id]);
+
+  useEffect(() => {
     const root = ref.current;
     if (!root) return;
     const body = root.querySelector(
@@ -93,6 +112,11 @@ export function PropSection({
           onOpenChange?.(e.currentTarget.open);
         } else {
           setOpen(e.currentTarget.open);
+          if (e.currentTarget.open
+              && def.tier === "advanced") {
+            window.dispatchEvent(new CustomEvent(
+              PROP_SECTION_OPEN_EVENT, { detail: id }));
+          }
         }
       }}>
       <summary

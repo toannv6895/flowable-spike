@@ -2810,7 +2810,7 @@ public final class ReportDefinitionValidator {
                         "seriesExpression", "title", "showLegend",
                         "legendPosition", "categoryAxisTitle",
                         "valueAxisTitle", "showDataLabels",
-                        "seriesColors"),
+                        "valueAxisStep", "seriesColors"),
                 path + ".chart", "REPORT_CHART_PROPS");
         if (!in(CHART_TYPES, str(chart.get("chartType")))) {
             ctx.error("REPORT_CHART_PROPS", path + ".chart.chartType",
@@ -2820,6 +2820,18 @@ public final class ReportDefinitionValidator {
         if (chart.containsKey("title") && (title == null || title.length() > 200)) {
             ctx.error("REPORT_CHART_PROPS", path + ".chart.title",
                     "Tiêu đề biểu đồ phải là chữ tối đa 200 ký tự");
+        }
+        if (chart.containsKey("valueAxisStep")) {
+            Object step = chart.get("valueAxisStep");
+            boolean ok = step instanceof Number num
+                    && Double.isFinite(num.doubleValue())
+                    && num.doubleValue() > 0
+                    && num.doubleValue() <= 1_000_000_000_000d;
+            if (!ok) {
+                ctx.error("REPORT_CHART_PROPS",
+                        path + ".chart.valueAxisStep",
+                        "Bước trục giá trị phải là số dương");
+            }
         }
         requireNestedExpression(ctx, chart, "categoryExpression",
                 path + ".chart", "REPORT_CHART_PROPS");

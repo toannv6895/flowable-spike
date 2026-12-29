@@ -984,7 +984,7 @@
 /* Properties panel polish (UI Gate 2026-12-25): one control grid,
    section dividers, visible scroll cue, binding affordances,
    summary as anchored footer instead of a floating card. */
-.rd-workspace { grid-template-columns: 280px minmax(0, 1fr) 320px; }
+.rd-workspace { grid-template-columns: 280px minmax(0, 1fr) 360px; }
 .rd-workspace.preview { grid-template-columns: minmax(0, 1fr) 308px; }
 .rd-prop-head { height: 44px; }
 .rd-prop-head .rd-field-type {
@@ -1366,7 +1366,7 @@
    from the shared .scroll-cue), search row pinned above it, and a
    6px splitter column so the handle never covers the scrollbar. */
 .rd-workspace {
-  grid-template-columns: var(--rd-left-w, 312px) 6px minmax(0, 1fr) 320px;
+  grid-template-columns: var(--rd-left-w, 312px) 6px minmax(0, 1fr) 360px;
 }
 .rd-left { min-width: 0; }
 .rd-left-resize {
@@ -2119,10 +2119,14 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
 }
 /* R10 align segmented: three icon items + the "Can deu" text
    item; give the text item room so the label is never cut. */
-.rd-align-seg .ant-segmented-item { flex: 1 1 0; }
-.rd-align-seg .ant-segmented-item:last-child { flex: 1.9 1 0; }
+.rd-align-seg .ant-segmented-item {
+  flex: 1 1 0; min-width: 0;
+}
 .rd-align-seg .ant-segmented-item-label {
-  padding: 0 2px; white-space: nowrap; overflow: visible;
+  padding: 0 2px; white-space: nowrap; overflow: hidden;
+}
+.rd-align-justify-icon {
+  display: inline-flex; align-items: center; height: 100%;
 }
 
 /* R12 palette1280: at 1280 the left panel is 240px, two tile
@@ -2132,3 +2136,29 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
   .rd-palette-grid { grid-template-columns: 1fr; }
   .rd-tile-label { overflow-wrap: normal; word-break: normal; }
 }
+
+/* Team I round1 field consensus (I3b S1/S3/S4/S5/S7/S8):
+   panel 360 above 1500px (narrow overrides keep 280/252),
+   row pitch 44, section header 38 with tint, search+toggle
+   full content width, hex lock input, bound menu dot. */
+.rd-properties .rd-row { min-height: 36px; }
+.rd-prop-section { gap: 8px; }
+.rd-properties .rd-prop-summary {
+  min-height: 38px; display: flex; align-items: center;
+  padding: 0 8px; border-radius: var(--ds-radius);
+  background: var(--ds-surface-2);
+}
+.rd-prop-level { padding: 10px 16px 12px; }
+.rd-prop-body { padding: 14px 16px 16px; }
+.rd-hex-input {
+  width: 84px; font-family: monospace; font-size: 11px;
+  text-transform: uppercase;
+}
+.rd-row .rd-prop-menu.bound::after {
+  content: ""; position: absolute; top: 2px; right: 2px;
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--ds-primary, #2563eb);
+}
+.rd-row .rd-prop-menu { position: relative; }
+.rd-properties .rd-row .ant-segmented { min-width: 0; }
+.rd-properties .rd-row .ant-segmented-item { min-width: 0; }

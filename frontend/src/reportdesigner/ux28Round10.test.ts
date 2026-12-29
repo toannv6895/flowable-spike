@@ -34,13 +34,15 @@ describe("ux28 round10", () => {
     expect(narrow).toContain("252px");
   });
 
-  it("justify label short and given room, never cut", () => {
+  it("justify icon-only, never cut (Team I S6 supersedes R10)", () => {
     expect(messages).toContain(
       "'reportDesigner.alignJustify': \"Căn đều\"");
     expect(messages).not.toContain("Căn đều hai bên");
     expect(designer).toContain('className="rd-align-seg"');
-    expect(css).toContain(
-      ".rd-align-seg .ant-segmented-item:last-child");
+    // I3b measured the text item overflowing the 320px panel;
+    // consensus S6 is icon-only 4 cells + tooltip/aria label.
+    expect(designer).toContain("rd-align-justify-icon");
+    expect(css).not.toContain("flex: 1.9 1 0");
   });
 
   it("draft save no-source specific, no generic contradiction", () => {

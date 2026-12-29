@@ -770,6 +770,8 @@ export default function ReportDesigner({
           notice.fromBandType
             ? BAND_LABEL[notice.fromBandType as never] : targetBand,
         ])
+      : notice.repeatsPerRow
+      ? t('reportDesigner.validateContainerDetailRepeat')
       : unbound
         ? t('reportDesigner.bindingUnbound', [ELEMENT_LABEL[type]])
         : null;
@@ -4486,20 +4488,39 @@ export default function ReportDesigner({
     }
   };
   const colorRow = (label: string, valueHex: string,
-    onChange: (hex: string) => void, defaultHex?: string) => propRow(label, (
+    onChange: (hex: string) => void, defaultHex?: string,
+    hexLabel?: string) => propRow(label, (
     <span className="rd-color-field">
       <input type="color" className="rd-color" disabled={locked}
         aria-label={label} value={valueHex}
         onChange={(e) => onChange(e.target.value)} />
-      <code>{valueHex.toUpperCase()}</code>
+      {hexLabel ? (
+        <Input size="small" className="rd-hex-input"
+          key={valueHex} disabled={locked}
+          aria-label={hexLabel}
+          defaultValue={valueHex.toUpperCase()}
+          onBlur={(e) => {
+            const hex = e.target.value.trim();
+            if (/^#[0-9a-fA-F]{6}$/.test(hex)) {
+              onChange(hex.toLowerCase());
+            } else {
+              e.target.value = valueHex.toUpperCase();
+            }
+          }}
+          onPressEnter={(e) => e.currentTarget.blur()} />
+      ) : <code>{valueHex.toUpperCase()}</code>}
     </span>
-  ), defaultHex && valueHex.toLowerCase() !== defaultHex.toLowerCase()
-    ? resetButton(t('reportDesigner.resetFor', [label.toLowerCase()]),
-        () => onChange(defaultHex))
-    : undefined,
+  ), undefined,
   { id: `appearance.${label}`,
     changed: !!defaultHex
-      && valueHex.toLowerCase() !== defaultHex.toLowerCase() });
+      && valueHex.toLowerCase() !== defaultHex.toLowerCase(),
+    // S7 affordance: reset lives in the hover/focus/bound
+    // menu instead of a standing button eating row width.
+    menu: defaultHex ? {
+      bound: valueHex.toLowerCase()
+        !== defaultHex.toLowerCase(),
+      onReset: () => onChange(defaultHex),
+    } : undefined });
 
   // R6 Basic (Bold): font/size/align/colour + dependent format
   // live in the open Content section; Display keeps the rest.
@@ -4514,11 +4535,11 @@ export default function ReportDesigner({
                 onChange={(format) => patchPrimary({
                   format: format || undefined,
                 })} />
-            ), primary.format
-              ? resetButton(t('reportDesigner.resetFormat'),
-                  () => patchPrimary({ format: undefined }))
-              : undefined,
+            ), undefined,
             { id: "value-format.format", changed: !!primary.format,
+              menu: { bound: !!primary.format,
+                onReset: () => patchPrimary(
+                  { format: undefined }) },
               fieldType: boundField
                 ? { STRING: "text", NUMBER: "number", MONEY: "currency",
                     DATE: "date", DATETIME: "datetime",
@@ -4544,24 +4565,25 @@ export default function ReportDesigner({
                 ]}
                 onChange={(fontFamily) => patchStyle({
                   fontFamily: fontFamily || undefined })} />
-            ), primaryStyle?.fontFamily
-              ? resetButton(t('reportDesigner.fontFamily'),
-                  () => patchStyle({ fontFamily: undefined }))
-              : undefined,
+            ), undefined,
             { id: "text.font-family",
-              changed: !!primaryStyle?.fontFamily })}
+              changed: !!primaryStyle?.fontFamily,
+              menu: { bound: !!primaryStyle?.fontFamily,
+                onReset: () => patchStyle(
+                  { fontFamily: undefined }) } })}
             {propRow(t('reportDesigner.fontSize'), (
               <InputNumber size="small" min={7} max={36} disabled={locked}
                 className="rd-grow"
                 aria-label={t('reportDesigner.fontSizePt')} addonAfter="pt"
                 value={primaryStyle?.fontSizePt ?? 11}
                 onChange={(v) => patchStyle({ fontSizePt: v ?? 11 })} />
-            ), (primaryStyle?.fontSizePt ?? 11) !== 11
-              ? resetButton(t('reportDesigner.resetFontSize'),
-                  () => patchStyle({ fontSizePt: 11 }))
-              : undefined,
+            ), undefined,
             { id: "text.font-size",
-              changed: (primaryStyle?.fontSizePt ?? 11) !== 11 })}
+              changed: (primaryStyle?.fontSizePt ?? 11) !== 11,
+              menu: {
+                bound: (primaryStyle?.fontSizePt ?? 11) !== 11,
+                onReset: () => patchStyle({ fontSizePt: 11 }),
+              } })}
             {propRow(t('reportDesigner.textAlign'), (
               <Segmented size="small" block disabled={locked}
                 className="rd-align-seg"
@@ -4576,14 +4598,28 @@ export default function ReportDesigner({
                   { value: "CENTER", icon: <AlignCenterOutlined aria-hidden /> },
                   { value: "RIGHT", icon: <AlignRightOutlined aria-hidden /> },
                   { value: "JUSTIFY",
-                    label: t('reportDesigner.alignJustify') },
+                    icon: (
+                      <span className="rd-align-justify-icon"
+                        role="img"
+                        aria-label={t('reportDesigner.alignJustify')}
+                        title={t('reportDesigner.alignJustify')}>
+                        <svg width="14" height="14"
+                          viewBox="0 0 14 14" aria-hidden>
+                          <path d="M1 3h12M1 7h12M1 11h12"
+                            stroke="currentColor"
+                            strokeWidth="1.6"
+                            strokeLinecap="round" />
+                        </svg>
+                      </span>
+                    ) },
                 ]} />
-            ), (primaryStyle?.align ?? "LEFT") !== "LEFT"
-              ? resetButton(t('reportDesigner.resetTextAlign'),
-                  () => patchStyle({ align: "LEFT" }))
-              : undefined,
+            ), undefined,
             { id: "text.align",
-              changed: (primaryStyle?.align ?? "LEFT") !== "LEFT" })}
+              changed: (primaryStyle?.align ?? "LEFT") !== "LEFT",
+              menu: {
+                bound: (primaryStyle?.align ?? "LEFT") !== "LEFT",
+                onReset: () => patchStyle({ align: "LEFT" }),
+              } })}
             {colorRow(t('reportDesigner.textColor'), primaryStyle?.color ?? "#1f2937",
               (hex) => patchStyle({ color: hex }), "#1f2937")}
     </>
@@ -6352,16 +6388,6 @@ export default function ReportDesigner({
                       chart: { ...primary.chart, chartType },
                     })} />
                 ))}
-                {propRow(t('reportDesigner.title'), (
-                  <Input size="small" className="rd-grow" disabled={locked}
-                    value={primary.chart?.title ?? ""}
-                    onChange={(e) => patchPrimary({
-                      chart: {
-                        chartType: primary.chart?.chartType ?? "COLUMN",
-                        ...primary.chart, title: e.target.value,
-                      },
-                    })} />
-                ))}
                 {expressionRow(primary.chart?.chartType === "SCATTER"
                     ? t('reportDesigner.chartAxisX')
                     : primary.chart?.chartType === "TIME_SERIES"
@@ -6384,10 +6410,13 @@ export default function ReportDesigner({
                       ...primary.chart, valueExpression: expr,
                     },
                   }))}
-                {/* R6 tasks-first: series is dependent — shown
-                    only once added, so Basic stays <=7 controls. */}
+                {/* Team I: series row only once added; the
+                    add-series action lives in the folded
+                    Legend section so Basic chart stays at
+                    3 rows (panelControls <=7 with search +
+                    Basic/Advanced toggle). */}
                 {primary.chart?.seriesExpression
-                  ? expressionRow(t('reportDesigner.chartSeries'),
+                  && expressionRow(t('reportDesigner.chartSeries'),
                       primary.chart.seriesExpression,
                       (expr) => patchPrimary({
                         chart: {
@@ -6395,27 +6424,7 @@ export default function ReportDesigner({
                             ?? "COLUMN",
                           ...primary.chart, seriesExpression: expr,
                         },
-                      }))
-                  : (
-                    <div className="rd-inline rd-prop-actions">
-                      <Button size="small" disabled={locked}
-                        icon={<PlusOutlined aria-hidden />}
-                        onClick={() => patchPrimary({
-                          chart: {
-                            chartType: primary.chart?.chartType
-                              ?? "COLUMN",
-                            ...primary.chart,
-                            seriesExpression: { kind: "FIELD",
-                              ref: value.dataset.fields.find(
-                                (f) => f.type === "STRING")?.key
-                                ?? value.dataset.fields[0]?.key
-                                ?? "" },
-                          },
-                        })}>
-                        {t('reportDesigner.chartAddSeries')}
-                      </Button>
-                    </div>
-                  )}
+                      }))}
               </>
             )}
             {primary.type === "SPARKLINE" && (
@@ -7179,6 +7188,24 @@ export default function ReportDesigner({
       {primary.type === "CHART" && (<>
       <PropSection id="chart-legend" searching={searching} query={propQuery} mode={propMode}
         title={t('reportDesigner.chartLegend')}>
+        {!primary.chart?.seriesExpression && (
+          <div className="rd-inline rd-prop-actions">
+            <Button size="small" disabled={locked}
+              icon={<PlusOutlined aria-hidden />}
+              onClick={() => patchPrimary({
+                chart: {
+                  chartType: primary.chart?.chartType ?? "COLUMN",
+                  ...primary.chart,
+                  seriesExpression: { kind: "FIELD",
+                    ref: value.dataset.fields.find(
+                      (f) => f.type === "STRING")?.key
+                      ?? value.dataset.fields[0]?.key ?? "" },
+                },
+              })}>
+              {t('reportDesigner.chartAddSeries')}
+            </Button>
+          </div>
+        )}
         {propRow(t('reportDesigner.chartShowLegend'), (
           <Switch size="small" disabled={locked}
             aria-label={t('reportDesigner.chartShowLegend')}
@@ -7237,9 +7264,33 @@ export default function ReportDesigner({
                 valueAxisTitle: e.target.value || undefined },
             })} />
         ))}
+        {propRow(t('reportDesigner.chartValueAxisStep'), (
+          <InputNumber size="small" className="rd-grow"
+            disabled={locked} min={0}
+            aria-label={t('reportDesigner.chartValueAxisStep')}
+            placeholder={t('reportDesigner.chartValueAxisStepAuto')}
+            value={primary.chart?.valueAxisStep ?? null}
+            onChange={(v) => patchPrimary({
+              chart: { chartType: primary.chart?.chartType
+                  ?? "COLUMN", ...primary.chart,
+                valueAxisStep: v != null && v > 0
+                  ? v : undefined },
+            })} />
+        ))}
       </PropSection>
       <PropSection id="chart-labels" searching={searching} query={propQuery} mode={propMode}
         title={t('reportDesigner.chartLabelsColors')}>
+        {propRow(t('reportDesigner.title'), (
+          <Input size="small" className="rd-grow" disabled={locked}
+            aria-label={t('reportDesigner.title')}
+            value={primary.chart?.title ?? ""}
+            onChange={(e) => patchPrimary({
+              chart: {
+                chartType: primary.chart?.chartType ?? "COLUMN",
+                ...primary.chart, title: e.target.value,
+              },
+            })} />
+        ))}
         {propRow(t('reportDesigner.chartShowDataLabels'), (
           <Switch size="small" disabled={locked}
             aria-label={t('reportDesigner.chartShowDataLabels')}
@@ -7262,7 +7313,8 @@ export default function ReportDesigner({
               chart: { chartType: primary.chart?.chartType
                   ?? "COLUMN", ...primary.chart, seriesColors },
             });
-          }))}
+          }, CHART_SERIES_COLORS[i],
+          t('reportDesigner.chartSeriesHex', [i + 1])))}
       </PropSection>
       </>)}
       {frameSectionApplies(primary.type) && (

@@ -110,6 +110,8 @@ export type ChartProps = {
   legendPosition?: "TOP" | "BOTTOM" | "LEFT" | "RIGHT";
   categoryAxisTitle?: string;
   valueAxisTitle?: string;
+  /** C4 axis step: value-axis tick interval; absent = auto. */
+  valueAxisStep?: number;
   showDataLabels?: boolean;
   /** Series colours in order (hex); absent = engine palette. */
   seriesColors?: string[];

@@ -97,6 +97,9 @@ class Ux28Round6ChartImageTest {
         chart.put("valueAxisTitle", "VNĐ");
         chart.put("showDataLabels", true);
         chart.put("seriesColors", List.of("#2563eb", "#16a34a"));
+        // Team I C4: axis step validates + renders (tick unit
+        // pinned by the customiser, never a dead control).
+        chart.put("valueAxisStep", 100000);
         Map<String, Object> def = defWith(List.of(
                 el("chart1", "CHART", 0, 0, 160, 90,
                         Map.of("chart", chart))));
@@ -105,6 +108,24 @@ class Ux28Round6ChartImageTest {
         byte[] pdf = renderer.render(def, rows(), Map.of(),
                 JasperReportRenderer.Format.PDF);
         assertTrue(pdf.length > 1000, "chart PDF too small");
+    }
+
+    @Test
+    void chartValueAxisStepRejectsNonPositive() {
+        Map<String, Object> chart = new LinkedHashMap<>();
+        chart.put("chartType", "COLUMN");
+        chart.put("categoryExpression",
+                Map.of("kind", "FIELD", "ref", "region"));
+        chart.put("valueExpression",
+                Map.of("kind", "FIELD", "ref", "amount"));
+        chart.put("valueAxisStep", 0);
+        Map<String, Object> def = defWith(List.of(
+                el("chart1", "CHART", 0, 0, 160, 90,
+                        Map.of("chart", chart))));
+        assertTrue(validator.validate(def).stream()
+                .anyMatch(e -> e.code()
+                        .equals("REPORT_CHART_PROPS")),
+                () -> validator.validate(def).toString());
     }
 
     @Test

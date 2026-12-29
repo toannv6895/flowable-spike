@@ -4,6 +4,8 @@ import net.sf.jasperreports.charts.JRChart;
 import net.sf.jasperreports.charts.JRChartCustomizer;
 import org.jfree.chart.JFreeChart;
 import org.jfree.chart.axis.CategoryLabelPositions;
+import org.jfree.chart.axis.NumberAxis;
+import org.jfree.chart.axis.NumberTickUnit;
 import org.jfree.chart.plot.CategoryPlot;
 import org.jfree.chart.plot.PiePlot;
 import org.jfree.chart.plot.RingPlot;
@@ -136,6 +138,16 @@ public final class ReportChartCustomizers {
                             .getProperty("ux28.showDataLabels"));
             String colors = jrChart.getPropertiesMap()
                     .getProperty("ux28.seriesColors");
+            double axisStep = 0;
+            try {
+                String rawStep = jrChart.getPropertiesMap()
+                        .getProperty("ux28.valueAxisStep");
+                if (rawStep != null) {
+                    axisStep = Double.parseDouble(rawStep);
+                }
+            } catch (NumberFormatException ignored) {
+                // validator fences the step; auto ticks remain
+            }
             java.util.List<Color> paints = new java.util.ArrayList<>();
             if (colors != null) {
                 for (String hex : colors.split(",")) {
@@ -154,6 +166,13 @@ public final class ReportChartCustomizers {
                         CategoryLabelPositions.UP_45);
                 plot.getRangeAxis().setTickLabelFont(
                         new Font("DejaVu Sans", Font.PLAIN, 8));
+                if (axisStep > 0
+                        && plot.getRangeAxis()
+                                instanceof NumberAxis range) {
+                    range.setTickUnit(
+                            new NumberTickUnit(axisStep));
+                    range.setAutoTickUnitSelection(false);
+                }
                 var renderer = plot.getRenderer();
                 for (int i = 0; i < paints.size(); i++) {
                     renderer.setSeriesPaint(i, paints.get(i));
@@ -169,6 +188,13 @@ public final class ReportChartCustomizers {
                             new Font("DejaVu Sans", Font.PLAIN, 8));
                 }
             } else if (chart.getPlot() instanceof XYPlot plot) {
+                if (axisStep > 0
+                        && plot.getRangeAxis()
+                                instanceof NumberAxis range) {
+                    range.setTickUnit(
+                            new NumberTickUnit(axisStep));
+                    range.setAutoTickUnitSelection(false);
+                }
                 var renderer = plot.getRenderer();
                 for (int i = 0; i < paints.size(); i++) {
                     renderer.setSeriesPaint(i, paints.get(i));
