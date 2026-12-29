@@ -124,9 +124,11 @@ public final class ReportDefinitionValidator {
     public static final Set<String> CHART_TYPES =
             Set.of("COLUMN", "BAR", "LINE", "AREA", "PIE", "DOUGHNUT",
                     "STACKED_BAR", "STACKED_LINE", "STACKED_AREA",
-                    "SCATTER", "TIME_SERIES");
+                    "SCATTER", "TIME_SERIES",
+                    "COLUMN_3D", "BAR_3D", "PIE_3D", "GANTT");
     public static final Set<String> BARCODE_SYMBOLOGIES =
-            Set.of("CODE128", "EAN13", "QR");
+            Set.of("CODE128", "CODE39", "EAN13", "EAN8", "UPCA", "UPCE",
+                    "ITF", "DATAMATRIX", "QR");
     private static final Pattern REPORT_KEY =
             Pattern.compile("^[A-Za-z][A-Za-z0-9_-]{0,63}$");
     // Hyperlink fence (parity A4 + QASEC-02): one shared model
@@ -2714,7 +2716,9 @@ public final class ReportDefinitionValidator {
         }
         checkUnknownKeys(ctx, chart,
                 Set.of("chartType", "categoryExpression", "valueExpression",
-                        "seriesExpression", "title"),
+                        "seriesExpression", "title",
+                        "startExpression", "endExpression",
+                        "progressExpression"),
                 path + ".chart", "REPORT_CHART_PROPS");
         if (!in(CHART_TYPES, str(chart.get("chartType")))) {
             ctx.error("REPORT_CHART_PROPS", path + ".chart.chartType",
@@ -2725,10 +2729,51 @@ public final class ReportDefinitionValidator {
             ctx.error("REPORT_CHART_PROPS", path + ".chart.title",
                     "Tiêu đề biểu đồ phải là chữ tối đa 200 ký tự");
         }
+        boolean gantt = "GANTT".equals(str(chart.get("chartType")));
         requireNestedExpression(ctx, chart, "categoryExpression",
                 path + ".chart", "REPORT_CHART_PROPS");
-        requireNestedExpression(ctx, chart, "valueExpression",
-                path + ".chart", "REPORT_CHART_PROPS");
+        if (gantt) {
+            // Gantt reads task (category) + start/end dates and an
+            // optional progress fraction; a valueExpression would
+            // be silently ignored, so refuse it instead.
+            requireNestedExpression(ctx, chart, "startExpression",
+                    path + ".chart", "REPORT_CHART_PROPS");
+            requireNestedExpression(ctx, chart, "endExpression",
+                    path + ".chart", "REPORT_CHART_PROPS");
+            if (chart.get("valueExpression") != null) {
+                ctx.error("REPORT_CHART_PROPS",
+                        path + ".chart.valueExpression",
+                        "Biểu đồ Gantt không dùng biểu thức giá trị; "
+                                + "tiến độ khai ở progressExpression");
+            }
+            for (String dateProp : List.of("startExpression",
+                    "endExpression")) {
+                checkExpressionType(ctx, map(chart.get(dateProp)),
+                        path + ".chart." + dateProp, "REPORT_CHART_PROPS",
+                        Set.of("DATE", "DATETIME"),
+                        "Ngày bắt đầu/kết thúc Gantt phải là biểu thức "
+                                + "ngày/giờ");
+            }
+            if (chart.get("progressExpression") != null) {
+                checkExpressionType(ctx,
+                        map(chart.get("progressExpression")),
+                        path + ".chart.progressExpression",
+                        "REPORT_CHART_PROPS", Set.of("NUMBER"),
+                        "Tiến độ Gantt phải là biểu thức số 0-1");
+            }
+        } else {
+            requireNestedExpression(ctx, chart, "valueExpression",
+                    path + ".chart", "REPORT_CHART_PROPS");
+            for (String ganttProp : List.of("startExpression",
+                    "endExpression", "progressExpression")) {
+                if (chart.get(ganttProp) != null) {
+                    ctx.error("REPORT_CHART_PROPS",
+                            path + ".chart." + ganttProp,
+                            "Chỉ biểu đồ Gantt mới khai ngày bắt đầu/kết "
+                                    + "thúc và tiến độ");
+                }
+            }
+        }
         // A string/boolean/date value passed validation and then
         // crashed the fill with a raw ClassCastException (retest
         // 2026-12-25); the binding type is known at design time.
@@ -2746,10 +2791,12 @@ public final class ReportDefinitionValidator {
                         : "SCATTER".equals(categoryChartType)
                         ? "Trục X biểu đồ phân tán phải là biểu thức số"
                         : "Nhãn biểu đồ phải là chữ hoặc số");
-        checkExpressionType(ctx, map(chart.get("valueExpression")),
-                path + ".chart.valueExpression", "REPORT_CHART_PROPS",
-                Set.of("NUMBER", "MONEY"),
-                "Giá trị biểu đồ phải là biểu thức số");
+        if (!gantt) {
+            checkExpressionType(ctx, map(chart.get("valueExpression")),
+                    path + ".chart.valueExpression", "REPORT_CHART_PROPS",
+                    Set.of("NUMBER", "MONEY"),
+                    "Giá trị biểu đồ phải là biểu thức số");
+        }
         String chartType = str(chart.get("chartType"));
         boolean stacked = chartType != null
                 && chartType.startsWith("STACKED_");
@@ -2792,7 +2839,9 @@ public final class ReportDefinitionValidator {
                 || ("QR_CODE".equals(type) && !"QR".equals(symbology))
                 || ("BARCODE".equals(type) && "QR".equals(symbology))) {
             ctx.error("REPORT_BARCODE_PROPS", path + ".barcode.symbology",
-                    "Loại mã phải là CODE128, EAN13 hoặc QR (QR_CODE chỉ nhận QR)");
+                    "Loại mã phải là CODE128, CODE39, EAN13, EAN8, UPCA, "
+                            + "UPCE, ITF, DATAMATRIX hoặc QR "
+                            + "(QR_CODE chỉ nhận QR)");
             return;
         }
         Map<String, Object> expression = map(element.get("expression"));
@@ -2801,6 +2850,21 @@ public final class ReportDefinitionValidator {
             String text = value == null ? "" : String.valueOf(value);
             boolean valid = switch (symbology) {
                 case "EAN13" -> validEan13(text);
+                case "EAN8" -> validGs1Digits(text, 7, 3);
+                case "UPCA" -> validGs1Digits(text, 11, 3);
+                case "UPCE" -> validUpcE(text);
+                case "ITF" -> text.matches("\\d{2,80}")
+                        && text.length() % 2 == 0;
+                // CODE39 alphabet only (lowercase is normalised to
+                // uppercase at render, label shows the scanned form).
+                case "CODE39" -> !text.isEmpty() && text.length() <= 80
+                        && text.toUpperCase(java.util.Locale.ROOT).chars()
+                                .allMatch(c -> "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-. $/+%"
+                                        .indexOf(c) >= 0);
+                // DataMatrix via ZXing is Latin-1 only; Vietnamese
+                // literals fail here, not at fill time.
+                case "DATAMATRIX" -> !text.isEmpty() && text.length() <= 1000
+                        && text.chars().allMatch(c -> c <= 0xFF);
                 // CODE128 encodes ASCII only: a Vietnamese literal
                 // passed validation and crashed the fill (retest
                 // 2026-12-25). QR keeps full Unicode.
@@ -3549,18 +3613,40 @@ public final class ReportDefinitionValidator {
 
     /** 12 digits (check digit computed at render) or 13 verified. */
     private static boolean validEan13(String text) {
-        if (!text.matches("\\d{12,13}")) {
+        return validGs1Digits(text, 12, 1);
+    }
+
+    /** GS1 payload (check computed) or payload+check (verified). */
+    private static boolean validGs1Digits(String text, int payload,
+                                          int firstWeight) {
+        if (!text.matches("\\d{" + payload + "," + (payload + 1) + "}")) {
             return false;
         }
-        if (text.length() == 12) {
+        if (text.length() == payload) {
             return true;
         }
         int sum = 0;
-        for (int i = 0; i < 12; i++) {
-            int digit = text.charAt(i) - '0';
-            sum += i % 2 == 0 ? digit : digit * 3;
+        for (int i = 0; i < payload; i++) {
+            int weight = i % 2 == 0 ? firstWeight : 4 - firstWeight;
+            sum += (text.charAt(i) - '0') * weight;
         }
-        return (10 - sum % 10) % 10 == text.charAt(12) - '0';
+        return (10 - sum % 10) % 10 == text.charAt(payload) - '0';
+    }
+
+    /** UPC-E: [0|1] + 6 digits (+ optional verified check digit). */
+    private static boolean validUpcE(String text) {
+        if (!text.matches("[01]\\d{6,7}")) {
+            return false;
+        }
+        if (text.length() == 7) {
+            return true;
+        }
+        try {
+            ReportBarcodeRenderer.normaliseUpcE(text);
+            return true;
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
     }
 
     private void requireRef(Ctx ctx, Set<String> known, Map<String, Object> expr,

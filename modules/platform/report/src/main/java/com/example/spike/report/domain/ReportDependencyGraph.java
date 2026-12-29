@@ -632,18 +632,22 @@ public final class ReportDependencyGraph {
                         Phase.REPORT);
                 Map<String, Object> chart = map(element.get("chart"));
                 if (chart != null) {
-                    if (chart.get("categoryExpression") instanceof Map) {
-                        analyzeInto(chartId,
-                                map(chart.get("categoryExpression")),
-                                path + ".chart.categoryExpression",
-                                new Context(false, Phase.REPORT));
-                        structuralOwners.add(chartId);
-                    }
-                    if (chart.get("valueExpression") instanceof Map) {
-                        analyzeInto(chartId,
-                                map(chart.get("valueExpression")),
-                                path + ".chart.valueExpression",
-                                new Context(false, Phase.REPORT));
+                    // Every chart expression taints the chart node:
+                    // a masked series/start/end/progress field must
+                    // refuse the render like a masked category does
+                    // (seriesExpression was missing here before).
+                    for (String prop : List.of("categoryExpression",
+                            "valueExpression", "seriesExpression",
+                            "startExpression", "endExpression",
+                            "progressExpression")) {
+                        if (chart.get(prop) instanceof Map) {
+                            analyzeInto(chartId, map(chart.get(prop)),
+                                    path + ".chart." + prop,
+                                    new Context(false, Phase.REPORT));
+                            if ("categoryExpression".equals(prop)) {
+                                structuralOwners.add(chartId);
+                            }
+                        }
                     }
                 }
                 edge(chartId, id);

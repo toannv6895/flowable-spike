@@ -42,3 +42,19 @@ Muốn hết giới hạn cho bảng rộng phải tự viết RTF table writer
 (build) hoặc chấp nhận trần hiện tại.
 TEXT là plain text: hyperlink chỉ còn nhãn (không có metadata
 link), file rỗng nhỏ tự nhiên; ODT/PPTX/RTF giữ hyperlink target.
+
+## Lane B barcode/chart (2026-12-29)
+
+| Thành phần | Version | License | Vai trò | Quyết định |
+|---|---|---|---|---|
+| ZXing core (đã có) | 3.5.3 | Apache-2.0 | CODE39/EAN8/UPC-A/UPC-E/ITF/DataMatrix + CODE128/EAN13/QR | **Adopt**: một encoder phủ hết, kèm decoder làm oracle test; chỉ tự viết adapter check-digit + integer module scaling |
+| Barcode4J / jasperreports-barcode4j | 2.1 (2012) | Apache-2.0 | cùng symbologies qua component Jasper | **Không adopt**: encoder dormant từ 2012, thêm stack barcode thứ hai cạnh ZXing đã pin cho QR |
+| JsBarcode (đã có) | 3.12.3 | MIT | canvas/Pageless 1D (CODE39/EAN/UPC/ITF) | **Adopt** tiếp, không deps mới |
+| @zxing/library | 0.21.3 | MIT | canvas/Pageless DataMatrix (lazy chunk) | **Adopt**: cùng họ ZXing với BE nên màn hình/in encode giống nhau; pin 0.21.3 vì 0.22+ yêu cầu node >= 24 (EC2 node 20), license MIT ở bản này |
+| bwip-js | 4.11.4 | MIT | DataMatrix + 100 symbologies | **Không adopt**: bundle mọi encoder (~3,6 MB unpacked) cho một symbology, khác họ encoder với BE |
+| JasperReports charts (đã có) | 7.1.1 | LGPL-3.0 | BAR3D/PIE3D/GANTT native (`ChartTypeEnum`) | **Adopt**: không tự vẽ 3D/Gantt ở BE; FE Pageless tự vẽ Gantt/3D cue từ cùng số liệu (geometry đơn giản, oracle là ngày/tiến độ in kèm) |
+
+Giới hạn đã biết: DataMatrix qua ZXing chỉ Latin-1 (không ECI/UTF-8)
+— chữ tiếng Việt fail-closed ở validator/renderer, dùng QR.
+CODE39 không có chữ thường: render chuẩn hoá hoa, nhãn in đúng dạng
+máy quét đọc lại.
