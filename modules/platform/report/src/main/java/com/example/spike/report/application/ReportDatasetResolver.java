@@ -371,8 +371,14 @@ public final class ReportDatasetResolver {
         // compiler prints ALL_SECTIONS_NO_DETAIL. A definition
         // naming any field never reaches this branch.
         if (ReportLiteralOnly.isLiteralOnly(definition)) {
-            return new Resolved(List.of(), 0, false, List.of(),
-                    List.of(), "real");
+            // One synthetic empty row when literal content lives in
+            // DETAIL, else that content silently vanishes.
+            boolean detail = ReportLiteralOnly
+                    .hasDetailContent(definition);
+            return new Resolved(
+                    detail ? List.of(Map.of()) : List.of(),
+                    detail ? 1 : 0, false, List.of(), List.of(),
+                    "real");
         }
         Map<String, Object> dataset = dataset(definition);
         String sourceType = String.valueOf(dataset.get("sourceType"));
@@ -531,8 +537,12 @@ public final class ReportDatasetResolver {
         // Paired C5 F-C5-2: literal-only Pageless page is empty;
         // static bands render from the definition itself.
         if (ReportLiteralOnly.isLiteralOnly(definition)) {
-            return new PageResult(List.of(), null, 0, List.of(),
-                    List.of(), Map.of(), false, "real", List.of());
+            boolean detail = ReportLiteralOnly
+                    .hasDetailContent(definition);
+            return new PageResult(
+                    detail ? List.of(Map.of()) : List.of(), null,
+                    detail ? 1 : 0, List.of(), List.of(), Map.of(),
+                    false, "real", List.of());
         }
         Map<String, Object> dataset = dataset(definition);
         String sourceType = String.valueOf(dataset.get("sourceType"));

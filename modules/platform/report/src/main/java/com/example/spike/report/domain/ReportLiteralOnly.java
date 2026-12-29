@@ -75,6 +75,24 @@ public final class ReportLiteralOnly {
         return true;
     }
 
+    /** Literal content authored in the DETAIL band (the designer
+     * allows dropping logo/barcode/caption there) only prints if
+     * the fill sees one row; ALL_SECTIONS_NO_DETAIL would silently
+     * drop it (PAIRED28-C5 blank export). */
+    public static boolean hasDetailContent(
+            Map<String, Object> definition) {
+        if (definition == null) {
+            return false;
+        }
+        for (Map<String, Object> band : list(definition.get("bands"))) {
+            if ("DETAIL".equals(str(band.get("type")))
+                    && !list(band.get("elements")).isEmpty()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static boolean elementIsLiteral(Map<String, Object> element) {
         if (element == null) {
             return false;
