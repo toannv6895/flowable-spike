@@ -500,6 +500,11 @@ export function DesignShell({ identity, utility, onUtilityChange,
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        // R7: Ctrl+K inside the report designer belongs to the
+        // designer finder, never the app-shell quick search.
+        if ((event.target as HTMLElement)?.closest?.('.rd-root')) {
+          return;
+        }
         event.preventDefault();
         if (!creating) setQuickOpen(true);
       }
@@ -1631,6 +1636,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
                 <ModelEditor identity={identity} model={model} models={models}
                   active={Boolean(selected && tabId(selected) === tabId(model))}
                   onOpenModel={openModel}
+                  onCreateDataSource={() => setUtility('records')}
                   onDirtyChange={(dirty) => setDirtyTabs((current) => (
                     current[tabId(model)] === dirty ? current
                       : { ...current, [tabId(model)]: dirty }))} />
@@ -1927,11 +1933,12 @@ function EditorShellHeader({ identity, model, models, appName, onOpen }: {
   );
 }
 
-function ModelEditor({ identity, model, onDirtyChange, models, onOpenModel, active }: {
+function ModelEditor({ identity, model, onDirtyChange, models, onOpenModel, active, onCreateDataSource }: {
   identity: Identity; model: DesignModel;
   onDirtyChange?: (dirty: boolean) => void;
   models?: DesignModel[];
   onOpenModel?: (model: DesignModel) => void;
+  onCreateDataSource?: () => void;
   /** Tab đang hiển thị; editor tab ẩn không được deploy/save (ui-1). */
   active?: boolean;
 }) {
@@ -2087,6 +2094,7 @@ function ModelEditor({ identity, model, onDirtyChange, models, onOpenModel, acti
         <Suspense fallback={<EditorLoading centered />}>
           <ReportModelEditor identity={identity} model={model}
             saveTabId={model.type + "/" + model.key}
+            onCreateDataSource={onCreateDataSource}
             onDirtyChange={onDirtyChange} />
         </Suspense>
       );

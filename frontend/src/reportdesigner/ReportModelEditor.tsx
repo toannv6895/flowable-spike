@@ -16,6 +16,7 @@ import { useSaveAllRegistration } from "../components/saveAll";
 import ReportDesigner, { type ReportExportFormat } from "./ReportDesigner";
 import {
   changeDataSource, createEmptyReport, isLiteralOnlyReport,
+  draftBlockingIssues,
   mergeAclEntries, migrateFlowLayout, permissionsFromAclEntries,
   validateLocal,
 } from "./designerModel";
@@ -71,11 +72,12 @@ function toastEngineWarnings(
 }
 
 export function ReportModelEditor({ identity, model, saveTabId,
-  onDirtyChange }: {
+  onDirtyChange, onCreateDataSource }: {
   identity: Identity;
   model: DesignModel;
   saveTabId?: string;
   onDirtyChange?: (dirty: boolean) => void;
+  onCreateDataSource?: () => void;
 }) {
   const [definition, setDefinition] = useState<ReportDefinition | null>(null);
   // Mirror of the latest definition for async paths (source switch
@@ -283,19 +285,57 @@ export function ReportModelEditor({ identity, model, saveTabId,
 
   const save = useCallback(async () => {
     if (!definition) return;
+    // R10 toast draft: clicking "Luu nhap" on an already-saved
+    // no-source report used to re-run the server save, fail in
+    // the report store and show a generic invalid-data toast
+    // while the state said "Da luu" - contradictory signals.
+    // Nothing to persist: answer specifically, state stands.
+    if (!dirty && !definition.dataset.sourceKey) {
+      toastWarning(t('reportPanels.modelDraftNoSource'));
+      return;
+    }
+    if (!dirty) return;
     setSaving(true);
     try {
-      await assertValid(definition);
+      // R7 BLIND-01: draft save tolerates no-source / wide-table
+      // layout (nháp != phát hành/xuất); every other hard error
+      // still blocks, and a fully valid definition still goes
+      // through the authoritative server validation.
+      const draftBlocking = draftBlockingIssues(definition);
+      if (draftBlocking.length > 0) {
+        toastError(draftBlocking[0].message);
+        throw new Error(draftBlocking[0].message);
+      }
+      const strict = validateLocal(definition)
+        .filter((issue) => issue.severity === "error");
+      if (strict.length === 0) {
+        await assertValid(definition);
+      }
       const saved = await designApi.saveModelContent(
         identity, model, JSON.stringify(definition), version);
       // Keep the report-store draft in sync: render-by-key and
       // subreports resolve from there, not the design model.
-      const draft = await saveReportDraft(identity, definition);
+      // A no-source draft cannot render by key and the report
+      // store rejects it; the design model above is its home,
+      // so that rejection must not turn a saved draft into a
+      // generic error toast (R10). With a source it still fails
+      // loudly.
+      let draftWarnings: Awaited<ReturnType<typeof saveReportDraft>>["warnings"] = [];
+      try {
+        const draft = await saveReportDraft(identity, definition);
+        draftWarnings = draft.warnings;
+      } catch (e) {
+        if (definition.dataset.sourceKey) throw e;
+      }
       await syncAcl(definition);
       setVersion(saved.version);
       setSavedJson(JSON.stringify(definition));
-      toastSuccess(t('reportPanels.modelSaved'));
-      toastEngineWarnings(draft.warnings);
+      if (!definition.dataset.sourceKey) {
+        toastWarning(t('reportPanels.modelDraftNoSource'));
+      } else {
+        toastSuccess(t('reportPanels.modelSaved'));
+      }
+      toastEngineWarnings(draftWarnings);
     } catch (e) {
       // assertValid already showed the actionable message.
       if (!(e instanceof Error)
@@ -307,7 +347,8 @@ export function ReportModelEditor({ identity, model, saveTabId,
     } finally {
       setSaving(false);
     }
-  }, [definition, identity, model, version, syncAcl, assertValid]);
+  }, [definition, dirty, identity, model, version, syncAcl,
+    assertValid]);
 
   useSaveAllRegistration(saveTabId, model.name, dirty, save);
 
@@ -376,7 +417,11 @@ export function ReportModelEditor({ identity, model, saveTabId,
       previewUrlRef.current = url;
       setPreviewUrl(url);
     } catch (e) {
-      const message = sanitizeErrorForUi(e);
+      // R7 BLIND-09: banner names the field/column limit from
+      // local validation instead of a truncated server string.
+      const local = validateLocal(def)
+        .find((issue) => issue.severity === "error");
+      const message = local?.message ?? sanitizeErrorForUi(e);
       setPreviewError(message);
       toastError(message);
     } finally {
@@ -546,6 +591,8 @@ export function ReportModelEditor({ identity, model, saveTabId,
       } : undefined}
       dirty={dirty}
       saving={saving}
+      onCreateDataSource={onCreateDataSource}
+      draftKey={`rd-draft:${identity.tenant}:${identity.user}:${model.key}`}
       onPreview={(def, parameters) => void preview(def, parameters)}
       onSamplePreview={(def, rows) => void samplePreview(def, rows)}
       onExport={(def, format, parameters) =>
@@ -612,3 +659,4 @@ export function ReportModelEditor({ identity, model, saveTabId,
     />
   );
 }
+

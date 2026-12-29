@@ -1061,6 +1061,14 @@ public class ReportRenderService {
                                 instanceof Map<?, ?> spec)) {
                     continue;
                 }
+                // ELE-05: placeholder subreports are not
+                // resolved against the store; the renderer
+                // substitutes an empty warning frame. A real
+                // key that is missing/unpublished still fails
+                // closed in resolveSubreports.
+                if (Boolean.TRUE.equals(spec.get("placeholder"))) {
+                    continue;
+                }
                 String childKey =
                         String.valueOf(spec.get("reportKey"));
                 List<Map<String, Object>> mappings = out

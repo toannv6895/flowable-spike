@@ -394,8 +394,8 @@ export default function App() {
         theme={DS_ANTD_THEME}>
     <PermissionsProvider value={permissionState}>
     <AntdApp component={false}
-        message={{ top: 72, maxCount: 3 }}
-        notification={{ top: 72, maxCount: 3 }}>
+        message={{ top: 128, maxCount: 3 }}
+        notification={{ top: 128, maxCount: 3 }}>
     <ToastHost />
     <div className={`app${hideStudioHeader ? ' app-fullscreen' : ''}`}>
       {!hideStudioHeader && (

@@ -371,8 +371,11 @@ export function StatusDot({ dirty, deployedVersion }: {
 /** Toast top-center dưới topbar thay banner thường trực chiếm canvas.
  * Tự tắt, icon màu theo mức; maxCount tránh chồng toast khi thao tác nhanh.
  * Không override vị trí holder (antd 6 holder 100vh, override cắt mép). */
-message.config({ top: 72, maxCount: 3 });
-notification.config({ top: 72, maxCount: 3 });
+// R8: 128 clears the app topbar + designer toolbar (the
+// design-mode segmented control) so a toast never covers
+// or click-intercepts it.
+message.config({ top: 128, maxCount: 3 });
+notification.config({ top: 128, maxCount: 3 });
 
 // Toast qua App context (theme/locale đúng, hết warning static
 // "can not consume context" — finding form-page-qa-ui-7): App shell

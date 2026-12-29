@@ -14,7 +14,9 @@ import net.sf.jasperreports.charts.design.JRDesignValueDataset;
 import net.sf.jasperreports.charts.design.JRDesignValueDisplay;
 import net.sf.jasperreports.charts.design.JRDesignXyDataset;
 import net.sf.jasperreports.charts.design.JRDesignXySeries;
+import net.sf.jasperreports.charts.design.JRDesignCategoryPlot;
 import net.sf.jasperreports.charts.type.ChartTypeEnum;
+import net.sf.jasperreports.charts.type.EdgeEnum;
 import net.sf.jasperreports.charts.type.PlotOrientationEnum;
 import net.sf.jasperreports.charts.util.JRMeterInterval;
 import net.sf.jasperreports.crosstabs.design.JRDesignCellContents;
@@ -1514,9 +1516,16 @@ public final class JasperDesignCompiler {
                 // size; FIT covers keeping ratio via a crop to
                 // the frame aspect, then fills without distortion.
                 Map<String, Object> imageProps = map(element.get("image"));
-                String sizing = str(imageProps.get("sizing")) == null
-                        ? "FIT_PROPORTIONAL"
-                        : str(imageProps.get("sizing"));
+                // Legacy UX fit (CONTAIN/FILL/CLIP) maps onto
+                // sizing when the newer property is absent.
+                String sizing = str(imageProps.get("sizing")) != null
+                        ? str(imageProps.get("sizing"))
+                        : switch (str(imageProps.get("fit")) == null
+                                ? "CONTAIN" : str(imageProps.get("fit"))) {
+                            case "FILL" -> "STRETCH";
+                            case "CLIP" -> "CLIP";
+                            default -> "FIT_PROPORTIONAL";
+                        };
                 String alignH = str(imageProps.get("alignH")) == null
                         ? "CENTER" : str(imageProps.get("alignH"));
                 String alignV = str(imageProps.get("alignV")) == null
@@ -1781,9 +1790,47 @@ public final class JasperDesignCompiler {
                     ? PlotOrientationEnum.HORIZONTAL
                     : PlotOrientationEnum.VERTICAL);
         }
-        jr.setShowLegend("PIE".equals(chartType)
-                || "DOUGHNUT".equals(chartType)
-                || chart.get("seriesExpression") != null);
+        // R6: explicit showLegend wins; absent keeps legacy rule.
+        jr.setShowLegend(chart.get("showLegend") instanceof Boolean b
+                ? b
+                : "PIE".equals(chartType)
+                        || "DOUGHNUT".equals(chartType)
+                        || chart.get("seriesExpression") != null);
+        if (str(chart.get("legendPosition")) != null) {
+            jr.setLegendPosition(EdgeEnum.valueOf(
+                    str(chart.get("legendPosition"))));
+        }
+        if (jr.getPlot() instanceof JRDesignCategoryPlot plot) {
+            if (str(chart.get("categoryAxisTitle")) != null
+                    && !str(chart.get("categoryAxisTitle")).isBlank()) {
+                plot.setCategoryAxisLabelExpression(expression(
+                        literal(str(chart.get("categoryAxisTitle")))));
+            }
+            if (str(chart.get("valueAxisTitle")) != null
+                    && !str(chart.get("valueAxisTitle")).isBlank()) {
+                plot.setValueAxisLabelExpression(expression(
+                        literal(str(chart.get("valueAxisTitle")))));
+            }
+        }
+        // R8: data labels on unless explicitly switched off,
+        // so category/value labels are readable in preview/PDF
+        // by default (explicit false stays respected).
+        boolean dataLabels = !Boolean.FALSE.equals(
+                chart.get("showDataLabels"));
+        java.util.List<?> seriesColors =
+                chart.get("seriesColors") instanceof java.util.List<?> l
+                        && !l.isEmpty() ? l
+                        : java.util.List.of(
+                                "#2563eb", "#16a34a", "#f59e0b");
+        {
+            // R7 chart colour: palette defaults always stamped
+            // so panel blue = preview/PDF blue, never JFree red.
+            jr.getPropertiesMap().setProperty("ux28.showDataLabels",
+                    String.valueOf(dataLabels));
+            jr.getPropertiesMap().setProperty("ux28.seriesColors", String.join(",",
+                    seriesColors.stream().map(String::valueOf)
+                            .toList()));
+        }
         if (title != null && !title.isBlank()) {
             jr.setTitleExpression(expression(literal(title)));
         }
@@ -1843,6 +1890,9 @@ public final class JasperDesignCompiler {
             jr.setDataset(dataset);
             if ("DOUGHNUT".equals(chartType)) {
                 jr.setCustomizerClass(DOMAIN + "ReportChartCustomizers" + (char) 36 + "Doughnut");
+            } else if (jr.getPropertiesMap().getProperty(
+                    "ux28.seriesColors") != null) {
+                jr.setCustomizerClass(DOMAIN + "ReportChartCustomizers" + (char) 36 + "LabelsColors");
             }
         } else if ("SCATTER".equals(chartType)) {
             JRDesignXyDataset dataset = new JRDesignXyDataset(null);
@@ -1881,7 +1931,9 @@ public final class JasperDesignCompiler {
             jr.setDataset(dataset);
             jr.setCustomizerClass(DOMAIN
                     + "ReportChartCustomizers" + (char) 36
-                    + "CategoryLabels");
+                    + (jr.getPropertiesMap().getProperty(
+                            "ux28.seriesColors") != null
+                            ? "LabelsColors" : "CategoryLabels"));
         }
         return jr;
     }
@@ -5301,27 +5353,11 @@ public final class JasperDesignCompiler {
             addAliasSortField(dataset, field,
                     str(sort.get("direction")));
         }
-        // S8: the subdataset re-sorts authorised rows; without a
-        // tie-breaker equal declared keys shuffle away from the
-        // resolver order Pageless/XLSX show. Code-like then
-        // createdAt fields already in the subdataset break ties
-        // the same way the resolver does. The sort runs on a
-        // hidden alias field (renderer copies the value): a
-        // sort field named like a table column makes Jasper
-        // draw its interactive sort header over our header
-        // cell (duplicate label + glyph overlap).
-        for (Map<String, Object> field
-                : allDatasetFields(datasetDef)) {
-            String key = str(field.get("key"));
-            if (key == null || emitted.contains(key)
-                    || !dataset.getFieldsMap().containsKey(key)
-                    || !ReportDatasetOrder.isCodeLike(key)) {
-                continue;
-            }
-            emitted.add(key);
-            addTieSortField(dataset, key);
-            break;
-        }
+        // R7 BLIND-07: no implicit code-column tie-breaker;
+        // equal declared keys keep original (insertion) order,
+        // matching the resolver. The createdAt alias sort below
+        // runs on a hidden field so Jasper draws no sort glyph
+        // over the authored header.
         if (dataset.getFieldsMap().containsKey("createdAt")
                 && emitted.add("createdAt")) {
             addTieSortField(dataset, "createdAt");

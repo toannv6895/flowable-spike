@@ -4,6 +4,7 @@ import {
   type ReportElement, type TableColumn, type TableProps,
   type TableStyleProps,
 } from "./reportTypes";
+import { modelT } from "./messages/modelT";
 
 /**
  * Table column operations + outline (clean-room, slice G 2026-12-26).
@@ -40,6 +41,51 @@ export type TableOpResult = {
 };
 
 export const MAX_TABLE_COLUMNS = 50;
+
+/** R8 BLIND-12: adding a column rebalances authored widths
+ *  proportionally so the table still fits its printable width
+ *  instead of breaking preview/export. Explicit min widths
+ *  above the scaled width are lowered to it (the add is the
+ *  author's decision to fit); the solver still warns when
+ *  real content is underfunded. */
+export function rebalanceColumnsToFit(
+  columns: TableColumn[], usableMm: number,
+): TableColumn[] {
+  const total = columns.reduce(
+    (sum, c) => sum + (c.preferredWidth?.value ?? c.width.value), 0);
+  if (!(usableMm > 0) || total <= usableMm + 1e-9) return columns;
+  const scale = usableMm / total;
+  const round1 = (v: number) => Math.round(v * 10) / 10;
+  let acc = 0;
+  return columns.map((c, i) => {
+    const authored = c.preferredWidth?.value ?? c.width.value;
+    const w = i === columns.length - 1
+      ? round1(usableMm - acc)
+      : Math.max(5, round1(authored * scale));
+    acc = round1(acc + w);
+    return {
+      ...c,
+      width: mm(w),
+      ...(c.preferredWidth ? { preferredWidth: mm(w) } : {}),
+      ...(c.minWidth && c.minWidth.value > w
+        ? { minWidth: mm(w) } : {}),
+    };
+  });
+}
+
+function fitTable(table: TableProps, element: ReportElement,
+  columns: TableColumn[]): TableProps {
+  return {
+    ...table,
+    columns: rebalanceColumnsToFit(columns, element.width.value),
+    // A table that fit before the add must keep printing:
+    // shrink proportionally rather than design-error overflow.
+    ...(table.overflowPolicy === "LANDSCAPE"
+        || table.overflowPolicy === "SPLIT_HORIZONTAL"
+      ? {}
+      : { overflowPolicy: "SHRINK_PROPORTIONAL" as const }),
+  };
+}
 
 function findTable(
   def: ReportDefinition, bandKey: string, elementKey: string,
@@ -228,8 +274,64 @@ export function addTableColumn(
   // edge it stays ungrouped (contiguity is preserved either way
   // because repair only prunes, never reorders).
   const next = replaceTable(def, found.bandIndex, found.element,
-    repairTableReferences({ ...table, columns }));
+    repairTableReferences(fitTable(table, found.element, columns)));
   return { def: next, ok: true, columnKey: column.key };
+}
+
+/** R7 BLIND-12: add a computed column through the UI. The
+ *  expression is the allowlisted AST (never raw code); the
+ *  default is quantity x price when both exist, else the first
+ *  numeric field, and the footer total aggregates the same AST
+ *  so preview/PDF totals include the computed values. */
+export function addComputedTableColumn(
+  def: ReportDefinition, bandKey: string, elementKey: string,
+  anchorKey?: string,
+): TableOpResult {
+  const found = findTable(def, bandKey, elementKey);
+  if (!found) return { def, ok: false, reason: "NOT_FOUND" };
+  const table = found.element.table!;
+  if (table.columns.length >= MAX_TABLE_COLUMNS) {
+    return { def, ok: false, reason: "LIMIT" };
+  }
+  const fields = def.dataset.fields.filter((f) => !f.sensitive);
+  const numeric = fields.filter((f) =>
+    f.type === "NUMBER" || f.type === "MONEY");
+  const qty = numeric.find((f) =>
+    /(so_?luong|quantity|qty)/i.test(`${f.key} ${f.label}`));
+  const price = numeric.find((f) => f !== qty
+    && /(don_?gia|gia|price)/i.test(`${f.key} ${f.label}`));
+  const expression: Expression = qty && price
+    ? { kind: "BINARY", operator: "MULTIPLY",
+        args: [{ kind: "FIELD", ref: qty.key },
+          { kind: "FIELD", ref: price.key }] }
+    : numeric[0]
+      ? { kind: "BINARY", operator: "MULTIPLY",
+          args: [{ kind: "FIELD", ref: numeric[0].key },
+            { kind: "LITERAL", value: 1 }] }
+      : { kind: "LITERAL", value: 0 };
+  const taken = new Set(table.columns.map((c) => c.key));
+  const key = uniqueColumnKey("cot_tinh_toan", taken);
+  const anchorIndex = anchorKey
+    ? table.columns.findIndex((c) => c.key === anchorKey) : -1;
+  const column: TableColumn = {
+    key,
+    label: modelT("reportDesigner.computedColumnLabel"),
+    width: mm(28),
+    align: "RIGHT",
+    format: "#,##0",
+    expression,
+    footerExpression: { kind: "FUNCTION", function: "SUM",
+      args: [expression] },
+    cell: { fontSizePt: DEFAULT_TABLE_FONT_PT },
+    headerCell: { fontSizePt: DEFAULT_TABLE_FONT_PT },
+    footerCell: { fontSizePt: DEFAULT_TABLE_FONT_PT },
+  };
+  const columns = [...table.columns];
+  columns.splice(anchorIndex >= 0
+    ? anchorIndex + 1 : columns.length, 0, column);
+  const next = replaceTable(def, found.bandIndex, found.element,
+    repairTableReferences(fitTable(table, found.element, columns)));
+  return { def: next, ok: true, columnKey: key };
 }
 
 /**

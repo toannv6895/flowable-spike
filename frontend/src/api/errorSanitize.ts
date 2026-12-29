@@ -106,6 +106,13 @@ export function sanitizeApiErrorMessage(
     } catch { /* không phải JSON: xử lý như text thường */ }
   }
   if (BARE_STATUS_TEXT_RE.test(text)) return apiErrorFallback(status);
+  // R8: raw schema-validator language ("Danh sách cần ít nhất
+  // 1 phần tử" under a "Định nghĩa báo cáo không hợp lệ:"
+  // prefix) is not a user sentence; the actionable reason is
+  // already shown by the designer, so collapse to invalid-data.
+  if (/danh sách cần ít nhất \d+ phần tử/i.test(text)) {
+    return apiErrorFallback(400);
+  }
   const networkProbe = text.replace(CODE_HTTP_RE, '$1')
     .replace(CODE_PREFIX_RE, '').trim();
   if (NETWORK_TEXT_RE.test(networkProbe)) return apiErrorFallback(0);

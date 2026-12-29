@@ -17,6 +17,24 @@ export type PropContext =
 
 export type PropTier = "basic" | "advanced";
 
+/** R6 properties model (Bold Basic + Active toggle): Basic mode
+ *  shows only basic-tier sections, Advanced shows every section
+ *  in the same stable order; search spans both modes. */
+export type PropMode = "basic" | "advanced";
+
+export function sectionVisibleInMode(
+  tier: PropTier, mode: PropMode, searching: boolean,
+): boolean {
+  return searching || mode === "advanced" || tier === "basic";
+}
+
+/** Dependent property (Bold cha->con): a child row renders only
+ *  while its parent switch/mode is on; turning the parent off
+ *  hides (never deletes) the child value. */
+export function dependentVisible(parentOn: boolean): boolean {
+  return parentOn;
+}
+
 export type PropSectionDef = {
   id: string;
   tier: PropTier;
@@ -33,7 +51,6 @@ export const PROP_SECTIONS: PropSectionDef[] = [
   { id: "report-info", tier: "advanced", defaultOpen: false, contexts: ["report"] },
   { id: "group-sort", tier: "advanced", defaultOpen: false, contexts: ["report", "table"] },
   { id: "permissions", tier: "advanced", defaultOpen: false, contexts: ["report"] },
-  { id: "bands", tier: "advanced", defaultOpen: false, contexts: ["report"] },
   { id: "report-advanced", tier: "advanced", defaultOpen: false, contexts: ["report"] },
   { id: "style-library", tier: "advanced", defaultOpen: false, contexts: ["report", "leaf"] },
   // Band: the internal good example, kept near one screen.
@@ -42,13 +59,17 @@ export const PROP_SECTIONS: PropSectionDef[] = [
   { id: "band-elements", tier: "advanced", defaultOpen: false, contexts: ["band"] },
   // Element (leaf + table share the same section model).
   { id: "content", tier: "basic", defaultOpen: true, contexts: ["leaf", "table"] },
-  { id: "display", tier: "basic", defaultOpen: false, contexts: ["leaf"] },
+  { id: "display", tier: "advanced", defaultOpen: false, contexts: ["leaf"] },
+  { id: "frame", tier: "advanced", defaultOpen: false, contexts: ["leaf"] },
+  { id: "chart-legend", tier: "advanced", defaultOpen: false, contexts: ["leaf"] },
+  { id: "chart-axis", tier: "advanced", defaultOpen: false, contexts: ["leaf"] },
+  { id: "chart-labels", tier: "advanced", defaultOpen: false, contexts: ["leaf"] },
   { id: "data", tier: "advanced", defaultOpen: false, contexts: ["table"] },
   { id: "layout", tier: "advanced", defaultOpen: false, contexts: ["leaf", "table"] },
   { id: "advanced", tier: "advanced", defaultOpen: false, contexts: ["leaf", "table"] },
   // Table sub-sections inside Content.
   { id: "table-style", tier: "advanced", defaultOpen: false, contexts: ["table"] },
-  { id: "table-structure", tier: "advanced", defaultOpen: false, contexts: ["table"] },
+  { id: "table-structure", tier: "basic", defaultOpen: false, contexts: ["table"] },
   { id: "table-rows", tier: "advanced", defaultOpen: false, contexts: ["table"] },
   // Table levels are sections in the same model (UX28-14):
   // Bảng/Cột/Đầu·chân accordion, one open at a time, instead of
@@ -84,10 +105,10 @@ export function propSection(id: string): PropSectionDef {
  * raising the budget.
  */
 export const PROP_CONTROL_BUDGET: Record<PropContext, number> = {
-  report: 9,
-  band: 12,
-  table: 12,
-  leaf: 10,
+  report: 8,
+  band: 8,
+  table: 8,
+  leaf: 8,
   multi: 8,
 };
 
@@ -140,7 +161,14 @@ export function styleBookmarkApplies(type: ElementType): boolean {
 }
 
 export function displaySectionApplies(type: ElementType): boolean {
-  return type !== "TABLE" && type !== "PAGE_BREAK";
+  // R6: chart/image have no live text block (UX28-05) — their
+  // background/border live in the folded "Khung" (frame) section.
+  return type !== "TABLE" && type !== "PAGE_BREAK"
+    && type !== "CHART" && type !== "IMAGE";
+}
+
+export function frameSectionApplies(type: ElementType): boolean {
+  return type === "CHART" || type === "IMAGE";
 }
 
 /** System fields shipped with every record type: fold them under

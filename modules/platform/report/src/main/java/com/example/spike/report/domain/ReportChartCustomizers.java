@@ -8,6 +8,9 @@ import org.jfree.chart.plot.CategoryPlot;
 import org.jfree.chart.plot.PiePlot;
 import org.jfree.chart.plot.RingPlot;
 import org.jfree.chart.plot.XYPlot;
+import org.jfree.chart.labels.StandardCategoryItemLabelGenerator;
+import org.jfree.chart.labels.StandardPieSectionLabelGenerator;
+import org.jfree.chart.labels.StandardXYItemLabelGenerator;
 import org.jfree.chart.renderer.category.LineAndShapeRenderer;
 
 import java.awt.BasicStroke;
@@ -112,6 +115,85 @@ public final class ReportChartCustomizers {
                     renderer.setDefaultShapesFilled(true);
                     renderer.setSeriesStroke(0, new BasicStroke(2.0f));
                     renderer.setSeriesPaint(0, Color.decode("#0e7490"));
+                }
+            }
+        }
+    }
+
+    /**
+     * R6 data labels + series colours: the compiler stamps
+     * ux28.showDataLabels / ux28.seriesColors properties on the
+     * chart; this customiser applies them to the JFreeChart
+     * renderer (category, XY and pie plots). Category tick
+     * labels keep the CategoryLabels rotation.
+     */
+    public static final class LabelsColors
+            implements JRChartCustomizer {
+        @Override
+        public void customize(JFreeChart chart, JRChart jrChart) {
+            boolean labels = "true".equals(
+                    jrChart.getPropertiesMap()
+                            .getProperty("ux28.showDataLabels"));
+            String colors = jrChart.getPropertiesMap()
+                    .getProperty("ux28.seriesColors");
+            java.util.List<Color> paints = new java.util.ArrayList<>();
+            if (colors != null) {
+                for (String hex : colors.split(",")) {
+                    try {
+                        paints.add(Color.decode(hex.trim()));
+                    } catch (NumberFormatException ignored) {
+                        // schema fences hex; skip a bad entry
+                    }
+                }
+            }
+            if (chart.getPlot() instanceof CategoryPlot plot) {
+                plot.getDomainAxis().setTickLabelFont(
+                        new Font("DejaVu Sans", Font.PLAIN, 7));
+                plot.getDomainAxis().setMaximumCategoryLabelLines(3);
+                plot.getDomainAxis().setCategoryLabelPositions(
+                        CategoryLabelPositions.UP_45);
+                plot.getRangeAxis().setTickLabelFont(
+                        new Font("DejaVu Sans", Font.PLAIN, 8));
+                var renderer = plot.getRenderer();
+                for (int i = 0; i < paints.size(); i++) {
+                    renderer.setSeriesPaint(i, paints.get(i));
+                }
+                if (labels) {
+                    // R9: headroom so the max bar's data label
+                    // is not clipped at the plot top (preview+PDF).
+                    plot.getRangeAxis().setUpperMargin(0.18);
+                    renderer.setDefaultItemLabelGenerator(
+                            new StandardCategoryItemLabelGenerator());
+                    renderer.setDefaultItemLabelsVisible(true);
+                    renderer.setDefaultItemLabelFont(
+                            new Font("DejaVu Sans", Font.PLAIN, 8));
+                }
+            } else if (chart.getPlot() instanceof XYPlot plot) {
+                var renderer = plot.getRenderer();
+                for (int i = 0; i < paints.size(); i++) {
+                    renderer.setSeriesPaint(i, paints.get(i));
+                }
+                if (labels) {
+                    plot.getRangeAxis().setUpperMargin(0.18);
+                    renderer.setDefaultItemLabelGenerator(
+                            new StandardXYItemLabelGenerator());
+                    renderer.setDefaultItemLabelsVisible(true);
+                }
+            } else if (chart.getPlot() instanceof PiePlot pie) {
+                if (pie.getDataset() != null) {
+                    int i = 0;
+                    for (Object key : pie.getDataset().getKeys()) {
+                        if (i < paints.size()) {
+                            pie.setSectionPaint((Comparable<?>) key,
+                                    paints.get(i));
+                        }
+                        i++;
+                    }
+                }
+                if (labels) {
+                    pie.setLabelGenerator(
+                            new StandardPieSectionLabelGenerator(
+                                    "{0}: {1}"));
                 }
             }
         }

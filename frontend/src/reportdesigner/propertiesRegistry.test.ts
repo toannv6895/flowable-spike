@@ -72,10 +72,14 @@ describe("properties registry (UX28)", () => {
     expect(styleBookmarkApplies("TEXT")).toBe(true);
   });
 
-  it("display section skips table and page break", () => {
+  it("display section skips table/page break/chart/image (R6 frame)", () => {
     expect(displaySectionApplies("TABLE")).toBe(false);
     expect(displaySectionApplies("PAGE_BREAK")).toBe(false);
-    expect(displaySectionApplies("IMAGE")).toBe(true);
+    // R6: chart/image text block was dead (UX28-05); bg/border
+    // moved to the folded frame section instead.
+    expect(displaySectionApplies("IMAGE")).toBe(false);
+    expect(displaySectionApplies("CHART")).toBe(false);
+    expect(displaySectionApplies("TEXT")).toBe(true);
   });
 
   it("system fields are recognised for folding/labelling", () => {

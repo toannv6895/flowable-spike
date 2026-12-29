@@ -2962,6 +2962,14 @@ public final class JasperReportRenderer {
                     String reportKey = String.valueOf(
                             spec.get("reportKey"));
                     SubreportInput input = subreports.get(reportKey);
+                    if (input == null && Boolean.TRUE.equals(
+                            spec.get("placeholder"))) {
+                        // ELE-05: empty warning frame, the rest
+                        // of the report still previews/exports.
+                        input = new SubreportInput(
+                                placeholderSubreportDefinition(),
+                                List.of(), java.util.Set.of());
+                    }
                     if (input == null) {
                         throw new InvalidDefinition(List.of(
                                 new ReportValidationError(
@@ -3305,5 +3313,45 @@ public final class JasperReportRenderer {
         byte[] toByteArray() {
             return delegate.toByteArray();
         }
+    }
+
+    /** ELE-05 placeholder child: one warning line, no data. */
+    static Map<String, Object> placeholderSubreportDefinition() {
+        Map<String, Object> mm12 = Map.of("value", 12.0,
+                "unit", "mm");
+        Map<String, Object> text = new java.util.LinkedHashMap<>();
+        text.put("key", "placeholderText");
+        text.put("type", "TEXT");
+        text.put("x", Map.of("value", 0.0, "unit", "mm"));
+        text.put("y", Map.of("value", 2.0, "unit", "mm"));
+        text.put("width", Map.of("value", 170.0, "unit", "mm"));
+        text.put("height", Map.of("value", 10.0, "unit", "mm"));
+        text.put("text", "Báo cáo con chưa chọn — chọn báo cáo "
+                + "đã xuất bản trong panel thuộc tính.");
+        Map<String, Object> def = new java.util.LinkedHashMap<>();
+        def.put("schemaVersion", 1);
+        def.put("key", "subreport-placeholder");
+        def.put("name", "Báo cáo con chưa chọn");
+        def.put("locale", "vi-VN");
+        def.put("page", Map.of("size", "A4",
+                "orientation", "PORTRAIT",
+                "margins", Map.of("top", mm12, "right", mm12,
+                        "bottom", mm12, "left", mm12)));
+        def.put("dataset", Map.of("sourceType", "RECORD_TYPE",
+                "sourceKey", "subreport-placeholder",
+                "maxRows", 100,
+                "fields", List.of(Map.of("key", "placeholder",
+                        "label", "Placeholder",
+                        "type", "STRING"))));
+        def.put("bands", List.of(
+                Map.of("key", "title", "type", "TITLE",
+                        "height", Map.of("value", 14.0,
+                                "unit", "mm"),
+                        "elements", List.of(text)),
+                Map.of("key", "detail", "type", "DETAIL",
+                        "height", Map.of("value", 8.0,
+                                "unit", "mm"),
+                        "elements", List.of())));
+        return def;
     }
 }

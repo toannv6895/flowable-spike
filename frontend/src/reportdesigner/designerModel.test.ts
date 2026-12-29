@@ -250,7 +250,9 @@ describe("designerModel", () => {
       kind: "BINARY", operator: "MULTIPLY",
       args: [{ kind: "FIELD", ref: "quantity" },
         { kind: "LITERAL", value: 2 }],
-    }).text).toBe("24");
+    // Sample quantity is 2 (field-semantics sample, minor
+    // vòng6), so quantity x 2 previews as 4, not 12 x 2.
+    }).text).toBe("4");
     expect(previewExpression(def, { kind: "FIELD", ref: "missing" }).error)
       .toContain("không còn");
   });
@@ -653,9 +655,14 @@ describe("R2 render F34-1/2/3 seeded regression", () => {
     const { def: withTable } = applyTableWizard(def, {
       fieldKeys: def.dataset.fields.map((f) => f.key),
       groupFieldKeys: [], totals: [] });
+    // R10: 20-col wizard table already rotated to A4 landscape
+    // (printable 273), so that is the width being resized from.
+    const before = withTable.bands.find((b) => b.type === "DETAIL")
+      ?.elements.find((e) => e.type === "TABLE");
+    expect(before?.width.value).toBe(273);
     const a3 = resizeTablesForPage({ ...withTable,
       page: { ...withTable.page, size: "A3",
-        orientation: "LANDSCAPE" } }, 186);
+        orientation: "LANDSCAPE" } }, 273);
     const table = a3.bands.find((b) => b.type === "DETAIL")
       ?.elements.find((e) => e.type === "TABLE");
     expect(table?.width.value).toBe(396);

@@ -46,6 +46,7 @@ import {
   liveArray, liveRecord, modelT, type ModelMessageKey,
 } from "./messages/modelT";
 import { amountWordsVi } from "./messages/amountWordsVi";
+import { BUSINESS_FIELD_LABELS } from "./messages/businessFieldLabels";
 
 export { amountWordsVi };
 import {
@@ -196,6 +197,205 @@ export function defaultSortField(
   return fields.find((f) => isCodeLikeField(f.key))?.key;
 }
 
+/** R7 BLIND-06: index/quantity-like numeric fields (Stt, Số lượng,
+ *  lineNo...) must never become the default amount/value field:
+ *  amount-in-words read the Stt column and chart Giá trị defaulted
+ *  to Stt. Total/money-like fields win, then any money, then any
+ *  non-index number. */
+export function isIndexLikeField(field: DatasetField): boolean {
+  const key = field.key.toLowerCase();
+  const label = field.label.toLowerCase()
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d");
+  return /^(stt|no|index|line_?no|row_?number|so_?thu_?tu)$/.test(key)
+    || label === "stt" || label === "so thu tu";
+}
+
+export function isQuantityLikeField(field: DatasetField): boolean {
+  const key = field.key.toLowerCase();
+  const label = field.label.toLowerCase()
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d");
+  return /^(so_?luong|quantity|qty|count)$/.test(key)
+    || label === "so luong";
+}
+
+export function pickAmountWordsField(
+  def: ReportDefinition,
+): string {
+  const fields = def.dataset.fields.filter((f) => !f.sensitive
+    && (f.type === "MONEY" || f.type === "NUMBER")
+    && !isIndexLikeField(f) && !isQuantityLikeField(f));
+  const totalLike = fields.find((f) =>
+      /(tong|total)/i.test(`${f.key} ${f.label}`))
+    ?? fields.find((f) =>
+      /(thanh_?tien|so_?tien|amount|gia_?tri)/i
+        .test(`${f.key} ${f.label}`));
+  return (totalLike
+    ?? fields.find((f) => f.type === "MONEY")
+    ?? fields[0])?.key ?? "";
+}
+
+/** R7 chart colour: one palette shared by panel defaults, canvas
+ *  mock and the server customiser defaults, so panel = canvas =
+ *  preview/PDF even before the user touches a colour. */
+export const CHART_SERIES_COLORS = ["#2563eb", "#16a34a", "#f59e0b"];
+
+/** R7 BLIND-08: wizard defaults to EVERY column in original field
+ *  order; only sensitive fields start unchecked, and they are
+ *  returned so the wizard can declare them by name instead of
+ *  silently dropping columns (26 fields used to check 5). */
+export const SYSTEM_FIELD_KEYS = new Set([
+  "id", "createdAt", "updatedAt", "status", "externalId",
+  "businessKey", "rowVersion", "lineNo", "parentId", "tenantId",
+  "createdBy", "updatedBy",
+]);
+
+
+/** R11 minor (qa-r10): source field labels often arrive raw and
+ * unaccented ("Ten hang", "Tong cong", "Thuc linh") and read as
+ * code in the wizard/canvas/pickers. A small exact-match business
+ * dictionary restores the proper Vietnamese label; anything not in
+ * the dictionary (custom or already-accented labels) is untouched,
+ * so authored wording is never rewritten. */
+export function businessFieldLabel(label: string): string {
+  const key = normalizeSearch(label).replace(/\s+/g, " ");
+  return BUSINESS_FIELD_LABELS[key] ?? label;
+}
+
+/** R11 PARTIAL (qa-r10): estimate header wrap lines at the wide
+ * header style (8pt bold, 1pt padding, ~1.55mm/char) with greedy
+ * word wrap, so shortening only triggers when a header would run
+ * past 4 lines at its balanced width. */
+export function estimatedHeaderLines(
+  label: string, widthMm: number,
+): number {
+  const charsPerLine = Math.max(3,
+    Math.floor((widthMm - 0.8) / 1.55));
+  let lines = 1; let used = 0;
+  for (const word of label.split(/\s+/).filter(Boolean)) {
+    const w = Math.max(word.length, 1);
+    if (used === 0) { used = w; continue; }
+    if (used + 1 + w <= charsPerLine) { used += 1 + w; continue; }
+    lines += 1; used = w;
+    // A single over-long word wraps mid-word in the renderer.
+    while (used > charsPerLine) { lines += 1; used -= charsPerLine; }
+  }
+  return lines;
+}
+
+/** R11: shorten >20-column headers that would wrap past 4 lines.
+ * Order: strip words common to every header (prefix/suffix, the
+ * redundant part), then keep head + tail words with an ellipsis.
+ * The full label stays on the dataset field and is the canvas
+ * tooltip, so no information is lost; labels already fitting in
+ * <=4 lines are returned untouched (full text in preview/PDF). */
+export function shortenWideHeaders(
+  labels: string[], widthsMm: number[],
+): string[] {
+  if (labels.length <= 20) return labels;
+  const fits = (label: string, i: number) =>
+    estimatedHeaderLines(label, widthsMm[i] ?? 10) <= 4;
+  let out = [...labels];
+  // Strip common prefix words while some header still overflows.
+  for (;;) {
+    if (out.every((l, i) => fits(l, i))) break;
+    const firsts = out.map((l) => l.split(/\s+/)[0]);
+    const rest = out.map((l) => l.split(/\s+/).slice(1).join(" "));
+    if (!firsts.every((w) => w === firsts[0])
+        || rest.some((r) => !r)
+        || new Set(rest).size !== rest.length) break;
+    out = rest;
+  }
+  // Strip common suffix words the same way.
+  for (;;) {
+    if (out.every((l, i) => fits(l, i))) break;
+    const words = out.map((l) => l.split(/\s+/));
+    const lasts = words.map((w) => w[w.length - 1]);
+    const rest = words.map((w) => w.slice(0, -1).join(" "));
+    if (!lasts.every((w) => w === lasts[0])
+        || rest.some((r) => !r)
+        || new Set(rest).size !== rest.length) break;
+    out = rest;
+  }
+  out = out.map((label, i) => {
+    if (fits(label, i)) return label;
+    const charsPerLine = Math.max(3,
+      Math.floor(((widthsMm[i] ?? 10) - 0.8) / 1.55));
+    const budget = charsPerLine * 4 - 2;
+    const words = label.split(/\s+/).filter(Boolean);
+    const head: string[] = []; const tail: string[] = [];
+    let used = 0;
+    for (const w of words) {
+      if (used + w.length + 1 > budget * 0.6) break;
+      head.push(w); used += w.length + 1;
+    }
+    for (let k = words.length - 1; k >= head.length; k--) {
+      const w = words[k];
+      if (used + w.length + 1 > budget) break;
+      tail.unshift(w); used += w.length + 1;
+    }
+    if (head.length === 0) head.push(words[0] ?? label);
+    const joined = [...head, "…", ...tail].join(" ");
+    return joined.length < label.length ? joined : label;
+  });
+  // Shortening must never make two headers identical: fall back
+  // to the full label for any collision.
+  const seen = new Map<string, number>();
+  out.forEach((l) => seen.set(l, (seen.get(l) ?? 0) + 1));
+  return out.map((l, i) => (seen.get(l) ?? 0) > 1 ? labels[i] : l);
+}
+
+/** R9 HR payroll preset: detect a group field (phòng ban/nhóm)
+ *  + a net-total field (thực lĩnh/tổng) so the wizard can offer
+ *  group + subtotal + grand total in one click. Generic tokens,
+ *  no hard-coded schema. */
+export function payrollWizardPreset(
+  fields: DatasetField[],
+): { groupKey: string; totalKey: string } | null {
+  const norm = (f: DatasetField) =>
+    `${f.key} ${f.label}`.toLowerCase();
+  const group = fields.find((f) => !f.sensitive
+    && (f.type === "STRING")
+    && /(phong_ban|phòng ban|bo_phan|bộ phận|department|nhom|nhóm|group)/.test(norm(f)));
+  const total = fields.find((f) => !f.sensitive
+    && (f.type === "MONEY" || f.type === "NUMBER")
+    && /(thuc_linh|thực lĩnh|tong|tổng|net_|_net)/.test(norm(f)));
+  return group && total
+    ? { groupKey: group.key, totalKey: total.key } : null;
+}
+
+export function wizardDefaultColumns(
+  fields: DatasetField[],
+): { columns: string[]; excludedSensitive: DatasetField[] } {
+  // Every business column defaults on (BLIND-08); sensitive and
+  // system fields start off and are declared, because defaulting
+  // 10 system columns made every wizard table too wide to export.
+  const excluded = (f: DatasetField) =>
+    !!f.sensitive || SYSTEM_FIELD_KEYS.has(f.key);
+  return {
+    columns: fields.filter((f) => !excluded(f)).map((f) => f.key),
+    excludedSensitive: fields.filter(excluded),
+  };
+}
+
+/** R7 BLIND-01: a draft may be saved before a source exists;
+ *  publish/export/print stay fail-closed on these issues. */
+export const DRAFT_ONLY_ISSUE_CODES = new Set([
+  "DATASET_SOURCE", "DATASET_FIELDS",
+  // Wide-table layout is work-in-progress: draft saves, publish
+  // and export stay fail-closed with the named-column error.
+  "TABLE_LAYOUT", "TABLE_SPLIT",
+]);
+
+export function draftBlockingIssues(
+  def: ReportDefinition,
+): LocalIssue[] {
+  return validateLocal(def).filter((issue) =>
+    issue.severity === "error"
+    && !DRAFT_ONLY_ISSUE_CODES.has(issue.code));
+}
+
 export function defaultElement(
   type: ElementType,
   def: ReportDefinition,
@@ -206,7 +406,10 @@ export function defaultElement(
   const base = { key: nextKey(type.toLowerCase()), type, x: mm(0), y: mm(0) };
   const anyField = pickField(def, [], firstFieldKey);
   const textField = pickField(def, ["STRING", "DATE", "DATETIME"], firstFieldKey);
-  const numberField = pickField(def, ["NUMBER", "MONEY"], firstFieldKey);
+  const numberField = def.dataset.fields.find((f) =>
+    (f.type === "NUMBER" || f.type === "MONEY")
+    && !isIndexLikeField(f))?.key
+    ?? pickField(def, ["NUMBER", "MONEY"], firstFieldKey);
   switch (type) {
     case "TEXT":
       return { ...base, width: w(80), height: mm(8), text: modelT("reportDesigner.elementShortText") };
@@ -290,7 +493,7 @@ export function defaultElement(
       return {
         ...base, width: w(150), height: mm(8),
         spi: { key: "amount-words-vi", version: 1,
-          properties: { field,
+          properties: { field: pickAmountWordsField(def) ?? field,
             // PAIRED28-C3 F3: bind the table grand total
             // expression itself (computed column included),
             // not one raw numeric field.
@@ -313,6 +516,10 @@ export function defaultElement(
           valueExpression: numberField
             ? fieldExpr(numberField) : undefined,
           title: modelT("reportDesigner.elementChart"),
+          // R8: category/value labels readable by default in
+          // preview and PDF; explicit off stays respected.
+          showDataLabels: true,
+          seriesColors: [...CHART_SERIES_COLORS],
         },
       };
     case "SPARKLINE":
@@ -430,13 +637,15 @@ export function defaultElement(
           { label: modelT("reportDesigner.summary"), level: 1 },
         ] } };
     case "SUBREPORT":
-      // UX28-01: a valid placeholder key keeps the element
-      // saveable; addToBand replaces it with the first published
-      // report when the picker has options and notices either
-      // way. An empty key was a hard save error by default.
+      // ELE-05: explicit placeholder flag, no fake report key.
+      // The old seeded "bao-cao-con" key made preview/export of
+      // the whole report fail with not-published. addToBand
+      // replaces it with the first published report when the
+      // picker has options and notices either way.
       return {
         ...base, width: w(150), height: mm(44),
-        subreport: { reportKey: "bao-cao-con", parameters: [] },
+        subreport: { reportKey: "", placeholder: true,
+          parameters: [] },
       };
   }
 }
@@ -477,8 +686,26 @@ export const DETAIL_TABLE_CLASH_TYPES = [
   "SUBREPORT", "MAP", "GAUGE", "SPARKLINE", "TOC", "SPI",
 ] as const;
 
+/** ELE-02 (QA element 2026-12-29): static once-only elements
+ *  added by a palette click (no explicit band choice) must not
+ *  land in DETAIL, where the band repeats per data row — a
+ *  label repeated 60 times over 4 pages while chart/amount
+ *  were already redirected. Explicit drop onto DETAIL (or the
+ *  band panel button) keeps the per-row placement, which is
+ *  legitimate Jasper semantics. FIELD/CHECKBOX/GAUGE stay
+ *  per-row by design. */
+export const STATIC_ONCE_BAND: Partial<Record<ElementType, string>> = {
+  TEXT: "TITLE", RICH_TEXT: "TITLE", HYPERLINK: "TITLE",
+  DATE_TIME: "TITLE", IMAGE: "TITLE", SIGNATURE: "SUMMARY",
+  // ELE-07: a palette-clicked barcode/QR is a report-level
+  // code (payment/label), not a per-row cell; explicit drop
+  // into DETAIL keeps per-row codes.
+  BARCODE: "SUMMARY", QR_CODE: "SUMMARY",
+};
+
 export function placementBandKey(
   def: ReportDefinition, bandKey: string, type: ElementType,
+  opts?: { implicit?: boolean },
 ): string {
   const targetBand = def.bands.find((b) => b.key === bandKey);
   // Band-restricted types redirect to a legal band instead of
@@ -501,6 +728,13 @@ export function placementBandKey(
       ?? def.bands.find((b) => b.type === "TITLE")?.key
       ?? "summary";
   }
+  if (opts?.implicit && targetBand?.type === "DETAIL"
+      && STATIC_ONCE_BAND[type]) {
+    return def.bands.find((b) => b.type === STATIC_ONCE_BAND[type])?.key
+      ?? def.bands.find((b) => b.type === "SUMMARY")?.key
+      ?? def.bands.find((b) => b.type === "TITLE")?.key
+      ?? bandKey;
+  }
   const detailTableClash = targetBand?.type === "DETAIL"
     && (DETAIL_TABLE_CLASH_TYPES as readonly string[]).includes(type)
     && targetBand.elements.some((e) => e.type === "TABLE");
@@ -520,6 +754,8 @@ export function placementBandKey(
  *  the element silently (QA1 P0-1). */
 export type PlacementNotice = {
   redirected: boolean;
+  /** Redirected because the element prints once (ELE-02). */
+  once?: boolean;
   fromBandKey: string;
   toBandKey: string;
   fromBandType?: string;
@@ -528,10 +764,14 @@ export type PlacementNotice = {
 
 export function placementNotice(
   def: ReportDefinition, bandKey: string, type: ElementType,
+  opts?: { implicit?: boolean },
 ): PlacementNotice {
-  const toBandKey = placementBandKey(def, bandKey, type);
+  const toBandKey = placementBandKey(def, bandKey, type, opts);
   return {
     redirected: toBandKey !== bandKey,
+    once: !!opts?.implicit && toBandKey !== bandKey
+      && !!STATIC_ONCE_BAND[type]
+      && def.bands.find((b) => b.key === bandKey)?.type === "DETAIL",
     fromBandKey: bandKey,
     toBandKey,
     fromBandType: def.bands.find((b) => b.key === bandKey)?.type,
@@ -546,10 +786,11 @@ export function addElement(
   def: ReportDefinition,
   bandKey: string,
   element: ReportElement,
-  opts?: { pack?: boolean },
+  opts?: { pack?: boolean; implicit?: boolean },
 ): ReportDefinition {
   element = withUniqueKey(def, element);
-  const placedBandKey = placementBandKey(def, bandKey, element.type);
+  const placedBandKey = placementBandKey(
+    def, bandKey, element.type, opts);
   const withBand = def.bands.some((b) => b.key === placedBandKey)
     ? def
     : orderBands({ ...def, bands: [...def.bands, {
@@ -635,11 +876,14 @@ export const PLACEHOLDER_IMAGE_DATA_URI =
  *  already carries a binding and uses addElement directly. */
 export function addPaletteElement(
   def: ReportDefinition, bandKey: string, element: ReportElement,
+  opts?: { implicit?: boolean },
 ): ReportDefinition {
   const unique = withUniqueKey(def, element);
-  const next = addElement(def, bandKey, unique, { pack: true });
+  const next = addElement(def, bandKey, unique,
+    { pack: true, implicit: opts?.implicit });
   if (unique.type !== "IMAGE" || unique.expression) return next;
-  const placedBand = placementBandKey(def, bandKey, unique.type);
+  const placedBand = placementBandKey(
+    def, bandKey, unique.type, opts);
   return setStaticImage(next, placedBand, unique.key,
     PLACEHOLDER_IMAGE_DATA_URI);
 }
@@ -1378,8 +1622,9 @@ export const OPERATOR_CATALOG: OperatorCatalogEntry[] =
   liveArray(operatorCatalog);
 
 export function fieldLabel(def: ReportDefinition, key?: string): string {
-  return allDatasetFields(def).find((f) => f.key === key)?.label
-    ?? modelT("reportDesigner.fieldNotSelected");
+  const label = allDatasetFields(def).find((f) => f.key === key)?.label;
+  return label ? businessFieldLabel(label)
+    : modelT("reportDesigner.fieldNotSelected");
 }
 
 /** Trường đầu chứng từ + trường dòng con (master-detail). */
@@ -1507,20 +1752,70 @@ export function sampleValue(
   if (field.sensitive) return "•••";
   switch (field.type) {
     case "MONEY": return sampleMoney(row, locale);
-    case "NUMBER": return String([12, 8, 25, 4, 16][row % 5]);
+    case "NUMBER": return new Intl.NumberFormat(locale)
+      .format(sampleNumber(field, row));
     case "DATE": return sampleDate([5, 12, 19][row % 3], locale);
     case "DATETIME": return `${sampleDate(5, locale)} 09:30`;
     case "BOOLEAN":
       return modelMessages[locale.startsWith("en") ? "en" : "vi"][
         row % 2 ? "reportDesigner.boolNo" : "reportDesigner.boolYes"];
-    default: return row === 0 ? field.label : `${field.label} ${row + 1}`;
+    default: {
+      const label = businessFieldLabel(field.label);
+      return row === 0 ? label : `${label} ${row + 1}`;
+    }
   }
 }
 
-function sampleNumber(field?: DatasetField, row = 0): number {
+/** Sample numbers follow field semantics (minor vòng6): an
+ *  index column counts 1,2,3…, quantity stays small, a
+ *  total-like NUMBER reads as money — the old one-pattern
+ *  12/8/25 in every numeric column read as broken data. */
+export function sampleNumber(field?: DatasetField, row = 0): number {
   if (!field) return 0;
-  if (field.type === "MONEY") return [1250000, 860000, 2400000, 475000, 990000][row % 5];
+  if (isIndexLikeField(field)) return row + 1;
+  if (isQuantityLikeField(field)) return [2, 5, 3, 8, 4][row % 5];
+  if (field.type === "MONEY"
+      || /(tong|total|thanh_?tien|so_?tien|amount|don_?gia|unit_?price|price|luong|salary)/i
+        .test(`${field.key} ${normalizeSearch(field.label)}`)) {
+    return [1250000, 860000, 2400000, 475000, 990000][row % 5];
+  }
   return [12, 8, 25, 4, 16][row % 5];
+}
+
+/** Designer zoom ladder (minor vòng6): standard steps with
+ *  125% — the old ±10% walk never landed on 125. */
+export const ZOOM_STEPS = [0.5, 0.6, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.6];
+export function nextZoomStep(current: number, dir: 1 | -1): number {
+  if (dir > 0) {
+    return ZOOM_STEPS.find((z) => z > current + 0.001)
+      ?? ZOOM_STEPS[ZOOM_STEPS.length - 1];
+  }
+  return [...ZOOM_STEPS].reverse()
+    .find((z) => z < current - 0.001) ?? ZOOM_STEPS[0];
+}
+
+/** Evaluate an allowlisted AST expression against one entered
+ *  sample row (computed columns / totals on canvas). Field refs
+ *  read the row first, then deterministic sample values. */
+export function evalSampleRow(
+  def: ReportDefinition, expr: Expression,
+  row: Record<string, unknown>,
+): string | number | boolean | null {
+  if (expr.kind === "FIELD" && expr.ref && expr.ref in row) {
+    const raw = row[expr.ref];
+    return typeof raw === "number" || typeof raw === "boolean"
+      ? raw : raw == null ? null : String(raw);
+  }
+  if (expr.args?.length) {
+    return evalSample(def, {
+      ...expr,
+      args: expr.args.map((arg) => {
+        const value = evalSampleRow(def, arg, row);
+        return { kind: "LITERAL" as const, value };
+      }),
+    });
+  }
+  return evalSample(def, expr);
 }
 
 export function previewExpression(
@@ -1805,17 +2100,51 @@ export type TableWizardConfig = {
   stylePreset?: TableStylePresetKey;
 };
 
+/** R10: a >12-column wizard table rotates to landscape; a
+ * >20-column one also tightens page margins (12mm -> 8mm sides)
+ * so each of 26 columns gains width for its header instead of
+ * wrapping word-by-word. Margins only ever shrink, and only
+ * when authored in mm. */
+function wideTablePage(
+  def: ReportDefinition, columnCount: number,
+): ReportDefinition {
+  if (columnCount <= 12) return def;
+  const shrink = (len: ReturnType<typeof mm>,
+    cap: number) => len.unit === "mm" && len.value > cap
+    ? mm(cap) : len;
+  const m = def.page.margins;
+  return { ...def, page: { ...def.page, orientation: "LANDSCAPE",
+    ...(columnCount > 20 ? { margins: {
+      top: shrink(m.top, 10), bottom: shrink(m.bottom, 10),
+      left: shrink(m.left, 8), right: shrink(m.right, 8),
+    } } : {}) } };
+}
+
 function columnWidths(def: ReportDefinition, fields: DatasetField[]): number[] {
   const printable = printableWidthMm(def);
   if (fields.length === 0) return [];
-  const weights = fields.map((f) => f.type === "STRING" ? 2
+  // R11 PARTIAL (qa-r10): past 20 columns the old floors
+  // (STRING 24 / NUMBER 16) scaled to 13.8mm vs 9.2mm at 26
+  // columns, so the same 6-word header wrapped 3 lines on text
+  // columns and 5 on numeric ones. Very-wide tables balance
+  // text/numeric widths (ratio ~1.1) so every header wraps
+  // alike; narrower tables keep the readable type floors.
+  const veryWide = fields.length > 20;
+  const weights = fields.map((f) => veryWide
+    ? f.type === "STRING" ? 1.2 : f.type === "MONEY" ? 1.1
+      : f.type === "DATETIME" ? 1.15 : f.type === "DATE" ? 1.05 : 1
+    : f.type === "STRING" ? 2
     : f.type === "MONEY" ? 1.3 : f.type === "DATETIME" ? 1.5 : f.type === "DATE" ? 1.25 : 1);
   // Formatted columns start at a readable floor (money 24mm fits
   // 12.345.678 at 9pt with padding); pure weight sharing on A5
   // with many columns authored Thanh tien at ~12mm and relied on
   // the content solver to rescue it. Text columns absorb the
   // difference; if floors alone exceed the page, scale all.
-  const floors = fields.map((f) => f.type === "MONEY" ? 24
+  const floors = fields.map((f) => veryWide
+    ? f.type === "STRING" ? 16.5 : f.type === "MONEY" ? 16
+      : f.type === "DATETIME" ? 16.5 : f.type === "DATE" ? 15
+      : f.type === "NUMBER" ? 15 : f.type === "BOOLEAN" ? 12 : 16
+    : f.type === "MONEY" ? 24
     : f.type === "DATETIME" ? 30 : f.type === "DATE" ? 22
     : f.type === "NUMBER" ? 16 : f.type === "BOOLEAN" ? 14 : 24);
   const floorTotal = floors.reduce((a, b) => a + b, 0);
@@ -1905,11 +2234,25 @@ export function buildTableElement(
       .find((f) => f.key === key))
     .filter((f): f is DatasetField => Boolean(f));
   const widths = columnWidths(def, fields);
+  // R8 BLIND-09/10: a wide table prints by shrinking columns,
+  // dropping to a readable small font and tight padding, with
+  // an explicit per-column floor at the authored width (the
+  // wizard's declared decision) so the solver's representative
+  // -value floor cannot make 26 columns unprintable. Headers
+  // wrap word by word; nothing is truncated silently.
+  const wide = fields.length > 12;
+  const veryWide = fields.length > 20;
+  // R11: business label first, then shorten only headers that
+  // would still wrap past 4 lines at the balanced width; the
+  // full field label remains the canvas tooltip.
+  const headerLabels = shortenWideHeaders(
+    fields.map((f) => businessFieldLabel(f.label)), widths);
+  const fontPt = wide ? 7.5 : DEFAULT_TABLE_FONT_PT;
   const columns: TableColumn[] = fields.map((field, i) => {
     const total = totals.find((t) => t.scope === "GRAND" && t.fieldKey === field.key);
     return {
       key: field.key,
-      label: field.label,
+      label: headerLabels[i] ?? businessFieldLabel(field.label),
       width: mm(widths[i] ?? 20),
       align: field.type === "MONEY" || field.type === "NUMBER" ? "RIGHT"
         : field.type === "BOOLEAN" ? "CENTER" : "LEFT",
@@ -1921,9 +2264,17 @@ export function buildTableElement(
       // shrink last, wrapping text first and absorbs surplus.
       shrinkPriority: field.type === "STRING" ? 2 : 0,
       ...(field.type === "STRING" ? { flexWeight: 1 } : {}),
-      cell: { fontSizePt: DEFAULT_TABLE_FONT_PT },
-      headerCell: { fontSizePt: DEFAULT_TABLE_FONT_PT },
-      footerCell: { fontSizePt: DEFAULT_TABLE_FONT_PT },
+      ...(wide ? { minWidth: mm(widths[i] ?? 20) } : {}),
+      cell: { fontSizePt: fontPt },
+      // R10 wide header: 26 columns at ~10.8mm wrap a 6-word
+      // label over 5 lines at 7.5pt/padding 2. Header gets a
+      // larger bold 8pt with 1pt padding so words pair up
+      // (~3 lines) and stay readable; body keeps 7.5pt.
+      headerCell: veryWide
+        ? { fontSizePt: 8, bold: true, paddingPt: 1,
+            paddingVerticalPt: 2 }
+        : { fontSizePt: fontPt },
+      footerCell: { fontSizePt: fontPt },
       ...(total ? {
         footerExpression: {
           kind: "FUNCTION" as const, function: total.aggregate,
@@ -1939,8 +2290,14 @@ export function buildTableElement(
       repeatHeader, columns,
       engine: "NATIVE",
       widthMode: "CONTENT",
+      // R7 BLIND-09/10: wide tables shrink proportionally with
+      // wrapping headers instead of a silent design error; the
+      // wizard declares this and draft save stays possible.
+      ...(fields.length > 8
+        ? { overflowPolicy: "SHRINK_PROPORTIONAL" as const } : {}),
       headerMode: repeatHeader ? "REPEAT" : "FIRST",
-      style: { borderPreset: "GRID", zebra: false, footerSpacingMm: 0 },
+      style: { borderPreset: "GRID", zebra: false, footerSpacingMm: 0,
+        ...(wide ? { cellPaddingPt: veryWide ? 1 : 2 } : {}) },
       rowNumber: { enabled: false, scope: "REPORT",
         label: modelT("reportDesigner.seedRowNumberLabel"), widthMm: 12 },
     },
@@ -1977,7 +2334,7 @@ function ensureGroupBands(
         height: mm(8),
         elements: [
           { key: nextKey("text"), type: "TEXT",
-            text: `${field?.label ?? modelT("reportDesigner.seedGroupFallback")}:`,
+            text: `${field ? businessFieldLabel(field.label) : modelT("reportDesigner.seedGroupFallback")}:`,
             x: mm(0), y: mm(1),
             width: mm(42), height: mm(6) },
           { key: nextKey("field"), type: "FIELD",
@@ -2059,15 +2416,9 @@ export function setGroups(
     ...(sortField && !fields.includes(sortField)
       ? [{ field: sortField, direction: sortDirection }] : []),
   ];
-  // S8 tie-breaker: equal group/sort keys order by the code
-  // column within the 3-key dataset sort cap, matching the
-  // resolver default so designer intent is visible in the
-  // definition instead of relying on server fallback alone.
-  const tie = defaultSortField(def);
-  if (tie && sort.length > 0 && sort.length < 3
-      && !sort.some((s) => s.field === tie)) {
-    sort.push({ field: tie, direction: "ASC" as const });
-  }
+  // R7 BLIND-07: no implicit tie-breaker sort. Equal group/sort
+  // keys keep the original (source) order in preview and PDF;
+  // the server only appends insertion order (createdAt).
   const withSort: ReportDefinition = {
     ...def,
     dataset: { ...def.dataset, sort: sort.length ? sort : undefined },
@@ -2315,6 +2666,7 @@ function applyAddTableWizard(
   def: ReportDefinition,
   config: TableWizardConfig,
 ): { def: ReportDefinition; ref: ElementRef | null } {
+  def = wideTablePage(def, config.fieldKeys.length);
   const dataset = config.dataset ?? def.dataset;
   const scoped: ReportDefinition = { ...def, dataset, groups: [] };
   const fieldKeys = config.fieldKeys.filter(
@@ -2322,8 +2674,7 @@ function applyAddTableWizard(
   if (fieldKeys.length === 0) return { def, ref: null };
   const detail = def.bands.find((b) => b.type === "DETAIL");
   if (!detail) return { def, ref: null };
-  const wizardSort = config.sortField
-    ?? defaultSortField(scoped, fieldKeys);
+  const wizardSort = config.sortField;
   const grouped = setGroups(scoped, config.groupFieldKeys,
     wizardSort, config.sortDirection ?? "ASC");
   const table = buildTableElement(grouped, fieldKeys,
@@ -2385,10 +2736,13 @@ export function applyTableWizard(
   const fieldKeys = config.fieldKeys.filter(
     (key) => allDatasetFields(def).some((f) => f.key === key));
   if (fieldKeys.length === 0) return { def, ref: null };
-  // S8 wizard default sort: first code-like selected column
-  // when the user picked no sort (QA4-01/D-02).
-  const wizardSort = config.sortField
-    ?? defaultSortField(def, fieldKeys);
+  // R8 BLIND-09/10: >12 columns auto-rotates to landscape
+  // (declared in the wizard) so the table can actually print
+  // instead of fail-closed preview at A4 portrait.
+  def = wideTablePage(def, fieldKeys.length);
+  // R7 BLIND-07: no implicit wizard sort (so_luong was code-like
+  // and silently reordered rows). Unset = original order.
+  const wizardSort = config.sortField;
   let next = setGroups(def, config.groupFieldKeys,
     wizardSort, config.sortDirection ?? "ASC");
   const groupTotals = config.totals
@@ -2417,7 +2771,8 @@ export function applyTableWizard(
       ...table.table,
       engine: prev.engine ?? table.table!.engine,
       widthMode: prev.widthMode ?? table.table!.widthMode,
-      overflowPolicy: prev.overflowPolicy,
+      overflowPolicy: fieldKeys.length > 12
+        ? "SHRINK_PROPORTIONAL" as const : prev.overflowPolicy,
       footerMode: prev.footerMode,
       footerLabel: prev.footerLabel,
       groupFooterLabel: prev.groupFooterLabel,
@@ -2434,6 +2789,24 @@ export function applyTableWizard(
       columns: table.table!.columns.map((column) => {
         const old = prev.columns.find((c) => c.key === column.key);
         if (!old) return column;
+        // R8: re-running the wizard on a wide table adopts the
+        // new landscape widths/font/floors instead of keeping
+        // the old unprintable portrait geometry.
+        if (fieldKeys.length > 12) {
+          // R11: a label still equal to the raw/business field
+          // label adopts the new balanced/shortened header; a
+          // customised label is authored policy and survives.
+          const fld = allDatasetFields(def)
+            .find((f) => f.key === column.key);
+          const custom = old.label && fld
+            && old.label !== fld.label
+            && old.label !== businessFieldLabel(fld.label);
+          return { ...column,
+            label: custom ? old.label : column.label,
+            format: old.format ?? column.format,
+            footerExpression: column.footerExpression,
+            groupFooterExpression: old.groupFooterExpression };
+        }
         return {
           ...old,
           ...column,
@@ -2532,7 +2905,8 @@ function applyDashboardTemplate(
       x: mm(i * (cardW + 4)), y: mm(0),
       width: mm(cardW), height: mm(24),
       container: { children: [
-        { key: nextKey("kpiLabel"), type: "TEXT", text: field.label,
+        { key: nextKey("kpiLabel"), type: "TEXT",
+          text: businessFieldLabel(field.label),
           x: mm(4), y: mm(3), width: mm(cardW - 8), height: mm(6) },
         { key: nextKey("kpiValue"), type: "FIELD",
           expression: { kind: "FIELD", ref: field.key },
@@ -3622,7 +3996,13 @@ export function validateLocal(
         for (const diagnostic of layout.diagnostics) {
           if (diagnostic.error) {
             issues.push({ code: "TABLE_LAYOUT", severity: "error", ...at,
-              property: "table", message: diagnostic.message });
+              property: "table",
+              message: modelT("reportDesigner.validateTableOverflowCols",
+                [columns.length,
+                  [...columns]
+                    .sort((a, b) => b.width.value - a.width.value)
+                    .slice(0, 3).map((c) => c.label).join(", "),
+                  diagnostic.message]) });
           } else if (diagnostic.code === "FLOOR_OVERFLOW") {
             issues.push({ code: "TABLE_FLOOR", severity: "warning",
               ...at, property: "table",
@@ -3985,7 +4365,12 @@ export function validateLocal(
         }
         case "SUBREPORT": {
           const sub = element.subreport;
-          if (!sub?.reportKey?.trim()
+          if (sub?.placeholder) {
+            issues.push({ code: "SUBREPORT_PLACEHOLDER",
+              severity: "warning", ...at, property: "subreport",
+              message: modelT(
+                "reportDesigner.validateSubreportPlaceholder") });
+          } else if (!sub?.reportKey?.trim()
             || !/^[A-Za-z][A-Za-z0-9_-]{0,63}$/
               .test(sub.reportKey.trim())) {
             issues.push({ code: "SUBREPORT_KEY", severity: "error", ...at,

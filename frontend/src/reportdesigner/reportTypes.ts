@@ -104,8 +104,20 @@ export type ChartProps = {
   /** Series split (stacked/time-series/scatter legend). */
   seriesExpression?: Expression;
   title?: string;
+  /** R6 legend/axis/labels (Bold chart sections, folded). Absent
+   *  showLegend keeps the legacy rule (pie/doughnut/series). */
+  showLegend?: boolean;
+  legendPosition?: "TOP" | "BOTTOM" | "LEFT" | "RIGHT";
+  categoryAxisTitle?: string;
+  valueAxisTitle?: string;
+  showDataLabels?: boolean;
+  /** Series colours in order (hex); absent = engine palette. */
+  seriesColors?: string[];
 };
 
+/** R6 image frame: fit mode eaten by the Jasper compiler
+ *  (CONTAIN=RETAIN_SHAPE, FILL=FILL_FRAME, CLIP=CLIP) plus
+ *  alternative text for accessibility/preview. */
 /** Paired C5 F-C5-1: how an image sits inside its frame.
  * FIT_PROPORTIONAL (default) keeps the ratio letterboxed;
  * FIT covers the frame keeping the ratio and crops overflow;
@@ -118,6 +130,8 @@ export const IMAGE_SIZINGS: ImageSizing[] = [
   "FIT_PROPORTIONAL", "FIT", "STRETCH", "CLIP",
 ];
 export type ImageProps = {
+  /** Legacy R6 fit; compiler maps it onto sizing when absent. */
+  fit?: "CONTAIN" | "FILL" | "CLIP";
   sizing?: ImageSizing;
   alignH?: "LEFT" | "CENTER" | "RIGHT";
   alignV?: "TOP" | "MIDDLE" | "BOTTOM";
@@ -164,6 +178,11 @@ export type CrosstabProps = {
 
 export type SubreportProps = {
   reportKey: string;
+  /** ELE-05: true until a published report is picked. A
+   *  placeholder renders as an empty warning frame instead of
+   *  poisoning preview/export of the whole report; a real
+   *  reportKey that is missing/unpublished still fails closed. */
+  placeholder?: boolean;
   parameters: { key: string; expression?: Expression }[];
 };
 
@@ -551,8 +570,8 @@ export type ReportElement = {
   conditionalStyle?: ConditionalStyle;
   table?: TableProps;
   chart?: ChartProps;
-  barcode?: BarcodeProps;
   image?: ImageProps;
+  barcode?: BarcodeProps;
   matrix?: MatrixProps;
   crosstab?: CrosstabProps;
   spi?: SpiProps;

@@ -1571,6 +1571,12 @@ button.rd-field:disabled { cursor: default; opacity: .65; }
   white-space: nowrap; overflow: hidden; text-overflow: clip;
 }
 .rd-table-head > span { display: flex; align-items: center; }
+/* R8 wide table: wrapped headers in narrow columns keep every
+   word readable instead of truncating behind cell padding. */
+.rd-table-head > span.rd-cell-wrap {
+  padding-left: 3px; padding-right: 3px;
+  overflow-wrap: break-word; word-break: normal;
+}
 .rd-table-head > span[style*="right"] { justify-content: flex-end; }
 .rd-table-head > span[style*="center"] { justify-content: center; }
 .rd-pl-table th, .rd-pl-table td { vertical-align: top; }
@@ -1636,6 +1642,19 @@ button.rd-field:disabled { cursor: default; opacity: .65; }
 .rd-table { font-size: 11px; }
 .rd-table-row > span { padding: 2px 4px; }
 .rd-column-picker { max-height: 204px; }
+/* Always-visible column chip strip above the table accordion
+   (minor vòng6): compact wrap, scrolls past ~2 rows. */
+.rd-column-picker-strip {
+  flex-direction: row; flex-wrap: wrap; max-height: 72px;
+  margin: 0 0 8px;
+}
+.rd-column-picker-strip .rd-column-chip {
+  width: auto; min-height: 26px; padding: 2px 8px; gap: 5px;
+}
+.rd-column-picker-strip .rd-column-chip-label {
+  max-width: 110px; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .rd-table-head > span { font-size: 10.5px; padding: 2px 3px; }
 /* Preview: canvas + toolbar only (no right panel). Pageless keeps
    its panel via .preview; preview-only is a single column. */
@@ -1964,3 +1983,144 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
 }
 .rd-element.type-table { position: absolute; }
 .rd-tile { min-height: 44px; align-items: center; }
+
+/* R6 properties model: toggle beside search, per-property menu,
+   status toggles, table handles/context menu, image fit. */
+.rd-prop-level { display: flex; gap: 8px; align-items: center; }
+.rd-prop-level > span[data-ui-gate-prop-search] { flex: 1 1 auto; min-width: 0; }
+.rd-prop-mode { flex: 0 0 auto; }
+.rd-row .rd-prop-menu { opacity: 0; flex: 0 0 auto; }
+.rd-row:hover .rd-prop-menu, .rd-row:focus-within .rd-prop-menu,
+.rd-row .rd-prop-menu.bound { opacity: 1; }
+.rd-row .rd-prop-menu.bound { color: var(--ds-primary, #2563eb); }
+.rd-prop-foot {
+  position: sticky; bottom: 0; z-index: 3;
+  background: var(--ds-surface, #fff);
+}
+.rd-status-toggles { display: inline-flex; gap: 4px; margin-left: auto; }
+.rd-status-toggle {
+  border: 1px solid transparent; background: none; cursor: pointer;
+  font-size: 11px; padding: 1px 6px; border-radius: 999px;
+  color: var(--ds-text-muted);
+}
+.rd-status-toggle.on {
+  color: var(--ds-primary, #2563eb);
+  border-color: var(--ds-border-subtle);
+  background: var(--ds-surface-2);
+}
+.rd-table-handles {
+  position: absolute; top: -22px; left: 0; display: flex; gap: 2px;
+  z-index: 5;
+}
+.rd-table-handle {
+  min-width: 20px; height: 18px; font-size: 10px; cursor: pointer;
+  border: 1px solid var(--ds-border-mid); border-radius: 4px 4px 0 0;
+  background: var(--ds-surface-2); color: var(--ds-text-muted);
+}
+.rd-table-handle.active {
+  background: var(--ds-primary, #2563eb); color: #fff;
+}
+.rd-context-menu {
+  position: fixed; z-index: 1200; display: flex;
+  flex-direction: column; min-width: 220px; padding: 4px;
+  background: var(--ds-surface, #fff); border-radius: 8px;
+  border: 1px solid var(--ds-border-subtle);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+}
+.rd-context-menu button {
+  text-align: left; border: 0; background: none; cursor: pointer;
+  padding: 6px 10px; border-radius: 6px; font-size: 13px;
+}
+.rd-context-menu button:hover { background: var(--ds-surface-2); }
+.rd-image-fit { display: block; width: 100%; height: 100%; overflow: hidden; }
+.rd-image-fit img { width: 100%; height: 100%; display: block; }
+.rd-image-fit.fit-contain img { object-fit: contain; }
+.rd-image-fit.fit-fill img { object-fit: fill; }
+.rd-image-fit.fit-clip img { object-fit: none; object-position: top left; }
+.rd-mock-chart-legend {
+  display: flex; gap: 10px; justify-content: center;
+  font-size: 10px; color: var(--ds-text-muted);
+}
+.rd-mock-chart-legend i {
+  display: inline-block; width: 8px; height: 8px;
+  border-radius: 2px; margin-right: 4px;
+}
+.rd-mock-chart-labels {
+  display: flex; gap: 14px; justify-content: center;
+  font-size: 10px; font-weight: 600;
+}
+.rd-prop-level { flex-wrap: nowrap; }
+.rd-prop-mode .ant-segmented-item-label { padding: 0 6px; font-size: 12px; }
+
+/* R7 BLIND-11 zoom 125% (1280px): panels shrink and the sheet
+   safe-centres inside the scrolling canvas, so the properties
+   panel never covers the page edge and horizontal scroll can
+   reach both sheet edges. */
+.rd-canvas { display: flex; flex-direction: column;
+  align-items: safe center; }
+/* 1280px: wrap 700 + margins must fit canvas 716 (minor vòng6:
+   12px inline margins overflowed by exactly 8px). Safe-centre
+   supplies the gutter on wide screens. */
+.rd-sheet-wrap { flex: none; margin: 12px 4px 32px; }
+.rd-source-cta { display: flex; flex-direction: column; gap: 8px; }
+@media (min-width: 981px) and (max-width: 1400px) {
+  .rd-workspace {
+    grid-template-columns: min(var(--rd-left-w, 312px), 240px)
+      6px minmax(0, 1fr) 280px;
+  }
+  .rd-workspace.preview {
+    grid-template-columns: minmax(0, 1fr) 280px;
+  }
+}
+
+/* R9 zoom125/1366 + ugly data: toolbar wraps instead of
+   clipping, long Unicode names wrap anywhere in cells. */
+@media (min-width: 981px) and (max-width: 1500px) {
+  .rd-toolbar { flex-wrap: wrap; row-gap: 4px; }
+  .rd-workspace { grid-template-columns:
+    min(var(--rd-left-w, 312px), 240px) 6px minmax(0, 1fr) 280px; }
+}
+.rd-sheet td, .rd-pl td, .rd-column-chip-label {
+  overflow-wrap: anywhere; }
+
+/* R10 narrow <=1100px (1366@125% = 1093): panels shrink so the
+   fit-to-width sheet is never covered, palette tiles go one
+   column so labels never break mid-word ("Truong" / "Ma..."),
+   toolbar title yields before Save does. */
+@media (max-width: 1100px) {
+  .rd-workspace { grid-template-columns:
+    min(var(--rd-left-w, 312px), 216px) 6px minmax(0, 1fr) 252px; }
+  .rd-workspace.preview { grid-template-columns: minmax(0, 1fr) 252px; }
+  .rd-palette-grid { grid-template-columns: 1fr; }
+  /* Long labels wrap between words, never mid-word. */
+  .rd-tile-label { white-space: normal; overflow: visible;
+    overflow-wrap: normal; word-break: normal; }
+  .rd-rail-btn { font-size: 10px; }
+  /* R11 minor (qa-r10): report title was cut at 1093
+     ("QAR10 HoaDon r10..."). Title group grows, toolbar chrome
+     shrinks (segmented/icon/button padding) so the full title
+     and Save both stay in the viewport. */
+  .rd-toolbar { gap: 6px; padding: 0 8px; }
+  .rd-toolbar-title { flex: 1 1 200px; min-width: 168px; gap: 6px; }
+  .rd-toolbar-title strong { font-size: 13px; }
+  .rd-save-state { font-size: 11px; }
+  .rd-toolbar .ant-segmented-item-label {
+    padding: 0 6px; font-size: 12px; }
+  .rd-toolbar .rd-icon-btn { width: 28px; }
+  .rd-toolbar .ant-btn { padding: 0 8px; }
+}
+/* R11 mock chart: sample bars are visibly a placeholder
+   (hatched, muted) and match the 3 sample labels/legend, never
+   a fake 5-group result. */
+.rd-chart-sample span {
+  opacity: .45;
+  background-image: repeating-linear-gradient(45deg,
+    rgba(255,255,255,.35) 0 4px, transparent 4px 8px);
+}
+/* R10 align segmented: three icon items + the "Can deu" text
+   item; give the text item room so the label is never cut. */
+.rd-align-seg .ant-segmented-item { flex: 1 1 0; }
+.rd-align-seg .ant-segmented-item:last-child { flex: 1.9 1 0; }
+.rd-align-seg .ant-segmented-item-label {
+  padding: 0 2px; white-space: nowrap; overflow: visible;
+}

@@ -46,6 +46,16 @@ const ALLOWLIST: { file: string; text: string; reason: string }[] = [
     reason: "MAP default matches user field keys/labels, not UI text",
   },
   {
+    file: "designerModel.ts",
+    text: "(phong_ban|phòng ban|bo_phan|bộ phận|department|nhom|nhóm|group)",
+    reason: "payroll preset matches user field keys/labels, not UI text",
+  },
+  {
+    file: "designerModel.ts",
+    text: "(thuc_linh|thực lĩnh|tong|tổng|net_|_net)",
+    reason: "payroll preset matches user field keys/labels, not UI text",
+  },
+  {
     file: "elementCatalog.ts", text: "đ",
     reason: "catalog search strips đ when folding search text",
   },

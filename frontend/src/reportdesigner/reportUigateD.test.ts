@@ -120,12 +120,16 @@ describe("Integrator carry-over 2026-12-26", () => {
     });
   });
 
-  it("table wizard hides system fields by default", () => {
+  it("table wizard defaults all columns, system toggle stays", () => {
+    // R7 BLIND-08 superseded slice(0,5): every column defaults
+    // on except declared sensitive; system toggle still hides
+    // unselected system fields from the picker list.
     const src = readFileSync(
       new URL("./TableWizard.tsx", import.meta.url), "utf8");
     expect(src).toContain("SYSTEM_FIELD_KEYS");
     expect(src).toContain("tableShowSystemFields");
-    expect(src).toContain("!SYSTEM_FIELD_KEYS.has(f.key)");
+    expect(src).toContain("wizardDefaultColumns");
+    expect(src).not.toContain("slice(0, 5)");
   });
 });
 

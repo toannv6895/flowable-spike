@@ -7,7 +7,8 @@ import {
   DeleteOutlined, HolderOutlined, LockOutlined, PlusOutlined,
 } from "@ant-design/icons";
 import {
-  AGGREGATES, AGGREGATE_LABEL, applyTableWizard, defaultSortField,
+  AGGREGATES, AGGREGATE_LABEL, applyTableWizard,
+  businessFieldLabel, payrollWizardPreset, wizardDefaultColumns,
   type Aggregate, type ElementRef, type TableWizardConfig,
   type TotalSpec,
 } from "./designerModel";
@@ -61,7 +62,7 @@ export function TableWizard({ open, def, onCancel, onOk,
     : [...def.dataset.fields,
         ...(def.dataset.detail?.fields ?? [])];
   const labelOf = (key: string) =>
-    fields.find((f) => f.key === key)?.label ?? key;
+    businessFieldLabel(fields.find((f) => f.key === key)?.label ?? key);
 
   useEffect(() => {
     if (!open) return;
@@ -73,18 +74,14 @@ export function TableWizard({ open, def, onCancel, onOk,
     setOwnFields(def.dataset.fields);
     setShowSystem(false);
     const initialColumns = existing?.table?.columns.map((c) => c.key)
-      ?? [...def.dataset.fields,
-          ...(def.dataset.detail?.fields ?? [])]
-        .filter((f) => !f.sensitive && !SYSTEM_FIELD_KEYS.has(f.key))
-        .slice(0, 5).map((f) => f.key);
+      ?? wizardDefaultColumns([...def.dataset.fields,
+          ...(def.dataset.detail?.fields ?? [])]).columns;
     setColumns(initialColumns);
     setGroups((def.groups ?? []).map((g) => g.field));
     const sort = (def.dataset.sort ?? [])
       .find((s) => !(def.groups ?? []).some((g) => g.field === s.field));
-    // S8: wizard opens with the code column as default sort,
-    // visible and changeable, never an implicit shuffle.
-    setSortField(sort?.field
-      ?? defaultSortField(def, initialColumns));
+    // R7 BLIND-07: unset sort = original order, never implicit.
+    setSortField(sort?.field);
     setSortDir(sort?.direction ?? "ASC");
     setRepeatHeader(existing?.table?.repeatHeader ?? true);
     setStylePreset(existing ? "keep" : "grid");
@@ -132,10 +129,7 @@ export function TableWizard({ open, def, onCancel, onOk,
       : await onLoadSourceFields?.(key).catch(() => [])
         ?? [];
     setOwnFields(loaded);
-    setColumns(loaded
-      .filter((f) => !f.sensitive
-        && !SYSTEM_FIELD_KEYS.has(f.key))
-      .slice(0, 5).map((f) => f.key));
+    setColumns(wizardDefaultColumns(loaded).columns);
     setGroups([]);
     setTotals([]);
     setSortField(undefined);
@@ -171,7 +165,7 @@ export function TableWizard({ open, def, onCancel, onOk,
     return (
       <div key={fieldKey} className="rd-wizard-row">
         <HolderOutlined aria-hidden className="rd-grip" />
-        <span className="rd-field-name">{field.label}</span>
+        <span className="rd-field-name">{businessFieldLabel(field.label)}</span>
         {field.sensitive && (
           <LockOutlined aria-label={t('reportPanels.tableSensitiveField')} className="rd-sensitive" />
         )}
@@ -238,10 +232,7 @@ export function TableWizard({ open, def, onCancel, onOk,
               const next = v as "add" | "replace";
               setMode(next);
               if (next === "add") {
-                setColumns(ownFields
-                  .filter((f) => !f.sensitive
-                    && !SYSTEM_FIELD_KEYS.has(f.key))
-                  .slice(0, 5).map((f) => f.key));
+                setColumns(wizardDefaultColumns(ownFields).columns);
                 setGroups([]);
                 setTotals([]);
               }
@@ -273,6 +264,56 @@ export function TableWizard({ open, def, onCancel, onOk,
           { title: t('reportPanels.tableStepTotals') },
           { title: t('reportPanels.tableStepStyle') },
         ]} />
+      {step === 0 && fields.some((f) => f.sensitive
+          && !columns.includes(f.key)) && (
+        <p role="alert" className="rd-muted">
+          {t('reportPanels.tableSensitiveExcluded', [
+            fields.filter((f) => f.sensitive
+              && !columns.includes(f.key))
+              .map((f) => businessFieldLabel(f.label)).join(", ")])}{" "}
+          <Button size="small" type="link"
+            onClick={() => {
+              const order = fields.map((f) => f.key);
+              setColumns([...new Set([...columns,
+                ...fields.filter((f) => f.sensitive)
+                  .map((f) => f.key)])]
+                .sort((a, b) => order.indexOf(a)
+                  - order.indexOf(b)));
+            }}>
+            {t('reportPanels.tableEnableSensitive')}
+          </Button>
+        </p>
+      )}
+      {step === 0 && payrollWizardPreset(fields) && (
+        <p className="rd-muted">
+          <Button size="small"
+            onClick={() => {
+              const preset = payrollWizardPreset(fields)!;
+              const order = fields.map((f) => f.key);
+              setColumns([...new Set([...columns,
+                preset.groupKey, preset.totalKey])]
+                .sort((a, b) => order.indexOf(a)
+                  - order.indexOf(b)));
+              setGroups([preset.groupKey]);
+              setTotals([
+                { fieldKey: preset.totalKey, scope: "GROUP",
+                  aggregate: "SUM" as Aggregate },
+                { fieldKey: preset.totalKey, scope: "GRAND",
+                  aggregate: "SUM" as Aggregate },
+              ]);
+              setStep(2);
+            }}>
+            {t('reportPanels.tablePayrollPreset', [
+              labelOf(payrollWizardPreset(fields)!.groupKey),
+              labelOf(payrollWizardPreset(fields)!.totalKey)])}
+          </Button>
+        </p>
+      )}
+      {step === 0 && columns.length > 8 && (
+        <p role="alert" className="rd-muted">
+          {t('reportPanels.tableWideSplit', [columns.length])}
+        </p>
+      )}
       {step === 0 && (
         <div className="rd-wizard">
           <div className="rd-wizard-col">
@@ -289,10 +330,21 @@ export function TableWizard({ open, def, onCancel, onOk,
                 <label key={field.key} className="rd-wizard-check">
                   <Checkbox
                     checked={columns.includes(field.key)}
-                    onChange={(e) => setColumns(e.target.checked
-                      ? [...columns, field.key]
-                      : columns.filter((k) => k !== field.key))} />
-                  <span className="rd-field-name">{field.label}</span>
+                    onChange={(e) => {
+                      if (!e.target.checked) {
+                        setColumns(columns.filter(
+                          (k) => k !== field.key));
+                        return;
+                      }
+                      // R7 BLIND-08: re-enabling returns the
+                      // column to its original field position.
+                      const order = fields.map((f) => f.key);
+                      const next = [...columns, field.key].sort(
+                        (a, b) => order.indexOf(a)
+                          - order.indexOf(b));
+                      setColumns(next);
+                    }} />
+                  <span className="rd-field-name">{businessFieldLabel(field.label)}</span>
                   {field.sensitive && (
                     <LockOutlined aria-label={t('reportPanels.tableSensitiveField')}
                       className="rd-sensitive" />
@@ -339,7 +391,8 @@ export function TableWizard({ open, def, onCancel, onOk,
                 options={fields
                   .filter((f) => !groups.includes(f.key)
                     || groups[level] === f.key)
-                  .map((f) => ({ value: f.key, label: f.label,
+                  .map((f) => ({ value: f.key,
+                    label: businessFieldLabel(f.label),
                     disabled: f.sortable === false }))}
                 onChange={(fieldKey) => {
                   const next = [...groups];
@@ -357,10 +410,15 @@ export function TableWizard({ open, def, onCancel, onOk,
                 className="rd-grow" value={sortField}
                 options={fields
                   .filter((f) => !groups.includes(f.key))
-                  .map((f) => ({ value: f.key, label: f.label,
+                  .map((f) => ({ value: f.key,
+                    label: businessFieldLabel(f.label),
                     disabled: f.sortable === false }))}
                 onChange={setSortField} />
-              <Segmented size="small" value={sortDir} aria-label={t('reportPanels.sortDirection')}
+              {/* ELE-08: direction without a sort field was a
+                  silent no-op (Giảm clicked, order unchanged).
+                  Disable it until a field is chosen. */}
+              <Segmented size="small" value={sortDir} disabled={!sortField}
+                aria-label={t('reportPanels.sortDirection')}
                 onChange={(v) => setSortDir(v as "ASC" | "DESC")}
                 options={[
                   { value: "ASC", label: t('reportPanels.tableAsc') },
@@ -368,6 +426,9 @@ export function TableWizard({ open, def, onCancel, onOk,
                 ]} />
             </span>
           </label>
+          {!sortField && (
+            <p className="rd-muted">{t('reportPanels.tableSortNeedField')}</p>
+          )}
           {groups.length > 0 && (
             <p className="rd-muted">{t('reportPanels.tableGroupSortNote', [groups.map((g) => labelOf(g)).join(t('reportPanels.tableGroupJoiner'))])}</p>
           )}
