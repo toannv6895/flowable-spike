@@ -178,7 +178,7 @@
           "type": "boolean"
         },
         "valueAxisStep": {
-          "exclusiveMinimum": 0,
+          "minimum": 0,
           "type": "number"
         },
         "valueAxisMin": {
