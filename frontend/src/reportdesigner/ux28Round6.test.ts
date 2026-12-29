@@ -56,7 +56,7 @@ describe("ux28 round6 properties model", () => {
     expect(frameSectionApplies("IMAGE")).toBe(true);
     expect(designer).toContain("imageFit");
     expect(designer).toContain("imageAlt");
-    expect(designer).toContain("imageKeepRatio");
+    expect(designer).toContain("imageSizing");
   });
 
   it("one owner: no bands/style tail on report panel", () => {

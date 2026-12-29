@@ -934,7 +934,12 @@ export default function ReportDesigner({
   }, [sheetWmm]);
   const manualZoom = useCallback((
     next: number | ((z: number) => number)) => {
-    autoFitZoomRef.current = null;
+    // Vong8 F6: a zoom chosen on a narrow viewport is a
+    // narrow-context choice; widening restores 100% instead of
+    // leaving a 90% sheet floating on a 1600px screen. Manual
+    // zoom at wide widths is still respected.
+    autoFitZoomRef.current = window.innerWidth <= 1100
+      ? -1 : null;
     setZoom(next);
   }, []);
 
@@ -2020,13 +2025,22 @@ export default function ReportDesigner({
         const field = typeof fieldKey === "string"
           ? value.dataset.fields.find((x) => x.key === fieldKey)
           : undefined;
+        // Vong8 F2: canvas read raw "Tong cong" when bound to
+        // a total column / unaccented field label.
+        const spiLabel = field ? businessFieldLabel(field.label)
+          : typeof fieldKey === "string"
+            ? businessFieldLabel(value.bands
+                .flatMap((b) => b.elements)
+                .flatMap((e) => e.table?.columns ?? [])
+                .find((c) => c.key === fieldKey)?.label ?? "")
+            : "";
         return (
           <span className="rd-text-value" style={{
             fontWeight: style?.bold ? 700 : undefined,
             fontStyle: style?.italic ? "italic" : undefined,
           }}>
             {ELEMENT_LABEL.SPI}
-            {field ? ` · ${field.label}` : ""}
+            {spiLabel ? ` · ${spiLabel}` : ""}
           </span>
         );
       }
@@ -4562,6 +4576,11 @@ export default function ReportDesigner({
               : undefined,
             { id: "text.font-size",
               changed: (primaryStyle?.fontSizePt ?? 11) !== 11 })}
+            {(primaryStyle?.fontSizePt ?? 0) >= 12 && (
+              <p className="rd-prop-warning" role="alert">
+                {t('reportDesigner.cellFontSizePageWarning')}
+              </p>
+            )}
             {propRow(t('reportDesigner.textAlign'), (
               <Segmented size="small" block disabled={locked}
                 className="rd-align-seg"
@@ -4673,6 +4692,15 @@ export default function ReportDesigner({
                   const stored = typeof primary.spi?.properties
                     ?.field === "string"
                     ? primary.spi.properties.field : "";
+                  // Vong8 F2: bound to a grand-total column
+                  // shows that total, never raw total:<key>.
+                  const totalCol = value.bands
+                    .flatMap((b) => b.elements)
+                    .flatMap((e) => e.table?.columns ?? [])
+                    .find((c) => c.key === stored
+                      && c.footerExpression?.function === "SUM");
+                  if (primary.spi?.properties?.expression
+                      && totalCol) return `total:${totalCol.key}`;
                   const usable = value.dataset.fields.some((fld) =>
                     fld.key === stored && !fld.sensitive
                     && (fld.type === "MONEY" || fld.type === "NUMBER")
@@ -4682,22 +4710,46 @@ export default function ReportDesigner({
                   return usable ? stored
                     : pickAmountWordsField(value) || undefined;
                 })()}
-                options={value.dataset.fields
-                  .filter((fld) => !fld.sensitive
-                    && (fld.type === "MONEY"
-                      || fld.type === "NUMBER")
-                    && !isIndexLikeField(fld)
-                    && !isQuantityLikeField(fld)
-                    && !SYSTEM_FIELD_KEYS.has(fld.key))
-                  .map((fld) => ({
-                    value: fld.key,
-                    label: fieldDisplayLabel(fld),
-                  }))}
-                onChange={(field) => patchPrimary({
-                  spi: { key: "amount-words-vi", version: 1,
-                    properties: {
-                      ...primary.spi?.properties, field } },
-                })} />
+                options={[
+                  ...value.bands.flatMap((b) => b.elements)
+                    .flatMap((e) => e.table?.columns ?? [])
+                    .filter((c) => c.footerExpression
+                      ?.function === "SUM")
+                    .map((c) => ({
+                      value: `total:${c.key}`,
+                      label: t(
+                        'reportDesigner.amountWordsTotalOption',
+                        [businessFieldLabel(c.label)]),
+                    })),
+                  ...value.dataset.fields
+                    .filter((fld) => !fld.sensitive
+                      && (fld.type === "MONEY"
+                        || fld.type === "NUMBER")
+                      && !isIndexLikeField(fld)
+                      && !isQuantityLikeField(fld)
+                      && !SYSTEM_FIELD_KEYS.has(fld.key))
+                    .map((fld) => ({
+                      value: fld.key,
+                      label: fieldDisplayLabel(fld),
+                    })),
+                ]}
+                onChange={(selected: string) => {
+                  const totalColumn = selected.startsWith("total:")
+                    ? value.bands.flatMap((b) => b.elements)
+                        .flatMap((e) => e.table?.columns ?? [])
+                        .find((c) => c.key === selected.slice(6))
+                    : undefined;
+                  patchPrimary({
+                    spi: { key: "amount-words-vi", version: 1,
+                      properties: {
+                        ...primary.spi?.properties,
+                        field: totalColumn
+                          ? totalColumn.key : selected,
+                        expression: totalColumn
+                          ? normalizedFooterExpression(totalColumn)
+                          : undefined } },
+                  });
+                }} />
             ), undefined, { id: "amount-words.field",
               changed: !!primary.spi?.properties?.field })}
             {primary.type === "TABLE" && primary.table && (() => {
@@ -6044,16 +6096,6 @@ export default function ReportDesigner({
                       label: t('reportDesigner.imageFitClip') },
                   ]} />
               ))}
-              {propRow(t('reportDesigner.imageKeepRatio'), (
-                <Switch size="small" disabled={locked}
-                  aria-label={t('reportDesigner.imageKeepRatio')}
-                  checked={(primary.image?.fit ?? "CONTAIN")
-                    === "CONTAIN"}
-                  onChange={(keep) => patchPrimary({
-                    image: { ...primary.image,
-                      fit: keep ? "CONTAIN" : "FILL" },
-                  })} />
-              ))}
             </>)}
             {primary.type === "IMAGE" && !primary.expression && (
               <label className="rd-row">
@@ -6107,17 +6149,6 @@ export default function ReportDesigner({
                       image: { ...primary.image, sizing },
                     })} />
                 ))}
-                <label className="rd-switch-row">
-                  <span>{t('reportDesigner.imageKeepRatio')}</span>
-                  <Switch size="small" disabled={locked}
-                    aria-label={t('reportDesigner.imageKeepRatio')}
-                    title={t('reportDesigner.imageKeepRatio')}
-                    checked={primary.image?.sizing !== "STRETCH"}
-                    onChange={(keep) => patchPrimary({
-                      image: { ...primary.image,
-                        sizing: keep ? "FIT_PROPORTIONAL" : "STRETCH" },
-                    })} />
-                </label>
                 {propRow(t('reportDesigner.imageAlignH'), (
                   <Select size="small" className="rd-grow" disabled={locked}
                     aria-label={t('reportDesigner.imageAlignH')}
@@ -6154,65 +6185,6 @@ export default function ReportDesigner({
             )}
             {primary.type === "SPI" && (
               <>
-                {propRow(t('reportDesigner.amountWordsField'), (
-                  <Select size="small" className="rd-grow" showSearch
-                    optionFilterProp="label" disabled={locked}
-                    aria-label={t('reportDesigner.amountWordsField')}
-                    value={primary.spi?.properties?.expression
-                      ? `total:${String(
-                          primary.spi.properties.field ?? "")}`
-                      : typeof primary.spi?.properties?.field
-                          === "string"
-                        ? primary.spi.properties.field : undefined}
-                    placeholder={t('reportDesigner.chooseField')}
-                    options={[
-                      // PAIRED28-C3 F3: table grand totals
-                      // (aggregate over the computed column)
-                      // are bindable, not only raw fields.
-                      ...value.bands.flatMap((b) => b.elements)
-                        .flatMap((e) => e.table?.columns ?? [])
-                        .filter((c) => c.footerExpression
-                          ?.function === "SUM")
-                        .map((c) => ({
-                          value: `total:${c.key}`,
-                          label: t(
-                            'reportDesigner.amountWordsTotalOption',
-                            [c.label]),
-                        })),
-                      ...value.dataset.fields
-                        .filter((f) => (f.type === "NUMBER"
-                          || f.type === "MONEY") && !f.sensitive)
-                        .map((f) => ({
-                          value: f.key,
-                          label: fieldDisplayLabel(f),
-                        })),
-                    ]}
-                    onChange={(selected: string) => {
-                      const totalColumn = selected
-                        .startsWith("total:")
-                        ? value.bands.flatMap((b) => b.elements)
-                            .flatMap((e) => e.table?.columns ?? [])
-                            .find((c) => c.key
-                              === selected.slice(6))
-                        : undefined;
-                      patchPrimary({
-                        spi: {
-                          key: primary.spi?.key
-                            ?? "amount-words-vi",
-                          version: primary.spi?.version ?? 1,
-                          properties: {
-                            ...primary.spi?.properties,
-                            field: totalColumn
-                              ? totalColumn.key : selected,
-                            expression: totalColumn
-                              ? normalizedFooterExpression(
-                                  totalColumn)
-                              : undefined,
-                          },
-                        },
-                      });
-                    }} />
-                ))}
                 {propRow(t('reportDesigner.amountWordsFactor'), (
                   <Input size="small" className="rd-grow"
                     disabled={locked} inputMode="decimal"
@@ -8340,7 +8312,7 @@ export default function ReportDesigner({
                     element.type === "TABLE" && element.table
                       ? element.table.columns
                         .filter((col) => col.visible !== false)
-                        .map((col) => col.label)
+                        .map((col) => businessFieldLabel(col.label))
                       : []))}
                 error={previewError}
                 onRetry={() => onPreview?.(value, paramValues)} />

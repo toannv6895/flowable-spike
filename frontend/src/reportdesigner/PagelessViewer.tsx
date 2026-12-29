@@ -1727,13 +1727,16 @@ export default function PagelessViewer({ value, parameters = {},
             {t('reportPanels.pagelessGroupMasked')}
           </div>
         )}
-        {layout.diagnostics
-          .filter((d) => d.code === "CONTENT_UNDERFUNDED")
-          .map((d, n) => (
-            <div key={n} className="rd-pl-muted" role="status">
-              {d.message}
+        {(() => {
+          const narrow = layout.diagnostics
+            .filter((d) => d.code === "CONTENT_UNDERFUNDED");
+          return narrow.length > 0 ? (
+            <div className="rd-pl-muted" role="status">
+              {narrow.length === 1 ? narrow[0].message
+                : narrow[0].message + " (+" + (narrow.length - 1) + ")"}
             </div>
-          ))}
+          ) : null;
+        })()}
         <table className={`rd-pl-table border-${style.borderPreset.toLowerCase()}`}
           data-header-mode={headerMode}
           data-footer-mode={table?.footerMode ?? "SUMMARY"}

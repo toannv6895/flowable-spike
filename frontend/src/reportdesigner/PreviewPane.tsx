@@ -151,7 +151,10 @@ export default function PreviewPane({
         <div className="rd-sr-only" role="note"
           aria-label={t('reportTable.columns')}>
           {columnHeaders.map((header, i) => (
-            <span key={`${i}-${header}`}>{header}</span>
+            <span key={`${i}-${header}`} title={header}
+              aria-label={header} data-header-label={header}>
+              {header}
+            </span>
           ))}
         </div>
       )}

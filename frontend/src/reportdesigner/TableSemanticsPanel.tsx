@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Input, InputNumber, Select, Switch } from "antd";
-import { conditionalDefault, setGroupDisplayMode, updateElement }
+import { businessFieldLabel, conditionalDefault, setGroupDisplayMode, updateElement }
   from "./designerModel";
 import type {
   ReportDefinition, ReportElement, ReportGroup, TableProps,
@@ -278,7 +278,7 @@ export function TableSemanticsPanel({ value, bandKey, element,
                 aria-label={t("reportPanels.conditionalField")}
                 value={condField}
                 options={fields.map((f) => ({
-                  value: f.key, label: f.label }))}
+                  value: f.key, label: businessFieldLabel(f.label) }))}
                 onChange={(field) => setConditional(field,
                   condOp, condValue as number,
                   `${cond.style.backgroundColor ?? "#FCE8E6"}|${cond.style.color ?? "#B3261E"}`)} />
@@ -325,8 +325,9 @@ export function TableSemanticsPanel({ value, bandKey, element,
           {cond && (
             <p className="rd-muted" role="note">
               {t("reportPanels.conditionalHint", [
-                fields.find((f) => f.key === condField)?.label
-                  ?? condField ?? "",
+                businessFieldLabel(fields.find(
+                  (f) => f.key === condField)?.label
+                  ?? condField ?? ""),
                 OPERATOR_LABEL[condOp] ?? condOp,
                 String(condValue ?? ""),
               ])}
