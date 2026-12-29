@@ -191,8 +191,12 @@ public final class ReportGroupMerge {
     public static List<Map<String, Object>> sortedRows(
             Map<String, Object> definition,
             List<Map<String, Object>> rows) {
+        // C2 round2: master-detail groups too — Pageless feed
+        // rows arrive in DB collation order (Kinh doanh before
+        // Kế toán) while preview/PDF sort vi-VN. Stable in-page
+        // group-first sort aligns both; equal rows keep order.
         if (rows == null || rows.size() < 2
-                || !hasMergeGroup(definition)) {
+                || groups(definition).isEmpty()) {
             return rows;
         }
         Map<String, Boolean> declaredDirection = new LinkedHashMap<>();
