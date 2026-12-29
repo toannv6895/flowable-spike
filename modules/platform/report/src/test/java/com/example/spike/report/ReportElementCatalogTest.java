@@ -456,7 +456,7 @@ class ReportElementCatalogTest {
         cases.put("REPORT_RICH_TEXT_PROPS", List.of(
                 el("x", "RICH_TEXT", 0, 0, 90, 12, Map.of())));
         cases.put("REPORT_FORMAT", List.of(
-                el("x", "DATE_TIME", 0, 0, 60, 7, Map.of("format", "yyyy/MM/dd"))));
+                el("x", "DATE_TIME", 0, 0, 60, 7, Map.of("format", "yyyy/MM/dd;HH"))));
         cases.put("REPORT_SPARKLINE_PROPS", List.of(
                 el("x", "SPARKLINE", 0, 0, 90, 20, Map.of("sparkline", Map.of(
                         "categoryExpression", ref("FIELD", "region"))))));

@@ -383,6 +383,8 @@
               "name": { "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$", "type": "string" },
               "sourceType": { "type": "string" },
               "sourceKey": { "type": "string" },
+              "joinField": { "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$", "type": "string" },
+              "masterField": { "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$", "type": "string" },
               "fields": {
                 "items": { "$ref": "#/$defs/field" },
                 "maxItems": 200, "minItems": 1, "type": "array"

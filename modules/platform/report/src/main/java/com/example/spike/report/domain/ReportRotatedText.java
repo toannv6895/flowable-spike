@@ -281,7 +281,7 @@ public final class ReportRotatedText {
             Font font = FontUtil.getInstance(
                     DefaultJasperReportsContext.getInstance())
                     .getAwtFontFromBundles(
-                            ReportFonts.resolve(family), style,
+                            ReportFonts.exportFamily(family), style,
                             size, Locale.ROOT, true);
             if (font != null) {
                 return font;
