@@ -2262,8 +2262,15 @@ export function conditionalDefault(
     f.type === "MONEY"
     || /(thanh_tien|tong|don_gia|amount|price|luong|gia_tri)/i
       .test(f.key);
-  const field = own && moneyLike(own) ? own
-    : fields.find(moneyLike)
+  // Vòng8 F3: negative-total watch beats unit price — an
+  // accountant enabling conditional on any column cares about
+  // Thành tiền/Tổng/Thực lĩnh going negative, not Đơn giá.
+  const totalLike = (f: { key: string; type?: string }) =>
+    /(thanh_tien|tong|thuc_linh|thuc_nhan|total|net_pay)/i
+      .test(f.key);
+  const field = own && totalLike(own) ? own
+    : fields.find(totalLike)
+      ?? (own && moneyLike(own) ? own : fields.find(moneyLike))
       ?? (numeric(own) && !isIndexLikeField(own as never)
         ? own! : fields.find((f) => numeric(f)
           && !isIndexLikeField(f as never)))
@@ -2326,11 +2333,20 @@ function columnWidths(def: ReportDefinition, fields: DatasetField[]): number[] {
   // text/numeric widths (ratio ~1.1) so every header wraps
   // alike; narrower tables keep the readable type floors.
   const veryWide = fields.length > 20;
+  // Vòng8 F4/F8: a unit/status column is not a name column —
+  // equal STRING weights made Đơn vị as wide as Tên hàng and
+  // squeezed Lương cơ bản into a 2-line wrap beside a cavernous
+  // Nhân viên. Short-code strings weigh less, name-like more,
+  // salary/total money more than a plain number.
+  const shortText = (f: DatasetField) =>
+    /(don_vi|dvt|unit|trang_thai|status|ma_|_ma$|code)/i.test(f.key);
+  const nameText = (f: DatasetField) =>
+    /(ten|name|nhan_vien|ho_ten|dia_chi|ghi_chu|mo_ta)/i.test(f.key);
   const weights = fields.map((f) => veryWide
     ? f.type === "STRING" ? 1.2 : f.type === "MONEY" ? 1.1
       : f.type === "DATETIME" ? 1.15 : f.type === "DATE" ? 1.05 : 1
-    : f.type === "STRING" ? 2
-    : f.type === "MONEY" ? 1.3 : f.type === "DATETIME" ? 1.5 : f.type === "DATE" ? 1.25 : 1);
+    : f.type === "STRING" ? (shortText(f) ? 0.85 : nameText(f) ? 2.0 : 1.4)
+    : f.type === "MONEY" ? 1.7 : f.type === "DATETIME" ? 1.5 : f.type === "DATE" ? 1.25 : 1);
   // Formatted columns start at a readable floor (money 24mm fits
   // 12.345.678 at 9pt with padding); pure weight sharing on A5
   // with many columns authored Thanh tien at ~12mm and relied on
@@ -2340,9 +2356,10 @@ function columnWidths(def: ReportDefinition, fields: DatasetField[]): number[] {
     ? f.type === "STRING" ? 16.5 : f.type === "MONEY" ? 16
       : f.type === "DATETIME" ? 16.5 : f.type === "DATE" ? 15
       : f.type === "NUMBER" ? 15 : f.type === "BOOLEAN" ? 12 : 16
-    : f.type === "MONEY" ? 24
+    : f.type === "MONEY" ? 30
     : f.type === "DATETIME" ? 30 : f.type === "DATE" ? 22
-    : f.type === "NUMBER" ? 16 : f.type === "BOOLEAN" ? 14 : 24);
+    : f.type === "NUMBER" ? 16 : f.type === "BOOLEAN" ? 14
+    : shortText(f) ? 15 : 24);
   const floorTotal = floors.reduce((a, b) => a + b, 0);
   if (floorTotal >= printable) {
     // Floor to 0.1mm: rounding each column up made the authored
@@ -2354,6 +2371,10 @@ function columnWidths(def: ReportDefinition, fields: DatasetField[]): number[] {
     for (let i = 0; i < scaled.length && rest >= 0.1; i++) {
       scaled[i] = round1(scaled[i] + 0.1);
       rest = round1(rest - 0.1);
+    }
+    if (scaled.reduce((a, b) => a + b, 0) > printable) {
+      const widest = scaled.indexOf(Math.max(...scaled));
+      scaled[widest] = round1(scaled[widest] - 0.1);
     }
     return scaled;
   }
@@ -2371,6 +2392,11 @@ function columnWidths(def: ReportDefinition, fields: DatasetField[]): number[] {
   const lastText = fields.map((f, i) => f.type === "STRING" ? i : -1)
     .filter((i) => i >= 0).pop() ?? widths.length - 1;
   widths[lastText] = round1(widths[lastText] + drift);
+  // Float guard: 0.1mm increments can sum to printable+3e-14.
+  if (widths.reduce((a, b) => a + b, 0) > printable) {
+    const widest = widths.indexOf(Math.max(...widths));
+    widths[widest] = round1(widths[widest] - 0.1);
+  }
   return widths;
 }
 
@@ -2550,7 +2576,7 @@ export function buildTableElement(
   });
   return {
     key: nextKey("table"), type: "TABLE", x: mm(0), y: mm(0),
-    width: mm(printableWidthMm(def)), height: mm(30),
+    width: mm(printableWidthMm(def)), height: mm(38),
     table: {
       repeatHeader, columns,
       engine: "NATIVE",
@@ -2561,6 +2587,16 @@ export function buildTableElement(
       ...(fields.length > 8
         ? { overflowPolicy: "SHRINK_PROPORTIONAL" as const } : {}),
       headerMode: repeatHeader ? "REPEAT" : "FIRST",
+      // Vòng8 F4: a wizard grand total carried no label (only
+      // addTotal authored one), so the HR PDF grand row floated
+      // unlabelled below the last group. Label it at birth.
+      ...(totals.some((t) => t.scope === "GRAND") ? {
+        footerLabel: {
+          text: modelT("reportDesigner.seedGrandTotal"),
+          colSpan: Math.max(1, columns.findIndex(
+            (c) => c.footerExpression)),
+        },
+      } : {}),
       style: { borderPreset: "GRID", zebra: false, footerSpacingMm: 0,
         ...(wide ? { cellPaddingPt: veryWide ? 1 : 2 } : {}) },
       rowNumber: { enabled: false, scope: "REPORT",
@@ -3030,6 +3066,12 @@ export function applyTableWizard(
     config.repeatHeader ?? true);
   const detail = next.bands.find((b) => b.type === "DETAIL");
   if (!detail) return { def, ref: null };
+  // Vòng8 F8: an empty 18mm TITLE band pushed the wizard table
+  // a quarter-page down the PDF. Empty title = 6mm breathing
+  // room; authored title content keeps its height.
+  next = { ...next, bands: next.bands.map((b) =>
+    b.type === "TITLE" && b.elements.length === 0
+      && b.height.value > 6 ? { ...b, height: mm(6) } : b) };
   const existingTable = detail.elements.find((e) => e.type === "TABLE");
   if (existingTable?.table) {
     // Re-running the wizard must not silently drop authored policy:
@@ -3047,7 +3089,7 @@ export function applyTableWizard(
       overflowPolicy: fieldKeys.length > 12
         ? "SHRINK_PROPORTIONAL" as const : prev.overflowPolicy,
       footerMode: prev.footerMode,
-      footerLabel: prev.footerLabel,
+      footerLabel: prev.footerLabel ?? table.table!.footerLabel,
       groupFooterLabel: prev.groupFooterLabel,
       emptyDetailRow: prev.emptyDetailRow,
       columnGroups: prev.columnGroups,
@@ -4397,6 +4439,7 @@ export function validateLocal(
                 groupFields: (def.groups ?? []).map((g) => g.field),
               })
             : undefined);
+        const underfunded: string[] = [];
         for (const diagnostic of layout.diagnostics) {
           if (diagnostic.error) {
             issues.push({ code: "TABLE_LAYOUT", severity: "error", ...at,
@@ -4415,10 +4458,16 @@ export function validateLocal(
             // S16: was dropped silently; the message is already
             // localized (columnNumericNarrow VI/EN), no raw code
             // reaches the properties panel or the issue list.
-            issues.push({ code: "CONTENT_UNDERFUNDED",
-              severity: "warning", ...at, property: "table",
-              message: diagnostic.message });
+            underfunded.push(diagnostic.message);
           }
+        }
+        if (underfunded.length > 0) {
+          // Vòng8 F5: 5+ repeated narrow-column lines in
+          // Pageless; one aggregated warning, first named.
+          issues.push({ code: "CONTENT_UNDERFUNDED",
+            severity: "warning", ...at, property: "table",
+            message: underfunded.length === 1 ? underfunded[0]
+              : `${underfunded[0]} (+${underfunded.length - 1})` });
         }
         if (element.table?.overflowPolicy === "SPLIT_HORIZONTAL"
           && layout.pages.length > 1) {

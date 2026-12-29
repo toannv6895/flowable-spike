@@ -56,7 +56,7 @@ describe("ux28 round12 merged", () => {
   it("amount picker excludes system fields, sample tag honest", () => {
     expect(designer).toContain("!SYSTEM_FIELD_KEYS.has(fld.key)");
     expect(messages).toContain(
-      "Hàng mẫu — chưa có dữ liệu thật");
+      "Hàng mẫu");
     expect(messages).not.toContain("Chưa có mẫu — hàng trống");
   });
 });

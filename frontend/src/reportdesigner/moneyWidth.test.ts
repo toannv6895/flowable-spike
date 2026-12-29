@@ -324,6 +324,6 @@ describe("BE contract mirror d4f15514", () => {
     expect(pageless)
       .toContain('d.code === "CONTENT_UNDERFUNDED"');
     // Rendered text is the localized message, not the code.
-    expect(pageless).toContain("{d.message}");
+    expect(pageless).toContain("narrow[0].message");
   });
 });
