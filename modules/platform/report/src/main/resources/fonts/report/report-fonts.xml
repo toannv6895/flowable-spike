@@ -48,10 +48,58 @@
     <family familyName="DejaVu Sans Mono"/>
     <family familyName="DejaVu Sans"/>
     <family familyName="Noto Sans CJK SC"/>
+    <family familyName="Noto Emoji"/>
     <exportFonts>
       <export key="net.sf.jasperreports.xlsx">DejaVu Sans Mono</export>
       <export key="net.sf.jasperreports.docx">DejaVu Sans Mono</export>
       <export key="net.sf.jasperreports.html">DejaVu Sans Mono</export>
+    </exportFonts>
+  </fontSet>
+  <!-- Round 3 Must 2: every authored family lowers to a set
+       with DejaVu Sans + CJK + Emoji fallback, so cross-script
+       text (Vietnamese + CJK + emoji in one cell) never loses
+       glyphs silently. Export family = authored family. -->
+  <fontSet name="Report Serif">
+    <family familyName="DejaVu Serif"/>
+    <family familyName="DejaVu Sans"/>
+    <family familyName="Noto Sans CJK SC"/>
+    <family familyName="Noto Emoji"/>
+    <exportFonts>
+      <export key="net.sf.jasperreports.xlsx">DejaVu Serif</export>
+      <export key="net.sf.jasperreports.docx">DejaVu Serif</export>
+      <export key="net.sf.jasperreports.html">DejaVu Serif</export>
+    </exportFonts>
+  </fontSet>
+  <fontSet name="Report Sans Condensed">
+    <family familyName="DejaVu Sans Condensed"/>
+    <family familyName="DejaVu Sans"/>
+    <family familyName="Noto Sans CJK SC"/>
+    <family familyName="Noto Emoji"/>
+    <exportFonts>
+      <export key="net.sf.jasperreports.xlsx">DejaVu Sans Condensed</export>
+      <export key="net.sf.jasperreports.docx">DejaVu Sans Condensed</export>
+      <export key="net.sf.jasperreports.html">DejaVu Sans Condensed</export>
+    </exportFonts>
+  </fontSet>
+  <fontSet name="Report Serif Condensed">
+    <family familyName="DejaVu Serif Condensed"/>
+    <family familyName="DejaVu Sans"/>
+    <family familyName="Noto Sans CJK SC"/>
+    <family familyName="Noto Emoji"/>
+    <exportFonts>
+      <export key="net.sf.jasperreports.xlsx">DejaVu Serif Condensed</export>
+      <export key="net.sf.jasperreports.docx">DejaVu Serif Condensed</export>
+      <export key="net.sf.jasperreports.html">DejaVu Serif Condensed</export>
+    </exportFonts>
+  </fontSet>
+  <fontSet name="Report CJK">
+    <family familyName="Noto Sans CJK SC"/>
+    <family familyName="DejaVu Sans"/>
+    <family familyName="Noto Emoji"/>
+    <exportFonts>
+      <export key="net.sf.jasperreports.xlsx">Noto Sans CJK SC</export>
+      <export key="net.sf.jasperreports.docx">Noto Sans CJK SC</export>
+      <export key="net.sf.jasperreports.html">Noto Sans CJK SC</export>
     </exportFonts>
   </fontSet>
 </fontFamilies>

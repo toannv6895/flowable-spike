@@ -1636,6 +1636,7 @@ public final class JasperReportRenderer {
                 deferFinalNoteAfterGrandTotal(print);
             }
             shrinkFormattedTextToFit(print);
+            guardFontCoverage(print);
             if (!isDataExport(format) && limits.maxPages() > 0
                     && print.getPages().size() > limits.maxPages()) {
                 throw new PageLimitExceeded(format,
@@ -1659,6 +1660,35 @@ public final class JasperReportRenderer {
                 virtualizer.cleanup();
             }
             throw e;
+        }
+    }
+
+    /** Round 3 Must 2 fail-closed: text no bundled font can
+     *  render must stop the export with the code point named,
+     *  never print blank/tofu silently (case-16). Data exports
+     *  (XLSX/CSV) keep the code points in the file itself, so
+     *  the guard runs on the shared fill for every format and
+     *  the message tells the author exactly what to fix. */
+    private static void guardFontCoverage(JasperPrint print) {
+        for (JRPrintPage page : print.getPages()) {
+            for (net.sf.jasperreports.engine.JRPrintElement element
+                    : page.getElements()) {
+                if (element instanceof JRPrintText text) {
+                    int cp = com.example.spike.report.domain
+                            .ReportFonts.firstUncoveredCodePoint(
+                                    text.getFullText());
+                    if (cp >= 0) {
+                        throw new IllegalStateException(
+                                "FONT_COVERAGE U+"
+                                + Integer.toHexString(cp)
+                                        .toUpperCase()
+                                + " ("
+                                + Character.UnicodeScript.of(cp)
+                                + ") chua co phong dong goi; "
+                                + "sua noi dung hoac bo sung phong");
+                    }
+                }
+            }
         }
     }
 
