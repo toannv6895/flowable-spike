@@ -1683,6 +1683,11 @@
               "maxLength": 100,
               "type": "string"
             },
+            "fontSizePt": {
+              "maximum": 24,
+              "minimum": 6,
+              "type": "number"
+            },
             "footerBold": {
               "type": "boolean"
             },

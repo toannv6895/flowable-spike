@@ -1584,7 +1584,7 @@ export default function ReportDesigner({
                     textOverflow: leaf.headerWrapMode === "CLIP"
                       ? "clip" : undefined,
                     ...headStyle,
-                    ...tableCellCss(leaf.column, "headerCell"),
+                    ...tableCellCss(leaf.column, "headerCell", tStyle),
                   }}>
                   {leaf.column.label}
                 </span>
@@ -1679,7 +1679,7 @@ export default function ReportDesigner({
                         width: pct(leaf.widthMm),
                         textAlign: leaf.align.toLowerCase() as
                           "left" | "center" | "right" | "justify",
-                        ...tableCellCss(leaf.column, "cell"),
+                        ...tableCellCss(leaf.column, "cell", tStyle),
                         ...numFontStyle(leaf, text),
                       }}>
                       {text}
@@ -1785,7 +1785,7 @@ export default function ReportDesigner({
                       width: pct(leaf.widthMm),
                       textAlign: leaf.align.toLowerCase() as
                         "left" | "center" | "right" | "justify",
-                      ...tableCellCss(leaf.column, "footerCell"),
+                      ...tableCellCss(leaf.column, "footerCell", tStyle),
                       ...numFontStyle(leaf, text, true),
                     }}>
                     {text}

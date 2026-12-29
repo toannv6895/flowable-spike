@@ -1716,7 +1716,7 @@ public final class ReportDefinitionValidator {
                             "headerColor", "headerBold", "zebra",
                             "oddRowColor", "evenRowColor",
                             "footerBackgroundColor", "footerBold",
-                            "footerSpacingMm", "cellPaddingPt", "fontFamily",
+                            "footerSpacingMm", "cellPaddingPt", "fontFamily", "fontSizePt",
                             "cellPaddingVerticalPt"),
                     path + ".table.style", "REPORT_TABLE_PROPS");
             String preset = str(style.get("borderPreset"));
@@ -1725,6 +1725,15 @@ public final class ReportDefinitionValidator {
                 ctx.error("REPORT_TABLE_PROPS",
                         path + ".table.style.borderPreset",
                         "Kiểu viền bảng không thuộc danh sách cho phép");
+            }
+            if (style.containsKey("fontSizePt")
+                    && (!(style.get("fontSizePt") instanceof Number size)
+                            || !Double.isFinite(size.doubleValue())
+                            || size.doubleValue() < 6
+                            || size.doubleValue() > 24)) {
+                ctx.error("REPORT_TABLE_PROPS",
+                        path + ".table.style.fontSizePt",
+                        "Cỡ chữ bảng phải từ 6 đến 24pt");
             }
             Object tableFont = style.get("fontFamily");
             if (tableFont != null

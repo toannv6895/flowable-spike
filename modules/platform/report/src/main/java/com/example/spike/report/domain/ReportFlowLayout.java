@@ -779,13 +779,18 @@ public final class ReportFlowLayout {
                 DEFAULT_FOOTER_BACKGROUND);
         style.putIfAbsent("footerSpacingMm", 0);
         table.put("style", style);
+        // table.style.fontSizePt is the table default cell font
+        // (fit-to-page writes it); per-column cell defs override.
+        double tableFontPt = style.get("fontSizePt") instanceof Number n
+                && Double.isFinite(n.doubleValue())
+                ? Math.max(6, Math.min(24, n.doubleValue()))
+                : DEFAULT_TABLE_FONT_PT;
         for (Map<String, Object> column : list(table.get("columns"))) {
             for (String role : List.of("cell", "headerCell",
                     "footerCell")) {
                 Map<String, Object> cell = new LinkedHashMap<>(
                         map(column.get(role)));
-                cell.putIfAbsent("fontSizePt",
-                        (int) DEFAULT_TABLE_FONT_PT);
+                cell.putIfAbsent("fontSizePt", tableFontPt);
                 column.put(role, cell);
             }
         }
