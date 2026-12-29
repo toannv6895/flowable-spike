@@ -69,7 +69,7 @@ export const PROP_SECTIONS: PropSectionDef[] = [
   { id: "advanced", tier: "advanced", defaultOpen: false, contexts: ["leaf", "table"] },
   // Table sub-sections inside Content.
   { id: "table-style", tier: "advanced", defaultOpen: false, contexts: ["table"] },
-  { id: "table-structure", tier: "basic", defaultOpen: true, contexts: ["table"] },
+  { id: "table-structure", tier: "basic", defaultOpen: false, contexts: ["table"] },
   { id: "table-rows", tier: "advanced", defaultOpen: false, contexts: ["table"] },
   // Table levels are sections in the same model (UX28-14):
   // Bảng/Cột/Đầu·chân accordion, one open at a time, instead of

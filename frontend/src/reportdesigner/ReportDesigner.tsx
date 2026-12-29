@@ -40,7 +40,8 @@ import {
   removeElements, removeTotal, resetElementStyle, resizeElement,
   fitContentToPage, resizeTablesForPage,
   effectiveGroupPageBreakPolicy, normalizedFooterExpression,
-  patchVariable, sampleValue, withColumnExpression,
+  patchVariable, sampleNumber, sampleValue, withColumnExpression,
+  estimatedHeaderLines,
   CHART_SERIES_COLORS, draftBlockingIssues, isIndexLikeField,
   pickAmountWordsField, evalSampleRow, isQuantityLikeField,
   SYSTEM_FIELD_KEYS,
@@ -283,9 +284,22 @@ function footerSample(def: ReportDefinition, column: {
     column as Parameters<typeof normalizedFooterExpression>[0])
     ?? column.groupFooterExpression ?? column.footerExpression;
   if (!expr?.function) return "";
-  // R7 BLIND-03: no entered sample rows -> no invented grand
-  // total on canvas (the old invented ghost total).
-  if (!sampleRows?.length) return "\u2014";
+  // Vong9 F1: no entered rows -> total of the two synthetic
+  // sample detail rows actually shown on canvas (labelled
+  // Hang mau), instead of "Tong cong —" which read as broken.
+  // Coherent sample, not a ghost total: it sums visible rows.
+  if (!sampleRows?.length) {
+    const argRef = expr.args?.[0]?.kind === "FIELD"
+      ? expr.args[0].ref : undefined;
+    const argDef = def.dataset.fields.find(
+      (f) => f.key === argRef);
+    if (argDef?.sensitive) return "•••";
+    const synthetic = [0, 1].map((row) => Object.fromEntries(
+      def.dataset.fields.map((f) => [f.key,
+        f.type === "MONEY" || f.type === "NUMBER"
+          ? sampleNumber(f, row) : sampleValue(f, row)])));
+    return footerSample(def, column, synthetic);
+  }
   const argField = expr.args?.[0]?.kind === "FIELD"
     ? expr.args[0].ref : undefined;
   if (!argField) {
@@ -940,8 +954,20 @@ export default function ReportDesigner({
     // zoom at wide widths is still respected.
     autoFitZoomRef.current = window.innerWidth <= 1100
       ? -1 : null;
-    setZoom(next);
-  }, []);
+    // Vong9 F3: at 1093 manual 90% slid the sheet under the
+    // properties panel (right 878 > panel 822). Clamp manual
+    // zoom to the canvas width (panel excluded) while narrow;
+    // wide viewports keep the full manual range.
+    setZoom((z) => {
+      const wanted = typeof next === "function" ? next(z) : next;
+      if (window.innerWidth <= 1100) { /* clamp below */ } else return wanted;
+      const canvasW = canvasRef.current?.clientWidth ?? 0;
+      if (!canvasW) return wanted;
+      const ceiling = (canvasW - 56)
+        / (sheetWmm * BASE_PX_PER_MM);
+      return Math.min(wanted, Math.max(0.5, ceiling));
+    });
+  }, [sheetWmm]);
 
   // R10 zoom 1093 (1366@125%): entering a <=1100px viewport
   // auto-fits the sheet to the canvas width once, so the
@@ -964,7 +990,15 @@ export default function ReportDesigner({
         return;
       }
       if (!canvasRef.current) return;
-      if (narrowFitRef.current === sheetWmm) return;
+      // Vong9 F3: shrinking further while narrow re-clamps a
+      // manual zoom that now exceeds the canvas width.
+      if (narrowFitRef.current === sheetWmm) {
+        const canvasW = canvasRef.current.clientWidth;
+        const ceiling = (canvasW - 56)
+          / (sheetWmm * BASE_PX_PER_MM);
+        setZoom((z) => Math.min(z, Math.max(0.5, ceiling)));
+        return;
+      }
       narrowFitRef.current = sheetWmm;
       fitZoom(true);
     };
@@ -1492,9 +1526,18 @@ export default function ReportDesigner({
         };
         // One header row height for every cell (tallest wrapped
         // label or authored minimum), canvas + Pageless alike.
+        // Vong9 F4: 26-column headers were 90px (6 solver lines
+        // at 14px) although words pair up at compact 9px/1.15.
+        // Wide tables estimate canvas lines the same way the
+        // shortener does and use the compact line height.
+        const wideHeader = leaves.length > 20;
         const leafHeaderPx = Math.max(20,
-          6 + Math.max(1, ...leaves.map((leaf) => leaf.headerLines))
-            * 14,
+          wideHeader
+            ? 4 + Math.max(1, ...leaves.map((leaf) =>
+                estimatedHeaderLines(leaf.column.label,
+                  leaf.widthMm))) * 11
+            : 6 + Math.max(1, ...leaves.map(
+                (leaf) => leaf.headerLines)) * 14,
           (element.table?.rows?.header?.minHeightMm ?? 0)
             * 96 / 25.4);
         return (
@@ -1603,6 +1646,10 @@ export default function ReportDesigner({
                       ? "clip" : undefined,
                     ...headStyle,
                     ...tableCellCss(leaf.column, "headerCell"),
+                    ...(wideHeader ? {
+                      fontSize: 9, lineHeight: 1.15,
+                      padding: "1px 2px",
+                    } : {}),
                   }}>
                   {leaf.column.label}
                 </span>
@@ -5413,6 +5460,32 @@ export default function ReportDesigner({
                         v, usableMm, value.dataset.fields),
                     })} />
                 ))}
+                {/* Vong9 F2: cell font size is a Basic task
+                    (Bold Basic font/size); it sat in the
+                    folded detail section so the >=12pt
+                    page warning was undiscoverable. */}
+{propRow(t("reportTable.cellFontSize"), (
+                  <InputNumber size="small" className="rd-grow"
+                    min={6} max={24} step={1} disabled={locked}
+                    aria-label={t("reportTable.cellFontSize")}
+                    value={selected.cell?.fontSizePt}
+                    placeholder={t("reportTable.auto")} addonAfter="pt"
+                    onChange={(v) => patchColumn(selectedIndex, {
+                      cell: { ...selected.cell,
+                        fontSizePt: v ?? undefined } })} />
+                ), undefined, { id: "column.font-size-override",
+                  changed: selected.cell?.fontSizePt != null,
+                  menu: { bound: selected.cell?.fontSizePt != null,
+                    onReset: selected.cell?.fontSizePt != null
+                      ? () => patchColumn(selectedIndex, {
+                          cell: { ...selected.cell,
+                            fontSizePt: undefined } })
+                      : undefined } })}
+                {(selected.cell?.fontSizePt ?? 0) >= 12 && (
+                  <p className="rd-prop-warning" role="alert">
+                    {t('reportDesigner.cellFontSizePageWarning')}
+                  </p>
+                )}
                 <PropSection id="table-column-advanced" sub
                   searching={searching} query={propQuery} mode={propMode}
                   title={t('reportDesigner.columnDetail')}>
@@ -5681,29 +5754,7 @@ export default function ReportDesigner({
                           cell: { ...selected.cell,
                             paddingPt: undefined } })
                       : undefined } })}
-                {propRow(t("reportTable.cellFontSize"), (
-                  <InputNumber size="small" className="rd-grow"
-                    min={6} max={24} step={1} disabled={locked}
-                    aria-label={t("reportTable.cellFontSize")}
-                    value={selected.cell?.fontSizePt}
-                    placeholder={t("reportTable.auto")} addonAfter="pt"
-                    onChange={(v) => patchColumn(selectedIndex, {
-                      cell: { ...selected.cell,
-                        fontSizePt: v ?? undefined } })} />
-                ), undefined, { id: "column.font-size-override",
-                  changed: selected.cell?.fontSizePt != null,
-                  menu: { bound: selected.cell?.fontSizePt != null,
-                    onReset: selected.cell?.fontSizePt != null
-                      ? () => patchColumn(selectedIndex, {
-                          cell: { ...selected.cell,
-                            fontSizePt: undefined } })
-                      : undefined } })}
-                {(selected.cell?.fontSizePt ?? 0) >= 12 && (
-                  <p className="rd-prop-warning" role="alert">
-                    {t('reportDesigner.cellFontSizePageWarning')}
-                  </p>
-                )}
-                {propRow(t('reportDesigner.headerCellFontSize'), (
+                                {propRow(t('reportDesigner.headerCellFontSize'), (
                   <InputNumber size="small" className="rd-grow"
                     min={6} max={24} step={1} disabled={locked}
                     aria-label={t('reportDesigner.headerCellFontSize')}
@@ -5713,6 +5764,11 @@ export default function ReportDesigner({
                       headerCell: { ...selected.headerCell,
                         fontSizePt: v ?? undefined } })} />
                 ))}
+                {(selected.headerCell?.fontSizePt ?? 0) >= 12 && (
+                  <p className="rd-prop-warning" role="alert">
+                    {t('reportDesigner.cellFontSizePageWarning')}
+                  </p>
+                )}
                 {colorRow(t('reportDesigner.cellTextColor'),
                   selected.cell?.color ?? "#1f2937",
                   (hex) => patchColumn(selectedIndex, {
