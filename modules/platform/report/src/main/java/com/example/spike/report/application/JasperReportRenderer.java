@@ -917,7 +917,15 @@ public final class JasperReportRenderer {
     private static boolean containsKey(
             java.util.List<JRPrintElement> elements, String anchor) {
         for (JRPrintElement element : elements) {
-            if (anchor.equals(element.getKey())) {
+            // Team F TOC: native table components carry key
+            // "native-table:<elementKey>" and summary elements
+            // "summary:<elementKey>"; the authored anchor is the
+            // bare element key, so a table anchor never resolved
+            // its page (paired C6 TOC entry without number).
+            String key = element.getKey();
+            if (anchor.equals(key)
+                    || ("native-table:" + anchor).equals(key)
+                    || ("summary:" + anchor).equals(key)) {
                 return true;
             }
             if (element instanceof JRPrintFrame frame
