@@ -2274,3 +2274,52 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
 .rd-prop-body.searching .rd-search-title-match .rd-checks,
 .rd-prop-body.searching .rd-search-title-match
   .rd-column-actions { display: flex; }
+
+/* Team I round4 F3-02/04/05/06/09: table Basic hides
+   advanced-tier section summaries (dense panel: 12 summaries
+   alone overflowed 878/687; sparse image/report keep folded
+   summaries as S10 fill, search still spans both modes
+   because foldedBasic clears while searching, Advanced shows
+   all 12); closed-section pitch 59 -> ~53; label column
+   88 -> 112 / editor start 128 (S2 consensus); body right
+   padding absorbs the stable scrollbar gutter so row right
+   edge aligns with search/toggle (334 -> 344, F3-05); one
+   border/radius system + one focus outline + label 13px
+   (F3-06); disabled ~45% + muted placeholder (F3-09). */
+.rd-prop-body--table .rd-prop-folded-basic { display: none; }
+.rd-properties .rd-prop-summary { min-height: 36px; }
+.rd-prop-body { gap: 6px; padding: 12px 6px 14px 16px; }
+.rd-prop-body > .rd-prop-section + .rd-prop-section {
+  padding-top: 6px;
+}
+.rd-properties .rd-row {
+  grid-template-columns: 104px minmax(0, 1fr);
+  gap: 8px;
+}
+.rd-properties .rd-row > span:first-child { font-size: 13px; }
+.rd-properties .ant-input,
+.rd-properties .ant-input-number,
+.rd-properties .ant-input-affix-wrapper,
+.rd-properties .ant-select .ant-select-selector,
+.rd-properties .ant-segmented {
+  border-color: var(--ds-border-subtle);
+  border-radius: 6px;
+}
+.rd-properties .ant-segmented-item { border-radius: 4px; }
+.rd-properties :focus-visible {
+  outline: 2px solid var(--ds-primary);
+  outline-offset: 1px;
+}
+.rd-properties .ant-input:disabled,
+.rd-properties .ant-input-number-disabled,
+.rd-properties .ant-select-disabled .ant-select-selector,
+.rd-properties .ant-btn:disabled,
+.rd-properties .ant-switch:disabled,
+.rd-properties .ant-segmented-disabled {
+  opacity: .45;
+}
+.rd-properties .ant-input::placeholder,
+.rd-properties .ant-input-number-input::placeholder {
+  color: var(--ds-text-muted);
+  opacity: .75;
+}

@@ -1147,7 +1147,7 @@ export default function ReportDesigner({
   const fieldDisplayLabel = (field: { key: string; label: string }) =>
     isSystemField(field.key)
       ? t(`reportDesigner.systemField.${field.key}` as never)
-      : businessFieldLabel(field.label);
+      : businessFieldLabel(field.label?.trim() || field.key);
   const fieldMatches = (f: { key: string; label: string }) =>
     !fieldQuery
     || normalizeSearch(`${fieldDisplayLabel(f)} ${f.key}`)
@@ -7351,11 +7351,13 @@ export default function ReportDesigner({
           t('reportDesigner.imageAlt'), (
           <Input size="small" className="rd-grow" disabled={locked}
             aria-label={t('reportDesigner.imageAlt')}
+            placeholder={t('reportDesigner.imageAltTextPlaceholder')}
+            maxLength={300}
             value={primary.image?.altText ?? ""}
             onChange={(e) => patchPrimary({
               image: { ...primary.image,
                 altText: e.target.value || undefined },
-            })} />
+            }, `image-alt:${primary.key}`)} />
         ))}
         </>)}
       </PropSection>
@@ -7445,8 +7447,9 @@ export default function ReportDesigner({
               <div className="rd-bind-map-list">
               {primary.table.columns.map((col) => (
                 <div key={col.key} className="rd-bind-map">
-                  <span className="rd-field-name" title={col.label}>
-                    {col.label}
+                  <span className="rd-field-name"
+                    title={col.label || col.key}>
+                    {col.label || col.key}
                   </span>
                   <ArrowRightOutlined aria-hidden
                     className="rd-bind-arrow" />
@@ -7530,17 +7533,6 @@ export default function ReportDesigner({
       )}
       <PropSection id="advanced" searching={searching} query={propQuery} mode={propMode}
         title={t('reportDesigner.advanced')}>
-        {primary.type === "IMAGE" && propRow(
-          t('reportDesigner.imageAltText'), (
-          <Input size="small" className="rd-grow" disabled={locked}
-            aria-label={t('reportDesigner.imageAltText')}
-            placeholder={t('reportDesigner.imageAltTextPlaceholder')}
-            maxLength={300}
-            value={primary.image?.altText ?? ""}
-            onChange={(e) => patchPrimary({
-              image: { ...primary.image, altText: e.target.value },
-            }, `image-alt:${primary.key}`)} />
-        ))}
         {expressionRow(t('reportDesigner.printWhen'), primary.printWhen,
           (expr) => patchPrimary({ printWhen: expr }), true)}
         {propRow(t('reportDesigner.layerOrder'), (
@@ -8182,7 +8174,10 @@ export default function ReportDesigner({
       </div>
       <div key={propSelectionKey}
         className={`rd-prop-body${searching ? " searching" : ""}${
-          primary?.type === "TABLE" ? " rd-prop-body--table"
+          primary?.type === "TABLE"
+            ? " rd-prop-body--table"
+              + (propMode === "basic" && !searching
+                ? " rd-prop-body--sparse" : "")
           : !primary || ["IMAGE", "CONTAINER", "TOC"]
               .includes(primary.type)
             ? " rd-prop-body--sparse" : ""}`}>

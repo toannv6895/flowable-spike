@@ -6228,48 +6228,139 @@ public final class JasperDesignCompiler {
             field.setPrintWhenExpression(expression(existing == null
                     ? "!(" + baseHide + ")"
                     : "(" + existing + ") && !(" + baseHide + ")"));
+            // R3-01: exactly one clone carries the cell text.
+            // Before, every rule clone carried the full text, so
+            // a pink-background + red-text cell printed the
+            // amount twice in the PDF text layer (13x instead
+            // of 10x). Layers now split: background layers get
+            // a textless clone (when a text rule fires above
+            // them) and a carrier clone (when none does, last
+            // background wins); text rules are last-wins and
+            // transparent (their background, if any, is a
+            // background layer below); the zebra carrier
+            // yields to any conditional layer.
+            List<Boolean> texty = new ArrayList<>();
+            List<Boolean> hasBg = new ArrayList<>();
+            for (Map<String, Object> rule : condRules) {
+                Map<String, Object> styleDef =
+                        map(rule.get("style"));
+                texty.add(styleDef.get("color") != null
+                        || styleDef.get("bold") != null
+                        || styleDef.get("fontSizePt") != null);
+                hasBg.add(styleDef.get("backgroundColor")
+                        != null);
+            }
+            List<String> textyConds = new ArrayList<>();
+            for (int r = 0; r < condRules.size(); r++) {
+                if (texty.get(r)) {
+                    textyConds.add(conds.get(r));
+                }
+            }
+            String anyTexty = textyConds.isEmpty() ? null
+                    : "((" + String.join(") || (", textyConds)
+                            + "))";
             if (zebra) {
+                field.setMode(ModeEnum.OPAQUE);
+                field.setBackcolor(style.oddRow());
+                // Carrier: even row, no conditional layer.
                 JRDesignTextField even =
                         (JRDesignTextField) field.clone();
                 even.setMode(ModeEnum.OPAQUE);
                 even.setBackcolor(style.evenRow());
-                field.setMode(ModeEnum.OPAQUE);
-                field.setBackcolor(style.oddRow());
+                String carrier = "(" + zebraCond + ") && !("
+                        + anyCond + ")";
                 even.setPrintWhenExpression(expression(
-                        existing == null ? zebraCond
+                        existing == null ? carrier
                                 : "(" + existing + ") && ("
-                                        + zebraCond + ")"));
+                                        + carrier + ")"));
                 cell.addElement(even);
-            }
-            // Background-only clones first (below), then clones
-            // carrying text colour/bold (above).
-            List<Integer> order = new ArrayList<>();
-            for (int pass = 0; pass < 2; pass++) {
-                for (int r = 0; r < condRules.size(); r++) {
-                    Map<String, Object> styleDef =
-                            map(condRules.get(r).get("style"));
-                    boolean texty = styleDef.get("color") != null
-                            || styleDef.get("bold") != null
-                            || styleDef.get("fontSizePt") != null;
-                    if ((pass == 1) == texty) {
-                        order.add(r);
-                    }
+                if (anyTexty != null) {
+                    // Textless zebra under a text rule (a
+                    // background rule covers it when present).
+                    JRDesignTextField evenBg =
+                            (JRDesignTextField) field.clone();
+                    evenBg.setMode(ModeEnum.OPAQUE);
+                    evenBg.setBackcolor(style.evenRow());
+                    evenBg.setExpression(expression("\"\""));
+                    evenBg.setPattern(null);
+                    String under = "(" + zebraCond + ") && "
+                            + anyTexty;
+                    evenBg.setPrintWhenExpression(expression(
+                            existing == null ? under
+                                    : "(" + existing + ") && ("
+                                            + under + ")"));
+                    cell.addElement(evenBg);
                 }
             }
-            for (int r : order) {
+            // Background layers (below text clones).
+            for (int r = 0; r < condRules.size(); r++) {
+                if (!hasBg.get(r)) {
+                    continue;
+                }
                 Map<String, Object> styleDef =
                         map(condRules.get(r).get("style"));
-                JRDesignTextField styled =
+                List<String> laterBg = new ArrayList<>();
+                for (int k = r + 1; k < condRules.size(); k++) {
+                    if (hasBg.get(k)) {
+                        laterBg.add(conds.get(k));
+                    }
+                }
+                String later = laterBg.isEmpty() ? null
+                        : "((" + String.join(") || (", laterBg)
+                                + "))";
+                // Carrier: this is the last firing background
+                // and no text rule fires above it.
+                String carrier = "(" + conds.get(r) + ")"
+                        + (anyTexty == null ? ""
+                                : " && !" + anyTexty)
+                        + (later == null ? ""
+                                : " && !" + later);
+                JRDesignTextField bgCarrier =
                         (JRDesignTextField) field.clone();
-                if (styleDef.get("backgroundColor") != null) {
-                    styled.setMode(ModeEnum.OPAQUE);
-                    styled.setBackcolor(color(
+                bgCarrier.setMode(ModeEnum.OPAQUE);
+                bgCarrier.setBackcolor(color(
+                        styleDef.get("backgroundColor"),
+                        "#ffffff"));
+                bgCarrier.setPrintWhenExpression(expression(
+                        existing == null ? carrier
+                                : "(" + existing + ") && ("
+                                        + carrier + ")"));
+                cell.addElement(bgCarrier);
+                if (anyTexty != null) {
+                    JRDesignTextField bgOnly =
+                            (JRDesignTextField) field.clone();
+                    bgOnly.setMode(ModeEnum.OPAQUE);
+                    bgOnly.setBackcolor(color(
                             styleDef.get("backgroundColor"),
                             "#ffffff"));
-                } else {
-                    styled.setMode(ModeEnum.TRANSPARENT);
-                    styled.setBackcolor(null);
+                    bgOnly.setExpression(expression("\"\""));
+                    bgOnly.setPattern(null);
+                    String under = "(" + conds.get(r) + ") && "
+                            + anyTexty;
+                    bgOnly.setPrintWhenExpression(expression(
+                            existing == null ? under
+                                    : "(" + existing + ") && ("
+                                            + under + ")"));
+                    cell.addElement(bgOnly);
                 }
+            }
+            // Text clones (above): last firing text rule wins.
+            for (int r = 0; r < condRules.size(); r++) {
+                if (!texty.get(r)) {
+                    continue;
+                }
+                Map<String, Object> styleDef =
+                        map(condRules.get(r).get("style"));
+                List<String> laterTexty = new ArrayList<>();
+                for (int k = r + 1; k < condRules.size(); k++) {
+                    if (texty.get(k)) {
+                        laterTexty.add(conds.get(k));
+                    }
+                }
+                JRDesignTextField styled =
+                        (JRDesignTextField) field.clone();
+                styled.setMode(ModeEnum.TRANSPARENT);
+                styled.setBackcolor(null);
                 if (styleDef.get("color") != null) {
                     styled.setForecolor(color(
                             styleDef.get("color"), "#1f2937"));
@@ -6282,10 +6373,15 @@ public final class JasperDesignCompiler {
                     styled.setFontSize((float) Math.max(6,
                             Math.min(24, size.doubleValue())));
                 }
+                String when = "(" + conds.get(r) + ")"
+                        + (laterTexty.isEmpty() ? ""
+                                : " && !((" + String.join(
+                                        ") || (", laterTexty)
+                                        + "))");
                 styled.setPrintWhenExpression(expression(
-                        existing == null ? conds.get(r)
+                        existing == null ? when
                                 : "(" + existing + ") && ("
-                                        + conds.get(r) + ")"));
+                                        + when + ")"));
                 cell.addElement(styled);
             }
         } else if (style.zebra()) {
