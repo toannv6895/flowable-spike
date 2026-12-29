@@ -3003,7 +3003,9 @@ export function removeTotal(
   return {
     ...cleared,
     variables: (def.variables ?? []).filter((v) => !variableKeys.has(v.key)),
-    bands: def.bands.map((b) => ({
+    // R6: cleared.bands, not def.bands — def restored the
+    // groupFooterExpression this removal just cleared.
+    bands: cleared.bands.map((b) => ({
       ...b,
       elements: b.elements.filter((e) =>
         !(e.expression?.kind === "VARIABLE"

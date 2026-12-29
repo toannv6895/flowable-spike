@@ -4500,6 +4500,53 @@ export default function ReportDesigner({
             })} />
         </div>
       ))}
+      {/* R6 T7: group subtotal on the same NHÓM path as
+          grouping (was wizard/Add-total modal only). Writes
+          groupFooterExpression via addTotal/removeTotal. */}
+      {(value.groups ?? []).length > 0 && primary?.table
+        && primaryRef && (() => {
+        const cols = primary.table.columns;
+        const numeric = cols.filter((c) => {
+          const f = value.dataset.fields.find(
+            (x) => x.key === c.expression?.ref);
+          return c.expression?.kind === "FIELD"
+            && (f?.type === "NUMBER" || f?.type === "MONEY")
+            && !(value.groups ?? []).some(
+              (g) => g.field === c.key);
+        });
+        const withGrand = numeric.filter(
+          (c) => c.footerExpression);
+        const targets = withGrand.length ? withGrand
+          : numeric.filter((c) =>
+            /(so_tien|thanh_tien|tong|don_gia|amount|price|tien)/i
+              .test(c.key));
+        const chosen = targets.length ? targets : numeric;
+        const on = cols.some((c) => c.groupFooterExpression);
+        if (!chosen.length && !on) return null;
+        return (
+          <label className="rd-switch-row">
+            <span>{t('reportDesigner.groupSubtotal')}</span>
+            <Switch size="small" disabled={locked}
+              aria-label={t('reportDesigner.groupSubtotal')}
+              checked={on}
+              onChange={(next) => {
+                let def = value;
+                for (const c of next ? chosen
+                  : cols.filter(
+                      (x) => x.groupFooterExpression)) {
+                  def = next
+                    ? addTotal(def, primaryRef.bandKey,
+                        primary.key, {
+                          fieldKey: c.key, aggregate: "SUM",
+                          scope: "GROUP" })
+                    : removeTotal(def, primaryRef.bandKey,
+                        primary.key, c.key, "GROUP");
+                }
+                emit(def);
+              }} />
+          </label>
+        );
+      })()}
     </PropSection>
   );
 
@@ -8178,8 +8225,10 @@ export default function ReportDesigner({
             ? " rd-prop-body--table"
               + (propMode === "basic" && !searching
                 ? " rd-prop-body--sparse" : "")
-          : !primary || ["IMAGE", "CONTAINER", "TOC"]
-              .includes(primary.type)
+          : !searching && propMode === "basic"
+            // R6: text/chart basic dead 105/100 — sparse
+            // spread like image/report; Advanced keeps
+            // normal scroll flow (no space-evenly clip).
             ? " rd-prop-body--sparse" : ""}`}>
         {multiProps}
         {elementProps}

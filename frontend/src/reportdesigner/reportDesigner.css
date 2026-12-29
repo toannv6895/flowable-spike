@@ -2323,3 +2323,16 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
   color: var(--ds-text-muted);
   opacity: .75;
 }
+
+/* Team I round6: conditional preset chips (T4 1-click) */
+.rd-cond-presets { display: flex; gap: 6px; flex-wrap: wrap; }
+.rd-cond-preset {
+  display: inline-flex; align-items: center; gap: 2px;
+  min-height: 28px; padding: 2px 10px; font-size: 12px;
+  border: 1px solid var(--ds-border-subtle);
+  border-radius: 999px; background: var(--ds-surface);
+  color: var(--ds-text); cursor: pointer;
+}
+.rd-cond-preset:hover:not(:disabled) {
+  border-color: var(--ds-primary); }
+.rd-cond-preset:disabled { opacity: .45; cursor: default; }

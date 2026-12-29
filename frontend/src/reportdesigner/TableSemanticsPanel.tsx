@@ -116,16 +116,34 @@ export function TableSemanticsPanel({ value, bandKey, element,
       ],
     };
   };
-  const addRule = () => {
+  // R6 T4: one-click preset chip creates the first rule
+  // (default field/operator/value/scope + preset style), so
+  // table -> CẤU TRÚC -> chip = 3 clicks, no switch+select.
+  const styleFromPreset = (pair: string) => {
+    const [bg, fg, bold] = pair.split("|");
+    // R4-01: omit the empty side instead of authoring
+    // explicit undefined keys.
+    return {
+      ...(bg ? { backgroundColor: bg } : {}),
+      ...(fg ? { color: fg } : {}),
+      bold: bold === "1",
+    };
+  };
+  const addRule = (preset?: string) => {
     if (!column || rules.length >= 6) return;
     const dflt = conditionalDefault(fields, column.key);
     setRules([...rules, {
       expression: ruleExpr(dflt.field, dflt.operator,
         dflt.value),
-      style: { color: "#C00000", bold: true },
-      scope: "CELL",
+      style: preset ? styleFromPreset(preset)
+        : { color: "#C00000", bold: true },
+      scope: "CELL" as const,
     }]);
   };
+  const showAny = (...labels: string[]) =>
+    labels.some((label) => show(label));
+  const hideUnless = (...labels: string[]) =>
+    showAny(...labels) ? "" : " rd-search-hidden";
 
   return (
     <div data-parity28b="table-semantics">
@@ -180,13 +198,16 @@ export function TableSemanticsPanel({ value, bandKey, element,
           }} />
       </label>
       {groups.length === 0 && (
-        <p className="rd-muted">
+        <p className={`rd-muted${hideUnless(
+          t("reportPanels.mergeByGroup"))}`}>
           {t("reportPanels.mergeNeedsGroup")}
         </p>
       )}
       {mergeGroup && (
         <>
-          <div className="rd-row">
+          <div className={`rd-row${hideUnless(
+            t("reportPanels.mergeByGroup"),
+            t("reportPanels.mergeColumn"))}`}>
             <span>{t("reportPanels.mergeColumn")}</span>
             <Select size="small" className="rd-grow"
               disabled={locked} mode="multiple"
@@ -199,7 +220,8 @@ export function TableSemanticsPanel({ value, bandKey, element,
                 g.key === mergeGroup.key
                   ? { ...g, mergeColumnKeys: keys } : g))} />
           </div>
-          <p className="rd-muted" role="note">
+          <p className={`rd-muted${hideUnless(
+            t("reportPanels.mergeByGroup"))}`} role="note">
             {t("reportPanels.mergeFlattenStamp")}
           </p>
         </>
@@ -237,7 +259,10 @@ export function TableSemanticsPanel({ value, bandKey, element,
           })} />
       </label>
       {(carry.pageTotal || carry.broughtForward) && (
-        <div className="rd-row">
+        <div className={`rd-row${hideUnless(
+          t("reportPanels.carryPageTotal"),
+          t("reportPanels.carryBrought"),
+          t("reportPanels.carryColumns"))}`}>
           <span>{t("reportPanels.carryColumns")}</span>
           <Select size="small" className="rd-grow" mode="multiple"
             disabled={locked}
@@ -250,7 +275,10 @@ export function TableSemanticsPanel({ value, bandKey, element,
         </div>
       )}
       {/* Per-column token + conditional */}
-      <div className="rd-row">
+      <div className={`rd-row${hideUnless(
+        t("reportPanels.semanticsColumn"),
+        t("reportPanels.conditionalStyle"),
+        t("reportPanels.tokenPolicy"))}`}>
         <span>{t("reportPanels.semanticsColumn")}</span>
         <Select size="small" className="rd-grow" disabled={locked}
           aria-label={t("reportPanels.semanticsColumn")}
@@ -261,7 +289,8 @@ export function TableSemanticsPanel({ value, bandKey, element,
       </div>
       {column && (
         <>
-          <div className="rd-row">
+          <div className={`rd-row${hideUnless(
+            t("reportPanels.tokenPolicy"))}`}>
             <span>{t("reportPanels.tokenPolicy")}</span>
             <Select size="small" className="rd-grow"
               disabled={locked} allowClear
@@ -279,13 +308,32 @@ export function TableSemanticsPanel({ value, bandKey, element,
               onChange={(tokenPolicy?: TokenPolicy) =>
                 patchColumn({ tokenPolicy })} />
           </div>
-          <label className="rd-switch-row">
+          <label className={`rd-switch-row${hideUnless(
+            t("reportPanels.conditionalStyle"))}`}>
             <span>{t("reportPanels.conditionalStyle")}</span>
             <Switch size="small" disabled={locked}
               aria-label={t("reportPanels.conditionalStyle")}
               checked={rules.length > 0}
               onChange={(on) => on ? addRule() : setRules([])} />
           </label>
+          {rules.length === 0 && (
+            <div className={`rd-cond-presets${hideUnless(
+              t("reportPanels.conditionalStyle"))}`}
+              role="group"
+              aria-label={t("reportPanels.conditionalStyle")}>
+              {COND_COLORS.slice(0, 3).map((preset) => (
+                <button key={preset.value} type="button"
+                  className="rd-cond-preset" disabled={locked}
+                  aria-label={t(preset.labelKey)}
+                  onClick={() => addRule(preset.value)}>
+                  <span className="rd-cond-swatch" style={{
+                    background: preset.value.split("|")[0]
+                      || preset.value.split("|")[1] }} />
+                  {t(preset.labelKey)}
+                </button>
+              ))}
+            </div>
+          )}
           {rules.map((rule, index) => {
             const expr = rule.expression;
             const field = expr.args?.[0]?.ref ?? column.key;
@@ -297,7 +345,8 @@ export function TableSemanticsPanel({ value, bandKey, element,
             const setStyle = (style: ConditionalStyle["style"]) =>
               patchRule(index, { style });
             return (
-              <div key={index} className="rd-cond-rule">
+              <div key={index} className={`rd-cond-rule${
+                hideUnless(t("reportPanels.conditionalStyle"))}`}>
                 <div className="rd-cond-rule-head">
                   <span>{t("reportPanels.conditionalRuleN",
                     [index + 1])}</span>
@@ -366,16 +415,8 @@ export function TableSemanticsPanel({ value, bandKey, element,
                     placeholder={t("reportPanels.conditionalColor")}
                     options={COND_COLORS.map((c) => ({
                       value: c.value, label: t(c.labelKey) }))}
-                    onChange={(pair) => {
-                      const [bg, fg, bold] = pair.split("|");
-                      // R4-01: omit the empty side instead of
-                      // authoring explicit undefined keys.
-                      setStyle({
-                        ...(bg ? { backgroundColor: bg } : {}),
-                        ...(fg ? { color: fg } : {}),
-                        bold: bold === "1",
-                      });
-                    }} />
+                    onChange={(pair) =>
+                      setStyle(styleFromPreset(pair))} />
                   <label className="rd-switch-row">
                     <span>{t("reportPanels.conditionalBold")}</span>
                     <Switch size="small" disabled={locked}
@@ -434,12 +475,16 @@ export function TableSemanticsPanel({ value, bandKey, element,
           })}
           {rules.length > 0 && rules.length < 6 && (
             <Button size="small" disabled={locked}
-              onClick={addRule}>
+              className={hideUnless(
+                t("reportPanels.conditionalStyle")).trim()
+                || undefined}
+              onClick={() => addRule()}>
               {t("reportPanels.conditionalAddRule")}
             </Button>
           )}
           {rules.length > 0 && (
-            <p className="rd-muted" role="note">
+            <p className={`rd-muted${hideUnless(
+              t("reportPanels.conditionalStyle"))}`} role="note">
               {t("reportPanels.conditionalHint", [
                 fields.find((f) => f.key
                   === rules[0].expression.args?.[0]?.ref)?.label
