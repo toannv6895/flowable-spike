@@ -75,7 +75,8 @@ import { TableWizard } from "./TableWizard";
 import { TableSemanticsPanel } from "./TableSemanticsPanel";
 import PagelessViewer from "./PagelessViewer";
 import { StyleBookmarkPanel } from "./StyleBookmarkPanel";
-import { PropSection } from "./PropSection";
+import { PropSection, PROP_ADVANCED_REQUEST_EVENT }
+  from "./PropSection";
 import {
   TEXT_BEARING_TYPES, displaySectionApplies, frameSectionApplies,
   isSystemField, propSearchMatches, styleBookmarkApplies,
@@ -417,6 +418,15 @@ export default function ReportDesigner({
   // R6: Basic/Advanced toggle beside search (Active), Basic
   // sections open (Bold); order never changes between modes.
   const [propMode, setPropMode] = useState<PropMode>("basic");
+  // I6 S10: folded advanced summary click in Basic switches
+  // the panel to Advanced (the section opens itself).
+  useEffect(() => {
+    const onRequest = () => setPropMode("advanced");
+    window.addEventListener(
+      PROP_ADVANCED_REQUEST_EVENT, onRequest);
+    return () => window.removeEventListener(
+      PROP_ADVANCED_REQUEST_EVENT, onRequest);
+  }, []);
   const propSelectionKey = selection.length > 1
     ? `multi:${selection.map((r) => r.elementKey).join(",")}`
     : selection[0]
@@ -454,7 +464,7 @@ export default function ReportDesigner({
   const [showErrors, setShowErrors] = useState(false);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [tableLevel, setTableLevel] = useState<
-    "table" | "column" | "headerFooter">("table");
+    "table" | "column" | "headerFooter" | "none">("table");
   const [tableColumnKey, setTableColumnKey] = useState<string | null>(
     null);
   useLocale();
@@ -1182,8 +1192,12 @@ export default function ReportDesigner({
         const literal = element.expression?.kind === "LITERAL"
           ? element.expression.value : undefined;
         return (
-          <span className={`rd-image-fit fit-${(element.image?.fit
-            ?? "CONTAIN").toLowerCase()}`}
+          <span className={`rd-image-fit fit-${(
+            element.image?.sizing === "STRETCH" ? "fill"
+            : element.image?.sizing === "CLIP" ? "clip"
+            : element.image?.sizing ? "contain"
+            : (element.image?.fit ?? "CONTAIN")
+              .toLowerCase())}`}
             role="img"
             aria-label={element.image?.altText
               || t('reportDesigner.imagePlaceholder')}
@@ -2859,6 +2873,45 @@ export default function ReportDesigner({
           </Button>
         </div>
       </details>
+      <div className="rd-group-title rd-group-title-row">
+        <span>{t('reportDesigner.parametersCount', [(value.parameters ?? []).length])}</span>
+        <Button size="small" aria-label={t('reportDesigner.addParameter')}
+          icon={<PlusOutlined aria-hidden />} disabled={locked}
+          onClick={() => setParamDraft({
+            key: `tham_so_${(value.parameters ?? []).length + 1}`,
+            label: "", type: "STRING", required: false,
+          })}>
+          {t('reportDesigner.addParameter')}
+        </Button>
+      </div>
+      {(value.parameters ?? []).length === 0 ? (
+        <p className="rd-muted">{t('reportDesigner.noParameters')}</p>
+      ) : (value.parameters ?? []).map((param) => (
+        <div key={param.key} className="rd-field rd-param-row">
+          <span className="rd-field-name" title={param.label}>
+            {param.label}{param.required ? " *" : ""}
+          </span>
+          <span className="rd-field-type">
+            {PARAM_TYPE_LABEL[param.type] ?? param.type}
+          </span>
+          <Tooltip title={t('reportDesigner.editParameter')}>
+            <Button type="text" size="small"
+              aria-label={`${t('reportDesigner.editParameter')} ${param.label}`}
+              icon={<EditOutlined aria-hidden />} disabled={locked}
+              onClick={() => setParamDraft({ ...param })} />
+          </Tooltip>
+          <Tooltip title={t('reportDesigner.deleteParameter')}>
+            <Button type="text" size="small" danger
+              aria-label={`${t('reportDesigner.deleteParameter')} ${param.label}`}
+              icon={<DeleteOutlined aria-hidden />} disabled={locked}
+              onClick={() => emit({
+                ...value,
+                parameters: (value.parameters ?? [])
+                  .filter((p) => p.key !== param.key),
+              })} />
+          </Tooltip>
+        </div>
+      ))}
       <div className="rd-sample-box">
         <div className="rd-group-title rd-group-title-row">
           <span>{t('reportDesigner.sampleData')}</span>
@@ -2938,45 +2991,6 @@ export default function ReportDesigner({
           )}
         </div>
       </div>
-      <div className="rd-group-title rd-group-title-row">
-        <span>{t('reportDesigner.parametersCount', [(value.parameters ?? []).length])}</span>
-        <Tooltip title={t('reportDesigner.addParameter')}>
-          <Button type="text" size="small" aria-label={t('reportDesigner.addParameter')}
-            icon={<PlusOutlined aria-hidden />} disabled={locked}
-            onClick={() => setParamDraft({
-              key: `tham_so_${(value.parameters ?? []).length + 1}`,
-              label: "", type: "STRING", required: false,
-            })} />
-        </Tooltip>
-      </div>
-      {(value.parameters ?? []).length === 0 ? (
-        <p className="rd-muted">{t('reportDesigner.noParameters')}</p>
-      ) : (value.parameters ?? []).map((param) => (
-        <div key={param.key} className="rd-field rd-param-row">
-          <span className="rd-field-name" title={param.label}>
-            {param.label}{param.required ? " *" : ""}
-          </span>
-          <span className="rd-field-type">
-            {PARAM_TYPE_LABEL[param.type] ?? param.type}
-          </span>
-          <Tooltip title={t('reportDesigner.editParameter')}>
-            <Button type="text" size="small"
-              aria-label={`${t('reportDesigner.editParameter')} ${param.label}`}
-              icon={<EditOutlined aria-hidden />} disabled={locked}
-              onClick={() => setParamDraft({ ...param })} />
-          </Tooltip>
-          <Tooltip title={t('reportDesigner.deleteParameter')}>
-            <Button type="text" size="small" danger
-              aria-label={`${t('reportDesigner.deleteParameter')} ${param.label}`}
-              icon={<DeleteOutlined aria-hidden />} disabled={locked}
-              onClick={() => emit({
-                ...value,
-                parameters: (value.parameters ?? [])
-                  .filter((p) => p.key !== param.key),
-              })} />
-          </Tooltip>
-        </div>
-      ))}
       {(value.variables ?? []).length > 0 && (
         <>
           <div className="rd-group-title">{t('reportDesigner.totalVariables')}</div>
@@ -4226,7 +4240,11 @@ export default function ReportDesigner({
         data-ui-gate-prop-field-type={gate?.fieldType}
         data-ui-gate-prop-format-kind={gate?.formatKind}>
         <span data-ui-gate-prop-label={gate ? "" : undefined}>
-          {gate?.changed && (
+          {gate?.menu?.bound ? (
+            <i className="rd-bound-dot" aria-hidden
+              data-bound-dot=""
+              title={t('reportDesigner.propBound')} />
+          ) : gate?.changed && (
             <i className="rd-prop-marker" aria-hidden
               data-ui-gate-prop-marker="" />
           )}
@@ -4301,6 +4319,7 @@ export default function ReportDesigner({
       {expressionLabel(value, expr)}
     </span>
   ), undefined, { id: `data.expr-${label}`, expression: !!expr,
+    changed: !!expr,
     menu: { bound: !!expr,
       onExpression: () => setExprTarget({
         title: t('reportDesigner.editExpressionFor',
@@ -4907,43 +4926,11 @@ export default function ReportDesigner({
               };
               return (
               <>
-                {/* Minor vòng6: column chips were hidden inside
-                    the closed Cột section, so the level switch
-                    read as missing. The chip strip stays visible
-                    above the accordion; picking a chip opens the
-                    column level. */}
-                {(!searching || propSearchMatches(
-                  `${t("reportTable.levelColumn")} `
-                  + columns.map((c) => c.label).join(" "),
-                  propQuery)) && (
-                <div className="rd-column-picker rd-column-picker-strip"
-                  role="listbox" aria-label={t("reportTable.columns")}>
-                  {columns.map((col, i) => (
-                    <button key={col.key} type="button" role="option"
-                      aria-selected={i === selectedIndex}
-                      disabled={locked}
-                      className={`rd-column-chip${i === selectedIndex ? " active" : ""}${col.visible === false ? " hidden-col" : ""}`}
-                      title={`${col.label} · ${Math.round(
-                        col.preferredWidth?.value
-                        ?? col.width.value)} mm`}
-                      onClick={() => {
-                        setTableColumnKey(col.key);
-                        setTableLevel("column");
-                      }}>
-                      <span className="rd-column-index">{i + 1}</span>
-                      <span className="rd-column-chip-label">
-                        {col.label}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-                )}
                 <PropSection id="table-level-table" sub
                   searching={searching} query={propQuery} mode={propMode}
                   open={tableLevel === "table"}
-                  onOpenChange={(open) => {
-                    if (open) setTableLevel("table");
-                  }}
+                  onOpenChange={(open) =>
+                    setTableLevel(open ? "table" : "none")}
                   title={t("reportTable.levelTable")}>
                 <div className="rd-inline rd-prop-actions">
                   <Button size="small" disabled={locked}
@@ -5316,6 +5303,7 @@ export default function ReportDesigner({
                   searching={searching} query={propQuery} mode={propMode}
                   open={tableLevel === "column"}
                   onOpenChange={(open) => {
+                    if (!open) setTableLevel("none");
                     if (open) {
                       setTableLevel("column");
                       // R9: make the level switch visible —
@@ -5326,6 +5314,36 @@ export default function ReportDesigner({
                     }
                   }}
                   title={`${t("reportTable.levelColumn")} (${columns.length})`}>
+                {/* I6 table disclosure: chips live inside the Cột
+                    level so the default panel stays inside the
+                    control gate; the Cột (n) summary is in view
+                    and one click opens this picker. */}
+                {(!searching || propSearchMatches(
+                  `${t("reportTable.levelColumn")} `
+                  + columns.map((c) => c.label).join(" "),
+                  propQuery)) && (
+                <div className="rd-column-picker rd-column-picker-strip"
+                  role="listbox" aria-label={t("reportTable.columns")}>
+                  {columns.map((col, i) => (
+                    <button key={col.key} type="button" role="option"
+                      aria-selected={i === selectedIndex}
+                      disabled={locked}
+                      className={`rd-column-chip${i === selectedIndex ? " active" : ""}${col.visible === false ? " hidden-col" : ""}`}
+                      title={`${col.label} · ${Math.round(
+                        col.preferredWidth?.value
+                        ?? col.width.value)} mm`}
+                      onClick={() => {
+                        setTableColumnKey(col.key);
+                        setTableLevel("column");
+                      }}>
+                      <span className="rd-column-index">{i + 1}</span>
+                      <span className="rd-column-chip-label">
+                        {col.label}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+                )}
                 <div className="rd-column-head">
                   <Input size="small" value={selected.label}
                     disabled={locked}
@@ -5776,9 +5794,8 @@ export default function ReportDesigner({
                 <PropSection id="table-level-header-footer" sub
                   searching={searching} query={propQuery} mode={propMode}
                   open={tableLevel === "headerFooter"}
-                  onOpenChange={(open) => {
-                    if (open) setTableLevel("headerFooter");
-                  }}
+                  onOpenChange={(open) => setTableLevel(
+                    open ? "headerFooter" : "none")}
                   title={t("reportTable.levelHeaderFooter")}>
                 <div className="rd-group-title">
                   {t("reportTable.header")}
@@ -6063,33 +6080,6 @@ export default function ReportDesigner({
                 && expressionRow(t('reportDesigner.data'),
                   primary.expression,
                   (expr) => patchPrimary({ expression: expr }))}
-              {propRow(t('reportDesigner.imageFit'), (
-                <Segmented size="small" block disabled={locked}
-                  aria-label={t('reportDesigner.imageFit')}
-                  value={primary.image?.fit ?? "CONTAIN"}
-                  onChange={(fit) => patchPrimary({
-                    image: { ...primary.image,
-                      fit: fit as "CONTAIN" | "FILL" | "CLIP" },
-                  })}
-                  options={[
-                    { value: "CONTAIN",
-                      label: t('reportDesigner.imageFitContain') },
-                    { value: "FILL",
-                      label: t('reportDesigner.imageFitFill') },
-                    { value: "CLIP",
-                      label: t('reportDesigner.imageFitClip') },
-                  ]} />
-              ))}
-              {propRow(t('reportDesigner.imageKeepRatio'), (
-                <Switch size="small" disabled={locked}
-                  aria-label={t('reportDesigner.imageKeepRatio')}
-                  checked={(primary.image?.fit ?? "CONTAIN")
-                    === "CONTAIN"}
-                  onChange={(keep) => patchPrimary({
-                    image: { ...primary.image,
-                      fit: keep ? "CONTAIN" : "FILL" },
-                  })} />
-              ))}
             </>)}
             {primary.type === "IMAGE" && !primary.expression && (
               <label className="rd-row">
@@ -6141,49 +6131,6 @@ export default function ReportDesigner({
                     ]}
                     onChange={(sizing) => patchPrimary({
                       image: { ...primary.image, sizing },
-                    })} />
-                ))}
-                <label className="rd-switch-row">
-                  <span>{t('reportDesigner.imageKeepRatio')}</span>
-                  <Switch size="small" disabled={locked}
-                    aria-label={t('reportDesigner.imageKeepRatio')}
-                    title={t('reportDesigner.imageKeepRatio')}
-                    checked={primary.image?.sizing !== "STRETCH"}
-                    onChange={(keep) => patchPrimary({
-                      image: { ...primary.image,
-                        sizing: keep ? "FIT_PROPORTIONAL" : "STRETCH" },
-                    })} />
-                </label>
-                {propRow(t('reportDesigner.imageAlignH'), (
-                  <Select size="small" className="rd-grow" disabled={locked}
-                    aria-label={t('reportDesigner.imageAlignH')}
-                    value={primary.image?.alignH ?? "CENTER"}
-                    options={[
-                      { value: "LEFT",
-                        label: t('reportDesigner.imageAlignLeft') },
-                      { value: "CENTER",
-                        label: t('reportDesigner.imageAlignCenter') },
-                      { value: "RIGHT",
-                        label: t('reportDesigner.imageAlignRight') },
-                    ]}
-                    onChange={(alignH) => patchPrimary({
-                      image: { ...primary.image, alignH },
-                    })} />
-                ))}
-                {propRow(t('reportDesigner.imageAlignV'), (
-                  <Select size="small" className="rd-grow" disabled={locked}
-                    aria-label={t('reportDesigner.imageAlignV')}
-                    value={primary.image?.alignV ?? "MIDDLE"}
-                    options={[
-                      { value: "TOP",
-                        label: t('reportDesigner.imageAlignTop') },
-                      { value: "MIDDLE",
-                        label: t('reportDesigner.imageAlignMiddle') },
-                      { value: "BOTTOM",
-                        label: t('reportDesigner.imageAlignBottom') },
-                    ]}
-                    onChange={(alignV) => patchPrimary({
-                      image: { ...primary.image, alignV },
                     })} />
                 ))}
               </>
@@ -7330,7 +7277,40 @@ export default function ReportDesigner({
             checked={primaryStyle?.border ?? false}
             onChange={(border) => patchStyle({ border })} />
         ))}
-        {primary.type === "IMAGE" && propRow(
+        {primary.type === "IMAGE" && (<>
+                {propRow(t('reportDesigner.imageAlignH'), (
+                  <Select size="small" className="rd-grow" disabled={locked}
+                    aria-label={t('reportDesigner.imageAlignH')}
+                    value={primary.image?.alignH ?? "CENTER"}
+                    options={[
+                      { value: "LEFT",
+                        label: t('reportDesigner.imageAlignLeft') },
+                      { value: "CENTER",
+                        label: t('reportDesigner.imageAlignCenter') },
+                      { value: "RIGHT",
+                        label: t('reportDesigner.imageAlignRight') },
+                    ]}
+                    onChange={(alignH) => patchPrimary({
+                      image: { ...primary.image, alignH },
+                    })} />
+                ))}
+                {propRow(t('reportDesigner.imageAlignV'), (
+                  <Select size="small" className="rd-grow" disabled={locked}
+                    aria-label={t('reportDesigner.imageAlignV')}
+                    value={primary.image?.alignV ?? "MIDDLE"}
+                    options={[
+                      { value: "TOP",
+                        label: t('reportDesigner.imageAlignTop') },
+                      { value: "MIDDLE",
+                        label: t('reportDesigner.imageAlignMiddle') },
+                      { value: "BOTTOM",
+                        label: t('reportDesigner.imageAlignBottom') },
+                    ]}
+                    onChange={(alignV) => patchPrimary({
+                      image: { ...primary.image, alignV },
+                    })} />
+                ))}
+        {propRow(
           t('reportDesigner.imageAlt'), (
           <Input size="small" className="rd-grow" disabled={locked}
             aria-label={t('reportDesigner.imageAlt')}
@@ -7340,6 +7320,7 @@ export default function ReportDesigner({
                 altText: e.target.value || undefined },
             })} />
         ))}
+        </>)}
       </PropSection>
       )}
       {(!searching || propSearchMatches(
@@ -7960,6 +7941,46 @@ export default function ReportDesigner({
                   checked={Boolean(paramValues[param.key])}
                   onChange={(v) => setParamValues(
                     (s) => ({ ...s, [param.key]: v }))} />
+              ) : param.type === "IMAGE_REF"
+                || String(paramValues[param.key] ?? "")
+                  .startsWith("data:image/") ? (
+                <span className="rd-param-image">
+                  {String(paramValues[param.key] ?? "")
+                    .startsWith("data:image/") ? (<>
+                    <img alt={param.label}
+                      src={String(paramValues[param.key])} />
+                    <span>{t('reportDesigner.paramImageSet')}</span>
+                    <Button size="small" type="text" danger
+                      aria-label={t(
+                        'reportDesigner.paramImageClear')}
+                      onClick={() => setParamValues(
+                        (s) => ({ ...s, [param.key]: "" }))}>
+                      {t('reportDesigner.paramImageClear')}
+                    </Button>
+                  </>) : (
+                    <label className="rd-file-btn">
+                      <UploadOutlined aria-hidden />
+                      {t('reportDesigner.uploadLogo')}
+                      <input type="file" className="rd-file-input"
+                        aria-label={param.label}
+                        accept="image/png,image/jpeg,image/gif"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          const reader = new FileReader();
+                          reader.onload = () => {
+                            if (typeof reader.result
+                                === "string") {
+                              setParamValues((s) => ({
+                                ...s,
+                                [param.key]: reader.result }));
+                            }
+                          };
+                          reader.readAsDataURL(file);
+                        }} />
+                    </label>
+                  )}
+                </span>
               ) : (
                 <Input size="small" aria-label={param.label}
                   type={param.type === "NUMBER" || param.type === "MONEY"
@@ -8265,7 +8286,7 @@ export default function ReportDesigner({
         "nen background mau nen"],
       [t('reportDesigner.chartAxis'), ["CHART"]],
       [t('reportDesigner.chartLabelsColors'), ["CHART"]],
-      [t('reportDesigner.imageFit'), ["IMAGE"]],
+      [t('reportDesigner.imageSizing'), ["IMAGE"]],
       [t('reportDesigner.imageAlt'), ["IMAGE"]],
       [t('reportDesigner.amountWordsField'), ["SPI"]],
       [t('reportDesigner.addComputedColumn'), ["TABLE"]],
@@ -8901,6 +8922,30 @@ export default function ReportDesigner({
             </label>
             <label className="rd-row">
               <span>{t('reportDesigner.defaultValue')}</span>
+              {paramDraft.type === "IMAGE_REF"
+                || String(paramDraft.defaultValue ?? "")
+                  .startsWith("data:image/") ? (
+                <span className="rd-param-image">
+                  {String(paramDraft.defaultValue ?? "")
+                    .startsWith("data:image/") ? (<>
+                    <img alt={paramDraft.label}
+                      src={String(paramDraft.defaultValue)} />
+                    <span>{t('reportDesigner.paramImageSet')}</span>
+                    <Button size="small" type="text" danger
+                      aria-label={t(
+                        'reportDesigner.paramImageClear')}
+                      onClick={() => setParamDraft({
+                        ...paramDraft,
+                        defaultValue: undefined })}>
+                      {t('reportDesigner.paramImageClear')}
+                    </Button>
+                  </>) : (
+                    <span className="rd-muted">
+                      {t('reportDesigner.uploadLogo')}
+                    </span>
+                  )}
+                </span>
+              ) : (
               <Input size="small"
                 value={paramDraft.defaultValue == null
                   ? "" : String(paramDraft.defaultValue)}
@@ -8908,6 +8953,7 @@ export default function ReportDesigner({
                   ...paramDraft,
                   defaultValue: e.target.value || undefined,
                 })} />
+              )}
             </label>
             {paramDraftDefaultInvalid && (
               <p className="rd-param-missing" role="alert">

@@ -7,6 +7,10 @@ import {
  *  panel cannot phình to 14-17 controls by stacking folds.
  *  Basic/content and controlled table levels are exempt. */
 export const PROP_SECTION_OPEN_EVENT = "rd-prop-section-open";
+/** I6 S10: clicking a folded advanced summary in Basic asks
+ *  the panel to switch to Advanced; the section opens itself. */
+export const PROP_ADVANCED_REQUEST_EVENT =
+  "rd-prop-advanced-request";
 import { propSearchMatches, propSection, sectionVisibleInMode,
   type PropMode }
   from "./propertiesRegistry";
@@ -51,7 +55,7 @@ export function PropSection({
   const def = propSection(id);
   const [open, setOpen] = useState(def.defaultOpen);
   const shown = searching ? true : controlledOpen ?? open;
-  const modeHidden = !sectionVisibleInMode(
+  const foldedBasic = !sectionVisibleInMode(
     def.tier, mode, !!searching);
   const ref = useRef<HTMLDetailsElement>(null);
 
@@ -98,16 +102,15 @@ export function PropSection({
     root.hidden = !any;
   });
 
-  if (modeHidden) return null;
   return (
     <details
       ref={ref}
-      className={`rd-prop-section rd-prop-fold${sub ? " rd-prop-sub" : ""}`}
+      className={`rd-prop-section rd-prop-fold${sub ? " rd-prop-sub" : ""}${foldedBasic ? " rd-prop-folded-basic" : ""}`}
       data-ui-gate-prop-section={id}
       data-prop-tier={def.tier}
-      open={shown}
+      open={foldedBasic ? false : shown}
       onToggle={(e) => {
-        if (searching) return;
+        if (searching || foldedBasic) return;
         if (controlledOpen !== undefined) {
           onOpenChange?.(e.currentTarget.open);
         } else {
@@ -121,11 +124,22 @@ export function PropSection({
       }}>
       <summary
         className="rd-group-title rd-prop-summary"
-        data-ui-gate-prop-section-heading="">
+        data-ui-gate-prop-section-heading=""
+        onClick={(e) => {
+          if (!foldedBasic) return;
+          e.preventDefault();
+          setOpen(true);
+          window.dispatchEvent(new CustomEvent(
+            PROP_SECTION_OPEN_EVENT, { detail: id }));
+          window.dispatchEvent(new CustomEvent(
+            PROP_ADVANCED_REQUEST_EVENT, { detail: id }));
+        }}>
         <span className="rd-prop-summary-title">{title}</span>
         {extra}
       </summary>
-      <div className="rd-prop-fold-body">{children}</div>
+      <div className="rd-prop-fold-body">
+        {foldedBasic ? null : children}
+      </div>
     </details>
   );
 }

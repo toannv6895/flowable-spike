@@ -17,9 +17,11 @@ export type PropContext =
 
 export type PropTier = "basic" | "advanced";
 
-/** R6 properties model (Bold Basic + Active toggle): Basic mode
- *  shows only basic-tier sections, Advanced shows every section
- *  in the same stable order; search spans both modes. */
+/** R6 Basic/Advanced toggle + I6 S10: in Basic mode an
+ *  advanced section body is not shown, but its folded summary
+ *  stays visible (disclosure + panel fill, summaries are not
+ *  counted controls); clicking it switches to Advanced and
+ *  opens that section. Search spans both modes. */
 export type PropMode = "basic" | "advanced";
 
 export function sectionVisibleInMode(
@@ -69,7 +71,7 @@ export const PROP_SECTIONS: PropSectionDef[] = [
   { id: "advanced", tier: "advanced", defaultOpen: false, contexts: ["leaf", "table"] },
   // Table sub-sections inside Content.
   { id: "table-style", tier: "advanced", defaultOpen: false, contexts: ["table"] },
-  { id: "table-structure", tier: "basic", defaultOpen: true, contexts: ["table"] },
+  { id: "table-structure", tier: "basic", defaultOpen: false, contexts: ["table"] },
   { id: "table-rows", tier: "advanced", defaultOpen: false, contexts: ["table"] },
   // Table levels are sections in the same model (UX28-14):
   // Bảng/Cột/Đầu·chân accordion, one open at a time, instead of
@@ -112,6 +114,25 @@ export const PROP_CONTROL_BUDGET: Record<PropContext, number> = {
   multi: 8,
 };
 
+/**
+ * Architect thước panelControls (chốt vòng 2, I6 mục 5):
+ * đếm mọi control THẤY mặc định (rect-visible, opacity > 0)
+ * trong panel Thuộc tính ở Basic, GỒM ô tìm kiếm + toggle
+ * Cơ bản/Nâng cao (mỗi cái tính 1). LOẠI khỏi thước, ghi rõ:
+ * (a) affordance ⋯ opacity-0 (chỉ hiện hover/focus/bound),
+ * (b) nút khung của panel: Thao tác phần tử + Phím tắt,
+ * (c) summary tiêu đề section (disclosure, không phải field).
+ * Cổng = trung vị 4 mẫu +20% (I1/I3). Mọi báo cáo QA vòng sau
+ * đo theo thước này; thước R4 cũ (cộng a+b) chỉ để đối chiếu.
+ */
+export const PANEL_CONTROL_GATE = {
+  report: 8.4, text: 11.4, table: 7.8, chart: 7.8, image: 7.8,
+} as const;
+export const PANEL_CONTROL_MEASURE =
+  "visible-default incl search+toggle; excl opacity-0 "
+  + "affordance, frame buttons (element actions/shortcuts), "
+  + "section summaries";
+
 /** Toolbar visible-button budget per selection (UX28-02). */
 export const TOOLBAR_BUTTON_BUDGET = 12;
 
@@ -139,8 +160,7 @@ export const PROPERTY_OWNERS: { key: string; owner: string }[] = [
   { key: "table.addTotal", owner: "table-level-table" },
   { key: "element.printWhen", owner: "advanced" },
   { key: "image.sizing", owner: "content" },
-  { key: "image.keepRatio", owner: "content" },
-  { key: "image.alignInFrame", owner: "content" },
+  { key: "image.alignInFrame", owner: "frame" },
   { key: "image.altText", owner: "advanced" },
 ];
 
