@@ -267,6 +267,23 @@ public class AppPackageService implements AppPackages {
         this.reportDefinitions = reportDefinitions;
     }
 
+    private ReportDesignModelGuard reportGuard;
+
+    @org.springframework.beans.factory.annotation.Autowired(
+            required = false)
+    void setReportGuard(ReportDesignModelGuard reportGuard) {
+        this.reportGuard = reportGuard;
+    }
+
+    /** Fail-closed: no guard bean, no report save path. */
+    private ReportDesignModelGuard requireReportGuard() {
+        if (reportGuard == null) {
+            throw new DesignException(ErrorCodes.INVALID, 400,
+                    "Report designer chưa sẵn sàng");
+        }
+        return reportGuard;
+    }
+
     private ReportDefinitionPort reportService() {
         var service = reportDefinitions == null ? null
                 : reportDefinitions.getIfAvailable();
@@ -841,6 +858,17 @@ public class AppPackageService implements AppPackages {
             if (gate != null) {
                 gate.accept(new ImportTarget(targetWorkspace,
                         archive.appKey(), existingApp.isPresent()));
+            }
+            // Vòng 9: report snapshots pass the parameter-default
+            // gate before anything mutates (workspace/app/registry
+            // rows land below), so a mistyped default cannot be
+            // imported into the catalog and only fail at deploy.
+            for (AppPackageArchive.ArchiveModel model
+                    : archive.models()) {
+                if (ModelTypes.REPORT.equals(model.type())) {
+                    requireReportGuard().requireValidDefinition(
+                            model.snapshot());
+                }
             }
             Instant now = Instant.now();
             if (workspaces
@@ -1553,6 +1581,12 @@ public class AppPackageService implements AppPackages {
                         deployed.engineDeploymentId());
             }
             case ModelTypes.REPORT -> {
+                // Vòng 9: deploy/rollback/compensate/template
+                // publish share this seam; the parameter-default
+                // gate runs before the draft store so the failure
+                // carries REPORT_PARAMETER_DEFAULT, sanitized.
+                requireReportGuard().requireValidDefinition(
+                        snapshot);
                 @SuppressWarnings("unchecked")
                 java.util.Map<String, Object> definition =
                         objectMapper.convertValue(snapshot,

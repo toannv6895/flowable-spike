@@ -19,6 +19,20 @@ public interface ReportDefinitionPort {
                          Set<String> groups,
                          Map<String, Object> definition);
 
+    /**
+     * Declared parameter-default errors only (code
+     * {@code REPORT_PARAMETER_DEFAULT}, messages never echo the
+     * raw value). Save paths that store a report definition
+     * outside the report store — the design-model registry
+     * content, app-package import/deploy snapshots — run this
+     * before persisting so a mistyped default cannot slip in
+     * through a side door while validate/draft/render refuse
+     * it. Narrow by design: an incomplete draft (no source,
+     * wide table) is not judged here.
+     */
+    List<ReportValidationError> parameterDefaultErrors(
+            Map<String, Object> definition);
+
     int publishVersion(String tenant, String user,
                        Set<String> groups, String reportKey);
 

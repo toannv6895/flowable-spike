@@ -10,6 +10,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import com.example.spike.report.api.ReportValidationError;
+
 /**
  * Parameter policy for one render: only parameters the definition
  * declares may be supplied, values are scalar and coerced by the
@@ -182,6 +184,81 @@ public final class ReportParameterPolicy {
         } catch (RuntimeException e) {
             return false;
         }
+    }
+
+    /** Stable code for a declared default that does not match its type. */
+    public static final String DEFAULT_ERROR_CODE =
+            "REPORT_PARAMETER_DEFAULT";
+
+    /**
+     * Declared-default gate for every save path (vòng 9): the
+     * design-model registry stores the report definition as model
+     * content, so a direct {@code POST /api/design/models} used to
+     * persist a NUMBER parameter defaulting to {@code "abc-sai"}
+     * and bump the model version even though validate/draft/
+     * render all refuse it. This is the narrow, draft-safe slice
+     * of definition validation those save paths must run before
+     * anything persists: only parameter defaults (plus the shape
+     * needed to judge them) — a no-source or wide-table draft
+     * still saves, exactly as the designer allows.
+     *
+     * <p>Fail-closed on shape: {@code parameters} present but not
+     * a list, a non-object entry, an unknown declared type
+     * carrying a default, or a non-scalar default all refuse,
+     * because none of them can be proven to match the declared
+     * type. ENUM defaults must come from the declared options
+     * (empty means unset). Messages never echo the raw value;
+     * the path carries only a well-formed parameter key.
+     */
+    public static List<ReportValidationError> declaredDefaultErrors(
+            Map<String, Object> definition) {
+        List<ReportValidationError> errors = new ArrayList<>();
+        if (definition == null) {
+            errors.add(defaultError("$.parameters"));
+            return errors;
+        }
+        Object raw = definition.get("parameters");
+        if (raw == null) {
+            return errors;
+        }
+        if (!(raw instanceof List<?> parameters)) {
+            errors.add(defaultError("$.parameters"));
+            return errors;
+        }
+        for (Object item : parameters) {
+            if (!(item instanceof Map<?, ?>)) {
+                errors.add(defaultError("$.parameters"));
+                continue;
+            }
+            @SuppressWarnings("unchecked")
+            Map<String, Object> param = (Map<String, Object>) item;
+            Object defaultValue = param.get("defaultValue");
+            if (defaultValue == null) {
+                continue;
+            }
+            String type = String.valueOf(param.get("type"));
+            String key = String.valueOf(param.get("key"));
+            String path = "$.parameters"
+                    + (key.matches("[A-Za-z][A-Za-z0-9_]{0,63}")
+                            ? "." + key : "");
+            if (!TYPES.contains(type)) {
+                errors.add(defaultError(path));
+            } else if ("ENUM".equals(type)) {
+                if (!"".equals(defaultValue)
+                        && !validDeclaredValue(param, defaultValue)) {
+                    errors.add(defaultError(path));
+                }
+            } else if (!validDeclaredValue(param, defaultValue)) {
+                errors.add(defaultError(path));
+            }
+        }
+        return errors;
+    }
+
+    private static ReportValidationError defaultError(String path) {
+        return new ReportValidationError(DEFAULT_ERROR_CODE, path,
+                "Giá trị mặc định của tham số không đúng "
+                        + "kiểu đã chọn");
     }
 
     /** Query comparison value: decimals/dates as exact strings. */

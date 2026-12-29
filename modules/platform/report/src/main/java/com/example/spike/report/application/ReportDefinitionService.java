@@ -17,6 +17,7 @@ import com.example.spike.report.domain.ReportAclPolicy;
 import com.example.spike.report.domain.ReportContentHash;
 import com.example.spike.report.domain.ReportDefinitionValidator;
 import com.example.spike.report.domain.ReportFlowLayout;
+import com.example.spike.report.domain.ReportParameterPolicy;
 
 /**
  * Draft/published lifecycle and per-report ACL administration for
@@ -210,6 +211,13 @@ public class ReportDefinitionService implements ReportDefinitionPort {
                                 entry.subjectType(), entry.subjectId(),
                                 entry.action(), entry.effect()))
                         .toList());
+    }
+
+    @Override
+    public List<ReportValidationError> parameterDefaultErrors(
+            Map<String, Object> definition) {
+        return ReportParameterPolicy
+                .declaredDefaultErrors(definition);
     }
 
     @Override

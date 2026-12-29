@@ -44,7 +44,7 @@ import {
   CHART_SERIES_COLORS, draftBlockingIssues, isIndexLikeField,
   pickAmountWordsField, evalSampleRow, isQuantityLikeField,
   SYSTEM_FIELD_KEYS,
-  nextZoomStep,
+  centeredCanvasScrollLeft, nextZoomStep,
   subtotalLabelText,
   setDynamicColumn, setGroupDisplayMode, setGroups,
   setPermissionGroups, setStaticImage, snapRect,
@@ -932,11 +932,25 @@ export default function ReportDesigner({
     autoFitZoomRef.current = auto ? next : null;
     setZoom(next);
   }, [sheetWmm]);
+  const manualZoomCenterRef = useRef(false);
   const manualZoom = useCallback((
     next: number | ((z: number) => number)) => {
     autoFitZoomRef.current = null;
+    manualZoomCenterRef.current = true;
     setZoom(next);
   }, []);
+  // Vong 9 minor: after a manual zoom the sheet centres in the
+  // scrolling canvas (160% at 1366/1280 is wider than the
+  // canvas; pinned left, the right columns sat out of sight
+  // next to the properties panel and read as covered by it).
+  useEffect(() => {
+    if (!manualZoomCenterRef.current) return;
+    manualZoomCenterRef.current = false;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    canvas.scrollLeft = centeredCanvasScrollLeft(
+      canvas.scrollWidth, canvas.clientWidth);
+  }, [zoom]);
 
   // R10 zoom 1093 (1366@125%): entering a <=1100px viewport
   // auto-fits the sheet to the canvas width once, so the
