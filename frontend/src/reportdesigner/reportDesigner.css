@@ -1640,6 +1640,19 @@ button.rd-field:disabled { cursor: default; opacity: .65; }
 .rd-table { font-size: 11px; }
 .rd-table-row > span { padding: 2px 4px; }
 .rd-column-picker { max-height: 204px; }
+/* Always-visible column chip strip above the table accordion
+   (minor vòng6): compact wrap, scrolls past ~2 rows. */
+.rd-column-picker-strip {
+  flex-direction: row; flex-wrap: wrap; max-height: 72px;
+  margin: 0 0 8px;
+}
+.rd-column-picker-strip .rd-column-chip {
+  width: auto; min-height: 26px; padding: 2px 8px; gap: 5px;
+}
+.rd-column-picker-strip .rd-column-chip-label {
+  max-width: 110px; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .rd-table-head > span { font-size: 10.5px; padding: 2px 3px; }
 /* Preview: canvas + toolbar only (no right panel). Pageless keeps
    its panel via .preview; preview-only is a single column. */
@@ -2043,7 +2056,10 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
    reach both sheet edges. */
 .rd-canvas { display: flex; flex-direction: column;
   align-items: safe center; }
-.rd-sheet-wrap { flex: none; margin: 12px 12px 32px; }
+/* 1280px: wrap 700 + margins must fit canvas 716 (minor vòng6:
+   12px inline margins overflowed by exactly 8px). Safe-centre
+   supplies the gutter on wide screens. */
+.rd-sheet-wrap { flex: none; margin: 12px 4px 32px; }
 .rd-source-cta { display: flex; flex-direction: column; gap: 8px; }
 @media (min-width: 981px) and (max-width: 1400px) {
   .rd-workspace {

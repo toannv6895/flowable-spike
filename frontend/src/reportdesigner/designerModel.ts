@@ -168,7 +168,7 @@ export function isIndexLikeField(field: DatasetField): boolean {
     || label === "stt" || label === "so thu tu";
 }
 
-function isQuantityLikeField(field: DatasetField): boolean {
+export function isQuantityLikeField(field: DatasetField): boolean {
   const key = field.key.toLowerCase();
   const label = field.label.toLowerCase()
     .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
@@ -224,6 +224,13 @@ const BUSINESS_FIELD_LABELS: Record<string, string> = {
   "bo phan": "Bộ phận", "luong co ban": "Lương cơ bản",
   "phu cap": "Phụ cấp", "thuc linh": "Thực lĩnh",
   "ton kho": "Tồn kho", "don vi tinh": "Đơn vị tính",
+  "don vi": "Đơn vị", "ghi chu noi bo": "Ghi chú nội bộ",
+  "ma nhan vien": "Mã nhân viên", "ten nhan vien": "Tên nhân viên",
+  "ma san pham": "Mã sản phẩm", "ten san pham": "Tên sản phẩm",
+  "so dien thoai": "Số điện thoại", "dia chi": "Địa chỉ",
+  "ngay sinh": "Ngày sinh", "gioi tinh": "Giới tính",
+  "chuc vu": "Chức vụ", "ma kho": "Mã kho", "ten kho": "Tên kho",
+  "nhom": "Nhóm", "kho": "Kho",
   "khach hang": "Khách hàng", "nha cung cap": "Nhà cung cấp",
   "so hoa don": "Số hoá đơn", "ngay hoa don": "Ngày hoá đơn",
   "ngay lap": "Ngày lập", "thue gtgt": "Thuế GTGT",
@@ -638,8 +645,26 @@ export const DETAIL_TABLE_CLASH_TYPES = [
   "SUBREPORT", "MAP", "GAUGE", "SPARKLINE", "TOC", "SPI",
 ] as const;
 
+/** ELE-02 (QA element 2026-12-29): static once-only elements
+ *  added by a palette click (no explicit band choice) must not
+ *  land in DETAIL, where the band repeats per data row — a
+ *  label repeated 60 times over 4 pages while chart/amount
+ *  were already redirected. Explicit drop onto DETAIL (or the
+ *  band panel button) keeps the per-row placement, which is
+ *  legitimate Jasper semantics. FIELD/CHECKBOX/GAUGE stay
+ *  per-row by design. */
+export const STATIC_ONCE_BAND: Partial<Record<ElementType, string>> = {
+  TEXT: "TITLE", RICH_TEXT: "TITLE", HYPERLINK: "TITLE",
+  DATE_TIME: "TITLE", IMAGE: "TITLE", SIGNATURE: "SUMMARY",
+  // ELE-07: a palette-clicked barcode/QR is a report-level
+  // code (payment/label), not a per-row cell; explicit drop
+  // into DETAIL keeps per-row codes.
+  BARCODE: "SUMMARY", QR_CODE: "SUMMARY",
+};
+
 export function placementBandKey(
   def: ReportDefinition, bandKey: string, type: ElementType,
+  opts?: { implicit?: boolean },
 ): string {
   const targetBand = def.bands.find((b) => b.key === bandKey);
   // Band-restricted types redirect to a legal band instead of
@@ -662,6 +687,13 @@ export function placementBandKey(
       ?? def.bands.find((b) => b.type === "TITLE")?.key
       ?? "summary";
   }
+  if (opts?.implicit && targetBand?.type === "DETAIL"
+      && STATIC_ONCE_BAND[type]) {
+    return def.bands.find((b) => b.type === STATIC_ONCE_BAND[type])?.key
+      ?? def.bands.find((b) => b.type === "SUMMARY")?.key
+      ?? def.bands.find((b) => b.type === "TITLE")?.key
+      ?? bandKey;
+  }
   const detailTableClash = targetBand?.type === "DETAIL"
     && (DETAIL_TABLE_CLASH_TYPES as readonly string[]).includes(type)
     && targetBand.elements.some((e) => e.type === "TABLE");
@@ -681,6 +713,8 @@ export function placementBandKey(
  *  the element silently (QA1 P0-1). */
 export type PlacementNotice = {
   redirected: boolean;
+  /** Redirected because the element prints once (ELE-02). */
+  once?: boolean;
   fromBandKey: string;
   toBandKey: string;
   fromBandType?: string;
@@ -689,10 +723,14 @@ export type PlacementNotice = {
 
 export function placementNotice(
   def: ReportDefinition, bandKey: string, type: ElementType,
+  opts?: { implicit?: boolean },
 ): PlacementNotice {
-  const toBandKey = placementBandKey(def, bandKey, type);
+  const toBandKey = placementBandKey(def, bandKey, type, opts);
   return {
     redirected: toBandKey !== bandKey,
+    once: !!opts?.implicit && toBandKey !== bandKey
+      && !!STATIC_ONCE_BAND[type]
+      && def.bands.find((b) => b.key === bandKey)?.type === "DETAIL",
     fromBandKey: bandKey,
     toBandKey,
     fromBandType: def.bands.find((b) => b.key === bandKey)?.type,
@@ -707,9 +745,10 @@ export function addElement(
   def: ReportDefinition,
   bandKey: string,
   element: ReportElement,
-  opts?: { pack?: boolean },
+  opts?: { pack?: boolean; implicit?: boolean },
 ): ReportDefinition {
-  const placedBandKey = placementBandKey(def, bandKey, element.type);
+  const placedBandKey = placementBandKey(
+    def, bandKey, element.type, opts);
   const withBand = def.bands.some((b) => b.key === placedBandKey)
     ? def
     : orderBands({ ...def, bands: [...def.bands, {
@@ -795,10 +834,13 @@ export const PLACEHOLDER_IMAGE_DATA_URI =
  *  already carries a binding and uses addElement directly. */
 export function addPaletteElement(
   def: ReportDefinition, bandKey: string, element: ReportElement,
+  opts?: { implicit?: boolean },
 ): ReportDefinition {
-  const next = addElement(def, bandKey, element, { pack: true });
+  const next = addElement(def, bandKey, element,
+    { pack: true, implicit: opts?.implicit });
   if (element.type !== "IMAGE" || element.expression) return next;
-  const placedBand = placementBandKey(def, bandKey, element.type);
+  const placedBand = placementBandKey(
+    def, bandKey, element.type, opts);
   return setStaticImage(next, placedBand, element.key,
     PLACEHOLDER_IMAGE_DATA_URI);
 }
@@ -1611,20 +1653,46 @@ export function sampleValue(
   if (field.sensitive) return "•••";
   switch (field.type) {
     case "MONEY": return sampleMoney(row, locale);
-    case "NUMBER": return String([12, 8, 25, 4, 16][row % 5]);
+    case "NUMBER": return new Intl.NumberFormat(locale)
+      .format(sampleNumber(field, row));
     case "DATE": return sampleDate([5, 12, 19][row % 3], locale);
     case "DATETIME": return `${sampleDate(5, locale)} 09:30`;
     case "BOOLEAN":
       return modelMessages[locale.startsWith("en") ? "en" : "vi"][
         row % 2 ? "reportDesigner.boolNo" : "reportDesigner.boolYes"];
-    default: return row === 0 ? field.label : `${field.label} ${row + 1}`;
+    default: {
+      const label = businessFieldLabel(field.label);
+      return row === 0 ? label : `${label} ${row + 1}`;
+    }
   }
 }
 
-function sampleNumber(field?: DatasetField, row = 0): number {
+/** Sample numbers follow field semantics (minor vòng6): an
+ *  index column counts 1,2,3…, quantity stays small, a
+ *  total-like NUMBER reads as money — the old one-pattern
+ *  12/8/25 in every numeric column read as broken data. */
+export function sampleNumber(field?: DatasetField, row = 0): number {
   if (!field) return 0;
-  if (field.type === "MONEY") return [1250000, 860000, 2400000, 475000, 990000][row % 5];
+  if (isIndexLikeField(field)) return row + 1;
+  if (isQuantityLikeField(field)) return [2, 5, 3, 8, 4][row % 5];
+  if (field.type === "MONEY"
+      || /(tong|total|thanh_?tien|so_?tien|amount|don_?gia|unit_?price|price|luong|salary)/i
+        .test(`${field.key} ${normalizeSearch(field.label)}`)) {
+    return [1250000, 860000, 2400000, 475000, 990000][row % 5];
+  }
   return [12, 8, 25, 4, 16][row % 5];
+}
+
+/** Designer zoom ladder (minor vòng6): standard steps with
+ *  125% — the old ±10% walk never landed on 125. */
+export const ZOOM_STEPS = [0.5, 0.6, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.6];
+export function nextZoomStep(current: number, dir: 1 | -1): number {
+  if (dir > 0) {
+    return ZOOM_STEPS.find((z) => z > current + 0.001)
+      ?? ZOOM_STEPS[ZOOM_STEPS.length - 1];
+  }
+  return [...ZOOM_STEPS].reverse()
+    .find((z) => z < current - 0.001) ?? ZOOM_STEPS[0];
 }
 
 /** Evaluate an allowlisted AST expression against one entered

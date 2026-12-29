@@ -39,7 +39,8 @@ import {
   removeElements, removeTotal, resetElementStyle, resizeElement,
   effectiveGroupPageBreakPolicy, patchVariable, sampleValue,
   CHART_SERIES_COLORS, draftBlockingIssues, isIndexLikeField,
-  pickAmountWordsField, evalSampleRow,
+  pickAmountWordsField, evalSampleRow, isQuantityLikeField,
+  nextZoomStep,
   subtotalLabelText,
   setDynamicColumn, setGroupDisplayMode, setGroups,
   setPermissionGroups, setStaticImage, snapRect,
@@ -676,7 +677,7 @@ export default function ReportDesigner({
   };
 
   const addToBand = (targetBand: string, type: ElementType,
-    fieldKey?: string) => {
+    fieldKey?: string, opts?: { implicit?: boolean }) => {
     if (type === "TABLE") {
       setWizardOpen(true);
       return;
@@ -703,9 +704,9 @@ export default function ReportDesigner({
     // Title/Summary; addElement redirects, selection follows.
     // S11: the redirect and an unbound default binding are
     // announced, never silent (QA1 P0-1/P0-2).
-    const notice = placementNotice(value, targetBand, type);
+    const notice = placementNotice(value, targetBand, type, opts);
     const placedBand = notice.toBandKey;
-    const nextDef = addPaletteElement(value, targetBand, element);
+    const nextDef = addPaletteElement(value, targetBand, element, opts);
     emit(nextDef);
     setSelection([{ bandKey: placedBand, elementKey: element.key }]);
     setBandKey(placedBand);
@@ -727,6 +728,12 @@ export default function ReportDesigner({
       ? t('reportDesigner.mapRegionNotice')
       : imagePlaceholder
       ? t('reportDesigner.imagePlaceholderNotice')
+      : notice.once
+      ? t('reportDesigner.placementOnce', [
+          ELEMENT_LABEL[type],
+          notice.toBandType
+            ? BAND_LABEL[notice.toBandType as never] : placedBand,
+        ])
       : notice.redirected
       ? t('reportDesigner.placementRedirected', [
           ELEMENT_LABEL[type],
@@ -1023,10 +1030,10 @@ export default function ReportDesigner({
         e.preventDefault(); fitZoom();
       } else if (mod && (e.key === "=" || e.key === "+")) {
         e.preventDefault();
-        manualZoom((z) => Math.min(1.6, Math.round((z + 0.1) * 10) / 10));
+        manualZoom((z) => nextZoomStep(z, 1));
       } else if (mod && e.key === "-") {
         e.preventDefault();
-        manualZoom((z) => Math.max(0.5, Math.round((z - 0.1) * 10) / 10));
+        manualZoom((z) => nextZoomStep(z, -1));
       } else if (mod && e.key.toLowerCase() === "g"
         && (!interactive || onCanvasElement)) {
         e.preventDefault();
@@ -2218,15 +2225,13 @@ export default function ReportDesigner({
         {mode === "design" && (
           <>
             {iconBtn(t('reportDesigner.zoomOut'), <ZoomOutOutlined aria-hidden />,
-              () => manualZoom((z) =>
-                Math.max(0.5, Math.round((z - 0.1) * 10) / 10)))}
+              () => manualZoom((z) => nextZoomStep(z, -1)))}
             <button type="button" className="rd-zoom" title={t('reportDesigner.fitPage')}
               onClick={() => fitZoom()}>
               {Math.round(zoom * 100)}%
             </button>
             {iconBtn(t('reportDesigner.zoomIn'), <ZoomInOutlined aria-hidden />,
-              () => manualZoom((z) =>
-                Math.min(1.6, Math.round((z + 0.1) * 10) / 10)))}
+              () => manualZoom((z) => nextZoomStep(z, 1)))}
           </>
         )}
         <Button size="small" icon={<DownloadOutlined aria-hidden />}
@@ -2364,7 +2369,8 @@ export default function ReportDesigner({
                     onDragStart={(e) => e.dataTransfer.setData(
                       "text/report-element", entry.type)}
                     onClick={() => activeBandKey
-                      && addToBand(activeBandKey, entry.type)}>
+                      && addToBand(activeBandKey, entry.type,
+                        undefined, { implicit: true })}>
                     <span className="rd-tile-icon">
                       {ELEMENT_ICON[entry.type]}
                     </span>
@@ -4547,7 +4553,10 @@ export default function ReportDesigner({
                 options={value.dataset.fields
                   .filter((fld) => !fld.sensitive
                     && (fld.type === "MONEY"
-                      || fld.type === "NUMBER"))
+                      || fld.type === "NUMBER")
+                    && ((!isIndexLikeField(fld)
+                        && !isQuantityLikeField(fld))
+                      || fld.key === primary.spi?.properties?.field))
                   .map((fld) => ({
                     value: fld.key,
                     label: `${fieldDisplayLabel(fld)}${
@@ -4724,6 +4733,37 @@ export default function ReportDesigner({
               };
               return (
               <>
+                {/* Minor vòng6: column chips were hidden inside
+                    the closed Cột section, so the level switch
+                    read as missing. The chip strip stays visible
+                    above the accordion; picking a chip opens the
+                    column level. */}
+                {(!searching || propSearchMatches(
+                  `${t("reportTable.levelColumn")} `
+                  + columns.map((c) => c.label).join(" "),
+                  propQuery)) && (
+                <div className="rd-column-picker rd-column-picker-strip"
+                  role="listbox" aria-label={t("reportTable.columns")}>
+                  {columns.map((col, i) => (
+                    <button key={col.key} type="button" role="option"
+                      aria-selected={i === selectedIndex}
+                      disabled={locked}
+                      className={`rd-column-chip${i === selectedIndex ? " active" : ""}${col.visible === false ? " hidden-col" : ""}`}
+                      title={`${col.label} · ${Math.round(
+                        col.preferredWidth?.value
+                        ?? col.width.value)} mm`}
+                      onClick={() => {
+                        setTableColumnKey(col.key);
+                        setTableLevel("column");
+                      }}>
+                      <span className="rd-column-index">{i + 1}</span>
+                      <span className="rd-column-chip-label">
+                        {col.label}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+                )}
                 <PropSection id="table-level-table" sub
                   searching={searching} query={propQuery} mode={propMode}
                   open={tableLevel === "table"}
@@ -5110,26 +5150,6 @@ export default function ReportDesigner({
                     }
                   }}
                   title={`${t("reportTable.levelColumn")} (${columns.length})`}>
-                <div className="rd-column-picker" role="listbox"
-                  aria-label={t("reportTable.columns")}>
-                  {columns.map((col, i) => (
-                    <button key={col.key} type="button" role="option"
-                      aria-selected={i === selectedIndex}
-                      disabled={locked}
-                      className={`rd-column-chip${i === selectedIndex ? " active" : ""}${col.visible === false ? " hidden-col" : ""}`}
-                      title={col.label}
-                      onClick={() => setTableColumnKey(col.key)}>
-                      <span className="rd-column-index">{i + 1}</span>
-                      <span className="rd-column-chip-label">
-                        {col.label}
-                      </span>
-                      <span className="rd-column-chip-width">
-                        {Math.round(col.preferredWidth?.value
-                          ?? col.width.value)} mm
-                      </span>
-                    </button>
-                  ))}
-                </div>
                 <div className="rd-column-head">
                   <Input size="small" value={selected.label}
                     disabled={locked}
@@ -7765,7 +7785,8 @@ export default function ReportDesigner({
           [ELEMENT_LABEL[entry.type]]),
         hint: t('reportDesigner.elementsTab'),
         run: () => activeBandKey
-          && addToBand(activeBandKey, entry.type),
+          && addToBand(activeBandKey, entry.type,
+            undefined, { implicit: true }),
       })),
     ...value.bands.map((band) => ({
       key: `band-${band.key}`,

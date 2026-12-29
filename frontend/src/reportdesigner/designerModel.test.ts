@@ -244,7 +244,9 @@ describe("designerModel", () => {
       kind: "BINARY", operator: "MULTIPLY",
       args: [{ kind: "FIELD", ref: "quantity" },
         { kind: "LITERAL", value: 2 }],
-    }).text).toBe("24");
+    // Sample quantity is 2 (field-semantics sample, minor
+    // vòng6), so quantity x 2 previews as 4, not 12 x 2.
+    }).text).toBe("4");
     expect(previewExpression(def, { kind: "FIELD", ref: "missing" }).error)
       .toContain("không còn");
   });
