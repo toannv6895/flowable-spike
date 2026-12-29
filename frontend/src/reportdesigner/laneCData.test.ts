@@ -137,4 +137,24 @@ describe("lane C parameters", () => {
       statuses: [], period: null,
     });
   });
+
+  it("untouched cascade preview sends no empty string (F-02)", () => {
+    // First preview open: nothing chosen yet. The submit shape
+    // must omit province/district/ward instead of sending ""
+    // (server refused "" as out-of-options for the child).
+    expect(parameterSubmitValues(params,
+      initialParameterValues(params)))
+      .toEqual({ statuses: [] });
+    // Parent chosen, child reset to "" by the cascade: child
+    // omitted, parent kept.
+    const afterParent = applyParameterChange(params,
+      { ...initialParameterValues(params), district: "BD" },
+      "province", "HN");
+    expect(parameterSubmitValues(params, afterParent))
+      .toEqual({ province: "HN", statuses: [] });
+    // Chosen child passes through; explicit null is omitted.
+    expect(parameterSubmitValues(params,
+      { province: "HN", district: "BD", ward: null }))
+      .toEqual({ province: "HN", district: "BD" });
+  });
 });

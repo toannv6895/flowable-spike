@@ -951,6 +951,24 @@ public class ReportRenderService {
             throw new RenderRefused(e.getMessage(),
                     Kind.INVALID);
         } catch (Exception e) {
+            // QA MISSING F-03 belt-and-braces: a coded REPORT_*
+            // refusal wrapped by Jasper/an exporter anywhere in
+            // the render path is a 400 with its code (barcode
+            // data invalid for the symbology), never a generic
+            // 500. Only our authored prefix qualifies.
+            IllegalArgumentException coded =
+                    JasperReportRenderer.codedRefusal(e);
+            if (coded != null) {
+                LOG.warn("Report render refused action={} "
+                        + "tenant={} report={}: {}", action, tenant,
+                        reportKey, coded.getMessage());
+                audit(tenant, user, reportKey, action, format, 0,
+                        0, false, sample, contentHash, List.of(),
+                        maskedParams, started, Kind.INVALID.name(),
+                        version, status, mode, null);
+                throw new RenderRefused(coded.getMessage(),
+                        Kind.INVALID);
+            }
             LOG.warn("Report render failed action={} tenant={} "
                     + "report={}: {}", action, tenant, reportKey,
                     e.getMessage(), e);

@@ -149,8 +149,10 @@ public class ReportSharedStyleRegistry {
      * Publish the next version of a shared style for a tenant
      * scope. Versions are immutable: publishing always creates
      * {@code max+1}; there is no update path, so pinned reports
-     * are reproducible. Only the owning tenant (or an admin
-     * publishing GLOBAL, enforced by the controller) may write.
+     * are reproducible. Only the owning tenant may write via
+     * HTTP (controller-enforced, QA MISSING F-05: a tenant
+     * admin is not a global admin; GLOBAL/cross-tenant writes
+     * fail closed until an explicit global-admin exists).
      */
     public synchronized SharedStyle publish(String key,
             String tenantScope, String label,

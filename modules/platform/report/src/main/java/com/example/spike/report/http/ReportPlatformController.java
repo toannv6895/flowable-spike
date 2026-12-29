@@ -225,7 +225,9 @@ public class ReportPlatformController {
         JsonNode body = parseBody(rawBody);
         String scope = body.path("tenantScope").asText(
                 identity.effectiveTenant());
-        requireScope(identity, scope);
+        requireScope(identity, scope,
+                "report.shared-style.publish",
+                body.path("key").asText(""));
         Map<String, Object> props = body.path("props").isObject()
                 ? mapper.convertValue(body.path("props"),
                         new TypeReference<Map<String, Object>>() {
@@ -297,7 +299,9 @@ public class ReportPlatformController {
         JsonNode body = parseBody(rawBody, 4 * 1024 * 1024);
         String scope = body.path("tenantScope").asText(
                 identity.effectiveTenant());
-        requireScope(identity, scope);
+        requireScope(identity, scope,
+                "report.tenant-font.upload",
+                body.path("key").asText(""));
         byte[] bytes;
         try {
             bytes = java.util.Base64.getDecoder().decode(
@@ -335,24 +339,31 @@ public class ReportPlatformController {
         }
     }
 
-    /** A tenant writes only its own scope; GLOBAL is admin-only. */
-    private static void requireScope(
-            HeaderAccessService.Identity identity, String scope) {
-        boolean admin = identity.groups() != null
-                && identity.groups().contains("admin");
-        if (ReportSharedStyleRegistry.GLOBAL.equals(scope)) {
-            if (!admin) {
-                throw new ResponseStatusException(
-                        HttpStatus.FORBIDDEN,
-                        "Chỉ quản trị viên mới xuất bản cho mọi đơn vị");
-            }
+    /**
+     * A tenant writes only its own scope (QA MISSING F-05).
+     * The tenant "admin" group is not a global admin: it must
+     * not publish a shared style/font into another tenant, nor
+     * into GLOBAL (visible to every tenant). There is no
+     * explicit global-admin mechanism in the identity contract
+     * today — a header-derived identity is never system — so
+     * cross-tenant/GLOBAL writes fail closed for every HTTP
+     * caller; only a system identity (internal, never minted
+     * from headers) may write outside its tenant. Denials are
+     * audited like other publish failures.
+     */
+    private void requireScope(
+            HeaderAccessService.Identity identity, String scope,
+            String action, String key) {
+        if (identity.isSystem()
+                || scope.equals(identity.effectiveTenant())) {
             return;
         }
-        if (!admin && !scope.equals(identity.effectiveTenant())) {
-            throw new ResponseStatusException(
-                    HttpStatus.FORBIDDEN,
-                    "Chỉ xuất bản được trong đơn vị của mình");
-        }
+        audit(identity, action, key, AuditDefaults.FAILURE,
+                "cross-tenant scope refused: " + scope);
+        throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                ReportSharedStyleRegistry.GLOBAL.equals(scope)
+                        ? "Chưa có quyền xuất bản cho mọi đơn vị"
+                        : "Chỉ xuất bản được trong đơn vị của mình");
     }
 
     // ---------------------------------------------------------------

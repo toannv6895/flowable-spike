@@ -95,9 +95,14 @@ export function isParameterMissing(
 
 /**
  * Values as sent to the server (PDF preview and Pageless feed
- * alike): an untouched optional date range is omitted instead
- * of sending an empty range the policy would refuse, everything
- * else passes through unchanged.
+ * alike): an untouched parameter is omitted, never sent as the
+ * empty string the prompt state uses for "not chosen yet"
+ * (QA MISSING F-02: previewing before picking a cascade child
+ * sent "" and the server refused it as out-of-options, leaking
+ * the raw parameter key). The server treats "" as unset too;
+ * omitting here keeps the wire shape honest. A chosen value,
+ * including false/0 and an empty multi-select list, passes
+ * through unchanged.
  */
 export function parameterSubmitValues(
   params: readonly ReportParameter[],
@@ -106,6 +111,10 @@ export function parameterSubmitValues(
   const out: ParameterValues = { ...values };
   for (const param of params) {
     const value = out[param.key];
+    if (value === "" || value === null || value === undefined) {
+      delete out[param.key];
+      continue;
+    }
     if (param.type === "DATE_RANGE") {
       const range = value && typeof value === "object"
         && !Array.isArray(value)

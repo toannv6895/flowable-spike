@@ -1679,8 +1679,41 @@ public final class JasperReportRenderer {
             if (virtualizer != null) {
                 virtualizer.cleanup();
             }
+            // QA MISSING F-03: a coded refusal raised inside a
+            // generated expression (barcode data invalid for its
+            // symbology) reaches here wrapped by Jasper; surface
+            // the coded IllegalArgumentException itself so the
+            // service maps it to 400 with the code, not a generic
+            // 500. Uncoded failures keep their original shape.
+            IllegalArgumentException coded = codedRefusal(e);
+            if (coded != null) {
+                throw coded;
+            }
             throw e;
         }
+    }
+
+    /**
+     * The coded (REPORT_*) IllegalArgumentException in a cause
+     * chain, or null. Only our own authored refusals carry that
+     * prefix; anything else is an internal failure and must not
+     * be re-labelled as a client error.
+     */
+    static IllegalArgumentException codedRefusal(Throwable error) {
+        Throwable current = error;
+        for (int depth = 0; current != null && depth < 20;
+                depth++) {
+            if (current instanceof IllegalArgumentException coded
+                    && coded.getMessage() != null
+                    && coded.getMessage().startsWith("REPORT_")) {
+                return coded;
+            }
+            if (current.getCause() == current) {
+                break;
+            }
+            current = current.getCause();
+        }
+        return null;
     }
 
     /**
@@ -2688,6 +2721,10 @@ public final class JasperReportRenderer {
             if (out.exceeded) {
                 throw new OutputTooLarge(limits.maxOutputBytes());
             }
+            IllegalArgumentException coded = codedRefusal(e);
+            if (coded != null) {
+                throw coded;
+            }
             throw e;
         } finally {
             if (filled.virtualizer() != null) {
@@ -2801,7 +2838,9 @@ public final class JasperReportRenderer {
         int pageHeight = Math.max(1, print.getPageHeight());
         // ~5pt per character keeps A4 portrait near 119 columns:
         // wide enough for the authored table, still monospace.
-        float charWidth = 5.0f;
+        // Narrower only when a formatted value would otherwise
+        // be silently truncated (see textCharWidth).
+        float charWidth = textCharWidth(print);
         float charHeight = 10.0f;
         reportConfig.setCharWidth(charWidth);
         reportConfig.setCharHeight(charHeight);
@@ -2825,6 +2864,76 @@ public final class JasperReportRenderer {
             throw new JRException(e);
         }
         exporter.exportReport();
+    }
+
+    /**
+     * Character width for TEXT export. The default 5pt grid
+     * silently truncated a formatted VARIANCE footer in a
+     * 22.5mm column to "118.749.99" (QA MISSING F-04) — a
+     * partial number reads as a different amount, the exact
+     * failure the money-no-ellipsis gate forbids in PDF. PDF
+     * shrinks the font to fit; TEXT cannot, so the grid narrows
+     * instead: charWidth drops just enough that every formatted
+     * (pattern) value fits its cell on one line. Reports whose
+     * formatted values already fit keep the 5pt grid byte-for-
+     * byte. The 0.25pt floor bounds the grid (A4 portrait stays
+     * under ~2,400 columns) for pathological values.
+     */
+    private static float textCharWidth(JasperPrint print) {
+        float charWidth = 5.0f;
+        for (JRPrintPage page : print.getPages()) {
+            charWidth = textCharWidth(page.getElements(), charWidth);
+        }
+        return Math.max(0.25f, charWidth);
+    }
+
+    private static float textCharWidth(
+            List<net.sf.jasperreports.engine.JRPrintElement> elements,
+            float charWidth) {
+        for (var element : elements) {
+            if (element instanceof JRPrintFrame frame) {
+                charWidth = textCharWidth(frame.getElements(),
+                        charWidth);
+                continue;
+            }
+            if (!(element instanceof JRPrintText text)
+                    || text.getPattern() == null
+                    || text.getFullText() == null
+                    || (text.getRotation() != null
+                            && text.getRotation()
+                                    != net.sf.jasperreports.engine
+                                            .type.RotationEnum.NONE)) {
+                continue;
+            }
+            // A formatted number/date is one logical line; a
+            // newline is Jasper's wrap artefact (same reading as
+            // shrinkFormattedTextToFit).
+            String value = text.getFullText()
+                    .replace("\n", "").replace("\r", "").trim();
+            if (value.isEmpty()) {
+                continue;
+            }
+            int padLeft = 0;
+            int padRight = 0;
+            if (text.getLineBox() != null) {
+                if (text.getLineBox().getLeftPadding() != null) {
+                    padLeft = text.getLineBox().getLeftPadding();
+                }
+                if (text.getLineBox().getRightPadding() != null) {
+                    padRight = text.getLineBox().getRightPadding();
+                }
+            }
+            double available = text.getWidth() - padLeft - padRight;
+            if (available <= 0) {
+                continue;
+            }
+            // 2% guard for the exporter's rounding of the cell
+            // box onto the character grid.
+            float required = (float) (available * 0.98
+                    / value.length());
+            charWidth = Math.min(charWidth, required);
+        }
+        return charWidth;
     }
 
     /** ODT export (MISSING-A): JROdtExporter grid layout like

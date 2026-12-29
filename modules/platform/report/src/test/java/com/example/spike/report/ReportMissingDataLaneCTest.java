@@ -246,6 +246,60 @@ class ReportMissingDataLaneCTest {
                 .compareTo(new BigDecimal("2")));
     }
 
+    @Test
+    void varianceFooterTextExportIsNotTruncated()
+            throws Exception {
+        // QA MISSING F-04 repro: salaries 10/20/20/40 million in
+        // a 22.5mm column; VARIANCE footer printed in full in PDF
+        // but TEXT silently truncated it to 118.749.99.
+        Map<String, Object> def = definition();
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> bands =
+                (List<Map<String, Object>>) def.get("bands");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> tableElement = new LinkedHashMap<>(
+                ((List<Map<String, Object>>) bands.get(0)
+                        .get("elements")).get(0));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> table = new LinkedHashMap<>(
+                (Map<String, Object>) tableElement.get("table"));
+        Map<String, Object> nameColumn = new LinkedHashMap<>();
+        nameColumn.put("key", "name");
+        nameColumn.put("label", "Tên");
+        nameColumn.put("width", mm(30));
+        nameColumn.put("expression", fld("code"));
+        Map<String, Object> salary = column("amount", "Lương",
+                fld("amount"), agg("VARIANCE", "amount"));
+        salary.put("width", mm(22.5));
+        salary.put("format", "#,##0.00");
+        table.put("columns", List.of(nameColumn, salary));
+        tableElement.put("table", table);
+        tableElement.put("width", mm(60));
+        def.put("bands", List.of(Map.of("key", "detail",
+                "type", "DETAIL", "height", mm(32),
+                "elements", List.of(tableElement))));
+        def.put("parameters", List.of());
+        List<Map<String, Object>> salaries = List.of(
+                Map.of("code", "Kế toán", "amount",
+                        new BigDecimal("10000000")),
+                Map.of("code", "Kế toán", "amount",
+                        new BigDecimal("20000000")),
+                Map.of("code", "Kinh doanh", "amount",
+                        new BigDecimal("20000000")),
+                Map.of("code", "Kinh doanh", "amount",
+                        new BigDecimal("40000000")));
+        byte[] text = new JasperReportRenderer().render(
+                def, salaries, Map.of(),
+                JasperReportRenderer.Format.TEXT, true);
+        String out = new String(text, StandardCharsets.UTF_8);
+        // Full variance digits (double arithmetic prints
+        // 118.749.999.999.999,96); the truncated form must not
+        // be all that survives.
+        assertTrue(out.contains("118.749.999.999.999"),
+                "TEXT variance truncated:\n" + out);
+        assertTrue(out.contains("40.000.000,00"), out);
+    }
+
     private static List<Map<String, Object>> parameterDefinitions() {
         return List.of(
                 Map.of("key", "province", "label", "Tỉnh",
@@ -383,6 +437,55 @@ class ReportMissingDataLaneCTest {
                 () -> ReportParameters.bind(paramDefinition(),
                         Map.of("province", "HCM",
                                 "district", "HK")));
+    }
+
+    @Test
+    void emptyCascadeChildIsUnsetNotOutOfOptions() {
+        // QA MISSING F-02 repro: preview before choosing anything
+        // sent province/district as "" and the child was refused
+        // as out-of-options with the raw key in the message.
+        var untouched = ReportParameterPolicy.bind(paramDefinition(),
+                Map.of("province", "", "district", ""));
+        assertTrue(untouched.values().isEmpty(),
+                untouched.values().toString());
+        assertTrue(untouched.filters().isEmpty());
+        // Parent chosen, child still "" (cascade reset shape).
+        var parentOnly = ReportParameterPolicy.bind(paramDefinition(),
+                Map.of("province", "HN", "district", ""));
+        assertEquals("HN", parentOnly.values().get("province"));
+        assertFalse(parentOnly.values().containsKey("district"));
+        // Renderer re-bind agrees on both shapes.
+        assertTrue(ReportParameters.bind(paramDefinition(),
+                Map.of("province", "", "district", "")).isEmpty());
+        assertEquals(Map.of("province", "HN"),
+                ReportParameters.bind(paramDefinition(),
+                        Map.of("province", "HN", "district", "")));
+        // Structured empties stay strict (existing contract):
+        // an empty date-range still refuses, and a list
+        // carrying "" is a malformed multi-select.
+        assertThrows(ReportParameterPolicy.InvalidParameter.class,
+                () -> ReportParameterPolicy.bind(paramDefinition(),
+                        Map.of("period", Map.of())));
+        assertThrows(ReportParameterPolicy.InvalidParameter.class,
+                () -> ReportParameterPolicy.bind(paramDefinition(),
+                        Map.of("statuses", List.of(""))));
+        // Required + "" is missing-required, not a bound value.
+        Map<String, Object> required = Map.of("parameters", List.of(
+                Map.of("key", "province", "label", "Tỉnh",
+                        "type", "ENUM", "required", true,
+                        "options", List.of(Map.of("value", "HN",
+                                "label", "Hà Nội")))));
+        assertThrows(ReportParameterPolicy.InvalidParameter.class,
+                () -> ReportParameterPolicy.bind(required,
+                        Map.of("province", "")));
+        assertThrows(ReportParameters.Refused.class,
+                () -> ReportParameters.bind(required,
+                        Map.of("province", "")));
+        // A genuinely out-of-options child still fails closed.
+        assertThrows(ReportParameterPolicy.InvalidParameter.class,
+                () -> ReportParameterPolicy.bind(paramDefinition(),
+                        Map.of("province", "HN",
+                                "district", "Q1")));
     }
 
     @Test

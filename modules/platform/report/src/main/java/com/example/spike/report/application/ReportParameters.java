@@ -101,6 +101,15 @@ public final class ReportParameters {
             Map<String, Object> parameter = entry.getValue();
             Object value = client.containsKey(key)
                     ? client.get(key) : parameter.get("defaultValue");
+            if (com.example.spike.report.domain
+                    .ReportParameterPolicy
+                    .isEmptySupplied(value)) {
+                // QA MISSING F-02, mirrored from the policy
+                // binder: "" means unset,
+                // so the renderer re-bind can never refuse a
+                // preview the policy accepted (or vice versa).
+                value = null;
+            }
             if (value == null) {
                 if (Boolean.TRUE.equals(parameter.get("required"))) {
                     throw new Refused("Thiếu tham số bắt buộc: " + key);

@@ -42,7 +42,7 @@ import {
   subtotalLabelText,
   setDynamicColumn, setGroupDisplayMode, setGroups,
   setPermissionGroups, setStaticImage, snapRect,
-  updateBand, updateElement,
+  updateBand, updateElement, withChartType,
   validateLocal, type Aggregate, type ElementRef, type Guide,
   type LocalIssue, type ResizeHandle, type TemplateKey,
 } from "./designerModel";
@@ -5454,7 +5454,7 @@ export default function ReportDesigner({
                       value: x, label: CHART_TYPE_LABEL[x] ?? x,
                     }))}
                     onChange={(chartType) => patchPrimary({
-                      chart: { ...primary.chart, chartType },
+                      chart: withChartType(primary.chart, chartType),
                     })} />
                 ))}
                 {propRow(t('reportDesigner.title'), (

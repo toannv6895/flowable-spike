@@ -131,6 +131,16 @@ public final class ReportParameterPolicy {
             Map<String, Object> param = entry.getValue();
             Object raw = given.containsKey(key) ? given.get(key)
                     : param.get("defaultValue");
+            if (isEmptySupplied(raw)) {
+                // QA MISSING F-02: "" is the prompt state's
+                // "not chosen yet" (cascade child before its
+                // parent, cleared select/date). It means unset,
+                // exactly like null/omitted — never an
+                // out-of-options value. A supplied "" does not
+                // fall back to the declared default: clearing a
+                // defaulted parameter is a deliberate unset.
+                raw = null;
+            }
             if (raw == null) {
                 if (Boolean.TRUE.equals(param.get("required"))) {
                     throw new InvalidParameter(
@@ -178,6 +188,19 @@ public final class ReportParameterPolicy {
         }
         return new Bound(values, List.copyOf(filters),
                 String.join(",", masked));
+    }
+
+    /**
+     * Empty supplied scalar = unset: "" is the prompt state
+     * for "not chosen yet" on every scalar type. Structured
+     * values stay strict — an empty DATE_RANGE map/range
+     * still refuses in {@link #dateRange} (the prompt omits
+     * an untouched range instead of sending one), and a
+     * multi-select list carrying "" is a malformed selection,
+     * not an unset (an empty list already restricts nothing).
+     */
+    public static boolean isEmptySupplied(Object raw) {
+        return "".equals(raw);
     }
 
     /** Query comparison value: decimals/dates as exact strings. */

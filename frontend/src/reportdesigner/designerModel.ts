@@ -22,6 +22,8 @@ import {
   ROTATION_DEGREES,
   PAGE_MM,
   type BandType,
+  type ChartProps,
+  type ChartType,
   type DatasetField,
   type ElementType,
   type Expression,
@@ -3155,6 +3157,29 @@ export type LocalIssue = {
   property?: string;
 };
 
+/**
+ * Switch chart type without leaving bindings the new type
+ * refuses (QA MISSING F-01): a chart auto-bound with a Value
+ * switched to GANTT kept valueExpression, validation blocked
+ * saving with a misleading message, and the Gantt panel has no
+ * Value row to unbind. GANTT drops Value; leaving GANTT drops
+ * the Gantt-only start/end/progress for the same reason (the
+ * server validator refuses those on flat charts too).
+ */
+export function withChartType(
+  chart: ChartProps | undefined, chartType: ChartType,
+): ChartProps {
+  const next: ChartProps = { ...chart, chartType };
+  if (chartType === "GANTT") {
+    delete next.valueExpression;
+  } else {
+    delete next.startExpression;
+    delete next.endExpression;
+    delete next.progressExpression;
+  }
+  return next;
+}
+
 /** Fast client-side checks; the server validator remains authoritative.
  * Messages name the visible label, never a raw key/sourceKey.
  * Sample rows (when loaded) feed the content profile so the
@@ -4004,7 +4029,8 @@ export function validateLocal(
             if (c?.valueExpression) {
               issues.push({ code: "CHART_GANTT_VALUE",
                 severity: "error", ...at, property: "chart",
-                message: modelT("reportDesigner.validateChartType") });
+                message: modelT(
+                  "reportDesigner.validateChartGanttValue") });
             }
           } else {
             checkExpr(c?.valueExpression, modelT("reportDesigner.whatValueField"));

@@ -333,6 +333,48 @@ class ReportMissingBarcodeChart20261229Test {
     }
 
     @Test
+    void invalidBoundBarcodeDataIsCodedRefusalNotWrapped()
+            throws Exception {
+        // QA MISSING F-03: EAN13/ITF bound to HD-0001 exported as
+        // a generic 500 because Jasper wrapped the coded refusal
+        // raised inside the generated expression. The renderer
+        // must surface the coded IllegalArgumentException itself
+        // (the service maps that to 400 with the code).
+        for (String symbology : List.of("EAN13", "ITF")) {
+            Map<String, Object> def = barcodeDef(symbology,
+                    "5901234123457");
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> bands = (List<Map<String, Object>>)
+                    def.get("bands");
+            @SuppressWarnings("unchecked")
+            Map<String, Object> el = new LinkedHashMap<>(
+                    ((List<Map<String, Object>>) bands.get(0)
+                            .get("elements")).get(0));
+            el.put("expression", ref("code"));
+            def.put("bands", List.of(
+                    Map.of("key", "title", "type", "TITLE",
+                            "height", mm(30),
+                            "elements", List.of(el)),
+                    Map.of("key", "detail", "type", "DETAIL",
+                            "height", mm(6),
+                            "elements", List.of())));
+            List<Map<String, Object>> badRows = List.of(Map.of(
+                    "month", "01", "amount", BigDecimal.ONE,
+                    "task", "X", "start", LocalDate.of(2026, 1, 1),
+                    "end", LocalDate.of(2026, 1, 2),
+                    "progress", BigDecimal.ZERO, "code", "HD-0001"));
+            IllegalArgumentException e = assertThrows(
+                    IllegalArgumentException.class,
+                    () -> renderer.render(def, badRows, Map.of(),
+                            JasperReportRenderer.Format.PDF),
+                    symbology);
+            assertTrue(e.getMessage().startsWith(
+                    "REPORT_BARCODE_" + symbology),
+                    symbology + ": " + e.getMessage());
+        }
+    }
+
+    @Test
     void barcodeElementsRenderInPdfPerSymbology() throws Exception {
         for (String symbology : List.of("CODE39", "EAN8", "UPCA",
                 "UPCE", "ITF", "DATAMATRIX")) {
