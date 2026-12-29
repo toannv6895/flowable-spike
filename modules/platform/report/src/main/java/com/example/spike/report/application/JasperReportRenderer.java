@@ -1683,27 +1683,38 @@ public final class JasperReportRenderer {
      *  the message tells the author exactly what to fix. */
     private static void guardFontCoverage(JasperPrint print) {
         for (JRPrintPage page : print.getPages()) {
-            for (net.sf.jasperreports.engine.JRPrintElement element
-                    : page.getElements()) {
-                if (element instanceof JRPrintText text) {
-                    int cp = com.example.spike.report.domain
-                            .ReportFonts.firstUncoveredCodePoint(
-                                    text.getFullText());
-                    if (cp >= 0) {
-                        throw new IllegalStateException(
-                                "FONT_COVERAGE U+"
-                                + Integer.toHexString(cp)
-                                        .toUpperCase()
-                                + " ("
-                                + Character.UnicodeScript.of(cp)
-                                + ") chua co phong dong goi; "
-                                + "sua noi dung hoac bo sung phong");
-                    }
+            guardFontCoverage(page.getElements());
+        }
+    }
+
+    /** Recurse into frames: table/matrix cells print as
+     *  JRPrintText nested in JRPrintFrame, so a top-level-only
+     *  scan let uncovered glyphs in cells vanish silently
+     *  (Đội A, 2026-12-29). */
+    private static void guardFontCoverage(
+            java.util.List<net.sf.jasperreports.engine
+                    .JRPrintElement> elements) {
+        for (net.sf.jasperreports.engine.JRPrintElement element
+                : elements) {
+            if (element instanceof JRPrintFrame frame) {
+                guardFontCoverage(frame.getElements());
+            } else if (element instanceof JRPrintText text) {
+                int cp = com.example.spike.report.domain
+                        .ReportFonts.firstUncoveredCodePoint(
+                                text.getFullText());
+                if (cp >= 0) {
+                    throw new IllegalArgumentException(
+                            "FONT_COVERAGE U+"
+                            + Integer.toHexString(cp)
+                                    .toUpperCase()
+                            + " ("
+                            + Character.UnicodeScript.of(cp)
+                            + ") chua co phong dong goi; "
+                            + "sua noi dung hoac bo sung phong");
                 }
             }
         }
     }
-
     /**
      * Report Gate RG-ORD-001 supplement for DynamicJasper: its
      * group-footer note prints inside the last group footer, i.e.

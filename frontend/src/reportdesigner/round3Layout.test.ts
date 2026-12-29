@@ -39,4 +39,65 @@ describe("round3 Must1 fitContentToPage", () => {
     const fitted = fitContentToPage(def);
     expect(fitted.bands[0].height.value).toBe(260);
   });
+
+  it("default form fits in one press, second press is a no-op, TEXT height follows font not band factor", () => {
+    const def = createEmptyReport("r3c", "R3C");
+    // Default authored content 18+12+12=42mm; seeded defect:
+    // cap 3x filled only 126/277=45,5%, second press +134,4mm.
+    def.bands[0].elements = [{
+      key: "t", type: "TEXT", x: { value: 0, unit: "mm" },
+      y: { value: 2, unit: "mm" },
+      width: { value: 100, unit: "mm" },
+      height: { value: 8, unit: "mm" }, text: "Hóa đơn",
+      styleKey: "title12",
+    } as never];
+    def.styles = [{ key: "title12", fontSizePt: 12 }];
+    const contentOf = (d: typeof def) => d.bands
+      .filter((b) => b.type !== "PAGE_HEADER" && b.type !== "PAGE_FOOTER")
+      .reduce((a, b) => a + b.height.value, 0);
+    const fitted = fitContentToPage(def);
+    expect(contentOf(fitted) / printableHeightMm(fitted))
+      .toBeGreaterThan(0.9);
+    expect(contentOf(fitted) / printableHeightMm(fitted))
+      .toBeLessThanOrEqual(0.95);
+    const again = fitContentToPage(fitted);
+    expect(Math.abs(contentOf(again) - contentOf(fitted)))
+      .toBeLessThan(0.2);
+    const text = fitted.bands[0].elements[0];
+    // Font 12pt caps at 16pt (x1,33): TEXT box must not stretch
+    // by the 3x band factor to 24mm of empty box.
+    expect(text.height.value).toBeLessThanOrEqual(11);
+    expect(text.y.value + text.height.value)
+      .toBeLessThanOrEqual(fitted.bands[0].height.value + 0.1);
+  });
+
+  it("pairwise sweep: every short content height fills once and is idempotent", () => {
+    for (const total of [21, 42, 80, 112, 180, 240]) {
+      const def = createEmptyReport(`s${total}`, "S");
+      def.bands[0].height = { value: total * 0.4, unit: "mm" };
+      def.bands[1].height = { value: total * 0.35, unit: "mm" };
+      def.bands[2].height = { value: total * 0.25, unit: "mm" };
+      def.bands[1].elements = [{
+        key: "f", type: "FIELD", x: { value: 0, unit: "mm" },
+        y: { value: 1, unit: "mm" },
+        width: { value: 60, unit: "mm" },
+        height: { value: 6, unit: "mm" },
+        styleKey: "big20",
+      } as never];
+      def.styles = [{ key: "big20", fontSizePt: 20 }];
+      const contentOf = (d: typeof def) => d.bands
+        .filter((b) => b.type !== "PAGE_FOOTER")
+        .reduce((a, b) => a + b.height.value, 0);
+      const fitted = fitContentToPage(def);
+      expect(contentOf(fitted) / printableHeightMm(fitted),
+        `total ${total}`).toBeGreaterThan(0.9);
+      const again = fitContentToPage(fitted);
+      expect(Math.abs(contentOf(again) - contentOf(fitted)),
+        `total ${total} second press`).toBeLessThan(0.2);
+      // 20pt already above the 16pt cap: FIELD box must not
+      // stretch at all while its band spreads.
+      expect(fitted.bands[1].elements[0].height.value)
+        .toBeLessThanOrEqual(6.1);
+    }
+  });
 });

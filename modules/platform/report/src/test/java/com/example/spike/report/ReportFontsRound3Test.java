@@ -63,4 +63,26 @@ class ReportFontsRound3Test {
             }
         }
     }
+    @Test
+    void rareGlyphsOutsideSubsetFailClosed() {
+        // Seeded: block allowlist claimed these covered, but the
+        // bundled CJK subset (GB2312 + KS X 1001 + kana) has no
+        // glyph for them, so they vanished silently in PDF.
+        for (int cp : new int[] {0x9FFF, 0x3400, 0x20000, 0xD7AF}) {
+            assertEquals(cp, ReportFonts.firstUncoveredCodePoint(
+                    "x" + new String(Character.toChars(cp))),
+                    "U+" + Integer.toHexString(cp).toUpperCase());
+        }
+        // Common scripts in the subset stay covered.
+        assertEquals(-1, ReportFonts.firstUncoveredCodePoint(
+                "\u4E2D\u6587 \u65E5\u672C\u8A9E \uD55C\uAD6D\uC5B4"));
+    }
+
+    @Test
+    void commonSymbolsAndEmojiSequencesStayCovered() {
+        assertEquals(-1, ReportFonts.firstUncoveredCodePoint(
+                "\u2713 \u26A0 \u2192 \u20AB \u2013\u2014 "
+                + "\u2764\uFE0F \uD83D\uDC4D\uD83C\uDFFD"));
+    }
+
 }

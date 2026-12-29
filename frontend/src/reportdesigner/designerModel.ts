@@ -2233,13 +2233,30 @@ export function resizeTablesForPage(
  *  authored at natural height printed in the top third of an
  *  A4 page with small type (benchmark vòng 2 ink-bottom
  *  0,37-0,64, dHash/OCR both punished). Fit-to-page scales
- *  band/element heights and font sizes by one factor so the
- *  authored content fills ~94% of printable height, narrows
- *  form margins to at most 10mm and resizes full-width tables
- *  to the new printable width. No-op when content already
- *  fills the page or would need <5% growth; factor capped at
- *  1,8 and fonts at 16pt so type never balloons. Idempotent:
- *  a second call sees ~94% fill and returns the definition. */
+ *  band/element heights and font sizes so the authored
+ *  content fills ~94% of printable height in ONE press,
+ *  narrows form margins to at most 10mm and resizes
+ *  full-width tables to the new printable width. No-op when
+ *  content already fills the page or would need <5% growth.
+ *
+ *  Đội A seeded fix (2026-12-29): the 3x factor cap alone
+ *  left the default 42mm form at 126/277 = 45,5% fill, so a
+ *  second press scaled again (+134,4mm) — not idempotent.
+ *  Element/font scaling stays capped (factor 3, font x1,6
+ *  and 16pt, so type never balloons); the surplus the cap
+ *  cannot reach is distributed over band heights as
+ *  breathing room, landing the total on the 94% target in
+ *  one press. A second call then sees >=90% fill and
+ *  returns the definition unchanged. Text-like elements
+ *  grow only with their font (12pt capped at 16pt grows the
+ *  box x1,33), never by the full band factor into an empty
+ *  stretched box; their y still spreads with the band, so
+ *  y + height stays inside the scaled band. */
+const FIT_TEXT_LIKE = new Set([
+  "TEXT", "RICH_TEXT", "FIELD", "CHECKBOX", "HYPERLINK",
+  "DATE_TIME", "PAGE_NUMBER",
+]);
+
 export function fitContentToPage(
   def: ReportDefinition,
 ): ReportDefinition {
@@ -2252,13 +2269,16 @@ export function fitContentToPage(
       left: shrink(m.left), right: shrink(m.right) } } };
   next = resizeTablesForPage(next, oldPrintable);
   const printableH = printableHeightMm(next);
-  const content = next.bands
-    .filter((b) => b.type !== "PAGE_HEADER"
-      && b.type !== "PAGE_FOOTER")
-    .reduce((a, b) => a + b.height.value, 0);
+  const fitBands = next.bands.filter((b) => b.type !== "PAGE_HEADER"
+    && b.type !== "PAGE_FOOTER");
+  const content = fitBands.reduce((a, b) => a + b.height.value, 0);
   if (!(content > 0) || content >= printableH * 0.9) return next;
-  const factor = Math.min(3, (printableH * 0.94) / content);
+  const target = printableH * 0.94;
+  const factor = Math.min(3, target / content);
   if (factor < 1.05) return next;
+  // Surplus beyond the capped scale, spread over band heights
+  // proportionally so the one-press total reaches the target.
+  const surplus = Math.max(0, target - content * factor);
   const scaleFont = (pt: number) =>
     Math.round(Math.min(16, pt * Math.min(factor, 1.6)) * 10) / 10;
   const scaleFonts = (obj: unknown): void => {
@@ -2277,11 +2297,21 @@ export function fitContentToPage(
     if (band.type === "PAGE_HEADER" || band.type === "PAGE_FOOTER") {
       return band;
     }
-    return { ...band, height: mm(round1(band.height.value * factor)),
+    const bandHeight = round1(band.height.value * factor
+      + surplus * (band.height.value / content));
+    return { ...band, height: mm(bandHeight),
       elements: band.elements.map((element) => {
+        const fontPt = next.styles?.find(
+          (style) => style.key === element.styleKey)?.fontSizePt;
+        const heightFactor = FIT_TEXT_LIKE.has(element.type)
+          ? (fontPt && fontPt > 0
+            ? Math.max(1, scaleFont(fontPt) / fontPt)
+            : Math.min(factor, 1.6))
+          : factor;
         const scaled = { ...element,
           y: mm(round1(element.y.value * factor)),
-          height: mm(round1(element.height.value * factor)) };
+          height: mm(round1(element.height.value
+            * heightFactor)) };
         const copy = JSON.parse(JSON.stringify(scaled));
         scaleFonts(copy);
         if (copy.type === "TABLE" && copy.table) {
@@ -2292,6 +2322,23 @@ export function fitContentToPage(
         return copy;
       }) };
   });
+  // Rounding drift: pin the fitted total to the target on the
+  // last fitted band so fill is exact, not 93,9/94,1 by luck.
+  const fittedTotal = bands
+    .filter((b) => b.type !== "PAGE_HEADER"
+      && b.type !== "PAGE_FOOTER")
+    .reduce((a, b) => a + b.height.value, 0);
+  const drift = round1(target - fittedTotal);
+  if (drift !== 0) {
+    for (let i = bands.length - 1; i >= 0; i--) {
+      if (bands[i].type !== "PAGE_HEADER"
+          && bands[i].type !== "PAGE_FOOTER") {
+        bands[i] = { ...bands[i],
+          height: mm(round1(bands[i].height.value + drift)) };
+        break;
+      }
+    }
+  }
   return { ...next, bands,
     styles: next.styles?.map((style) => style.fontSizePt
       ? { ...style, fontSizePt: scaleFont(style.fontSizePt) }

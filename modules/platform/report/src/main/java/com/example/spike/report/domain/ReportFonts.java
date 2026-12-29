@@ -1,5 +1,8 @@
 package com.example.spike.report.domain;
 
+import java.awt.Font;
+import java.io.InputStream;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
@@ -86,10 +89,42 @@ public final class ReportFonts {
     }
 
     /** First code point no bundled font can render, or -1.
-     *  Allowlist of blocks covered by DejaVu + Noto CJK subset
-     *  + Noto Emoji; anything else (Thai, Indic, Myanmar,
-     *  Khmer, Lao, Tibetan, private use...) must fail closed
-     *  at export instead of printing blank/tofu silently. */
+     *  Coverage is the real cmap union of the three fonts
+     *  present in every font set (DejaVu Sans + Noto Sans CJK
+     *  SC subset + Noto Emoji), read from the bundled files
+     *  themselves. Đội A seeded fix (2026-12-29): the old
+     *  Unicode-block allowlist claimed whole blocks covered
+     *  (U+3400-4DBF, U+4E00-9FFF, U+AC00-D7AF, U+20000-2FA1F)
+     *  while the CJK subset only carries GB2312 + KS X 1001 +
+     *  kana, so rare glyphs U+9FFF/U+3400/U+20000/U+D7AF
+     *  passed the guard and vanished silently in PDF. Now
+     *  anything no bundled font can display fails closed at
+     *  export instead of printing blank/tofu silently. If a
+     *  bundled font cannot be loaded, coverage is empty for
+     *  it and the guard fails closed rather than guessing. */
+    private static final List<Font> COVERAGE_FONTS = loadCoverageFonts();
+
+    private static List<Font> loadCoverageFonts() {
+        String[] resources = {
+            "net/sf/jasperreports/fonts/dejavu/DejaVuSans.ttf",
+            "fonts/report/NotoSansCJKsc-Subset.otf",
+            "fonts/report/NotoEmoji.ttf",
+        };
+        List<Font> fonts = new ArrayList<>();
+        for (String resource : resources) {
+            try (InputStream in = ReportFonts.class.getClassLoader()
+                    .getResourceAsStream(resource)) {
+                if (in != null) {
+                    fonts.add(Font.createFont(Font.TRUETYPE_FONT, in));
+                }
+            } catch (Exception ignored) {
+                // Fail closed: an unloadable bundled font
+                // contributes no coverage (see class contract).
+            }
+        }
+        return List.copyOf(fonts);
+    }
+
     public static int firstUncoveredCodePoint(String text) {
         if (text == null) {
             return -1;
@@ -105,23 +140,15 @@ public final class ReportFonts {
     }
 
     private static boolean isCovered(int cp) {
-        if (cp == 0x200C || cp == 0x200D || cp == 0xFEFF) {
+        // Joiners / BOM carry no glyph of their own; the
+        // clusters around them are checked code point by code
+        // point. Control whitespace is layout, not a glyph.
+        if (cp == 0x200C || cp == 0x200D || cp == 0xFEFF
+                || cp == '\n' || cp == '\r' || cp == '\t') {
             return true;
         }
-        int[][] ranges = {
-            {0x0000, 0x024F}, {0x0250, 0x02FF}, {0x0300, 0x036F},
-            {0x0370, 0x052F}, {0x0530, 0x058F}, {0x0590, 0x08FF},
-            {0x10A0, 0x10FF}, {0x1AB0, 0x1AFF}, {0x1DC0, 0x1DFF},
-            {0x1E00, 0x1FFF}, {0x2000, 0x27BF}, {0x2900, 0x297F},
-            {0x2C60, 0x2C7F}, {0x2DE0, 0x2DFF}, {0x3000, 0x33FF},
-            {0x3400, 0x4DBF}, {0x4E00, 0x9FFF}, {0xA640, 0xA69F},
-            {0xA720, 0xA7FF}, {0xAB30, 0xAB6F}, {0xAC00, 0xD7AF},
-            {0xF900, 0xFAFF}, {0xFB00, 0xFDFF}, {0xFE00, 0xFE6F},
-            {0xFE70, 0xFEFF}, {0xFF00, 0xFFEF},
-            {0x1F000, 0x1FAFF}, {0x20000, 0x2FA1F},
-        };
-        for (int[] range : ranges) {
-            if (cp >= range[0] && cp <= range[1]) {
+        for (Font font : COVERAGE_FONTS) {
+            if (font.canDisplay(cp)) {
                 return true;
             }
         }
