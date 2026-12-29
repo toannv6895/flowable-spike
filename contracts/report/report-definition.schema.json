@@ -86,7 +86,13 @@
         "symbology": {
           "enum": [
             "CODE128",
+            "CODE39",
             "EAN13",
+            "EAN8",
+            "UPCA",
+            "UPCE",
+            "ITF",
+            "DATAMATRIX",
             "QR"
           ]
         }
@@ -139,10 +145,23 @@
             "STACKED_LINE",
             "STACKED_AREA",
             "SCATTER",
-            "TIME_SERIES"
+            "TIME_SERIES",
+            "COLUMN_3D",
+            "BAR_3D",
+            "PIE_3D",
+            "GANTT"
           ]
         },
+        "endExpression": {
+          "$ref": "#/$defs/expression"
+        },
+        "progressExpression": {
+          "$ref": "#/$defs/expression"
+        },
         "seriesExpression": {
+          "$ref": "#/$defs/expression"
+        },
+        "startExpression": {
           "$ref": "#/$defs/expression"
         },
         "title": {
@@ -155,8 +174,7 @@
       },
       "required": [
         "chartType",
-        "categoryExpression",
-        "valueExpression"
+        "categoryExpression"
       ],
       "type": "object"
     },

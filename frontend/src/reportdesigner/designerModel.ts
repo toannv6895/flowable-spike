@@ -3837,9 +3837,29 @@ export function validateLocal(
               message: modelT("reportDesigner.validateChartType") });
           }
           checkExpr(c?.categoryExpression, modelT("reportDesigner.whatGroupField"));
-          checkExpr(c?.valueExpression, modelT("reportDesigner.whatValueField"));
-          checkExprType(c?.valueExpression, ["NUMBER", "MONEY"],
-            modelT("reportDesigner.whatValueField"));
+          if (c?.chartType === "GANTT") {
+            checkExpr(c?.startExpression,
+              modelT("reportDesigner.whatGroupField"));
+            checkExpr(c?.endExpression,
+              modelT("reportDesigner.whatGroupField"));
+            checkExprType(c?.startExpression, ["DATE", "DATETIME"],
+              modelT("reportDesigner.whatGroupField"));
+            checkExprType(c?.endExpression, ["DATE", "DATETIME"],
+              modelT("reportDesigner.whatGroupField"));
+            if (c?.progressExpression) {
+              checkExprType(c.progressExpression, ["NUMBER"],
+                modelT("reportDesigner.whatValueField"));
+            }
+            if (c?.valueExpression) {
+              issues.push({ code: "CHART_GANTT_VALUE",
+                severity: "error", ...at, property: "chart",
+                message: modelT("reportDesigner.validateChartType") });
+            }
+          } else {
+            checkExpr(c?.valueExpression, modelT("reportDesigner.whatValueField"));
+            checkExprType(c?.valueExpression, ["NUMBER", "MONEY"],
+              modelT("reportDesigner.whatValueField"));
+          }
           if (c?.chartType?.startsWith("STACKED_")) {
             checkExpr(c?.seriesExpression,
               modelT("reportDesigner.whatGroupField"));

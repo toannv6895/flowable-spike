@@ -640,9 +640,75 @@ export default function PagelessViewer({ value, parameters = {},
       case "CHART": {
         const catKey = element.chart?.categoryExpression?.ref ?? "";
         const valKey = element.chart?.valueExpression?.ref ?? "";
-        if (isMaskedField(catKey) || isMaskedField(valKey)) {
+        const chartRefs = [catKey, valKey,
+          element.chart?.seriesExpression?.ref ?? "",
+          element.chart?.startExpression?.ref ?? "",
+          element.chart?.endExpression?.ref ?? "",
+          element.chart?.progressExpression?.ref ?? ""];
+        if (chartRefs.some((k) => k && isMaskedField(k))) {
           return <div className="rd-pl-muted">
             {t('reportPanels.pagelessMasked')}</div>;
+        }
+        if (element.chart?.chartType === "GANTT") {
+          const startKey = element.chart?.startExpression?.ref ?? "";
+          const endKey = element.chart?.endExpression?.ref ?? "";
+          const progKey = element.chart?.progressExpression?.ref ?? "";
+          const parseDate = (v: unknown): number | null => {
+            if (v == null || v === "") return null;
+            const ms = v instanceof Date ? v.getTime()
+              : Date.parse(String(v).slice(0, 10) + "T00:00:00Z");
+            return Number.isFinite(ms) ? ms : null;
+          };
+          const fmtDate = (ms: number) => new Intl.DateTimeFormat(
+            intlLocale(locale),
+            { day: "2-digit", month: "2-digit", year: "numeric",
+              timeZone: "UTC" }).format(new Date(ms));
+          const tasks = elementRows.slice(0, 500).map((r) => ({
+            task: labelOf(r[catKey]),
+            start: parseDate(r[startKey]),
+            end: parseDate(r[endKey]),
+            progress: progKey ? numericOf(r[progKey]) : null,
+          })).filter((tk) => tk.task && tk.start != null
+            && tk.end != null && tk.end >= tk.start);
+          if (tasks.length === 0) {
+            return <div className="rd-pl-muted">{t('reportPanels.pagelessNoChartData')}</div>;
+          }
+          const minMs = Math.min(...tasks.map((tk) => tk.start ?? 0));
+          const maxMs = Math.max(...tasks.map((tk) => tk.end ?? 0));
+          const span = Math.max(1, maxMs - minMs);
+          return (
+            <figure className="rd-pl-chart-fig">
+              {element.chart?.title
+                && <figcaption>{element.chart.title}</figcaption>}
+              <div className="rd-pl-gantt" role="img"
+                aria-label={element.chart?.title ?? t('reportPanels.pagelessChart')}
+                data-chart-type="GANTT">
+                {tasks.map((tk, i) => {
+                  const left = ((tk.start ?? minMs) - minMs) / span * 100;
+                  const width = Math.max(1,
+                    ((tk.end ?? minMs) - (tk.start ?? minMs)) / span * 100);
+                  const pct = tk.progress == null ? null
+                    : Math.round(Math.max(0, Math.min(1, tk.progress)) * 100);
+                  return (
+                    <div key={i} className="rd-pl-gantt-row"
+                      title={`${tk.task}: ${fmtDate(tk.start ?? minMs)} – ${fmtDate(tk.end ?? minMs)}${pct == null ? "" : ` (${pct}%)`}`}>
+                      <small title={tk.task}>{tk.task}</small>
+                      <span className="rd-pl-gantt-track">
+                        <i style={{ left: left + "%", width: width + "%" }}>
+                          {pct != null && (
+                            <b style={{ width: pct + "%" }} />)}
+                        </i>
+                      </span>
+                      <span className="rd-pl-gantt-dates">
+                        {fmtDate(tk.start ?? minMs)} – {fmtDate(tk.end ?? minMs)}
+                        {pct != null ? ` · ${pct}%` : ""}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </figure>
+          );
         }
         const data = categoryTotals(elementRows, catKey, valKey,
           numericOf, labelOf);
@@ -751,14 +817,16 @@ export default function PagelessViewer({ value, parameters = {},
                   ))}
                 </ul>
               </>);
-            })() : (type === "PIE" || type === "DOUGHNUT") ? (
+            })() : (type === "PIE" || type === "DOUGHNUT" || type === "PIE_3D") ? (
               <div className="rd-pl-pie-wrap">
                 {pieNegative ? (
                   <div className="rd-pl-muted">
                     {t('reportPanels.pagelessPieNegative')}</div>
                 ) : (
                   <div className={"rd-pl-pie"
-                    + (type === "DOUGHNUT" ? " donut" : "")}
+                    + (type === "DOUGHNUT" ? " donut" : "")
+                    + (type === "PIE_3D" ? " pie3d" : "")}
+                    data-chart-type={type}
                     role="img" aria-label={element.chart?.title ?? t('reportPanels.pagelessChart')}
                     style={{ background: pieGradient(data) }} />
                 )}
@@ -790,9 +858,11 @@ export default function PagelessViewer({ value, parameters = {},
                   stroke="var(--ds-border-mid)" strokeWidth="0.5" />
               </svg>
               </div>
-            ) : type === "BAR" ? (
+            ) : (type === "BAR" || type === "BAR_3D") ? (
               <div>
-              <div className="rd-pl-bars horizontal" role="img"
+              <div className={"rd-pl-bars horizontal"
+                + (type === "BAR_3D" ? " bars3d" : "")} role="img"
+                data-chart-type={type}
                 aria-label={element.chart?.title ?? t('reportPanels.pagelessChart')}>
                 {data.map((d) => {
                   const frac = Math.abs(d.value) / scale.range;
@@ -819,7 +889,9 @@ export default function PagelessViewer({ value, parameters = {},
             ) : (
               <div className="rd-pl-chart-body">
                 {yAxis}
-              <div className="rd-pl-bars" role="img"
+              <div className={"rd-pl-bars"
+                + (type === "COLUMN_3D" ? " bars3d" : "")} role="img"
+                data-chart-type={type}
                 aria-label={element.chart?.title ?? t('reportPanels.pagelessChart')}>
                 {data.map((d) => {
                   const frac = Math.abs(d.value) / scale.range;
@@ -1056,8 +1128,7 @@ export default function PagelessViewer({ value, parameters = {},
             invalidLabel={t('reportPanels.pagelessCodeInvalid')} />
         ) : (
           <ReportBarcode value={raw}
-            symbology={element.barcode?.symbology === "EAN13"
-              ? "EAN13" : "CODE128"}
+            symbology={element.barcode?.symbology ?? "CODE128"}
             showText={showText}
             label={t('reportPanels.pagelessBarcode')}
             invalidLabel={t('reportPanels.pagelessCodeInvalid')} />

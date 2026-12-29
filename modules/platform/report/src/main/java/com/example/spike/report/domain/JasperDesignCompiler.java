@@ -4,6 +4,8 @@ import net.sf.jasperreports.charts.design.JRDesignCategoryDataset;
 import net.sf.jasperreports.charts.design.JRDesignCategorySeries;
 import net.sf.jasperreports.charts.design.JRDesignChart;
 import net.sf.jasperreports.charts.design.JRDesignDataRange;
+import net.sf.jasperreports.charts.design.JRDesignGanttDataset;
+import net.sf.jasperreports.charts.design.JRDesignGanttSeries;
 import net.sf.jasperreports.charts.design.JRDesignMeterPlot;
 import net.sf.jasperreports.charts.design.JRDesignPieDataset;
 import net.sf.jasperreports.charts.design.JRDesignScatterPlot;
@@ -103,8 +105,10 @@ import java.util.Map;
  *
  * <p>Element catalog (24 types): text/field/line/shape/page-number/table
  * flattened as before; image (embedded data only, see
- * {@link ReportImageSource}), chart bar/line/area/pie/doughnut, barcode
- * CODE128/EAN13 and QR (ZXing, see {@link ReportBarcodeRenderer}), matrix
+ * {@link ReportImageSource}), chart bar/line/area/pie/doughnut plus
+     * native JasperReports BAR3D/PIE3D/GANTT, barcode
+ * CODE128/CODE39/EAN13/EAN8/UPC-A/UPC-E/ITF/DataMatrix and QR (ZXing,
+ * see {@link ReportBarcodeRenderer}), matrix
  * as a real Jasper crosstab, rich text (sanitised styled markup),
  * container frame with offset children, page break, checkbox, gauge
  * meter, sparkline, date-time, hyperlink, signature, and map as a
@@ -1548,7 +1552,10 @@ public final class JasperDesignCompiler {
                         DOMAIN + "ReportBarcodeRenderer.render("
                                 + compileExpr(map(element.get("expression")))
                                 + ", \"" + symbology + "\", " + showText + ")",
+                        // 2D codes keep square modules; stretching
+                        // them to the frame makes them unscannable.
                         "QR".equals(symbology)
+                                || "DATAMATRIX".equals(symbology)
                                 ? ScaleImageEnum.RETAIN_SHAPE
                                 : ScaleImageEnum.FILL_FRAME));
             }
@@ -1771,17 +1778,23 @@ public final class JasperDesignCompiler {
             case "SCATTER" -> ChartTypeEnum.SCATTER;
             case "TIME_SERIES" -> ChartTypeEnum.TIMESERIES;
             case "PIE", "DOUGHNUT" -> ChartTypeEnum.PIE;
+            case "PIE_3D" -> ChartTypeEnum.PIE3D;
             case "COLUMN", "BAR" -> ChartTypeEnum.BAR;
+            case "COLUMN_3D", "BAR_3D" -> ChartTypeEnum.BAR3D;
+            case "GANTT" -> ChartTypeEnum.GANTT;
             default -> throw new IllegalArgumentException(
                     "REPORT_CHART_TYPE: " + chartType);
         };
         JRDesignChart jr = newChart(ctx, element, jrType, x, y, width, height, style);
-        if (jrType == ChartTypeEnum.BAR && jr.getPlot() != null) {
+        if ((jrType == ChartTypeEnum.BAR
+                || jrType == ChartTypeEnum.BAR3D) && jr.getPlot() != null) {
             jr.getPlot().setOrientation("BAR".equals(chartType)
+                    || "BAR_3D".equals(chartType)
                     ? PlotOrientationEnum.HORIZONTAL
                     : PlotOrientationEnum.VERTICAL);
         }
         jr.setShowLegend("PIE".equals(chartType)
+                || "PIE_3D".equals(chartType)
                 || "DOUGHNUT".equals(chartType)
                 || chart.get("seriesExpression") != null);
         if (title != null && !title.isBlank()) {
@@ -1814,7 +1827,11 @@ public final class JasperDesignCompiler {
                         {"__series", "java.lang.String"},
                         {"__x", "java.math.BigDecimal"},
                         {"__y", "java.math.BigDecimal"},
-                        {"__date", "java.util.Date"}}) {
+                        {"__date", "java.util.Date"},
+                        {"__task", "java.lang.String"},
+                        {"__start", "java.util.Date"},
+                        {"__end", "java.util.Date"},
+                        {"__progress", "java.lang.Double"}}) {
                     JRDesignField f = new JRDesignField();
                     f.setName(extra[0]);
                     f.setValueClassName(extra[1]);
@@ -1833,7 +1850,26 @@ public final class JasperDesignCompiler {
                 expression("$P{__chartdata_" + key + "}"));
         String category = "$F{__category}";
         String value = "$F{__value}";
-        if (jrType == ChartTypeEnum.PIE) {
+        if ("GANTT".equals(chartType)) {
+            JRDesignGanttDataset dataset = new JRDesignGanttDataset(null);
+            aggregateDataset(dataset);
+            dataset.setDatasetRun(run);
+            JRDesignGanttSeries series = new JRDesignGanttSeries();
+            series.setSeriesExpression(expression("$F{__series}"));
+            series.setTaskExpression(expression("$F{__task}"));
+            // JasperReports Gantt fill builds a JFreeChart Task per
+            // subtask; without a subtask expression it passes a
+            // null description and the fill dies. One row is one
+            // task here, so the subtask is the task itself.
+            series.setSubtaskExpression(expression("$F{__task}"));
+            series.setStartDateExpression(expression("$F{__start}"));
+            series.setEndDateExpression(expression("$F{__end}"));
+            series.setPercentExpression(expression("$F{__progress}"));
+            series.setLabelExpression(expression("$F{__task}"));
+            dataset.addGanttSeries(series);
+            jr.setDataset(dataset);
+        } else if (jrType == ChartTypeEnum.PIE
+                || jrType == ChartTypeEnum.PIE3D) {
             JRDesignPieDataset dataset = new JRDesignPieDataset(null);
             aggregateDataset(dataset);
             dataset.setDatasetRun(run);

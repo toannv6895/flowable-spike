@@ -82,6 +82,10 @@ const CHART_TYPE_KEYS: Record<string, ModelMessageKey> = {
   STACKED_AREA: "reportDesigner.chartStackedArea",
   SCATTER: "reportDesigner.chartScatter",
   TIME_SERIES: "reportDesigner.chartTimeSeries",
+  COLUMN_3D: "reportDesigner.chartColumn3d",
+  BAR_3D: "reportDesigner.chartBar3d",
+  PIE_3D: "reportDesigner.chartPie3d",
+  GANTT: "reportDesigner.chartGantt",
 };
 
 export function chartTypeLabel(type: string): string | undefined {

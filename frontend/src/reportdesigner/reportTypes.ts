@@ -77,17 +77,33 @@ export const ELEMENT_LABELS: Record<ElementType, string> = liveRecord(
  *  validator rejects it) — DOUGHNUT is the canonical spelling. */
 export type ChartType = "BAR" | "COLUMN" | "LINE" | "AREA" | "PIE"
   | "DOUGHNUT" | "STACKED_BAR" | "STACKED_LINE" | "STACKED_AREA"
-  | "SCATTER" | "TIME_SERIES";
+  | "SCATTER" | "TIME_SERIES"
+  | "COLUMN_3D" | "BAR_3D" | "PIE_3D" | "GANTT";
 export const CHART_TYPES: ChartType[] = [
   "COLUMN", "BAR", "LINE", "AREA", "PIE", "DOUGHNUT",
   "STACKED_BAR", "STACKED_LINE", "STACKED_AREA", "SCATTER",
-  "TIME_SERIES",
+  "TIME_SERIES", "COLUMN_3D", "BAR_3D", "PIE_3D", "GANTT",
 ];
 
 // Contract (contracts/report/report-definition.schema.json + server
-// validator): barcode accepts CODE128/EAN13 (QR only via QR_CODE).
-export type BarcodeSymbology = "CODE128" | "EAN13";
-export const BARCODE_SYMBOLOGIES: BarcodeSymbology[] = ["CODE128", "EAN13"];
+// validator): barcode accepts these symbologies (QR only via
+// QR_CODE). Display labels are the standard symbology names.
+export type BarcodeSymbology = "CODE128" | "CODE39" | "EAN13" | "EAN8"
+  | "UPCA" | "UPCE" | "ITF" | "DATAMATRIX";
+export const BARCODE_SYMBOLOGIES: BarcodeSymbology[] = [
+  "CODE128", "CODE39", "EAN13", "EAN8", "UPCA", "UPCE", "ITF",
+  "DATAMATRIX",
+];
+export const BARCODE_SYMBOLOGY_LABELS: Record<BarcodeSymbology, string> = {
+  CODE128: "Code 128",
+  CODE39: "Code 39",
+  EAN13: "EAN-13",
+  EAN8: "EAN-8",
+  UPCA: "UPC-A",
+  UPCE: "UPC-E",
+  ITF: "ITF (2 of 5)",
+  DATAMATRIX: "DataMatrix",
+};
 
 // Contract: matrix aggregation is SUM/COUNT/AVERAGE only.
 export type MatrixAggregation = "SUM" | "COUNT" | "AVERAGE";
@@ -97,12 +113,17 @@ export const MATRIX_AGGREGATIONS: MatrixAggregation[] = [
 
 export type ChartProps = {
   chartType: ChartType;
-  /** Category; for SCATTER the X value, TIME_SERIES the date. */
+  /** Category; SCATTER: X value, TIME_SERIES: date, GANTT: task. */
   categoryExpression?: Expression;
-  /** Value; for SCATTER the Y value. */
+  /** Value; for SCATTER the Y value. Unused (refused) for GANTT. */
   valueExpression?: Expression;
-  /** Series split (stacked/time-series/scatter legend). */
+  /** Series split (stacked/time-series/scatter/gantt legend). */
   seriesExpression?: Expression;
+  /** GANTT only: task start/end dates. */
+  startExpression?: Expression;
+  endExpression?: Expression;
+  /** GANTT only: progress fraction 0-1. */
+  progressExpression?: Expression;
   title?: string;
 };
 

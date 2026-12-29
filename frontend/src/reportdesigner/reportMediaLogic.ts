@@ -5,10 +5,12 @@
  *    only, magic bytes must match the declared mime, 5 MB cap.
  *    URL/file/blob/svg values are never fetched or rendered, so a
  *    data row cannot turn the viewer into an SSRF/tracking oracle.
- *  - ReportBarcodeRenderer (BE): CODE128/EAN13/QR, 2000-char cap,
- *    EAN13 12 digits get the check digit, 13 are verified.
- * Barcode drawing is adopted from JsBarcode (MIT, no deps);
- * QR drawing reuses antd QRCode already in the bundle.
+ *  - ReportBarcodeRenderer (BE): CODE128/CODE39/EAN13/EAN8/UPC-A/
+ *    UPC-E/ITF/DataMatrix/QR, 2000-char cap, GS1 check digits
+ *    completed/verified exactly like the print renderer.
+ * Barcode drawing is adopted from JsBarcode (MIT, no deps) for the
+ * 1D symbologies and @zxing/library (MIT) for DataMatrix; QR
+ * drawing reuses antd QRCode already in the bundle.
  */
 
 export const MAX_REPORT_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -55,28 +57,68 @@ export function safeReportImageSrc(raw: unknown): string | undefined {
   return trimmed;
 }
 
+export type BarcodeSymbologyName =
+  | "CODE128" | "CODE39" | "EAN13" | "EAN8" | "UPCA" | "UPCE"
+  | "ITF" | "DATAMATRIX" | "QR";
+
 export type BarcodeValue =
   | { ok: true; text: string }
-  | { ok: false; reason: "empty" | "tooLong" | "ean13" | "charset" };
+  | { ok: false; reason: "empty" | "tooLong" | "ean13" | "charset"
+      | "digits" };
 
-/** EAN13 check digit for the first 12 digits (BE normaliseEan13). */
-export function ean13CheckDigit(twelve: string): number {
+/** GS1 check digit over the payload (BE normaliseDigits). */
+export function gs1CheckDigit(payload: string, firstWeight: 1 | 3): number {
   let sum = 0;
-  for (let i = 0; i < 12; i++) {
-    const digit = twelve.charCodeAt(i) - 48;
-    sum += i % 2 === 0 ? digit : digit * 3;
+  for (let i = 0; i < payload.length; i++) {
+    const weight = i % 2 === 0 ? firstWeight : 4 - firstWeight;
+    sum += (payload.charCodeAt(i) - 48) * weight;
   }
   return (10 - (sum % 10)) % 10;
 }
 
+/** EAN13 check digit for the first 12 digits (BE normaliseEan13). */
+export function ean13CheckDigit(twelve: string): number {
+  return gs1CheckDigit(twelve, 1);
+}
+
+function gs1Value(
+  text: string, payload: number, firstWeight: 1 | 3,
+): BarcodeValue {
+  const re = new RegExp(`^\\d{${payload},${payload + 1}}$`);
+  if (!re.test(text)) return { ok: false, reason: "digits" };
+  const check = gs1CheckDigit(text.slice(0, payload), firstWeight);
+  if (text.length === payload + 1 && Number(text[payload]) !== check) {
+    return { ok: false, reason: "digits" };
+  }
+  return { ok: true, text: text.slice(0, payload) + check };
+}
+
+/** UPC-E check digit via the UPC-A expansion (BE normaliseUpcE). */
+export function upcECheckDigit(seven: string): number {
+  const ns = seven[0];
+  const body = seven.slice(1, 7);
+  const last = body[5];
+  const expanded = last <= "2"
+    ? ns + body.slice(0, 2) + last + "0000" + body.slice(2, 5)
+    : last === "3"
+      ? ns + body.slice(0, 3) + "00000" + body.slice(3, 5)
+      : last === "4"
+        ? ns + body.slice(0, 4) + "00000" + body[4]
+        : ns + body.slice(0, 5) + "0000" + last;
+  return gs1CheckDigit(expanded, 3);
+}
+
+const CODE39_CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-. $/+%";
+
 /**
  * Normalises a barcode/QR value exactly like the print renderer:
- * trimmed, length-capped, EAN13 completed/verified, CODE128
- * restricted to printable ASCII (ZXing/JsBarcode charset).
+ * trimmed, length-capped, GS1 check digits completed/verified,
+ * CODE39 upper-cased to its alphabet, ITF even digits, DataMatrix
+ * Latin-1 only (ZXing limitation, Vietnamese text uses QR).
  */
 export function barcodeValue(
   raw: unknown,
-  symbology: "CODE128" | "EAN13" | "QR",
+  symbology: BarcodeSymbologyName,
 ): BarcodeValue {
   if (raw == null) return { ok: false, reason: "empty" };
   const text = String(raw).trim();
@@ -84,19 +126,54 @@ export function barcodeValue(
   if (text.length > MAX_BARCODE_VALUE_LENGTH) {
     return { ok: false, reason: "tooLong" };
   }
-  if (symbology === "EAN13") {
-    if (!/^\d{12,13}$/.test(text)) return { ok: false, reason: "ean13" };
-    const check = ean13CheckDigit(text.slice(0, 12));
-    if (text.length === 13 && Number(text[12]) !== check) {
-      return { ok: false, reason: "ean13" };
+  switch (symbology) {
+    case "EAN13": {
+      const v = gs1Value(text, 12, 1);
+      return v.ok ? v : { ok: false, reason: "ean13" };
     }
-    return { ok: true, text: text.slice(0, 12) + check };
+    case "EAN8": return gs1Value(text, 7, 3);
+    case "UPCA": return gs1Value(text, 11, 3);
+    case "UPCE": {
+      if (!/^[01]\d{6,7}$/.test(text)) {
+        return { ok: false, reason: "digits" };
+      }
+      const check = upcECheckDigit(text.slice(0, 7));
+      if (text.length === 8 && Number(text[7]) !== check) {
+        return { ok: false, reason: "digits" };
+      }
+      return { ok: true, text: text.slice(0, 7) + check };
+    }
+    case "ITF":
+      return /^\d{2,80}$/.test(text) && text.length % 2 === 0
+        ? { ok: true, text } : { ok: false, reason: "digits" };
+    case "CODE39": {
+      const code = text.toUpperCase();
+      return code.length <= 80
+        && [...code].every((c) => CODE39_CHARS.includes(c))
+        ? { ok: true, text: code } : { ok: false, reason: "charset" };
+    }
+    case "DATAMATRIX":
+      return text.length <= 1000
+        && [...text].every((c) => c.charCodeAt(0) <= 0xff)
+        ? { ok: true, text } : { ok: false, reason: "charset" };
+    case "CODE128":
+      return /^[\x20-\x7e]+$/.test(text)
+        ? { ok: true, text } : { ok: false, reason: "charset" };
+    default:
+      return { ok: true, text };
   }
-  if (symbology === "CODE128" && !/^[\x20-\x7e]+$/.test(text)) {
-    return { ok: false, reason: "charset" };
-  }
-  return { ok: true, text };
 }
+
+/** JsBarcode format name per symbology (DataMatrix/QR drawn elsewhere). */
+export const JSBARCODE_FORMATS: Record<string, string> = {
+  CODE128: "CODE128",
+  CODE39: "CODE39",
+  EAN13: "EAN13",
+  EAN8: "EAN8",
+  UPCA: "UPC",
+  UPCE: "UPCE",
+  ITF: "ITF",
+};
 
 /** Paired C5 F-C5-1: CSS mirror of the Jasper scale modes so
  * canvas, Pageless and print agree on the same frame. */

@@ -3111,6 +3111,9 @@ public final class JasperReportRenderer {
             Map<String, Object> params) {
         String chartType = String.valueOf(
                 spec.getOrDefault("chartType", "COLUMN"));
+        if ("GANTT".equals(chartType)) {
+            return ganttDataSource(spec, rows, params);
+        }
         Map<String, Object> categoryExpr = specOf(spec,
                 "categoryExpression");
         Map<String, Object> valueExpr = specOf(spec,
@@ -3226,6 +3229,84 @@ public final class JasperReportRenderer {
                     point.put("__value", running);
                 }
             }
+        }
+        @SuppressWarnings("unchecked")
+        java.util.List<Map<String, ?>> cast =
+                (java.util.List<Map<String, ?>>) (java.util.List<?>) data;
+        return new JRMapCollectionDataSource(cast);
+    }
+
+    /**
+     * Gantt rows are tasks, not aggregates: one subdataset row per
+     * authorised row, in input order, with the exact start/end
+     * dates and progress fraction (0-1) the data carries. A task
+     * without a name, a missing/reversed date range or progress
+     * outside 0-1 refuses explicitly instead of printing a bar in
+     * the wrong place.
+     */
+    private static JRMapCollectionDataSource ganttDataSource(
+            Map<String, Object> spec,
+            List<Map<String, Object>> rows,
+            Map<String, Object> params) {
+        Map<String, Object> taskExpr = specOf(spec, "categoryExpression");
+        Map<String, Object> startExpr = specOf(spec, "startExpression");
+        Map<String, Object> endExpr = specOf(spec, "endExpression");
+        Map<String, Object> progressExpr = specOf(spec,
+                "progressExpression");
+        Map<String, Object> seriesExpr = specOf(spec, "seriesExpression");
+        boolean hasSeries = !seriesExpr.isEmpty();
+        String defaultSeries = spec.get("title") instanceof String t
+                && !t.isBlank() ? t : "Tiến độ";
+        ReportExpressionEvaluator evaluator =
+                new ReportExpressionEvaluator();
+        java.util.List<Map<String, Object>> data =
+                new java.util.ArrayList<>();
+        for (Map<String, Object> row
+                : rows == null ? List.<Map<String, Object>>of() : rows) {
+            if (data.size() >= 500) {
+                throw new IllegalArgumentException(
+                        "REPORT_CHART_GANTT: biểu đồ Gantt tối đa 500 "
+                                + "công việc");
+            }
+            ReportExpressionEvaluator.Context ctx =
+                    new ReportExpressionEvaluator.Context(
+                            row, params, Map.of());
+            Object task = evaluator.evaluate(taskExpr, ctx);
+            String taskName = task == null ? "" : String.valueOf(task).trim();
+            java.util.Date start = toChartDate(
+                    evaluator.evaluate(startExpr, ctx));
+            java.util.Date end = toChartDate(
+                    evaluator.evaluate(endExpr, ctx));
+            Object progressValue = progressExpr.isEmpty() ? null
+                    : evaluator.evaluate(progressExpr, ctx);
+            double progress = progressValue instanceof Number n
+                    ? n.doubleValue() : 0.0;
+            if (taskName.isEmpty() || start == null || end == null
+                    || end.before(start)
+                    || !Double.isFinite(progress)
+                    || progress < 0.0 || progress > 1.0) {
+                throw new IllegalArgumentException(
+                        "REPORT_CHART_GANTT: công việc Gantt cần tên, "
+                                + "ngày bắt đầu <= ngày kết thúc và tiến "
+                                + "độ 0-1 (công việc: "
+                                + (taskName.isEmpty() ? "(trống)" : taskName)
+                                + ")");
+            }
+            Object seriesValue = hasSeries
+                    ? evaluator.evaluate(seriesExpr, ctx) : null;
+            Map<String, Object> point = new java.util.LinkedHashMap<>();
+            point.put("__category", taskName);
+            point.put("__series", seriesValue == null
+                    ? defaultSeries : String.valueOf(seriesValue));
+            point.put("__value", java.math.BigDecimal.ZERO);
+            point.put("__x", java.math.BigDecimal.ZERO);
+            point.put("__y", java.math.BigDecimal.ZERO);
+            point.put("__date", start);
+            point.put("__task", taskName);
+            point.put("__start", start);
+            point.put("__end", end);
+            point.put("__progress", progress);
+            data.add(point);
         }
         @SuppressWarnings("unchecked")
         java.util.List<Map<String, ?>> cast =

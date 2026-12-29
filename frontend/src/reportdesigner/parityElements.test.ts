@@ -1,16 +1,28 @@
 import { describe, expect, it } from "vitest";
 import { seriesTotals } from "./elementRender";
-import { CHART_TYPES } from "./reportTypes";
+import {
+  BARCODE_SYMBOLOGIES, BARCODE_SYMBOLOGY_LABELS, CHART_TYPES,
+} from "./reportTypes";
 import { chartTypeLabel } from "./designerUi";
 
 describe("parity elements C", () => {
   it("chart catalog has stacked/scatter/time-series with labels", () => {
     for (const type of ["STACKED_BAR", "STACKED_LINE",
       "STACKED_AREA", "SCATTER", "TIME_SERIES", "AREA",
-      "PIE", "DOUGHNUT"]) {
+      "PIE", "DOUGHNUT", "COLUMN_3D", "BAR_3D", "PIE_3D",
+      "GANTT"]) {
       expect(CHART_TYPES).toContain(type);
       expect(chartTypeLabel(type)).toBeTruthy();
       expect(chartTypeLabel(type)).not.toBe(type);
+    }
+  });
+  it("barcode catalog covers CODE39/UPC/EAN/ITF/DataMatrix", () => {
+    expect(BARCODE_SYMBOLOGIES).toEqual([
+      "CODE128", "CODE39", "EAN13", "EAN8", "UPCA", "UPCE", "ITF",
+      "DATAMATRIX",
+    ]);
+    for (const s of BARCODE_SYMBOLOGIES) {
+      expect(BARCODE_SYMBOLOGY_LABELS[s]).toBeTruthy();
     }
   });
   it("seriesTotals sums duplicate category x series cells", () => {

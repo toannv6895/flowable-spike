@@ -91,7 +91,8 @@ import {
   ELEMENT_GROUPS, filterCatalog,
 } from "./elementCatalog";
 import {
-  BARCODE_SYMBOLOGIES, CHART_TYPES, CROSSTAB_AGGREGATIONS,
+  BARCODE_SYMBOLOGIES, BARCODE_SYMBOLOGY_LABELS, CHART_TYPES,
+  CROSSTAB_AGGREGATIONS,
   FILTER_OPERATORS, MATRIX_AGGREGATIONS, PERMISSION_GROUPS_KEY,
   REPORT_FONT_FAMILIES, REPORT_PERMISSION_ACTIONS,
   VARIABLE_CALCULATIONS, VARIABLE_EVALUATION_TIMES,
@@ -974,9 +975,24 @@ export default function ReportDesigner({
         const title = element.chart?.title?.trim()
           || ELEMENT_LABEL.CHART;
         let body: React.ReactNode;
-        if (chartType === "PIE" || chartType === "DOUGHNUT") {
+        if (chartType === "GANTT") {
+          body = (
+            <span className="rd-chart-gantt" aria-hidden>
+              {[[4, 46, 70], [30, 52, 40], [58, 38, 90]].map(
+                ([left, width, done], i) => (
+                  <span key={i} className="rd-chart-gantt-row">
+                    <i style={{ left: left + "%", width: width + "%" }}>
+                      <b style={{ width: done + "%" }} />
+                    </i>
+                  </span>
+                ))}
+            </span>
+          );
+        } else if (chartType === "PIE" || chartType === "DOUGHNUT"
+            || chartType === "PIE_3D") {
           body = <span aria-hidden className={"rd-chart-pie"
-            + (chartType === "DOUGHNUT" ? " donut" : "")} />;
+            + (chartType === "DOUGHNUT" ? " donut" : "")
+            + (chartType === "PIE_3D" ? " pie3d" : "")} />;
         } else if (chartType === "LINE" || chartType === "AREA") {
           body = (
             <span className="rd-chart-line" aria-hidden>
@@ -991,9 +1007,13 @@ export default function ReportDesigner({
         } else {
           body = (
             <span className={"rd-chart"
-              + (chartType === "BAR" ? " horizontal" : "")} aria-hidden>
+              + (chartType === "BAR" || chartType === "BAR_3D"
+                ? " horizontal" : "")
+              + (chartType === "COLUMN_3D" || chartType === "BAR_3D"
+                ? " bars3d" : "")} aria-hidden>
               {[42, 68, 54, 86, 62].map((h, i) => (
                 <span key={i} style={chartType === "BAR"
+                    || chartType === "BAR_3D"
                   ? { width: h + "%" } : { height: h + "%" }} />
               ))}
             </span>
@@ -1024,8 +1044,13 @@ export default function ReportDesigner({
           : param?.defaultValue
             ?? (boundField
               ? element.type === "BARCODE"
-                ? element.barcode?.symbology === "EAN13"
-                  ? "5901234123457" : "HD-0001"
+                ? ({
+                    EAN13: "5901234123457", EAN8: "96385074",
+                    UPCA: "036000291452", UPCE: "01234565",
+                    ITF: "12345670", CODE39: "HD-0001",
+                    DATAMATRIX: "HD-2026-001",
+                  } as Record<string, string>)[
+                    element.barcode?.symbology ?? "CODE128"] ?? "HD-0001"
                 : sampleValue(boundField, 0)
               : undefined);
         if (raw == null || raw === "") {
@@ -1040,8 +1065,7 @@ export default function ReportDesigner({
             invalidLabel={t('reportPanels.pagelessCodeInvalid')} />
         ) : (
           <ReportBarcode value={raw}
-            symbology={element.barcode?.symbology === "EAN13"
-              ? "EAN13" : "CODE128"}
+            symbology={element.barcode?.symbology ?? "CODE128"}
             showText={element.barcode?.showText ?? true}
             label={t('reportPanels.pagelessBarcode')}
             invalidLabel={t('reportPanels.pagelessCodeInvalid')} />
@@ -5341,7 +5365,7 @@ export default function ReportDesigner({
                   <Select size="small" className="rd-grow" disabled={locked}
                     value={primary.barcode?.symbology ?? "CODE128"}
                     options={BARCODE_SYMBOLOGIES.map((x) => ({
-                      value: x, label: x,
+                      value: x, label: BARCODE_SYMBOLOGY_LABELS[x],
                     }))}
                     onChange={(symbology) => patchPrimary({
                       barcode: {
@@ -5426,7 +5450,9 @@ export default function ReportDesigner({
                     ? t('reportDesigner.chartAxisX')
                     : primary.chart?.chartType === "TIME_SERIES"
                       ? t('reportDesigner.chartDateAxis')
-                      : t('reportDesigner.groupBy'),
+                      : primary.chart?.chartType === "GANTT"
+                        ? t('reportDesigner.chartTask')
+                        : t('reportDesigner.groupBy'),
                   primary.chart?.categoryExpression,
                   (expr) => patchPrimary({
                     chart: {
@@ -5434,7 +5460,33 @@ export default function ReportDesigner({
                       ...primary.chart, categoryExpression: expr,
                     },
                   }))}
-                {expressionRow(primary.chart?.chartType === "SCATTER"
+                {primary.chart?.chartType === "GANTT" ? (<>
+                  {expressionRow(t('reportDesigner.chartStart'),
+                    primary.chart?.startExpression,
+                    (expr) => patchPrimary({
+                      chart: {
+                        chartType: "GANTT", ...primary.chart,
+                        startExpression: expr,
+                      },
+                    }))}
+                  {expressionRow(t('reportDesigner.chartEnd'),
+                    primary.chart?.endExpression,
+                    (expr) => patchPrimary({
+                      chart: {
+                        chartType: "GANTT", ...primary.chart,
+                        endExpression: expr,
+                      },
+                    }))}
+                  {expressionRow(t('reportDesigner.chartProgress'),
+                    primary.chart?.progressExpression,
+                    (expr) => patchPrimary({
+                      chart: {
+                        chartType: "GANTT", ...primary.chart,
+                        progressExpression: expr,
+                      },
+                    }))}
+                </>) : expressionRow(
+                  primary.chart?.chartType === "SCATTER"
                     ? t('reportDesigner.chartAxisY')
                     : t('reportDesigner.value'),
                   primary.chart?.valueExpression,
