@@ -2924,6 +2924,19 @@ public final class JasperDesignCompiler {
                 && sides.get("bottom") instanceof Boolean b) bottom = b;
         if (first && sides.get("left") instanceof Boolean b) left = b;
         if (last && sides.get("right") instanceof Boolean b) right = b;
+        // Per-edge override (F C7): authored edge wins over
+        // the preset, absent edges follow the preset.
+        Map<String, Object> edges = map(cellDef.get("borderEdges"));
+        if (edges != null) {
+            if (edges.get("top") instanceof Boolean b) top = b;
+            if (edges.get("bottom") instanceof Boolean b) {
+                bottom = b;
+            }
+            if (edges.get("left") instanceof Boolean b) left = b;
+            if (edges.get("right") instanceof Boolean b) {
+                right = b;
+            }
+        }
         pen(cell.getLineBox().getTopPen(), style, top, cellDef);
         pen(cell.getLineBox().getBottomPen(), style, bottom, cellDef);
         pen(cell.getLineBox().getLeftPen(), style, left, cellDef);

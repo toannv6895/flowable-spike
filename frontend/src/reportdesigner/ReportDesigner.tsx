@@ -2785,7 +2785,7 @@ export default function ReportDesigner({
                       (s, j) => j === i
                         ? { ...s, name: e.target.value } : s),
                 } }, false)} />
-              <Select size="small" className="rd-grow" showSearch
+              <Select size="small" className="rd-grow" showSearch optionFilterProp="label"
                 disabled={locked}
                 aria-label={t('reportDesigner.secondarySource')}
                 value={secondary.sourceKey || undefined}
@@ -2806,7 +2806,7 @@ export default function ReportDesigner({
                   } });
                 }} />
               <span>{secondary.fields.length}</span>
-              <Select size="small" className="rd-grow" showSearch allowClear
+              <Select size="small" className="rd-grow" showSearch optionFilterProp="label" allowClear
                 disabled={locked}
                 aria-label={t('reportDesigner.secondaryMasterField')}
                 placeholder={t('reportDesigner.secondaryJoinNone')}
@@ -2827,7 +2827,7 @@ export default function ReportDesigner({
                                     : s.fields[0]?.key) }
                         : s),
                 } })} />
-              <Select size="small" className="rd-grow" showSearch allowClear
+              <Select size="small" className="rd-grow" showSearch optionFilterProp="label" allowClear
                 disabled={locked}
                 aria-label={t('reportDesigner.secondaryJoinField')}
                 placeholder={t('reportDesigner.secondaryJoinNone')}
@@ -2871,9 +2871,11 @@ export default function ReportDesigner({
                     `header${(value.dataset.secondaryDatasets
                       ?? []).length + 1}`),
                   sourceType: "RECORD_TYPE",
-                  sourceKey: dataSources[0]?.key ?? "",
-                  fields: [{ key: "field1", label: "",
-                    type: "STRING" as const }],
+                  // No silent default source/fake field (F C3):
+                  // the author picks the source, fields load
+                  // from it; autosave keeps the draft meanwhile.
+                  sourceKey: "",
+                  fields: [],
                 }],
             } })}>
             {t('reportDesigner.addSecondary')}
@@ -5762,6 +5764,75 @@ export default function ReportDesigner({
                           cell: { ...selected.cell,
                             fontSizePt: undefined } })
                       : undefined } })}
+                {(selected.headerCell?.fontSizePt ?? 0) >= 12 && (
+                  <p className="rd-prop-warning" role="alert">
+                    {t('reportDesigner.cellFontSizePageWarning')}
+                  </p>
+                )}
+                {colorRow(t('reportDesigner.cellTextColor'),
+                  selected.cell?.color ?? "#1f2937",
+                  (hex) => patchColumn(selectedIndex, {
+                    cell: { ...selected.cell, color: hex } }),
+                  "#1f2937")}
+                {colorRow(t('reportDesigner.headerCellColor'),
+                  selected.headerCell?.color ?? tStyle.headerColor,
+                  (hex) => patchColumn(selectedIndex, {
+                    headerCell: { ...selected.headerCell,
+                      color: hex } }),
+                  tStyle.headerColor)}
+                {colorRow(t('reportDesigner.headerCellBackground'),
+                  selected.headerCell?.backgroundColor
+                    ?? tStyle.headerBackgroundColor,
+                  (hex) => patchColumn(selectedIndex, {
+                    headerCell: { ...selected.headerCell,
+                      backgroundColor: hex } }),
+                  tStyle.headerBackgroundColor)}
+                {colorRow(t('reportDesigner.footerCellColor'),
+                  selected.footerCell?.color ?? "#1f2937",
+                  (hex) => patchColumn(selectedIndex, {
+                    footerCell: { ...selected.footerCell,
+                      color: hex } }),
+                  "#1f2937")}
+                {colorRow(t('reportDesigner.footerCellBackground'),
+                  selected.footerCell?.backgroundColor
+                    ?? tStyle.footerBackgroundColor,
+                  (hex) => patchColumn(selectedIndex, {
+                    footerCell: { ...selected.footerCell,
+                      backgroundColor: hex } }),
+                  tStyle.footerBackgroundColor)}
+                {propRow(t('reportDesigner.cellBorderPreset'), (
+                  <Select size="small" className="rd-grow"
+                    disabled={locked}
+                    aria-label={t('reportDesigner.cellBorderPreset')}
+                    value={selected.cell?.borderPreset ?? ""}
+                    options={[
+                      { value: "", label: t("reportTable.auto") },
+                      { value: "GRID",
+                        label: t("reportTable.borderGrid") },
+                      { value: "HORIZONTAL",
+                        label: t("reportTable.borderHorizontal") },
+                      { value: "OUTER",
+                        label: t("reportTable.borderOuter") },
+                      { value: "NONE",
+                        label: t("reportTable.borderNone") },
+                    ]}
+                    onChange={(borderPreset: string) =>
+                      patchColumn(selectedIndex, {
+                        cell: { ...selected.cell,
+                          borderPreset: (borderPreset
+                            || undefined) as never } })} />
+                ))}
+                {(["top", "right", "bottom", "left"] as const)
+                  .map((edge) => switchRow(
+                    t(`reportDesigner.borderEdge_${edge}` as never),
+                    selected.cell?.borderEdges?.[edge]
+                      ?? (selected.cell?.borderPreset ?? "GRID")
+                        !== "NONE",
+                    (on) => patchColumn(selectedIndex, {
+                      cell: { ...selected.cell,
+                        borderEdges: {
+                          ...selected.cell?.borderEdges,
+                          [edge]: on } } })))}
                 {switchRow(t("reportTable.visible"),
                   selected.visible !== false,
                   (visible) => patchColumn(selectedIndex, { visible }))}

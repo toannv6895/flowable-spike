@@ -1889,6 +1889,16 @@
           "minimum": 0,
           "type": "number"
         },
+        "borderEdges": {
+          "additionalProperties": false,
+          "properties": {
+            "bottom": { "type": "boolean" },
+            "left": { "type": "boolean" },
+            "right": { "type": "boolean" },
+            "top": { "type": "boolean" }
+          },
+          "type": "object"
+        },
         "color": {
           "pattern": "^#[0-9A-Fa-f]{6}$",
           "type": "string"

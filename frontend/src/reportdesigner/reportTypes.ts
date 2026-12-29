@@ -393,6 +393,10 @@ export type TableCellProps = {
   fontSizePt?: number;
   bold?: boolean;
   borderPreset?: TableBorderPreset;
+  /** Per-edge override over borderPreset (F C7): an authored
+   *  edge wins, absent edges follow the preset. */
+  borderEdges?: { top?: boolean; right?: boolean;
+    bottom?: boolean; left?: boolean };
   borderColor?: string;
   borderWidthPt?: number;
 };
@@ -435,6 +439,20 @@ export function tableCellCss(
   if (def.color) css.color = def.color;
   css.fontSize = `${def.fontSizePt ?? tableFontPt}pt`;
   if (def.bold !== undefined) css.fontWeight = def.bold ? 700 : 400;
+  if (def.borderEdges) {
+    const line = `${tableBorderWidthPx(def.borderWidthPt ?? 0.5)}px `
+      + `solid ${def.borderColor ?? "#94a3b8"}`;
+    const edge = (on?: boolean) => on === undefined
+      ? undefined : on ? line : "none";
+    const top = edge(def.borderEdges.top);
+    const right = edge(def.borderEdges.right);
+    const bottom = edge(def.borderEdges.bottom);
+    const left = edge(def.borderEdges.left);
+    if (top !== undefined) css.borderTop = top;
+    if (right !== undefined) css.borderRight = right;
+    if (bottom !== undefined) css.borderBottom = bottom;
+    if (left !== undefined) css.borderLeft = left;
+  }
   return css;
 }
 

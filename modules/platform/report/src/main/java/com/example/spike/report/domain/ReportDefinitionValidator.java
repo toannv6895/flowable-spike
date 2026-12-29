@@ -2893,7 +2893,8 @@ public final class ReportDefinitionValidator {
         checkUnknownKeys(ctx, cell,
                 Set.of("paddingPt", "paddingVerticalPt",
                         "backgroundColor", "color", "fontSizePt", "bold",
-                        "borderPreset", "borderColor", "borderWidthPt"),
+                        "borderPreset", "borderEdges", "borderColor",
+                        "borderWidthPt"),
                 path, "REPORT_TABLE_PROPS");
         for (String colorProp : List.of("backgroundColor", "color",
                 "borderColor")) {
@@ -2940,6 +2941,18 @@ public final class ReportDefinitionValidator {
                         "OUTER", "NONE").contains(preset))) {
             ctx.error("REPORT_TABLE_PROPS", path + ".borderPreset",
                     "Kiểu viền ô không thuộc danh sách cho phép");
+        }
+        if (cell.containsKey("borderEdges")) {
+            Map<String, Object> edges = map(cell.get("borderEdges"));
+            if (edges == null || !Set.of("top", "right", "bottom",
+                    "left").containsAll(edges.keySet())
+                    || edges.values().stream().anyMatch(
+                            v -> !(v instanceof Boolean))) {
+                ctx.error("REPORT_TABLE_PROPS",
+                        path + ".borderEdges",
+                        "Viền từng cạnh phải là đúng/sai cho "
+                                + "trên/phải/dưới/trái");
+            }
         }
         if (cell.containsKey("borderWidthPt")
                 && (!(cell.get("borderWidthPt") instanceof Number width)
