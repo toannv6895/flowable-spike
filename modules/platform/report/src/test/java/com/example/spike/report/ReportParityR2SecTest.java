@@ -481,7 +481,9 @@ class ReportParityR2SecTest {
                 ReportRenderService.RenderRefused.class,
                 () -> service.exportJrxmlStored("tenant-a", "u-read",
                         modeling, "parity28r2sec")).status());
-        assertEquals(403, assertThrows(
+        // F-H1-01: cross-tenant stored key is the unified 404
+        // (indistinguishable from missing), not 403.
+        assertEquals(404, assertThrows(
                 ReportRenderService.RenderRefused.class,
                 () -> service.exportJrxmlStored("tenant-b", "u-exp",
                         modeling, "parity28r2sec")).status());

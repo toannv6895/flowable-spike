@@ -251,6 +251,31 @@ public class ReportRenderService {
     }
 
     /**
+     * Stored lookup shared by every stored path (render/export in
+     * every format, JRXML, Pageless, subreport): a key owned by
+     * another tenant is indistinguishable from a missing key, the
+     * unified 404 like the inline catalog (F-H1-01), never 403.
+     * Audit kind stays DENIED.
+     */
+    private static ReportPolicyStore.StoredDefinition requireStored(
+            ReportPolicyStore store, String tenant,
+            String reportKey) {
+        return store.findPublished(tenant, reportKey)
+                .orElseThrow(() -> new RenderRefused(
+                        "Không tìm thấy báo cáo đã phát hành",
+                        404, Kind.DENIED));
+    }
+
+    private static ReportPolicyStore.StoredDefinition
+            requireStoredChild(ReportPolicyStore store,
+                    String tenant, String childKey) {
+        return store.findPublished(tenant, childKey)
+                .orElseThrow(() -> new RenderRefused(
+                        "Không tìm thấy báo cáo con đã phát hành: "
+                                + childKey, 404, Kind.DENIED));
+    }
+
+    /**
      * Published definition render by key: definition nap tu server
      * store theo tenant + kiem content hash truoc khi dung. Key
      * khong ton tai va key tenant khac tu choi nhu nhau.
@@ -270,10 +295,7 @@ public class ReportRenderService {
                         "Lưu trữ định nghĩa báo cáo chưa sẵn sàng",
                         Kind.ERROR);
             }
-            stored = store.findPublished(tenant, reportKey)
-                    .orElseThrow(() -> new RenderRefused(
-                            "Không tìm thấy báo cáo đã phát hành",
-                            Kind.DENIED));
+            stored = requireStored(store, tenant, reportKey);
             if (!ReportContentHash.matches(stored.definition(),
                     stored.contentHash())) {
                 throw new RenderRefused(
@@ -329,11 +351,8 @@ public class ReportRenderService {
                     "Lưu trữ định nghĩa báo cáo chưa sẵn sàng",
                     Kind.ERROR);
         }
-        ReportPolicyStore.StoredDefinition stored = store
-                .findPublished(tenant, reportKey)
-                .orElseThrow(() -> new RenderRefused(
-                        "Không tìm thấy báo cáo đã phát hành",
-                        Kind.DENIED));
+        ReportPolicyStore.StoredDefinition stored =
+                requireStored(store, tenant, reportKey);
         if (!ReportContentHash.matches(stored.definition(),
                 stored.contentHash())) {
             throw new RenderRefused(
@@ -438,11 +457,8 @@ public class ReportRenderService {
                         "Báo cáo con vòng lặp: " + childKey,
                         Kind.INVALID);
             }
-            ReportPolicyStore.StoredDefinition stored = store
-                    .findPublished(tenant, childKey)
-                    .orElseThrow(() -> new RenderRefused(
-                            "Không tìm thấy báo cáo con đã phát hành: "
-                                    + childKey, Kind.DENIED));
+            ReportPolicyStore.StoredDefinition stored =
+                    requireStoredChild(store, tenant, childKey);
             if (!ReportContentHash.matches(stored.definition(),
                     stored.contentHash())) {
                 throw new RenderRefused(
@@ -1029,11 +1045,8 @@ public class ReportRenderService {
                         "Báo cáo con vòng lặp: " + childKey,
                         Kind.INVALID);
             }
-            ReportPolicyStore.StoredDefinition stored = store
-                    .findPublished(tenant, childKey)
-                    .orElseThrow(() -> new RenderRefused(
-                            "Không tìm thấy báo cáo con đã phát hành: "
-                                    + childKey, Kind.DENIED));
+            ReportPolicyStore.StoredDefinition stored =
+                    requireStoredChild(store, tenant, childKey);
             if (!ReportContentHash.matches(stored.definition(),
                     stored.contentHash())) {
                 throw new RenderRefused(
@@ -1310,10 +1323,7 @@ public class ReportRenderService {
                         "Lưu trữ định nghĩa báo cáo chưa sẵn sàng",
                         Kind.ERROR);
             }
-            stored = store.findPublished(tenant, reportKey)
-                    .orElseThrow(() -> new RenderRefused(
-                            "Không tìm thấy báo cáo đã phát hành",
-                            Kind.DENIED));
+            stored = requireStored(store, tenant, reportKey);
             if (!ReportContentHash.matches(stored.definition(),
                     stored.contentHash())) {
                 throw new RenderRefused(
