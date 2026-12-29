@@ -334,8 +334,13 @@ public final class ReportMath {
                     ? x.stripTrailingZeros().toEngineeringString()
                     : null;
         }
+        // Excel/Bold-style #,##0" đ" quotes literals with double
+        // quotes; DecimalFormat only honours single quotes and
+        // would print the double quotes (PAIRED28-C1).
+        String safePattern = pattern == null ? "#,##0"
+                : pattern.replace('"', '\'');
         DecimalFormat format = new DecimalFormat(
-                pattern == null ? "#,##0" : pattern,
+                safePattern,
                 DecimalFormatSymbols.getInstance(Locale.forLanguageTag("vi-VN")));
         return format.format(x);
     }

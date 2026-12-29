@@ -4444,7 +4444,7 @@ public final class JasperDesignCompiler {
                 : net.sf.jasperreports.engine.type.TextAdjustEnum.STRETCH_HEIGHT);
         field.setBlankWhenNull(true);
         if (format != null) {
-            field.setPattern(format);
+            field.setPattern(format.replace('"', '\''));
             // Default scale floor is 50% of the font size, still too wide
             // for a very large amount in a narrow column (tail clipped).
             field.getPropertiesMap().setProperty(

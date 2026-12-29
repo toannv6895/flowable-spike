@@ -275,6 +275,35 @@ class ReportPairedC5ImageLiteralTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void literalDetailContentResolvesOneSyntheticRow()
+            throws Exception {
+        Map<String, Object> def = literalDefinition();
+        var bands = new java.util.ArrayList<>(
+                (java.util.List<Map<String, Object>>) def.get("bands"));
+        Map<String, Object> detail = new LinkedHashMap<>(bands.get(1));
+        detail.put("height", mm(20));
+        detail.put("elements", List.of(Map.of(
+                "key", "cap", "type", "TEXT", "x", mm(0), "y", mm(0),
+                "width", mm(80), "height", mm(6),
+                "text", "Logo Minh Phát")));
+        bands.set(1, detail);
+        def.put("bands", bands);
+        assertTrue(ReportLiteralOnly.isLiteralOnly(def));
+        assertTrue(ReportLiteralOnly.hasDetailContent(def));
+        var resolver = new com.example.spike.report.application
+                .ReportDatasetResolver(null, null);
+        var resolved = resolver.resolve(null, def, Map.of(),
+                com.example.spike.recordstore.api.Operation.EXPORT,
+                100, false);
+        assertEquals(1, resolved.rows().size());
+        byte[] pdf = new JasperReportRenderer().render(
+                def, resolved.rows(), Map.of(),
+                JasperReportRenderer.Format.PDF);
+        assertTrue(pdf.length > 1000);
+    }
+
+    @Test
     void resolverLiteralOnlyNeverTouchesStoreOrGate()
             throws Exception {
         ReportDatasetResolver resolver =

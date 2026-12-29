@@ -1,8 +1,10 @@
 package com.example.spike.report;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import com.example.spike.report.domain.ReportDefinitionValidator;
+import com.example.spike.report.domain.ReportMath;
 import com.example.spike.report.api.ReportValidationError;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -59,5 +61,14 @@ class ReportPairedC1FormatTest {
                 .validate(def).stream()
                 .map(ReportValidationError::code).toList();
         assertFalse(codes.contains("REPORT_FORMAT"), codes.toString());
+    }
+
+    @Test
+    void quotedDongSuffixRendersWithoutQuotes() {
+        assertEquals("1.234.567.890 đ",
+                ReportMath.formatNumber(1234567890L, "#,##0\" đ\""));
+        assertEquals("8,5%",
+                ReportMath.formatNumber(new java.math.BigDecimal("0.085"),
+                        "0.0%"));
     }
 }
