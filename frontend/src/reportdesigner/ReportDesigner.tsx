@@ -103,7 +103,8 @@ import {
   VARIABLE_CALCULATIONS, VARIABLE_EVALUATION_TIMES,
   VARIABLE_SCOPES,
   mm, pageSizeMm, printableHeightMm, printableWidthMm,
-  reportFontCss, tableBorderCss, tableCellCss, tableStyleOf,
+  reportFontCss, rotationCss, tableBorderCss, tableCellCss,
+  tableStyleOf,
   type ElementType, type Expression, type ReportBand,
   type ColumnGroup, type ReportDefinition, type ReportElement,
   type ReportParameter, type ReportVariable,
@@ -213,6 +214,9 @@ export type ReportDesignerProps = {
     contentHash: string;
     notes: string[];
   }>;
+  /** Identity for shared-style/tenant-font panels (lane D);
+   *  absent hides those server-backed sections. */
+  identity?: import("../api/types").Identity;
 };
 
 type Mode = "design" | "pageless" | "preview";
@@ -298,7 +302,7 @@ export default function ReportDesigner({
   onLoadTableSourceFields,
   subreportOptions = [], subreportOptionsLoading = false,
   onLoadSubreportParameters,
-  canManageReportAcl = false, onLoadVersions,
+  canManageReportAcl = false, onLoadVersions, identity,
 }: ReportDesignerProps) {
   useLocale();
   const locked = readOnly || permissionDenied;
@@ -3415,6 +3419,10 @@ export default function ReportDesigner({
                                 "left" | "center" | "right" | undefined,
                               fontSize: style?.fontSizePt
                                 ? style.fontSizePt * zoom * 1.12 : undefined,
+                              fontFamily: style?.fontFamily
+                                ? reportFontCss(style.fontFamily)
+                                : undefined,
+                              transform: rotationCss(element),
                             }}
                             onFocus={() => {
                               // Shift-click multi-select: focus
@@ -6778,6 +6786,76 @@ export default function ReportDesigner({
               page: { ...value.page, watermark: undefined } }), t('reportDesigner.delete'))
           : undefined,
         { id: "layout.watermark", changed: !!value.page.watermark })}
+        {propRow(t("reportPanels.pageColumns"), (
+          <InputNumber size="small" min={1} max={8} disabled={locked}
+            aria-label={t("reportPanels.pageColumns")}
+            value={value.page.columnCount ?? 1}
+            onChange={(v) => emit({
+              ...value,
+              page: { ...value.page,
+                columnCount: v ?? 1 },
+            })} />
+        ), (value.page.columnCount ?? 1) !== 1
+          ? resetButton(t("reportPanels.pageColumns"), () => emit({
+              ...value,
+              page: { ...value.page, columnCount: undefined,
+                columnSpacingMm: undefined,
+                printOrder: undefined } }))
+          : undefined,
+        { id: "layout.columns",
+          changed: (value.page.columnCount ?? 1) !== 1 })}
+        {(value.page.columnCount ?? 1) > 1 && propRow(
+          t("reportPanels.pageColumnSpacing"), (
+          <InputNumber size="small" min={0} max={20} disabled={locked}
+            aria-label={t("reportPanels.pageColumnSpacing")}
+            value={value.page.columnSpacingMm ?? 0}
+            onChange={(v) => emit({
+              ...value,
+              page: { ...value.page,
+                columnSpacingMm: v ?? 0 },
+            })} />
+        ), undefined,
+        { id: "layout.column-spacing",
+          changed: (value.page.columnSpacingMm ?? 0) !== 0 })}
+        {(value.page.columnCount ?? 1) > 1 && propRow(
+          t("reportPanels.pagePrintOrder"), (
+          <Segmented size="small" block disabled={locked}
+            aria-label={t("reportPanels.pagePrintOrder")}
+            value={value.page.printOrder ?? "VERTICAL"}
+            onChange={(printOrder) => emit({
+              ...value,
+              page: { ...value.page,
+                printOrder: printOrder as
+                  "VERTICAL" | "HORIZONTAL" },
+            })}
+            options={[
+              { value: "VERTICAL",
+                label: t("reportPanels.pagePrintVertical") },
+              { value: "HORIZONTAL",
+                label: t("reportPanels.pagePrintHorizontal") },
+            ]} />
+        ), undefined,
+        { id: "layout.print-order",
+          changed: (value.page.printOrder ?? "VERTICAL")
+            !== "VERTICAL" })}
+        {propRow(t("reportPanels.pageTitleNewPage"), (
+          <Switch size="small" disabled={locked}
+            aria-label={t("reportPanels.pageTitleNewPage")}
+            checked={!!value.page.titleNewPage}
+            onChange={(titleNewPage) => emit({
+              ...value,
+              page: { ...value.page,
+                titleNewPage: titleNewPage || undefined },
+            })} />
+        ), value.page.titleNewPage
+          ? resetButton(t("reportPanels.pageTitleNewPage"),
+              () => emit({
+                ...value,
+                page: { ...value.page,
+                  titleNewPage: undefined } }))
+          : undefined,
+        { id: "layout.title-new-page",
+          changed: !!value.page.titleNewPage })}
         </PropSection>
       </PropSection>
       <PropSection id="report-info" searching={searching} query={propQuery}
@@ -7140,6 +7218,7 @@ export default function ReportDesigner({
             title={t("reportPanels.gapStyleLibrary")}>
             <StyleBookmarkPanel value={value} emit={emit}
               primary={primary} patchPrimary={patchPrimary}
+              identity={identity}
               locked={locked} />
           </PropSection>
         )}
@@ -7149,6 +7228,7 @@ export default function ReportDesigner({
           <PropSection id="style-library" searching={searching} query={propQuery}
             title={t("reportPanels.gapStyleLibrary")}>
             <StyleBookmarkPanel value={value} emit={emit}
+              identity={identity}
               locked={locked} />
           </PropSection>
         )}

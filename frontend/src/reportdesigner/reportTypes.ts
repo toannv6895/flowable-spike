@@ -569,6 +569,9 @@ export type ReportElement = {
   format?: string;
   align?: "LEFT" | "CENTER" | "RIGHT" | "JUSTIFY";
   styleKey?: string;
+  /** Clockwise rotation (lane D): 90/270 native JasperReports,
+   *  -45 rasterised server-side; canvas/Pageless CSS transform. */
+  rotationDeg?: 0 | 90 | 270 | -45;
   printWhen?: Expression;
   /** PARITY28-B: style theo dieu kien (dong dau / tham so). */
   conditionalStyle?: ConditionalStyle;
@@ -758,13 +761,24 @@ export function reportFontCss(family?: string): string {
     case "Noto Emoji":
       return `'DejaVu Sans', 'Noto Sans CJK SC', 'Noto Emoji', Arial, Helvetica, sans-serif`;
     default:
+      if (family && TENANT_FONT_REF.test(family)) {
+        // Tenant font: PDF embeds the uploaded font; canvas and
+        // Pageless use the bundled stack until a tenant
+        // @font-face endpoint ships (declared fallback).
+        return `'DejaVu Sans', 'Noto Sans CJK SC', 'Noto Emoji', Arial, Helvetica, sans-serif`;
+      }
       return `'DejaVu Sans', 'Noto Sans CJK SC', 'Noto Emoji', Arial, Helvetica, sans-serif`;
   }
 }
 export type ReportFontFamily = typeof REPORT_FONT_FAMILIES[number];
 
+export type SharedStyleRef = { key: string; version: number };
+
 export type ReportStyle = {
   key: string;
+  /** Cross-report shared style (tenant-scoped, pinned version);
+   *  inline props beside it override the shared props. */
+  sharedRef?: SharedStyleRef;
   fontFamily?: ReportFontFamily | string;
   fontSizePt?: number;
   bold?: boolean;
@@ -855,6 +869,12 @@ export type ReportDefinition = {
     orientation: "PORTRAIT" | "LANDSCAPE";
     margins: { top: Length; right: Length; bottom: Length; left: Length };
     watermark?: string;
+    /** Multi-column detail layout (native JasperReports
+     *  columnCount/printOrder/titleNewPage, lane D). */
+    columnCount?: number;
+    columnSpacingMm?: number;
+    printOrder?: "VERTICAL" | "HORIZONTAL";
+    titleNewPage?: boolean;
   };
   dataset: {
     sourceType: "RECORD_TYPE" | "GRID_VIEW" | "SAVED_QUERY" | "DATA_OBJECT" | "SAMPLE";
@@ -903,4 +923,36 @@ export function printableWidthMm(def: ReportDefinition): number {
 export function printableHeightMm(def: ReportDefinition): number {
   const [, pageHeight] = pageSizeMm(def);
   return pageHeight - def.page.margins.top.value - def.page.margins.bottom.value;
+}
+
+/** One column's width in a multi-column page (mirror of the
+ *  server ReportPageLayout model). */
+export function columnWidthMm(def: ReportDefinition): number {
+  const count = def.page.columnCount ?? 1;
+  const printable = printableWidthMm(def);
+  if (count <= 1) return printable;
+  return (printable - (count - 1) * (def.page.columnSpacingMm ?? 0))
+    / count;
+}
+
+export const ROTATION_DEGREES = [0, 90, 270, -45] as const;
+export const ROTATABLE_TYPES: ReadonlySet<string> = new Set([
+  "TEXT", "FIELD", "RICH_TEXT", "DATE_TIME", "HYPERLINK",
+  "SIGNATURE", "IMAGE", "SHAPE", "LINE", "CHECKBOX",
+  "PAGE_NUMBER",
+]);
+
+/** CSS transform shared by canvas and Pageless so both show
+ *  the rotation the print renderer produces. */
+export function rotationCss(
+  element: Pick<ReportElement, "rotationDeg">,
+): string | undefined {
+  const deg = element.rotationDeg ?? 0;
+  return deg === 0 ? undefined : `rotate(${deg}deg)`;
+}
+
+/** Tenant font reference as authored: tenant:<key>@v<version>. */
+export const TENANT_FONT_REF = /^tenant:([a-z][a-z0-9-]{2,63})@v([1-9][0-9]*)$/;
+export function isTenantFontRef(family?: string): boolean {
+  return !!family && TENANT_FONT_REF.test(family);
 }

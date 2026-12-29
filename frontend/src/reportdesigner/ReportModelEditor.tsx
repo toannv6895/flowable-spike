@@ -522,6 +522,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
 
   return (
     <ReportDesigner
+      identity={identity}
       readOnly={!canUpdate}
       permissionDenied={permissionState.status === "ready" && !canView}
       value={definition}

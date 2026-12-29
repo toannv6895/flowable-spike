@@ -1,14 +1,25 @@
 import { Button, Input, Select, Switch } from "antd";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { t } from "../i18n";
-import type {
-  ReportDefinition, ReportElement,
+import type { Identity } from "../api/types";
+import { setSharedStyleCatalog } from "./designerModel";
+import {
+  fetchSharedStyles, fetchTenantFonts, publishSharedStyle,
+  uploadTenantFont, type SharedStyleInfo, type TenantFontInfo,
+} from "./reportApi";
+import {
+  ROTATABLE_TYPES, ROTATION_DEGREES,
+  type ReportDefinition, type ReportElement, type ReportStyle,
 } from "./reportTypes";
 
 /** PARITY28-E gap panel: named style library + PDF bookmark /
  * internal anchor. Mounted at one marked point in the designer
  * shell (integrator/A owns the shell); all edits go through the
- * same emit() history as every other property. */
+ * same emit() history as every other property.
+ *
+ * Lane D adds: cross-report shared styles (tenant-scoped,
+ * pinned version), tenant font upload/list, and element
+ * rotation. Server-backed sections render only with identity. */
 
 export function styleUsage(
   def: ReportDefinition, styleKey: string,
@@ -43,22 +54,62 @@ export function bookmarkAnchors(def: ReportDefinition): string[] {
   return anchors;
 }
 
+/** Latest version per shared-style key, for the picker. */
+export function latestSharedStyles(
+  styles: SharedStyleInfo[],
+): SharedStyleInfo[] {
+  const byKey = new Map<string, SharedStyleInfo>();
+  for (const style of styles) {
+    const current = byKey.get(style.key);
+    if (!current || style.version > current.version) {
+      byKey.set(style.key, style);
+    }
+  }
+  return [...byKey.values()].sort((a, b) =>
+    a.key.localeCompare(b.key));
+}
+
 type Props = {
   value: ReportDefinition;
   emit: (next: ReportDefinition, history?: boolean) => void;
   primary?: ReportElement;
   patchPrimary?: (patch: Partial<ReportElement>) => void;
   locked?: boolean;
+  identity?: Identity;
 };
 
 export function StyleBookmarkPanel({
-  value, emit, primary, patchPrimary, locked,
+  value, emit, primary, patchPrimary, locked, identity,
 }: Props) {
   const [newKey, setNewKey] = useState("");
+  const [shared, setShared] = useState<SharedStyleInfo[]>([]);
+  const [fonts, setFonts] = useState<TenantFontInfo[]>([]);
+  const [fontKey, setFontKey] = useState("");
+  const [failed, setFailed] = useState(false);
   const styles = value.styles ?? [];
 
+  useEffect(() => {
+    if (!identity) return;
+    let live = true;
+    fetchSharedStyles(identity)
+      .then((list) => {
+        if (!live) return;
+        setShared(list);
+        setSharedStyleCatalog(list.map((s) => ({
+          key: s.key, version: s.version,
+          props: s.props as Partial<ReportStyle>,
+        })));
+      })
+      .catch(() => { if (live) setFailed(true); });
+    fetchTenantFonts(identity)
+      .then((list) => { if (live) setFonts(list); })
+      .catch(() => { if (live) setFailed(true); });
+    return () => { live = false; };
+  }, [identity]);
+
   if (!primary) {
-    // Report level: named style library (create / delete unused).
+    // Report level: named style library (create / delete unused),
+    // shared styles, tenant fonts.
     return (
       <div data-parity28-e="style-library">
         {styles.map((style) => {
@@ -67,7 +118,28 @@ export function StyleBookmarkPanel({
             <div className="rd-row" key={style.key}>
               <span className="rd-grow">
                 {style.key} · {used}
+                {style.sharedRef
+                  ? ` · ${style.sharedRef.key}@v${style.sharedRef.version}`
+                  : ""}
               </span>
+              {identity && !style.sharedRef && (
+                <Button size="small" disabled={locked}
+                  aria-label={`${t("reportPanels.sharedStylePublish")} ${style.key}`}
+                  onClick={() => {
+                    const { key: _k, sharedRef: _r, ...props } =
+                      style;
+                    publishSharedStyle(identity,
+                      style.key.toLowerCase()
+                        .replace(/[^a-z0-9-]/g, "-"),
+                      style.key,
+                      props as Record<string, unknown>)
+                      .then(() => fetchSharedStyles(identity))
+                      .then(setShared)
+                      .catch(() => setFailed(true));
+                  }}>
+                  {t("reportPanels.sharedStylePublish")}
+                </Button>
+              )}
               <Button size="small" disabled={locked || used > 0}
                 aria-label={`${t("reportDesigner.delete")} ${style.key}`}
                 onClick={() => emit({
@@ -96,6 +168,97 @@ export function StyleBookmarkPanel({
             {t("reportDesigner.add")}
           </Button>
         </div>
+        {identity && (
+          <>
+            <div className="rd-row">
+              <span className="rd-grow">
+                {t("reportPanels.sharedStyles")}
+              </span>
+            </div>
+            {latestSharedStyles(shared).map((style) => (
+              <div className="rd-row"
+                key={`${style.key}@${style.version}`}>
+                <span className="rd-grow">
+                  {style.label ?? style.key} · v{style.version}
+                </span>
+                <Button size="small" disabled={locked}
+                  aria-label={`${t("reportPanels.sharedStyleAdd")} ${style.key}`}
+                  onClick={() => {
+                    const key = nextStyleKey(value);
+                    emit({
+                      ...value,
+                      styles: [...styles, {
+                        key,
+                        sharedRef: {
+                          key: style.key,
+                          version: style.version,
+                        },
+                      }],
+                    });
+                  }}>
+                  {t("reportPanels.sharedStyleAdd")}
+                </Button>
+              </div>
+            ))}
+            <div className="rd-row">
+              <span className="rd-grow">
+                {t("reportPanels.tenantFonts")}
+              </span>
+            </div>
+            {fonts.map((font) => (
+              <div className="rd-row"
+                key={`${font.key}@${font.version}`}>
+                <span className="rd-grow">
+                  {font.familyName} · v{font.version}
+                </span>
+                <Button size="small" disabled={locked}
+                  aria-label={`${t("reportPanels.tenantFontSetDefault")} ${font.familyName}`}
+                  onClick={() => emit({
+                    ...value, defaultFontFamily: font.ref,
+                  })}>
+                  {t("reportPanels.tenantFontSetDefault")}
+                </Button>
+              </div>
+            ))}
+            <div className="rd-row">
+              <Input size="small" className="rd-grow"
+                disabled={locked}
+                aria-label={t("reportPanels.tenantFontKey")}
+                placeholder={t("reportPanels.tenantFontKey")}
+                value={fontKey}
+                onChange={(e) => setFontKey(e.target.value)} />
+              <label className="rd-grow">
+                <span className="rd-sr-only">
+                  {t("reportPanels.tenantFontUpload")}
+                </span>
+                <input type="file" accept=".ttf,.otf"
+                  disabled={locked || !fontKey.trim()}
+                  aria-label={t("reportPanels.tenantFontUpload")}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    uploadTenantFont(identity,
+                      fontKey.trim().toLowerCase()
+                        .replace(/[^a-z0-9-]/g, "-"), file)
+                      .then(() => fetchTenantFonts(identity))
+                      .then((list) => {
+                        setFonts(list);
+                        setFontKey("");
+                      })
+                      .catch(() => setFailed(true));
+                    e.target.value = "";
+                  }} />
+              </label>
+            </div>
+            {failed && (
+              <div className="rd-row" role="alert">
+                <span className="rd-grow">
+                  {t("reportPanels.sharedAssetFailed")}
+                </span>
+              </div>
+            )}
+          </>
+        )}
       </div>
     );
   }
@@ -117,6 +280,20 @@ export function StyleBookmarkPanel({
             styleKey: key || undefined,
           })} />
       </div>
+      {ROTATABLE_TYPES.has(primary.type) && (
+        <div className="rd-row">
+          <span>{t("reportPanels.elementRotation")}</span>
+          <Select size="small" className="rd-grow" disabled={locked}
+            aria-label={t("reportPanels.elementRotation")}
+            value={primary.rotationDeg ?? 0}
+            options={ROTATION_DEGREES.map((deg) => ({
+              value: deg, label: `${deg}°`,
+            }))}
+            onChange={(deg) => patchPrimary?.({
+              rotationDeg: deg === 0 ? undefined : deg,
+            })} />
+        </div>
+      )}
       <div className="rd-row">
         <span>{t("reportPanels.gapBookmark")}</span>
         <Switch size="small" disabled={locked} style={{ flex: "none", width: 44 }}

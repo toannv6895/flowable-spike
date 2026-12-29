@@ -45,6 +45,58 @@ public final class ReportFonts {
 
     private static final Set<String> REGISTERED = Set.copyOf(FAMILIES);
 
+    /**
+     * Tenant-uploaded font reference as authored in a definition:
+     * {@code tenant:<key>@v<version>}. The definition never names
+     * a file or a raw family; the tenant font registry resolves
+     * the reference (tenant scope + pinned version, fail-closed)
+     * and rewrites it to an internal family name before compile.
+     */
+    public static final java.util.regex.Pattern TENANT_REF =
+            java.util.regex.Pattern.compile(
+                    "^tenant:([a-z][a-z0-9-]{2,63})@v([1-9][0-9]*)$");
+
+    /** Internal family-name prefix only the registry may mint.
+     *  Authored definitions carrying it are rejected by the
+     *  validator, so a tenant cannot forge another tenant's
+     *  internal name. */
+    public static final String TENANT_INTERNAL_PREFIX = "TenantFont-";
+
+    public static boolean isTenantRef(String family) {
+        return family != null
+                && TENANT_REF.matcher(family).matches();
+    }
+
+    public static boolean isTenantInternal(String family) {
+        return family != null
+                && family.startsWith(TENANT_INTERNAL_PREFIX);
+    }
+
+    /** What an authored definition may name: a bundled family or
+     *  a tenant font reference. */
+    public static boolean isAllowedAuthored(String family) {
+        return isRegistered(family) || isTenantRef(family);
+    }
+
+    /**
+     * Validator acceptance, including registry-minted internal
+     * names on a prepared definition (the renderer re-validates
+     * after preparation). Safe against forgery: an internal
+     * name only resolves when that exact font was resolved for
+     * the caller's tenant and registered on this render's
+     * context; another tenant's internal name has no family
+     * registered and fails at fill, never silently prints.
+     * The designer mirror stays strict (never authors these).
+     */
+    public static boolean isAllowedInDefinition(String family) {
+        return isAllowedAuthored(family)
+                || (isTenantInternal(family)
+                        && family.matches(
+                                "TenantFont-[0-9a-f]{8}"
+                                        + "-[a-z][a-z0-9-]{2,63}"
+                                        + "-v[1-9][0-9]*"));
+    }
+
     private ReportFonts() {
     }
 
@@ -59,7 +111,17 @@ public final class ReportFonts {
      *  it is the validator's fail-closed job, this is only the
      *  last-resort guard for already-stored definitions. */
     public static String resolve(String family) {
+        if (isTenantInternal(family)) {
+            // Registry-minted name; the family is registered in
+            // the per-render JasperReportsContext by the tenant
+            // font registry, never globally.
+            return family;
+        }
         if (!isRegistered(family)) {
+            // Includes an unresolved tenant: reference: the
+            // service materialises refs fail-closed before
+            // compile, so reaching here means a direct compiler
+            // call; default set, never a silent raw family.
             return DEFAULT;
         }
         return switch (family) {

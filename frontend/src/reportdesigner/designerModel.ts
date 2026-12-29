@@ -14,8 +14,12 @@ import {
   VARIABLE_EVALUATION_TIMES,
   VARIABLE_SCOPES,
   hyperlinkUrlIssue,
+  isTenantFontRef,
   mm,
   printableWidthMm,
+  columnWidthMm,
+  ROTATABLE_TYPES,
+  ROTATION_DEGREES,
   PAGE_MM,
   type BandType,
   type DatasetField,
@@ -988,12 +992,40 @@ export function parseSampleJson(text: string): SampleParseResult {
   }
 }
 
+/** Shared-style catalog fetched for the current tenant; the
+ *  panel refreshes it, canvas/Pageless resolve through it so a
+ *  sharedRef style shows its real props before print. */
+export type SharedStyleCatalogEntry = {
+  key: string; version: number;
+  props: Partial<ReportStyle>;
+};
+let sharedStyleCatalog: SharedStyleCatalogEntry[] = [];
+export function setSharedStyleCatalog(
+  entries: SharedStyleCatalogEntry[],
+): void {
+  sharedStyleCatalog = entries;
+}
+export function resolveStyleProps(
+  style: ReportStyle | undefined,
+  catalog: SharedStyleCatalogEntry[] = sharedStyleCatalog,
+): ReportStyle | undefined {
+  if (!style) return undefined;
+  if (!style.sharedRef) return style;
+  const shared = catalog.find((e) => e.key === style.sharedRef!.key
+    && e.version === style.sharedRef!.version);
+  if (!shared) return style;
+  const { sharedRef: _ref, ...inline } = style;
+  return { ...shared.props, ...inline, key: style.key,
+    sharedRef: style.sharedRef };
+}
+
 /** Per-element style entry (bold/size/colour compile server-side). */
 export function elementStyle(
   def: ReportDefinition,
   element: ReportElement,
 ): ReportStyle | undefined {
-  return def.styles?.find((s) => s.key === element.styleKey);
+  return resolveStyleProps(
+    def.styles?.find((s) => s.key === element.styleKey));
 }
 
 export function patchElementStyle(
@@ -3358,7 +3390,8 @@ export function validateLocal(
   }
   if (def.defaultFontFamily !== undefined
       && !(REPORT_FONT_FAMILIES as readonly string[])
-        .includes(def.defaultFontFamily)) {
+        .includes(def.defaultFontFamily)
+      && !isTenantFontRef(def.defaultFontFamily)) {
     issues.push({ code: "STYLE_FONT_FAMILY", severity: "error",
       property: "defaultFontFamily",
       message: modelT("reportDesigner.validateStyleFontFamily") });
@@ -3366,7 +3399,8 @@ export function validateLocal(
   for (const style of def.styles ?? []) {
     if (style.fontFamily !== undefined
         && !(REPORT_FONT_FAMILIES as readonly string[])
-          .includes(style.fontFamily)) {
+          .includes(style.fontFamily)
+        && !isTenantFontRef(style.fontFamily)) {
       issues.push({ code: "STYLE_FONT_FAMILY", severity: "error",
         property: "styles",
         message: modelT("reportDesigner.validateStyleFontFamily") });
@@ -3387,6 +3421,56 @@ export function validateLocal(
     }
   }
   const seenParamKeys = new Set<string>();
+  // Lane D layout/rotation/shared-style mirror of the server
+  // validator (ReportPageLayout/ReportRotatedText bounds).
+  const columnCount = def.page.columnCount ?? 1;
+  if (!Number.isInteger(columnCount)
+      || columnCount < 1 || columnCount > 8
+      || (def.page.columnSpacingMm ?? 0) < 0
+      || (def.page.columnSpacingMm ?? 0) > 20
+      || (columnCount > 1 && columnWidthMm(def) < 20)) {
+    issues.push({ code: "REPORT_PAGE_COLUMNS", severity: "error",
+      property: "page",
+      message: modelT("reportDesigner.validatePageColumns") });
+  }
+  if (def.page.printOrder !== undefined
+      && !["VERTICAL", "HORIZONTAL"].includes(def.page.printOrder)) {
+    issues.push({ code: "REPORT_PAGE_PRINT_ORDER",
+      severity: "error", property: "page",
+      message: modelT("reportDesigner.validatePageColumns") });
+  }
+  for (const style of def.styles ?? []) {
+    if (style.sharedRef !== undefined
+        && (!/^[a-z][a-z0-9-]{2,63}$/.test(style.sharedRef.key)
+          || !Number.isInteger(style.sharedRef.version)
+          || style.sharedRef.version < 1)) {
+      issues.push({ code: "REPORT_SHARED_STYLE_REF",
+        severity: "error", property: "styles",
+        message: modelT("reportDesigner.validateSharedStyleRef") });
+    }
+  }
+  for (const band of def.bands) {
+    for (const element of band.elements) {
+      const deg = element.rotationDeg ?? 0;
+      if (!(ROTATION_DEGREES as readonly number[]).includes(deg)
+          || (deg !== 0 && !ROTATABLE_TYPES.has(element.type))) {
+        issues.push({ code: "REPORT_ELEMENT_ROTATION",
+          severity: "error", bandKey: band.key,
+          elementKey: element.key, property: "rotationDeg",
+          message: modelT("reportDesigner.validateRotation") });
+      }
+      if (columnCount > 1
+          && ["DETAIL", "GROUP_HEADER", "GROUP_FOOTER"]
+            .includes(band.type)
+          && element.x.value + element.width.value
+            > columnWidthMm(def) + 0.5) {
+        issues.push({ code: "REPORT_ELEMENT_COLUMN_OVERFLOW",
+          severity: "error", bandKey: band.key,
+          elementKey: element.key, property: "page",
+          message: modelT("reportDesigner.validateColumnOverflow") });
+      }
+    }
+  }
   for (const param of def.parameters ?? []) {
     if (!param.label.trim()) {
       issues.push({ code: "PARAM_LABEL", severity: "error", property: "parameters",

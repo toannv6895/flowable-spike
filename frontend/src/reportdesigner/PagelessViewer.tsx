@@ -35,7 +35,7 @@ import {
 import { formatDecimalPattern } from "./decimal";
 import type { Expression } from "./reportTypes";
 import {
-  lengthMm,
+  lengthMm, rotationCss,
   mm, printableWidthMm, reportFontCss, tableBorderCss, tableCellCss,
   tableStyleOf,
   type DatasetField, type ReportBand, type ReportDefinition,
@@ -538,6 +538,19 @@ export default function PagelessViewer({ value, parameters = {},
   };
 
   const renderElement = (element: ReportElement, row = 0) => {
+    const node = renderElementInner(element, row);
+    const transform = rotationCss(element);
+    if (!node || !transform) return node;
+    return (
+      <div style={{ transform, transformOrigin: "center" }}>
+        {node}
+      </div>
+    );
+  };
+
+  const renderElementInner = (
+    element: ReportElement, row = 0,
+  ) => {
     if (!printWhenVisible(element.printWhen, row)) return null;
     switch (element.type) {
       case "TEXT": {

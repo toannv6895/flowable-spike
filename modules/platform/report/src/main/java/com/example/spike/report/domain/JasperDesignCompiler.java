@@ -81,6 +81,8 @@ import net.sf.jasperreports.engine.type.ModeEnum;
 import net.sf.jasperreports.engine.type.OnErrorTypeEnum;
 import net.sf.jasperreports.engine.type.ResetTypeEnum;
 import net.sf.jasperreports.engine.type.PositionTypeEnum;
+import net.sf.jasperreports.engine.type.PrintOrderEnum;
+import net.sf.jasperreports.engine.type.RotationEnum;
 import net.sf.jasperreports.engine.type.ScaleImageEnum;
 import net.sf.jasperreports.engine.type.SortFieldTypeEnum;
 import net.sf.jasperreports.engine.type.SortOrderEnum;
@@ -465,7 +467,24 @@ public final class JasperDesignCompiler {
         design.setRightMargin(right);
         design.setTopMargin(pt(lengthMm(map(margins.get("top")))));
         design.setBottomMargin(pt(lengthMm(map(margins.get("bottom")))));
-        design.setColumnWidth(width - left - right);
+        // Multi-column layout (lane D): native JasperReports
+        // columnCount/columnSpacing/printOrder/titleNewPage.
+        // Detail/group bands repeat per column; title, page
+        // header/footer and summary span the printable width.
+        ReportPageLayout.Layout layout = ReportPageLayout.of(page);
+        int printable = width - left - right;
+        int spacing = pt(layout.columnSpacingMm());
+        design.setColumnCount(layout.columnCount());
+        design.setColumnSpacing(layout.multiColumn() ? spacing : 0);
+        design.setColumnWidth(layout.multiColumn()
+                ? Math.max(1, (printable
+                        - (layout.columnCount() - 1) * spacing)
+                        / layout.columnCount())
+                : printable);
+        design.setPrintOrder("HORIZONTAL".equals(layout.printOrder())
+                ? PrintOrderEnum.HORIZONTAL
+                : PrintOrderEnum.VERTICAL);
+        design.setTitleNewPage(layout.titleNewPage());
     }
 
     private void addStyles(JasperDesign design,
@@ -1322,6 +1341,130 @@ public final class JasperDesignCompiler {
         }
     }
 
+    /** Apply authored rotation to one emitted element. */
+    private JRDesignElement rotated(Ctx ctx,
+            Map<String, Object> element, JRDesignElement emitted,
+            int rotationDeg) {
+        if (rotationDeg == 90 || rotationDeg == 270) {
+            RotationEnum rotation = rotationDeg == 90
+                    ? RotationEnum.RIGHT : RotationEnum.LEFT;
+            if (emitted instanceof JRDesignTextElement text) {
+                text.setRotation(rotation);
+                return emitted;
+            }
+            if (emitted instanceof JRDesignImage image) {
+                image.setRotation(rotation);
+                return emitted;
+            }
+            // Graphic element: rotate the frame about its centre
+            // (swap width/height), the print-truth equivalent.
+            int cx = emitted.getX() + emitted.getWidth() / 2;
+            int cy = emitted.getY() + emitted.getHeight() / 2;
+            int w = emitted.getHeight();
+            int h = emitted.getWidth();
+            emitted.setX(cx - w / 2);
+            emitted.setY(cy - h / 2);
+            emitted.setWidth(Math.max(1, w));
+            emitted.setHeight(Math.max(1, h));
+            return emitted;
+        }
+        // -45 degrees: raster replacement, same frame/key/style.
+        Map<String, Object> style = styleOf(ctx, element);
+        String family = str(style.get("fontFamily"));
+        float size = style.get("fontSizePt") instanceof Number n
+                ? n.floatValue() : 10f;
+        boolean bold = Boolean.TRUE.equals(style.get("bold"));
+        boolean italic = Boolean.TRUE.equals(style.get("italic"));
+        String color = str(style.get("color"));
+        String align = str(element.get("align")) != null
+                ? str(element.get("align")) : str(style.get("align"));
+        String expressionText;
+        if (emitted instanceof JRDesignTextField field
+                && field.getExpression() != null) {
+            String pattern = field.getPattern();
+            expressionText = DOMAIN + "ReportRotatedText.renderText("
+                    + field.getExpression().getText() + ", "
+                    + (pattern == null ? "null"
+                            : literal(pattern))
+                    + ", " + rotationDeg + ", "
+                    + emitted.getWidth() + ", "
+                    + emitted.getHeight() + ", "
+                    + literal(family == null ? "" : family)
+                    + ", " + size + "f, " + bold + ", " + italic
+                    + ", " + literal(color == null ? "" : color)
+                    + ", " + literal(align == null ? "LEFT" : align)
+                    + ")";
+        } else if (emitted instanceof JRDesignStaticText text) {
+            expressionText = DOMAIN + "ReportRotatedText.renderText("
+                    + literal(text.getText() == null ? ""
+                            : text.getText())
+                    + ", null, " + rotationDeg + ", "
+                    + emitted.getWidth() + ", "
+                    + emitted.getHeight() + ", "
+                    + literal(family == null ? "" : family)
+                    + ", " + size + "f, " + bold + ", " + italic
+                    + ", " + literal(color == null ? "" : color)
+                    + ", " + literal(align == null ? "LEFT" : align)
+                    + ")";
+        } else if (emitted instanceof JRDesignImage image
+                && image.getExpression() != null) {
+            expressionText = DOMAIN + "ReportRotatedText.rotateImage("
+                    + image.getExpression().getText() + ", "
+                    + rotationDeg + ", " + emitted.getWidth()
+                    + ", " + emitted.getHeight() + ")";
+        } else {
+            String kind = "LINE".equals(str(element.get("type")))
+                    ? "LINE"
+                    : str(element.get("shapeKind")) == null
+                            ? "RECTANGLE"
+                            : str(element.get("shapeKind"));
+            expressionText = DOMAIN + "ReportRotatedText.renderShape("
+                    + literal(kind) + ", " + rotationDeg + ", "
+                    + emitted.getWidth() + ", "
+                    + emitted.getHeight() + ", "
+                    + literal(color == null ? "" : color) + ")";
+        }
+        JRDesignImage raster = new JRDesignImage(ctx.design());
+        raster.setExpression(expression(expressionText));
+        raster.setScaleImage(
+                net.sf.jasperreports.engine.type.ScaleImageEnum
+                        .FILL_FRAME);
+        raster.setOnErrorType(OnErrorTypeEnum.BLANK);
+        raster.setX(emitted.getX());
+        raster.setY(emitted.getY());
+        raster.setWidth(emitted.getWidth());
+        raster.setHeight(emitted.getHeight());
+        raster.setStyleNameReference(
+                emitted.getStyleNameReference());
+        raster.setKey(emitted.getKey());
+        if (emitted.getPrintWhenExpression() != null) {
+            raster.setPrintWhenExpression(
+                    emitted.getPrintWhenExpression());
+        }
+        if (emitted instanceof JRDesignTextField field
+                && field.getAnchorNameExpression() != null) {
+            raster.setAnchorNameExpression(
+                    field.getAnchorNameExpression());
+            raster.setBookmarkLevel(field.getBookmarkLevel());
+        }
+        return raster;
+    }
+
+    private Map<String, Object> styleOf(Ctx ctx,
+            Map<String, Object> element) {
+        String styleKey = str(element.get("styleKey"));
+        if (styleKey == null) {
+            return Map.of();
+        }
+        for (Map<String, Object> style
+                : list(ctx.definition().get("styles"))) {
+            if (styleKey.equals(str(style.get("key")))) {
+                return style;
+            }
+        }
+        return Map.of();
+    }
+
     private void addElement(Ctx ctx,
                             java.util.function.Consumer<JRDesignElement> group,
                             Map<String, Object> element) {
@@ -1367,6 +1510,20 @@ public final class JasperDesignCompiler {
                 }
                 inner.accept(emitted);
             };
+        }
+        // Element rotation (lane D): 90/270 lower to the native
+        // JasperReports RotationEnum on text/image (RIGHT =
+        // 90 clockwise, LEFT = 270 clockwise); graphic elements
+        // rotate their geometry. -45 has no native enum, so the
+        // emitted element is replaced by a raster of the same
+        // frame (ReportRotatedText), matching canvas/Pageless.
+        int rotationDeg = ReportRotatedText.degreesOf(
+                element.get("rotationDeg"));
+        if (rotationDeg != 0) {
+            java.util.function.Consumer<JRDesignElement> inner =
+                    group;
+            group = emitted -> inner.accept(
+                    rotated(ctx, element, emitted, rotationDeg));
         }
         String type = str(element.get("type"));
         int x = pt(lengthMm(map(element.get("x"))));

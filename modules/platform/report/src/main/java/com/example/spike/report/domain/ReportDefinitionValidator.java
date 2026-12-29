@@ -97,7 +97,7 @@ public final class ReportDefinitionValidator {
     public static final int MAX_SUBREPORTS = 10;
     private static final Set<String> BASE_ELEMENT_PROPS = Set.of(
             "key", "type", "x", "y", "width", "height", "styleKey", "printWhen",
-            "conditionalStyle", "bookmark");
+            "conditionalStyle", "bookmark", "rotationDeg");
     private static final Map<String, Set<String>> TYPE_PROPS = Map.ofEntries(
             Map.entry("TEXT", Set.of("text", "align")),
             Map.entry("FIELD", Set.of("expression", "format", "align")),
@@ -167,6 +167,8 @@ public final class ReportDefinitionValidator {
         int expressionNodes;
         int elements;
         double landscapePrintableMm;
+        int columnCount = 1;
+        double columnWidthMm;
         List<Map<String, Object>> datasetFields = List.of();
         final Set<String> sensitiveFields = new HashSet<>();
         boolean draftSample;
@@ -259,7 +261,7 @@ public final class ReportDefinitionValidator {
         validateStyles(ctx, list(definition.get("styles")));
         Object defaultFont = definition.get("defaultFontFamily");
         if (defaultFont != null
-                && !ReportFonts.isRegistered(str(defaultFont))) {
+                && !ReportFonts.isAllowedInDefinition(str(defaultFont))) {
             ctx.error("REPORT_STYLE_FONT_FAMILY",
                     "$.defaultFontFamily",
                     "Kiểu chữ không thuộc danh sách phông đóng gói cho phép");
@@ -653,6 +655,36 @@ public final class ReportDefinitionValidator {
         }
         for (Map<String, Object> style : styles) {
             String path = "$.styles." + str(style.get("key"));
+            // Cross-report shared style (lane D): a style entry
+            // may pin a tenant-scoped shared style by key+version
+            // instead of inline props. Shape is checked here;
+            // existence/tenant scope resolve fail-closed when the
+            // service materialises it before validate/render, so
+            // a definition can be saved before the shared style
+            // is published but can never render another tenant's.
+            Object sharedRef = style.get("sharedRef");
+            if (sharedRef != null) {
+                Map<String, Object> ref = map(sharedRef);
+                String refKey = ref == null ? null
+                        : str(ref.get("key"));
+                Object refVersion = ref == null ? null
+                        : ref.get("version");
+                if (ref == null || refKey == null
+                        || !refKey.matches("[a-z][a-z0-9-]{2,63}")
+                        || !(refVersion instanceof Number rv)
+                        || rv.intValue() < 1
+                        || rv.doubleValue() != rv.intValue()) {
+                    ctx.error("REPORT_SHARED_STYLE_REF",
+                            path + ".sharedRef",
+                            "Kiểu dùng chung phải khai khoá và phiên bản hợp lệ");
+                }
+                if (ref != null) {
+                    checkUnknownKeys(ctx, ref,
+                            Set.of("key", "version"),
+                            path + ".sharedRef",
+                            "REPORT_SHARED_STYLE_REF");
+                }
+            }
             Object fontSize = style.get("fontSizePt");
             if (fontSize != null
                     && (!(fontSize instanceof Number n)
@@ -675,7 +707,7 @@ public final class ReportDefinitionValidator {
             // at print time and would silently fall back.
             Object fontFamily = style.get("fontFamily");
             if (fontFamily != null
-                    && !ReportFonts.isRegistered(str(fontFamily))) {
+                    && !ReportFonts.isAllowedInDefinition(str(fontFamily))) {
                 ctx.error("REPORT_STYLE_FONT_FAMILY",
                         path + ".fontFamily",
                         "Kiểu chữ không thuộc danh sách phông đóng gói cho phép");
@@ -1168,7 +1200,51 @@ public final class ReportDefinitionValidator {
         // coi như PORTRAIT). Mẫu hoá đơn/phiếu thu chỉ cần
         // size/orientation/margins/watermark.
         checkUnknownKeys(ctx, page, Set.of("size", "orientation",
-                "margins", "watermark"), "$.page", "REPORT_PAGE_PROPS");
+                "margins", "watermark", "columnCount",
+                "columnSpacingMm", "printOrder", "titleNewPage"),
+                "$.page", "REPORT_PAGE_PROPS");
+        // Multi-column layout (lane D): native JasperReports
+        // columnCount/printOrder/titleNewPage, bounds shared
+        // with the compiler via ReportPageLayout.
+        Object columnCount = page.get("columnCount");
+        if (columnCount != null
+                && (!(columnCount instanceof Number cn)
+                        || cn.doubleValue() != cn.intValue()
+                        || cn.intValue()
+                                < ReportPageLayout.MIN_COLUMNS
+                        || cn.intValue()
+                                > ReportPageLayout.MAX_COLUMNS)) {
+            ctx.error("REPORT_PAGE_COLUMNS", "$.page.columnCount",
+                    "Số cột trang phải từ 1 đến "
+                            + ReportPageLayout.MAX_COLUMNS);
+        }
+        Object columnSpacing = page.get("columnSpacingMm");
+        if (columnSpacing != null
+                && (!(columnSpacing instanceof Number cs)
+                        || !Double.isFinite(cs.doubleValue())
+                        || cs.doubleValue() < 0
+                        || cs.doubleValue()
+                                > ReportPageLayout.MAX_SPACING_MM)) {
+            ctx.error("REPORT_PAGE_COLUMNS",
+                    "$.page.columnSpacingMm",
+                    "Khoảng cách cột phải từ 0 đến "
+                            + (int) ReportPageLayout.MAX_SPACING_MM
+                            + "mm");
+        }
+        Object printOrder = page.get("printOrder");
+        if (printOrder != null && !ReportPageLayout.PRINT_ORDERS
+                .contains(str(printOrder))) {
+            ctx.error("REPORT_PAGE_PRINT_ORDER",
+                    "$.page.printOrder",
+                    "Thứ tự điền cột chỉ nhận VERTICAL hoặc HORIZONTAL");
+        }
+        Object titleNewPage = page.get("titleNewPage");
+        if (titleNewPage != null
+                && !(titleNewPage instanceof Boolean)) {
+            ctx.error("REPORT_PAGE_TITLE_NEW_PAGE",
+                    "$.page.titleNewPage",
+                    "Tiêu đề trang riêng phải là đúng/sai");
+        }
         String orientation = str(page.get("orientation"));
         if (orientation != null && !"PORTRAIT".equals(orientation)
                 && !"LANDSCAPE".equals(orientation)) {
@@ -1189,6 +1265,18 @@ public final class ReportDefinitionValidator {
         ctx.landscapePrintableMm = Math.max(size[0], size[1]) - left - right;
         if (printable <= 0) {
             ctx.error("REPORT_PAGE_MARGINS", "$.page.margins", "Lề trang vượt quá chiều rộng trang");
+        }
+        ReportPageLayout.Layout layout = ReportPageLayout.of(page);
+        ctx.columnCount = layout.columnCount();
+        ctx.columnWidthMm = layout.columnWidthMm(printable);
+        if (layout.multiColumn() && printable > 0
+                && ctx.columnWidthMm
+                        < ReportPageLayout.MIN_COLUMN_WIDTH_MM) {
+            ctx.error("REPORT_PAGE_COLUMNS", "$.page.columnCount",
+                    "Cột trang quá hẹp (dưới "
+                            + (int) ReportPageLayout
+                                    .MIN_COLUMN_WIDTH_MM
+                            + "mm); giảm số cột hoặc khoảng cách cột");
         }
         return printable;
     }
@@ -1375,6 +1463,33 @@ public final class ReportDefinitionValidator {
         String styleKey = str(element.get("styleKey"));
         if (styleKey != null && !ctx.styles.contains(styleKey)) {
             ctx.error("REPORT_STYLE_REF", path, "Kiểu trình bày không tồn tại");
+        }
+        // Element rotation (lane D): closed degree set, rotatable
+        // types only; a table/chart rotated silently would break
+        // pagination maths, so it fails here, not at print.
+        Object rotation = element.get("rotationDeg");
+        if (rotation != null) {
+            if (!ReportRotatedText.isAllowed(rotation)) {
+                ctx.error("REPORT_ELEMENT_ROTATION",
+                        path + ".rotationDeg",
+                        "Góc xoay chỉ nhận 0, 90, 270 hoặc -45 độ");
+            } else if (ReportRotatedText.degreesOf(rotation) != 0
+                    && !ReportRotatedText.ROTATABLE_TYPES
+                            .contains(type)) {
+                ctx.error("REPORT_ELEMENT_ROTATION",
+                        path + ".rotationDeg",
+                        "Phần tử này không hỗ trợ xoay");
+            }
+        }
+        // Multi-column: detail/group elements live inside one
+        // column; title/page/summary span the full width.
+        if (!inContainer && ctx.columnCount > 1
+                && ctx.columnWidthMm > 0 && bandType != null
+                && Set.of("DETAIL", "GROUP_HEADER", "GROUP_FOOTER")
+                        .contains(bandType)
+                && x + width > ctx.columnWidthMm + EPSILON_MM) {
+            ctx.error("REPORT_ELEMENT_COLUMN_OVERFLOW", path,
+                    "Phần tử vượt quá chiều rộng một cột trang");
         }
         if (element.get("bookmark") != null) {
             validateBookmark(ctx, element, path);
@@ -1766,7 +1881,7 @@ public final class ReportDefinitionValidator {
             }
             Object tableFont = style.get("fontFamily");
             if (tableFont != null
-                    && !ReportFonts.isRegistered(str(tableFont))) {
+                    && !ReportFonts.isAllowedInDefinition(str(tableFont))) {
                 ctx.error("REPORT_STYLE_FONT_FAMILY",
                         path + ".table.style.fontFamily",
                         "Kiểu chữ không thuộc danh sách phông đóng gói cho phép");

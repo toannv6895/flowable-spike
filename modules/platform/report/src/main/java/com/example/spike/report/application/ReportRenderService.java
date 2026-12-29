@@ -352,6 +352,12 @@ public class ReportRenderService {
             try {
                 expanded = ReportSpiRegistry.current()
                         .expand(definition, tenant);
+                expanded = ReportSharedStyleRegistry.current()
+                        .expand(expanded, tenant);
+                // Tenant font refs must resolve for this tenant
+                // before a design file leaves the system.
+                ReportTenantFontRegistry.current()
+                        .prepare(expanded, tenant);
             } catch (IllegalArgumentException spiRefused) {
                 throw new RenderRefused(spiRefused.getMessage(),
                         Kind.INVALID);
@@ -379,7 +385,8 @@ public class ReportRenderService {
                     0, java.util.Set.of(reportKey));
             ReportJrxmlService.ExportResult result;
             try {
-                result = jrxmlService.exportJrxml(definition);
+                result = jrxmlService.exportJrxml(definition,
+                        tenant);
             } catch (ReportJrxmlService.JrxmlRefused refused) {
                 throw new RenderRefused(refused.getMessage(), 422,
                         Kind.INVALID);
@@ -493,6 +500,13 @@ public class ReportRenderService {
         }
         try {
           try {
+            try {
+                definition = ReportSharedStyleRegistry.current()
+                        .expand(definition, tenant);
+            } catch (IllegalArgumentException refused) {
+                throw new RenderRefused(refused.getMessage(),
+                        Kind.INVALID);
+            }
             List<ReportValidationError> errors =
                     validator.validate(definition);
             if (!errors.isEmpty()) {
@@ -531,8 +545,29 @@ public class ReportRenderService {
                 throw new RenderRefused(refused.getMessage(),
                         Kind.INVALID);
             }
-            byte[] bytes = renderer.renderSample(definition,
-                    coercedRows, bound.values(), format);
+            ReportTenantFontRegistry.Prepared preparedFonts;
+            try {
+                preparedFonts = ReportTenantFontRegistry.current()
+                        .prepare(definition, tenant);
+            } catch (IllegalArgumentException fontRefused) {
+                throw new RenderRefused(fontRefused.getMessage(),
+                        Kind.INVALID);
+            }
+            var sampleBoundValues = bound.values();
+            byte[] bytes;
+            try {
+                bytes = ReportJasperContext.withFontFamilies(
+                        preparedFonts.fontFamilies(),
+                        preparedFonts.repository(), () -> renderer.renderSample(
+                                preparedFonts.definition(),
+                                coercedRows, sampleBoundValues,
+                                format));
+            } catch (Exception renderFailed) {
+                if (renderFailed instanceof RuntimeException re) {
+                    throw re;
+                }
+                throw new IllegalStateException(renderFailed);
+            }
             if (bytes.length > renderer.limits().maxOutputBytes()) {
                 throw new RenderRefused(
                         "Báo cáo vượt giới hạn kích thước", 413,
@@ -661,6 +696,10 @@ public class ReportRenderService {
             try {
                 definition = ReportSpiRegistry.current()
                         .expand(definition, tenant);
+                // Shared styles materialise tenant-scoped and
+                // fail-closed beside SPI expansion (lane D).
+                definition = ReportSharedStyleRegistry.current()
+                        .expand(definition, tenant);
             } catch (IllegalArgumentException spiRefused) {
                 throw new RenderRefused(spiRefused.getMessage(),
                         Kind.INVALID);
@@ -773,11 +812,41 @@ public class ReportRenderService {
                             groups, definition, bound.values(),
                             action, 0,
                             java.util.Set.of(reportKey));
-            byte[] bytes = renderer.render(
-                    sampleMode ? markedSample(definition) : definition,
-                    resolved.rows(), bound.values(), format, sample,
-                    java.util.Set.copyOf(resolved.maskedFields()),
-                    subreports, tableInputs);
+            // Tenant fonts resolve fail-closed and register
+            // only on this render's JasperReportsContext.
+            ReportTenantFontRegistry.Prepared preparedFonts;
+            try {
+                preparedFonts = ReportTenantFontRegistry.current()
+                        .prepare(definition, tenant);
+            } catch (IllegalArgumentException fontRefused) {
+                throw new RenderRefused(fontRefused.getMessage(),
+                        Kind.INVALID);
+            }
+            Map<String, Object> renderDefinition =
+                    preparedFonts.definition();
+            var boundValues = bound.values();
+            var resolvedRows = resolved.rows();
+            var masked = java.util.Set.copyOf(
+                    resolved.maskedFields());
+            boolean sampleModeFinal = sampleMode;
+            byte[] bytes;
+            try {
+                bytes = ReportJasperContext.withFontFamilies(
+                        preparedFonts.fontFamilies(),
+                        preparedFonts.repository(), () -> renderer.render(
+                                sampleModeFinal
+                                        ? markedSample(
+                                                renderDefinition)
+                                        : renderDefinition,
+                                resolvedRows, boundValues,
+                                format, sample, masked,
+                                subreports, tableInputs));
+            } catch (Exception renderFailed) {
+                if (renderFailed instanceof RuntimeException re) {
+                    throw re;
+                }
+                throw new IllegalStateException(renderFailed);
+            }
             if (bytes.length > renderer.limits().maxOutputBytes()) {
                 throw new RenderRefused(
                         "Báo cáo vượt giới hạn kích thước", 413,
@@ -1270,6 +1339,15 @@ public class ReportRenderService {
         }
         String maskedParams = null;
         try {
+            try {
+                definition = ReportSharedStyleRegistry.current()
+                        .expand(definition, tenant);
+                ReportTenantFontRegistry.current()
+                        .prepare(definition, tenant);
+            } catch (IllegalArgumentException refused) {
+                throw new RenderRefused(refused.getMessage(),
+                        Kind.INVALID);
+            }
             List<ReportValidationError> errors =
                     validator.validate(definition);
             if (!errors.isEmpty()) {
@@ -1413,8 +1491,21 @@ public class ReportRenderService {
             String tenant, String user,
             Map<String, Object> definition) {
         long started = System.nanoTime();
-        List<ReportValidationError> errors =
-                validator.validate(definition);
+        List<ReportValidationError> errors;
+        try {
+            Map<String, Object> expanded =
+                    ReportSharedStyleRegistry.current()
+                            .expand(definition, tenant);
+            // Font refs resolve-check only; validation runs on
+            // the authored tenant: references, not internal names.
+            ReportTenantFontRegistry.current()
+                    .prepare(expanded, tenant);
+            errors = validator.validate(expanded);
+        } catch (IllegalArgumentException refused) {
+            errors = List.of(new ReportValidationError(
+                    "REPORT_SHARED_ASSET_REF", "$.styles",
+                    refused.getMessage()));
+        }
         audit(tenant, user, reportKey(definition), "validate", null,
                 errors.size(), errors.size(), false, false,
                 ReportContentHash.of(definition), List.of(), null,
