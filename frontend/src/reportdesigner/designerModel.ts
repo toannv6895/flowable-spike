@@ -60,6 +60,63 @@ import {
 
 let sequence = 0;
 const nextKey = (prefix: string) => `${prefix}${++sequence}`;
+
+/** Every key already authored in a definition (bands, elements,
+ * nested children). The module sequence resets on reload, so a
+ * freshly minted key can collide with a persisted one
+ * (PAIRED28-C1: text1/field1 again after reload blocked save).
+ * Uniqueness is therefore enforced against the definition at the
+ * add boundary, never trusted to the session counter. */
+export function authoredKeys(def: ReportDefinition): Set<string> {
+  const keys = new Set<string>();
+  const visit = (el: ReportElement) => {
+    keys.add(el.key);
+    (el.container?.children ?? []).forEach(visit);
+    (el.container?.elements ?? []).forEach(visit);
+  };
+  for (const band of def.bands) {
+    keys.add(band.key);
+    band.elements.forEach(visit);
+  }
+  return keys;
+}
+
+export function uniqueKey(def: ReportDefinition, wanted: string): string {
+  const taken = authoredKeys(def);
+  if (!taken.has(wanted)) return wanted;
+  const match = /^(.*?)(\d+)$/.exec(wanted);
+  const prefix = match ? match[1] : wanted;
+  let n = match ? Number(match[2]) : 0;
+  let candidate = wanted;
+  while (taken.has(candidate)) candidate = `${prefix}${++n}`;
+  return candidate;
+}
+
+/** Clone with a key (and nested child keys) unique in `def`. */
+export function withUniqueKey(
+  def: ReportDefinition, element: ReportElement,
+): ReportElement {
+  const taken = authoredKeys(def);
+  const fix = (el: ReportElement): ReportElement => {
+    let key = el.key;
+    if (taken.has(key)) {
+      const match = /^(.*?)(\d+)$/.exec(key);
+      const prefix = match ? match[1] : key;
+      let n = match ? Number(match[2]) : 0;
+      while (taken.has(key)) key = `${prefix}${++n}`;
+    }
+    taken.add(key);
+    const children = el.container?.children?.map(fix);
+    const elements = el.container?.elements?.map(fix);
+    if (key === el.key && !children && !elements) return el;
+    return { ...el, key, ...(el.container ? { container: {
+      ...el.container,
+      ...(children ? { children } : {}),
+      ...(elements ? { elements } : {}),
+    } } : {}) };
+  };
+  return fix(element);
+}
 export const round1 = (n: number) => Math.round(n * 10) / 10;
 
 export function normalizeSearch(text: string): string {
@@ -491,6 +548,7 @@ export function addElement(
   element: ReportElement,
   opts?: { pack?: boolean },
 ): ReportDefinition {
+  element = withUniqueKey(def, element);
   const placedBandKey = placementBandKey(def, bandKey, element.type);
   const withBand = def.bands.some((b) => b.key === placedBandKey)
     ? def
@@ -578,10 +636,11 @@ export const PLACEHOLDER_IMAGE_DATA_URI =
 export function addPaletteElement(
   def: ReportDefinition, bandKey: string, element: ReportElement,
 ): ReportDefinition {
-  const next = addElement(def, bandKey, element, { pack: true });
-  if (element.type !== "IMAGE" || element.expression) return next;
-  const placedBand = placementBandKey(def, bandKey, element.type);
-  return setStaticImage(next, placedBand, element.key,
+  const unique = withUniqueKey(def, element);
+  const next = addElement(def, bandKey, unique, { pack: true });
+  if (unique.type !== "IMAGE" || unique.expression) return next;
+  const placedBand = placementBandKey(def, bandKey, unique.type);
+  return setStaticImage(next, placedBand, unique.key,
     PLACEHOLDER_IMAGE_DATA_URI);
 }
 
@@ -620,7 +679,7 @@ export function duplicateElements(
     const source = band?.elements.find((e) => e.key === ref.elementKey);
     if (!band || !source) continue;
     const copy: ReportElement = JSON.parse(JSON.stringify(source)) as ReportElement;
-    copy.key = nextKey(source.type.toLowerCase());
+    copy.key = uniqueKey(next, nextKey(source.type.toLowerCase()));
     copy.x = mm(round1(Math.min(
       source.x.value + 4,
       Math.max(0, printableWidthMm(next) - source.width.value),
@@ -743,7 +802,7 @@ export function addBand(def: ReportDefinition, type: BandType): ReportDefinition
   if (type !== "GROUP_HEADER" && type !== "GROUP_FOOTER"
     && def.bands.some((b) => b.type === type)) return def;
   const band: ReportBand = {
-    key: nextKey(type.toLowerCase()),
+    key: uniqueKey(def, nextKey(type.toLowerCase())),
     type,
     height: mm(10),
     elements: [],

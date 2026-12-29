@@ -69,7 +69,8 @@ export type ColumnLayout = {
   diagnostics: ColumnDiagnostic[];
 };
 
-const NUMBER_FORMATS = new Set(["#,##0", "#,##0.##", "#,##0.00", "0.00%"]);
+const NUMBER_FORMATS = new Set(["#,##0", "#,##0.##", "#,##0.00", "0.00%",
+  "0.0%", "#,##0 ₫", '#,##0" đ"']);
 const DATE_FORMATS = new Set(["dd/MM/yyyy", "dd/MM/yyyy HH:mm",
   "dd/MM/yyyy HH:mm:ss", "yyyy-MM-dd", "HH:mm"]);
 
@@ -217,6 +218,7 @@ export function formatSample(format?: string): string | undefined {
   if (!format) return undefined;
   if (FORMAT_SAMPLE[format]) return FORMAT_SAMPLE[format];
   if (format.includes("₫")) return "12.345.678 ₫";
+  if (format.includes("đ")) return "12.345.678 đ";
   if (format.includes("%")) return "100,00%";
   if (format.includes("#")) return "12.345.678";
   return undefined;
@@ -384,7 +386,9 @@ export function formatCellValue(
       && pattern) {
     const text = formatDecimalPattern(value, pattern);
     if (text !== null) {
-      return pattern.includes("₫") ? `${text} ₫` : text;
+      if (pattern.includes("₫")) return `${text} ₫`;
+      const quoted = /"([^"]*)"\s*$/.exec(pattern);
+      return quoted ? text + quoted[1] : text;
     }
   }
   return String(value);

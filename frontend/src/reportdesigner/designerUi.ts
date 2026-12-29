@@ -138,6 +138,7 @@ export function formatPresets(): { value: string; label: string }[] {
     { value: "#,##0", label: modelT("reportDesigner.formatExampleInteger") },
     { value: "#,##0.00", label: modelT("reportDesigner.formatExampleDecimal") },
     { value: "#,##0 ₫", label: modelT("reportDesigner.formatExampleMoney") },
+    { value: '#,##0" đ"', label: "12.345.678 đ" },
     { value: "0.0%", label: modelT("reportDesigner.formatExamplePercent") },
     { value: "dd/MM/yyyy", label: "31/12/2026" },
     { value: "dd/MM/yyyy HH:mm", label: "31/12/2026 14:30" },

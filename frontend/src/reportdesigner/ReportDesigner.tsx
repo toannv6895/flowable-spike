@@ -5278,12 +5278,14 @@ export default function ReportDesigner({
                     disabled={locked} inputMode="decimal"
                     aria-label={t('reportDesigner.amountWordsFactor')}
                     placeholder="1"
-                    value={typeof primary.spi?.properties?.factor
+                    key={`${primary.key}:${
+                      primary.spi?.properties?.factor ?? ""}`}
+                    defaultValue={typeof primary.spi?.properties?.factor
                         === "number"
                       ? String(primary.spi.properties.factor)
                           .replace(".", ",")
                       : ""}
-                    onChange={(e) => {
+                    onBlur={(e) => {
                       const raw = e.target.value.trim()
                         .replace(",", ".");
                       const factor = raw === "" ? undefined
@@ -5302,7 +5304,8 @@ export default function ReportDesigner({
                           },
                         },
                       }, `spi-factor:${primary.key}`);
-                    }} />
+                    }}
+                    onPressEnter={(e) => e.currentTarget.blur()} />
                 ))}
                 {propRow(t('reportDesigner.amountWordsSuffixLabel'), (
                   <Input size="small" className="rd-grow"

@@ -1279,6 +1279,9 @@ public final class ReportColumnLayout {
             if (format.contains("₫")) {
                 return "12.345.678 ₫";
             }
+            if (format.contains("đ")) {
+                return "12.345.678 đ";
+            }
             if (format.contains("%")) {
                 return "100,00%";
             }
