@@ -424,4 +424,49 @@ class ReportElementRealRegressionTest {
                         Set.of("access-design"), missing, Map.of(),
                         JasperReportRenderer.Format.PDF, "preview"));
     }
+
+    @Test
+    void subreportPlaceholderRendersFrameRealMissingStillRefused() {
+        // ELE-05: placeholder (not yet picked) must not poison
+        // preview of the whole report; a real key that is not
+        // published in this tenant still fails closed above.
+        Map<String, Object> parent = def(List.of(
+                band("title", "TITLE", 14, List.of(
+                        el("t", "TEXT", 0, 0, 120, 8,
+                                Map.of("text", "BÁO CÁO CHÍNH")))),
+                band("detail", "DETAIL", 8, List.of(
+                        el("d", "FIELD", 0, 0, 60, 7,
+                                Map.of("expression",
+                                        ref("FIELD", "customer"))))),
+                band("summary", "SUMMARY", 50, List.of(
+                        el("sub", "SUBREPORT", 0, 0, 186, 44,
+                                Map.of("subreport", Map.of(
+                                        "reportKey", "",
+                                        "placeholder", true,
+                                        "parameters",
+                                        List.of())))))));
+        parent.put("key", "bao-cao-chinh");
+        parent.put("dataset", Map.of("sourceType", "RECORD_TYPE",
+                "sourceKey", "invoice", "maxRows", 100,
+                "fields", List.of(Map.of("key", "customer",
+                        "label", "Khách", "type", "STRING"))));
+        assertTrue(validator.validate(parent).stream()
+                .noneMatch(e -> e.code()
+                        .startsWith("REPORT_SUBREPORT")),
+                () -> validator.validate(parent).toString());
+        var recordStore = ReportTestSupport.store(
+                new RecordPage(List.of(ReportTestSupport.view(
+                        Map.of("customer", "Khách A"))),
+                        null, 1), null);
+        ReportRenderService service = new ReportRenderService(
+                recordStore,
+                ReportTestSupport.audit(new ArrayList<>()),
+                ReportTestSupport.gateAllowing(Set.of(
+                        Operation.EXPORT, Operation.READ)),
+                null);
+        var result = service.render("tenant-a", "user-a",
+                Set.of("access-design"), parent, Map.of(),
+                JasperReportRenderer.Format.PDF, "preview");
+        assertTrue(result.bytes().length > 1000);
+    }
 }

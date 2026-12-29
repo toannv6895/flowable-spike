@@ -46,6 +46,7 @@ import {
   liveArray, liveRecord, modelT, type ModelMessageKey,
 } from "./messages/modelT";
 import { amountWordsVi } from "./messages/amountWordsVi";
+import { BUSINESS_FIELD_LABELS } from "./messages/businessFieldLabels";
 
 export { amountWordsVi };
 import {
@@ -215,33 +216,6 @@ export const SYSTEM_FIELD_KEYS = new Set([
  * dictionary restores the proper Vietnamese label; anything not in
  * the dictionary (custom or already-accented labels) is untouched,
  * so authored wording is never rewritten. */
-const BUSINESS_FIELD_LABELS: Record<string, string> = {
-  "stt": "STT", "ten hang": "Tên hàng", "ma hang": "Mã hàng",
-  "so luong": "Số lượng", "don gia": "Đơn giá",
-  "thanh tien": "Thành tiền", "tong cong": "Tổng cộng",
-  "tong tien": "Tổng tiền", "ghi chu": "Ghi chú",
-  "nhan vien": "Nhân viên", "phong ban": "Phòng ban",
-  "bo phan": "Bộ phận", "luong co ban": "Lương cơ bản",
-  "phu cap": "Phụ cấp", "thuc linh": "Thực lĩnh",
-  "ton kho": "Tồn kho", "don vi tinh": "Đơn vị tính",
-  "don vi": "Đơn vị", "ghi chu noi bo": "Ghi chú nội bộ",
-  "ma nhan vien": "Mã nhân viên", "ten nhan vien": "Tên nhân viên",
-  "ma san pham": "Mã sản phẩm", "ten san pham": "Tên sản phẩm",
-  "so dien thoai": "Số điện thoại", "dia chi": "Địa chỉ",
-  "ngay sinh": "Ngày sinh", "gioi tinh": "Giới tính",
-  "chuc vu": "Chức vụ", "ma kho": "Mã kho", "ten kho": "Tên kho",
-  "nhom": "Nhóm", "kho": "Kho",
-  "khach hang": "Khách hàng", "nha cung cap": "Nhà cung cấp",
-  "so hoa don": "Số hoá đơn", "ngay hoa don": "Ngày hoá đơn",
-  "ngay lap": "Ngày lập", "thue gtgt": "Thuế GTGT",
-  "tien thue": "Tiền thuế", "chiet khau": "Chiết khấu",
-  "da thanh toan": "Đã thanh toán", "cong no": "Công nợ",
-  "so chung tu": "Số chứng từ", "dien giai": "Diễn giải",
-  "tai khoan": "Tài khoản", "gia tri": "Giá trị",
-  "ten khach hang": "Tên khách hàng",
-  "ma khach hang": "Mã khách hàng",
-  "ngay thang": "Ngày tháng", "trang thai": "Trạng thái",
-};
 export function businessFieldLabel(label: string): string {
   const key = normalizeSearch(label).replace(/\s+/g, " ");
   return BUSINESS_FIELD_LABELS[key] ?? label;
@@ -598,13 +572,15 @@ export function defaultElement(
           { label: modelT("reportDesigner.summary"), level: 1 },
         ] } };
     case "SUBREPORT":
-      // UX28-01: a valid placeholder key keeps the element
-      // saveable; addToBand replaces it with the first published
-      // report when the picker has options and notices either
-      // way. An empty key was a hard save error by default.
+      // ELE-05: explicit placeholder flag, no fake report key.
+      // The old seeded "bao-cao-con" key made preview/export of
+      // the whole report fail with not-published. addToBand
+      // replaces it with the first published report when the
+      // picker has options and notices either way.
       return {
         ...base, width: w(150), height: mm(44),
-        subreport: { reportKey: "bao-cao-con", parameters: [] },
+        subreport: { reportKey: "", placeholder: true,
+          parameters: [] },
       };
   }
 }
@@ -4149,7 +4125,12 @@ export function validateLocal(
         }
         case "SUBREPORT": {
           const sub = element.subreport;
-          if (!sub?.reportKey?.trim()
+          if (sub?.placeholder) {
+            issues.push({ code: "SUBREPORT_PLACEHOLDER",
+              severity: "warning", ...at, property: "subreport",
+              message: modelT(
+                "reportDesigner.validateSubreportPlaceholder") });
+          } else if (!sub?.reportKey?.trim()
             || !/^[A-Za-z][A-Za-z0-9_-]{0,63}$/
               .test(sub.reportKey.trim())) {
             issues.push({ code: "SUBREPORT_KEY", severity: "error", ...at,

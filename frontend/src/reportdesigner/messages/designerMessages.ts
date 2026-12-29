@@ -138,7 +138,7 @@ export const designerMessages = {
     'reportDesigner.chartDateAxis': "Trục ngày",
     'reportDesigner.tocAnchor': "Mốc trang",
     'reportDesigner.tocNoAnchor': "Không mốc",
-    'reportDesigner.noPublishedSubreport': "Chưa có báo cáo đã xuất bản để chọn",
+    'reportDesigner.noPublishedSubreport': "Chưa có báo cáo đã xuất bản để chọn — phát hành báo cáo con trước, rồi chọn tại đây. Khung trống vẫn xem trước/xuất được.",
     'reportDesigner.chooseSubParam': "Chọn tham số báo cáo con",
     'reportDesigner.moveChildUp': "Đưa phần tử con lên",
     'reportDesigner.moveChildDown': "Đưa phần tử con xuống",

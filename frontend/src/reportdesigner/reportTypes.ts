@@ -159,6 +159,11 @@ export type CrosstabProps = {
 
 export type SubreportProps = {
   reportKey: string;
+  /** ELE-05: true until a published report is picked. A
+   *  placeholder renders as an empty warning frame instead of
+   *  poisoning preview/export of the whole report; a real
+   *  reportKey that is missing/unpublished still fails closed. */
+  placeholder?: boolean;
   parameters: { key: string; expression?: Expression }[];
 };
 

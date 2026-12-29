@@ -99,10 +99,11 @@ describe("palette placement (UX28-01)", () => {
       .toBe("itemName");
     expect(map.map?.valueField).toBe("qty");
     const sub = defaultElement("SUBREPORT", def);
-    expect(sub.subreport?.reportKey,
-      "Fix: subreport default needs a valid placeholder key; "
-      + "addToBand swaps in the first published report.")
-      .toMatch(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/);
+    // ELE-05: explicit placeholder flag instead of a fake key
+    // that poisoned preview/export; addToBand swaps in the
+    // first published report when the picker has options.
+    expect(sub.subreport?.placeholder).toBe(true);
+    expect(sub.subreport?.reportKey).toBe("");
   });
 
   it("palette adds shelf-pack instead of only stacking (Q3-05)", () => {

@@ -6373,7 +6373,8 @@ export default function ReportDesigner({
                   <Select size="small" className="rd-grow" showSearch
                     optionFilterProp="label"
                     disabled={locked} aria-label={t('reportDesigner.chooseSubreport')}
-                    value={primary.subreport?.reportKey || undefined}
+                    value={primary.subreport?.placeholder ? undefined
+                      : primary.subreport?.reportKey || undefined}
                     placeholder={t('reportDesigner.choosePublishedReport')}
                     options={subreportOptions
                       .filter((o) => o.key !== value.key)
@@ -6408,6 +6409,7 @@ export default function ReportDesigner({
                         onChange={(key) => patchPrimary({
                           subreport: {
                             reportKey: primary.subreport?.reportKey ?? "",
+                            placeholder: primary.subreport?.placeholder,
                             parameters: (primary.subreport?.parameters ?? [])
                               .map((x, j) => j === i
                                 ? { ...x, key } : x) },
@@ -6420,6 +6422,7 @@ export default function ReportDesigner({
                         param.expression, (expr) => patchPrimary({
                           subreport: {
                             reportKey: primary.subreport?.reportKey ?? "",
+                            placeholder: primary.subreport?.placeholder,
                             parameters: (primary.subreport?.parameters ?? [])
                               .map((x, j) => j === i
                                 ? { ...x, expression: expr } : x) },
@@ -6431,6 +6434,7 @@ export default function ReportDesigner({
                         onClick={() => patchPrimary({
                           subreport: {
                             reportKey: primary.subreport?.reportKey ?? "",
+                            placeholder: primary.subreport?.placeholder,
                             parameters: (primary.subreport?.parameters ?? [])
                               .filter((_x, j) => j !== i) },
                         })} />
@@ -6453,6 +6457,7 @@ export default function ReportDesigner({
                       patchPrimary({
                         subreport: {
                           reportKey: primary.subreport?.reportKey ?? "",
+                            placeholder: primary.subreport?.placeholder,
                           parameters: [
                             ...(primary.subreport?.parameters ?? []),
                             { key: next.key,

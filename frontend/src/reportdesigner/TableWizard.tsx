@@ -410,7 +410,11 @@ export function TableWizard({ open, def, onCancel, onOk,
                   .filter((f) => !groups.includes(f.key))
                   .map((f) => ({ value: f.key, label: businessFieldLabel(f.label) }))}
                 onChange={setSortField} />
-              <Segmented size="small" value={sortDir} aria-label={t('reportPanels.sortDirection')}
+              {/* ELE-08: direction without a sort field was a
+                  silent no-op (Giảm clicked, order unchanged).
+                  Disable it until a field is chosen. */}
+              <Segmented size="small" value={sortDir} disabled={!sortField}
+                aria-label={t('reportPanels.sortDirection')}
                 onChange={(v) => setSortDir(v as "ASC" | "DESC")}
                 options={[
                   { value: "ASC", label: t('reportPanels.tableAsc') },
@@ -418,6 +422,9 @@ export function TableWizard({ open, def, onCancel, onOk,
                 ]} />
             </span>
           </label>
+          {!sortField && (
+            <p className="rd-muted">{t('reportPanels.tableSortNeedField')}</p>
+          )}
           {groups.length > 0 && (
             <p className="rd-muted">{t('reportPanels.tableGroupSortNote', [groups.map((g) => labelOf(g)).join(t('reportPanels.tableGroupJoiner'))])}</p>
           )}

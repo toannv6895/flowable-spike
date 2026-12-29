@@ -2979,10 +2979,20 @@ public final class ReportDefinitionValidator {
         Map<String, Object> subreport = requireProps(ctx, element, "subreport", path,
                 "REPORT_SUBREPORT_PROPS");
         if (subreport != null) {
-            checkUnknownKeys(ctx, subreport, Set.of("reportKey", "parameters"),
+            checkUnknownKeys(ctx, subreport,
+                    Set.of("reportKey", "parameters", "placeholder"),
                     path + ".subreport", "REPORT_SUBREPORT_PROPS");
             String reportKey = str(subreport.get("reportKey"));
-            if (reportKey == null || !REPORT_KEY.matcher(reportKey).matches()) {
+            // ELE-05: an explicit placeholder (not yet picked)
+            // is saveable/renderable as an empty frame; a real
+            // key keeps the strict pattern + self checks.
+            boolean placeholder = Boolean.TRUE.equals(
+                    subreport.get("placeholder"));
+            if (placeholder
+                    && (reportKey == null || reportKey.isBlank())) {
+                // no key yet: nothing to validate
+            } else if (reportKey == null
+                    || !REPORT_KEY.matcher(reportKey).matches()) {
                 ctx.error("REPORT_SUBREPORT_KEY", path + ".subreport.reportKey",
                         "Khoá báo cáo con phải theo mẫu ^[A-Za-z][A-Za-z0-9_-]{0,63}$");
             } else if (reportKey.equals(ctx.definitionKey)) {
