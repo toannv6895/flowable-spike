@@ -19,7 +19,9 @@ import org.springframework.web.server.ResponseStatusException;
 import com.example.spike.audit.api.AuditDefaults;
 import com.example.spike.audit.api.AuditTrail;
 import com.example.spike.kernel.http.ApiHeaders;
+import com.example.spike.report.application.ReportSharedStyleRegistry;
 import com.example.spike.report.application.ReportSourceService;
+import com.example.spike.report.application.ReportTenantFontRegistry;
 import com.example.spike.report.application.ReportSpiRegistry;
 import com.example.spike.web.api.HeaderAccessService;
 
@@ -40,6 +42,8 @@ import tools.jackson.databind.ObjectMapper;
 public class ReportPlatformController {
 
     private final ReportSpiRegistry registry;
+    private final ReportSharedStyleRegistry sharedStyles;
+    private final ReportTenantFontRegistry tenantFonts;
     private final ReportSourceService sourceService =
             new ReportSourceService();
     private final HeaderAccessService access;
@@ -47,9 +51,13 @@ public class ReportPlatformController {
     private final ObjectMapper mapper = new ObjectMapper();
 
     public ReportPlatformController(ReportSpiRegistry registry,
+                                    ReportSharedStyleRegistry sharedStyles,
+                                    ReportTenantFontRegistry tenantFonts,
                                     HeaderAccessService access,
                                     AuditTrail audit) {
         this.registry = registry;
+        this.sharedStyles = sharedStyles;
+        this.tenantFonts = tenantFonts;
         this.access = access;
         this.audit = audit;
     }
@@ -177,6 +185,177 @@ public class ReportPlatformController {
     }
 
     // ---------------------------------------------------------------
+    // Shared styles + tenant fonts (lane D)
+    // ---------------------------------------------------------------
+
+    @GetMapping("/shared-styles")
+    public ResponseEntity<Map<String, Object>> sharedStyles(
+            @RequestHeader(value = ApiHeaders.USER,
+                    required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT,
+                    required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS,
+                    required = false) String groups) {
+        var identity = identity(user, tenant, groups);
+        List<Map<String, Object>> styles = sharedStyles
+                .listForTenant(identity.effectiveTenant()).stream()
+                .map(style -> {
+                    Map<String, Object> payload =
+                            new LinkedHashMap<>();
+                    payload.put("key", style.key());
+                    payload.put("version", style.version());
+                    payload.put("tenantScope", style.tenantScope());
+                    payload.put("label", style.label());
+                    payload.put("props", style.props());
+                    return payload;
+                }).toList();
+        return ok(Map.of("styles", styles));
+    }
+
+    @PostMapping("/shared-styles")
+    public ResponseEntity<Map<String, Object>> publishSharedStyle(
+            @RequestHeader(value = ApiHeaders.USER,
+                    required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT,
+                    required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS,
+                    required = false) String groups,
+            @RequestBody(required = false) byte[] rawBody) {
+        var identity = identity(user, tenant, groups);
+        JsonNode body = parseBody(rawBody);
+        String scope = body.path("tenantScope").asText(
+                identity.effectiveTenant());
+        requireScope(identity, scope);
+        Map<String, Object> props = body.path("props").isObject()
+                ? mapper.convertValue(body.path("props"),
+                        new TypeReference<Map<String, Object>>() {
+                        })
+                : Map.of();
+        try {
+            var style = sharedStyles.publish(
+                    body.path("key").asText(null), scope,
+                    body.path("label").asText(null), props,
+                    identity.userId());
+            audit(identity, "report.shared-style.publish",
+                    style.key(), AuditDefaults.SUCCESS,
+                    "version=" + style.version()
+                            + " scope=" + scope);
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("key", style.key());
+            payload.put("version", style.version());
+            payload.put("tenantScope", style.tenantScope());
+            payload.put("label", style.label());
+            payload.put("props", style.props());
+            return ok(payload);
+        } catch (IllegalArgumentException refused) {
+            audit(identity, "report.shared-style.publish",
+                    body.path("key").asText(""), AuditDefaults.FAILURE,
+                    refused.getMessage());
+            throw new ResponseStatusException(
+                    HttpStatus.UNPROCESSABLE_ENTITY,
+                    refused.getMessage());
+        }
+    }
+
+    @GetMapping("/tenant-fonts")
+    public ResponseEntity<Map<String, Object>> tenantFonts(
+            @RequestHeader(value = ApiHeaders.USER,
+                    required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT,
+                    required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS,
+                    required = false) String groups) {
+        var identity = identity(user, tenant, groups);
+        List<Map<String, Object>> fonts = tenantFonts
+                .listForTenant(identity.effectiveTenant()).stream()
+                .map(font -> {
+                    Map<String, Object> payload =
+                            new LinkedHashMap<>();
+                    payload.put("key", font.key());
+                    payload.put("version", font.version());
+                    payload.put("tenantScope", font.tenantScope());
+                    payload.put("familyName", font.familyName());
+                    payload.put("format", font.format());
+                    payload.put("glyphCount", font.glyphCount());
+                    payload.put("ref", "tenant:" + font.key()
+                            + "@v" + font.version());
+                    return payload;
+                }).toList();
+        return ok(Map.of("fonts", fonts));
+    }
+
+    @PostMapping("/tenant-fonts")
+    public ResponseEntity<Map<String, Object>> uploadTenantFont(
+            @RequestHeader(value = ApiHeaders.USER,
+                    required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT,
+                    required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS,
+                    required = false) String groups,
+            @RequestBody(required = false) byte[] rawBody) {
+        var identity = identity(user, tenant, groups);
+        JsonNode body = parseBody(rawBody, 4 * 1024 * 1024);
+        String scope = body.path("tenantScope").asText(
+                identity.effectiveTenant());
+        requireScope(identity, scope);
+        byte[] bytes;
+        try {
+            bytes = java.util.Base64.getDecoder().decode(
+                    body.path("contentBase64").asText(""));
+        } catch (IllegalArgumentException badBase64) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Nội dung phông chữ không hợp lệ");
+        }
+        try {
+            var font = tenantFonts.upload(
+                    body.path("key").asText(null), scope, bytes,
+                    identity.userId());
+            audit(identity, "report.tenant-font.upload",
+                    font.key(), AuditDefaults.SUCCESS,
+                    "version=" + font.version() + " scope=" + scope
+                            + " sha256=" + font.sha256());
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("key", font.key());
+            payload.put("version", font.version());
+            payload.put("tenantScope", font.tenantScope());
+            payload.put("familyName", font.familyName());
+            payload.put("format", font.format());
+            payload.put("glyphCount", font.glyphCount());
+            payload.put("ref", "tenant:" + font.key()
+                    + "@v" + font.version());
+            return ok(payload);
+        } catch (IllegalArgumentException refused) {
+            audit(identity, "report.tenant-font.upload",
+                    body.path("key").asText(""),
+                    AuditDefaults.FAILURE, refused.getMessage());
+            throw new ResponseStatusException(
+                    HttpStatus.UNPROCESSABLE_ENTITY,
+                    refused.getMessage());
+        }
+    }
+
+    /** A tenant writes only its own scope; GLOBAL is admin-only. */
+    private static void requireScope(
+            HeaderAccessService.Identity identity, String scope) {
+        boolean admin = identity.groups() != null
+                && identity.groups().contains("admin");
+        if (ReportSharedStyleRegistry.GLOBAL.equals(scope)) {
+            if (!admin) {
+                throw new ResponseStatusException(
+                        HttpStatus.FORBIDDEN,
+                        "Chỉ quản trị viên mới xuất bản cho mọi đơn vị");
+            }
+            return;
+        }
+        if (!admin && !scope.equals(identity.effectiveTenant())) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Chỉ xuất bản được trong đơn vị của mình");
+        }
+    }
+
+    // ---------------------------------------------------------------
     // Source tab
     // ---------------------------------------------------------------
 
@@ -269,9 +448,13 @@ public class ReportPlatformController {
     }
 
     private JsonNode parseBody(byte[] rawBody) {
+        return parseBody(rawBody,
+                ReportRenderController.MAX_BODY_BYTES);
+    }
+
+    private JsonNode parseBody(byte[] rawBody, int maxBytes) {
         if (rawBody == null || rawBody.length == 0
-                || rawBody.length
-                        > ReportRenderController.MAX_BODY_BYTES) {
+                || rawBody.length > maxBytes) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Thân yêu cầu không hợp lệ");
         }

@@ -419,6 +419,72 @@ export async function fetchSpiDescriptors(
 }
 
 /** Source tab validate (parity28-d D4): line-precise errors. */
+/** Cross-report shared style (tenant-scoped, versioned). */
+export type SharedStyleInfo = {
+  key: string; version: number; tenantScope: string;
+  label?: string | null;
+  props: Record<string, unknown>;
+};
+
+export async function fetchSharedStyles(
+  identity: Identity,
+): Promise<SharedStyleInfo[]> {
+  const response = await reportFetch(identity, "/shared-styles", {
+    method: "GET",
+  });
+  const body = await response.json() as {
+    styles?: SharedStyleInfo[];
+  };
+  return body.styles ?? [];
+}
+
+export async function publishSharedStyle(
+  identity: Identity, key: string, label: string,
+  props: Record<string, unknown>,
+): Promise<SharedStyleInfo> {
+  const response = await reportFetch(identity, "/shared-styles", {
+    method: "POST", body: JSON.stringify({ key, label, props }),
+  });
+  return response.json();
+}
+
+/** Tenant-uploaded font (metadata; bytes stay server-side). */
+export type TenantFontInfo = {
+  key: string; version: number; tenantScope: string;
+  familyName: string; format: string; glyphCount: number;
+  ref: string;
+};
+
+export async function fetchTenantFonts(
+  identity: Identity,
+): Promise<TenantFontInfo[]> {
+  const response = await reportFetch(identity, "/tenant-fonts", {
+    method: "GET",
+  });
+  const body = await response.json() as {
+    fonts?: TenantFontInfo[];
+  };
+  return body.fonts ?? [];
+}
+
+export async function uploadTenantFont(
+  identity: Identity, key: string, file: File,
+): Promise<TenantFontInfo> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(
+      ...bytes.subarray(i, i + 0x8000));
+  }
+  const response = await reportFetch(identity, "/tenant-fonts", {
+    method: "POST",
+    body: JSON.stringify({
+      key, contentBase64: btoa(binary),
+    }),
+  });
+  return response.json();
+}
+
 export async function validateReportSource(
   identity: Identity, text: string,
 ): Promise<{

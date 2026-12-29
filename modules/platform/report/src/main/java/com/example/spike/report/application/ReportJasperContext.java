@@ -45,6 +45,7 @@ public final class ReportJasperContext {
             "com.example.spike.report.domain.ReportMath",
             "com.example.spike.report.domain.ReportExpressionFunctions",
             "com.example.spike.report.domain.ReportImageSource",
+            "com.example.spike.report.domain.ReportRotatedText",
             "com.example.spike.report.domain.ReportBarcodeRenderer",
             "com.example.spike.report.domain.ReportChartCustomizers",
             "com.example.spike.report.domain.ReportChartCustomizers$Doughnut",
@@ -146,6 +147,58 @@ public final class ReportJasperContext {
         installDefaults();
     }
 
+    /**
+     * Tenant font families for the render on this thread only
+     * (lane D). Attached as context extensions in {@link
+     * #create()}; never installed on the default context, so a
+     * tenant font cannot leak into another tenant's render.
+     */
+    private static final ThreadLocal<java.util.List<
+            net.sf.jasperreports.engine.fonts.FontFamily>>
+            TENANT_FONTS = new ThreadLocal<>();
+
+    private static final ThreadLocal<net.sf.jasperreports.repo
+            .RepositoryService> TENANT_FONT_REPO =
+            new ThreadLocal<>();
+
+    public static <T> T withFontFamilies(
+            java.util.List<net.sf.jasperreports.engine.fonts
+                    .FontFamily> families,
+            java.util.concurrent.Callable<T> work) throws Exception {
+        return withFontFamilies(families, null, work);
+    }
+
+    public static <T> T withFontFamilies(
+            java.util.List<net.sf.jasperreports.engine.fonts
+                    .FontFamily> families,
+            net.sf.jasperreports.repo.RepositoryService repository,
+            java.util.concurrent.Callable<T> work) throws Exception {
+        if ((families == null || families.isEmpty())
+                && repository == null) {
+            return work.call();
+        }
+        java.util.List<net.sf.jasperreports.engine.fonts
+                .FontFamily> previous = TENANT_FONTS.get();
+        net.sf.jasperreports.repo.RepositoryService previousRepo =
+                TENANT_FONT_REPO.get();
+        TENANT_FONTS.set(families);
+        TENANT_FONT_REPO.set(repository);
+        try {
+            return work.call();
+        } finally {
+            if (previous == null) {
+                TENANT_FONTS.remove();
+            } else {
+                TENANT_FONTS.set(previous);
+            }
+            if (previousRepo == null) {
+                TENANT_FONT_REPO.remove();
+            } else {
+                TENANT_FONT_REPO.set(previousRepo);
+            }
+        }
+    }
+
     private ReportJasperContext() {
     }
 
@@ -182,6 +235,24 @@ public final class ReportJasperContext {
         if (tempDir != null && !tempDir.isBlank()) {
             context.setProperty(
                     "net.sf.jasperreports.compiler.temp.dir", tempDir);
+        }
+        java.util.List<net.sf.jasperreports.engine.fonts
+                .FontFamily> tenantFonts = TENANT_FONTS.get();
+        if (tenantFonts != null && !tenantFonts.isEmpty()) {
+            context.setExtensions(
+                    net.sf.jasperreports.engine.fonts
+                            .FontFamily.class,
+                    tenantFonts);
+        }
+        net.sf.jasperreports.repo.RepositoryService fontRepo =
+                TENANT_FONT_REPO.get();
+        if (fontRepo != null) {
+            // Exact-name in-memory tenant font bytes only; the
+            // default file repository stays disabled by fence.
+            context.setExtensions(
+                    net.sf.jasperreports.repo
+                            .RepositoryService.class,
+                    java.util.List.of(fontRepo));
         }
         return context;
     }

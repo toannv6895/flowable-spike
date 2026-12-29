@@ -239,6 +239,8 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
                     || path.endsWith("/validate")
                     || path.contains("/jrxml/")
                     || path.contains("/spi/")
+                    || path.contains("/shared-styles")
+                    || path.contains("/tenant-fonts")
                     || path.contains("/source/")) {
                 // JRXML import la tep thiet ke vao he thong: quyen
                 // designer update; import con khoa admin o
