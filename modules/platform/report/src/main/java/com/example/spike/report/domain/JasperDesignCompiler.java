@@ -1844,6 +1844,13 @@ public final class JasperDesignCompiler {
             // so panel blue = preview/PDF blue, never JFree red.
             jr.getPropertiesMap().setProperty("ux28.showDataLabels",
                     String.valueOf(dataLabels));
+            for (String axisProp : new String[] {"valueAxisStep",
+                    "valueAxisMin", "valueAxisMax"}) {
+                if (chart.get(axisProp) instanceof Number n) {
+                    jr.getPropertiesMap().setProperty(
+                            "ux28." + axisProp, n.toString());
+                }
+            }
             jr.getPropertiesMap().setProperty("ux28.seriesColors", String.join(",",
                     seriesColors.stream().map(String::valueOf)
                             .toList()));

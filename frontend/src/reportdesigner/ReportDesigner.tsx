@@ -5361,6 +5361,10 @@ export default function ReportDesigner({
                     aria-label={t("reportTable.width")}
                     addonAfter="mm"
                     onChange={(v) => v && patchTable({
+                      // Team F width: a typed width is authored
+                      // geometry; CONTENT solver must not silently
+                      // redistribute it (paired C3 width drift).
+                      widthMode: "AUTHORED",
                       columns: setColumnWidth(columns, selectedIndex,
                         v, usableMm, value.dataset.fields),
                     })} />
@@ -7175,6 +7179,21 @@ export default function ReportDesigner({
                 valueAxisTitle: e.target.value || undefined },
             })} />
         ))}
+        {([["chartValueAxisStep", "valueAxisStep"],
+          ["chartValueAxisMin", "valueAxisMin"],
+          ["chartValueAxisMax", "valueAxisMax"]] as const).map(
+          ([labelKey, prop]) => propRow(
+            t(`reportDesigner.${labelKey}`), (
+            <InputNumber size="small" className="rd-grow"
+              disabled={locked} min={prop === "valueAxisStep" ? 0 : undefined}
+              aria-label={t(`reportDesigner.${labelKey}`)}
+              value={primary.chart?.[prop]}
+              onChange={(v) => patchPrimary({
+                chart: { chartType: primary.chart?.chartType
+                    ?? "COLUMN", ...primary.chart,
+                  [prop]: v ?? undefined },
+              })} />
+          )))}
       </PropSection>
       <PropSection id="chart-labels" searching={searching} query={propQuery} mode={propMode}
         title={t('reportDesigner.chartLabelsColors')}>

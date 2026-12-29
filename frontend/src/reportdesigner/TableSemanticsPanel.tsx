@@ -26,6 +26,8 @@ const COND_COLORS = [
   { value: "#FEF7E0|#B06000", labelKey: "reportPanels.condColorYellow" },
   { value: "#E6F4EA|#137333", labelKey: "reportPanels.condColorGreen" },
   { value: "#E8F0FE|#1A56DB", labelKey: "reportPanels.condColorBlue" },
+  { value: "#FCE4E4|#C00000", labelKey: "reportPanels.condColorPink" },
+  { value: "#FFFFFF|#808080", labelKey: "reportPanels.condColorGray" },
 ] as const;
 
 export function TableSemanticsPanel({ value, bandKey, element,

@@ -4,6 +4,8 @@ import net.sf.jasperreports.charts.JRChart;
 import net.sf.jasperreports.charts.JRChartCustomizer;
 import org.jfree.chart.JFreeChart;
 import org.jfree.chart.axis.CategoryLabelPositions;
+import org.jfree.chart.axis.NumberAxis;
+import org.jfree.chart.axis.NumberTickUnit;
 import org.jfree.chart.plot.CategoryPlot;
 import org.jfree.chart.plot.PiePlot;
 import org.jfree.chart.plot.RingPlot;
@@ -85,6 +87,27 @@ public final class ReportChartCustomizers {
         @Override
         public void customize(JFreeChart chart, JRChart jrChart) {
             if (chart.getPlot() instanceof CategoryPlot plot) {
+                // Paired C4: authored value-axis step/range.
+                if (plot.getRangeAxis() instanceof NumberAxis na) {
+                    String step = jrChart.getPropertiesMap()
+                            .getProperty("ux28.valueAxisStep");
+                    String min = jrChart.getPropertiesMap()
+                            .getProperty("ux28.valueAxisMin");
+                    String max = jrChart.getPropertiesMap()
+                            .getProperty("ux28.valueAxisMax");
+                    try {
+                        if (step != null && Double.parseDouble(step) > 0) {
+                            na.setTickUnit(new NumberTickUnit(
+                                    Double.parseDouble(step)));
+                        }
+                        if (min != null) na.setLowerBound(
+                                Double.parseDouble(min));
+                        if (max != null) na.setUpperBound(
+                                Double.parseDouble(max));
+                    } catch (NumberFormatException ignored) {
+                        // schema fences numbers
+                    }
+                }
                 plot.getDomainAxis().setTickLabelFont(
                         new Font("DejaVu Sans", Font.PLAIN, 7));
                 plot.getDomainAxis().setMaximumCategoryLabelLines(3);

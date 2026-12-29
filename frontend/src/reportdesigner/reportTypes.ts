@@ -111,6 +111,10 @@ export type ChartProps = {
   categoryAxisTitle?: string;
   valueAxisTitle?: string;
   showDataLabels?: boolean;
+  /** Value axis scale (paired C4: step 50, title Triệu đồng). */
+  valueAxisStep?: number;
+  valueAxisMin?: number;
+  valueAxisMax?: number;
   /** Series colours in order (hex); absent = engine palette. */
   seriesColors?: string[];
 };
