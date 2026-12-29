@@ -29,11 +29,19 @@ type PdfDoc = {
 
 const ZOOMS = [0.6, 0.8, 1, 1.25, 1.5, 2];
 
-export default function PreviewPane({ url, loading, error, onRetry }: {
+export default function PreviewPane({
+  url, loading, error, onRetry, columnHeaders,
+}: {
   url: string | null;
   loading: boolean;
   error: string | null;
   onRetry: () => void;
+  /** R12 minor (qa-r7): the PDF text layer fragments wide-table
+   * headers into per-line spans (and innerText skips it), so the
+   * preview DOM carried no readable header text although the PDF
+   * is complete. The designer passes the authored column labels;
+   * they render as a screen-reader list beside the page. */
+  columnHeaders?: string[];
 }) {
   useLocale();
   const [numPages, setNumPages] = useState(0);
@@ -139,6 +147,14 @@ export default function PreviewPane({ url, loading, error, onRetry }: {
 
   return (
     <div className="rd-preview-wrap">
+      {!!columnHeaders?.length && (
+        <div className="rd-sr-only" role="note"
+          aria-label={t('reportTable.columns')}>
+          {columnHeaders.map((header, i) => (
+            <span key={`${i}-${header}`}>{header}</span>
+          ))}
+        </div>
+      )}
       <div className="rd-preview-bar">
         {iconBtn(t('reportPanels.previewPrevPage'), <LeftOutlined aria-hidden />,
           () => setPage((p) => Math.max(1, p - 1)), page <= 1)}

@@ -2124,3 +2124,11 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
 .rd-align-seg .ant-segmented-item-label {
   padding: 0 2px; white-space: nowrap; overflow: visible;
 }
+
+/* R12 palette1280: at 1280 the left panel is 240px, two tile
+   columns leave ~50px per label and words break mid-word.
+   One column up to 1400px keeps labels whole. */
+@media (max-width: 1400px) {
+  .rd-palette-grid { grid-template-columns: 1fr; }
+  .rd-tile-label { overflow-wrap: normal; word-break: normal; }
+}

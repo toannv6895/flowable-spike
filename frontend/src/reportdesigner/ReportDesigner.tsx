@@ -42,6 +42,7 @@ import {
   patchVariable, sampleValue, withColumnExpression,
   CHART_SERIES_COLORS, draftBlockingIssues, isIndexLikeField,
   pickAmountWordsField, evalSampleRow, isQuantityLikeField,
+  SYSTEM_FIELD_KEYS,
   nextZoomStep,
   subtotalLabelText,
   setDynamicColumn, setGroupDisplayMode, setGroups,
@@ -4667,23 +4668,29 @@ export default function ReportDesigner({
                 disabled={locked}
                 aria-label={t('reportDesigner.amountWordsField')}
                 placeholder={t('reportDesigner.chooseTotalField')}
-                value={(typeof primary.spi?.properties?.field
-                    === "string"
-                  && primary.spi.properties.field)
-                  || pickAmountWordsField(value) || undefined}
+                value={(() => {
+                  const stored = typeof primary.spi?.properties
+                    ?.field === "string"
+                    ? primary.spi.properties.field : "";
+                  const usable = value.dataset.fields.some((fld) =>
+                    fld.key === stored && !fld.sensitive
+                    && (fld.type === "MONEY" || fld.type === "NUMBER")
+                    && !isIndexLikeField(fld)
+                    && !isQuantityLikeField(fld)
+                    && !SYSTEM_FIELD_KEYS.has(fld.key));
+                  return usable ? stored
+                    : pickAmountWordsField(value) || undefined;
+                })()}
                 options={value.dataset.fields
                   .filter((fld) => !fld.sensitive
                     && (fld.type === "MONEY"
                       || fld.type === "NUMBER")
-                    && ((!isIndexLikeField(fld)
-                        && !isQuantityLikeField(fld))
-                      || fld.key === primary.spi?.properties?.field))
+                    && !isIndexLikeField(fld)
+                    && !isQuantityLikeField(fld)
+                    && !SYSTEM_FIELD_KEYS.has(fld.key))
                   .map((fld) => ({
                     value: fld.key,
-                    label: `${fieldDisplayLabel(fld)}${
-                      isIndexLikeField(fld)
-                        ? ` · ${t('reportDesigner.indexFieldHint')}`
-                        : ""}`,
+                    label: fieldDisplayLabel(fld),
                   }))}
                 onChange={(field) => patchPrimary({
                   spi: { key: "amount-words-vi", version: 1,
@@ -8297,6 +8304,13 @@ export default function ReportDesigner({
               </div>
             )}>
               <PreviewPane url={previewUrl} loading={previewLoading}
+                columnHeaders={value.bands.flatMap((band) =>
+                  band.elements.flatMap((element) =>
+                    element.type === "TABLE" && element.table
+                      ? element.table.columns
+                        .filter((col) => col.visible !== false)
+                        .map((col) => col.label)
+                      : []))}
                 error={previewError}
                 onRetry={() => onPreview?.(value, paramValues)} />
             </Suspense>
