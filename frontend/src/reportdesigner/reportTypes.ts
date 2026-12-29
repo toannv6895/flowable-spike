@@ -851,6 +851,10 @@ export type ReportDefinition = {
       name: string;
       sourceType?: string;
       sourceKey: string;
+      /** Join per document: secondary joinField = main
+       *  masterField. Both or neither; neither = first row. */
+      joinField?: string;
+      masterField?: string;
       fields: DatasetField[];
     }[];
     sort?: { field: string; direction: "ASC" | "DESC" }[];

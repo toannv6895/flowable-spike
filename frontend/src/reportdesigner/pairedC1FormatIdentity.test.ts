@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  addElement, authoredKeys, defaultElement, validateLocal,
+  addElement, authoredKeys, defaultElement, duplicateElements,
+  setGroups, uniqueKey, validateLocal,
 } from "./designerModel";
 import { formatCellValue } from "./columnLayout";
 import { formatPresets } from "./designerUi";
@@ -26,6 +27,66 @@ describe("paired C1 identity and formats", () => {
       .toBe(keys.length + def.bands.length);
     expect(validateLocal(def).filter(
       (i) => i.message.includes("trùng định danh"))).toEqual([]);
+  });
+
+
+  it("rekeys group bands/elements minted after reload (B2)", () => {
+    const def = baseDef();
+    const seeded = [];
+    for (let n = 1; n <= 30; n += 1) {
+      for (const prefix of ["text", "field"]) {
+        seeded.push({ key: `${prefix}${n}`, type: "TEXT",
+          x: { value: 0, unit: "mm" }, y: { value: 0, unit: "mm" },
+          width: { value: 10, unit: "mm" },
+          height: { value: 6, unit: "mm" }, text: "x" });
+      }
+    }
+    def.bands[0].elements = seeded as never;
+    def.bands.push(...(Array.from({ length: 30 }, (_, i) => ({
+      key: `groupheader${i + 1}`, type: "SUMMARY",
+      height: { value: 8, unit: "mm" }, elements: [],
+    })) as unknown as ReportDefinition["bands"]));
+    def.bands.push(...(Array.from({ length: 30 }, (_, i) => ({
+      key: `groupfooter${i + 1}`, type: "SUMMARY",
+      height: { value: 8, unit: "mm" }, elements: [],
+    })) as unknown as ReportDefinition["bands"]));
+    const next = setGroups(def, ["so_tien"]);
+    const all: string[] = [];
+    for (const band of next.bands) {
+      all.push(band.key);
+      for (const el of band.elements) all.push(el.key);
+    }
+    expect(new Set(all).size).toBe(all.length);
+    expect(next.bands.some((b) => b.type === "GROUP_HEADER")).toBe(true);
+    expect(next.bands.some((b) => b.type === "GROUP_FOOTER")).toBe(true);
+  });
+
+  it("duplicate container rekeys nested children; child key global (B2)", () => {
+    const def = baseDef();
+    def.bands[0].elements = [{
+      key: "container1", type: "CONTAINER",
+      x: { value: 0, unit: "mm" }, y: { value: 0, unit: "mm" },
+      width: { value: 80, unit: "mm" }, height: { value: 20, unit: "mm" },
+      container: { children: [{
+        key: "child1", type: "TEXT", text: "Nhan",
+        x: { value: 4, unit: "mm" }, y: { value: 4, unit: "mm" },
+        width: { value: 40, unit: "mm" }, height: { value: 6, unit: "mm" },
+      }] },
+    }] as never;
+    const { def: next } = duplicateElements(def,
+      [{ bandKey: "title", elementKey: "container1" }]);
+    const all: string[] = [];
+    const visit = (el: ReportElement) => {
+      all.push(el.key);
+      (el.container?.children ?? []).forEach(visit);
+    };
+    for (const band of next.bands) {
+      all.push(band.key);
+      band.elements.forEach(visit);
+    }
+    expect(new Set(all).size).toBe(all.length);
+    expect(uniqueKey(next, "child1")).not.toBe("child1");
+    expect(authoredKeys(next).has(uniqueKey(next, "child1"))).toBe(false);
   });
 
   it("offers and renders 0.0% and #,##0\" đ\" presets", () => {

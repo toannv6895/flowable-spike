@@ -82,13 +82,24 @@ const SAMPLE_STATE: FeedState = {
 
 const PIE_COLORS = ["#0e7490", "#2563eb", "#059669", "#d97706",
   "#dc2626", "#7c3aed", "#db2777", "#65a30d"];
-function pieGradient(data: { label: string; value: number }[]): string {
+/** B4: authored series colours drive pageless too (print parity);
+ * absent/empty keeps the pageless palette. */
+export function chartColors(
+    seriesColors?: string[]): string[] {
+  const authored = (seriesColors ?? []).filter(
+    (c) => typeof c === "string" && c.trim() !== "");
+  return authored.length ? authored : PIE_COLORS;
+}
+export function pieGradient(
+    data: { label: string; value: number }[],
+    colors: string[] = PIE_COLORS): string {
+  const palette = colors.length ? colors : PIE_COLORS;
   const total = data.reduce((a, d) => a + d.value, 0) || 1;
   let at = 0;
   const stops = data.map((d, i) => {
     const from = at;
     at += (d.value / total) * 100;
-    return PIE_COLORS[i % PIE_COLORS.length] + " " + from + "% " + at + "%";
+    return palette[i % palette.length] + " " + from + "% " + at + "%";
   });
   return "conic-gradient(" + stops.join(", ") + ")";
 }
@@ -651,6 +662,7 @@ export default function PagelessViewer({ value, parameters = {},
         }
         const scale = signedScale(data.map((d) => d.value));
         const type = element.chart?.chartType ?? "COLUMN";
+        const colors = chartColors(element.chart?.seriesColors);
         // Value axis always labelled, zero included, negative
         // floor shown: a P&L chart without a Y scale cannot be
         // read against the table below it.
@@ -697,8 +709,8 @@ export default function PagelessViewer({ value, parameters = {},
                       <circle key={i} r="1.1"
                         cx={2 + (((pt.x ?? 0) - xs.min) / xs.range) * 96}
                         cy={38 - (((pt.y ?? 0) - ys.min) / ys.range) * 36}
-                        fill={PIE_COLORS[Math.max(0,
-                          names.indexOf(pt.s)) % PIE_COLORS.length]} />
+                        fill={colors[Math.max(0,
+                          names.indexOf(pt.s)) % colors.length]} />
                     ))}
                   </svg>
                   <ul className="rd-pl-legend">
@@ -735,8 +747,8 @@ export default function PagelessViewer({ value, parameters = {},
                               position: "static", width: "70%",
                               height: "calc((100% - 36px) * "
                                 + (Math.abs(v) / maxTotal) + ")",
-                              background: PIE_COLORS[
-                                si % PIE_COLORS.length] }} />
+                              background: colors[
+                                si % colors.length] }} />
                         );
                       })}
                       <small title={category}>{category}</small>
@@ -760,7 +772,7 @@ export default function PagelessViewer({ value, parameters = {},
                   <div className={"rd-pl-pie"
                     + (type === "DOUGHNUT" ? " donut" : "")}
                     role="img" aria-label={element.chart?.title ?? t('reportPanels.pagelessChart')}
-                    style={{ background: pieGradient(data) }} />
+                    style={{ background: pieGradient(data, colors) }} />
                 )}
                 <ul className="rd-pl-legend">
                   {data.map((d) => (
@@ -776,7 +788,7 @@ export default function PagelessViewer({ value, parameters = {},
                 aria-label={element.chart?.title ?? t('reportPanels.pagelessChart')}>
                 <polyline fill={type === "AREA"
                     ? "var(--ds-primary-tint)" : "none"}
-                  stroke="var(--ds-primary)" strokeWidth="1.5"
+                  stroke={colors[0]} strokeWidth="1.5"
                   points={data.map((d, i) => {
                     const x = data.length === 1 ? 50
                       : (i / (data.length - 1)) * 100;
@@ -804,7 +816,9 @@ export default function PagelessViewer({ value, parameters = {},
                     <small title={d.label}>{d.label}</small>
                     <i className={d.value < 0 ? "negative" : undefined}
                       style={{ width: frac * 100 + "%",
-                        marginLeft: startFrac * 100 + "%" }} />
+                        marginLeft: startFrac * 100 + "%",
+                        background: d.value < 0
+                          ? undefined : colors[0] }} />
                   </span>
                   );
                 })}
@@ -832,7 +846,9 @@ export default function PagelessViewer({ value, parameters = {},
                       style={{
                         height: "calc((100% - 36px) * " + frac + ")",
                         bottom: "calc(36px + (100% - 36px) * "
-                          + startFrac + ")" }} />
+                          + startFrac + ")",
+                        background: d.value < 0
+                          ? undefined : colors[0] }} />
                     <small title={d.label}>{d.label}</small>
                   </span>
                   );
@@ -1124,7 +1140,21 @@ export default function PagelessViewer({ value, parameters = {},
           ? props.field : undefined;
         const suffix = typeof props.suffix === "string"
           ? props.suffix : "";
-        if (!fieldKey || isMaskedField(fieldKey)) {
+        const spiRefs: string[] = [];
+        const collectSpiRefs = (e: unknown): void => {
+          if (!e || typeof e !== "object") return;
+          const node = e as { kind?: string; ref?: string;
+            args?: unknown[] };
+          if (node.kind === "FIELD" && node.ref) {
+            spiRefs.push(node.ref);
+          }
+          (node.args ?? []).forEach(collectSpiRefs);
+        };
+        collectSpiRefs(
+          (props.expression as { args?: unknown[] } | undefined)
+            ?.args?.[0]);
+        if (!fieldKey || isMaskedField(fieldKey)
+            || spiRefs.some((ref) => isMaskedField(ref))) {
           return <div className="rd-pl-muted">
             {t('reportPanels.pagelessMasked')}</div>;
         }
@@ -1134,11 +1164,23 @@ export default function PagelessViewer({ value, parameters = {},
           | undefined;
         const factor = typeof props.factor === "number"
           ? props.factor : 1;
-        if (spiExpr?.function && spiExpr.args?.[0]) {
+        if (real && props.scope !== "ROW"
+            && feedState.totals[fieldKey] != null) {
+          // Server whole-set total keyed by footer column key:
+          // the same value PDF prints, even before every cursor
+          // page has loaded. Aggregating elementRows here read
+          // only the loaded prefix (>200 rows = wrong words).
+          amount = numericOf(feedState.totals[fieldKey]);
+          if (amount != null) amount *= factor;
+        } else if (spiExpr?.function && spiExpr.args?.[0]
+            && !(real && feedState.rows.length
+              < feedState.total)) {
           // Bound to the table grand-total expression (computed
           // column included): aggregate it over the rows, the
           // same value PDF prints, instead of reading a raw
           // field total that may not exist (Pageless "—").
+          // Real + partially loaded + no server total falls
+          // through to "—" below, never partial words.
           const values = elementRows.map((r) =>
             numericOf(evalRowValue(
               spiExpr.args![0] as never, r)) ?? 0);
@@ -1641,9 +1683,15 @@ export default function PagelessViewer({ value, parameters = {},
                 && !(real && tNextCursor)),
             hasNote: (_level, group, runRows) =>
               !!groupNoteText(group, runRows),
-            incompleteRun: (level, runIndex, runCount) =>
-              real && !!tNextCursor && level === 0
-                && runIndex === runCount - 1,
+            // Tail run = the run holding the last loaded row.
+            // Sorted order is not feed order (empty groups sort
+            // last), so runIndex-last marked the wrong group
+            // incomplete and showed the tail subtotal as final.
+            incompleteRun: (_level, _runIndex, _runCount,
+                runRows) =>
+              real && !!tNextCursor
+                && runRows.includes(
+                  visibleIndices[visibleIndices.length - 1]),
             // Closing order detail -> Cộng -> Tổng cộng ->
             // Ghi chú: only an authored GROUP_FOOTER note of
             // the final outermost group moves after the grand

@@ -514,35 +514,49 @@ public final class ReportDatasetResolver {
             }
         }
         rows = injectSecondary(actor, dataset, rows, operation,
-                allMasked, refCache);
-        // 0 rows stay 0: compiler prints ALL_SECTIONS_NO_DETAIL
-        // (or NO_DATA band); a fabricated blank row would make
-        // COUNT/totals/chart see one null record. Master-detail
-        // empty master still flattens to one detail-null row
-        // upstream, so header/footer print for that master.
+                allMasked, refCache, boundParameters, paramFilters);
+        // 0 rows stay 0 in totalCount: compiler prints
+        // ALL_SECTIONS_NO_DETAIL. Exception (teamB close): with a
+        // named secondary header, injectSecondary returns one
+        // header-only row so the invoice header does not vanish
+        // when LINES is empty; totalCount above stays the real 0.
         return new Resolved(
                 ReportGroupMerge.sortedRows(definition, rows),
                 resolvedTotal, truncated,
                 List.copyOf(allMasked),
-                allFields.stream().map(DatasetField::key).toList(),
+                fieldKeys(allFields, dataset),
                 "real");
     }
 
 
-    /** Named secondary datasets: first row of each named source
-     *  (same operation/tenant/masking fence as the main dataset)
-     *  injected into every row as {@code name__field} so header
-     *  master fields bind beside detail lines. */
+    /** Named secondary datasets injected into every row as
+     *  {@code name__field} so header master fields bind beside
+     *  detail lines (same operation/tenant/masking fence as the
+     *  main dataset). With {@code joinField}+{@code masterField}
+     *  declared, each row joins its own document header
+     *  (EQ on the master value, cached per distinct value; a
+     *  missing master value or no matching header yields nulls,
+     *  never another document's first row). Without a join the
+     *  legacy first row binds. Zero detail rows still return one
+     *  header-only row (join value from the EQ filter/parameter
+     *  that scoped the report) so the header does not vanish. */
     private List<Map<String, Object>> injectSecondary(
             ActorContext actor, Map<String, Object> dataset,
             List<Map<String, Object>> rows, Operation operation,
-            Set<String> allMasked, Map<String, Object> refCache) {
+            Set<String> allMasked, Map<String, Object> refCache,
+            Map<String, Object> boundParameters,
+            List<ReportParameterPolicy.FilterBinding> paramFilters) {
         List<Map<String, Object>> secondaries =
                 listOfMaps(dataset.get("secondaryDatasets"));
         if (secondaries.isEmpty()) {
             return rows;
         }
-        Map<String, Object> injected = new LinkedHashMap<>();
+        boolean headerOnly = rows.isEmpty();
+        List<Map<String, Object>> work = headerOnly
+                ? List.of(new LinkedHashMap<>()) : rows;
+        // Per-secondary injected values, aligned with work rows.
+        List<List<Map<String, Object>>> perSecondary =
+                new ArrayList<>();
         for (Map<String, Object> secondary : secondaries) {
             String name = String.valueOf(secondary.get("name"));
             String sourceType = String.valueOf(
@@ -563,34 +577,141 @@ public final class ReportDatasetResolver {
             Set<String> masked = maskedFields(secFields,
                     catalogFields, tainted, compiled, operation);
             assertFieldsUsable(secFields, catalogFields, masked);
-            RecordView first = null;
-            try {
-                RecordPage page = recordStore.query(actor, sourceKey,
-                        new RecordQuery(null, List.of(), null, 1, null));
-                if (!page.items().isEmpty()) {
-                    first = page.items().get(0);
-                }
-            } catch (RecordStoreException e) {
-                throw refusedFrom(e,
-                        "Không đọc được dataset phụ " + name);
+            String joinField = secondary.get("joinField")
+                    instanceof String jf && !jf.isBlank() ? jf : null;
+            String masterField = secondary.get("masterField")
+                    instanceof String mf && !mf.isBlank() ? mf : null;
+            if ((joinField == null) != (masterField == null)) {
+                throw new Refused("Dataset phụ " + name
+                        + " phải khai cả trường nối và trường chính");
             }
-            for (DatasetField field : secFields) {
-                String prefixed = name + "__" + field.key();
-                if (masked.contains(field.key())) {
-                    allMasked.add(prefixed);
+            DatasetField joinDeclared = null;
+            if (joinField != null) {
+                for (DatasetField field : secFields) {
+                    if (field.key().equals(joinField)) {
+                        joinDeclared = field;
+                    }
                 }
-                injected.put(prefixed, first == null ? null
-                        : valueFor(actor, first, field, catalogFields,
-                                masked, refCache));
+                if (joinDeclared == null
+                        || masked.contains(joinField)) {
+                    // Joining on a masked/absent field is an oracle
+                    // for its value; refuse like a masked filter.
+                    throw new Refused("Trường nối dataset phụ "
+                            + name + " không khả dụng", 403);
+                }
+                assertQueryable(compiled, joinDeclared.source());
             }
+            Map<String, Map<String, Object>> byJoinValue =
+                    new LinkedHashMap<>();
+            List<Map<String, Object>> injectedRows = new ArrayList<>();
+            for (Map<String, Object> row : work) {
+                Object joinValue = joinField == null ? null
+                        : headerOnly
+                        ? scopedJoinValue(dataset, masterField,
+                                boundParameters, paramFilters)
+                        : row.get(masterField);
+                String cacheKey = joinField == null ? ""
+                        : String.valueOf(joinValue);
+                Map<String, Object> injected =
+                        byJoinValue.get(cacheKey);
+                if (injected == null) {
+                    injected = new LinkedHashMap<>();
+                    RecordView match = null;
+                    if (joinField == null || joinValue != null) {
+                        RecordQuery.FilterNode filter =
+                                joinField == null ? null
+                                : new RecordQuery.FilterNode.Comparison(
+                                        joinDeclared.source(),
+                                        RecordQuery.FilterOp.EQ,
+                                        filterValue(joinValue));
+                        try {
+                            RecordPage page = recordStore.query(
+                                    actor, sourceKey,
+                                    new RecordQuery(filter, List.of(),
+                                            null, 1, null));
+                            if (!page.items().isEmpty()) {
+                                match = page.items().get(0);
+                            }
+                        } catch (RecordStoreException e) {
+                            throw refusedFrom(e,
+                                    "Không đọc được dataset phụ "
+                                    + name);
+                        }
+                    }
+                    for (DatasetField field : secFields) {
+                        String prefixed = name + "__" + field.key();
+                        if (masked.contains(field.key())) {
+                            allMasked.add(prefixed);
+                        }
+                        injected.put(prefixed, match == null ? null
+                                : valueFor(actor, match, field,
+                                        catalogFields, masked,
+                                        refCache));
+                    }
+                    byJoinValue.put(cacheKey, injected);
+                }
+                injectedRows.add(injected);
+            }
+            perSecondary.add(injectedRows);
         }
         List<Map<String, Object>> out = new ArrayList<>();
-        for (Map<String, Object> row : rows) {
-            Map<String, Object> copy = new LinkedHashMap<>(row);
-            copy.putAll(injected);
+        for (int i = 0; i < work.size(); i++) {
+            Map<String, Object> copy =
+                    new LinkedHashMap<>(work.get(i));
+            for (List<Map<String, Object>> injectedRows
+                    : perSecondary) {
+                copy.putAll(injectedRows.get(i));
+            }
+            if (headerOnly) {
+                copy.put("__headerOnly", true);
+            }
             out.add(copy);
         }
         return out;
+    }
+
+    /** Join value scoping a zero-line report: the EQ parameter
+     *  filter on the master field, else a bound parameter named
+     *  after it. Null = header fields stay null (no guessing
+     *  another document). */
+    private static Object scopedJoinValue(
+            Map<String, Object> dataset, String masterField,
+            Map<String, Object> boundParameters,
+            List<ReportParameterPolicy.FilterBinding> paramFilters) {
+        if (paramFilters != null) {
+            for (ReportParameterPolicy.FilterBinding binding
+                    : paramFilters) {
+                if (masterField.equals(binding.field())
+                        && "EQ".equals(binding.op())) {
+                    return binding.value();
+                }
+            }
+        }
+        for (Map<String, Object> entry
+                : listOfMaps(dataset.get("filters"))) {
+            if (masterField.equals(String.valueOf(entry.get("field")))
+                    && "EQ".equals(String.valueOf(
+                            entry.getOrDefault("operator", "EQ")))
+                    && boundParameters != null
+                    && boundParameters.containsKey(
+                            String.valueOf(entry.get("parameter")))) {
+                return boundParameters.get(
+                        String.valueOf(entry.get("parameter")));
+            }
+        }
+        return boundParameters == null ? null
+                : boundParameters.get(masterField);
+    }
+
+    private static Object filterValue(Object value) {
+        if (value instanceof BigDecimal decimal) {
+            return decimal.toPlainString();
+        }
+        if (value instanceof LocalDate
+                || value instanceof LocalDateTime) {
+            return value.toString();
+        }
+        return value;
     }
 
     @SuppressWarnings("unchecked")
@@ -605,6 +726,33 @@ public final class ReportDatasetResolver {
             }
         }
         return out;
+    }
+
+    /** Prefixed {@code name__field} keys of every named
+     *  secondary dataset, for fieldKeys/sample parity with the
+     *  rows injectSecondary produces. */
+    private List<DatasetField> secondaryFields(
+            Map<String, Object> dataset) {
+        List<DatasetField> out = new ArrayList<>();
+        for (Map<String, Object> secondary
+                : listOfMaps(dataset.get("secondaryDatasets"))) {
+            String name = String.valueOf(secondary.get("name"));
+            for (DatasetField field : datasetFields(secondary)) {
+                String prefixed = name + "__" + field.key();
+                out.add(new DatasetField(prefixed, prefixed,
+                        field.type(), field.declaredSensitive()));
+            }
+        }
+        return out;
+    }
+
+    private List<String> fieldKeys(List<DatasetField> allFields,
+                                   Map<String, Object> dataset) {
+        List<String> keys = new ArrayList<>(allFields.stream()
+                .map(DatasetField::key).toList());
+        secondaryFields(dataset).forEach(
+                field -> keys.add(field.key()));
+        return List.copyOf(keys);
     }
 
     /**
@@ -723,6 +871,12 @@ public final class ReportDatasetResolver {
                         catalogFields, masked, refCache));
             }
         }
+        // Named secondary header fields bind in Pageless too
+        // (READ fence, same masking as the main dataset);
+        // without this header__* renders blank only here.
+        rows = injectSecondary(actor, dataset, rows,
+                Operation.READ, allMasked, new LinkedHashMap<>(),
+                boundParameters, paramFilters);
         Map<String, Object> totals = Map.of();
         boolean totalsTruncated = false;
         if (request.includeTotals()) {
@@ -743,7 +897,7 @@ public final class ReportDatasetResolver {
                 page.nextCursor() != null);
         return new PageResult(rows, page.nextCursor(),
                 page.totalCount(), List.copyOf(allMasked),
-                allFields.stream().map(DatasetField::key).toList(),
+                fieldKeys(allFields, dataset),
                 totals, totalsTruncated, "real",
                 ReportGroupMerge.groupMetadata(definition));
     }
@@ -1752,8 +1906,9 @@ public final class ReportDatasetResolver {
                            int cap) {
         Map<String, Object> dataset = dataset(definition);
         List<DatasetField> header = datasetFields(dataset);
-        List<DatasetField> fields = allFields(header,
-                detailSpec(dataset, header));
+        List<DatasetField> fields = new ArrayList<>(
+                allFields(header, detailSpec(dataset, header)));
+        fields.addAll(secondaryFields(dataset));
         List<Map<String, Object>> input = clientRows == null
                 ? List.of() : clientRows;
         if (input.size() > cap) {

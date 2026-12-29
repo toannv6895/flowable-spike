@@ -85,6 +85,31 @@ public final class ReportDefinitionValidator {
                     "#,##0\" đ\"", "0.00%", "0.0%");
     private static final Set<String> DATE_FORMATS = Set.of("dd/MM/yyyy",
             "dd/MM/yyyy HH:mm", "dd/MM/yyyy HH:mm:ss", "yyyy-MM-dd", "HH:mm");
+    // Custom formats typed in the designer (AutoComplete, team B
+    // close): a fenced DecimalFormat/DateTimeFormatter subset.
+    // Quoted literals are inert; unquoted letters, subpatterns
+    // (';'), control chars and overlong patterns stay refused.
+    private static final Pattern CUSTOM_NUMBER_FORMAT = Pattern.compile(
+            "^[#0][#0,]*(\\.[#0]+)?(%|\u2030)?"
+                    + "(\\s*(\"[^\"]{1,16}\"|[\u20ab\u0111$\u20ac\u00a5]))?$");
+    private static final Pattern CUSTOM_DATE_FORMAT = Pattern.compile(
+            "^[yMdHmsS:/\\- .']{4,32}$");
+    static boolean isAllowedNumberFormat(String format) {
+        return format != null && (NUMBER_FORMATS.contains(format)
+                || (format.length() <= 64
+                        && CUSTOM_NUMBER_FORMAT.matcher(format)
+                                .matches()));
+    }
+    static boolean isAllowedDateFormat(String format) {
+        return format != null && (DATE_FORMATS.contains(format)
+                || (CUSTOM_DATE_FORMAT.matcher(format).matches()
+                        && format.chars().anyMatch(c -> "yMdH"
+                                .indexOf(c) >= 0)));
+    }
+    static boolean isAllowedFormat(String format) {
+        return isAllowedNumberFormat(format)
+                || isAllowedDateFormat(format);
+    }
     /** Element catalog: 24 built-in + SPI descriptor type (parity28-d). */
     public static final Set<String> ELEMENT_TYPES = Set.of(
             "TEXT", "FIELD", "IMAGE", "LINE", "SHAPE", "TABLE", "CHART",
@@ -763,8 +788,8 @@ public final class ReportDefinitionValidator {
                 continue;
             }
             for (String prop : secondary.keySet()) {
-                if (!Set.of("name", "sourceType", "sourceKey", "fields")
-                        .contains(prop)) {
+                if (!Set.of("name", "sourceType", "sourceKey", "fields",
+                        "joinField", "masterField").contains(prop)) {
                     ctx.error("REPORT_SECONDARY",
                             "$.dataset.secondaryDatasets." + prop,
                             "Thuộc tính dataset phụ không thuộc danh sách cho phép");
@@ -775,6 +800,25 @@ public final class ReportDefinitionValidator {
                 ctx.error("REPORT_SECONDARY",
                         "$.dataset.secondaryDatasets.sourceKey",
                         "Dataset phụ chưa chọn nguồn");
+            }
+            // Join theo chung tu (teamB close): joinField (truong
+            // cua nguon phu) + masterField (truong dataset chinh)
+            // khai cung nhau hoac khong khai; nua voi la loi, khong
+            // doan khoa. Khong khai = hanh vi cu (dong dau tien).
+            String joinField = str(secondary.get("joinField"));
+            String masterField = str(secondary.get("masterField"));
+            if ((joinField == null) != (masterField == null)
+                    || joinField != null
+                    && (!KEY.matcher(joinField).matches()
+                    || !KEY.matcher(masterField).matches())) {
+                ctx.error("REPORT_SECONDARY",
+                        "$.dataset.secondaryDatasets.joinField",
+                        "Dataset phụ phải khai cả trường nối và trường chính");
+            } else if (masterField != null
+                    && !ctx.fields.contains(masterField)) {
+                ctx.error("REPORT_SECONDARY",
+                        "$.dataset.secondaryDatasets.masterField",
+                        "Trường chính để nối dataset phụ chưa khai trong dataset");
             }
             List<Map<String, Object>> fields = list(
                     secondary.get("fields"));
@@ -805,6 +849,12 @@ public final class ReportDefinitionValidator {
                 }
                 validateFieldSource(ctx, field,
                         "$.dataset.secondaryDatasets.fields");
+            }
+            if (joinField != null && fields.stream().noneMatch(
+                    f -> joinField.equals(str(f.get("key"))))) {
+                ctx.error("REPORT_SECONDARY",
+                        "$.dataset.secondaryDatasets.joinField",
+                        "Trường nối phải nằm trong các trường dataset phụ đã khai");
             }
         }
     }
@@ -1357,7 +1407,7 @@ public final class ReportDefinitionValidator {
         }
         String format = str(element.get("format"));
         if (element.containsKey("format")
-                && (format == null || !in(FORMATS, format))) {
+                && (format == null || !isAllowedFormat(format))) {
             ctx.error("REPORT_FORMAT", path, "Định dạng không thuộc danh sách cho phép");
         }
         if (element.get("printWhen") != null) {
@@ -1501,7 +1551,7 @@ public final class ReportDefinitionValidator {
                                 "Đồng hồ đo cần min < max, cả hai là số hữu hạn");
                     }
                 }
-                if (format != null && !in(NUMBER_FORMATS, format)) {
+                if (format != null && !isAllowedNumberFormat(format)) {
                     ctx.error("REPORT_FORMAT", path,
                             "Định dạng đồng hồ đo phải là định dạng số");
                 }
@@ -1561,7 +1611,7 @@ public final class ReportDefinitionValidator {
                             Set.of("DATE", "DATETIME"),
                             "Ngày giờ phải gắn biểu thức ngày/giờ");
                 }
-                if (format != null && !in(DATE_FORMATS, format)) {
+                if (format != null && !isAllowedDateFormat(format)) {
                     ctx.error("REPORT_FORMAT", path,
                             "Định dạng ngày giờ không thuộc danh sách cho phép");
                 }
@@ -2412,7 +2462,7 @@ public final class ReportDefinitionValidator {
             }
             String columnFormat = str(column.get("format"));
             if (column.containsKey("format")
-                    && (columnFormat == null || !in(FORMATS, columnFormat))) {
+                    && (columnFormat == null || !isAllowedFormat(columnFormat))) {
                 ctx.error("REPORT_FORMAT", path + ".table.columns",
                         "Định dạng cột không thuộc danh sách cho phép");
             }
@@ -3035,7 +3085,7 @@ public final class ReportDefinitionValidator {
                 path + ".crosstab", "REPORT_CROSSTAB_PROPS");
         String format = str(spec.get("format"));
         if (spec.containsKey("format")
-                && !in(NUMBER_FORMATS, format)) {
+                && !isAllowedNumberFormat(format)) {
             ctx.error("REPORT_FORMAT", path + ".crosstab.format",
                     "Định dạng bảng chéo phải là định dạng số");
         }
@@ -3628,12 +3678,12 @@ public final class ReportDefinitionValidator {
         if (format == null) {
             return;
         }
-        if (NUMBER_FORMATS.contains(format)) {
+        if (isAllowedNumberFormat(format)) {
             checkExpressionType(ctx, map(element.get("expression")),
                     path + ".expression", "REPORT_FORMAT",
                     Set.of("NUMBER", "MONEY"),
                     "Định dạng số chỉ dùng cho biểu thức số");
-        } else if (DATE_FORMATS.contains(format)) {
+        } else if (isAllowedDateFormat(format)) {
             checkExpressionType(ctx, map(element.get("expression")),
                     path + ".expression", "REPORT_FORMAT",
                     Set.of("DATE", "DATETIME"),

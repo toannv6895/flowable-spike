@@ -83,15 +83,21 @@ export function authoredKeys(def: ReportDefinition): Set<string> {
   return keys;
 }
 
-export function uniqueKey(def: ReportDefinition, wanted: string): string {
-  const taken = authoredKeys(def);
-  if (!taken.has(wanted)) return wanted;
-  const match = /^(.*?)(\d+)$/.exec(wanted);
-  const prefix = match ? match[1] : wanted;
-  let n = match ? Number(match[2]) : 0;
+/** Bump `wanted` past every key in `taken` (and reserve the result). */
+export function uniqueKeyFrom(taken: Set<string>, wanted: string): string {
   let candidate = wanted;
-  while (taken.has(candidate)) candidate = `${prefix}${++n}`;
+  if (taken.has(candidate)) {
+    const match = /^(.*?)(\d+)$/.exec(wanted);
+    const prefix = match ? match[1] : wanted;
+    let n = match ? Number(match[2]) : 0;
+    while (taken.has(candidate)) candidate = `${prefix}${++n}`;
+  }
+  taken.add(candidate);
   return candidate;
+}
+
+export function uniqueKey(def: ReportDefinition, wanted: string): string {
+  return uniqueKeyFrom(authoredKeys(def), wanted);
 }
 
 /** Clone with a key (and nested child keys) unique in `def`. */
@@ -100,14 +106,7 @@ export function withUniqueKey(
 ): ReportElement {
   const taken = authoredKeys(def);
   const fix = (el: ReportElement): ReportElement => {
-    let key = el.key;
-    if (taken.has(key)) {
-      const match = /^(.*?)(\d+)$/.exec(key);
-      const prefix = match ? match[1] : key;
-      let n = match ? Number(match[2]) : 0;
-      while (taken.has(key)) key = `${prefix}${++n}`;
-    }
-    taken.add(key);
+    const key = uniqueKeyFrom(taken, el.key);
     const children = el.container?.children?.map(fix);
     const elements = el.container?.elements?.map(fix);
     if (key === el.key && !children && !elements) return el;
@@ -404,7 +403,7 @@ export function defaultElement(
 ): ReportElement {
   const width = printableWidthMm(def);
   const w = (value: number) => mm(Math.min(value, width));
-  const base = { key: nextKey(type.toLowerCase()), type, x: mm(0), y: mm(0) };
+  const base = { key: uniqueKey(def, nextKey(type.toLowerCase())), type, x: mm(0), y: mm(0) };
   const anyField = pickField(def, [], firstFieldKey);
   const textField = pickField(def, ["STRING", "DATE", "DATETIME"], firstFieldKey);
   const numberField = def.dataset.fields.find((f) =>
@@ -443,7 +442,7 @@ export function defaultElement(
       return {
         ...base, width: w(140), height: mm(40),
         container: { children: [{
-          key: nextKey("text"), type: "TEXT", text: modelT("reportDesigner.content"),
+          key: uniqueKeyFrom(new Set([...authoredKeys(def), base.key]), nextKey("text")), type: "TEXT", text: modelT("reportDesigner.content"),
           x: mm(4), y: mm(4), width: w(80), height: mm(8),
         }] },
       };
@@ -494,7 +493,12 @@ export function defaultElement(
       return {
         ...base, width: w(150), height: mm(8),
         spi: { key: "amount-words-vi", version: 1,
-          properties: { field: pickAmountWordsField(def) ?? field,
+          // Footer column key wins: Pageless server totals are
+          // keyed by column key, so field must name that column
+          // (pickAmountWordsField would rename it to a raw field
+          // and the words would read the wrong total).
+          properties: { field: footerSum
+              ?? (pickAmountWordsField(def) || field),
             // PAIRED28-C3 F3: bind the table grand total
             // expression itself (computed column included),
             // not one raw numeric field.
@@ -2406,7 +2410,7 @@ export function buildTableElement(
     };
   });
   return {
-    key: nextKey("table"), type: "TABLE", x: mm(0), y: mm(0),
+    key: uniqueKey(def, nextKey("table")), type: "TABLE", x: mm(0), y: mm(0),
     width: mm(printableWidthMm(def)), height: mm(30),
     table: {
       repeatHeader, columns,
@@ -2447,19 +2451,25 @@ function ensureGroupBands(
     return !(b.type === "GROUP_HEADER"
       && group.displayMode === "MERGE_ROWS");
   });
+  // Mint against the surviving definition, not the session
+  // counter: after reload the counter restarts and groupheader1/
+  // textN/fieldN/groupfooterN collide with persisted keys (B2),
+  // which the server then refuses as duplicate identity.
+  const taken = authoredKeys({ ...def, bands });
+  const mint = (prefix: string) => uniqueKeyFrom(taken, nextKey(prefix));
   for (const group of groups) {
     const field = def.dataset.fields.find((f) => f.key === group.field);
     if (group.displayMode !== "MERGE_ROWS"
         && !bands.some((b) => b.type === "GROUP_HEADER" && b.groupKey === group.key)) {
       bands = [...bands, {
-        key: nextKey("groupheader"), type: "GROUP_HEADER", groupKey: group.key,
+        key: mint("groupheader"), type: "GROUP_HEADER", groupKey: group.key,
         height: mm(8),
         elements: [
-          { key: nextKey("text"), type: "TEXT",
+          { key: mint("text"), type: "TEXT",
             text: `${field ? businessFieldLabel(field.label) : modelT("reportDesigner.seedGroupFallback")}:`,
             x: mm(0), y: mm(1),
             width: mm(42), height: mm(6) },
-          { key: nextKey("field"), type: "FIELD",
+          { key: mint("field"), type: "FIELD",
             // Nhóm null/rỗng phải đọc được trên chứng từ thay vì
             // header trống (UI Gate A 2026-12-26); chỉ field chữ
             // mới COALESCE với literal chữ, số/ngày giữ nguyên.
@@ -2475,7 +2485,7 @@ function ensureGroupBands(
     }
     if (!bands.some((b) => b.type === "GROUP_FOOTER" && b.groupKey === group.key)) {
       bands = [...bands, {
-        key: nextKey("groupfooter"), type: "GROUP_FOOTER", groupKey: group.key,
+        key: mint("groupfooter"), type: "GROUP_FOOTER", groupKey: group.key,
         height: mm(8), elements: [],
       }];
     }
@@ -3030,15 +3040,16 @@ function applyDashboardTemplate(
   const cardW = Math.floor((printable - (kpis.length - 1) * 4)
     / kpis.length);
   kpis.forEach((field, i) => {
+    const taken = authoredKeys(next);
     next = addElement(next, detail.key, {
-      key: nextKey("kpi"), type: "CONTAINER",
+      key: uniqueKeyFrom(taken, nextKey("kpi")), type: "CONTAINER",
       x: mm(i * (cardW + 4)), y: mm(0),
       width: mm(cardW), height: mm(24),
       container: { children: [
-        { key: nextKey("kpiLabel"), type: "TEXT",
+        { key: uniqueKeyFrom(taken, nextKey("kpiLabel")), type: "TEXT",
           text: businessFieldLabel(field.label),
           x: mm(4), y: mm(3), width: mm(cardW - 8), height: mm(6) },
-        { key: nextKey("kpiValue"), type: "FIELD",
+        { key: uniqueKeyFrom(taken, nextKey("kpiValue")), type: "FIELD",
           expression: { kind: "FIELD", ref: field.key },
           x: mm(4), y: mm(11), width: mm(cardW - 8), height: mm(8) },
       ] },
