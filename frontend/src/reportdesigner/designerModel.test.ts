@@ -323,7 +323,8 @@ describe("designerModel", () => {
     const chart = defaultElement("CHART", def);
     expect(chart.chart?.chartType).toBe("COLUMN");
     expect(chart.chart?.categoryExpression?.ref).toBe("customer");
-    expect(chart.chart?.valueExpression?.ref).toBe("quantity");
+    // R7: money-like amount wins over quantity.
+    expect(chart.chart?.valueExpression?.ref).toBe("amount");
     const matrix = defaultElement("MATRIX", def);
     expect(matrix.matrix?.rowField).toBe("customer");
     expect(matrix.matrix?.colField).toBe("itemName");

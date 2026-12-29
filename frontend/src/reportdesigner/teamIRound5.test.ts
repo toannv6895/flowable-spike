@@ -114,7 +114,8 @@ describe("T4 conditional defaults (click reduction)", () => {
     ];
     expect(conditionalDefault(fields, "khach_hang").field)
       .toBe("so_tien");
-    expect(panel).toContain("so_tien|thanh_tien");
+    // R7: panel shares isMoneyLikeField, regex lives in model.
+    expect(panel).toContain("isMoneyLikeField");
     expect(model).toContain("so_tien|thanh_tien");
   });
 });

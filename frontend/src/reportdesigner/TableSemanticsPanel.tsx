@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Button, Input, InputNumber, Select, Switch } from "antd";
 import {
-  conditionalDefault, conditionalRulesOf, setGroupDisplayMode,
+  conditionalDefault, conditionalRulesOf, isMoneyLikeField,
+  setGroupDisplayMode,
   updateElement,
 } from "./designerModel";
 import type {
@@ -58,8 +59,9 @@ export function TableSemanticsPanel({ value, bandKey, element,
     columns.find((c) => {
       const f = (table.dataset?.fields ?? value.dataset.fields)
         .find((x) => x.key === c.key);
-      return f?.type === "MONEY"
-        || /(so_tien|thanh_tien|tong|don_gia|amount|price|tien)/i.test(c.key);
+      // R7: same money-like definition as conditionalDefault
+      // (doanh_thu/cong_no columns win over STT/quantity).
+      return isMoneyLikeField(f ?? { key: c.key });
     })?.key ?? columns[0]?.key ?? "");
   const column = columns.find((c) => c.key === columnKey)
     ?? columns[0];

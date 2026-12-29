@@ -208,7 +208,7 @@ export function defaultSortField(
  *  non-index number. */
 export function isIndexLikeField(field: DatasetField): boolean {
   const key = field.key.toLowerCase();
-  const label = field.label.toLowerCase()
+  const label = (field.label ?? "").toLowerCase()
     .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
     .replace(/đ/g, "d");
   return /^(stt|no|index|line_?no|row_?number|so_?thu_?tu)$/.test(key)
@@ -217,11 +217,41 @@ export function isIndexLikeField(field: DatasetField): boolean {
 
 export function isQuantityLikeField(field: DatasetField): boolean {
   const key = field.key.toLowerCase();
-  const label = field.label.toLowerCase()
+  const label = (field.label ?? "").toLowerCase()
     .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
     .replace(/đ/g, "d");
   return /^(so_?luong|quantity|qty|count)$/.test(key)
     || label === "so luong";
+}
+
+/** R7: one money-like definition for conditional/chart/amount
+ *  defaults. Decimal source fields arrive as NUMBER, so
+ *  money-likeness reads key + label (VN accounting names:
+ *  doanh thu, cong no, so du, phai thu/tra...), never the
+ *  index/quantity columns. */
+export function isMoneyLikeField(field: {
+  key: string; label?: string; type?: string;
+}): boolean {
+  if (field.type === "MONEY") return true;
+  const label = (field.label ?? "").toLowerCase()
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d").replace(/\s+/g, "_");
+  return /(so_tien|thanh_tien|tong|doanh_thu|chi_phi|cong_no|du_no|so_du|phai_thu|phai_tra|don_gia|gia_ban|gia_mua|gia_tri|amount|price|revenue|expense|balance|tien_luong|luong_co_ban|muc_luong|thuc_linh|phu_cap|tien)/i
+    .test(`${field.key} ${label}`);
+}
+
+export function pickMoneyLikeField(fields: {
+  key: string; label?: string; type?: string;
+}[]): string | undefined {
+  const usable = fields.filter((f) =>
+    (f.type === "NUMBER" || f.type === "MONEY"
+      || f.type === undefined)
+    && !isIndexLikeField(f as never)
+    && !isQuantityLikeField(f as never));
+  return (usable.find(isMoneyLikeField)
+    ?? usable.find((f) => f.type === "MONEY")
+    ?? usable.find((f) => f.type === "NUMBER"
+      || f.type === "MONEY"))?.key;
 }
 
 export function pickAmountWordsField(
@@ -233,8 +263,8 @@ export function pickAmountWordsField(
   const totalLike = fields.find((f) =>
       /(tong|total)/i.test(`${f.key} ${f.label}`))
     ?? fields.find((f) =>
-      /(thanh_?tien|so_?tien|amount|gia_?tri)/i
-        .test(`${f.key} ${f.label}`));
+      /(thanh_?tien|so_?tien)/i.test(`${f.key} ${f.label}`))
+    ?? fields.find(isMoneyLikeField);
   return (totalLike
     ?? fields.find((f) => f.type === "MONEY")
     ?? fields[0])?.key ?? "";
@@ -410,9 +440,13 @@ export function defaultElement(
   const base = { key: nextKey(type.toLowerCase()), type, x: mm(0), y: mm(0) };
   const anyField = pickField(def, [], firstFieldKey);
   const textField = pickField(def, ["STRING", "DATE", "DATETIME"], firstFieldKey);
-  const numberField = def.dataset.fields.find((f) =>
-    (f.type === "NUMBER" || f.type === "MONEY")
-    && !isIndexLikeField(f))?.key
+  // R7: money-like value before quantity (chart Gia tri
+  // defaulted to So luong beside Thanh tien); quantity is
+  // only the fallback when no money-like field exists.
+  const numberField = pickMoneyLikeField(def.dataset.fields)
+    ?? def.dataset.fields.find((f) =>
+      (f.type === "NUMBER" || f.type === "MONEY")
+      && !isIndexLikeField(f))?.key
     ?? pickField(def, ["NUMBER", "MONEY"], firstFieldKey);
   switch (type) {
     case "TEXT":
@@ -2329,27 +2363,20 @@ export function autoAnchorTocEntries(
 }
 
 export function conditionalDefault(
-  fields: { key: string; type?: string }[],
+  fields: { key: string; label?: string; type?: string }[],
   columnKey: string,
 ): { field: string; operator: "LT" | "GT"; value: number } {
-  const numeric = (f?: { type?: string }) =>
-    f?.type === "NUMBER" || f?.type === "MONEY";
   const own = fields.find((f) => f.key === columnKey);
-  // Money first: an index NUMBER (STT) as condition field is as
-  // meaningless as the old trailing text column. Decimal source
-  // fields arrive as NUMBER, so money-likeness also reads the key.
-  const moneyLike = (f: { key: string; type?: string }) =>
-    f.type === "MONEY"
-    || /(so_tien|thanh_tien|tong|don_gia|amount|price|luong|gia_tri|tien)/i
-      .test(f.key);
-  const field = own && moneyLike(own) ? own
-    : fields.find(moneyLike)
-      ?? (numeric(own) && !isIndexLikeField(own as never)
-        ? own! : fields.find((f) => numeric(f)
-          && !isIndexLikeField(f as never)))
-      ?? own ?? fields[0];
-  return { field: field?.key ?? columnKey,
-    operator: "LT", value: 0 };
+  // R7: doanh_thu/cong_no < 0, never so_luong/stt < 0 when a
+  // money-like field exists (QA fresh: chip on STT column
+  // authored So luong < 0 beside Doanh thu/Cong no).
+  const field = own && isMoneyLikeField(own) ? own.key
+    : pickMoneyLikeField(fields)
+      ?? (own && (own.type === "NUMBER" || own.type === "MONEY")
+        && !isIndexLikeField(own as never)
+        && !isQuantityLikeField(own as never) ? own.key : undefined)
+      ?? own?.key ?? fields[0]?.key ?? columnKey;
+  return { field, operator: "LT", value: 0 };
 }
 
 export type TotalSpec = {
