@@ -2043,7 +2043,7 @@ export default function ReportDesigner({
             fontStyle: style?.italic ? "italic" : undefined,
           }}>
             {ELEMENT_LABEL.SPI}
-            {field ? ` · ${field.label}` : ""}
+            {field ? ` · ${fieldDisplayLabel(field)}` : ""}
           </span>
         );
       }
@@ -4772,43 +4772,6 @@ export default function ReportDesigner({
                 </div>
               </div>
             )}
-            {primary.type === "SPI" && propRow(
-              t('reportDesigner.amountWordsField'), (
-              <Select size="small" className="rd-grow" showSearch
-                disabled={locked}
-                aria-label={t('reportDesigner.amountWordsField')}
-                placeholder={t('reportDesigner.chooseTotalField')}
-                value={(() => {
-                  const stored = typeof primary.spi?.properties
-                    ?.field === "string"
-                    ? primary.spi.properties.field : "";
-                  const usable = value.dataset.fields.some((fld) =>
-                    fld.key === stored && !fld.sensitive
-                    && (fld.type === "MONEY" || fld.type === "NUMBER")
-                    && !isIndexLikeField(fld)
-                    && !isQuantityLikeField(fld)
-                    && !SYSTEM_FIELD_KEYS.has(fld.key));
-                  return usable ? stored
-                    : pickAmountWordsField(value) || undefined;
-                })()}
-                options={value.dataset.fields
-                  .filter((fld) => !fld.sensitive
-                    && (fld.type === "MONEY"
-                      || fld.type === "NUMBER")
-                    && !isIndexLikeField(fld)
-                    && !isQuantityLikeField(fld)
-                    && !SYSTEM_FIELD_KEYS.has(fld.key))
-                  .map((fld) => ({
-                    value: fld.key,
-                    label: fieldDisplayLabel(fld),
-                  }))}
-                onChange={(field) => patchPrimary({
-                  spi: { key: "amount-words-vi", version: 1,
-                    properties: {
-                      ...primary.spi?.properties, field } },
-                })} />
-            ), undefined, { id: "amount-words.field",
-              changed: !!primary.spi?.properties?.field })}
             {primary.type === "TABLE" && primary.table && (() => {
               const tStyle = tableStyleOf(primary.table);
               const patchColumn = (i: number,
@@ -6218,13 +6181,30 @@ export default function ReportDesigner({
                   <Select size="small" className="rd-grow" showSearch
                     optionFilterProp="label" disabled={locked}
                     aria-label={t('reportDesigner.amountWordsField')}
-                    value={primary.spi?.properties?.expression
-                      ? `total:${String(
-                          primary.spi.properties.field ?? "")}`
-                      : typeof primary.spi?.properties?.field
-                          === "string"
-                        ? primary.spi.properties.field : undefined}
-                    placeholder={t('reportDesigner.chooseField')}
+                    value={(() => {
+                      // R8 dedup: the one amount-words picker
+                      // (total: options included); an unusable
+                      // stored field displays the ranked default
+                      // instead of an empty box.
+                      if (primary.spi?.properties?.expression) {
+                        return `total:${String(
+                          primary.spi.properties.field ?? "")}`;
+                      }
+                      const stored = typeof primary.spi
+                        ?.properties?.field === "string"
+                        ? primary.spi.properties.field : "";
+                      const usable = value.dataset.fields.some(
+                        (fld) => fld.key === stored
+                          && !fld.sensitive
+                          && (fld.type === "MONEY"
+                            || fld.type === "NUMBER")
+                          && !isIndexLikeField(fld)
+                          && !isQuantityLikeField(fld)
+                          && !SYSTEM_FIELD_KEYS.has(fld.key));
+                      return usable ? stored
+                        : pickAmountWordsField(value) || undefined;
+                    })()}
+                    placeholder={t('reportDesigner.chooseTotalField')}
                     options={[
                       // PAIRED28-C3 F3: table grand totals
                       // (aggregate over the computed column)
@@ -6241,7 +6221,10 @@ export default function ReportDesigner({
                         })),
                       ...value.dataset.fields
                         .filter((f) => (f.type === "NUMBER"
-                          || f.type === "MONEY") && !f.sensitive)
+                          || f.type === "MONEY") && !f.sensitive
+                          && !isIndexLikeField(f)
+                          && !isQuantityLikeField(f)
+                          && !SYSTEM_FIELD_KEYS.has(f.key))
                         .map((f) => ({
                           value: f.key,
                           label: fieldDisplayLabel(f),
@@ -6272,7 +6255,8 @@ export default function ReportDesigner({
                         },
                       });
                     }} />
-                ))}
+                ), undefined, { id: "amount-words.field",
+                  changed: !!primary.spi?.properties?.field })}
                 {propRow(t('reportDesigner.amountWordsFactor'), (
                   <Input size="small" className="rd-grow"
                     disabled={locked} inputMode="decimal"

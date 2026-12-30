@@ -2336,3 +2336,14 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
 .rd-cond-preset:hover:not(:disabled) {
   border-color: var(--ds-primary); }
 .rd-cond-preset:disabled { opacity: .45; cursor: default; }
+
+/* Team I round8 R8-01: sparse Basic selections (table dead
+   70, image dead 50) get a taller row/section pitch so real
+   content fills the panel height; no flex-grow or metric
+   gaming (vote V3). Advanced/search keep normal density. */
+.rd-prop-body--sparse { gap: 10px; }
+.rd-prop-body--sparse .rd-row { min-height: 40px; }
+.rd-prop-body--sparse .rd-prop-summary { min-height: 40px; }
+.rd-prop-body--sparse > .rd-prop-section + .rd-prop-section {
+  padding-top: 10px;
+}

@@ -240,6 +240,29 @@ export function isMoneyLikeField(field: {
     .test(`${field.key} ${label}`);
 }
 
+/** R8: money rank for shared defaults (chart Gia tri picked
+ *  Don gia beside Thanh tien/Tong cong because the first
+ *  money-like field won). Aggregate/total amounts outrank
+ *  other money, unit price last; lower is better, Infinity
+ *  is not money-like. Stable within a rank. */
+export function moneyLikeRank(field: {
+  key: string; label?: string; type?: string;
+}): number {
+  if (!isMoneyLikeField(field)) return Number.POSITIVE_INFINITY;
+  const label = (field.label ?? "").toLowerCase()
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d").replace(/\s+/g, "_");
+  const name = `${field.key} ${label}`;
+  if (/(tong|total)/i.test(name)) return 0;
+  if (/(thanh_tien|so_tien|thuc_linh|amount)/i.test(name)) {
+    return 1;
+  }
+  if (/(don_gia|gia_ban|gia_mua|unit_?price)/i.test(name)) {
+    return 3;
+  }
+  return 2;
+}
+
 export function pickMoneyLikeField(fields: {
   key: string; label?: string; type?: string;
 }[]): string | undefined {
@@ -248,8 +271,14 @@ export function pickMoneyLikeField(fields: {
       || f.type === undefined)
     && !isIndexLikeField(f as never)
     && !isQuantityLikeField(f as never));
-  return (usable.find(isMoneyLikeField)
-    ?? usable.find((f) => f.type === "MONEY")
+  const money = usable
+    .map((f, i) => ({ f, i, rank: moneyLikeRank(f) }))
+    .filter((x) => Number.isFinite(x.rank))
+    .sort((a, b) => a.rank - b.rank
+      || Number(b.f.type === "MONEY")
+        - Number(a.f.type === "MONEY")
+      || a.i - b.i);
+  return (money[0]?.f
     ?? usable.find((f) => f.type === "NUMBER"
       || f.type === "MONEY"))?.key;
 }
