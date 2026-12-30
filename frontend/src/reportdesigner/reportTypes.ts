@@ -361,6 +361,11 @@ export type TableColumn = {
   colSpan?: number;
   rowSpan?: number;
   format?: string;
+  /** Cell content: TEXT (default) or IMAGE (row image from an
+   *  IMAGE_REF/data-URI field; no footer aggregate/format).
+   *  Nested/subreport is not a cell type — use a SUBREPORT
+   *  element beside the table. */
+  contentType?: "TEXT" | "IMAGE";
   expression: Expression;
   footerExpression?: Expression;
   groupFooterExpression?: Expression;

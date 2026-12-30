@@ -2,7 +2,7 @@ import { formatNumber, intlLocale } from "../i18n";
 import { liveArray, modelT } from "./messages/modelT";
 import { modelMessages } from "./messages/modelMessages";
 import type { DatasetField, Expression } from "./reportTypes";
-import { aggregateDecimal, formatDecimalPattern } from "./decimal";
+import { aggregateDecimal, formatDecimalPattern, patternScale } from "./decimal";
 import { evalRowValue } from "./columnLayout";
 
 /** Pure windowing/filter/footer math for the pageless (continuous scroll)
@@ -105,6 +105,7 @@ export function pagelessFooterValue(
   valueOf: (field: DatasetField, row: number) => string,
   locale = intlLocale(),
   detailExpression?: Expression,
+  columnFormat?: string,
 ): string {
   const expr = footerExpression;
   if (!expr?.function) return "";
@@ -151,11 +152,12 @@ export function pagelessFooterValue(
       const evaluated = evalRowValue(effectiveArg, record);
       return typeof evaluated === "number"
         ? String(evaluated) : "0";
-    }), kind);
+    }), kind, patternScale(columnFormat));
   if (value === null) return "—";
-  return locale.startsWith("en")
+  return locale.startsWith("en") && !columnFormat
     ? formatDecimalLocale(value, locale)
-    : formatDecimalPattern(value, "#,##0.##") ?? value;
+    : formatDecimalPattern(value, columnFormat ?? "#,##0.##")
+      ?? value;
 }
 
 /** RG-PAG-001: distance from the scroll container's real bottom at

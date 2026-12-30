@@ -84,13 +84,59 @@ function integerSqrt(value: bigint): bigint {
   return x;
 }
 
+/** Fraction scale a numeric pattern displays, or null for
+ *  date/text patterns. Percent displays value x 100, so the
+ *  raw scale is frac + 2. Mirror of BE ReportMath.patternScale:
+ *  detail lines round HALF_UP at this scale and a SUM footer
+ *  adds the rounded lines (accounting contract). */
+export function patternScale(
+  pattern: string | undefined | null,
+): number | null {
+  if (!pattern) return null;
+  const p = pattern.trim();
+  if (!p.startsWith("#") && !p.startsWith("0")) return null;
+  const unquoted = p.replace(/'[^']*'/g, "")
+    .replace(/"[^"]*"/g, "");
+  const dot = unquoted.indexOf(".");
+  let frac = 0;
+  if (dot >= 0) {
+    for (const c of unquoted.slice(dot + 1)) {
+      if (c === "#" || c === "0") frac++;
+      else break;
+    }
+  }
+  return frac + (unquoted.includes("%") ? 2
+    : unquoted.includes("\u2030") ? 3 : 0);
+}
+
+/** Round a canonical decimal HALF_UP (away from zero) at scale. */
+export function roundDecimalText(
+  value: string | number | null | undefined, scale: number,
+): string | null {
+  const canonical = canonicalDecimal(value);
+  if (canonical === null) return null;
+  const parts = parseDecimalParts(canonical)!;
+  if (parts.scale <= scale) return canonical;
+  const drop = 10n ** BigInt(parts.scale - scale);
+  let quotient = parts.scaled / drop;
+  const remainder = parts.scaled % drop;
+  const absRem = remainder < 0n ? -remainder : remainder;
+  if (absRem * 2n >= drop) {
+    quotient += parts.scaled < 0n ? -1n : 1n;
+  }
+  return decimalText({ scaled: quotient, scale });
+}
+
 export function aggregateDecimal(
   values: readonly (string | number | null | undefined)[],
   kind: DecimalAggregate,
+  displayScale?: number | null,
 ): string | null {
   const texts = values
     .map((v) => canonicalDecimal(v))
-    .filter((v): v is string => v !== null);
+    .filter((v): v is string => v !== null)
+    .map((v) => kind === "SUM" && displayScale != null
+      ? roundDecimalText(v, displayScale)! : v);
   if (kind === "COUNT") {
     return values.some((v) => v !== null && v !== undefined)
       ? String(texts.length) : null;

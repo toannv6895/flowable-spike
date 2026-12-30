@@ -1560,6 +1560,14 @@
               "width": {
                 "$ref": "#/$defs/length"
               },
+              "contentType": {
+                "default": "TEXT",
+                "description": "Cell content type. IMAGE prints the row image (data:image base64 / IMAGE_REF field) in the detail cell; no footer aggregate or format.",
+                "enum": [
+                  "TEXT",
+                  "IMAGE"
+                ]
+              },
               "tokenPolicy": {
                 "default": "EXPAND_COLUMN",
                 "description": "PARITY28-B RG-TXT-004: single long token handling. EXPAND_COLUMN widens first, SCALE_FONT shrinks font, BREAK_TOKEN breaks inside the token. Never silent ellipsis.",

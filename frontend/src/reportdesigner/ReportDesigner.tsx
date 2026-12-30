@@ -78,6 +78,9 @@ import { TableWizard } from "./TableWizard";
 import { TableSemanticsPanel } from "./TableSemanticsPanel";
 import PagelessViewer from "./PagelessViewer";
 import {
+  aggregateDecimal, formatDecimalPattern, patternScale,
+} from "./decimal";
+import {
   applyParameterChange, initialParameterValues,
   isParameterMissing, parameterSubmitValues,
   visibleParameterOptions,
@@ -305,6 +308,7 @@ function footerSample(def: ReportDefinition, column: {
   key?: string; label: string; expression?: Expression;
   footerExpression?: Expression;
   groupFooterExpression?: Expression;
+  format?: string;
 }, sampleRows?: Record<string, unknown>[] | null): string {
   // PAIRED28-C3 F2: total over the column detail expression
   // (computed column included), not the raw field sharing the key.
@@ -325,6 +329,18 @@ function footerSample(def: ReportDefinition, column: {
           Number(evalSampleRow(def, inner, row)) || 0) : [];
       })();
   if (!values.length) return "\u2014";
+  if (expr.function === "SUM") {
+    // Accounting total on canvas too: sum of rounded lines at
+    // the column format scale, HALF_UP, same as Pageless/PDF.
+    const total = aggregateDecimal(
+      values.map((v) => String(v)), "SUM",
+      patternScale(column.format));
+    if (total === null) return "\u2014";
+    return column.format
+      ? formatDecimalPattern(total, column.format) ?? total
+      : new Intl.NumberFormat(def.locale,
+          { maximumFractionDigits: 2 }).format(Number(total));
+  }
   const mean = values.reduce((a, b) => a + b, 0) / values.length;
   const variance = values.reduce(
     (acc, v) => acc + (v - mean) ** 2, 0) / values.length;
@@ -1734,7 +1750,14 @@ export default function ReportDesigner({
                         ...tableCellCss(leaf.column, "cell", tStyle),
                         ...numFontStyle(leaf, text),
                       }}>
-                      {text}
+                      {c.contentType === "IMAGE"
+                        ? <span aria-label={c.label}
+                            data-cell-image=""
+                            style={{ display: "inline-block",
+                              minWidth: 24, minHeight: 16,
+                              border: "1px dashed #94a3b8",
+                              borderRadius: 3 }} />
+                        : text}
                     </span>
                   );
                 })}
@@ -5486,6 +5509,25 @@ export default function ReportDesigner({
                     onChange={(format) => patchColumn(selectedIndex, {
                       format: format || undefined })} />
                 ))}
+                {propRow(t("reportTable.cellContent"), (
+                  <Select size="small" className="rd-grow"
+                    disabled={locked}
+                    aria-label={t("reportTable.cellContent")}
+                    value={selected.contentType ?? "TEXT"}
+                    options={[
+                      { value: "TEXT",
+                        label: t("reportTable.cellText") },
+                      { value: "IMAGE",
+                        label: t("reportTable.cellImage") },
+                    ]}
+                    onChange={(contentType) => patchColumn(
+                      selectedIndex, contentType === "IMAGE"
+                        ? { contentType,
+                            format: undefined,
+                            footerExpression: undefined,
+                            groupFooterExpression: undefined }
+                        : { contentType: undefined })} />
+                ))}
                 {propRow(t("reportTable.width"), (
                   <InputNumber size="small" className="rd-grow"
                     changeOnBlur
@@ -7719,6 +7761,22 @@ export default function ReportDesigner({
             onChange={(keepTogether) => emit(updateBand(
               value, selectedBand.key, { keepTogether }))} />
         ))}
+        {selectedBand.type === "GROUP_HEADER" && propRow(
+          t('reportDesigner.keepWithNext'), (
+          <Switch size="small" disabled={locked}
+            aria-label={t('reportDesigner.keepWithNext')}
+            checked={selectedBand.keepWithNext ?? true}
+            onChange={(keepWithNext) => emit(updateBand(
+              value, selectedBand.key, { keepWithNext }))} />
+        ))}
+        {selectedBand.type === "GROUP_FOOTER" && propRow(
+          t('reportDesigner.keepWithPrevious'), (
+          <Switch size="small" disabled={locked}
+            aria-label={t('reportDesigner.keepWithPrevious')}
+            checked={selectedBand.keepWithPrevious ?? true}
+            onChange={(keepWithPrevious) => emit(updateBand(
+              value, selectedBand.key, { keepWithPrevious }))} />
+        ))}
         <div className="rd-inline rd-prop-actions">
           <Button size="small" disabled={locked}
             icon={<PlusOutlined aria-hidden />}
@@ -7767,20 +7825,6 @@ export default function ReportDesigner({
               onChange={(e) => emit(updateBand(value, selectedBand.key,
                 { breakAfter: e.target.checked }))}>
               {t('reportDesigner.pageBreakAfterBand')}
-            </Checkbox>
-            <Checkbox disabled={locked}
-              checked={selectedBand.keepWithNext
-                ?? selectedBand.type === "GROUP_HEADER"}
-              onChange={(e) => emit(updateBand(value, selectedBand.key,
-                { keepWithNext: e.target.checked }))}>
-              {t('reportDesigner.keepWithNext')}
-            </Checkbox>
-            <Checkbox disabled={locked}
-              checked={selectedBand.keepWithPrevious
-                ?? selectedBand.type === "GROUP_FOOTER"}
-              onChange={(e) => emit(updateBand(value, selectedBand.key,
-                { keepWithPrevious: e.target.checked }))}>
-              {t('reportDesigner.keepWithPrevious')}
             </Checkbox>
           </div>
           {expressionRow(t('reportDesigner.printWhen'), selectedBand.printWhen,

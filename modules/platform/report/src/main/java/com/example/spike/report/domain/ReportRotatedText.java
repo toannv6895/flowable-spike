@@ -253,8 +253,12 @@ public final class ReportRotatedText {
                     DecimalFormatSymbols symbols =
                             new DecimalFormatSymbols(
                                     Locale.forLanguageTag("vi-VN"));
-                    return new DecimalFormat(format, symbols)
-                            .format(number instanceof BigDecimal bd
+                    DecimalFormat decimalFormat =
+                            new DecimalFormat(format, symbols);
+                    decimalFormat.setRoundingMode(
+                            java.math.RoundingMode.HALF_UP);
+                    return decimalFormat.format(
+                            number instanceof BigDecimal bd
                                     ? bd : number.doubleValue());
                 }
                 if (value instanceof LocalDate date) {

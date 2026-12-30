@@ -1164,12 +1164,24 @@ public final class JasperDesignCompiler {
                                 str(band.get("groupKey")))
                         && tableEl != null
                         ? rowHeightPt(tableEl, "header") : 0;
+                // keepWithNext=false is an explicit opt-out:
+                // this second pass used to overwrite the
+                // addGroups reservation unconditionally, so the
+                // panel toggle was dead in FLATTEN (Robert ugly
+                // round 2). Opt-out reserves nothing; the
+                // synthetic column-header group still keeps the
+                // column header with a detail row.
                 groups.get(str(band.get("groupKey")))
                         .setMinHeightToStartNewPage(
-                                pt(lengthMm(map(band.get("height"))))
-                                        + mergedHeaderHeight
-                                        + orphanRows * detailHeight
-                                        + footerHeight);
+                                Boolean.FALSE.equals(
+                                        band.get("keepWithNext"))
+                                        ? 0
+                                        : pt(lengthMm(map(
+                                                band.get("height"))))
+                                                + mergedHeaderHeight
+                                                + orphanRows
+                                                        * detailHeight
+                                                + footerHeight);
             }
         }
     }
@@ -3306,6 +3318,18 @@ public final class JasperDesignCompiler {
             }
             CellGeom cell = geom(originX, sttWidth, leaf.xMm(),
                     leaf.widthMm());
+            if (!masked && "IMAGE".equals(
+                    str(column.get("contentType")))) {
+                JRDesignImage image = imageCellElement(ctx, element,
+                        column, style, cell.x(), y, cell.width(),
+                        height, detailStyle,
+                        i == 0 && sttWidth == 0,
+                        i == leaves.size() - 1);
+                image.setKey(ReportGroupMerge.DETAIL_KEY_PREFIX
+                        + leaf.key());
+                group.accept(image);
+                continue;
+            }
             JRDesignTextField field = textField(expressionText, cell.x(),
                     y, cell.width(), height, detailStyle,
                     masked ? null : str(column.get("format")),
@@ -3617,7 +3641,10 @@ public final class JasperDesignCompiler {
                                 compileExpr(carryAggregate(column),
                                         aggregate -> footerVariable(
                                                 ctx, aggregate,
-                                                null))),
+                                                null,
+                                                ReportMath.patternScale(
+                                                        str(column.get(
+                                                                "format")))))),
                         cell.x(), y, cell.width(), height, "base",
                         masked ? null : str(column.get("format")),
                         str(column.get("align")), null);
@@ -3930,7 +3957,10 @@ public final class JasperDesignCompiler {
                                                         footerExpr,
                                                         aggregate -> footerVariable(
                                                                 ctx, aggregate,
-                                                                resetGroup))),
+                                                                resetGroup,
+                                                                ReportMath.patternScale(
+                                                                        str(column.get(
+                                                                                "format")))))),
                         cell.x(), spacing, cell.width(), height, "base",
                         masked ? null : str(column.get("format")),
                         str(column.get("align")), null);
@@ -4012,9 +4042,22 @@ public final class JasperDesignCompiler {
 
     private String footerVariable(Ctx ctx, Map<String, Object> aggregate,
                                   String resetGroupKey) {
+        return footerVariable(ctx, aggregate, resetGroupKey, null);
+    }
+
+    private String footerVariable(Ctx ctx, Map<String, Object> aggregate,
+                                  String resetGroupKey,
+                                  Integer displayScale) {
         String function = str(aggregate.get("function"));
         List<Map<String, Object>> args = list(aggregate.get("args"));
         String argument = args.isEmpty() ? "null" : compileExpr(args.get(0));
+        if ("SUM".equals(function) && displayScale != null
+                && !args.isEmpty()) {
+            // Accounting total: sum of the displayed (rounded)
+            // lines at the column format scale, HALF_UP.
+            argument = DOMAIN + "ReportMath.round(" + argument
+                    + ", " + displayScale + ")";
+        }
         String cacheKey = function + "(" + argument + ")@"
                 + (resetGroupKey == null ? "REPORT" : resetGroupKey);
         String existing = ctx.footerVariables().get(cacheKey);
@@ -4777,10 +4820,20 @@ public final class JasperDesignCompiler {
         // pattern (prints ISO) and XLSX stays text. Convert to
         // java.util.Date so PDF prints the pattern and XLSX
         // writes a real date cell with that numFmt.
+        Integer numericScale = ReportMath.patternScale(format);
         String effectiveExpression = format != null
                 && DATE_FORMATS.contains(format)
                 ? DOMAIN + "ReportMath.toUtilDate(" + expressionText + ")"
-                : expressionText;
+                : numericScale != null
+                        // Pre-round HALF_UP at the pattern scale:
+                        // Jasper pattern formatting is HALF_EVEN
+                        // and cannot be reconfigured, so the value
+                        // reaching it must already be the displayed
+                        // value (FE/Pageless/PDF one rounding).
+                        ? DOMAIN + "ReportMath.round("
+                                + expressionText + ", "
+                                + numericScale + ")"
+                        : expressionText;
         field.setExpression(expression(effectiveExpression));
         field.setX(x);
         field.setY(y);
@@ -6101,6 +6154,15 @@ public final class JasperDesignCompiler {
                         text.getLineBox().getLeftPen());
                 cell.getLineBox().copyRightPen(
                         text.getLineBox().getRightPen());
+            } else if (element instanceof JRDesignImage image) {
+                cell.getLineBox().copyTopPen(
+                        image.getLineBox().getTopPen());
+                cell.getLineBox().copyBottomPen(
+                        image.getLineBox().getBottomPen());
+                cell.getLineBox().copyLeftPen(
+                        image.getLineBox().getLeftPen());
+                cell.getLineBox().copyRightPen(
+                        image.getLineBox().getRightPen());
             }
         }
         return cell;
@@ -6130,10 +6192,23 @@ public final class JasperDesignCompiler {
     private String nativeFooterVariable(Ctx ctx,
                                         Map<String, Object> aggregate,
                                         String resetGroupKey) {
+        return nativeFooterVariable(ctx, aggregate, resetGroupKey,
+                null);
+    }
+
+    private String nativeFooterVariable(Ctx ctx,
+                                        Map<String, Object> aggregate,
+                                        String resetGroupKey,
+                                        Integer displayScale) {
         String function = str(aggregate.get("function"));
         List<Map<String, Object>> args = list(aggregate.get("args"));
         String argument = args.isEmpty() ? "null"
                 : compileExpr(args.get(0));
+        if ("SUM".equals(function) && displayScale != null
+                && !args.isEmpty()) {
+            argument = DOMAIN + "ReportMath.round(" + argument
+                    + ", " + displayScale + ")";
+        }
         String cacheKey = function + "(" + argument + ")@"
                 + (resetGroupKey == null ? "REPORT" : resetGroupKey);
         String existing = nativeFooterVariables.get(cacheKey);
@@ -6369,7 +6444,10 @@ public final class JasperDesignCompiler {
                                     aggregate ->
                                             nativeFooterVariable(
                                                     ctx, aggregate,
-                                                    null))),
+                                                    null,
+                                                    ReportMath.patternScale(
+                                                            str(column.get(
+                                                                    "format")))))),
                     0, y, node.widthPt(), height, "base",
                     masked ? null : str(column.get("format")),
                     str(column.get("align")), null);
@@ -6386,6 +6464,50 @@ public final class JasperDesignCompiler {
                 column == null ? null
                         : str(column.get("verticalAlign")), column);
         return field;
+    }
+
+    /** Image detail cell (contentType=IMAGE): same gated image
+     *  source as the IMAGE element (data URI / bytes only, never
+     *  URL/path), RETAIN_SHAPE inside the cell frame, cell pens
+     *  copied from the text-cell contract so grid borders match. */
+    private JRDesignImage imageCellElement(Ctx ctx,
+            Map<String, Object> tableElement,
+            Map<String, Object> column, TableStyle style,
+            int x, int y, int width, int height,
+            String styleName, boolean first, boolean last) {
+        String compiled = compileExpr(
+                map(column.get("expression")));
+        JRDesignImage image = imageElement(ctx, tableElement, x, y,
+                width, height, styleName,
+                DOMAIN + "ReportImageSource.toRenderable("
+                        + compiled + ")",
+                ScaleImageEnum.RETAIN_SHAPE,
+                str(column.get("align")) == null ? "CENTER"
+                        : str(column.get("align")),
+                str(column.get("verticalAlign")) == null
+                        ? "MIDDLE"
+                        : str(column.get("verticalAlign")), null);
+        JRDesignTextField frame = textField("\"\"", x, y, width,
+                height, styleName, null, null, null);
+        applyTableCell(frame, style, CellRole.DETAIL, first, last,
+                str(column.get("verticalAlign")), column);
+        image.getLineBox().copyTopPen(
+                frame.getLineBox().getTopPen());
+        image.getLineBox().copyBottomPen(
+                frame.getLineBox().getBottomPen());
+        image.getLineBox().copyLeftPen(
+                frame.getLineBox().getLeftPen());
+        image.getLineBox().copyRightPen(
+                frame.getLineBox().getRightPen());
+        image.getLineBox().setLeftPadding(
+                frame.getLineBox().getLeftPadding());
+        image.getLineBox().setRightPadding(
+                frame.getLineBox().getRightPadding());
+        image.getLineBox().setTopPadding(
+                frame.getLineBox().getTopPadding());
+        image.getLineBox().setBottomPadding(
+                frame.getLineBox().getBottomPadding());
+        return image;
     }
 
     private DesignCell nativeDetailCell(Ctx ctx,
@@ -6410,6 +6532,16 @@ public final class JasperDesignCompiler {
         boolean masked = ctx.tainted().contains("column:"
                 + str(table.get("key")) + "." + node.key())
                 || ctx.tainted().contains("field:" + node.key());
+        if (!masked && "IMAGE".equals(
+                str(column.get("contentType")))) {
+            JRDesignImage image = imageCellElement(ctx, table,
+                    column, style, 0, 0, node.widthPt(), height,
+                    detailStyle, node.start() == 0,
+                    node.end() >= leafCount);
+            image.setKey(ReportGroupMerge.DETAIL_KEY_PREFIX
+                    + node.key());
+            return nativeCell(image, height);
+        }
         String expressionText = masked ? "\"***\""
                 : compileExpr(map(column.get("expression")));
         if (!masked && ReportTableSemantics.TOKEN_BREAK.equals(
@@ -6808,7 +6940,10 @@ public final class JasperDesignCompiler {
                                                         nativeFooterVariable(
                                                                 ctx,
                                                                 aggregate,
-                                                                resetGroupKey))),
+                                                                resetGroupKey,
+                                                                ReportMath.patternScale(
+                                                                        str(column.get(
+                                                                                "format")))))),
                 0, spacing, node.widthPt(), height, "base",
                 masked ? null : str(column.get("format")),
                 str(column.get("align")), null);

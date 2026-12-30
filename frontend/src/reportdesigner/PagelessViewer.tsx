@@ -33,7 +33,7 @@ import {
   categoryTotals, parseRichText, pivotRowsDecimal, seriesTotals,
   type AggregateKind,
 } from "./elementRender";
-import { formatDecimalPattern } from "./decimal";
+import { formatDecimalPattern, patternScale } from "./decimal";
 import type { Expression } from "./reportTypes";
 import {
   lengthMm, rotationCss,
@@ -1770,7 +1770,22 @@ export default function PagelessViewer({ value, parameters = {},
                   : leaf.verticalAlign.toLowerCase() as
                     "top" | "middle" | "bottom",
               }}>
-              {text}
+              {leaf.column.contentType === "IMAGE"
+                && !tIsMasked(leaf.column.expression.ref)
+                && typeof rawOf(rowIndex,
+                    leaf.column.expression.ref) === "string"
+                && /^data:image\/(png|jpeg|gif);base64,/.test(
+                    String(rawOf(rowIndex,
+                      leaf.column.expression.ref)).trim())
+                ? <img alt={leaf.column.label}
+                    src={String(rawOf(rowIndex,
+                      leaf.column.expression.ref)).trim()}
+                    style={{ maxWidth: "100%",
+                      maxHeight: "100%",
+                      objectFit: "contain",
+                      display: "block", margin: "0 auto" }} />
+                : leaf.column.contentType === "IMAGE"
+                  ? "" : text}
             </td>
           );
         })}
@@ -1823,7 +1838,8 @@ export default function PagelessViewer({ value, parameters = {},
             ? parseNumericValue(
                 evalRowValue(argExpr, tElementRows[i] ?? {}),
                 { canonical: true })
-            : numericRaw(i, ref)), fn);
+            : numericRaw(i, ref)), fn,
+          patternScale(leaf.column.format));
         return total === null ? "—"
           : formatCellValue(leaf.column.format,
               tFieldOf(leaf.column.expression.ref ?? leaf.key), total);
@@ -2181,7 +2197,8 @@ export default function PagelessViewer({ value, parameters = {},
                       : pagelessFooterValue(fields,
                         leaf.column.footerExpression, sampleRows,
                         (f, row) => sampleValue(f, row),
-                        undefined, leaf.column.expression)
+                        undefined, leaf.column.expression,
+                        leaf.column.format)
                     : leafIdx === 0 && footerSpan === 0
                       ? table?.footerLabel?.text
                         ?? t('reportPanels.pagelessGrandTotal') : "";

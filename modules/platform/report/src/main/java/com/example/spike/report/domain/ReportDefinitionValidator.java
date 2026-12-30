@@ -2563,7 +2563,7 @@ public final class ReportDefinitionValidator {
                             "rowSpan", "cell",
                             "headerCell", "footerCell",
                             "shrinkPriority", "tokenPolicy",
-                            "conditionalStyle"),
+                            "conditionalStyle", "contentType"),
                     path + ".table.columns", "REPORT_TABLE_PROPS");
             String columnKey = str(column.get("key"));
             String label = str(column.get("label"));
@@ -2729,6 +2729,29 @@ public final class ReportDefinitionValidator {
                     "footerCell")) {
                 validateTableCell(ctx, column.get(cellRole),
                         path + ".table.columns." + cellRole);
+            }
+            String contentType = str(column.get("contentType"));
+            if (column.containsKey("contentType")
+                    && (contentType == null || !Set.of("TEXT",
+                            "IMAGE").contains(contentType))) {
+                ctx.error("REPORT_TABLE_PROPS",
+                        path + ".table.columns",
+                        "Loại nội dung ô phải là TEXT hoặc IMAGE");
+            }
+            if ("IMAGE".equals(contentType)
+                    && (column.get("footerExpression") != null
+                            || column.get("groupFooterExpression")
+                                    != null
+                            || column.get("format") != null
+                            || Boolean.TRUE.equals(
+                                    column.get("dynamic")))) {
+                // An image cell prints the row image only: no
+                // aggregate, no number format, no dynamic fan-out
+                // (nested/subreport cell is not a column type;
+                // use a SUBREPORT element beside the table).
+                ctx.error("REPORT_TABLE_PROPS",
+                        path + ".table.columns",
+                        "Cột ảnh không khai tổng/format/cột động");
             }
             String columnFormat = str(column.get("format"));
             if (column.containsKey("format")

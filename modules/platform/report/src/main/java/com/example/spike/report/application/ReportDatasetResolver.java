@@ -1305,6 +1305,26 @@ public final class ReportDatasetResolver {
                     if (raw == null) {
                         continue;
                     }
+                    if ("SUM".equals(total.function())
+                            && total.displayScale() != null) {
+                        // Pageless grand total = sum of displayed
+                        // (rounded) lines, same as PDF footer.
+                        raw = com.example.spike.report.domain
+                                .ReportMath.round(raw,
+                                        total.displayScale());
+                        if (raw == null) {
+                            continue;
+                        }
+                    }
+                    if ("SUM".equals(total.function())
+                            && total.displayScale() != null) {
+                        raw = com.example.spike.report.domain
+                                .ReportMath.round(raw,
+                                        total.displayScale());
+                        if (raw == null) {
+                            continue;
+                        }
+                    }
                     // DISTINCT_COUNT folds values of any type;
                     // numeric aggregates skip non-numbers inside
                     // ReportAggregateMath, never coerce text.
@@ -1613,7 +1633,8 @@ public final class ReportDatasetResolver {
 
     private record FooterTotal(String columnKey, String function,
                                String fieldKey,
-                               Map<String, Object> argument) {
+                               Map<String, Object> argument,
+                               Integer displayScale) {
     }
 
     /**
@@ -1801,7 +1822,12 @@ public final class ReportDatasetResolver {
                     if (columnKey != null) {
                         out.add(new FooterTotal(
                                 String.valueOf(columnKey), function,
-                                fieldKey, argument));
+                                fieldKey, argument,
+                                com.example.spike.report.domain
+                                        .ReportMath.patternScale(
+                                                column.get("format")
+                                                        instanceof String f
+                                                        ? f : null)));
                     }
                 }
             }

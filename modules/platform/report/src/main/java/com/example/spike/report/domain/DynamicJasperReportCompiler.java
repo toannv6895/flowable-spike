@@ -723,9 +723,13 @@ public final class DynamicJasperReportCompiler {
         }
         try {
             if (format.contains("#") || format.contains("0")) {
-                column.setTextFormatter(new java.text.DecimalFormat(
-                        format, java.text.DecimalFormatSymbols
-                                .getInstance(locale)));
+                java.text.DecimalFormat decimalFormat =
+                        new java.text.DecimalFormat(format,
+                                java.text.DecimalFormatSymbols
+                                        .getInstance(locale));
+                decimalFormat.setRoundingMode(
+                        java.math.RoundingMode.HALF_UP);
+                column.setTextFormatter(decimalFormat);
             } else if (format.matches(".*[ydM].*")) {
                 column.setTextFormatter(
                         new java.text.SimpleDateFormat(format,

@@ -108,6 +108,46 @@ public final class ReportMath {
         return x == null ? null : x.abs();
     }
 
+    /**
+     * Fraction scale a numeric pattern displays, or null when the
+     * pattern is not numeric (date/text). Percent patterns display
+     * value x 100, so the raw-value scale is frac + 2 (per-mille
+     * + 3). Single source for the accounting contract: detail
+     * lines round HALF_UP at this scale and a SUM footer adds the
+     * rounded lines, never the raw values (Robert ugly round 2:
+     * lines 0,02+0,02+0,02 beside a 0,04/0,05 raw total).
+     */
+    public static Integer patternScale(String pattern) {
+        if (pattern == null) {
+            return null;
+        }
+        String p = pattern.trim();
+        if (!p.startsWith("#") && !p.startsWith("0")) {
+            return null;
+        }
+        String unquoted = p.replaceAll("'[^']*'", "")
+                .replaceAll("\"[^\"]*\"", "");
+        int dot = unquoted.indexOf('.');
+        int frac = 0;
+        if (dot >= 0) {
+            for (int i = dot + 1; i < unquoted.length(); i++) {
+                char c = unquoted.charAt(i);
+                if (c == '#' || c == '0') {
+                    frac++;
+                } else {
+                    break;
+                }
+            }
+        }
+        int scale = frac;
+        if (unquoted.contains("%")) {
+            scale += 2;
+        } else if (unquoted.contains("\u2030")) {
+            scale += 3;
+        }
+        return scale;
+    }
+
     public static BigDecimal round(Object a, Object scale) {
         BigDecimal x = ReportExpressionEvaluator.decimal(a);
         BigDecimal s = ReportExpressionEvaluator.decimal(scale);
@@ -342,6 +382,9 @@ public final class ReportMath {
         DecimalFormat format = new DecimalFormat(
                 safePattern,
                 DecimalFormatSymbols.getInstance(Locale.forLanguageTag("vi-VN")));
+        // HALF_UP everywhere: DecimalFormat defaults to
+        // HALF_EVEN, which disagreed with FE/Pageless preview.
+        format.setRoundingMode(RoundingMode.HALF_UP);
         return format.format(x);
     }
 
