@@ -78,13 +78,29 @@ public class PageDefinitionValidator {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENTS,
                     "components is required and must be a non-empty array"));
         } else {
-            validateComponents(components, problems, new HashSet<>(), 0);
+            validateComponents(components, problems, new HashSet<>(), 0,
+                    FormValidationService.semanticsVersion(content));
             // Same condition reference graph as forms: a dangling/cyclic
             // visibleWhen on a page silently hides the block at runtime.
             List<com.example.spike.form.api.ValidationProblem> graph =
                     formValidator.validateConditionGraph(content, components);
             graph.forEach(problem -> problems.add(ValidationProblem.of(
                     problem.problemId(), problem.description())));
+            // Cấp định nghĩa dùng chung Form: trần component, computed
+            // graph, outcomes, condition cấp trên, variable bắt buộc/trùng.
+            // Chỉ trên bản unified (modelType page/schemaVersion 2): bản
+            // legacy thô được converter đổi hình trước (text không variable
+            // thành label) rồi PageDefinitionService validate lại bản đã
+            // convert, nơi kiểm tra này chạy đầy đủ.
+            boolean unified = "page".equals(text(content, "modelType"))
+                    || (content.get("schemaVersion") != null
+                            && content.get("schemaVersion").isIntegralNumber()
+                            && content.get("schemaVersion").asInt() == 2);
+            if (unified) {
+                formValidator.sharedDefinitionProblems(content)
+                        .forEach(problem -> problems.add(ValidationProblem.of(
+                                problem.problemId(), problem.description())));
+            }
         }
         // PageSchema-level options/columns (the flat frontend shape) are
         // validated wherever they appear, top level or on a datatable.
@@ -108,8 +124,9 @@ public class PageDefinitionValidator {
 
     private void validateComponents(JsonNode components,
                                     List<ValidationProblem> problems,
-                                    Set<String> componentIds, int depth) {
-        if (depth > 6) {
+                                    Set<String> componentIds, int depth,
+                                    int semanticsVersion) {
+        if (depth > 5) {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENTS,
                     "components are nested too deeply"));
             return;
@@ -139,9 +156,12 @@ public class PageDefinitionValidator {
                         "Component type " + type + " is not supported"));
                 continue;
             }
-            validateLayout(component, problems);
+            formValidator.layoutProblems(component).forEach(problem ->
+                    problems.add(ValidationProblem.of(
+                            problem.problemId(), problem.description())));
             for (String field : List.of(PageFields.LABEL, "text")) {
-                formValidator.bindingProblems(component.get(field), field)
+                formValidator.bindingProblems(component.get(field), field,
+                        semanticsVersion)
                         .forEach(message -> problems.add(
                                 ValidationProblem.of(
                                         ProblemIds.INVALID_COMPONENT, message)));
@@ -149,7 +169,8 @@ public class PageDefinitionValidator {
             formValidator.stylingProblems(component, type).forEach(message ->
                     problems.add(ValidationProblem.of(
                             ProblemIds.INVALID_COMPONENT, message)));
-            formValidator.contractProblems(component).forEach(problem ->
+            formValidator.contractProblems(component, semanticsVersion)
+                    .forEach(problem ->
                     problems.add(ValidationProblem.of(
                             problem.problemId(), problem.description())));
             // DOC-06 attachment/gallery config, same contract as forms.
@@ -158,6 +179,19 @@ public class PageDefinitionValidator {
                             problem.problemId(), problem.description())));
             // P0 slice B element config, same contract as forms.
             formValidator.p0GridProblems(component, type)
+                    .forEach(problem -> problems.add(ValidationProblem.of(
+                            problem.problemId(), problem.description())));
+            // Security checks same as forms (URL scheme/script literal/
+            // linkTemplate): Page previously accepted javascript: hrefs
+            // and free-form scripts that Form rejects (Robert 30/12/2026).
+            formValidator.securityProblems(component, type)
+                    .forEach(problem -> problems.add(ValidationProblem.of(
+                            problem.problemId(), problem.description())));
+            // Nhóm trước đây chỉ Form kiểm (choice/slider/container/
+            // display/datasource/element/P1/base-props/condition tree):
+            // cùng JSON component phải cùng verdict Page/Form.
+            formValidator.sharedComponentProblems(component, type,
+                            semanticsVersion)
                     .forEach(problem -> problems.add(ValidationProblem.of(
                             problem.problemId(), problem.description())));
             validateBlockOptions(component, type, problems);
@@ -175,8 +209,9 @@ public class PageDefinitionValidator {
                     && (datasource == null || datasource.isNull())) {
                 problems.add(ValidationProblem.of(ProblemIds.MISSING_DATASOURCE,
                         "Component " + id + " requires a datasource"));
-            } else if (datasource != null && !datasource.isNull()
-                    && PageComponentTypes.DATA_VALUES.contains(type)) {
+            } else if (datasource != null && !datasource.isNull()) {
+                // Datasource trên mọi type đều được kiểm (trước đây select
+                // mang datasource bị Page bỏ qua hoàn toàn).
                 validateDatasource(datasource, problems);
             }
             validateColumns(component.get(PageFields.COLUMNS), problems);
@@ -191,7 +226,8 @@ public class PageDefinitionValidator {
                     PageFields.COMPONENTS, "detailComponents"}) {
                 JsonNode children = component.get(childField);
                 if (children != null && children.isArray()) {
-                    validateComponents(children, problems, componentIds, depth + 1);
+                    validateComponents(children, problems, componentIds, depth + 1,
+                        semanticsVersion);
                 }
             }
             for (String sectionField : new String[] {"tabs", "steps", "sections"}) {
@@ -202,7 +238,7 @@ public class PageDefinitionValidator {
                                 : section.get(PageFields.COMPONENTS);
                         if (children != null && children.isArray()) {
                             validateComponents(children, problems,
-                                    componentIds, depth + 1);
+                                    componentIds, depth + 1, semanticsVersion);
                         }
                     }
                 }
@@ -276,35 +312,14 @@ public class PageDefinitionValidator {
         }
     }
 
-    /** span 1..12, offset 0..11, span+offset <= 12 (12-column grid). */
-    private void validateLayout(JsonNode component, List<ValidationProblem> problems) {
-        Integer span = intValue(component.get(PageFields.SPAN));
-        Integer offset = intValue(component.get(PageFields.OFFSET));
-        if (component.has(PageFields.SPAN) && (span == null || span < 1 || span > 12)) {
-            problems.add(ValidationProblem.of(ProblemIds.INVALID_LAYOUT,
-                    "span must be an integer 1..12"));
-        }
-        if (component.has(PageFields.OFFSET) && (offset == null || offset < 0 || offset > 11)) {
-            problems.add(ValidationProblem.of(ProblemIds.INVALID_LAYOUT,
-                    "offset must be an integer 0..11"));
-        }
-        if (span != null && offset != null && span + offset > 12) {
-            problems.add(ValidationProblem.of(ProblemIds.INVALID_LAYOUT,
-                    "span + offset must be <= 12"));
-        }
-    }
-
-    private Integer intValue(JsonNode node) {
-        return node != null && node.isIntegralNumber() ? node.asInt() : null;
-    }
 
     private void validateBlockOptions(JsonNode component, String type,
                                       List<ValidationProblem> problems) {
         if (PageComponentTypes.CHART.equals(type)) {
             String chartType = text(component, PageFields.CHART_TYPE);
-            if (chartType != null && !Set.of("bar", "line", "pie").contains(chartType)) {
+            if (chartType != null && !Set.of("bar", "line").contains(chartType)) {
                 problems.add(ValidationProblem.of(ProblemIds.INVALID_BLOCK_OPTION,
-                        "chartType must be one of bar, line, pie"));
+                        "chartType must be one of bar, line"));
             }
         }
         if (PageComponentTypes.KPI.equals(type)) {
@@ -395,9 +410,28 @@ public class PageDefinitionValidator {
             }
             case DatasourceTypes.STATIC -> {
                 JsonNode options = datasource.get(PageFields.OPTIONS);
-                if (options == null || !options.isArray()) {
+                if (options == null || !options.isArray() || options.isEmpty()) {
                     problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
-                            "static datasource requires an options array"));
+                            "static datasource requires a non-empty options array"));
+                }
+            }
+            case DatasourceTypes.DICTIONARY -> {
+                if (isBlank(text(datasource, "dictionaryKey"))
+                        || isBlank(text(datasource, "typeName"))) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
+                            "dictionary datasource requires dictionaryKey and typeName"));
+                }
+            }
+            case DatasourceTypes.RECORD -> {
+                if (isBlank(text(datasource, "typeKey"))) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
+                            "record datasource requires a typeKey"));
+                }
+            }
+            case DatasourceTypes.REGISTRY -> {
+                if (isBlank(text(datasource, "sourceId"))) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
+                            "registry datasource requires a sourceId"));
                 }
             }
             case DatasourceTypes.DATA_OBJECT -> {
@@ -442,6 +476,11 @@ public class PageDefinitionValidator {
                     "columns must be an array of {field, label}"));
             return;
         }
+        if (columns.size() > 500) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_COLUMNS,
+                    "columns must contain at most 500 columns"));
+        }
+        java.util.Set<String> columnNames = new HashSet<>();
         for (JsonNode column : columns) {
             if (column == null || !column.isObject()
                     || (isBlank(text(column, PageFields.FIELD))
@@ -449,6 +488,14 @@ public class PageDefinitionValidator {
                 problems.add(ValidationProblem.of(ProblemIds.INVALID_COLUMNS,
                         "Each column requires a field"));
                 continue;
+            }
+            String columnName = text(column, PageFields.FIELD);
+            if (isBlank(columnName)) {
+                columnName = text(column, PageFields.NAME);
+            }
+            if (!columnNames.add(columnName)) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_COLUMNS,
+                        "Duplicate column field: " + columnName));
             }
             JsonNode cellType = column.get(PageFields.CELL_TYPE);
             String cellTypeValue = cellType != null && cellType.isString()
