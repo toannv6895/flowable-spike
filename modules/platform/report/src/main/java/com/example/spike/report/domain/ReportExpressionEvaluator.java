@@ -1,9 +1,6 @@
 package com.example.spike.report.domain;
 
 import java.math.BigDecimal;
-import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -323,14 +320,9 @@ public final class ReportExpressionEvaluator {
     }
 
     private String formatDate(Object value) {
-        DateTimeFormatter formatter = DateTimeFormatter.ofPattern("dd/MM/yyyy");
-        if (value instanceof LocalDate date) {
-            return date.format(formatter);
-        }
-        if (value instanceof LocalDateTime dateTime) {
-            return dateTime.format(formatter);
-        }
-        return String.valueOf(value);
+        // Same lowering as the Jasper compiler: ISO strings from
+        // the record store format to dd/MM/yyyy, never raw.
+        return ReportMath.formatDateTime(value, "dd/MM/yyyy");
     }
 
     static BigDecimal decimal(Object value) {

@@ -71,10 +71,13 @@ public final class JasperExpressionCompiler {
             case "FORMAT_NUMBER" -> MATH + ".formatNumber("
                     + compile(args.get(0), aggregateResolver)
                     + ", \"#,##0\")";
-            case "FORMAT_DATE" -> "("
+            // FORMAT_DATE prints dd/MM/yyyy like the evaluator
+            // and the catalogue description; toString() printed
+            // ISO (2026-12-28) in PDF while preview/Pageless
+            // showed 28/12/2026 (paired C1 "Ngay: " prefix).
+            case "FORMAT_DATE" -> MATH + ".formatDateTime("
                     + compile(args.get(0), aggregateResolver)
-                    + " == null ? null : "
-                    + compile(args.get(0), aggregateResolver) + ".toString())";
+                    + ", \"dd/MM/yyyy\")";
             case "CONCAT" -> FN + ".concat("
                     + join(args, aggregateResolver) + ")";
             case "UPPER", "LOWER", "TRIM", "LENGTH", "YEAR", "MONTH",
