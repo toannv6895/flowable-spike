@@ -938,7 +938,15 @@ public final class JasperReportRenderer {
     private static boolean containsKey(
             java.util.List<JRPrintElement> elements, String anchor) {
         for (JRPrintElement element : elements) {
-            if (anchor.equals(element.getKey())) {
+            // Team F TOC: native table components carry key
+            // "native-table:<elementKey>" and summary elements
+            // "summary:<elementKey>"; the authored anchor is the
+            // bare element key, so a table anchor never resolved
+            // its page (paired C6 TOC entry without number).
+            String key = element.getKey();
+            if (anchor.equals(key)
+                    || ("native-table:" + anchor).equals(key)
+                    || ("summary:" + anchor).equals(key)) {
                 return true;
             }
             if (element instanceof JRPrintFrame frame
@@ -2442,6 +2450,13 @@ public final class JasperReportRenderer {
         }
         if (b == null || String.valueOf(b).isBlank()) {
             return 1;
+        }
+        if (a instanceof String && b instanceof String) {
+            int cmp = java.text.Collator.getInstance(
+                    java.util.Locale.forLanguageTag("vi-VN"))
+                    .compare((String) a, (String) b);
+            return cmp != 0 ? cmp
+                    : ((String) a).compareTo((String) b);
         }
         if (a instanceof Comparable<?> comparable
                 && a.getClass().isInstance(b)) {

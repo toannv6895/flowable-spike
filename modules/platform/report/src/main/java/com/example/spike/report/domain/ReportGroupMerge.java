@@ -191,8 +191,12 @@ public final class ReportGroupMerge {
     public static List<Map<String, Object>> sortedRows(
             Map<String, Object> definition,
             List<Map<String, Object>> rows) {
+        // C2 round2: master-detail groups too — Pageless feed
+        // rows arrive in DB collation order (Kinh doanh before
+        // Kế toán) while preview/PDF sort vi-VN. Stable in-page
+        // group-first sort aligns both; equal rows keep order.
         if (rows == null || rows.size() < 2
-                || !hasMergeGroup(definition)) {
+                || groups(definition).isEmpty()) {
             return rows;
         }
         Map<String, Boolean> declaredDirection = new LinkedHashMap<>();
@@ -250,7 +254,7 @@ public final class ReportGroupMerge {
     }
 
     /** Total order across the scalar shapes rows can carry. */
-    static int compareValues(Object a, Object b) {
+    public static int compareValues(Object a, Object b) {
         if (a == b) {
             return 0;
         }
@@ -273,7 +277,14 @@ public final class ReportGroupMerge {
         if (timeA != null && timeB != null) {
             return timeA.compareTo(timeB);
         }
-        return String.valueOf(a).compareTo(String.valueOf(b));
+        // Vietnamese collation so Pageless group order matches
+        // preview/PDF (Kế toán < Kinh doanh < Kỹ thuật);
+        // codepoint order put Kinh doanh first (C2).
+        int cmp = java.text.Collator.getInstance(
+                java.util.Locale.forLanguageTag("vi-VN"))
+                .compare(String.valueOf(a), String.valueOf(b));
+        return cmp != 0 ? cmp
+                : String.valueOf(a).compareTo(String.valueOf(b));
     }
 
     private static BigDecimal asNumber(Object value) {

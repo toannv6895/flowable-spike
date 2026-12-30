@@ -719,7 +719,8 @@ public final class ReportDefinitionValidator {
                 ctx.error("REPORT_STYLE_FONT", path + ".fontSizePt",
                         "Cỡ chữ phải từ 6 đến 72pt");
             }
-            for (String prop : List.of("color", "backgroundColor")) {
+            for (String prop : List.of("color", "backgroundColor",
+                    "borderColor")) {
                 Object colour = style.get(prop);
                 if (colour != null
                         && !(colour instanceof String text
@@ -753,6 +754,15 @@ public final class ReportDefinitionValidator {
                 ctx.error("REPORT_STYLE_LINE_SPACING",
                         path + ".lineSpacing",
                         "Giãn dòng phải từ 0,8 đến 3");
+            }
+            Object borderWidth = style.get("borderWidthPt");
+            if (borderWidth != null
+                    && (!(borderWidth instanceof Number n)
+                            || !Double.isFinite(n.doubleValue())
+                            || n.doubleValue() < 0.25
+                            || n.doubleValue() > 3)) {
+                ctx.error("REPORT_STYLE_BORDER", path + ".borderWidthPt",
+                        "Độ dày viền phải từ 0,25 đến 3pt");
             }
             for (String prop : List.of("underline", "strikethrough")) {
                 Object flag = style.get(prop);
@@ -2000,8 +2010,8 @@ public final class ReportDefinitionValidator {
                             "headerColor", "headerBold", "zebra",
                             "oddRowColor", "evenRowColor",
                             "footerBackgroundColor", "footerBold",
-                            "footerSpacingMm", "cellPaddingPt", "fontFamily",
-                            "cellPaddingVerticalPt"),
+                            "footerSpacingMm", "cellPaddingPt", "fontFamily", "fontSizePt",
+                            "cellPaddingVerticalPt", "borderSides"),
                     path + ".table.style", "REPORT_TABLE_PROPS");
             String preset = str(style.get("borderPreset"));
             if (preset != null && !Set.of("GRID", "HORIZONTAL", "OUTER",
@@ -2009,6 +2019,15 @@ public final class ReportDefinitionValidator {
                 ctx.error("REPORT_TABLE_PROPS",
                         path + ".table.style.borderPreset",
                         "Kiểu viền bảng không thuộc danh sách cho phép");
+            }
+            if (style.containsKey("fontSizePt")
+                    && (!(style.get("fontSizePt") instanceof Number size)
+                            || !Double.isFinite(size.doubleValue())
+                            || size.doubleValue() < 6
+                            || size.doubleValue() > 24)) {
+                ctx.error("REPORT_TABLE_PROPS",
+                        path + ".table.style.fontSizePt",
+                        "Cỡ chữ bảng phải từ 6 đến 24pt");
             }
             Object tableFont = style.get("fontFamily");
             if (tableFont != null
@@ -2052,6 +2071,21 @@ public final class ReportDefinitionValidator {
                 ctx.error("REPORT_TABLE_PROPS",
                         path + ".table.style.borderWidthPt",
                         "Độ dày viền phải từ 0,25 đến 3pt");
+            }
+            if (style.get("borderSides") instanceof Map<?, ?> sides) {
+                for (Object side : sides.keySet()) {
+                    if (!Set.of("top", "bottom", "left", "right")
+                            .contains(String.valueOf(side))
+                            || !(sides.get(side) instanceof Boolean)) {
+                        ctx.error("REPORT_TABLE_PROPS",
+                                path + ".table.style.borderSides",
+                                "Viền từng cạnh phải là đúng/sai theo cạnh");
+                    }
+                }
+            } else if (style.containsKey("borderSides")) {
+                ctx.error("REPORT_TABLE_PROPS",
+                        path + ".table.style.borderSides",
+                        "Viền từng cạnh phải là đối tượng");
             }
             if (style.containsKey("cellPaddingPt")
                     && (!(style.get("cellPaddingPt") instanceof Number pad)
@@ -3083,7 +3117,9 @@ public final class ReportDefinitionValidator {
                         "legendPosition", "categoryAxisTitle",
                         "valueAxisTitle", "showDataLabels",
                         "seriesColors", "startExpression",
-                        "endExpression", "progressExpression"),
+                        "endExpression", "progressExpression",
+                        "valueAxisStep", "valueAxisMin",
+                        "valueAxisMax", "showGridlines"),
                 path + ".chart", "REPORT_CHART_PROPS");
         if (!in(CHART_TYPES, str(chart.get("chartType")))) {
             ctx.error("REPORT_CHART_PROPS", path + ".chart.chartType",

@@ -26,6 +26,8 @@ const COND_COLORS = [
   { value: "#FEF7E0|#B06000", labelKey: "reportPanels.condColorYellow" },
   { value: "#E6F4EA|#137333", labelKey: "reportPanels.condColorGreen" },
   { value: "#E8F0FE|#1A56DB", labelKey: "reportPanels.condColorBlue" },
+  { value: "#FCE4E4|#C00000", labelKey: "reportPanels.condColorPink" },
+  { value: "#FFFFFF|#808080", labelKey: "reportPanels.condColorGray" },
 ] as const;
 
 export function TableSemanticsPanel({ value, bandKey, element,
@@ -83,7 +85,13 @@ export function TableSemanticsPanel({ value, bandKey, element,
     const fieldDef = fields.find((f) => f.key === field);
     const numeric = fieldDef?.type === "NUMBER"
       || fieldDef?.type === "MONEY";
-    const literal = numeric ? Number(raw ?? 0) : String(raw ?? "");
+    // Changing the conditional field text->number used to feed
+    // Number("Đỏ") = NaN into the definition: the rule vanished
+    // from the panel and save stayed disabled (C7 F4R-F1).
+    const parsed = Number(raw ?? 0);
+    const literal = numeric
+      ? (Number.isFinite(parsed) ? parsed : 0)
+      : String(raw ?? "");
     const [backgroundColor, color] = colorPair.split("|");
     patchColumn({ conditionalStyle: {
       expression: {

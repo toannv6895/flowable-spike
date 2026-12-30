@@ -2141,3 +2141,11 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
 .rd-pl-gantt-track i { position: absolute; top: 0; height: 100%; background: rgba(14, 116, 144, .35); border-radius: 4px; overflow: hidden; }
 .rd-pl-gantt-track i b { display: block; height: 100%; background: var(--ds-primary); }
 .rd-pl-gantt-dates { flex: 0 0 auto; font-size: 12px; color: var(--ds-text-muted); font-variant-numeric: tabular-nums; }
+
+/* R12 palette1280: at 1280 the left panel is 240px, two tile
+   columns leave ~50px per label and words break mid-word.
+   One column up to 1400px keeps labels whole. */
+@media (max-width: 1400px) {
+  .rd-palette-grid { grid-template-columns: 1fr; }
+  .rd-tile-label { overflow-wrap: normal; word-break: normal; }
+}

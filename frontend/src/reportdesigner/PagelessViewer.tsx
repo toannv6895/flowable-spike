@@ -641,7 +641,7 @@ export default function PagelessViewer({ value, parameters = {},
             <span>{param?.label ?? field?.label
               ?? t('reportPanels.pagelessCalculated')}</span>
             <strong>{element.expression?.kind === "FIELD"
-              ? cellText(field, row)
+              ? cellText(field, row, element.format)
               : param ? paramText
               : raw == null ? "—"
               : typeof raw === "number"
@@ -1618,7 +1618,7 @@ export default function PagelessViewer({ value, parameters = {},
                 ? "" : undefined}
               data-token-policy={leaf.column.tokenPolicy}
               style={{
-                ...tableCellCss(leaf.column, "cell"),
+                ...tableCellCss(leaf.column, "cell", style),
                 ...numFontStyle(leaf, text),
                 ...(leaf.column.tokenPolicy === "BREAK_TOKEN"
                   ? { overflowWrap: "anywhere" as const,
@@ -1730,7 +1730,7 @@ export default function PagelessViewer({ value, parameters = {},
               className={cellClass(leaf)} title={text}
               style={{ background: style.footerBackgroundColor,
                 fontWeight: style.footerBold ? 700 : 400,
-                ...tableCellCss(leaf.column, "footerCell"),
+                ...tableCellCss(leaf.column, "footerCell", style),
                 ...numFontStyle(leaf, text, style.footerBold),
                 height: table?.rows?.groupFooter?.minHeightMm
                   ? `${table.rows.groupFooter.minHeightMm}mm`
@@ -1954,7 +1954,7 @@ export default function PagelessViewer({ value, parameters = {},
                       ? "ascending" : "descending"
                     : undefined}
                   style={{ ...headStyle,
-                    ...tableCellCss(leaf.column, "headerCell"),
+                    ...tableCellCss(leaf.column, "headerCell", style),
                     top: groupRowTop(groupDepths),
                     textAlign: leaf.headerAlign.toLowerCase() as
                       "left" | "center" | "right" | "justify",
@@ -2066,7 +2066,7 @@ export default function PagelessViewer({ value, parameters = {},
                     style={{
                       background: style.footerBackgroundColor,
                       fontWeight: style.footerBold ? 700 : 400,
-                      ...tableCellCss(leaf.column, "footerCell"),
+                      ...tableCellCss(leaf.column, "footerCell", style),
                       ...numFontStyle(leaf, text, style.footerBold),
                       height: table?.rows?.footer?.minHeightMm
                         ? `${table.rows.footer.minHeightMm}mm`

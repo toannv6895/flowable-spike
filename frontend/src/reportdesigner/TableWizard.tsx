@@ -49,6 +49,7 @@ export function TableWizard({ open, def, onCancel, onOk,
   const [sortDir, setSortDir] = useState<"ASC" | "DESC">("ASC");
   const [totals, setTotals] = useState<TotalSpec[]>([]);
   const [repeatHeader, setRepeatHeader] = useState(true);
+  const [rowNumber, setRowNumber] = useState(false);
   const [showSystem, setShowSystem] = useState(false);
   const [stylePreset, setStylePreset] = useState<
     TableStylePresetKey | "keep">("grid");
@@ -84,6 +85,7 @@ export function TableWizard({ open, def, onCancel, onOk,
     setSortField(sort?.field);
     setSortDir(sort?.direction ?? "ASC");
     setRepeatHeader(existing?.table?.repeatHeader ?? true);
+    setRowNumber(existing?.table?.rowNumber?.enabled ?? false);
     setStylePreset(existing ? "keep" : "grid");
     const grand: TotalSpec[] = (existing?.table?.columns ?? [])
       .filter((c) => c.footerExpression?.function)
@@ -153,6 +155,7 @@ export function TableWizard({ open, def, onCancel, onOk,
       totals: totals.filter((t) => columns.includes(t.fieldKey)
         && (t.scope === "GRAND" || groups.length > 0)),
       repeatHeader,
+      rowNumber,
       stylePreset: stylePreset === "keep" ? undefined : stylePreset,
     };
     const { def: next, ref } = applyTableWizard(def, config);
@@ -375,6 +378,12 @@ export function TableWizard({ open, def, onCancel, onOk,
               <span>{t('reportPanels.tableRepeatHeader')}</span>
               <Switch size="small" checked={repeatHeader} aria-label={t('reportPanels.tableRepeatHeader')}
                 onChange={setRepeatHeader} />
+            </label>
+            <label className="rd-switch-row">
+              <span>{t("reportTable.rowNumber")}</span>
+              <Switch size="small" checked={rowNumber}
+                aria-label={t("reportTable.rowNumber")}
+                onChange={setRowNumber} />
             </label>
           </div>
         </div>

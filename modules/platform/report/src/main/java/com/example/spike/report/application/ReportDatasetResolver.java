@@ -890,6 +890,11 @@ public final class ReportDatasetResolver {
             totals = outcome.values();
             totalsTruncated = outcome.truncated();
         }
+        // Team F master-detail: Pageless rows must carry the
+        // named secondary header fields exactly like print rows
+        // (QA2 M4 Pageless showed "header: Người bán —").
+        rows = injectSecondary(actor, dataset, rows, Operation.READ,
+                allMasked, new LinkedHashMap<>());
         // Pageless MERGE_ROWS contract: rows group-first, each row
         // carries __merge spans, mergeGroups describes the mode.
         rows = ReportGroupMerge.sortedRows(definition, rows);

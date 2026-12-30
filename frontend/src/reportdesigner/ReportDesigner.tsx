@@ -1,5 +1,6 @@
 import {
-  Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState,
+  Component, Suspense, lazy, useCallback, useEffect, useMemo,
+  useRef, useState, type ReactNode,
 } from "react";
 import {
   AutoComplete,
@@ -29,6 +30,7 @@ import {
 } from "@ant-design/icons";
 import {
   AGGREGATE_LABEL, TEMPLATE_LABEL, addBand, addElement, addPaletteElement, addTotal,
+  allDatasetFields,
   bandFlowRows,
   applyTemplate, businessFieldLabel, defaultElement,
   duplicateElements, elementDisplayName,
@@ -43,6 +45,7 @@ import {
   patchVariable, sampleValue, withColumnExpression,
   CHART_SERIES_COLORS, draftBlockingIssues, isIndexLikeField,
   pickAmountWordsField, evalSampleRow, isQuantityLikeField,
+  SYSTEM_FIELD_KEYS,
   nextZoomStep,
   subtotalLabelText,
   setDynamicColumn, setGroupDisplayMode, setGroups,
@@ -137,6 +140,22 @@ import {
 import "./reportDesigner.css";
 
 const PreviewPane = lazy(() => import("./PreviewPane"));
+
+/** Paired F1/F3: a lazy-chunk/worker failure in the PDF preview
+ * (useCallback null, worker 403) used to blank the whole designer.
+ * Contain it: preview shows a retryable notice, design/pageless
+ * and the toolbar stay alive. */
+class PreviewErrorBoundary extends Component<
+  { fallback: ReactNode; children: ReactNode },
+  { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch() { /* contained: fallback carries retry */ }
+  render() {
+    return this.state.failed ? this.props.fallback
+      : this.props.children;
+  }
+}
 
 /**
  * Report designer (desktop): contextual toolbar, left rail
@@ -1614,7 +1633,7 @@ export default function ReportDesigner({
                     textOverflow: leaf.headerWrapMode === "CLIP"
                       ? "clip" : undefined,
                     ...headStyle,
-                    ...tableCellCss(leaf.column, "headerCell"),
+                    ...tableCellCss(leaf.column, "headerCell", tStyle),
                   }}>
                   {leaf.column.label}
                 </span>
@@ -1709,7 +1728,7 @@ export default function ReportDesigner({
                         width: pct(leaf.widthMm),
                         textAlign: leaf.align.toLowerCase() as
                           "left" | "center" | "right" | "justify",
-                        ...tableCellCss(leaf.column, "cell"),
+                        ...tableCellCss(leaf.column, "cell", tStyle),
                         ...numFontStyle(leaf, text),
                       }}>
                       {text}
@@ -1815,7 +1834,7 @@ export default function ReportDesigner({
                       width: pct(leaf.widthMm),
                       textAlign: leaf.align.toLowerCase() as
                         "left" | "center" | "right" | "justify",
-                      ...tableCellCss(leaf.column, "footerCell"),
+                      ...tableCellCss(leaf.column, "footerCell", tStyle),
                       ...numFontStyle(leaf, text, true),
                     }}>
                     {text}
@@ -2093,6 +2112,7 @@ export default function ReportDesigner({
   });
   const formatPreview = !boundField ? "—"
     : primary?.format?.includes("₫") ? `${sampleValue(boundField, 0, value.locale)} ₫`
+    : primary?.format?.includes("đ") ? `${sampleValue(boundField, 0, value.locale)} đ`
     : primary?.format === "#,##0.00" ? `${sampleValue(boundField, 0, value.locale)},00`
     : primary?.format === "0.0%" ? "12,5%"
     : sampleValue(boundField, 0, value.locale);
@@ -3921,7 +3941,7 @@ export default function ReportDesigner({
                               color: style?.color,
                               background: style?.backgroundColor,
                               border: style?.border
-                                ? "1px solid var(--ds-border-mid)" : undefined,
+                                ? `${Math.max(1, (style.borderWidthPt ?? 0.5) * 96 / 72)}px solid ${style.borderColor ?? "var(--ds-border-mid)"}` : undefined,
                               textAlign: style?.align?.toLowerCase() as
                                 "left" | "center" | "right" | undefined,
                               fontSize: style?.fontSizePt
@@ -4697,7 +4717,7 @@ export default function ReportDesigner({
                     disabled={locked} aria-label={t('reportDesigner.boundField')}
                     placeholder={t('reportDesigner.chooseField')}
                     value={boundField?.key}
-                    options={value.dataset.fields.map((fld) => ({
+                    options={allDatasetFields(value).map((fld) => ({
                       value: fld.key,
                       label: `${fieldDisplayLabel(fld)} · ${
                         FIELD_TYPE_LABEL[fld.type] ?? fld.type}`,
@@ -4743,23 +4763,29 @@ export default function ReportDesigner({
                 disabled={locked}
                 aria-label={t('reportDesigner.amountWordsField')}
                 placeholder={t('reportDesigner.chooseTotalField')}
-                value={(typeof primary.spi?.properties?.field
-                    === "string"
-                  && primary.spi.properties.field)
-                  || pickAmountWordsField(value) || undefined}
+                value={(() => {
+                  const stored = typeof primary.spi?.properties
+                    ?.field === "string"
+                    ? primary.spi.properties.field : "";
+                  const usable = value.dataset.fields.some((fld) =>
+                    fld.key === stored && !fld.sensitive
+                    && (fld.type === "MONEY" || fld.type === "NUMBER")
+                    && !isIndexLikeField(fld)
+                    && !isQuantityLikeField(fld)
+                    && !SYSTEM_FIELD_KEYS.has(fld.key));
+                  return usable ? stored
+                    : pickAmountWordsField(value) || undefined;
+                })()}
                 options={value.dataset.fields
                   .filter((fld) => !fld.sensitive
                     && (fld.type === "MONEY"
                       || fld.type === "NUMBER")
-                    && ((!isIndexLikeField(fld)
-                        && !isQuantityLikeField(fld))
-                      || fld.key === primary.spi?.properties?.field))
+                    && !isIndexLikeField(fld)
+                    && !isQuantityLikeField(fld)
+                    && !SYSTEM_FIELD_KEYS.has(fld.key))
                   .map((fld) => ({
                     value: fld.key,
-                    label: `${fieldDisplayLabel(fld)}${
-                      isIndexLikeField(fld)
-                        ? ` · ${t('reportDesigner.indexFieldHint')}`
-                        : ""}`,
+                    label: fieldDisplayLabel(fld),
                   }))}
                 onChange={(field) => patchPrimary({
                   spi: { key: "amount-words-vi", version: 1,
@@ -5143,6 +5169,21 @@ export default function ReportDesigner({
                     tStyle.borderColor,
                     (hex) => patchTableStyle({ borderColor: hex }),
                     "#94a3b8")}
+                  {([["top", "borderSideTop"],
+                    ["bottom", "borderSideBottom"],
+                    ["left", "borderSideLeft"],
+                    ["right", "borderSideRight"]] as const).map(
+                    ([side, key]) => propRow(
+                      t(`reportDesigner.${key}`), (
+                      <Switch size="small" disabled={locked}
+                        aria-label={t(`reportDesigner.${key}`)}
+                        checked={tStyle.borderSides?.[side]
+                          ?? tStyle.borderPreset !== "NONE"}
+                        onChange={(on) => patchTableStyle({
+                          borderSides: {
+                            ...tStyle.borderSides,
+                            [side]: on } })} />
+                    )))}
                 </details>
                 {switchRow(t("reportTable.zebra"), tStyle.zebra,
                   (zebra) => patchTableStyle({ zebra }))}
@@ -5429,6 +5470,10 @@ export default function ReportDesigner({
                     aria-label={t("reportTable.width")}
                     addonAfter="mm"
                     onChange={(v) => v && patchTable({
+                      // Team F width: a typed width is authored
+                      // geometry; CONTENT solver must not silently
+                      // redistribute it (paired C3 width drift).
+                      widthMode: "AUTHORED",
                       columns: setColumnWidth(columns, selectedIndex,
                         v, usableMm, value.dataset.fields),
                     })} />
@@ -6280,6 +6325,18 @@ export default function ReportDesigner({
             ))}
             {primary.type === "BARCODE" && (
               <>
+                {propRow(t('reportDesigner.barcodeFreeValue'), (
+                  <Input size="small" className="rd-grow" disabled={locked}
+                    aria-label={t('reportDesigner.barcodeFreeValue')}
+                    placeholder={t('reportDesigner.barcodeFreeValuePlaceholder')}
+                    value={primary.expression?.kind === "LITERAL"
+                      ? String(primary.expression.value ?? "") : ""}
+                    onChange={(e) => patchPrimary({
+                      expression: e.target.value
+                        ? { kind: "LITERAL" as const, value: e.target.value }
+                        : undefined,
+                    }, `barcode-value:${primary.key}`)} />
+                ))}
                 {propRow(t('reportDesigner.barcodeSymbology'), (
                   <Select size="small" className="rd-grow" disabled={locked}
                     value={primary.barcode?.symbology ?? "CODE128"}
@@ -7197,6 +7254,21 @@ export default function ReportDesigner({
                 </span>
               </label>
             )}
+            {primary.type !== "TABLE" && primaryStyle?.border && (<>
+              {colorRow(t('reportDesigner.elementBorderColor'),
+                primaryStyle?.borderColor ?? "#94a3b8",
+                (hex) => patchStyle({ borderColor: hex }),
+                "#94a3b8")}
+              {propRow(t('reportDesigner.elementBorderWidth'), (
+                <InputNumber size="small" className="rd-grow"
+                  min={0.25} max={3} step={0.25} disabled={locked}
+                  aria-label={t('reportDesigner.elementBorderWidth')}
+                  value={primaryStyle?.borderWidthPt ?? 0.5}
+                  addonAfter="pt"
+                  onChange={(v) => patchStyle({
+                    borderWidthPt: v ?? 0.5 })} />
+              ))}
+            </>)}
       </PropSection>
       )}
       {primary.type === "CHART" && (<>
@@ -7240,6 +7312,15 @@ export default function ReportDesigner({
       </PropSection>
       <PropSection id="chart-axis" searching={searching} query={propQuery} mode={propMode}
         title={t('reportDesigner.chartAxis')}>
+        {propRow(t('reportDesigner.chartShowGridlines'), (
+          <Switch size="small" disabled={locked}
+            aria-label={t('reportDesigner.chartShowGridlines')}
+            checked={primary.chart?.showGridlines ?? false}
+            onChange={(showGridlines) => patchPrimary({
+              chart: { chartType: primary.chart?.chartType
+                  ?? "COLUMN", ...primary.chart, showGridlines },
+            })} />
+        ))}
         {propRow(t('reportDesigner.chartCategoryAxisTitle'), (
           <Input size="small" className="rd-grow" disabled={locked}
             aria-label={t('reportDesigner.chartCategoryAxisTitle')}
@@ -7260,6 +7341,21 @@ export default function ReportDesigner({
                 valueAxisTitle: e.target.value || undefined },
             })} />
         ))}
+        {([["chartValueAxisStep", "valueAxisStep"],
+          ["chartValueAxisMin", "valueAxisMin"],
+          ["chartValueAxisMax", "valueAxisMax"]] as const).map(
+          ([labelKey, prop]) => propRow(
+            t(`reportDesigner.${labelKey}`), (
+            <InputNumber size="small" className="rd-grow"
+              disabled={locked} min={prop === "valueAxisStep" ? 0 : undefined}
+              aria-label={t(`reportDesigner.${labelKey}`)}
+              value={primary.chart?.[prop]}
+              onChange={(v) => patchPrimary({
+                chart: { chartType: primary.chart?.chartType
+                    ?? "COLUMN", ...primary.chart,
+                  [prop]: v ?? undefined },
+              })} />
+          )))}
       </PropSection>
       <PropSection id="chart-labels" searching={searching} query={propQuery} mode={propMode}
         title={t('reportDesigner.chartLabelsColors')}>
@@ -8071,7 +8167,7 @@ export default function ReportDesigner({
             <span data-ui-gate-prop-control="">
             <Switch size="small" disabled={locked}
               aria-label={t('reportDesigner.enablePagelessView')} title={t('reportDesigner.enablePagelessView')}
-              checked={value.views?.pageless?.enabled ?? false}
+              checked={value.views?.pageless?.enabled ?? true}
               onChange={(checked) =>
                 emit(setPagelessEnabled(value, checked))} />
             </span>
@@ -8441,17 +8537,35 @@ export default function ReportDesigner({
           <section className="rd-canvas rd-canvas-preview" data-ui-gate-dead-area="preview" data-ui-gate-bottom-inset="28"
             aria-label={t('reportDesigner.previewReport')}>
             {previewParamBar}
+            <PreviewErrorBoundary
+              fallback={(
+                <div className="rd-preview" role="alert">
+                  <p>{t('reportDesigner.previewUnavailable')}</p>
+                  <Button size="small"
+                    onClick={() => onPreview?.(value, paramValues)}>
+                    {t('reportDesigner.previewRetry')}
+                  </Button>
+                </div>
+              )}>
             <Suspense fallback={(
               <div className="rd-preview">
                 <div className="rd-preview-skeleton" />
               </div>
             )}>
               <PreviewPane url={previewUrl} loading={previewLoading}
+                columnHeaders={value.bands.flatMap((band) =>
+                  band.elements.flatMap((element) =>
+                    element.type === "TABLE" && element.table
+                      ? element.table.columns
+                        .filter((col) => col.visible !== false)
+                        .map((col) => col.label)
+                      : []))}
                 error={previewError}
                 onRetry={() => onPreview?.(value,
                   parameterSubmitValues(value.parameters ?? [],
                     paramValues))} />
             </Suspense>
+            </PreviewErrorBoundary>
           </section>
         ) : canvas}
         {!permissionDenied && rightPanel}

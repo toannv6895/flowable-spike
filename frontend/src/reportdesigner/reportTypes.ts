@@ -129,9 +129,15 @@ export type ChartProps = {
    *  showLegend keeps the legacy rule (pie/doughnut/series). */
   showLegend?: boolean;
   legendPosition?: "TOP" | "BOTTOM" | "LEFT" | "RIGHT";
+  /** Value-axis gridlines (paired C4); absent = engine default off. */
+  showGridlines?: boolean;
   categoryAxisTitle?: string;
   valueAxisTitle?: string;
   showDataLabels?: boolean;
+  /** Value axis scale (paired C4: step 50, title Triệu đồng). */
+  valueAxisStep?: number;
+  valueAxisMin?: number;
+  valueAxisMax?: number;
   /** Series colours in order (hex); absent = engine palette. */
   seriesColors?: string[];
 };
@@ -412,19 +418,22 @@ export type TableRowsProps = {
 export function tableCellCss(
   column: TableColumn | undefined,
   role: "cell" | "headerCell" | "footerCell",
+  tableStyle?: TableStyleProps,
 ): Record<string, string | number> {
   const def = column?.[role] ?? (role !== "cell" ? column?.cell : undefined);
   // Invoice-density default, same as the Jasper compiler
   // (ReportFlowLayout.DEFAULT_TABLE_FONT_PT): canvas, Pageless
-  // and PDF must not drift on cell font size.
-  if (!def) return { fontSize: `${DEFAULT_TABLE_FONT_PT}pt` };
+  // and PDF must not drift on cell font size. The table-level
+  // style font is the default; column cell defs override it.
+  const tableFontPt = tableStyle?.fontSizePt ?? DEFAULT_TABLE_FONT_PT;
+  if (!def) return { fontSize: `${tableFontPt}pt` };
   const css: Record<string, string | number> = {};
   if (def.paddingPt !== undefined || def.paddingVerticalPt !== undefined) {
     css.padding = `${def.paddingVerticalPt ?? 2}pt ${def.paddingPt ?? 4}pt`;
   }
   if (def.backgroundColor) css.background = def.backgroundColor;
   if (def.color) css.color = def.color;
-  if (def.fontSizePt) css.fontSize = `${def.fontSizePt}pt`;
+  css.fontSize = `${def.fontSizePt ?? tableFontPt}pt`;
   if (def.bold !== undefined) css.fontWeight = def.bold ? 700 : 400;
   return css;
 }
@@ -450,6 +459,10 @@ export type TableBorderStyle = "SOLID" | "DASHED" | "DOTTED" | "DOUBLE";
  *  matching the designer canvas instead of printing borderless. */
 export type TableStyleProps = {
   borderPreset?: TableBorderPreset;
+  /** Per-side outer border override (C7): absent side keeps the
+   *  preset; explicit false removes that outer edge, true forces it. */
+  borderSides?: { top?: boolean; bottom?: boolean;
+    left?: boolean; right?: boolean };
   borderStyle?: TableBorderStyle;
   borderColor?: string;
   borderWidthPt?: number;
@@ -467,12 +480,16 @@ export type TableStyleProps = {
   cellPaddingPt?: number;
   cellPaddingVerticalPt?: number;
   fontFamily?: ReportFontFamily | string;
+  /** Table default cell font (pt); column cell defs override.
+   *  Fit-to-page writes it when scaling a short form. */
+  fontSizePt?: number;
 };
 
 export const DEFAULT_TABLE_FONT_PT = 9;
 
 export const DEFAULT_TABLE_STYLE: Required<TableStyleProps> = {
   borderPreset: "GRID",
+  borderSides: {},
   borderStyle: "SOLID",
   borderColor: "#94a3b8",
   borderWidthPt: 0.5,
@@ -488,6 +505,7 @@ export const DEFAULT_TABLE_STYLE: Required<TableStyleProps> = {
   cellPaddingPt: 4,
   cellPaddingVerticalPt: 2,
   fontFamily: "Report Sans",
+  fontSizePt: DEFAULT_TABLE_FONT_PT,
 };
 
 export function tableStyleOf(
@@ -809,6 +827,9 @@ export type ReportStyle = {
   backgroundColor?: string;
   align?: "LEFT" | "CENTER" | "RIGHT" | "JUSTIFY";
   border?: boolean;
+  /** Element outline colour/width (paired C1: 0.5pt #B45F06). */
+  borderColor?: string;
+  borderWidthPt?: number;
 };
 
 /** Pageless (continuous scroll) view: sections reference existing bands

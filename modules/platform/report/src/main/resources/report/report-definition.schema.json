@@ -193,6 +193,19 @@
         "showDataLabels": {
           "type": "boolean"
         },
+        "showGridlines": {
+          "type": "boolean"
+        },
+        "valueAxisStep": {
+          "minimum": 0,
+          "type": "number"
+        },
+        "valueAxisMin": {
+          "type": "number"
+        },
+        "valueAxisMax": {
+          "type": "number"
+        },
         "seriesColors": {
           "items": {
             "pattern": "^#[0-9a-fA-F]{6}$",
@@ -1306,6 +1319,15 @@
         "border": {
           "type": "boolean"
         },
+        "borderColor": {
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "type": "string"
+        },
+        "borderWidthPt": {
+          "maximum": 3,
+          "minimum": 0.25,
+          "type": "number"
+        },
         "color": {
           "pattern": "^#[0-9A-Fa-f]{6}$",
           "type": "string"
@@ -1745,6 +1767,16 @@
                 "NONE"
               ]
             },
+            "borderSides": {
+              "additionalProperties": false,
+              "properties": {
+                "bottom": { "type": "boolean" },
+                "left": { "type": "boolean" },
+                "right": { "type": "boolean" },
+                "top": { "type": "boolean" }
+              },
+              "type": "object"
+            },
             "borderStyle": {
               "enum": [
                 "SOLID",
@@ -1781,6 +1813,11 @@
             "fontFamily": {
               "maxLength": 100,
               "type": "string"
+            },
+            "fontSizePt": {
+              "maximum": 24,
+              "minimum": 6,
+              "type": "number"
             },
             "footerBold": {
               "type": "boolean"
