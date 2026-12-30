@@ -489,7 +489,7 @@ public final class ReportTableLayout {
                 shrinkPriority,
                 content == null ? 0 : content.headerMm(),
                 content == null ? 0 : content.headerFloorMm(),
-                leaf.headerAllowWrap());
+                leaf.headerAllowWrap(), leaf.headerFontPt());
     }
 
     private static ReportColumnLayout.Column spec(
@@ -564,7 +564,12 @@ public final class ReportTableLayout {
                 priority,
                 content == null ? 0 : content.headerMm(),
                 content == null ? 0 : content.headerFloorMm(),
-                "WRAP".equals(headerWrapMode(column)));
+                "WRAP".equals(headerWrapMode(column)),
+                cellDef(column, "headerCell").get("fontSizePt")
+                        instanceof Number n
+                        && Double.isFinite(n.doubleValue())
+                        ? Math.max(6, Math.min(24, n.doubleValue()))
+                        : 0);
     }
 
     /** Total horizontal cell padding (mm) from table style; the
@@ -609,15 +614,9 @@ public final class ReportTableLayout {
                 break;
             }
         }
-        for (Map<String, Object> column : list(table.get("columns"))) {
-            Object raw = cellDef(column, "headerCell")
-                    .get("fontSizePt");
-            if (raw instanceof Number n
-                    && Double.isFinite(n.doubleValue())) {
-                font = Math.max(font,
-                        Math.max(6, Math.min(24, n.doubleValue())));
-            }
-        }
+        // Style size only: per-column headerCell sizes travel on
+        // each Column spec; taking the max here made every leaf
+        // (and group span) measure at the largest header font.
         return font;
     }
 

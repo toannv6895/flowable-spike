@@ -1620,7 +1620,8 @@ export default function ReportDesigner({
                           ? "normal" : "nowrap",
                         textOverflow: cell.span.headerWrapMode === "CLIP"
                           ? "clip" : undefined,
-                        ...headStyle }}>
+                        ...headStyle,
+                        fontSize: cell.span.headerFontPt + "pt" }}>
                       {cell.span.label}
                     </span>
                   ))}
@@ -1664,6 +1665,7 @@ export default function ReportDesigner({
                       ? "clip" : undefined,
                     ...headStyle,
                     ...tableCellCss(leaf.column, "headerCell", tStyle),
+                    fontSize: leaf.headerFontPt + "pt",
                   }}>
                   {leaf.column.label}
                 </span>

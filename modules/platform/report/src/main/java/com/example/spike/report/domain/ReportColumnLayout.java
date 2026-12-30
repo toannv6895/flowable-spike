@@ -59,7 +59,23 @@ public final class ReportColumnLayout {
                          double contentMm, double contentFloorMm,
                          int shrinkPriority, double headerMm,
                          double headerFloorMm,
-                         boolean headerAllowWrap) {
+                         boolean headerAllowWrap,
+                         double headerFontPt) {
+        public Column(String key, String label, double minMm,
+                      double preferredMm, boolean fixed,
+                      double flexWeight, boolean allowWrap,
+                      boolean allowShrink, boolean visible,
+                      boolean sensitive, double maxMm,
+                      boolean explicitMin, double contentMm,
+                      double contentFloorMm, int shrinkPriority,
+                      double headerMm, double headerFloorMm,
+                      boolean headerAllowWrap) {
+            this(key, label, minMm, preferredMm, fixed, flexWeight,
+                    allowWrap, allowShrink, visible, sensitive, maxMm,
+                    explicitMin, contentMm, contentFloorMm,
+                    shrinkPriority, headerMm, headerFloorMm,
+                    headerAllowWrap, 0);
+        }
         public Column(String key, String label, double minMm,
                       double preferredMm, boolean fixed,
                       double flexWeight, boolean allowWrap,
@@ -124,7 +140,12 @@ public final class ReportColumnLayout {
     }
 
     public record Leaf(String key, double xMm, double widthMm,
-                       boolean headerWrap, int headerLines, int page) {
+                       boolean headerWrap, int headerLines, int page,
+                       double headerFontPt) {
+        public Leaf(String key, double xMm, double widthMm,
+                    boolean headerWrap, int headerLines, int page) {
+            this(key, xMm, widthMm, headerWrap, headerLines, page, 9);
+        }
     }
 
     /** Group header span; split pages produce one segment per page.
@@ -133,11 +154,18 @@ public final class ReportColumnLayout {
      *  group row from one geometry. */
     public record Span(String key, String label, int depth, double xMm,
                        double widthMm, int page, String align,
-                       String headerWrapMode, int headerLines) {
+                       String headerWrapMode, int headerLines,
+                       double headerFontPt) {
+        public Span(String key, String label, int depth, double xMm,
+                    double widthMm, int page, String align,
+                    String headerWrapMode, int headerLines) {
+            this(key, label, depth, xMm, widthMm, page, align,
+                    headerWrapMode, headerLines, 9);
+        }
         public Span(String key, String label, int depth, double xMm,
                     double widthMm, int page) {
             this(key, label, depth, xMm, widthMm, page, "CENTER",
-                    "WRAP", 1);
+                    "WRAP", 1, 9);
         }
     }
 
@@ -667,6 +695,17 @@ public final class ReportColumnLayout {
             }
         }
 
+        double headerDemandMm = 0;
+        for (Column column : visible) {
+            double pt = authoredHeaderPt(column, headerFontPt);
+            headerDemandMm += Math.min(45,
+                    ReportTextMetrics.widthMm(
+                            column.label() == null ? "" : column.label(),
+                            true, pt)
+                    + paddingMm
+                    + ReportIntrinsicSizing.headerSafetyMm(pt));
+        }
+        boolean shrinkHeaders = headerDemandMm > usable + EPS;
         List<Leaf> leaves = new ArrayList<>();
         Map<String, Leaf> byKey = new LinkedHashMap<>();
         double x = 0;
@@ -677,8 +716,13 @@ public final class ReportColumnLayout {
                 x = 0;
             }
             Column column = visible.get(i);
+            double leafHeaderPt = shrinkHeaders
+                    ? fitHeaderFontPt(column.label(), width[i],
+                            paddingMm,
+                            authoredHeaderPt(column, headerFontPt))
+                    : authoredHeaderPt(column, headerFontPt);
             int lines = headerLines(column.label(), width[i],
-                    paddingMm, headerFontPt);
+                    paddingMm, leafHeaderPt);
             // Header wrap is its own contract (headerWrapMode),
             // independent of the detail-cell wrapMode: a CLIP
             // header over wrapping detail cells stays one line,
@@ -695,7 +739,7 @@ public final class ReportColumnLayout {
             }
             Leaf leaf = new Leaf(column.key(), round(x), round(width[i]),
                     wrap, column.headerAllowWrap() ? lines : 1,
-                    pageOf[i]);
+                    pageOf[i], leafHeaderPt);
             leaves.add(leaf);
             byKey.put(column.key(), leaf);
             x += width[i];
@@ -1165,7 +1209,8 @@ public final class ReportColumnLayout {
                 if (leaf.page() != page) {
                     if (page >= 0) {
                         spans.add(spanOf(group, depth, startX, spanWidth,
-                                page, paddingMm, headerFontPt));
+                                page, paddingMm, spanHeaderPt(
+                                        leaves, byKey, headerFontPt)));
                     }
                     page = leaf.page();
                     startX = leaf.xMm();
@@ -1174,7 +1219,8 @@ public final class ReportColumnLayout {
                 spanWidth += leaf.widthMm();
             }
             spans.add(spanOf(group, depth, startX, spanWidth, page,
-                    paddingMm, headerFontPt));
+                    paddingMm, spanHeaderPt(leaves, byKey,
+                            headerFontPt)));
         }
         return ok;
     }
@@ -1187,13 +1233,17 @@ public final class ReportColumnLayout {
                                double paddingMm, double headerFontPt) {
         String mode = group.headerWrapMode() == null
                 ? "WRAP" : group.headerWrapMode();
+        double effectivePt = "WRAP".equals(mode)
+                ? fitHeaderFontPt(group.label(), spanWidth, paddingMm,
+                        headerFontPt)
+                : headerFontPt;
         int lines = "WRAP".equals(mode)
                 ? headerLines(group.label(), spanWidth, paddingMm,
-                        headerFontPt) : 1;
+                        effectivePt) : 1;
         return new Span(group.key(), group.label(), depth,
                 round(startX), round(spanWidth), page,
                 group.align() == null ? "CENTER" : group.align(),
-                mode, lines);
+                mode, lines, effectivePt);
     }
 
     private static boolean collectLeaves(Group group,
@@ -1232,6 +1282,49 @@ public final class ReportColumnLayout {
         }
         leaves.sort((a, b) -> Integer.compare(order.get(a), order.get(b)));
         return ok;
+    }
+
+    static double authoredHeaderPt(Column column, double fallbackPt) {
+        double pt = column.headerFontPt() > 0
+                ? column.headerFontPt() : fallbackPt;
+        return Math.max(6, Math.min(24, pt));
+    }
+
+    private static double spanHeaderPt(List<String> leaves,
+                                       Map<String, Leaf> byKey,
+                                       double fallbackPt) {
+        double pt = 0;
+        for (String key : leaves) {
+            Leaf leaf = byKey.get(key);
+            if (leaf != null) {
+                pt = Math.max(pt, leaf.headerFontPt());
+            }
+        }
+        return pt > 0 ? pt : fallbackPt;
+    }
+
+    /** Mirror of FE fitHeaderFontPt: shrink a wrapping header to
+     *  one line, never below 9pt, never when 9pt still wraps. */
+    public static double fitHeaderFontPt(String label, double widthMm,
+                                         double paddingMm,
+                                         double authoredPt) {
+        if (authoredPt <= 9 || label == null || label.isBlank()
+                || headerLines(label, widthMm, paddingMm,
+                        authoredPt) <= 1) {
+            return authoredPt;
+        }
+        double textMm = ReportTextMetrics.widthMm(label, true,
+                authoredPt);
+        if (!(textMm > 0)) {
+            return authoredPt;
+        }
+        double available = widthMm - paddingMm
+                - ReportIntrinsicSizing.headerSafetyMm(authoredPt);
+        double fitted = Math.max(9, Math.floor(
+                authoredPt * available / textMm * 10) / 10);
+        return fitted < authoredPt
+                && headerLines(label, widthMm, paddingMm, fitted) <= 1
+                ? fitted : authoredPt;
     }
 
     /** Header line estimate with word-boundary wrapping (the way the

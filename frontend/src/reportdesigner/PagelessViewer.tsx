@@ -2265,7 +2265,8 @@ export default function PagelessViewer({ value, parameters = {},
                         whiteSpace: cell.span.headerWrapMode === "WRAP"
                           ? "normal" : "nowrap",
                         textOverflow: cell.span.headerWrapMode === "CLIP"
-                          ? "clip" : undefined }}>
+                          ? "clip" : undefined,
+                        fontSize: cell.span.headerFontPt + "pt" }}>
                       {cell.span.label}
                     </th>
                   ))}
@@ -2298,6 +2299,7 @@ export default function PagelessViewer({ value, parameters = {},
                     ...(freezeOffsets[leafIndex] !== null
                       ? { zIndex: 4 } : {}),
                     ...tableCellCss(leaf.column, "headerCell", style),
+                    fontSize: leaf.headerFontPt + "pt",
                     top: groupRowTop(groupDepths),
                     textAlign: leaf.headerAlign.toLowerCase() as
                       "left" | "center" | "right" | "justify",

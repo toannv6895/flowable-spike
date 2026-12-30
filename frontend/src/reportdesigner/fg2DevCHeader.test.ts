@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createEmptyReport } from "./designerModel";
-import { contentProfileFromRows, headerLines, headerSafetyMm, solveTableLayout } from "./columnLayout";
+import { contentProfileFromRows, fitHeaderFontPt, headerLines, headerSafetyMm, setColumnWidth, solveTableLayout } from "./columnLayout";
 import type { ReportElement } from "./reportTypes";
 const mm = (value: number) => ({ value, unit: "mm" as const });
 function case07() {
@@ -54,5 +54,48 @@ describe("header safety margin scales with font", () => {
     expect(headerSafetyMm(10)).toBeCloseTo(1.1);
     expect(headerSafetyMm(14.4)).toBeCloseTo(2.42);
     expect(headerSafetyMm(6)).toBeCloseTo(0.8);
+  });
+});
+
+describe("G2 next header font + authored min", () => {
+  it("shrinks 14.4pt header to one line above 9pt floor", () => {
+    const fitted = fitHeaderFontPt("Mã hóa đơn", 28, 1.41, 14.4);
+    expect(fitted).toBeGreaterThanOrEqual(9);
+    expect(fitted).toBeLessThan(14.4);
+    expect(headerLines("Mã hóa đơn", 28, 1.41, fitted)).toBe(1);
+    expect(fitHeaderFontPt("Doanh thu thuần rất dài", 12, 1.41, 14.4))
+      .toBe(14.4);
+  });
+  it("group span inherits covered leaf header size", () => {
+    const def = createEmptyReport("g2c10", "G2 C10");
+    def.dataset.fields = [
+      { key: "slso", label: "Số lượng", type: "NUMBER" },
+      { key: "ttso", label: "Thành tiền", type: "MONEY" }];
+    const table = { key: "t", type: "TABLE", x: mm(0), y: mm(0),
+      width: mm(277), height: mm(60),
+      table: { style: { cellPaddingPt: 2 },
+        columnGroups: [{ key: "g1", label: "Theo sổ kế toán",
+          children: ["slso", "ttso"] }],
+        columns: [
+          { key: "slso", label: "Số lượng", width: mm(15),
+            preferredWidth: mm(15), headerCell: { fontSizePt: 7.5 },
+            expression: { kind: "FIELD", ref: "slso" } },
+          { key: "ttso", label: "Thành tiền", width: mm(24),
+            preferredWidth: mm(24), headerCell: { fontSizePt: 7.5 },
+            expression: { kind: "FIELD", ref: "ttso" } }] } } as never;
+    const layout = solveTableLayout(table, def.dataset.fields, 277);
+    expect(layout.spans[0].headerFontPt).toBe(7.5);
+    expect(layout.spans[0].headerLines).toBe(1);
+    expect(layout.leaves.map((l) => l.headerFontPt))
+      .toEqual([7.5, 7.5]);
+  });
+  it("typing narrower width lowers wizard minWidth stamp", () => {
+    const cols = [{ key: "maso", label: "Mã số", width: mm(21.3),
+      preferredWidth: mm(21.3), minWidth: mm(21.3),
+      expression: { kind: "FIELD", ref: "maso" } }] as never[];
+    const out = setColumnWidth(cols as never, 0, 11, 277) as
+      { width: { value: number }; minWidth: { value: number } }[];
+    expect(out[0].width.value).toBe(11);
+    expect(out[0].minWidth.value).toBe(11);
   });
 });

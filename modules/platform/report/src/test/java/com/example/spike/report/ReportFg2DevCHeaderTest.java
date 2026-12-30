@@ -9,6 +9,7 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
+import com.example.spike.report.domain.ReportColumnLayout;
 import com.example.spike.report.domain.ReportContentProfile;
 import com.example.spike.report.domain.ReportIntrinsicSizing;
 import com.example.spike.report.domain.ReportTableLayout;
@@ -157,6 +158,47 @@ class ReportFg2DevCHeaderTest {
                     leaf.key() + " header one line w="
                             + leaf.widthMm());
         }
+    }
+
+    @Test
+    void fitHeaderFontShrinksAboveReadableFloor() {
+        double fitted = ReportColumnLayout.fitHeaderFontPt(
+                "Mã hóa đơn", 28, 1.41, 14.4);
+        org.junit.jupiter.api.Assertions.assertTrue(
+                fitted >= 9 && fitted < 14.4, "fitted=" + fitted);
+        assertEquals(1, ReportColumnLayout.headerLines(
+                "Mã hóa đơn", 28, 1.41, fitted));
+        assertEquals(14.4, ReportColumnLayout.fitHeaderFontPt(
+                "Doanh thu thuần rất dài", 12, 1.41, 14.4), 1e-9);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void groupSpanInheritsLeafHeaderSize() {
+        Map<String, Object> def = def(new String[][] {
+            {"slso", "Số lượng", "15", "NUMBER"},
+            {"ttso", "Thành tiền", "24", "MONEY"}});
+        Map<String, Object> element = (Map<String, Object>) ((List<?>)
+                ((Map<?, ?>) ((List<?>) def.get("bands")).get(0))
+                        .get("elements")).get(0);
+        Map<String, Object> table =
+                (Map<String, Object>) element.get("table");
+        table.put("style", Map.of("cellPaddingPt", 2));
+        for (Map<String, Object> col :
+                (List<Map<String, Object>>) table.get("columns")) {
+            col.put("headerCell", Map.of("fontSizePt", 7.5));
+        }
+        table.put("columnGroups", List.of(Map.of(
+                "key", "g1", "label", "Theo sổ kế toán",
+                "children", List.of("slso", "ttso"))));
+        List<Map<String, Object>> fields =
+                (List<Map<String, Object>>)
+                        ((Map<String, Object>) def.get("dataset"))
+                                .get("fields");
+        var parsed = ReportTableLayout.parse(element, fields, 277, 0, 0);
+        assertEquals(7.5, parsed.result().spans().get(0)
+                .headerFontPt(), 1e-9);
+        assertEquals(1, parsed.result().spans().get(0).headerLines());
     }
 
     @Test

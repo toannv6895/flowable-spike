@@ -3573,6 +3573,7 @@ public final class JasperDesignCompiler {
             applyTableCell(label, style, CellRole.HEADER,
                     span.xMm() <= 0 && sttWidth == 0,
                     span.xMm() + span.widthMm() >= totalMm - 0.01);
+            label.setFontSize((float) span.headerFontPt());
             band.addElement(label);
         }
         for (int i = 0; i < leaves.size(); i++) {
@@ -3640,6 +3641,7 @@ public final class JasperDesignCompiler {
             applyTableCell(label, style, CellRole.HEADER,
                     i == 0 && sttWidth == 0, i == leaves.size() - 1,
                     str(column.get("verticalAlign")), column);
+            label.setFontSize((float) leaf.headerFontPt());
             band.addElement(label);
         }
         addBroughtForwardRow(ctx, tableElement, band, parsed,
@@ -6485,6 +6487,7 @@ public final class JasperDesignCompiler {
                             .TextAdjustEnum.CUT_TEXT);
             applyTableCell(label, style, CellRole.HEADER,
                     node.start() == 0, node.end() >= leafCount);
+            label.setFontSize((float) span.headerFontPt());
             return nativeCell(label, height);
         }
         int height = geometry.totalHeight() - coveredAbove;
@@ -6530,6 +6533,7 @@ public final class JasperDesignCompiler {
         applyTableCell(label, style, CellRole.HEADER,
                 node.start() == 0, node.end() >= leafCount,
                 str(column.get("verticalAlign")), column);
+        label.setFontSize((float) node.leaf().headerFontPt());
         if (!ReportTableSemantics.broughtForward(table)) {
             return nativeCell(label, height);
         }

@@ -795,9 +795,12 @@ public final class DynamicJasperReportCompiler {
             if (start < 0 || count == 0) {
                 throw unsupported("nhóm cột không khớp cột đã giải");
             }
+            Style spanStyle = headerStyle(table, null);
+            spanStyle.setFont(new Font(
+                    (int) Math.round(span.headerFontPt()),
+                    spanStyle.getFont().getFontName(), true));
             builder.setColspan(offset + start, count,
-                    literal(span.label()),
-                    headerStyle(table, null));
+                    literal(span.label()), spanStyle);
         }
     }
 

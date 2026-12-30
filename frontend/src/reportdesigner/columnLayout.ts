@@ -33,6 +33,7 @@ export type ColumnLeaf = {
   wrap: boolean;
   headerWrap: boolean;
   headerLines: number;
+  headerFontPt: number;
   page: number;
 };
 
@@ -46,6 +47,7 @@ export type ColumnSpan = {
   align: ColumnAlign;
   headerWrapMode: TableWrapMode;
   headerLines: number;
+  headerFontPt: number;
 };
 
 export type ColumnDiagnostic = {
@@ -732,6 +734,28 @@ export type ContentProfileOptions = {
  * the solver takes the space from wrapping text instead and
  * reports overflow when even that cannot fund it.
  */
+const clampFontPt = (pt: number) => Math.max(6, Math.min(24, pt));
+
+/** Shrink a wrapping header to one line, never below the 9pt
+ *  readable floor and never when the floor still wraps. Only
+ *  called when total one-line header demand exceeds usable. */
+export function fitHeaderFontPt(label: string, widthMm: number,
+  cellPaddingMm: number, authoredPt: number): number {
+  if (authoredPt <= 9 || !label?.trim()
+      || headerLines(label, widthMm, cellPaddingMm, authoredPt) <= 1) {
+    return authoredPt;
+  }
+  const textMm = measureTextMm(label, true, authoredPt);
+  if (!(textMm > 0)) return authoredPt;
+  const available = widthMm - cellPaddingMm
+    - headerSafetyMm(authoredPt);
+  const fitted = Math.max(9, Math.floor(
+    authoredPt * available / textMm * 10) / 10);
+  return fitted < authoredPt
+      && headerLines(label, widthMm, cellPaddingMm, fitted) <= 1
+    ? fitted : authoredPt;
+}
+
 export function contentProfileFromRows(
   element: ReportElement, fields: DatasetField[],
   rows: Record<string, unknown>[],
@@ -869,11 +893,9 @@ export function solveTableLayout(
   const cellPaddingMm = 2
     * Math.max(0, Math.min(12, table?.style?.cellPaddingPt ?? 4))
     * 25.4 / 72;
-  const headerFontPt = Math.max(6, Math.min(24, Math.max(
-    (table?.style as { headerFontSizePt?: number } | undefined)
-      ?.headerFontSizePt ?? table?.style?.fontSizePt ?? 9,
-    ...(table?.columns ?? []).map(
-      (c) => c.headerCell?.fontSizePt ?? 0))));
+  // Style header size only; per-column headerCell sizes are
+  // resolved per leaf below (max-of-all made group spans and
+  // small-header leaves measure at the largest font).
   const usable0 = Math.max(0, usableOverrideMm > 0
     ? usableOverrideMm : element.width.value);
   const expanded = expandColumns(table?.columns ?? [], fields);
@@ -1331,6 +1353,15 @@ export function solveTableLayout(
     }
   }
 
+  const styleHeaderPt = clampFontPt(
+    (table?.style as { headerFontSizePt?: number } | undefined)
+      ?.headerFontSizePt ?? table?.style?.fontSizePt ?? 9);
+  const authoredHeaderPt = specs.map((s) => clampFontPt(
+    s.column.headerCell?.fontSizePt ?? styleHeaderPt));
+  const headerDemandMm = specs.reduce((sum, s, i) => sum + Math.min(45,
+    measureTextMm(s.column.label ?? "", true, authoredHeaderPt[i])
+      + cellPaddingMm + headerSafetyMm(authoredHeaderPt[i])), 0);
+  const shrinkHeaders = headerDemandMm > usableLeaves0 + EPS;
   const leaves: ColumnLeaf[] = [];
   let x = rowNumberMm;
   let currentPage = 0;
@@ -1339,11 +1370,16 @@ export function solveTableLayout(
       currentPage = pageOf[i];
       x = rowNumberMm;
     }
+    const leafPaddingMm = s.column.cell?.paddingPt !== undefined
+      ? 2 * Math.max(0, Math.min(12, s.column.cell.paddingPt))
+        * 25.4 / 72
+      : cellPaddingMm;
+    const leafHeaderPt = shrinkHeaders
+      ? fitHeaderFontPt(s.column.label, width[i], leafPaddingMm,
+          authoredHeaderPt[i])
+      : authoredHeaderPt[i];
     const lines = headerLines(s.column.label, width[i],
-      s.column.cell?.paddingPt !== undefined
-        ? 2 * Math.max(0, Math.min(12, s.column.cell.paddingPt))
-          * 25.4 / 72
-        : cellPaddingMm, headerFontPt);
+      leafPaddingMm, leafHeaderPt);
     const numeric = isFormattedValueColumn(s.column, s.field);
     const wrapMode = wrapModeOf(s.column);
     const headerWrapMode = headerWrapModeOf(s.column);
@@ -1358,6 +1394,7 @@ export function solveTableLayout(
       wrap: wrapMode === "WRAP" && !numeric
         && s.field?.type !== "DATE" && s.field?.type !== "DATETIME",
       headerLines: headerWrapMode === "WRAP" ? lines : 1,
+      headerFontPt: leafHeaderPt,
       headerWrap: headerWrapMode === "WRAP"
         && (lines > 1 || (width[i] < s.base - EPS
           && policy === "HEADER_WRAP")),
@@ -1420,7 +1457,8 @@ export function solveTableLayout(
         if (leaf.page !== page) {
           if (page >= 0) {
             spans.push(spanOf(group, depth, startX, spanWidth, page,
-              cellPaddingMm, headerFontPt));
+              cellPaddingMm, Math.max(...keys.map(
+                (key) => byKey.get(key)?.headerFontPt ?? 9))));
           }
           page = leaf.page;
           startX = leaf.xMm;
@@ -1429,7 +1467,8 @@ export function solveTableLayout(
         spanWidth += leaf.widthMm;
       }
       spans.push(spanOf(group, depth, startX, spanWidth, page,
-        cellPaddingMm, headerFontPt));
+        cellPaddingMm, Math.max(...keys.map(
+          (key) => byKey.get(key)?.headerFontPt ?? 9))));
     }
   };
   for (const group of table?.columnGroups ?? []) walk(group, 0);
@@ -1471,12 +1510,17 @@ function spanOf(group: ColumnGroup, depth: number, xMm: number,
   widthMm: number, page: number, cellPaddingMm: number,
   headerFontPt = 9): ColumnSpan {
   const headerWrapMode = groupHeaderWrapModeOf(group);
+  const effectivePt = headerWrapMode === "WRAP"
+    ? fitHeaderFontPt(group.label, widthMm, cellPaddingMm,
+        headerFontPt)
+    : headerFontPt;
   return {
     key: group.key, label: group.label, depth, xMm, widthMm, page,
     align: group.align ?? "CENTER", headerWrapMode,
     headerLines: headerWrapMode === "WRAP"
       ? headerLines(group.label, widthMm, cellPaddingMm,
-        headerFontPt) : 1,
+        effectivePt) : 1,
+    headerFontPt: effectivePt,
   };
 }
 
@@ -1697,6 +1741,9 @@ export function setColumnWidth(
     ...c,
     width: { value: clamped, unit: "mm" as const },
     preferredWidth: { value: clamped, unit: "mm" as const },
+    ...(c.minWidth && c.minWidth.value > clamped
+      ? { minWidth: { value: clamped, unit: "mm" as const } }
+      : {}),
   } : c);
 }
 
