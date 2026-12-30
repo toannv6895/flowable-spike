@@ -476,12 +476,90 @@ export default function PagelessViewer({ value, parameters = {},
           default: return undefined;
         }
       }
-      if (expr.kind === "FUNCTION"
-        && ["ROUND", "ABS"].includes(expr.function ?? "")) {
-        const inner = Number(evalExpr(expr.args?.[0]));
-        if (!Number.isFinite(inner)) return undefined;
-        return expr.function === "ROUND"
-          ? Math.round(inner) : Math.abs(inner);
+      if (expr.kind === "FUNCTION") {
+        // Text/date helpers print in PDF (CONCAT "Ngay: " +
+        // FORMAT_DATE, paired C1); Pageless must evaluate the
+        // same allowlist instead of showing a dash. A masked
+        // field anywhere inside taints the whole value.
+        const maskedInside = (e: typeof expr): boolean =>
+          !!e && ((e.kind === "FIELD" && isMaskedField(e.ref))
+            || (e.args ?? []).some(maskedInside));
+        if (maskedInside(expr)) return "•••";
+        const args = (expr.args ?? []).map(evalExpr);
+        const inner = args[0];
+        switch (expr.function) {
+          case "ROUND": case "ABS": {
+            const n = Number(inner);
+            if (!Number.isFinite(n)) return undefined;
+            return expr.function === "ROUND"
+              ? Math.round(n) : Math.abs(n);
+          }
+          case "CONCAT":
+            return args.map((v) => v == null ? "" : String(v))
+              .join("");
+          case "COALESCE":
+            return args.find((v) => v != null && v !== "");
+          case "FORMAT_DATE": {
+            if (inner == null || inner === "") return undefined;
+            const m = String(inner).match(
+              /^(\d{4})-(\d{2})-(\d{2})/);
+            if (!m) return String(inner);
+            return new Intl.DateTimeFormat(intlLocale(locale), {
+              day: "2-digit", month: "2-digit", year: "numeric",
+              timeZone: "UTC",
+            }).format(new Date(Date.UTC(
+              Number(m[1]), Number(m[2]) - 1, Number(m[3]))));
+          }
+          case "FORMAT_NUMBER": {
+            const n = Number(inner);
+            return Number.isFinite(n)
+              ? new Intl.NumberFormat(intlLocale(locale),
+                  { maximumFractionDigits: 0 }).format(n)
+              : undefined;
+          }
+          case "AMOUNT_WORDS_VI": {
+            const n = Number(inner);
+            return Number.isFinite(n) ? amountWordsVi(n) : undefined;
+          }
+          case "UPPER":
+            return inner == null ? undefined
+              : String(inner).toUpperCase();
+          case "LOWER":
+            return inner == null ? undefined
+              : String(inner).toLowerCase();
+          case "TRIM":
+            return inner == null ? undefined
+              : String(inner).trim();
+          case "LENGTH":
+            return inner == null ? undefined
+              : String(inner).length;
+          case "IS_NULL":
+            return inner == null;
+          case "FLOOR": case "CEIL": {
+            const n = Number(inner);
+            if (!Number.isFinite(n)) return undefined;
+            return expr.function === "FLOOR"
+              ? Math.floor(n) : Math.ceil(n);
+          }
+          case "MOD": {
+            const a = Number(args[0]); const b = Number(args[1]);
+            return Number.isFinite(a) && b !== 0
+              ? a % b : undefined;
+          }
+          case "YEAR": case "MONTH": case "DAY": {
+            const m = String(inner ?? "").match(
+              /^(\d{4})-(\d{2})-(\d{2})/);
+            if (!m) return undefined;
+            return Number(m[expr.function === "YEAR" ? 1
+              : expr.function === "MONTH" ? 2 : 3]);
+          }
+          default:
+            return undefined;
+        }
+      }
+      if (expr.kind === "CONDITIONAL") {
+        return evalExpr(expr.args?.[0])
+          ? evalExpr(expr.args?.[1]) : evalExpr(expr.args?.[2]);
       }
       return undefined;
     };
@@ -637,10 +715,16 @@ export default function PagelessViewer({ value, parameters = {},
                 timeZone: "UTC",
               }).format(new Date(String(raw) + "T00:00:00Z"))
             : String(raw);
+        // A computed value (CONCAT "Ngay: " + FORMAT_DATE) is
+        // self-labelled like in PDF; a generic "Calculated"
+        // label beside it is noise. Plain field/parameter
+        // elements keep their label.
+        const showLabel = element.expression?.kind === "FIELD"
+          || element.expression?.kind === "PARAMETER";
         return (
           <div className="rd-pl-field">
-            <span>{param?.label ?? field?.label
-              ?? t('reportPanels.pagelessCalculated')}</span>
+            {showLabel && <span>{param?.label ?? field?.label
+              ?? t('reportPanels.pagelessCalculated')}</span>}
             <strong>{element.expression?.kind === "FIELD"
               ? cellText(field, row, element.format)
               : param ? paramText
@@ -2232,7 +2316,13 @@ export default function PagelessViewer({ value, parameters = {},
                         : <div key={e.key}>
                             {renderElement(e)}
                           </div>)}
+                      {/* Fallback raw-field table only when the
+                          DETAIL band authored nothing: beside
+                          authored FIELD/TEXT elements it dumped
+                          system fields (EXTERNALID, raw 0,09)
+                          under the formatted content (C1). */}
                       {tables.length === 0
+                        && band.elements.length === 0
                         && renderDetailTable(band)}
                     </div>
                   );

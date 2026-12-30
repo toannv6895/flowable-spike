@@ -2128,6 +2128,20 @@ function evalSample(
         return null;
       }
       if (expr.function === "FORMAT_NUMBER") return formatSample(Number(inner) || 0, def.locale);
+      if (expr.function === "FORMAT_DATE") {
+        // dd/MM/yyyy like the server evaluator/compiler; the
+        // sample field value is already locale-formatted text,
+        // an entered row value is ISO. Both parse here.
+        const parts = parseSampleDate(
+          typeof inner === "string" ? inner : null, def.locale);
+        if (!parts) return inner == null ? null : String(inner);
+        return new Intl.DateTimeFormat(
+          def.locale?.startsWith("en") ? "en-US" : "vi-VN", {
+            day: "2-digit", month: "2-digit", year: "numeric",
+            timeZone: "UTC",
+          }).format(new Date(Date.UTC(
+            parts.year, parts.month - 1, parts.day)));
+      }
       if (expr.function === "AMOUNT_WORDS_VI") {
         return inner == null ? null : amountWordsVi(Number(inner));
       }
@@ -3347,11 +3361,38 @@ export function snapRect(
 /**
  * Flow rows inside one band: authored absolute y is row order, not
  * print geometry. Elements cluster into rows by vertical overlap,
- * rows stack with the authored gap clamped to 6mm, background
- * line/shape keep authored y. Canvas, Pageless and the Jasper
- * compiler all consume this geometry, so a wrapping master/note
- * text can never print over the row below it.
+ * rows stack with the authored gap clamped to 6mm; background
+ * line/shape y maps through the same authored-to-flow transform
+ * (keeping authored y drew a separator through the reflowed note
+ * below it, paired C1). Canvas, Pageless and the Jasper compiler
+ * all consume this geometry, so a wrapping master/note text can
+ * never print over the row below it.
  */
+/** Piecewise-linear authored-to-flow y for background decoration
+ * (mirror of server ReportFlowLayout.mapBackgroundY). */
+export function mapBackgroundY(
+  y: number,
+  anchors: [number, number, number, number][],
+): number {
+  if (!anchors.length) return y;
+  const first = anchors[0];
+  if (y <= first[0]) return y + (first[2] - first[0]);
+  for (let i = 0; i < anchors.length; i++) {
+    const a = anchors[i];
+    if (y <= a[1]) {
+      const span = Math.max(0.5, a[1] - a[0]);
+      return a[2] + (y - a[0]) * (a[3] - a[2]) / span;
+    }
+    const next = anchors[i + 1];
+    if (next && y < next[0]) {
+      const span = Math.max(0.5, next[0] - a[1]);
+      return a[3] + (y - a[1]) * (next[2] - a[3]) / span;
+    }
+  }
+  const last = anchors[anchors.length - 1];
+  return y + (last[3] - last[1]);
+}
+
 export function bandFlowRows(band: ReportBand, opts?: {
   /** Canvas geometry: a table box/preview is its authored
    * height (header + sample rows + footer), not one detail
@@ -3410,6 +3451,8 @@ export function bandFlowRows(band: ReportBand, opts?: {
   }
   const yByElementKey = new Map<string, number>();
   const rows: { yMm: number; heightMm: number; elementKeys: string[] }[] = [];
+  // authoredTop, authoredBottom, flowTop, flowBottom
+  const anchors: [number, number, number, number][] = [];
   let cursor = 0;
   let previousBottom = -1;
   clusters.forEach((cluster, i) => {
@@ -3427,6 +3470,8 @@ export function bandFlowRows(band: ReportBand, opts?: {
       elementKeys: cluster.map((e) => e.key) });
     previousBottom = Math.max(
       ...cluster.map((e) => e.y.value + heightOf(e)));
+    anchors.push([authoredTop, previousBottom, cursor,
+      cursor + rowHeight]);
     cursor += rowHeight;
   });
   const detailTable = band.type === "DETAIL"
@@ -3436,7 +3481,8 @@ export function bandFlowRows(band: ReportBand, opts?: {
   for (const element of band.elements) {
     if (background.has(element.type)) {
       yByElementKey.set(element.key, Math.max(0, Math.min(
-        element.y.value, Math.max(0, heightMm - heightOf(element)))));
+        mapBackgroundY(element.y.value, anchors),
+        Math.max(0, heightMm - heightOf(element)))));
     }
   }
   return { yByElementKey, heightMm, rows };

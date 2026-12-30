@@ -262,9 +262,12 @@ public final class ReportFlowLayout {
 
     /**
      * Element key to flow y (mm) for one band, plus the flow
-     * height. Background line/shape elements keep authored y
-     * (they are decoration under text, not flow content) clamped
-     * inside the flow height.
+     * height. Background line/shape elements are decoration, not
+     * flow rows, but their authored y maps through the same
+     * authored-to-flow transform as the rows around them: keeping
+     * authored y while flow rows reflow (gap clamp) drew a
+     * separator line through the note below it (paired C1:
+     * note 34 -> flow 26, line stayed 28).
      */
     public record BandFlow(Map<String, Double> yByElementKey,
                            double heightMm, List<Row> rows) {
@@ -332,6 +335,8 @@ public final class ReportFlowLayout {
         }
         Map<String, Double> yByKey = new LinkedHashMap<>();
         List<Row> rows = new ArrayList<>();
+        // authoredTop, authoredBottom, flowTop, flowBottom
+        List<double[]> anchors = new ArrayList<>();
         double cursor = 0;
         double previousAuthoredBottom = -1;
         for (int i = 0; i < clusters.size(); i++) {
@@ -366,6 +371,8 @@ public final class ReportFlowLayout {
                     .mapToDouble(e -> lengthMm(map(e.get("y")))
                             + elementHeightMm(e))
                     .max().orElse(authoredTop + rowHeight);
+            anchors.add(new double[]{authoredTop,
+                    previousAuthoredBottom, cursor, cursor + rowHeight});
             cursor += rowHeight;
         }
         double authoredBand = lengthMm(map(band.get("height")));
@@ -380,15 +387,46 @@ public final class ReportFlowLayout {
                 : Math.max(authoredBand, cursor);
         for (Map<String, Object> element : elements) {
             if (isBackground(str(element.get("type")))) {
+                double mapped = mapBackgroundY(
+                        lengthMm(map(element.get("y"))), anchors);
                 yByKey.put(str(element.get("key")),
-                        Math.max(0, Math.min(
-                                lengthMm(map(element.get("y"))),
+                        Math.max(0, Math.min(mapped,
                                 Math.max(0, height
                                         - elementHeightMm(element)))));
             }
         }
         return new BandFlow(Map.copyOf(yByKey), height,
                 List.copyOf(rows));
+    }
+
+    /** Piecewise-linear authored-to-flow y for background
+     *  decoration: inside a row it scales with the row, between
+     *  rows it interpolates the gap, outside it keeps the nearest
+     *  row delta. Mirror of designerModel bandFlowRows. */
+    static double mapBackgroundY(double y, List<double[]> anchors) {
+        if (anchors.isEmpty()) {
+            return y;
+        }
+        double[] first = anchors.get(0);
+        if (y <= first[0]) {
+            return y + (first[2] - first[0]);
+        }
+        for (int i = 0; i < anchors.size(); i++) {
+            double[] a = anchors.get(i);
+            if (y <= a[1]) {
+                double span = Math.max(0.5, a[1] - a[0]);
+                return a[2] + (y - a[0]) * (a[3] - a[2]) / span;
+            }
+            if (i + 1 < anchors.size()) {
+                double[] next = anchors.get(i + 1);
+                if (y < next[0]) {
+                    double span = Math.max(0.5, next[0] - a[1]);
+                    return a[3] + (y - a[1]) * (next[2] - a[3]) / span;
+                }
+            }
+        }
+        double[] last = anchors.get(anchors.size() - 1);
+        return y + (last[3] - last[1]);
     }
 
     private static double elementHeightMm(Map<String, Object> element) {
