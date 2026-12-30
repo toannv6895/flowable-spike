@@ -1304,11 +1304,11 @@ public final class ReportColumnLayout {
     }
 
     /** Mirror of FE fitHeaderFontPt: shrink a wrapping header to
-     *  one line, never below 9pt, never when 9pt still wraps. */
+     *  one line, never below 7.5pt, never when floor wraps. */
     public static double fitHeaderFontPt(String label, double widthMm,
                                          double paddingMm,
                                          double authoredPt) {
-        if (authoredPt <= 9 || label == null || label.isBlank()
+        if (authoredPt <= 7.5 || label == null || label.isBlank()
                 || headerLines(label, widthMm, paddingMm,
                         authoredPt) <= 1) {
             return authoredPt;
@@ -1320,7 +1320,7 @@ public final class ReportColumnLayout {
         }
         double available = widthMm - paddingMm
                 - ReportIntrinsicSizing.headerSafetyMm(authoredPt);
-        double fitted = Math.max(9, Math.floor(
+        double fitted = Math.max(7.5, Math.floor(
                 authoredPt * available / textMm * 10) / 10);
         return fitted < authoredPt
                 && headerLines(label, widthMm, paddingMm, fitted) <= 1

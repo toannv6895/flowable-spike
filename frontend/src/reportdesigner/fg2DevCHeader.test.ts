@@ -58,9 +58,9 @@ describe("header safety margin scales with font", () => {
 });
 
 describe("G2 next header font + authored min", () => {
-  it("shrinks 14.4pt header to one line above 9pt floor", () => {
+  it("shrinks 14.4pt header to one line above 7.5pt floor", () => {
     const fitted = fitHeaderFontPt("Mã hóa đơn", 28, 1.41, 14.4);
-    expect(fitted).toBeGreaterThanOrEqual(9);
+    expect(fitted).toBeGreaterThanOrEqual(7.5);
     expect(fitted).toBeLessThan(14.4);
     expect(headerLines("Mã hóa đơn", 28, 1.41, fitted)).toBe(1);
     expect(fitHeaderFontPt("Doanh thu thuần rất dài", 12, 1.41, 14.4))

@@ -737,11 +737,12 @@ export type ContentProfileOptions = {
 const clampFontPt = (pt: number) => Math.max(6, Math.min(24, pt));
 
 /** Shrink a wrapping header to one line, never below the 9pt
- *  readable floor and never when the floor still wraps. Only
+ *  readable floor (7.5pt, dense-invoice size) and never when
+ *  the floor still wraps. Only
  *  called when total one-line header demand exceeds usable. */
 export function fitHeaderFontPt(label: string, widthMm: number,
   cellPaddingMm: number, authoredPt: number): number {
-  if (authoredPt <= 9 || !label?.trim()
+  if (authoredPt <= 7.5 || !label?.trim()
       || headerLines(label, widthMm, cellPaddingMm, authoredPt) <= 1) {
     return authoredPt;
   }
@@ -749,7 +750,7 @@ export function fitHeaderFontPt(label: string, widthMm: number,
   if (!(textMm > 0)) return authoredPt;
   const available = widthMm - cellPaddingMm
     - headerSafetyMm(authoredPt);
-  const fitted = Math.max(9, Math.floor(
+  const fitted = Math.max(7.5, Math.floor(
     authoredPt * available / textMm * 10) / 10);
   return fitted < authoredPt
       && headerLines(label, widthMm, cellPaddingMm, fitted) <= 1

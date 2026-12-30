@@ -165,7 +165,7 @@ class ReportFg2DevCHeaderTest {
         double fitted = ReportColumnLayout.fitHeaderFontPt(
                 "Mã hóa đơn", 28, 1.41, 14.4);
         org.junit.jupiter.api.Assertions.assertTrue(
-                fitted >= 9 && fitted < 14.4, "fitted=" + fitted);
+                fitted >= 7.5 && fitted < 14.4, "fitted=" + fitted);
         assertEquals(1, ReportColumnLayout.headerLines(
                 "Mã hóa đơn", 28, 1.41, fitted));
         assertEquals(14.4, ReportColumnLayout.fitHeaderFontPt(
