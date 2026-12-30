@@ -1614,6 +1614,27 @@ export function normalizedFooterExpression(
   return footer;
 }
 
+/** DEV-F C3: columns bindable as an amount-words grand total —
+ * footer SUM columns plus computed (binary/function) columns that
+ * have no footer yet, so "Tổng cột Thành tiền" is offered instead
+ * of only raw numeric fields. */
+export function amountWordsTotalColumns(
+  def: ReportDefinition,
+): TableColumn[] {
+  return def.bands.flatMap((b) => b.elements)
+    .flatMap((e) => e.table?.columns ?? [])
+    .filter((c) => c.footerExpression?.function === "SUM"
+      || c.expression.kind === "BINARY"
+      || c.expression.kind === "FUNCTION");
+}
+
+export function amountWordsTotalExpression(
+  column: TableColumn,
+): Expression {
+  return normalizedFooterExpression(column)
+    ?? columnTotalExpression(column, "SUM");
+}
+
 /** Column patch for an fx edit: existing totals follow the new
  * detail expression instead of keeping a stale/raw argument. */
 export function withColumnExpression(

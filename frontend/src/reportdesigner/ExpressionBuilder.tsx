@@ -40,6 +40,35 @@ const MODES: { value: Mode; labelKey: string }[] = [
   { value: "literal", labelKey: "exprModeLiteral" },
 ];
 
+
+/** DEV-F C3: a fresh binary expression starts from two numeric
+ * fields (quantity x price when recognisable) instead of
+ * first-field + literal 0, which silently produced so_luong*0
+ * when the right operand kind was left on "literal". */
+export function defaultBinaryExpression(
+  def: ReportDefinition,
+): Expression {
+  const numeric = allDatasetFields(def).filter((f) =>
+    !f.sensitive && (f.type === "NUMBER" || f.type === "MONEY"));
+  const qty = numeric.find((f) =>
+    /(so_?luong|quantity|qty)/i.test(`${f.key} ${f.label}`));
+  const price = numeric.find((f) => f !== qty
+    && /(don_?gia|gia|price)/i.test(`${f.key} ${f.label}`));
+  if (qty && price) {
+    return { kind: "BINARY", operator: "MULTIPLY", args: [
+      { kind: "FIELD", ref: qty.key },
+      { kind: "FIELD", ref: price.key }] };
+  }
+  if (numeric.length >= 2) {
+    return { kind: "BINARY", operator: "ADD", args: [
+      { kind: "FIELD", ref: numeric[0].key },
+      { kind: "FIELD", ref: numeric[1].key }] };
+  }
+  return { kind: "BINARY", operator: "ADD", args: [
+    { kind: "FIELD", ref: def.dataset.fields[0]?.key ?? "" },
+    { kind: "LITERAL", value: 0 }] };
+}
+
 function modeOf(expr?: Expression | null): Mode {
   switch (expr?.kind) {
     case "PARAMETER": return "parameter";
@@ -291,8 +320,7 @@ function OperandPicker({ def, value, onChange, label,
           args: defaultFunctionArgs(def, "ROUND") });
         break;
       case "BINARY":
-        onChange({ kind: "BINARY", operator: "ADD",
-          args: [firstFieldExpr(def), { kind: "LITERAL", value: 0 }] });
+        onChange(defaultBinaryExpression(def));
         break;
       case "CONDITIONAL":
         onChange({ kind: "CONDITIONAL", args: [
@@ -483,10 +511,7 @@ export function ExpressionBuilder({ open, def, initial, title,
         break;
       }
       case "binary":
-        setDraft({
-          kind: "BINARY", operator: "ADD",
-          args: [firstField, { kind: "LITERAL", value: 0 }],
-        });
+        setDraft(defaultBinaryExpression(def));
         break;
       case "conditional":
         setDraft({

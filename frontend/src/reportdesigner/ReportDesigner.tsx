@@ -41,10 +41,11 @@ import {
   setPagelessEnabled,
   removeElements, removeTotal, resetElementStyle, resizeElement,
   fitContentToPage, resizeTablesForPage,
+  amountWordsTotalColumns, amountWordsTotalExpression,
   effectiveGroupPageBreakPolicy, normalizedFooterExpression,
   patchVariable, sampleValue, withColumnExpression,
   CHART_SERIES_COLORS, draftBlockingIssues, isIndexLikeField,
-  pickAmountWordsField, evalSampleRow, isQuantityLikeField,
+  evalSampleRow, isQuantityLikeField,
   SYSTEM_FIELD_KEYS,
   nextZoomStep,
   subtotalLabelText, footerLabelSpan,
@@ -4766,39 +4767,56 @@ export default function ReportDesigner({
             )}
             {primary.type === "SPI" && propRow(
               t('reportDesigner.amountWordsField'), (
-              <Select size="small" className="rd-grow" showSearch
+              <Select size="small" className="rd-grow"
                 disabled={locked}
                 aria-label={t('reportDesigner.amountWordsField')}
                 placeholder={t('reportDesigner.chooseTotalField')}
-                value={(() => {
-                  const stored = typeof primary.spi?.properties
-                    ?.field === "string"
-                    ? primary.spi.properties.field : "";
-                  const usable = value.dataset.fields.some((fld) =>
-                    fld.key === stored && !fld.sensitive
-                    && (fld.type === "MONEY" || fld.type === "NUMBER")
-                    && !isIndexLikeField(fld)
-                    && !isQuantityLikeField(fld)
-                    && !SYSTEM_FIELD_KEYS.has(fld.key));
-                  return usable ? stored
-                    : pickAmountWordsField(value) || undefined;
-                })()}
-                options={value.dataset.fields
-                  .filter((fld) => !fld.sensitive
-                    && (fld.type === "MONEY"
-                      || fld.type === "NUMBER")
-                    && !isIndexLikeField(fld)
-                    && !isQuantityLikeField(fld)
-                    && !SYSTEM_FIELD_KEYS.has(fld.key))
-                  .map((fld) => ({
-                    value: fld.key,
-                    label: fieldDisplayLabel(fld),
-                  }))}
-                onChange={(field) => patchPrimary({
-                  spi: { key: "amount-words-vi", version: 1,
-                    properties: {
-                      ...primary.spi?.properties, field } },
-                })} />
+                value={primary.spi?.properties?.expression
+                  ? `total:${String(
+                      primary.spi.properties.field ?? "")}`
+                  : typeof primary.spi?.properties?.field
+                      === "string"
+                    ? primary.spi.properties.field : undefined}
+                options={[
+                  ...amountWordsTotalColumns(value)
+                    .map((c) => ({
+                      value: `total:${c.key}`,
+                      label: t(
+                        'reportDesigner.amountWordsTotalOption',
+                        [c.label]),
+                    })),
+                  ...value.dataset.fields
+                    .filter((fld) => !fld.sensitive
+                      && (fld.type === "MONEY"
+                        || fld.type === "NUMBER")
+                      && !isIndexLikeField(fld)
+                      && !isQuantityLikeField(fld)
+                      && !SYSTEM_FIELD_KEYS.has(fld.key))
+                    .map((fld) => ({
+                      value: fld.key,
+                      label: fieldDisplayLabel(fld),
+                    })),
+                ]}
+                onChange={(selected: string) => {
+                  const totalColumn = selected
+                    .startsWith("total:")
+                    ? amountWordsTotalColumns(value)
+                        .find((c) => c.key
+                          === selected.slice(6))
+                    : undefined;
+                  patchPrimary({
+                    spi: { key: "amount-words-vi", version: 1,
+                      properties: {
+                        ...primary.spi?.properties,
+                        field: totalColumn
+                          ? totalColumn.key : selected,
+                        expression: totalColumn
+                          ? amountWordsTotalExpression(
+                              totalColumn)
+                          : undefined,
+                      } },
+                  });
+                }} />
             ), undefined, { id: "amount-words.field",
               changed: !!primary.spi?.properties?.field })}
             {primary.type === "TABLE" && primary.table && (() => {
@@ -6275,8 +6293,7 @@ export default function ReportDesigner({
             {primary.type === "SPI" && (
               <>
                 {propRow(t('reportDesigner.amountWordsField'), (
-                  <Select size="small" className="rd-grow" showSearch
-                    optionFilterProp="label" disabled={locked}
+                  <Select size="small" className="rd-grow" disabled={locked}
                     aria-label={t('reportDesigner.amountWordsField')}
                     value={primary.spi?.properties?.expression
                       ? `total:${String(
@@ -6289,10 +6306,7 @@ export default function ReportDesigner({
                       // PAIRED28-C3 F3: table grand totals
                       // (aggregate over the computed column)
                       // are bindable, not only raw fields.
-                      ...value.bands.flatMap((b) => b.elements)
-                        .flatMap((e) => e.table?.columns ?? [])
-                        .filter((c) => c.footerExpression
-                          ?.function === "SUM")
+                      ...amountWordsTotalColumns(value)
                         .map((c) => ({
                           value: `total:${c.key}`,
                           label: t(
@@ -6325,7 +6339,7 @@ export default function ReportDesigner({
                             field: totalColumn
                               ? totalColumn.key : selected,
                             expression: totalColumn
-                              ? normalizedFooterExpression(
+                              ? amountWordsTotalExpression(
                                   totalColumn)
                               : undefined,
                           },
