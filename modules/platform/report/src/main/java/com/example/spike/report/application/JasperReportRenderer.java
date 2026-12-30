@@ -805,6 +805,17 @@ public final class JasperReportRenderer {
         }
         int byBreaks = pageBreaksPerRow > 0
                 ? rowCount * pageBreaksPerRow : 0;
+        // Robert-3 F5: multi-column detail flows through
+        // columnCount columns per page; ignoring it over-
+        // estimates up to 8x and false-refuses legal reports
+        // with 413. Divide the height bound (lower bound
+        // contract preserved); page breaks stay per-row.
+        int columnCount = page.get("columnCount") instanceof Number n
+                ? Math.max(1, Math.min(8, n.intValue())) : 1;
+        if (columnCount > 1) {
+            byHeight = (int) Math.ceil(
+                    byHeight / (double) columnCount);
+        }
         return Math.max(1, Math.max(byHeight, byBreaks));
     }
 

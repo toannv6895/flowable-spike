@@ -226,7 +226,8 @@ export type ReportDesignerProps = {
    *  absent hides the history button. Read-only: no restore here. */
   onLoadVersions?: () => Promise<{ version: number; status: string }[]>;
   /** Generated JasperReports JRXML for the current definition. */
-  onLoadJrxml?: (def: ReportDefinition) => Promise<string>;
+  onLoadJrxml?: (def: ReportDefinition) => Promise<{
+    jrxml: string; losses: string[] }>;
   /** Admin JRXML import preview only; the designer shows
    *  inventory/loss/findings and applies on explicit confirm. */
   onImportJrxml?: (jrxml: string) => Promise<{
@@ -8858,7 +8859,10 @@ export default function ReportDesigner({
             onClick={() => {
               if (!onLoadJrxml) return;
               setJrxmlBusy(true);
-              onLoadJrxml(value).then(setJrxmlText)
+              onLoadJrxml(value).then((result) => {
+                  setJrxmlText(result.jrxml);
+                  setJrxmlNotes(result.losses);
+                })
                 .catch(() => setJrxmlNotes([
                   t('reportDesigner.jrxmlHint')]))
                 .finally(() => setJrxmlBusy(false));

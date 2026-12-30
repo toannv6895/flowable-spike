@@ -88,6 +88,49 @@ public final class ReportJrxmlService {
             List.of("java.net.URL", "new java.io.File",
                     "System.getenv", "System.getProperty",
                     "Runtime.getRuntime", "ProcessBuilder");
+    // Robert-3 F3: denylist alone leaks reflection/socket/
+    // System.exit/external-image expressions. Allowlist: an
+    // expression (quoted literals stripped) may only reference
+    // $F/$P/$V/$R, numbers, operators and a small pure-function
+    // set our own compiler emits. Anything else is a finding:
+    // "contains expressions not vetted for external execution".
+    private static final java.util.regex.Pattern ALLOWED_EXPRESSION =
+            java.util.regex.Pattern.compile(
+                    "^[\\s\\d.,\"'+\\-*/%()?:<>=!&|\\[\\]]*$"
+                    + "|^(?:[\\s\\d.,\"'+\\-*/%()?:<>=!&|\\[\\]]"
+                    + "|\\$[FPVR]\\{[^}]+\\}"
+                    + "|(?:Math\\.(?:round|abs|min|max|floor|ceil)"
+                    + "|String\\.valueOf|Boolean\\.TRUE"
+                    + "|Boolean\\.FALSE|Boolean\\.valueOf"
+                    + "|new java\\.math\\.BigDecimal"
+                    + "|new java\\.lang\\.(?:Integer|Long|Double"
+                    + "|Boolean|String)"
+                    + "|java\\.math\\.RoundingMode\\.[A-Z_]+"
+                    + "|\\.(?:compareTo|equals|toString|intValue"
+                    + "|longValue|doubleValue|length|isEmpty"
+                    + "|trim|isBlank|toUpperCase|toLowerCase|substring"
+                    + "|contains|startsWith|endsWith|replace"
+                    + "|concat|abs|negate|add|subtract|multiply"
+                    + "|divide|setScale|stripTrailingZeros"
+                    + "|signum|scale|precision|movePointLeft"
+                    + "|movePointRight|getTime|getYear|getMonth"
+                    + "|getDate|getHours|getMinutes|getSeconds)"
+                    + "|null|true|false|instanceof"
+                    + "|java\\.lang\\.(?:String|Number|Boolean"
+                    + "|Integer|Long|Double|Object)"
+                    + "|java\\.math\\.BigDecimal(?:\\.(?:ZERO|ONE|TEN))?"
+                    + "|java\\.util\\.Date"
+                    + "|java\\.sql\\.(?:Date|Timestamp)"
+                    + "|new java\\.util\\.Date"
+                    + "|new java\\.text\\.SimpleDateFormat"
+                    + "|\\.(?:format|parse)"
+                    + "|com\\.example\\.spike\\.report\\.domain\\.ReportMath\\.(?:coalesce|truthy|amountWordsVi|formatNumber|formatDateTime|add|subtract|multiply|divide|round|breakToken|checkboxText|ellipsis|toUtilDate)"
+                    + "|new net\\.sf\\.jasperreports\\.engine\\.data\\.JRMapCollectionDataSource"
+                    + "|ar\\.com\\.fdvs\\.dj\\.domain\\.CustomExpression"
+                    + "|ar\\.com\\.fdvs\\.dj\\.core\\.DJDefaultScriptlet"
+                    + "|java\\.text\\.Format|Number"
+                    + "|\\.(?:get|evaluate|getPreviousValue|getCurrentValue|getFirstValue|getPreviousFields|getCurrentVariables|getCurrentParams|getPreviousValues|getOldValue|getPrevious)"
+                    + "))+$");
     private static final Set<String> FORBIDDEN_ELEMENTS = Set.of(
             "query", "queryString", "scriptlet", "template",
             "import");
@@ -582,6 +625,17 @@ public final class ReportJrxmlService {
                         findings.add("Biểu thức chứa bề mặt bị cấm: "
                                 + marker);
                     }
+                }
+                String stripped = text.replaceAll(
+                        "\"(?:\\\\.|[^\"\\\\])*\"", "\"\"")
+                        .replaceAll("'(?:\\\\.|[^'\\\\])*'",
+                                "''");
+                if (!stripped.isBlank()
+                        && !ALLOWED_EXPRESSION.matcher(
+                                stripped.trim()).matches()) {
+                    findings.add("Biểu thức chứa mã chưa được"
+                            + " kiểm chứng cho thực thi ngoài hệ"
+                            + " thống: " + local + " [" + stripped.trim().substring(0, Math.min(500, stripped.trim().length())) + "]");
                 }
             }
         }

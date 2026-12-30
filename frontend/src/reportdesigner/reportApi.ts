@@ -370,14 +370,37 @@ export function printBlob(blob: Blob): void {
 
 /** Designer JRXML file (embeds definition + schema; server
  *  gates it like every export: dataset EXPORT + ACL + tenant). */
+export type ReportJrxmlExport = {
+  jrxml: string;
+  losses: string[];
+};
+
 export async function exportReportJrxml(
   identity: Identity, definition: ReportDefinition,
-): Promise<string> {
+): Promise<ReportJrxmlExport> {
   const response = await reportFetch(identity, "/jrxml/export", {
     method: "POST",
     body: JSON.stringify({ definition, reportKey: definition.key }),
   });
-  return response.text();
+  // Robert-3: server declares export losses in a header;
+  // surface them in the designer, never drop silently.
+  let losses: string[] = [];
+  const encoded = response.headers.get("X-Report-Jrxml-Losses");
+  if (encoded) {
+    try {
+      const bytes = Uint8Array.from(atob(encoded),
+        (c) => c.charCodeAt(0));
+      const parsed = JSON.parse(
+        new TextDecoder().decode(bytes)) as unknown;
+      if (Array.isArray(parsed)) {
+        losses = parsed.filter(
+          (item): item is string => typeof item === "string");
+      }
+    } catch {
+      losses = [];
+    }
+  }
+  return { jrxml: await response.text(), losses };
 }
 
 export type ReportJrxmlImport = {
