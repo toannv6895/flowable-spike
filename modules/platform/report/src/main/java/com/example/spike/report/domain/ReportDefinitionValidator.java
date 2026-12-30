@@ -27,6 +27,15 @@ public final class ReportDefinitionValidator {
     public static final int MAX_EXPRESSION_DEPTH = 32;
     public static final int MAX_EXPRESSION_NODES = 500;
     public static final int MAX_ROWS_LIMIT = 100_000;
+    /** Table row min-height bounds (mm), one shared source:
+     * contracts/report/report-definition.schema.json
+     * tableRowDef.minHeightMm and the designer panel inputs
+     * (TABLE_ROW_MIN_HEIGHT_*_MM in reportTypes.ts). F3: the
+     * header/group/footer panel once allowed 60 while this
+     * validator and the schema capped at 40, so an authored
+     * 41-60mm row was save-rejected. */
+    public static final double TABLE_ROW_MIN_HEIGHT_MIN_MM = 3;
+    public static final double TABLE_ROW_MIN_HEIGHT_MAX_MM = 40;
     /** Total elements across bands/containers (schema: 500/band). */
     public static final int MAX_ELEMENTS = 1_000;
     /** Geometry ceiling: page sizes are A4/A5/LETTER, so anything
@@ -2869,10 +2878,16 @@ public final class ReportDefinitionValidator {
             if (row.containsKey("minHeightMm")
                     && (!(row.get("minHeightMm") instanceof Number h)
                             || !Double.isFinite(h.doubleValue())
-                            || h.doubleValue() < 3
-                            || h.doubleValue() > 40)) {
+                            || h.doubleValue()
+                                    < TABLE_ROW_MIN_HEIGHT_MIN_MM
+                            || h.doubleValue()
+                                    > TABLE_ROW_MIN_HEIGHT_MAX_MM)) {
                 ctx.error("REPORT_TABLE_PROPS", rowPath + ".minHeightMm",
-                        "Chiều cao hàng tối thiểu phải từ 3 đến 40mm");
+                        "Chiều cao hàng tối thiểu phải từ "
+                                + (int) TABLE_ROW_MIN_HEIGHT_MIN_MM
+                                + " đến "
+                                + (int) TABLE_ROW_MIN_HEIGHT_MAX_MM
+                                + "mm");
             }
             String split = str(row.get("splitPolicy"));
             if (row.containsKey("splitPolicy")

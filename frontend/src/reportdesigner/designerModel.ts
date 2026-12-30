@@ -462,7 +462,13 @@ export function defaultElement(
         }] },
       };
     case "TABLE":
-      return buildTableElement(def, def.dataset.fields.slice(0, 4).map((f) => f.key));
+      // T1 blank-table creation (Bold/Active 1-drag pattern):
+      // a palette click/drag drops an empty table immediately,
+      // never gated on a chosen source or the wizard. Binding
+      // happens afterwards (Data panel source + table wizard
+      // replace, or per-column expression); buildTableElement
+      // stays the wizard/dataset-drop constructor.
+      return buildBlankTableElement(def);
     case "MATRIX": {
       const rowField = textField;
       const colField = def.dataset.fields.find(
@@ -2554,6 +2560,83 @@ export function fitContentToPage(
       : style) };
 }
 
+/** T1: blank table dropped in one drag/click with no source
+ * chosen. Three placeholder columns with empty LITERAL
+ * expressions keep the definition inside the server contract
+ * (1-50 columns, an expression per column) so draft save,
+ * reload and export never break, while no FIELD reference
+ * means the table is static content until the author binds a
+ * source and re-runs the wizard (replace) or binds a column
+ * expression. Widths split the printable width evenly. */
+export const BLANK_TABLE_COLUMN_COUNT = 3;
+
+export function buildBlankTableElement(
+  def: ReportDefinition,
+  columnCount = BLANK_TABLE_COLUMN_COUNT,
+): ReportElement {
+  const printable = printableWidthMm(def);
+  const count = Math.max(1, Math.min(50, Math.floor(columnCount)));
+  const each = Math.floor(printable / count * 10) / 10;
+  const columns: TableColumn[] = Array.from(
+    { length: count }, (_, i) => ({
+      key: `col${i + 1}`,
+      label: modelT("reportDesigner.blankColumnLabel", [i + 1]),
+      width: mm(i === count - 1
+        ? round1(printable - each * (count - 1)) : each),
+      align: "LEFT" as const,
+      expression: { kind: "LITERAL" as const, value: "" },
+      shrinkPriority: 2 as const,
+      flexWeight: 1,
+      cell: { fontSizePt: DEFAULT_TABLE_FONT_PT },
+      headerCell: { fontSizePt: DEFAULT_TABLE_FONT_PT },
+      footerCell: { fontSizePt: DEFAULT_TABLE_FONT_PT },
+    }));
+  return {
+    key: uniqueKey(def, nextKey("table")), type: "TABLE",
+    x: mm(0), y: mm(0),
+    width: mm(printable), height: mm(30),
+    table: {
+      repeatHeader: true, columns,
+      engine: "NATIVE",
+      widthMode: "CONTENT",
+      headerMode: "REPEAT",
+      style: { borderPreset: "GRID", zebra: false,
+        footerSpacingMm: 0 },
+      rowNumber: { enabled: false, scope: "REPORT",
+        label: modelT("reportDesigner.seedRowNumberLabel"),
+        widthMm: 12 },
+    },
+  };
+}
+
+/** A table is blank (unbound) when it has no own dataset or
+ * groups and every column expression is a plain literal with
+ * no footer/group/conditional field dependency. The wizard
+ * opens in replace (bind) mode for a blank table instead of
+ * add-a-second-table mode. */
+export function isBlankTableElement(
+  element: ReportElement | undefined,
+): boolean {
+  if (!element || element.type !== "TABLE" || !element.table) {
+    return false;
+  }
+  const table = element.table;
+  if (table.dataset?.sourceKey
+      || (table.dataset?.fields?.length ?? 0) > 0
+      || (table.groups?.length ?? 0) > 0
+      || table.carryForward?.pageTotal
+      || table.carryForward?.broughtForward) {
+    return false;
+  }
+  return table.columns.length > 0 && table.columns.every(
+    (column) => !column.dynamic
+      && column.expression?.kind === "LITERAL"
+      && !expressionUsesField(column.footerExpression)
+      && !expressionUsesField(column.groupFooterExpression)
+      && !expressionUsesField(
+        column.conditionalStyle?.expression));
+}
+
 export function buildTableElement(
   def: ReportDefinition,
   fieldKeys: string[],
@@ -3796,7 +3879,7 @@ const ENGINE_LABEL_KEYS: Record<TableEngine, ModelMessageKey> = {
  * fail-closed — any field reference, placeholder, group or
  * data-bound element means the report needs a dataset. */
 const LITERAL_DATA_BOUND = new Set([
-  "FIELD", "TABLE", "MATRIX", "CROSSTAB", "CHART", "SPARKLINE",
+  "FIELD", "MATRIX", "CROSSTAB", "CHART", "SPARKLINE",
   "MAP", "SUBREPORT", "SPI",
 ]);
 
@@ -3810,6 +3893,17 @@ function expressionUsesField(
 
 function elementIsLiteral(element: ReportElement): boolean {
   if (LITERAL_DATA_BOUND.has(element.type)) return false;
+  // T1: a blank table (every column a plain literal, no own
+  // dataset/groups) is static content like a text label, so it
+  // saves/publishes/exports without a source; binding any
+  // column to a FIELD brings the dataset gate back.
+  if (element.type === "TABLE") {
+    return isBlankTableElement(element)
+      && !expressionUsesField(element.expression)
+      && !expressionUsesField(element.printWhen)
+      && !expressionUsesField(
+        element.conditionalStyle?.expression);
+  }
   if (expressionUsesField(element.expression)
       || expressionUsesField(element.printWhen)
       || expressionUsesField(element.conditionalStyle?.expression)) {

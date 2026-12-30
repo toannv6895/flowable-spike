@@ -73,7 +73,10 @@ import {
   elementIssueSeverity, groupElements, mmToPt, ptToMm,
   reorderElement, snapMoveBox, snapResizeDelta, ungroupElement,
 } from "./canvasOps";
-import { hyperlinkUrlIssue } from "./reportTypes";
+import {
+  TABLE_ROW_MIN_HEIGHT_MAX_MM, TABLE_ROW_MIN_HEIGHT_MIN_MM,
+  hyperlinkUrlIssue,
+} from "./reportTypes";
 import { TableWizard } from "./TableWizard";
 import { TableSemanticsPanel } from "./TableSemanticsPanel";
 import PagelessViewer from "./PagelessViewer";
@@ -737,10 +740,11 @@ export default function ReportDesigner({
 
   const addToBand = (targetBand: string, type: ElementType,
     fieldKey?: string, opts?: { implicit?: boolean }) => {
-    if (type === "TABLE") {
-      setWizardOpen(true);
-      return;
-    }
+    // T1: TABLE creation is one drag/click to a blank table
+    // (defaultElement TABLE = buildBlankTableElement), never
+    // source-gated and never wizard-gated. The wizard remains
+    // the bind/edit path: table panel columns-and-groups,
+    // double-click / Enter on the table, command palette.
     let element = defaultElement(
       type, value, fieldKey ?? value.dataset.fields[0]?.key);
     // UX28-01: subreport picker at creation — first published
@@ -3881,7 +3885,8 @@ export default function ReportDesigner({
                           {!locked && (
                             <span className="rd-inline">
                               <Button size="small"
-                                onClick={() => setWizardOpen(true)}>
+                                onClick={() => addToBand(
+                                  band.key, "TABLE")}>
                                 {t('reportDesigner.addTable')}
                               </Button>
                               {!value.dataset.sourceKey && (
@@ -5337,7 +5342,9 @@ export default function ReportDesigner({
                   title={t("reportTable.row")}>
                 {propRow(t("reportTable.rowMinHeight"), (
                   <InputNumber size="small" className="rd-grow"
-                    min={3} max={40} step={1} disabled={locked}
+                    min={TABLE_ROW_MIN_HEIGHT_MIN_MM}
+                    max={TABLE_ROW_MIN_HEIGHT_MAX_MM}
+                    step={1} disabled={locked}
                     aria-label={t("reportTable.rowMinHeight")}
                     value={primary.table.rows?.detail?.minHeightMm}
                     placeholder={t("reportTable.auto")} addonAfter="mm"
@@ -6080,7 +6087,9 @@ export default function ReportDesigner({
                 ] as const).map(([rowKey, labelKey]) => propRow(
                   t(labelKey), (
                   <InputNumber size="small" className="rd-grow"
-                    min={3} max={60} step={1} disabled={locked}
+                    min={TABLE_ROW_MIN_HEIGHT_MIN_MM}
+                    max={TABLE_ROW_MIN_HEIGHT_MAX_MM}
+                    step={1} disabled={locked}
                     aria-label={t(labelKey)}
                     value={primary.table!.rows?.[rowKey]?.minHeightMm}
                     placeholder={t("reportTable.auto")} addonAfter="mm"
@@ -7785,7 +7794,7 @@ export default function ReportDesigner({
           </Button>
           <Button size="small" disabled={locked}
             icon={<TableOutlined aria-hidden />}
-            onClick={() => setWizardOpen(true)}>
+            onClick={() => addToBand(selectedBand.key, "TABLE")}>
             {t('reportDesigner.table')}
           </Button>
           {selectedBand.type !== "DETAIL" && (

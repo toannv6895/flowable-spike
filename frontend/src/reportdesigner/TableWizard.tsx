@@ -8,7 +8,8 @@ import {
 } from "@ant-design/icons";
 import {
   AGGREGATES, AGGREGATE_LABEL, applyTableWizard,
-  businessFieldLabel, payrollWizardPreset, wizardDefaultColumns,
+  businessFieldLabel, isBlankTableElement, payrollWizardPreset,
+  wizardDefaultColumns,
   type Aggregate, type ElementRef, type TableWizardConfig,
   type TotalSpec,
 } from "./designerModel";
@@ -57,8 +58,12 @@ export function TableWizard({ open, def, onCancel, onOk,
   const [mode, setMode] = useState<"add" | "replace">("replace");
   const [sourceKey, setSourceKey] = useState<string>("");
   const [ownFields, setOwnFields] = useState<DatasetField[]>([]);
-  const hasTable = def.bands.find((b) => b.type === "DETAIL")
-    ?.elements.some((e) => e.type === "TABLE") ?? false;
+  const existingTable = def.bands.find((b) => b.type === "DETAIL")
+    ?.elements.find((e) => e.type === "TABLE");
+  const hasTable = existingTable != null;
+  // T1: a blank (unbound) table binds through this wizard in
+  // replace mode; only a bound table defaults to add-another.
+  const blankTable = isBlankTableElement(existingTable);
   const fields = mode === "add" ? ownFields
     : [...def.dataset.fields,
         ...(def.dataset.detail?.fields ?? [])];
@@ -70,12 +75,24 @@ export function TableWizard({ open, def, onCancel, onOk,
     setStep(0);
     const existing = def.bands.find((b) => b.type === "DETAIL")
       ?.elements.find((e) => e.type === "TABLE");
-    setMode(existing ? "add" : "replace");
+    setMode(existing && !isBlankTableElement(existing)
+      ? "add" : "replace");
     setSourceKey(def.dataset.sourceKey);
     setOwnFields(def.dataset.fields);
     setShowSystem(false);
-    const initialColumns = existing?.table?.columns.map((c) => c.key)
-      ?? wizardDefaultColumns([...def.dataset.fields,
+    // Blank placeholder keys (col1..) are not dataset fields:
+    // seeding the wizard with them left Next enabled and
+    // finish a silent no-op. Seed from the bound source.
+    const knownKeys = new Set([...def.dataset.fields,
+      ...(def.dataset.detail?.fields ?? [])].map((f) => f.key));
+    const existingColumns = existing
+        && !isBlankTableElement(existing)
+      ? existing.table?.columns.map((c) => c.key)
+          .filter((key) => knownKeys.has(key)) ?? []
+      : [];
+    const initialColumns = existingColumns.length > 0
+      ? existingColumns
+      : wizardDefaultColumns([...def.dataset.fields,
           ...(def.dataset.detail?.fields ?? [])]).columns;
     setColumns(initialColumns);
     setGroups((def.groups ?? []).map((g) => g.field));
@@ -221,7 +238,7 @@ export function TableWizard({ open, def, onCancel, onOk,
             onClick={finish}>
             {mode === "add"
               ? t('reportPanels.tableAdd')
-              : hasTable
+              : hasTable && !blankTable
                 ? t('reportPanels.tableReplace')
                 : t('reportPanels.tableCreate')}
           </Button>
@@ -256,7 +273,7 @@ export function TableWizard({ open, def, onCancel, onOk,
           )}
         </div>
       )}
-      {hasTable && mode === "replace" && (
+      {hasTable && !blankTable && mode === "replace" && (
         <p role="alert" className="rd-muted">
           {t('reportPanels.tableReplaceWarning')}
         </p>
