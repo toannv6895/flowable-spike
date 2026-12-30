@@ -643,13 +643,23 @@ export function defaultElement(
         height: mm(6), pageNumber: { mode: "CURRENT_TOTAL" } };
     case "PAGE_BREAK":
       return { ...base, width: mm(width), height: mm(4) };
-    case "TOC":
+    case "TOC": {
+      // F C6: default entries anchor to the first element of
+      // TITLE/DETAIL/SUMMARY so page numbers print without
+      // manual anchor picking.
+      const anchorOf = (type: string) => def.bands
+        .find((band) => band.type === type)
+        ?.elements[0]?.key;
       return { ...base, width: w(150), height: mm(48),
         toc: { maxLevel: 3, entries: [
-          { label: modelT("reportDesigner.overview"), level: 1 },
-          { label: modelT("reportDesigner.detail"), level: 1 },
-          { label: modelT("reportDesigner.summary"), level: 1 },
+          { label: modelT("reportDesigner.overview"), level: 1,
+            anchorKey: anchorOf("TITLE") },
+          { label: modelT("reportDesigner.detail"), level: 1,
+            anchorKey: anchorOf("DETAIL") },
+          { label: modelT("reportDesigner.summary"), level: 1,
+            anchorKey: anchorOf("SUMMARY") },
         ] } };
+    }
     case "SUBREPORT":
       // ELE-05: explicit placeholder flag, no fake report key.
       // The old seeded "bao-cao-con" key made preview/export of
