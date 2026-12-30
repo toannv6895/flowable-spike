@@ -2431,6 +2431,90 @@ public final class ReportDefinitionValidator {
                 }
             }
         }
+        // T2 interactive table (Pageless/runtime): authored
+        // filter/toggle/sortable/freeze + initial sort. Print
+        // ignores it; unknown keys fail closed like carry.
+        Map<String, Object> interactive =
+                map(table.get("interactive"));
+        if (interactive != null && !interactive.isEmpty()) {
+            String interactivePath =
+                    path + ".table.interactive";
+            for (String prop : interactive.keySet()) {
+                if (!Set.of("filter", "toggleGroups", "sortable",
+                        "freezeHeader", "freezeColumns", "sort")
+                        .contains(prop)) {
+                    ctx.error("REPORT_TABLE_INTERACTIVE",
+                            interactivePath + "." + prop,
+                            "Thuộc tính tương tác bảng không hỗ trợ");
+                }
+            }
+            for (String flag : List.of("filter", "toggleGroups",
+                    "sortable", "freezeHeader")) {
+                if (interactive.containsKey(flag)
+                        && !(interactive.get(flag)
+                                instanceof Boolean)) {
+                    ctx.error("REPORT_TABLE_INTERACTIVE",
+                            interactivePath + "." + flag,
+                            "Thuộc tính tương tác bảng phải là đúng/sai");
+                }
+            }
+            Object freeze = interactive.get("freezeColumns");
+            if (freeze != null && (!(freeze instanceof Number)
+                    || ((Number) freeze).doubleValue()
+                            != Math.floor(
+                                    ((Number) freeze)
+                                            .doubleValue())
+                    || ((Number) freeze).intValue() < 0
+                    || ((Number) freeze).intValue() > 5)) {
+                ctx.error("REPORT_TABLE_INTERACTIVE",
+                        interactivePath + ".freezeColumns",
+                        "Số cột cố định chỉ nhận 0 đến 5");
+            }
+            List<Object> sortKeys = rawList(
+                    interactive.get("sort")) == null ? List.of()
+                    : new ArrayList<>(rawList(
+                            interactive.get("sort")));
+            if (interactive.containsKey("sort")
+                    && rawList(interactive.get("sort")) == null) {
+                ctx.error("REPORT_TABLE_INTERACTIVE",
+                        interactivePath + ".sort",
+                        "Sắp xếp mặc định phải là danh sách");
+            }
+            if (sortKeys.size() > 3) {
+                ctx.error("REPORT_TABLE_INTERACTIVE",
+                        interactivePath + ".sort",
+                        "Sắp xếp mặc định tối đa 3 trường");
+            }
+            java.util.Set<String> columnRefs =
+                    new java.util.HashSet<>();
+            for (Map<String, Object> column : columns) {
+                String ref = str(map(column.get("expression"))
+                        .get("ref"));
+                if (ref != null) {
+                    columnRefs.add(ref);
+                }
+            }
+            for (Object rawKey : sortKeys) {
+                Map<String, Object> key = map(rawKey);
+                String field = key == null ? null
+                        : str(key.get("field"));
+                String direction = key == null ? null
+                        : str(key.get("direction"));
+                if (field == null || (!columnRefs.contains(field)
+                        && !ctx.fieldTypes.containsKey(field))) {
+                    ctx.error("REPORT_TABLE_INTERACTIVE",
+                            interactivePath + ".sort",
+                            "Trường sắp xếp mặc định không thuộc bảng: "
+                                    + field);
+                }
+                if (!Set.of("ASC", "DESC").contains(
+                        String.valueOf(direction))) {
+                    ctx.error("REPORT_TABLE_INTERACTIVE",
+                            interactivePath + ".sort",
+                            "Chiều sắp xếp chỉ nhận tăng hoặc giảm");
+                }
+            }
+        }
         // Token policy + conditional style per column.
         for (Map<String, Object> column : columns) {
             String columnPath = path + ".table.columns."
@@ -2495,7 +2579,7 @@ public final class ReportDefinitionValidator {
                         "rowNumber", "footerMode", "footerLabel",
                         "groupFooterLabel", "emptyDetailRow", "rows",
                         "widthMode", "engine", "dataset", "groups",
-                        "carryForward"),
+                        "carryForward", "interactive"),
                 path + ".table", "REPORT_TABLE_PROPS");
         if (table.containsKey("footerMode")
                 && !Set.of("SUMMARY", "PAGE", "NONE")

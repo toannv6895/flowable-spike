@@ -127,7 +127,7 @@ describe("pageless CSS wrap/sticky", () => {
   it("header sticky, vùng cuộn focus được, rowindex cho window", () => {
     expect(css).toContain("position: sticky; top: 0; z-index: 3");
     expect(viewer).toContain("reportPanels.pagelessRegionLabel");
-    expect(viewer).toContain("aria-rowcount={totalRows}");
+    expect(viewer).toContain("aria-rowcount={tTotalRows}");
     expect(viewer).toContain("aria-rowindex={rowIndex + 1}");
     expect(viewer).toContain("data-spacer");
   });
@@ -194,7 +194,7 @@ describe("pageless perf QA 2026-12-25", () => {
     expect(viewer).toContain("t('reportPanels.pagelessRetry'");
     expect(viewer).not.toContain(
       "nextCursor: null,\n        notice: \"Không tải thêm");
-    expect(viewer).toContain("hasFooter && (totalRows > 0 || real)");
+    expect(viewer).toContain("hasFooter && (tTotalRows > 0 || real)");
   });
 });
 
