@@ -440,6 +440,71 @@ class ReportPagelessFeedTest {
                 page.totals().get("amount"));
     }
 
+    /** T2 per-table filter/sort: querying one table resolves
+     * its own scoped feed; the report-level page is untouched,
+     * totals follow the table filter, masked stays masked. */
+    @Test
+    void perTableQueryFiltersAndSortsOnlyThatTable() {
+        var service = service(new ArrayList<>(), new ArrayList<>(),
+                -1);
+        Map<String, Object> def = definition();
+        @SuppressWarnings("unchecked")
+        Map<String, Object> band = (Map<String, Object>)
+                ((List<Object>) def.get("bands")).get(0);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> element = (Map<String, Object>)
+                ((List<Object>) band.get("elements")).get(0);
+        Map<String, Object> table = new LinkedHashMap<>(
+                (Map<String, Object>) element.get("table"));
+        table.put("interactive", Map.of(
+                "filter", true, "toggleGroups", true,
+                "freezeHeader", true, "freezeColumns", 1,
+                "sort", List.of(Map.of("field", "amount",
+                        "direction", "DESC"))));
+        element.put("table", table);
+
+        var result = service.pagelessRows("tenant-a", "user-a",
+                Set.of(), def, Map.of(),
+                request(null, 100, null, List.of(), null, null,
+                        true),
+                null,
+                Map.of("tbl", new ReportRenderService.TableQuery(
+                        "Đối tác", "amount", "DESC")));
+        assertEquals(5, result.page().totalCount());
+        var tablePage = result.tableRows().get("tbl");
+        assertTrue(tablePage != null);
+        assertEquals(1, tablePage.totalCount());
+        assertEquals("HD-4",
+                tablePage.rows().get(0).get("businessKey"));
+        assertEquals(new BigDecimal("4000"),
+                tablePage.totals().get("amount"));
+        assertNull(tablePage.rows().get(0).get("salary"));
+
+        var sorted = service.pagelessRows("tenant-a", "user-a",
+                Set.of(), def, Map.of(),
+                request(null, 100, null, List.of(), null, null,
+                        true),
+                null,
+                Map.of("tbl", new ReportRenderService.TableQuery(
+                        null, "amount", "DESC")));
+        assertEquals(List.of("HD-5", "HD-4", "HD-3", "HD-2",
+                "HD-1"), sorted.tableRows().get("tbl").rows()
+                .stream().map(r -> r.get("businessKey")).toList());
+        assertEquals(List.of("HD-1", "HD-2", "HD-3", "HD-4",
+                "HD-5"), sorted.page().rows().stream()
+                .map(r -> r.get("businessKey")).toList());
+
+        // Invalid authored interactive fails validation closed.
+        table.put("interactive", Map.of("freezeColumns", 9));
+        var refused = assertThrows(
+                ReportRenderService.RenderRefused.class,
+                () -> service.pagelessRows("tenant-a", "user-a",
+                        Set.of(), def, Map.of(),
+                        request(null, 100, null, List.of(), null,
+                                null, true)));
+        assertEquals(400, refused.status());
+    }
+
     @Test
     void totalsTruncatedBeyondScanCapNotPartial() {
         var service = service(new ArrayList<>(), new ArrayList<>(),

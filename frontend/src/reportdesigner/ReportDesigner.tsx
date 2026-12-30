@@ -5333,6 +5333,92 @@ export default function ReportDesigner({
                       patchTable({ engine })} />
                 ))}
                 </PropSection>
+                <PropSection id="table-interactive" sub
+                  searching={searching} query={propQuery} mode={propMode}
+                  title={t("reportTable.interactive")}>
+                {switchRow(t("reportTable.interactiveFilter"),
+                  primary.table.interactive?.filter !== false,
+                  (filter) => patchTable({ interactive: {
+                    ...primary.table!.interactive, filter } }))}
+                {switchRow(t("reportTable.interactiveToggle"),
+                  primary.table.interactive?.toggleGroups !== false,
+                  (toggleGroups) => patchTable({ interactive: {
+                    ...primary.table!.interactive,
+                    toggleGroups } }))}
+                {switchRow(t("reportTable.interactiveSortable"),
+                  primary.table.interactive?.sortable !== false,
+                  (sortable) => patchTable({ interactive: {
+                    ...primary.table!.interactive, sortable } }))}
+                {switchRow(t("reportTable.interactiveFreezeHeader"),
+                  primary.table.interactive?.freezeHeader !== false,
+                  (freezeHeader) => patchTable({ interactive: {
+                    ...primary.table!.interactive,
+                    freezeHeader } }))}
+                {propRow(t("reportTable.interactiveFreezeColumns"), (
+                  <InputNumber size="small" className="rd-grow"
+                    min={0} max={5} step={1} disabled={locked}
+                    aria-label={t(
+                      "reportTable.interactiveFreezeColumns")}
+                    value={primary.table.interactive
+                      ?.freezeColumns ?? 0}
+                    onChange={(v) => patchTable({ interactive: {
+                      ...primary.table!.interactive,
+                      freezeColumns: v ?? 0 } })} />
+                ))}
+                {propRow(t("reportTable.interactiveSortField"), (
+                  <Select size="small" className="rd-grow"
+                    disabled={locked}
+                    aria-label={t(
+                      "reportTable.interactiveSortField")}
+                    value={primary.table.interactive?.sort?.[0]
+                      ?.field ?? ""}
+                    options={[
+                      { value: "",
+                        label: t("reportTable.interactiveSortNone") },
+                      ...primary.table.columns
+                        .filter((column) =>
+                          column.expression.kind === "FIELD"
+                          && column.expression.ref)
+                        .map((column) => ({
+                          value: column.expression.ref!,
+                          label: column.label,
+                        })),
+                    ]}
+                    onChange={(field) => patchTable({
+                      interactive: {
+                        ...primary.table!.interactive,
+                        sort: field ? [{
+                          field,
+                          direction: primary.table!.interactive
+                            ?.sort?.[0]?.direction ?? "ASC",
+                        }] : undefined,
+                      } })} />
+                ))}
+                {primary.table.interactive?.sort?.[0] && propRow(
+                  t("reportTable.interactiveSortDirection"), (
+                  <Select size="small" className="rd-grow"
+                    disabled={locked}
+                    aria-label={t(
+                      "reportTable.interactiveSortDirection")}
+                    value={primary.table.interactive.sort[0]
+                      .direction}
+                    options={[
+                      { value: "ASC",
+                        label: t("reportTable.sortAsc") },
+                      { value: "DESC",
+                        label: t("reportTable.sortDesc") },
+                    ]}
+                    onChange={(direction) => patchTable({
+                      interactive: {
+                        ...primary.table!.interactive,
+                        sort: [{
+                          field: primary.table!.interactive!
+                            .sort![0].field,
+                          direction,
+                        }],
+                      } })} />
+                ))}
+                </PropSection>
                 <PropSection id="table-rows" sub searching={searching} query={propQuery} mode={propMode}
                   title={t("reportTable.row")}>
                 {propRow(t("reportTable.rowMinHeight"), (

@@ -71,6 +71,7 @@ export const PROP_SECTIONS: PropSectionDef[] = [
   { id: "table-style", tier: "advanced", defaultOpen: false, contexts: ["table"] },
   { id: "table-structure", tier: "basic", defaultOpen: false, contexts: ["table"] },
   { id: "table-rows", tier: "advanced", defaultOpen: false, contexts: ["table"] },
+  { id: "table-interactive", tier: "advanced", defaultOpen: false, contexts: ["table"] },
   // Table levels are sections in the same model (UX28-14):
   // Bảng/Cột/Đầu·chân accordion, one open at a time, instead of
   // the old segmented switch. Column picker and header rows sit
@@ -137,6 +138,7 @@ export const PROPERTY_OWNERS: { key: string; owner: string }[] = [
   { key: "report.permissions", owner: "permissions" },
   { key: "table.columnsAndGroups", owner: "table-level-table" },
   { key: "table.addTotal", owner: "table-level-table" },
+  { key: "table.interactive", owner: "table-interactive" },
   { key: "element.printWhen", owner: "advanced" },
   { key: "image.sizing", owner: "content" },
   { key: "image.keepRatio", owner: "content" },

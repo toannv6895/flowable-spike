@@ -204,6 +204,13 @@ export type PagelessFeedRequest = {
   search?: string;
   sort?: { field: string; direction: "ASC" | "DESC" } | null;
   includeTotals?: boolean;
+  /** T2 per-table runtime query by element key: that table's
+   * own filter text and sort (grouped sort stays inside the
+   * group server-side). The answer lands in tableRows[key]. */
+  tableQueries?: Record<string, {
+    search?: string;
+    sort?: { field: string; direction: "ASC" | "DESC" } | null;
+  }>;
 };
 
 export type PagelessFeedPage = {

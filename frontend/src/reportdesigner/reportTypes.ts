@@ -576,8 +576,32 @@ export type TableFooterLabel = {
   align?: "LEFT" | "CENTER" | "RIGHT" | "JUSTIFY";
 };
 
+/** Authored initial sort for the interactive (Pageless) table;
+ * the viewer can re-sort by clicking a header. */
+export type TableSortKey = {
+  field: string;
+  direction: "ASC" | "DESC";
+};
+
+/** T2 interactive table (Pageless/runtime only; print ignores
+ * it): per-table filter box, group toggle/drill, header sort
+ * (inside groups when grouped) and frozen header/columns.
+ * Absent = filter/toggle/sortable/freezeHeader on, no frozen
+ * columns, no authored sort. */
+export type TableInteractive = {
+  filter?: boolean;
+  toggleGroups?: boolean;
+  sortable?: boolean;
+  freezeHeader?: boolean;
+  /** Leading leaf columns kept visible while scrolling
+   * sideways in Pageless (0-5). */
+  freezeColumns?: number;
+  sort?: TableSortKey[];
+};
+
 export type TableProps = {
   columns: TableColumn[];
+  interactive?: TableInteractive;
   repeatHeader: boolean;
   /** CONTENT (default): widths redistribute by measured data;
    *  AUTHORED: canvas widths print as authored. */
