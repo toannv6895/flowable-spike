@@ -9575,7 +9575,7 @@ function AddTotalModal({ open, def, bandKey, tableKey, onCancel,
             aria-label={t('reportDesigner.scope')}
             onChange={(v) => setScope(v as "GROUP" | "GRAND")}
             options={[
-              { value: "GROUP", label: t('reportDesigner.groupSubtotal'),
+              { value: "GROUP", label: t('reportDesigner.groupSubtotalScope'),
                 disabled: (def.groups ?? []).length === 0 },
               { value: "GRAND", label: t('reportDesigner.grandTotalScope') },
             ]} />

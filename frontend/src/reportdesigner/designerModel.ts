@@ -4478,6 +4478,17 @@ export function validateLocal(
               message: diagnostic.message });
           }
         }
+        // Header wrap is legal but breaks tokens at print/OCR on
+        // narrow columns (G2 02/06/07): warn, never block save.
+        const wrappedHeaders = layout.leaves
+          .filter((leaf) => leaf.headerWrap && leaf.headerLines > 1)
+          .map((leaf) => leaf.column.label);
+        if (wrappedHeaders.length > 0) {
+          issues.push({ code: "TABLE_HEADER_WRAP",
+            severity: "warning", ...at, property: "table",
+            message: modelT("reportDesigner.validateHeaderWrap",
+              [wrappedHeaders.join(", ")]) });
+        }
         if (element.table?.overflowPolicy === "SPLIT_HORIZONTAL"
           && layout.pages.length > 1) {
           issues.push({ code: "TABLE_SPLIT", severity: "error", ...at,
