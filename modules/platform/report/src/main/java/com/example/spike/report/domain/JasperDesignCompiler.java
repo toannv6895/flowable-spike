@@ -1203,6 +1203,12 @@ public final class JasperDesignCompiler {
             jr.setPrintWhenExpression(expression(
                     compilePrintWhen(map(band.get("printWhen")))));
         }
+        // F C4: an empty DETAIL band (chart-only report, chart in
+        // SUMMARY) must not print a blank page per data row.
+        if ("DETAIL".equals(str(band.get("type")))
+                && list(band.get("elements")).isEmpty()) {
+            jr.setPrintWhenExpression(expression("Boolean.FALSE"));
+        }
         if (detailWithTableBand && hideEmptyDetailRow(ctx, band)) {
             String notEmpty = "$F{__detailEmpty} == null"
                     + " || !Boolean.TRUE.equals($F{__detailEmpty})";
