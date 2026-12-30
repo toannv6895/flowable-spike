@@ -210,7 +210,8 @@ class ReportRenderServiceTest {
     void previewWithExportResolvesRealRowsAndAuditsHash()
             throws Exception {
         var store = new StubRecordStore(oneRow());
-        var service = new ReportRenderService(store, auditTrail());
+        var service = new ReportRenderService(store, auditTrail(), null,
+                new FakePolicyStore());
         var result = service.render("tenant-a", "user-a",
                 Set.of("access-design"), definition("RECORD_TYPE"),
                 Map.of(), JasperReportRenderer.Format.XLSX,
@@ -236,7 +237,8 @@ class ReportRenderServiceTest {
             throws Exception {
         var store = new StubRecordStore(oneRow(),
                 List.of("READ"));
-        var service = new ReportRenderService(store, auditTrail());
+        var service = new ReportRenderService(store, auditTrail(), null,
+                new FakePolicyStore());
         var result = service.render("tenant-a", "user-a",
                 Set.of("access-design"), definition("RECORD_TYPE"),
                 Map.of(), JasperReportRenderer.Format.XLSX,
@@ -255,7 +257,7 @@ class ReportRenderServiceTest {
         var service = new ReportRenderService(
                 new StubRecordStore(
                         new RecordPage(List.of(), null, 0)),
-                auditTrail());
+                auditTrail(), null, new FakePolicyStore());
         var refused = assertThrows(
                 ReportRenderService.RenderRefused.class, () ->
                         service.render("tenant-a", "user-a",
@@ -264,9 +266,9 @@ class ReportRenderServiceTest {
                                 Map.of(),
                                 JasperReportRenderer.Format.PDF,
                                 "preview"));
-        assertEquals(ReportRenderService.Kind.DENIED,
+        assertEquals(ReportRenderService.Kind.INVALID,
                 refused.kind());
-        assertEquals("DENIED", auditEvents.get(0).outcome());
+        assertEquals("INVALID", auditEvents.get(0).outcome());
         assertEquals("REPORT", auditEvents.get(0).category());
     }
 
@@ -275,7 +277,7 @@ class ReportRenderServiceTest {
         var page = new RecordPage(List.of(), null, 0);
         var readOnly = new ReportRenderService(
                 new StubRecordStore(page, List.of("READ")),
-                auditTrail());
+                auditTrail(), null, new FakePolicyStore());
         var refused = assertThrows(
                 ReportRenderService.RenderRefused.class, () ->
                         readOnly.render("tenant-a", "user-a",
@@ -289,7 +291,7 @@ class ReportRenderServiceTest {
         var exporter = new ReportRenderService(
                 new StubRecordStore(page,
                         List.of("READ", "EXPORT")),
-                auditTrail());
+                auditTrail(), null, new FakePolicyStore());
         var result = exporter.render("tenant-a", "user-a",
                 Set.of(), definition("RECORD_TYPE"), Map.of(),
                 JasperReportRenderer.Format.PDF, "export");
@@ -303,7 +305,7 @@ class ReportRenderServiceTest {
         var service = new ReportRenderService(
                 new StubRecordStore(
                         new RecordPage(List.of(), null, 0)),
-                auditTrail());
+                auditTrail(), null, new FakePolicyStore());
         var refused = assertThrows(
                 ReportRenderService.RenderRefused.class, () ->
                         service.render("tenant-a", "user-a",
@@ -330,7 +332,8 @@ class ReportRenderServiceTest {
                         "filter", Map.of("field", "salary",
                                 "op", "GTE"))));
         var store = new StubRecordStore(oneRow());
-        var service = new ReportRenderService(store, auditTrail());
+        var service = new ReportRenderService(store, auditTrail(), null,
+                new FakePolicyStore());
         service.render("tenant-a", "user-a", Set.of(), def,
                 Map.of("customerName", "CongTy"),
                 JasperReportRenderer.Format.PDF, "export");
@@ -368,7 +371,8 @@ class ReportRenderServiceTest {
                         null,
                         List.of(field("customer", false, null)),
                         List.of(), null, null, Map.of()));
-        var service = new ReportRenderService(store, auditTrail());
+        var service = new ReportRenderService(store, auditTrail(), null,
+                new FakePolicyStore());
         var result = service.render("tenant-a", "user-a",
                 Set.of(), definition("RECORD_TYPE"), Map.of(),
                 JasperReportRenderer.Format.XLSX, "export");
@@ -428,7 +432,7 @@ class ReportRenderServiceTest {
     void auditFailureRefusesRealExport() {
         auditFails = true;
         var service = new ReportRenderService(
-                new StubRecordStore(oneRow()), auditTrail());
+                new StubRecordStore(oneRow()), auditTrail(), null, new FakePolicyStore());
         var refused = assertThrows(
                 ReportRenderService.RenderRefused.class, () ->
                         service.render("tenant-a", "user-a",
@@ -490,7 +494,7 @@ class ReportRenderServiceTest {
     void samplePreviewWithoutSourceRendersButRealPreviewRefused() {
         var service = new ReportRenderService(
                 new StubRecordStore(new RecordPage(List.of(), null, 0)),
-                auditTrail());
+                auditTrail(), null, new FakePolicyStore());
         Map<String, Object> draft = definition("RECORD_TYPE");
         @SuppressWarnings("unchecked")
         Map<String, Object> dataset =

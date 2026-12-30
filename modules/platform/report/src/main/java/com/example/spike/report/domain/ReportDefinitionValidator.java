@@ -782,6 +782,19 @@ public final class ReportDefinitionValidator {
         if (!in(SOURCE_TYPES, str(dataset.get("sourceType")))) {
             ctx.error("REPORT_DATASET_SOURCE", "$.dataset.sourceType",
                     "Loại nguồn dữ liệu không thuộc danh sách cho phép");
+        } else if (!ctx.draftSample
+                && Set.of("GRID_VIEW", "SAVED_QUERY", "DATA_OBJECT")
+                        .contains(str(dataset.get("sourceType")))) {
+            // Robert-3 F4: these types validate/save but the
+            // resolver refuses them (no tenant/RBAC/ABAC +
+            // EXPORT resolver yet). Fail closed at validate
+            // with the reason instead of a dead declaration
+            // that only fails at render. Draft sample preview
+            // stays allowed for layout work.
+            ctx.error("REPORT_DATASET_SOURCE_UNWIRED",
+                    "$.dataset.sourceType",
+                    "Loại nguồn dữ liệu này chưa được nối an toàn;"
+                            + " hiện hỗ trợ Loại bản ghi");
         }
         String sourceKey = str(dataset.get("sourceKey"));
         // Paired C5 F-C5-2: a literal-only report (static text /
@@ -954,6 +967,21 @@ public final class ReportDefinitionValidator {
                             "$.dataset.secondaryDatasets." + prop,
                             "Thuộc tính dataset phụ không thuộc danh sách cho phép");
                 }
+            }
+            String secondaryType = str(secondary.get("sourceType"));
+            if (secondaryType != null
+                    && !secondaryType.isBlank()
+                    && (!SOURCE_TYPES.contains(secondaryType)
+                            || (!ctx.draftSample
+                                    && Set.of("GRID_VIEW",
+                                            "SAVED_QUERY",
+                                            "DATA_OBJECT")
+                                            .contains(
+                                                    secondaryType)))) {
+                ctx.error("REPORT_DATASET_SOURCE_UNWIRED",
+                        "$.dataset.secondaryDatasets.sourceType",
+                        "Loại nguồn dữ liệu phụ chưa được nối an"
+                                + " toàn; hiện hỗ trợ Loại bản ghi");
             }
             if (str(secondary.get("sourceKey")) == null
                     || str(secondary.get("sourceKey")).isBlank()) {
@@ -2235,6 +2263,15 @@ public final class ReportDefinitionValidator {
                 ctx.error("REPORT_DATASET_SOURCE",
                         dsPath + ".sourceType",
                         "Loại nguồn dữ liệu của bảng không thuộc danh sách cho phép");
+            } else if (!ctx.draftSample
+                    && Set.of("GRID_VIEW", "SAVED_QUERY",
+                            "DATA_OBJECT").contains(
+                                    str(ownDataset
+                                            .get("sourceType")))) {
+                ctx.error("REPORT_DATASET_SOURCE_UNWIRED",
+                        dsPath + ".sourceType",
+                        "Loại nguồn dữ liệu của bảng chưa được nối"
+                                + " an toàn; hiện hỗ trợ Loại bản ghi");
             }
             String sourceKey = str(ownDataset.get("sourceKey"));
             if ((!ctx.draftSample

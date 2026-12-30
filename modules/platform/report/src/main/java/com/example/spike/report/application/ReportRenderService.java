@@ -317,7 +317,8 @@ public class ReportRenderService {
 
     /** JRXML design file leaving the system (QASEC-01). */
     public record JrxmlExport(String jrxml, String contentHash,
-                              String engine, String reportKey) {
+                              String engine, String reportKey,
+                              java.util.List<String> losses) {
     }
 
     /**
@@ -419,7 +420,8 @@ public class ReportRenderService {
                         Kind.ERROR);
             }
             return new JrxmlExport(result.jrxml(),
-                    result.contentHash(), result.engine(), reportKey);
+                    result.contentHash(), result.engine(), reportKey,
+                    result.losses());
         } catch (RenderRefused refused) {
             auditJrxml(tenant, user, reportKey, "jrxml.export", null,
                     null, 0, refused.kind().name());
@@ -1244,7 +1246,17 @@ public class ReportRenderService {
                               String action) {
         ReportPolicyStore store = policyStore();
         if (store == null) {
-            return "unavailable";
+            // Robert-3 F1: ACL must never silently vanish when
+            // the policy store is absent (dev/H2). Real-data
+            // egress/view fails closed; only synthetic sample
+            // preview (no stored/real rows) may proceed.
+            if ("preview.sample".equals(action)) {
+                return "unavailable";
+            }
+            throw new RenderRefused(
+                    "Phân quyền báo cáo chưa sẵn sàng;"
+                            + " không thể kiểm tra quyền truy cập",
+                    Kind.DENIED);
         }
         List<ReportAclPolicy.Entry> entries =
                 store.aclEntries(tenant, reportKey);

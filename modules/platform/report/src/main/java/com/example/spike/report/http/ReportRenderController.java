@@ -130,6 +130,22 @@ public class ReportRenderController {
                 true);
     }
 
+    private static String lossesJson(
+            java.util.List<String> losses) {
+        StringBuilder json = new StringBuilder("[");
+        for (int i = 0; i < losses.size(); i++) {
+            if (i > 0) {
+                json.append(',');
+            }
+            json.append('"').append(losses.get(i)
+                    .replace("\\", "\\\\")
+                    .replace("\"", "\\\"")
+                    .replace("\n", "\\n")
+                    .replace("\r", "\\r")).append('"');
+        }
+        return json.append(']').toString();
+    }
+
     /**
      * Designer JRXML file. The file embeds the canonical
      * definition + dataset schema, so it is gated exactly like
@@ -169,6 +185,17 @@ public class ReportRenderController {
                                 .filename(fileName).build().toString())
                 .header("X-Report-Table-Engine", result.engine())
                 .header("X-Report-Hash", result.contentHash())
+                // Robert-3 F2: export losses must reach the
+                // caller, never dropped at the HTTP boundary.
+                // Base64 UTF-8 JSON array (header-safe VI text).
+                .header("X-Report-Jrxml-Losses-Count",
+                        String.valueOf(result.losses().size()))
+                .header("X-Report-Jrxml-Losses",
+                        java.util.Base64.getEncoder().encodeToString(
+                                lossesJson(result.losses())
+                                        .getBytes(java.nio.charset
+                                                .StandardCharsets
+                                                .UTF_8)))
                 .body(result.jrxml().getBytes(
                         java.nio.charset.StandardCharsets.UTF_8));
     }
