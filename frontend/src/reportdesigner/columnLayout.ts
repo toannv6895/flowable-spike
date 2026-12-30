@@ -155,7 +155,8 @@ const plainText = (text: string) =>
  *  token wider than the cell breaks by measured characters,
  *  explicit newlines force a line. Mirror of the server. */
 export function headerLines(label: string, widthMm: number,
-  cellPaddingMm = DEFAULT_CELL_PADDING_MM): number {
+  cellPaddingMm = DEFAULT_CELL_PADDING_MM,
+  headerFontPt = 9): number {
   if (!(label ?? "").trim()) return 1;
   const available = Math.max(1, widthMm - cellPaddingMm - 0.8);
   let lines = 0;
@@ -165,7 +166,7 @@ export function headerLines(label: string, widthMm: number,
     let paragraphLines = 1;
     let lineMm = 0;
     for (const word of plain.split(/\s+/)) {
-      const wordMm = measureTextMm(word, true);
+      const wordMm = measureTextMm(word, true, headerFontPt);
       if (wordMm > available + EPS) {
         if (lineMm > 0) { paragraphLines += 1; lineMm = 0; }
         let rest = [...word];
@@ -173,7 +174,8 @@ export function headerLines(label: string, widthMm: number,
           let take = 0;
           let takeMm = 0;
           while (take < rest.length) {
-            const chMm = measureTextMm(rest[take], true);
+            const chMm = measureTextMm(rest[take], true,
+              headerFontPt);
             if (take > 0 && takeMm + chMm > available + EPS) break;
             takeMm += chMm;
             take += 1;
@@ -185,7 +187,8 @@ export function headerLines(label: string, widthMm: number,
         continue;
       }
       const needed = lineMm === 0 ? wordMm
-        : lineMm + measureTextMm(" ", true) + wordMm;
+        : lineMm + measureTextMm(" ", true, headerFontPt)
+          + wordMm;
       if (needed > available + EPS) {
         paragraphLines += 1;
         lineMm = wordMm;
@@ -680,8 +683,18 @@ export function contentProfileFromRows(
   const paddingMm = 2
     * Math.max(0, Math.min(12, table.style?.cellPaddingPt ?? 4))
     * 25.4 / 72;
+  // DEV-C mirror: measure at the printed table font, not 9pt.
+  const fontPt = Math.max(6, Math.min(24,
+    table.style?.fontSizePt ?? 9));
+  const headerFontPt = Math.max(6, Math.min(24,
+    (table.style as { headerFontSizePt?: number } | undefined)
+      ?.headerFontSizePt ?? fontPt));
   const expanded = expandColumns(table.columns, fields).columns;
   for (const column of expanded) {
+    const colFontPt = Math.max(6, Math.min(24,
+      column.cell?.fontSizePt ?? fontPt));
+    const colHeaderFontPt = Math.max(6, Math.min(24,
+      column.headerCell?.fontSizePt ?? headerFontPt));
     const field = fields.find(
       (f) => f.key === (column.expression.ref ?? column.key));
     const numeric = shrinkPriorityOf(column, field) === 0
@@ -695,22 +708,25 @@ export function contentProfileFromRows(
       if (value == null || value === "") continue;
       const text = formatCellValue(column.format, field, value);
       if (!text || text === "—") continue;
-      widths.push(measureTextMm(text, false) + paddingMm);
+      widths.push(measureTextMm(text, false, colFontPt) + paddingMm);
       for (const segment of intrinsicSegments(text)) {
         longestWord = Math.max(longestWord,
-          measureTextMm(segment, false) + paddingMm);
+          measureTextMm(segment, false, colFontPt) + paddingMm);
       }
     }
     // Border pens + pt rounding safety, mirror of the server
     // HEADER_SAFETY_MM: exact-fit headers wrap in print.
-    const headerFull = measureTextMm(column.label ?? "", true)
+    const headerFull = measureTextMm(column.label ?? "", true,
+        colHeaderFontPt)
       + paddingMm + 0.8;
     const headerMm = headerFull <= 45 ? headerFull
       : Math.max(...(column.label ?? "").split(/\s+/)
-          .map((w) => measureTextMm(w, true) + paddingMm), 5);
+          .map((w) => measureTextMm(w, true, colHeaderFontPt)
+            + paddingMm), 5);
     const headerFloor = Math.max(0,
       ...intrinsicSegments(column.label ?? "")
-        .map((seg) => measureTextMm(seg, true) + paddingMm + 0.8));
+        .map((seg) => measureTextMm(seg, true, colHeaderFontPt)
+          + paddingMm + 0.8));
     if (widths.length === 0) {
       const floor = Math.max(5, Math.min(headerMm, 45));
       out.set(column.key, { desiredMm: floor, floorMm: floor, numeric,
@@ -725,7 +741,7 @@ export function contentProfileFromRows(
       if (value === undefined || !Number.isFinite(value)) return;
       desired = Math.max(desired,
         measureTextMm(formatCellValue(column.format, field, value),
-          true) + paddingMm);
+          true, colFontPt) + paddingMm);
     };
     if (column.footerExpression) {
       footerWidth(aggregateForProfile(
@@ -763,11 +779,11 @@ export function contentProfileFromRows(
       : Math.max(5, Math.min(28,
           Math.min(Math.max(longestWord, headerFloor), desired)));
     out.set(column.key, {
-      desiredMm: Math.round(desired * 10) / 10,
+      desiredMm: Math.ceil(desired * 10) / 10,
       floorMm: Math.round(floorMm * 10) / 10,
       numeric,
-      headerMm: Math.round(headerMm * 10) / 10,
-      headerFloorMm: Math.round(headerFloor * 10) / 10,
+      headerMm: Math.ceil(headerMm * 10) / 10,
+      headerFloorMm: Math.ceil(headerFloor * 10) / 10,
     });
   }
   return out;
@@ -789,6 +805,11 @@ export function solveTableLayout(
   const cellPaddingMm = 2
     * Math.max(0, Math.min(12, table?.style?.cellPaddingPt ?? 4))
     * 25.4 / 72;
+  const headerFontPt = Math.max(6, Math.min(24, Math.max(
+    (table?.style as { headerFontSizePt?: number } | undefined)
+      ?.headerFontSizePt ?? table?.style?.fontSizePt ?? 9,
+    ...(table?.columns ?? []).map(
+      (c) => c.headerCell?.fontSizePt ?? 0))));
   const usable0 = Math.max(0, usableOverrideMm > 0
     ? usableOverrideMm : element.width.value);
   const expanded = expandColumns(table?.columns ?? [], fields);
@@ -870,19 +891,41 @@ export function solveTableLayout(
   const authoredWidths = specs.map((s) =>
     s.column.preferredWidth?.value ?? s.column.width.value);
   const usableLeaves0 = Math.max(0, usable0 - rowNumberMm);
-  const keepAuthored = contentProfile !== undefined
-    && contentProfile.size > 0 && table?.widthMode !== "AUTHORED"
+  // DEV-C mirror: AUTHORED funds feasible one-line headers
+  // from donor surplus only (desired' = max(header, authored)).
+  const authoredMode = table?.widthMode === "AUTHORED";
+  let effectiveProfile = contentProfile;
+  if (authoredMode && effectiveProfile && effectiveProfile.size > 0) {
+    const adjusted = new Map(effectiveProfile);
+    specs.forEach((spec, i) => {
+      const c = adjusted.get(spec.column.key);
+      if (!c) return;
+      const authored = authoredWidths[i];
+      adjusted.set(spec.column.key, { ...c,
+        desiredMm: Math.max(authored,
+          Math.min(c.headerMm ?? 0, 45)),
+        floorMm: Math.min(c.floorMm, authored) });
+    });
+    effectiveProfile = adjusted;
+  }
+  const keepAuthored = effectiveProfile !== undefined
+    && effectiveProfile.size > 0
     && authoredWidths.reduce((a, b) => a + b, 0)
       <= usableLeaves0 + EPS
     && specs.every((spec, i) => {
-      const content = contentProfile.get(spec.column.key);
+      const content = effectiveProfile!.get(spec.column.key);
       if ((spec.column.minWidth?.value ?? 0)
           > authoredWidths[i] + 0.05) return false;
       if (!content) return true;
       // Numeric columns must fit their measured maximum, not
       // just the scale-font floor; wrapping text only its floor.
-      return authoredWidths[i] >= (content.numeric
-        ? content.desiredMm : content.floorMm) - 0.05;
+      if (!(authoredWidths[i] >= (content.numeric
+        ? content.desiredMm : content.floorMm) - 0.05)) {
+        return false;
+      }
+      // DEV-C mirror: feasible one-line header must fit too.
+      return !content.headerMm || content.headerMm >= 45
+        || authoredWidths[i] >= content.headerMm - 0.05;
     });
   if (keepAuthored) {
     specs.forEach((spec, i) => {
@@ -890,15 +933,14 @@ export function solveTableLayout(
       width[i] = authoredWidths[i];
     });
   }
-  const contentAware = contentProfile !== undefined
-    && contentProfile.size > 0 && table?.widthMode !== "AUTHORED"
-    && !keepAuthored;
+  const contentAware = effectiveProfile !== undefined
+    && effectiveProfile.size > 0 && !keepAuthored;
   if (contentAware) {
     const usableLeaves = Math.max(0, usable0 - rowNumberMm);
     const target = [...width];
     const authoredWidths = [...width];
     specs.forEach((spec, i) => {
-      const content = contentProfile.get(spec.column.key);
+      const content = effectiveProfile!.get(spec.column.key);
       if (!content || spec.column.fixed) return;
       const authoredWidth = width[i];
       const wrap = wrapModeOf(spec.column) === "WRAP"
@@ -939,9 +981,14 @@ export function solveTableLayout(
     // than authored (A5 invoice): pool is negative, tiered shrink
     // then only reaches the usable total and money stays narrow.
     for (const donorTier of [2, 1]) {
+      const recipient = (spec: Spec, i: number) =>
+        !spec.column.fixed && target[i] > width[i]
+        && (spec.priority === 0
+          || ((effectiveProfile!.get(spec.column.key)?.headerMm ?? 0)
+            > width[i] && (effectiveProfile!.get(spec.column.key)
+              ?.headerMm ?? 0) < 45));
       const need = specs.reduce((total, spec, i) =>
-        spec.priority === 0 && !spec.column.fixed
-          && target[i] > width[i]
+        recipient(spec, i)
           ? total + target[i] - width[i] : total, 0);
       if (need <= EPS) break;
       // Reclaim keep-bound (BE mirror): a text donor never drops
@@ -950,7 +997,7 @@ export function solveTableLayout(
       const donorRoom = specs.map((spec, i) => {
         if (spec.priority !== donorTier || spec.column.fixed
             || spec.column.allowShrink === false) return 0;
-        const content = contentProfile.get(spec.column.key);
+        const content = effectiveProfile!.get(spec.column.key);
         const keepBound = Math.max(spec.min,
           content?.floorMm ?? 0, content?.headerFloorMm ?? 0,
           spec.column.minWidth?.value ?? 0,
@@ -966,8 +1013,7 @@ export function solveTableLayout(
         }
       });
       specs.forEach((spec, i) => {
-        if (spec.priority === 0 && !spec.column.fixed
-            && target[i] > width[i]) {
+        if (recipient(spec, i)) {
           width[i] += moved * (target[i] - width[i]) / need;
         }
       });
@@ -979,7 +1025,7 @@ export function solveTableLayout(
     // claimed the surplus first.
     if (pool > EPS) {
       const headerTarget = specs.map((spec, i) => Math.min(
-        target[i], contentProfile.get(spec.column.key)?.headerMm ?? 0));
+        target[i], effectiveProfile!.get(spec.column.key)?.headerMm ?? 0));
       const headerNeed = headerTarget.reduce((total, value, i) =>
         value > width[i] ? total + value - width[i] : total, 0);
       if (headerNeed > EPS) {
@@ -1056,9 +1102,9 @@ export function solveTableLayout(
   // Intrinsic floor diagnostic (mirror of server FLOOR_OVERFLOW):
   // measured min-content floors alone exceed the usable width.
   // Warning only; the overflow policy still governs.
-  if (contentProfile && contentProfile.size > 0) {
+  if (effectiveProfile && effectiveProfile.size > 0) {
     const totalFloor = visible.reduce((total, column) =>
-      total + (contentProfile.get(column.key)?.floorMm ?? 0), 0);
+      total + (effectiveProfile.get(column.key)?.floorMm ?? 0), 0);
     if (totalFloor > usable + 0.05) {
       diagnostics.push({ code: "FLOOR_OVERFLOW", error: false,
         message: modelT("reportDesigner.columnOverflowMin") });
@@ -1212,7 +1258,7 @@ export function solveTableLayout(
       s.column.cell?.paddingPt !== undefined
         ? 2 * Math.max(0, Math.min(12, s.column.cell.paddingPt))
           * 25.4 / 72
-        : cellPaddingMm);
+        : cellPaddingMm, headerFontPt);
     const numeric = isFormattedValueColumn(s.column, s.field);
     const wrapMode = wrapModeOf(s.column);
     const headerWrapMode = headerWrapModeOf(s.column);
@@ -1289,7 +1335,7 @@ export function solveTableLayout(
         if (leaf.page !== page) {
           if (page >= 0) {
             spans.push(spanOf(group, depth, startX, spanWidth, page,
-              cellPaddingMm));
+              cellPaddingMm, headerFontPt));
           }
           page = leaf.page;
           startX = leaf.xMm;
@@ -1298,7 +1344,7 @@ export function solveTableLayout(
         spanWidth += leaf.widthMm;
       }
       spans.push(spanOf(group, depth, startX, spanWidth, page,
-        cellPaddingMm));
+        cellPaddingMm, headerFontPt));
     }
   };
   for (const group of table?.columnGroups ?? []) walk(group, 0);
@@ -1337,13 +1383,15 @@ export function solveTableLayout(
 /** One span segment with the group's align/wrap contract; only
  *  WRAP grows the group row (server mirror). */
 function spanOf(group: ColumnGroup, depth: number, xMm: number,
-  widthMm: number, page: number, cellPaddingMm: number): ColumnSpan {
+  widthMm: number, page: number, cellPaddingMm: number,
+  headerFontPt = 9): ColumnSpan {
   const headerWrapMode = groupHeaderWrapModeOf(group);
   return {
     key: group.key, label: group.label, depth, xMm, widthMm, page,
     align: group.align ?? "CENTER", headerWrapMode,
     headerLines: headerWrapMode === "WRAP"
-      ? headerLines(group.label, widthMm, cellPaddingMm) : 1,
+      ? headerLines(group.label, widthMm, cellPaddingMm,
+        headerFontPt) : 1,
   };
 }
 
