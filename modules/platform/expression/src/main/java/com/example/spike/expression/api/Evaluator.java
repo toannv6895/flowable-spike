@@ -8,6 +8,14 @@ package com.example.spike.expression.api;
  */
 public interface Evaluator {
 
+    /** Evaluator v2 mặc định qua ServiceLoader (validator không DI vẫn dùng được). */
+    static Evaluator create() {
+        return java.util.ServiceLoader.load(Evaluator.class)
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException(
+                        "Evaluator provider missing"));
+    }
+
     Object evaluate(ExpressionAst ast, EvalContext context, CostLimits limits);
 
     default Object evaluate(ExpressionAst ast, EvalContext context) {
