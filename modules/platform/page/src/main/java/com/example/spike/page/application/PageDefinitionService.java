@@ -60,7 +60,28 @@ public class PageDefinitionService implements PageDefinitions {
     }
 
     public List<ValidationProblem> validate(JsonNode content) {
-        return validator.validate(content);
+        List<ValidationProblem> problems =
+                new java.util.ArrayList<>(validator.validate(content));
+        // Robert 30/12/2026 (V3): legacy shapes were validated raw, then
+        // converted and stored unified without revalidation, so the
+        // stored scopeDetail/text-flipped tree was never checked as
+        // stored. Validate the converted document too and merge,
+        // de-duplicated, so validate and deploy agree.
+        if (content != null && content.isObject()) {
+            JsonNode converted = converter.toUnified(content);
+            if (!converted.equals(content)) {
+                for (ValidationProblem problem : validator.validate(converted)) {
+                    boolean duplicate = problems.stream().anyMatch(existing ->
+                            existing.problemId().equals(problem.problemId())
+                                    && existing.description()
+                                            .equals(problem.description()));
+                    if (!duplicate) {
+                        problems.add(problem);
+                    }
+                }
+            }
+        }
+        return problems;
     }
 
     @Transactional
@@ -82,7 +103,7 @@ public class PageDefinitionService implements PageDefinitions {
     @Transactional
     JsonNode deploy(String tenantId, JsonNode content, String actor,
                     boolean requireExpectedVersion) {
-        List<ValidationProblem> problems = validator.validate(content);
+        List<ValidationProblem> problems = validate(content);
         if (!problems.isEmpty()) {
             throw new PageException(ErrorCodes.DEFINITION_INVALID, 400,
                     "Page definition is invalid", problems);
