@@ -2085,6 +2085,10 @@
       "default": "vi-VN",
       "type": "string"
     },
+    "timezone": {
+      "default": "Asia/Ho_Chi_Minh",
+      "type": "string"
+    },
     "name": {
       "maxLength": 200,
       "minLength": 1,

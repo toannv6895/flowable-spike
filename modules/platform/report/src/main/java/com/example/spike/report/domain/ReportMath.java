@@ -345,10 +345,36 @@ public final class ReportMath {
         return format.format(x);
     }
 
-    private static final Set<String> DATE_PATTERNS = Set.of(
+    public static final Set<String> DATE_PATTERNS = Set.of(
             "dd/MM/yyyy", "dd/MM/yyyy HH:mm", "dd/MM/yyyy HH:mm:ss",
-            "yyyy-MM-dd", "HH:mm");
-    private static final ZoneId REPORT_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
+            "yyyy-MM-dd", "HH:mm", "HH:mm:ss", "dd-MM-yyyy",
+            "dd-MM-yyyy HH:mm", "yyyy/MM/dd", "MM/dd/yyyy",
+            "dd/MM/yy", "dd.MM.yyyy");
+    public static final ZoneId DEFAULT_ZONE =
+            ZoneId.of("Asia/Ho_Chi_Minh");
+    private static final ZoneId REPORT_ZONE = DEFAULT_ZONE;
+
+    /** Report timezone: definition.timezone when valid, else the
+     *  product default. One semantics everywhere (robert4):
+     *  Instant/offset values convert into this zone, naive
+     *  date-times are wall time in this zone, DATE is the
+     *  calendar date in this zone. */
+    public static ZoneId zoneOf(Object timezone) {
+        if (timezone == null) {
+            return DEFAULT_ZONE;
+        }
+        try {
+            return ZoneId.of(String.valueOf(timezone).trim());
+        } catch (RuntimeException invalid) {
+            return DEFAULT_ZONE;
+        }
+    }
+
+    public static ZoneId zoneOfDefinition(
+            java.util.Map<String, Object> definition) {
+        return definition == null ? DEFAULT_ZONE
+                : zoneOf(definition.get("timezone"));
+    }
 
     /**
      * DATE_TIME element formatting. Only allowlisted patterns reach
@@ -357,6 +383,12 @@ public final class ReportMath {
      * record store. Unparseable values render blank, never raw.
      */
     public static String formatDateTime(Object value, String pattern) {
+        return formatDateTime(value, pattern, null);
+    }
+
+    public static String formatDateTime(Object value, String pattern,
+            String timezone) {
+        ZoneId zone = zoneOf(timezone);
         if (value == null) {
             return null;
         }
@@ -372,16 +404,22 @@ public final class ReportMath {
                 return formatter.format(date.atStartOfDay());
             }
             if (value instanceof OffsetDateTime offset) {
-                return formatter.format(offset.atZoneSameInstant(REPORT_ZONE));
+                return formatter.format(offset.atZoneSameInstant(zone));
             }
             if (value instanceof Instant instant) {
-                return formatter.format(instant.atZone(REPORT_ZONE));
+                return formatter.format(instant.atZone(zone));
             }
             if (value instanceof Date date) {
                 return formatter.format(
-                        date.toInstant().atZone(REPORT_ZONE));
+                        date.toInstant().atZone(zone));
             }
             String text = String.valueOf(value).trim();
+            try {
+                return formatter.format(OffsetDateTime.parse(text)
+                        .atZoneSameInstant(zone));
+            } catch (RuntimeException notOffset) {
+                // Naive text is wall time in the report zone.
+            }
             try {
                 return formatter.format(LocalDateTime.parse(text));
             } catch (RuntimeException notDateTime) {
@@ -402,6 +440,11 @@ public final class ReportMath {
      * else renders blank, never raw.
      */
     public static Date toUtilDate(Object value) {
+        return toUtilDate(value, null);
+    }
+
+    public static Date toUtilDate(Object value, String timezone) {
+        ZoneId zone = zoneOf(timezone);
         if (value == null) {
             return null;
         }
@@ -410,11 +453,11 @@ public final class ReportMath {
                 return date;
             }
             if (value instanceof LocalDate date) {
-                return Date.from(date.atStartOfDay(REPORT_ZONE)
+                return Date.from(date.atStartOfDay(zone)
                         .toInstant());
             }
             if (value instanceof LocalDateTime dateTime) {
-                return Date.from(dateTime.atZone(REPORT_ZONE)
+                return Date.from(dateTime.atZone(zone)
                         .toInstant());
             }
             if (value instanceof OffsetDateTime offset) {
@@ -424,6 +467,12 @@ public final class ReportMath {
                 return Date.from(instant);
             }
             String text = String.valueOf(value).trim();
+            try {
+                return Date.from(OffsetDateTime.parse(text)
+                        .toInstant());
+            } catch (RuntimeException notOffset) {
+                // Naive text below is wall time in the report zone.
+            }
             for (String pattern : new String[] {
                     "dd/MM/yyyy HH:mm:ss", "dd/MM/yyyy HH:mm",
                     "dd/MM/yyyy", "yyyy-MM-dd HH:mm:ss",
@@ -431,17 +480,17 @@ public final class ReportMath {
                 try {
                     return Date.from(LocalDateTime.parse(text,
                             DateTimeFormatter.ofPattern(pattern))
-                            .atZone(REPORT_ZONE).toInstant());
+                            .atZone(zone).toInstant());
                 } catch (RuntimeException notThisPattern) {
                     // Try the next allowlisted shape.
                 }
             }
             try {
                 return Date.from(LocalDateTime.parse(text)
-                        .atZone(REPORT_ZONE).toInstant());
+                        .atZone(zone).toInstant());
             } catch (RuntimeException notDateTime) {
                 return Date.from(LocalDate.parse(text)
-                        .atStartOfDay(REPORT_ZONE).toInstant());
+                        .atStartOfDay(zone).toInstant());
             }
         } catch (RuntimeException unparseable) {
             return null;

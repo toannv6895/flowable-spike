@@ -1466,7 +1466,7 @@ public final class JasperReportRenderer {
         params.put(JRParameter.REPORT_LOCALE,
                 Locale.forLanguageTag(locale));
         params.put(JRParameter.REPORT_TIME_ZONE,
-                TimeZone.getTimeZone("Asia/Ho_Chi_Minh"));
+                TimeZone.getTimeZone(com.example.spike.report.domain.ReportMath.zoneOfDefinition(definition)));
         if (isDataExport(format)) {
             // XLSX/CSV is a data export, not a paginated document:
             // filling with page breaks splits a wrapped long
@@ -1557,7 +1557,7 @@ public final class JasperReportRenderer {
         params.put(JRParameter.REPORT_LOCALE,
                 Locale.forLanguageTag(locale));
         params.put(JRParameter.REPORT_TIME_ZONE,
-                TimeZone.getTimeZone("Asia/Ho_Chi_Minh"));
+                TimeZone.getTimeZone(com.example.spike.report.domain.ReportMath.zoneOfDefinition(definition)));
         @SuppressWarnings("unchecked")
         Collection<Map<String, ?>> data =
                 (Collection<Map<String, ?>>) (Collection<?>) rows;
@@ -3369,8 +3369,8 @@ public final class JasperReportRenderer {
                     childParams.put(JRParameter.REPORT_LOCALE,
                             Locale.forLanguageTag(childLocale));
                     childParams.put(JRParameter.REPORT_TIME_ZONE,
-                            TimeZone.getTimeZone(
-                                    "Asia/Ho_Chi_Minh"));
+                            TimeZone.getTimeZone(com.example.spike.report.domain
+                                    .ReportMath.zoneOfDefinition(childDef)));
                     if (isDataExport(format)) {
                         childParams.put(
                                 JRParameter.IS_IGNORE_PAGINATION,
@@ -3675,12 +3675,12 @@ public final class JasperReportRenderer {
         }
         if (value instanceof java.time.LocalDate d) {
             return java.util.Date.from(d.atStartOfDay(
-                    java.time.ZoneId.of("Asia/Ho_Chi_Minh"))
+                    com.example.spike.report.domain.ReportMath.DEFAULT_ZONE)
                     .toInstant());
         }
         if (value instanceof java.time.LocalDateTime d) {
             return java.util.Date.from(d.atZone(
-                    java.time.ZoneId.of("Asia/Ho_Chi_Minh"))
+                    com.example.spike.report.domain.ReportMath.DEFAULT_ZONE)
                     .toInstant());
         }
         if (value instanceof String text && !text.isBlank()) {

@@ -71,8 +71,11 @@ export type ColumnLayout = {
 
 const NUMBER_FORMATS = new Set(["#,##0", "#,##0.##", "#,##0.00", "0.00%",
   "0.0%", "#,##0 ₫", '#,##0" đ"']);
-const DATE_FORMATS = new Set(["dd/MM/yyyy", "dd/MM/yyyy HH:mm",
-  "dd/MM/yyyy HH:mm:ss", "yyyy-MM-dd", "HH:mm"]);
+export const REPORT_DATE_FORMATS = new Set(["dd/MM/yyyy", "dd/MM/yyyy HH:mm",
+  "dd/MM/yyyy HH:mm:ss", "yyyy-MM-dd", "HH:mm", "HH:mm:ss",
+  "dd-MM-yyyy", "dd-MM-yyyy HH:mm", "yyyy/MM/dd", "MM/dd/yyyy",
+  "dd/MM/yy", "dd.MM.yyyy"]);
+const DATE_FORMATS = REPORT_DATE_FORMATS;
 
 /** Mirror of server dynamicFormat: per-field format wins, template
  *  format only within its type family, else a type default. */
@@ -352,12 +355,64 @@ export function effectiveAlign(
   return "LEFT";
 }
 
+
+export const DEFAULT_REPORT_TIMEZONE = "Asia/Ho_Chi_Minh";
+
+/** One datetime semantics (robert4), mirror of server ReportMath:
+ *  offset/Z values convert into the report timezone, naive values
+ *  are wall time in that zone, DATE is its calendar date. */
+export function reportDateParts(
+  value: unknown, timezone = DEFAULT_REPORT_TIMEZONE,
+): { y: string; mo: string; d: string; h: string; mi: string;
+     sec: string } | null {
+  const text = String(value).trim();
+  const naive = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?$/
+    .exec(text);
+  if (naive) {
+    return { y: naive[1], mo: naive[2], d: naive[3],
+      h: naive[4] ?? "00", mi: naive[5] ?? "00",
+      sec: naive[6] ?? "00" };
+  }
+  const ms = Date.parse(text);
+  if (!Number.isFinite(ms)) return null;
+  try {
+    const parts = new Intl.DateTimeFormat("en-GB", {
+      timeZone: timezone || DEFAULT_REPORT_TIMEZONE,
+      year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", second: "2-digit",
+      hourCycle: "h23",
+    }).formatToParts(new Date(ms));
+    const get = (t: string) =>
+      parts.find((x) => x.type === t)?.value ?? "00";
+    return { y: get("year"), mo: get("month"), d: get("day"),
+      h: get("hour"), mi: get("minute"), sec: get("second") };
+  } catch {
+    return null;
+  }
+}
+
+/** Expand an allowlisted date pattern; unknown patterns return
+ *  null so callers fall back visibly instead of silently. */
+export function formatReportDatePattern(
+  pattern: string, value: unknown,
+  timezone = DEFAULT_REPORT_TIMEZONE,
+): string | null {
+  if (!REPORT_DATE_FORMATS.has(pattern)) return null;
+  const p = reportDateParts(value, timezone);
+  if (!p) return null;
+  return pattern
+    .replace("yyyy", p.y).replace("yy", p.y.slice(2))
+    .replace("MM", p.mo).replace("dd", p.d)
+    .replace("HH", p.h).replace("mm", p.mi)
+    .replace("ss", p.sec);
+}
+
 /** Format one cell value with the column format (the same presets
  *  the properties panel offers). Unknown patterns fall back to a
  *  plain vi-VN rendering; dates accept ISO strings. */
 export function formatCellValue(
   format: string | undefined, field: DatasetField | undefined,
-  value: unknown,
+  value: unknown, timezone = DEFAULT_REPORT_TIMEZONE,
 ): string {
   if (value == null || value === "") return "—";
   const pattern = format ?? field?.format
@@ -368,15 +423,16 @@ export function formatCellValue(
   }
   if (field?.type === "DATE" || field?.type === "DATETIME"
       || (pattern && DATE_FORMATS.has(pattern))) {
-    const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/
-      .exec(String(value));
-    if (!m) return String(value);
-    const date = `${m[3]}/${m[2]}/${m[1]}`;
-    if (pattern === "yyyy-MM-dd") return `${m[1]}-${m[2]}-${m[3]}`;
-    if (pattern === "HH:mm") return `${m[4] ?? "00"}:${m[5] ?? "00"}`;
-    const withTime = pattern?.includes("HH:mm")
-      || (!pattern && field?.type === "DATETIME");
-    return withTime ? `${date} ${m[4] ?? "00"}:${m[5] ?? "00"}` : date;
+    const parts = reportDateParts(value, timezone);
+    if (!parts) return String(value);
+    if (pattern) {
+      const formatted = formatReportDatePattern(
+        pattern, value, timezone);
+      if (formatted !== null) return formatted;
+    }
+    const date = `${parts.d}/${parts.mo}/${parts.y}`;
+    return field?.type === "DATETIME"
+      ? `${date} ${parts.h}:${parts.mi}` : date;
   }
   // S10: exact decimal formatting. Number(value) rounded
   // totals beyond 2^53 (987.653.461.680.111,61 -> ...,6).

@@ -145,6 +145,7 @@ public final class JasperDesignCompiler {
     private static final String DOMAIN = "com.example.spike.report.domain.";
 
     private final JasperExpressionCompiler expressions = new JasperExpressionCompiler();
+    private String reportTimezone;
 
 
     /** REPORT aggregates bound to a precomputed final-total parameter.
@@ -300,6 +301,9 @@ public final class JasperDesignCompiler {
         definition = ReportTableEngine.loweredDefinition(
                 ReportTableSemantics.normalizeColumnTotals(
                         definition));
+        reportTimezone = definition.get("timezone") == null ? null
+                : String.valueOf(definition.get("timezone"));
+        expressions.setTimezone(reportTimezone);
         ReportDependencyGraph graph = ReportDependencyGraph.build(definition);
         if (!graph.cycle().isEmpty()) {
             throw new IllegalStateException("REPORT_DEPENDENCY_CYCLE: "
@@ -1917,7 +1921,10 @@ public final class JasperDesignCompiler {
                         : "new java.util.Date()";
                 group.accept(textField(
                         DOMAIN + "ReportMath.formatDateTime(" + value + ", "
-                                + literal(format) + ")",
+                                + literal(format) + ", "
+                                + (reportTimezone == null ? "null"
+                                        : literal(reportTimezone))
+                                + ")",
                         x, y, width, height, style, null, null, element));
             }
             case "HYPERLINK" -> {
@@ -4829,7 +4836,9 @@ public final class JasperDesignCompiler {
         // writes a real date cell with that numFmt.
         String effectiveExpression = format != null
                 && DATE_FORMATS.contains(format)
-                ? DOMAIN + "ReportMath.toUtilDate(" + expressionText + ")"
+                ? DOMAIN + "ReportMath.toUtilDate(" + expressionText
+                        + ", " + (reportTimezone == null ? "null"
+                                : literal(reportTimezone)) + ")"
                 : expressionText;
         field.setExpression(expression(effectiveExpression));
         field.setX(x);

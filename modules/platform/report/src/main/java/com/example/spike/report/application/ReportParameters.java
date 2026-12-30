@@ -352,13 +352,28 @@ public final class ReportParameters {
     }
 
     static LocalDate dateValue(String key, Object value) {
+        return dateValue(key, value,
+                com.example.spike.report.domain.ReportMath.DEFAULT_ZONE);
+    }
+
+    static LocalDate dateValue(String key, Object value,
+            java.time.ZoneId zone) {
         if (value instanceof LocalDate date) {
             return date;
         }
         if (value instanceof LocalDateTime dateTime) {
             return dateTime.toLocalDate();
         }
+        if (value instanceof java.time.Instant instant) {
+            return instant.atZone(zone).toLocalDate();
+        }
         String text = String.valueOf(value).trim();
+        try {
+            return java.time.OffsetDateTime.parse(text)
+                    .atZoneSameInstant(zone).toLocalDate();
+        } catch (RuntimeException notOffset) {
+            // Naive text is wall time in the report zone.
+        }
         try {
             return LocalDate.parse(text);
         } catch (RuntimeException e) {
@@ -367,13 +382,28 @@ public final class ReportParameters {
     }
 
     static LocalDateTime dateTimeValue(String key, Object value) {
+        return dateTimeValue(key, value,
+                com.example.spike.report.domain.ReportMath.DEFAULT_ZONE);
+    }
+
+    static LocalDateTime dateTimeValue(String key, Object value,
+            java.time.ZoneId zone) {
         if (value instanceof LocalDateTime dateTime) {
             return dateTime;
         }
         if (value instanceof LocalDate date) {
             return date.atStartOfDay();
         }
+        if (value instanceof java.time.Instant instant) {
+            return LocalDateTime.ofInstant(instant, zone);
+        }
         String text = String.valueOf(value).trim();
+        try {
+            return java.time.OffsetDateTime.parse(text)
+                    .atZoneSameInstant(zone).toLocalDateTime();
+        } catch (RuntimeException notOffset) {
+            // Naive text is wall time in the report zone.
+        }
         try {
             return LocalDateTime.parse(text);
         } catch (RuntimeException e) {

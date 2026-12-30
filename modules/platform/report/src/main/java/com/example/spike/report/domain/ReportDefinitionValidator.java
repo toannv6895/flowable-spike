@@ -85,8 +85,8 @@ public final class ReportDefinitionValidator {
     private static final Set<String> NUMBER_FORMATS =
             Set.of("#,##0", "#,##0.##", "#,##0.00", "#,##0 ₫",
                     "#,##0\" đ\"", "0.00%", "0.0%");
-    private static final Set<String> DATE_FORMATS = Set.of("dd/MM/yyyy",
-            "dd/MM/yyyy HH:mm", "dd/MM/yyyy HH:mm:ss", "yyyy-MM-dd", "HH:mm");
+    private static final Set<String> DATE_FORMATS =
+            ReportMath.DATE_PATTERNS;
     // Custom formats typed in the designer (AutoComplete, team B
     // close): a fenced DecimalFormat/DateTimeFormatter subset.
     // Quoted literals are inert; unquoted letters, subpatterns
@@ -266,13 +266,22 @@ public final class ReportDefinitionValidator {
         if (locale != null && !LOCALES.contains(String.valueOf(locale))) {
             ctx.error("REPORT_LOCALE", "$.locale", "Ngôn ngữ báo cáo không thuộc danh sách cho phép");
         }
+        Object timezone = definition.get("timezone");
+        if (timezone != null) {
+            try {
+                java.time.ZoneId.of(String.valueOf(timezone).trim());
+            } catch (RuntimeException invalidZone) {
+                ctx.error("REPORT_TIMEZONE", "$.timezone",
+                        "Múi giờ báo cáo không hợp lệ");
+            }
+        }
         validateIdentity(ctx, definition);
         // Fail-closed shape: an unknown top-level key is a typo
         // (e.g. "groupz") the compiler would silently ignore,
         // losing the authored feature without any diagnostic.
         checkUnknownKeys(ctx, definition, Set.of(
                 "schemaVersion", "key", "name", "description",
-                "locale", "page", "dataset", "parameters",
+                "locale", "timezone", "page", "dataset", "parameters",
                 "styles", "groups", "variables", "bands",
                 "layout", "views", "permissions", "version", "defaultFontFamily",
                 "status", "contentHash"), "$",

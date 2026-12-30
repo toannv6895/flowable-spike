@@ -924,6 +924,7 @@ export type ReportDefinition = {
   name: string;
   description?: string;
   locale: string;
+  timezone?: string;
   page: {
     size: "A3" | "A4" | "A5" | "LETTER" | "LEGAL";
     orientation: "PORTRAIT" | "LANDSCAPE";
