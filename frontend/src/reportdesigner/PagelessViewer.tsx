@@ -1755,7 +1755,7 @@ export default function PagelessViewer({ value, parameters = {},
             ? t('reportPanels.pagelessGroupPartial') : undefined}>
           <td colSpan={labelSpan + (showStt ? 1 : 0)}
             className="rd-cell-wrap" title={label}
-            style={{ background: style.footerBackgroundColor,
+            style={{ background: style.groupBackgroundColor ?? style.footerBackgroundColor,
               fontWeight: style.footerBold ? 700 : 400,
               height: table?.rows?.groupFooter?.minHeightMm
                 ? `${table.rows.groupFooter.minHeightMm}mm`
@@ -1767,7 +1767,7 @@ export default function PagelessViewer({ value, parameters = {},
             return (
             <td key={leaf.key} data-col-key={leaf.key}
               className={cellClass(leaf)} title={text}
-              style={{ background: style.footerBackgroundColor,
+              style={{ background: style.groupBackgroundColor ?? style.footerBackgroundColor,
                 fontWeight: style.footerBold ? 700 : 400,
                 ...tableCellCss(leaf.column, "footerCell", style),
                 ...numFontStyle(leaf, text, style.footerBold),

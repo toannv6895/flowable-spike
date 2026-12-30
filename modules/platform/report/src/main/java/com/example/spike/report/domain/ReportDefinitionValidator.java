@@ -2009,7 +2009,8 @@ public final class ReportDefinitionValidator {
                             "borderWidthPt", "headerBackgroundColor",
                             "headerColor", "headerBold", "zebra",
                             "oddRowColor", "evenRowColor",
-                            "footerBackgroundColor", "footerBold",
+                            "footerBackgroundColor", "groupBackgroundColor",
+                            "footerBold",
                             "footerSpacingMm", "cellPaddingPt", "fontFamily", "fontSizePt",
                             "cellPaddingVerticalPt", "borderSides"),
                     path + ".table.style", "REPORT_TABLE_PROPS");
@@ -2045,7 +2046,8 @@ public final class ReportDefinitionValidator {
             }
             for (String colorProp : List.of("borderColor",
                     "headerBackgroundColor", "headerColor", "oddRowColor",
-                    "evenRowColor", "footerBackgroundColor")) {
+                    "evenRowColor", "footerBackgroundColor",
+                            "groupBackgroundColor")) {
                 Object raw = style.get(colorProp);
                 if (raw != null && !(raw instanceof String hex
                         && hex.matches("#[0-9A-Fa-f]{6}"))) {

@@ -2729,7 +2729,8 @@ public final class JasperDesignCompiler {
                               Color headerBackground, Color headerColor,
                               boolean headerBold, boolean zebra,
                               Color oddRow, Color evenRow,
-                              Color footerBackground, boolean footerBold,
+                              Color footerBackground, Color groupBackground,
+                              boolean footerBold,
                               double footerSpacingMm,
                               int cellPaddingPt,
                               int cellPaddingVerticalPt,
@@ -2773,6 +2774,10 @@ public final class JasperDesignCompiler {
                 color(style.get("evenRowColor"), "#f6f9fb"),
                 color(style.get("footerBackgroundColor"),
                         ReportFlowLayout.DEFAULT_FOOTER_BACKGROUND),
+                color(style.get("groupBackgroundColor"),
+                        str(style.get("footerBackgroundColor")) == null
+                                ? ReportFlowLayout.DEFAULT_FOOTER_BACKGROUND
+                                : str(style.get("footerBackgroundColor"))),
                 !Boolean.FALSE.equals(style.get("footerBold")),
                 number(style.get("footerSpacingMm"), 0),
                 paddingPt(style.get("cellPaddingPt"), 4, 12),
@@ -2836,7 +2841,7 @@ public final class JasperDesignCompiler {
                 ? Math.max(0, Math.min(10, n.intValue())) : fallback;
     }
 
-    private enum CellRole { HEADER, DETAIL, FOOTER }
+    private enum CellRole { HEADER, DETAIL, FOOTER, GROUP_FOOTER }
 
     private void applyTableCell(
             JRDesignTextElement cell,
@@ -2868,7 +2873,7 @@ public final class JasperDesignCompiler {
         Map<String, Object> cellDef = ReportTableLayout.cellDef(column,
                 switch (role) {
                     case HEADER -> "headerCell";
-                    case FOOTER -> "footerCell";
+                    case FOOTER, GROUP_FOOTER -> "footerCell";
                     case DETAIL -> "cell";
                 });
         if (cellDef.isEmpty() && role != CellRole.DETAIL) {
@@ -2895,7 +2900,7 @@ public final class JasperDesignCompiler {
             // plus tallest leaf row). No element may stretch into
             // the next header row or shrink below the shared row.
             cell.setStretchType(StretchTypeEnum.NO_STRETCH);
-        } else if (role == CellRole.FOOTER) {
+        } else if (role == CellRole.FOOTER || role == CellRole.GROUP_FOOTER) {
             // A footer row can share its band with a free note row
             // below it (group footer): container-height stretch
             // would grow the footer cells over the note and push
@@ -2908,7 +2913,8 @@ public final class JasperDesignCompiler {
         boolean top = switch (preset) {
             case "GRID" -> true;
             case "HORIZONTAL", "OUTER" -> role == CellRole.HEADER
-                    || role == CellRole.FOOTER;
+                    || role == CellRole.FOOTER
+                    || role == CellRole.GROUP_FOOTER;
             default -> false;
         };
         boolean bottom = switch (preset) {
@@ -2926,7 +2932,7 @@ public final class JasperDesignCompiler {
                 ? Map.of() : style.borderSides();
         if (role == CellRole.HEADER
                 && sides.get("top") instanceof Boolean b) top = b;
-        if (role == CellRole.FOOTER
+        if ((role == CellRole.FOOTER || role == CellRole.GROUP_FOOTER)
                 && sides.get("bottom") instanceof Boolean b) bottom = b;
         if (first && sides.get("left") instanceof Boolean b) left = b;
         if (last && sides.get("right") instanceof Boolean b) right = b;
@@ -2952,9 +2958,12 @@ public final class JasperDesignCompiler {
             cell.setBackcolor(style.headerBackground());
             cell.setForecolor(style.headerColor());
             cell.setBold(style.headerBold());
-        } else if (role == CellRole.FOOTER) {
+        } else if (role == CellRole.FOOTER
+                || role == CellRole.GROUP_FOOTER) {
             cell.setMode(ModeEnum.OPAQUE);
-            cell.setBackcolor(style.footerBackground());
+            cell.setBackcolor(role == CellRole.GROUP_FOOTER
+                    ? style.groupBackground()
+                    : style.footerBackground());
             cell.setBold(style.footerBold());
         }
         if (cellDef.get("backgroundColor") != null) {
@@ -3844,7 +3853,7 @@ public final class JasperDesignCompiler {
                     net.sf.jasperreports.engine.type.TextAdjustEnum
                             .CUT_TEXT);
             label.setKey(footerKeyPrefix + "__label");
-            applyTableCell(label, style, CellRole.FOOTER, true,
+            applyTableCell(label, style, groupFooter ? CellRole.GROUP_FOOTER : CellRole.FOOTER, true,
                     labelSpan >= leaves.size());
             band.addElement(label);
             firstLeaf = labelSpan;
@@ -3857,7 +3866,7 @@ public final class JasperDesignCompiler {
             blank.setHeight(height);
             blank.setStyleNameReference("base");
             blank.setKey(footerKeyPrefix + "__stt");
-            applyTableCell(blank, style, CellRole.FOOTER, true,
+            applyTableCell(blank, style, groupFooter ? CellRole.GROUP_FOOTER : CellRole.FOOTER, true,
                     leaves.isEmpty());
             band.addElement(blank);
         }
@@ -3922,7 +3931,7 @@ public final class JasperDesignCompiler {
                     field.setEvaluationTime(EvaluationTimeEnum.PAGE);
                 }
                 field.setKey(footerKeyPrefix + leaf.key());
-                applyTableCell(field, style, CellRole.FOOTER,
+                applyTableCell(field, style, groupFooter ? CellRole.GROUP_FOOTER : CellRole.FOOTER,
                         i == 0 && sttWidth == 0,
                         i == leaves.size() - 1,
                         str(column.get("verticalAlign")), column);
@@ -3939,7 +3948,7 @@ public final class JasperDesignCompiler {
                 blank.setHeight(height);
                 blank.setStyleNameReference("base");
                 blank.setKey(footerKeyPrefix + leaf.key());
-                applyTableCell(blank, style, CellRole.FOOTER,
+                applyTableCell(blank, style, groupFooter ? CellRole.GROUP_FOOTER : CellRole.FOOTER,
                         i == 0 && sttWidth == 0,
                         i == leaves.size() - 1,
                         str(column.get("verticalAlign")), column);
@@ -6616,7 +6625,7 @@ public final class JasperDesignCompiler {
                 || (node.columnDef().get(prop) == null
                         && !carryValue)
                 || (carrySubset && !carryValue)) {
-            return nativeBlankCell(ctx, table, style, CellRole.FOOTER,
+            return nativeBlankCell(ctx, table, style, groupFooter ? CellRole.GROUP_FOOTER : CellRole.FOOTER,
                     node.widthPt(), height,
                     node.start() == 0,
                     node.end() >= leafCount, node.columnDef());
@@ -6657,7 +6666,7 @@ public final class JasperDesignCompiler {
                         + nativeGroupLevel(ctx, resetGroupKey) + ":"
                 : "tfoot:";
         field.setKey(prefix + node.key());
-        applyTableCell(field, style, CellRole.FOOTER,
+        applyTableCell(field, style, groupFooter ? CellRole.GROUP_FOOTER : CellRole.FOOTER,
                 node.start() == 0, node.end() >= leafCount,
                 str(column.get("verticalAlign")), column);
         return nativeCell(field, height + spacing);
@@ -6759,7 +6768,7 @@ public final class JasperDesignCompiler {
                 ? "gsubtotal:" + resetGroupKey + ":"
                         + nativeGroupLevel(ctx, resetGroupKey) + ":"
                 : "tfoot:") + "__label");
-        applyTableCell(label, style, CellRole.FOOTER,
+        applyTableCell(label, style, groupFooter ? CellRole.GROUP_FOOTER : CellRole.FOOTER,
                 node.start() == 0, node.end() >= leafCount);
         return nativeCell(label, labelHeight + spacing);
     }

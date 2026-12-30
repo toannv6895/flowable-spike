@@ -1765,7 +1765,8 @@ export default function ReportDesigner({
                     data-group-subtotal={insert.groupKey}
                     data-group-level={insert.level}
                     className="rd-table-row rd-table-foot"
-                    style={{ background: tStyle.footerBackgroundColor,
+                    style={{ background: tStyle.groupBackgroundColor
+                      ?? tStyle.footerBackgroundColor,
                       fontWeight: tStyle.footerBold ? 700 : 400 }}>
                     <span data-col-key="__group_footer_label"
                       className="rd-cell-wrap" title={label}
@@ -5916,6 +5917,11 @@ export default function ReportDesigner({
                   tStyle.footerBackgroundColor,
                   (hex) => patchTableStyle(
                     { footerBackgroundColor: hex }), "#ffffff")}
+                {colorRow(t("reportTable.groupBackground"),
+                  tStyle.groupBackgroundColor
+                    ?? tStyle.footerBackgroundColor,
+                  (hex) => patchTableStyle(
+                    { groupBackgroundColor: hex }), "#ffffff")}
                 {switchRow(t("reportTable.footerBold"),
                   tStyle.footerBold,
                   (footerBold) => patchTableStyle({ footerBold }))}

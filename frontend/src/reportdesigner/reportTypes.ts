@@ -491,6 +491,7 @@ export type TableStyleProps = {
   oddRowColor?: string;
   evenRowColor?: string;
   footerBackgroundColor?: string;
+  groupBackgroundColor?: string;
   footerBold?: boolean;
   /** Gap (mm) between the last detail/group row and the table footer. */
   footerSpacingMm?: number;

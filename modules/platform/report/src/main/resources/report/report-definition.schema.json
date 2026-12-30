@@ -1810,6 +1810,10 @@
               "pattern": "^#[0-9A-Fa-f]{6}$",
               "type": "string"
             },
+            "groupBackgroundColor": {
+              "pattern": "^#[0-9A-Fa-f]{6}$",
+              "type": "string"
+            },
             "fontFamily": {
               "maxLength": 100,
               "type": "string"
