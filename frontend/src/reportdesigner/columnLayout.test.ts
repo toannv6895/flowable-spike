@@ -228,7 +228,7 @@ describe("column layout solver (mirror of server)", () => {
       { key: "x", label: "X", type: "DATE" })).toBe("CENTER");
   });
 
-  it("setColumnWidth syncs preferred and compensates flex neighbour", () => {
+  it("setColumnWidth keeps authored width, neighbours untouched", () => {
     const columns = [
       { ...col("name", 100), flexWeight: 1 },
       { ...col("qty", 20), preferredWidth: mm(20) },
@@ -239,9 +239,10 @@ describe("column layout solver (mirror of server)", () => {
     ]);
     expect(next[1].width.value).toBe(40);
     expect(next[1].preferredWidth?.value).toBe(40);
-    expect(next.reduce((sum, c) => sum + c.width.value, 0))
-      .toBeLessThanOrEqual(160);
-    expect(next[0].width.value).toBeLessThan(100);
+    // RETEST3 C2: no compensation — the flex neighbour keeps its
+    // authored width and the total may sit below usable.
+    expect(next[0].width.value).toBe(100);
+    expect(next[2].width.value).toBe(40);
     const clamped = setColumnWidth(columns, 1, 500, 160, []);
     expect(clamped[1].width.value).toBeLessThanOrEqual(160);
   });

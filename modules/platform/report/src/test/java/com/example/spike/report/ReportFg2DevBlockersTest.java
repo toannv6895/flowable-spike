@@ -218,4 +218,30 @@ class ReportFg2DevBlockersTest {
                 d.code().equals("WIDTH_REDISTRIBUTED")
                         && !d.error()));
     }
+
+    @Test
+    void authoredTotalBelowUsableStaysLeftoverWithWarning() {
+        // RETEST3 C2 mirror: panel-typed 40/70/50 in 180 usable,
+        // flex weights present — no silent fill, money shrink to
+        // 50 stands, leftover is a warning not a redistribution.
+        java.util.function.Function<ReportColumnLayout.Column,
+                ReportColumnLayout.Column> flex =
+                c -> new ReportColumnLayout.Column(c.key(), c.label(),
+                        c.minMm(), c.preferredMm(), false, 1, true,
+                        true, true, false, 0, false, c.contentMm(),
+                        c.contentFloorMm(), c.shrinkPriority());
+        var result = ReportColumnLayout.solve(180, 267, List.of(
+                flex.apply(col("phong", 40, 30, 20, 2)),
+                flex.apply(col("nhan", 70, 95, 28, 2)),
+                flex.apply(col("luong", 50, 36, 36, 0))),
+                List.of(),
+                ReportColumnLayout.OverflowPolicy.DESIGN_ERROR, 0.01,
+                ReportColumnLayout.DEFAULT_CELL_PADDING_MM, true);
+        assertEquals(40, result.leaf("phong").widthMm(), 0.05);
+        assertEquals(70, result.leaf("nhan").widthMm(), 0.05);
+        assertEquals(50, result.leaf("luong").widthMm(), 0.05);
+        assertTrue(result.diagnostics().stream().anyMatch(d ->
+                d.code().equals("WIDTH_LEFTOVER") && !d.error()),
+                result.diagnostics().toString());
+    }
 }

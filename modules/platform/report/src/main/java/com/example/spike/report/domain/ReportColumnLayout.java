@@ -259,6 +259,19 @@ public final class ReportColumnLayout {
                                List<Column> columns, List<Group> groups,
                                OverflowPolicy policy, double quantumMm,
                                double cellPaddingMm) {
+        return solve(usableMm, landscapeUsableMm, columns, groups,
+                policy, quantumMm, cellPaddingMm, false);
+    }
+
+    /** @param authoredMode panel-typed widths stand exactly:
+     *  no derived-floor raise, no flex surplus fill; a total
+     *  below usable stays leftover with a WIDTH_LEFTOVER
+     *  warning (FE mirror, RETEST3 C2). */
+    public static Result solve(double usableMm, double landscapeUsableMm,
+                               List<Column> columns, List<Group> groups,
+                               OverflowPolicy policy, double quantumMm,
+                               double cellPaddingMm,
+                               boolean authoredMode) {
         double paddingMm = cellPaddingMm > 0 && Double.isFinite(cellPaddingMm)
                 ? cellPaddingMm : CELL_PADDING_MM;
         List<Diagnostic> diagnostics = new ArrayList<>();
@@ -318,7 +331,8 @@ public final class ReportColumnLayout {
                 preferred = Math.max(preferred, 1);
                 minimum = Math.min(minimum, preferred);
             }
-            if (minimum > preferred + EPS && !column.fixed()) {
+            if (minimum > preferred + EPS && !column.fixed()
+                    && !(authoredMode && !column.explicitMin())) {
                 if (column.explicitMin()) {
                     // Authored min above preferred is a design
                     // contradiction the validator must surface.
@@ -591,8 +605,17 @@ public final class ReportColumnLayout {
             if (total < usable - EPS) {
                 if (contentAware) {
                     distributeContentSurplus(visible, width, usable);
-                } else {
+                } else if (!authoredMode) {
                     distributeSurplus(visible, width, usable, quantum);
+                } else {
+                    diagnostics.add(new Diagnostic("WIDTH_LEFTOVER",
+                            -1, false,
+                            "Tổng rộng cột còn thừa "
+                                    + Math.round((usable - total) * 10)
+                                            / 10.0
+                                    + "mm so với vùng in — phần thừa "
+                                    + "để trống, nới cột nếu muốn "
+                                    + "lấp đầy"));
                 }
             }
         }

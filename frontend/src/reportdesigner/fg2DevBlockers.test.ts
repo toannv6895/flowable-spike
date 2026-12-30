@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createEmptyReport, draftBlockingIssues, validateLocal } from "./designerModel";
-import { contentProfileFromRows, solveTableLayout } from "./columnLayout";
+import { contentProfileFromRows, setColumnWidth, solveTableLayout } from "./columnLayout";
 import type { ReportDefinition, ReportElement } from "./reportTypes";
 
 const mm = (value: number) => ({ value, unit: "mm" as const });
@@ -116,5 +116,55 @@ describe("RETEST2-F blockers", () => {
     expect(money.widthMm).toBeGreaterThan(18);
     expect(layout.diagnostics.map((d) => d.code))
       .toContain("WIDTH_REDISTRIBUTED");
+  });
+
+  it("panel edits reach authored 45/75/60 one at a time (C2)", () => {
+    const col = (key: string, label: string, w: number) => ({
+      key, label, width: mm(w), preferredWidth: mm(w),
+      expression: { kind: "FIELD" as const, ref: key },
+    });
+    // RETEST3 start state and natural edit order.
+    const start = [col("phong", "Phòng ban", 14.1),
+      col("nhan", "Nhân viên", 75), col("luong", "Lương", 90.9)];
+    let columns = setColumnWidth(start, 0, 45, 180);
+    expect(columns.map((c) => c.width.value)).toEqual([45, 75, 90.9]);
+    columns = setColumnWidth(columns, 1, 75, 180);
+    columns = setColumnWidth(columns, 2, 60, 180);
+    expect(columns.map((c) => c.width.value)).toEqual([45, 75, 60]);
+    // Shrinking the money column first also sticks.
+    const other = setColumnWidth(start, 2, 60, 180);
+    expect(other.map((c) => c.width.value)).toEqual([14.1, 75, 60]);
+  });
+
+  it("AUTHORED total below usable stays leftover with warning", () => {
+    const def = createEmptyReport("fg2devw3", "FG2DEV W3");
+    def.page.margins = { top: mm(15), right: mm(15), bottom: mm(15), left: mm(15) };
+    def.dataset.fields = [
+      { key: "phong", label: "Phòng ban", type: "STRING" },
+      { key: "nhan", label: "Nhân viên", type: "STRING" },
+      { key: "luong", label: "Lương", type: "MONEY" },
+    ];
+    const col = (key: string, label: string, w: number) => ({
+      key, label, width: mm(w), preferredWidth: mm(w), flexWeight: 1,
+      expression: { kind: "FIELD" as const, ref: key },
+    });
+    const table: ReportElement = { key: "tbl", type: "TABLE",
+      x: mm(0), y: mm(0), width: mm(180), height: mm(30),
+      table: { repeatHeader: true, widthMode: "AUTHORED",
+        columns: [col("phong", "Phòng ban", 40),
+          col("nhan", "Nhân viên", 70), col("luong", "Lương", 50)] } };
+    const rows = Array.from({ length: 12 }, (_, i) => ({
+      phong: "Kế toán", nhan: "Nguyễn Văn " + i, luong: 657000000 }));
+    const profile = contentProfileFromRows(table, def.dataset.fields, rows);
+    const layout = solveTableLayout(table, def.dataset.fields, 180, 0, profile);
+    expect(layout.leaves.map((l) => Math.round(l.widthMm * 10) / 10))
+      .toEqual([40, 70, 50]);
+    expect(layout.leftoverMm).toBeCloseTo(20, 1);
+    expect(layout.diagnostics.map((d) => d.code))
+      .toContain("WIDTH_LEFTOVER");
+    def.bands = def.bands.map((b) => b.type === "DETAIL"
+      ? { ...b, height: mm(40), elements: [table] } : b);
+    expect(validateLocal(def).map((i) => i.code))
+      .toContain("TABLE_WIDTH_LEFTOVER");
   });
 });

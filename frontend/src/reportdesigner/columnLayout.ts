@@ -831,7 +831,12 @@ export function solveTableLayout(
     }
     // Min-content floor: raised unless fixed or an explicit
     // minWidth declares the author's own floor; maxWidth caps.
+    // AUTHORED (panel-typed) geometry stands exactly, even below
+    // the derived content floor: the floor becomes a warning
+    // (CONTENT_UNDERFUNDED / fixedTooNarrow), never a silent raise
+    // that makes the typed width impossible to keep (RETEST3 C2).
     let base = column.fixed || explicitMin !== undefined
+        || table?.widthMode === "AUTHORED"
       ? preferred : Math.max(preferred, contentMin);
     if (max > 0 && base > max + EPS) base = max;
     const min = column.fixed ? base
@@ -1012,6 +1017,14 @@ export function solveTableLayout(
     diagnostics.push({ code: "WIDTH_REDISTRIBUTED", error: false,
       message: modelT("reportDesigner.columnWidthRedistributed") });
   }
+  if (table?.widthMode === "AUTHORED") {
+    const authoredTotal = authoredWidths.reduce((a, b) => a + b, 0);
+    if (authoredTotal < usableLeaves0 - 0.05) {
+      diagnostics.push({ code: "WIDTH_LEFTOVER", error: false,
+        message: modelT("reportDesigner.columnWidthLeftover",
+          [Math.round((usableLeaves0 - authoredTotal) * 10) / 10]) });
+    }
+  }
   const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
   const shrinkable = (i: number) =>
     !specs[i].column.fixed && specs[i].column.allowShrink !== false;
@@ -1166,8 +1179,12 @@ export function solveTableLayout(
       });
     }
   }
-  if (ok && policy !== "SPLIT_HORIZONTAL" && sum(width) < usable - EPS) {
-    // Flex surplus respects maxWidth ceilings; capped surplus is
+  if (ok && policy !== "SPLIT_HORIZONTAL"
+      && table?.widthMode !== "AUTHORED"
+      && sum(width) < usable - EPS) {
+    // Flex surplus respects maxWidth ceilings; AUTHORED totals
+    // below usable stay leftover (empty space) instead of being
+    // silently filled into flex columns (RETEST3 C2). capped surplus is
     // redistributed to uncapped flex columns, the rest is leftover.
     for (let round = 0; round <= specs.length; round++) {
       if (usable - sum(width) <= EPS) break;
@@ -1547,44 +1564,24 @@ export function setColumnWidth(
   const target = columns[index];
   if (!target || target.fixed) return columns;
   void fields;
-  const minOf = (c: TableColumn) => c.visible === false ? 0
-    : c.minWidth?.value
-      ?? contentMinMm(c.label,
-        c.preferredWidth?.value ?? c.width.value, c.format);
-  const othersMin = columns.reduce(
-    (sum, c, i) => i === index ? sum : sum + minOf(c), 0);
+  // A width typed in the panel is authored geometry: keep it
+  // exactly (including shrinking a money column), never clamp it
+  // by other columns' content floors and never compensate a
+  // neighbour down to its floor. The old clamp+compensate made
+  // authored 45/75/60 impossible to reach one edit at a time —
+  // every edit re-solved the table back to a full 180 with the
+  // surplus dumped on the money column (RETEST3 C2:
+  // 14.1/75/90.9, 3 pages). Totals below usable stay leftover
+  // (WIDTH_LEFTOVER warning); totals past usable surface as the
+  // solver overflow diagnostic in the issue list. Only the
+  // physical bounds apply: at least 5mm, at most the usable width.
   const clamped = Math.round(Math.min(
-    Math.max(widthMm, minOf(target), 5),
-    Math.max(minOf(target), usableMm - othersMin)) * 10) / 10;
-  const next = columns.map((c, i) => i === index ? {
+    Math.max(widthMm, 5), Math.max(5, usableMm)) * 10) / 10;
+  return columns.map((c, i) => i === index ? {
     ...c,
     width: { value: clamped, unit: "mm" as const },
     preferredWidth: { value: clamped, unit: "mm" as const },
   } : c);
-  const total = next.reduce((sum, c) => c.visible === false
-    ? sum : sum + (c.preferredWidth?.value ?? c.width.value), 0);
-  let excess = total - usableMm;
-  if (excess > EPS) {
-    const compensators = next
-      .map((c, i) => ({ c, i }))
-      .filter(({ c, i }) => i !== index && !c.fixed
-        && c.visible !== false && c.allowShrink !== false)
-      .sort((a, b) => ((b.c.flexWeight ?? 0) - (a.c.flexWeight ?? 0))
-        || ((b.c.preferredWidth?.value ?? b.c.width.value)
-          - (a.c.preferredWidth?.value ?? a.c.width.value)));
-    for (const { c, i } of compensators) {
-      if (excess <= EPS) break;
-      const current = c.preferredWidth?.value ?? c.width.value;
-      const cut = Math.min(excess, Math.max(0, current - minOf(c)));
-      if (cut <= EPS) continue;
-      const reduced = Math.round((current - cut) * 10) / 10;
-      next[i] = { ...c,
-        width: { value: reduced, unit: "mm" },
-        preferredWidth: { value: reduced, unit: "mm" } };
-      excess -= cut;
-    }
-  }
-  return next;
 }
 
 /** Group-header row cells in leaf order for one depth: a span

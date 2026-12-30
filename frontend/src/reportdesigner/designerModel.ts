@@ -4465,6 +4465,10 @@ export function validateLocal(
             issues.push({ code: "TABLE_FLOOR", severity: "warning",
               ...at, property: "table",
               message: diagnostic.message });
+          } else if (diagnostic.code === "WIDTH_LEFTOVER") {
+            issues.push({ code: "TABLE_WIDTH_LEFTOVER",
+              severity: "warning", ...at, property: "table",
+              message: diagnostic.message });
           } else if (diagnostic.code === "WIDTH_REDISTRIBUTED") {
             issues.push({ code: "TABLE_WIDTH_REDISTRIBUTED",
               severity: "warning", ...at, property: "table",

@@ -277,7 +277,8 @@ public final class ReportTableLayout {
         ReportColumnLayout.Result solved = ReportColumnLayout.solve(
                 usableMm,
                 Math.max(0, landscapeUsableMm - rowNumberMm),
-                specs, groups, policy, quantumMm, cellPaddingMm);
+                specs, groups, policy, quantumMm, cellPaddingMm,
+                authoredMode);
         // Intrinsic floor diagnostic (slice E totalFloorMm, wired
         // by integrator): when the measured min-content floors
         // alone exceed the usable width, print must scale/wrap
