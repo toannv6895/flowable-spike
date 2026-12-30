@@ -59,10 +59,13 @@ describe("PARITY28-B multi-table", () => {
       tables(next)[0].y.value);
   });
 
-  it("wizard defaults to add when a table exists, no warning", () => {
+  it("wizard defaults to add for a bound table, replace binds blank", () => {
     const wizard = readFileSync(
       new URL("./TableWizard.tsx", import.meta.url), "utf8");
-    expect(wizard).toContain('setMode(existing ? "add"');
+    // T1: a blank (unbound) table binds in replace mode; only
+    // a bound table defaults to add-another.
+    expect(wizard).toContain(
+      'setMode(existing && !isBlankTableElement(existing)');
     expect(wizard).toContain('mode === "replace"');
   });
 

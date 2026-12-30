@@ -406,6 +406,15 @@ export type TableCellProps = {
   borderWidthPt?: number;
 };
 
+/** Row min-height bounds, one shared source for every panel
+ * input: contracts/report/report-definition.schema.json
+ * tableRowDef.minHeightMm (minimum 3, maximum 40) and the
+ * server validator mirror. F3: the header/group/footer panel
+ * inputs once allowed 60, so an authored 41-60mm row was
+ * save-rejected; panel, schema and validator now agree. */
+export const TABLE_ROW_MIN_HEIGHT_MIN_MM = 3;
+export const TABLE_ROW_MIN_HEIGHT_MAX_MM = 40;
+
 /** Row contract per table role. */
 export type TableRowProps = {
   minHeightMm?: number;

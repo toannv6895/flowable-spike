@@ -13,9 +13,10 @@ import { mm } from "./reportTypes";
  * the native-table gate attaches to the table itself, which is
  * how SPARKLINE/MAP slipped through round 3. SUBREPORT/MAP get
  * a picker/placeholder of the right type at creation (round 4);
- * TABLE goes through the wizard, so it is the only exclusion.
+ * T1: TABLE creation is a blank table in one drag/click, so
+ * it is included like every other palette default.
  */
-const NEEDS_PICKER = new Set(["TABLE"]);
+const NEEDS_PICKER = new Set<string>();
 
 function fixture(): ReportDefinition {
   return {
