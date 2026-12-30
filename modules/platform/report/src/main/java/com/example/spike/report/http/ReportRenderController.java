@@ -342,15 +342,18 @@ public class ReportRenderController {
                         : Map.of();
         ReportDatasetResolver.PageRequest request =
                 pageRequest(body);
+        Map<String, ReportRenderService.TableQuery> tableQueries =
+                tableQueries(body);
         ReportRenderService.PagelessResult result = storedKey
                 ? service.pagelessStored(
                         identity.effectiveTenant(),
                         identity.userId(), identity.groups(),
-                        reportKey, parameters, request)
+                        reportKey, parameters, request, tableQueries)
                 : service.pagelessRows(
                         identity.effectiveTenant(),
                         identity.userId(), identity.groups(),
-                        definition, parameters, request, reportKey);
+                        definition, parameters, request, reportKey,
+                        tableQueries);
         var page = result.page();
         Map<String, Object> payload = new java.util.LinkedHashMap<>();
         payload.put("mode", page.mode());
@@ -387,6 +390,53 @@ public class ReportRenderController {
                 .header("X-Report-Total",
                         String.valueOf(page.totalCount()))
                 .body(payload);
+    }
+
+    /** T2 per-table runtime queries {elementKey: {search,
+     * sort:{field,direction}}}; capped like the report-level
+     * search so one request cannot fan out unbounded. */
+    private Map<String, ReportRenderService.TableQuery>
+            tableQueries(JsonNode body) {
+        JsonNode node = body.path("tableQueries");
+        if (node.isMissingNode() || node.isNull()) {
+            return Map.of();
+        }
+        if (!node.isObject() || node.size() > 16) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Bộ lọc theo bảng không hợp lệ");
+        }
+        Map<String, ReportRenderService.TableQuery> out =
+                new java.util.LinkedHashMap<>();
+        node.properties().forEach(entry -> {
+            JsonNode query = entry.getValue();
+            if (entry.getKey().length() > 128
+                    || !query.isObject()) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "Bộ lọc theo bảng không hợp lệ");
+            }
+            String search = query.path("search").isTextual()
+                    ? query.path("search").asText() : null;
+            if (search != null && search.length() > 200) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "Bộ lọc theo bảng quá dài");
+            }
+            String sortField = query.path("sort").path("field")
+                    .isTextual()
+                    ? query.path("sort").path("field").asText()
+                    : null;
+            String sortDirection = query.path("sort")
+                    .path("direction").isTextual()
+                    ? query.path("sort").path("direction")
+                            .asText()
+                    : null;
+            out.put(entry.getKey(),
+                    new ReportRenderService.TableQuery(search,
+                            sortField, sortDirection));
+        });
+        return out;
     }
 
     private ReportDatasetResolver.PageRequest pageRequest(

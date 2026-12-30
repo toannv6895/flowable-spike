@@ -6,6 +6,7 @@ import {
 import { evaluateCondition, isEmptyValue } from './wizard';
 import { ExpressionOptions, tryEvaluateExpression } from './expression';
 import { attachmentPayload } from './attachment';
+import { canonicalPollingSeconds } from './listViewPanel';
 
 // Adapter thuần cho renderer antd: schema riêng vẫn là nguồn sự thật.
 // Không import antd/React ở đây để unit test nhanh.
@@ -427,10 +428,8 @@ export function safeIframeSrc(src: string | undefined): string | null {
 export function clampPollingSeconds(
   value: number | undefined,
 ): number | undefined {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
-    return undefined;
-  }
-  return Math.max(5, Math.min(3600, value));
+  // Một nguồn giới hạn với panel/normalize (listViewPanel): 5..3600.
+  return canonicalPollingSeconds(value);
 }
 
 export function clampHeight(

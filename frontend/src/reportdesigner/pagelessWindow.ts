@@ -2,7 +2,7 @@ import { formatNumber, intlLocale } from "../i18n";
 import { liveArray, modelT } from "./messages/modelT";
 import { modelMessages } from "./messages/modelMessages";
 import type { DatasetField, Expression } from "./reportTypes";
-import { aggregateDecimal, formatDecimalPattern } from "./decimal";
+import { aggregateDecimal, formatDecimalPattern, patternScale } from "./decimal";
 import { evalRowValue, reportDateParts,
   DEFAULT_REPORT_TIMEZONE } from "./columnLayout";
 
@@ -106,6 +106,7 @@ export function pagelessFooterValue(
   valueOf: (field: DatasetField, row: number) => string,
   locale = intlLocale(),
   detailExpression?: Expression,
+  columnFormat?: string,
 ): string {
   const expr = footerExpression;
   if (!expr?.function) return "";
@@ -152,11 +153,12 @@ export function pagelessFooterValue(
       const evaluated = evalRowValue(effectiveArg, record);
       return typeof evaluated === "number"
         ? String(evaluated) : "0";
-    }), kind);
+    }), kind, patternScale(columnFormat));
   if (value === null) return "—";
-  return locale.startsWith("en")
+  return locale.startsWith("en") && !columnFormat
     ? formatDecimalLocale(value, locale)
-    : formatDecimalPattern(value, "#,##0.##") ?? value;
+    : formatDecimalPattern(value, columnFormat ?? "#,##0.##")
+      ?? value;
 }
 
 /** RG-PAG-001: distance from the scroll container's real bottom at
@@ -203,6 +205,13 @@ export type PagelessFeedRequest = {
   search?: string;
   sort?: { field: string; direction: "ASC" | "DESC" } | null;
   includeTotals?: boolean;
+  /** T2 per-table runtime query by element key: that table's
+   * own filter text and sort (grouped sort stays inside the
+   * group server-side). The answer lands in tableRows[key]. */
+  tableQueries?: Record<string, {
+    search?: string;
+    sort?: { field: string; direction: "ASC" | "DESC" } | null;
+  }>;
 };
 
 export type PagelessFeedPage = {

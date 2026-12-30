@@ -754,6 +754,35 @@
   font: inherit; color: inherit; text-align: inherit;
   text-transform: inherit; letter-spacing: inherit;
 }
+/* T2 interactive table: per-table filter, group toggle,
+   frozen header/columns (Pageless only). */
+.rd-pl-table-tools {
+  display: flex; align-items: center; gap: 10px;
+  padding: 6px 0 8px;
+}
+.rd-pl-table-filter { width: 220px; }
+.rd-pl-group-toggle {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 0; border: 0; background: none; cursor: pointer;
+  font: inherit; color: inherit; text-align: left;
+}
+.rd-pl-group-toggle:focus-visible {
+  outline: 2px solid var(--ds-primary); outline-offset: 2px;
+}
+.rd-pl-group-count {
+  color: var(--ds-text-muted); font-size: 12px; font-weight: 400;
+}
+.rd-pl-table:not([data-freeze-header]) th {
+  position: static;
+}
+.rd-pl-table[data-freeze-columns] td[style*="sticky"],
+.rd-pl-table[data-freeze-columns] th[style*="sticky"] {
+  background: var(--ds-surface);
+  box-shadow: 1px 0 0 var(--ds-border-subtle);
+}
+.rd-pl-table[data-freeze-columns] thead th[style*="sticky"] {
+  background: var(--ds-surface-2);
+}
 .rd-pl-sort:focus-visible {
   outline: 2px solid var(--ds-primary); outline-offset: 2px;
 }

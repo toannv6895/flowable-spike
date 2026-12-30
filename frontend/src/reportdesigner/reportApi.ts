@@ -141,6 +141,7 @@ export async function fetchPagelessRows(
       search: request.search ?? "",
       sort: request.sort ?? null,
       includeTotals: request.includeTotals ?? false,
+      tableQueries: request.tableQueries ?? {},
     }),
   });
   const body = await response.json() as Partial<PagelessFeedPage>;

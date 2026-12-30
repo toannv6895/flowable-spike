@@ -35,6 +35,10 @@ public final class ReportDefinitionValidator {
     public static final int MAX_ELEMENTS = ReportLimits.MAX_ELEMENTS;
     public static final double MAX_GEOMETRY_MM =
             ReportLimits.MAX_GEOMETRY_MM;
+    /** Table row min-height bounds (mm), one shared source with
+     * schema tableRowDef.minHeightMm and designer panel (3-40). */
+    public static final double TABLE_ROW_MIN_HEIGHT_MIN_MM = 3;
+    public static final double TABLE_ROW_MIN_HEIGHT_MAX_MM = 40;
     /** Diagnostic codes owned by the dependency-graph gate. */
     private static final Set<String> DAG_CODES = Set.of(
             "REPORT_DEPENDENCY_CYCLE", "REPORT_TAINT_AGGREGATE",
@@ -2499,6 +2503,90 @@ public final class ReportDefinitionValidator {
                 }
             }
         }
+        // T2 interactive table (Pageless/runtime): authored
+        // filter/toggle/sortable/freeze + initial sort. Print
+        // ignores it; unknown keys fail closed like carry.
+        Map<String, Object> interactive =
+                map(table.get("interactive"));
+        if (interactive != null && !interactive.isEmpty()) {
+            String interactivePath =
+                    path + ".table.interactive";
+            for (String prop : interactive.keySet()) {
+                if (!Set.of("filter", "toggleGroups", "sortable",
+                        "freezeHeader", "freezeColumns", "sort")
+                        .contains(prop)) {
+                    ctx.error("REPORT_TABLE_INTERACTIVE",
+                            interactivePath + "." + prop,
+                            "Thuộc tính tương tác bảng không hỗ trợ");
+                }
+            }
+            for (String flag : List.of("filter", "toggleGroups",
+                    "sortable", "freezeHeader")) {
+                if (interactive.containsKey(flag)
+                        && !(interactive.get(flag)
+                                instanceof Boolean)) {
+                    ctx.error("REPORT_TABLE_INTERACTIVE",
+                            interactivePath + "." + flag,
+                            "Thuộc tính tương tác bảng phải là đúng/sai");
+                }
+            }
+            Object freeze = interactive.get("freezeColumns");
+            if (freeze != null && (!(freeze instanceof Number)
+                    || ((Number) freeze).doubleValue()
+                            != Math.floor(
+                                    ((Number) freeze)
+                                            .doubleValue())
+                    || ((Number) freeze).intValue() < 0
+                    || ((Number) freeze).intValue() > 5)) {
+                ctx.error("REPORT_TABLE_INTERACTIVE",
+                        interactivePath + ".freezeColumns",
+                        "Số cột cố định chỉ nhận 0 đến 5");
+            }
+            List<Object> sortKeys = rawList(
+                    interactive.get("sort")) == null ? List.of()
+                    : new ArrayList<>(rawList(
+                            interactive.get("sort")));
+            if (interactive.containsKey("sort")
+                    && rawList(interactive.get("sort")) == null) {
+                ctx.error("REPORT_TABLE_INTERACTIVE",
+                        interactivePath + ".sort",
+                        "Sắp xếp mặc định phải là danh sách");
+            }
+            if (sortKeys.size() > 3) {
+                ctx.error("REPORT_TABLE_INTERACTIVE",
+                        interactivePath + ".sort",
+                        "Sắp xếp mặc định tối đa 3 trường");
+            }
+            java.util.Set<String> columnRefs =
+                    new java.util.HashSet<>();
+            for (Map<String, Object> column : columns) {
+                String ref = str(map(column.get("expression"))
+                        .get("ref"));
+                if (ref != null) {
+                    columnRefs.add(ref);
+                }
+            }
+            for (Object rawKey : sortKeys) {
+                Map<String, Object> key = map(rawKey);
+                String field = key == null ? null
+                        : str(key.get("field"));
+                String direction = key == null ? null
+                        : str(key.get("direction"));
+                if (field == null || (!columnRefs.contains(field)
+                        && !ctx.fieldTypes.containsKey(field))) {
+                    ctx.error("REPORT_TABLE_INTERACTIVE",
+                            interactivePath + ".sort",
+                            "Trường sắp xếp mặc định không thuộc bảng: "
+                                    + field);
+                }
+                if (!Set.of("ASC", "DESC").contains(
+                        String.valueOf(direction))) {
+                    ctx.error("REPORT_TABLE_INTERACTIVE",
+                            interactivePath + ".sort",
+                            "Chiều sắp xếp chỉ nhận tăng hoặc giảm");
+                }
+            }
+        }
         // Token policy + conditional style per column.
         for (Map<String, Object> column : columns) {
             String columnPath = path + ".table.columns."
@@ -2563,7 +2651,7 @@ public final class ReportDefinitionValidator {
                         "rowNumber", "footerMode", "footerLabel",
                         "groupFooterLabel", "emptyDetailRow", "rows",
                         "widthMode", "engine", "dataset", "groups",
-                        "carryForward"),
+                        "carryForward", "interactive"),
                 path + ".table", "REPORT_TABLE_PROPS");
         if (table.containsKey("footerMode")
                 && !Set.of("SUMMARY", "PAGE", "NONE")
@@ -2640,7 +2728,7 @@ public final class ReportDefinitionValidator {
                             "rowSpan", "cell",
                             "headerCell", "footerCell",
                             "shrinkPriority", "tokenPolicy",
-                            "conditionalStyle"),
+                            "conditionalStyle", "contentType"),
                     path + ".table.columns", "REPORT_TABLE_PROPS");
             String columnKey = str(column.get("key"));
             String label = str(column.get("label"));
@@ -2808,6 +2896,29 @@ public final class ReportDefinitionValidator {
                 validateTableCell(ctx, column.get(cellRole),
                         path + ".table.columns." + cellRole);
             }
+            String contentType = str(column.get("contentType"));
+            if (column.containsKey("contentType")
+                    && (contentType == null || !Set.of("TEXT",
+                            "IMAGE").contains(contentType))) {
+                ctx.error("REPORT_TABLE_PROPS",
+                        path + ".table.columns",
+                        "Loại nội dung ô phải là TEXT hoặc IMAGE");
+            }
+            if ("IMAGE".equals(contentType)
+                    && (column.get("footerExpression") != null
+                            || column.get("groupFooterExpression")
+                                    != null
+                            || column.get("format") != null
+                            || Boolean.TRUE.equals(
+                                    column.get("dynamic")))) {
+                // An image cell prints the row image only: no
+                // aggregate, no number format, no dynamic fan-out
+                // (nested/subreport cell is not a column type;
+                // use a SUBREPORT element beside the table).
+                ctx.error("REPORT_TABLE_PROPS",
+                        path + ".table.columns",
+                        "Cột ảnh không khai tổng/format/cột động");
+            }
             String columnFormat = str(column.get("format"));
             if (column.containsKey("format")
                     && (columnFormat == null || !isAllowedFormat(columnFormat))) {
@@ -2924,10 +3035,16 @@ public final class ReportDefinitionValidator {
             if (row.containsKey("minHeightMm")
                     && (!(row.get("minHeightMm") instanceof Number h)
                             || !Double.isFinite(h.doubleValue())
-                            || h.doubleValue() < 3
-                            || h.doubleValue() > 40)) {
+                            || h.doubleValue()
+                                    < TABLE_ROW_MIN_HEIGHT_MIN_MM
+                            || h.doubleValue()
+                                    > TABLE_ROW_MIN_HEIGHT_MAX_MM)) {
                 ctx.error("REPORT_TABLE_PROPS", rowPath + ".minHeightMm",
-                        "Chiều cao hàng tối thiểu phải từ 3 đến 40mm");
+                        "Chiều cao hàng tối thiểu phải từ "
+                                + (int) TABLE_ROW_MIN_HEIGHT_MIN_MM
+                                + " đến "
+                                + (int) TABLE_ROW_MIN_HEIGHT_MAX_MM
+                                + "mm");
             }
             String split = str(row.get("splitPolicy"));
             if (row.containsKey("splitPolicy")

@@ -50,7 +50,7 @@ import {
   WorkTask,
 } from './normalize';
 import { FormSchema, PageSchema, UnifiedPageSchema } from './schema';
-import { legacyPageToUnified } from './pageUnify';
+import { deployPagePayload } from './pageUnify';
 
 // Client HTTP cho Form/Work/Page/Identity: gắn identity header như api
 // client hiện tại (X-Tenant/X-User/X-Groups), lỗi mang theo problems 422
@@ -859,7 +859,7 @@ export function defaultTemplateModelInput(
 export function unifiedPagePayload(
   page: PageSchema | UnifiedPageSchema,
 ): UnifiedPageSchema {
-  return 'modelType' in page && page.modelType === 'page'
-    ? { ...page, outcomes: [] }
-    : legacyPageToUnified(page as PageSchema);
+  // Serializer chung: legacy -> hợp nhất + static items -> options
+  // (trước đây gửi nguyên trạng nên static mất dữ liệu phía backend).
+  return deployPagePayload(page);
 }

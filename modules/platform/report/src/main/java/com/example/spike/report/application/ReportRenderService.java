@@ -1286,6 +1286,17 @@ public class ReportRenderService {
             String mode) {
     }
 
+    /** T2 per-table runtime query (Pageless filter/sort for
+     * one table element); grouped sort stays inside the group
+     * via the resolver's mergeGroupSort. */
+    public record TableQuery(String search, String sortField,
+            String sortDirection) {
+        boolean active() {
+            return (search != null && !search.isBlank())
+                    || (sortField != null && !sortField.isBlank());
+        }
+    }
+
     public record PagelessResult(
             ReportDatasetResolver.PageResult page, String contentHash,
             int version,
@@ -1312,7 +1323,7 @@ public class ReportRenderService {
             Map<String, Object> parameters,
             ReportDatasetResolver.PageRequest request) {
         return pagelessInternal(tenant, user, groups, definition,
-                parameters, request, false, null);
+                parameters, request, false, null, Map.of());
     }
 
     /**
@@ -1326,7 +1337,24 @@ public class ReportRenderService {
             ReportDatasetResolver.PageRequest request,
             String aclReportKey) {
         return pagelessInternal(tenant, user, groups, definition,
-                parameters, request, false, aclReportKey);
+                parameters, request, false, aclReportKey,
+                Map.of());
+    }
+
+    /** Pageless page with per-table runtime queries by element
+     * key (T2): each queried table resolves its own scoped
+     * feed, so filtering/sorting one table never moves the
+     * others or the report-level feed. */
+    public PagelessResult pagelessRows(
+            String tenant, String user, Set<String> groups,
+            Map<String, Object> definition,
+            Map<String, Object> parameters,
+            ReportDatasetResolver.PageRequest request,
+            String aclReportKey,
+            Map<String, TableQuery> tableQueries) {
+        return pagelessInternal(tenant, user, groups, definition,
+                parameters, request, false, aclReportKey,
+                tableQueries == null ? Map.of() : tableQueries);
     }
 
     /** Trang Pageless cua ban published nap tu server theo key. */
@@ -1334,6 +1362,15 @@ public class ReportRenderService {
             String tenant, String user, Set<String> groups,
             String reportKey, Map<String, Object> parameters,
             ReportDatasetResolver.PageRequest request) {
+        return pagelessStored(tenant, user, groups, reportKey,
+                parameters, request, Map.of());
+    }
+
+    public PagelessResult pagelessStored(
+            String tenant, String user, Set<String> groups,
+            String reportKey, Map<String, Object> parameters,
+            ReportDatasetResolver.PageRequest request,
+            Map<String, TableQuery> tableQueries) {
         long started = System.nanoTime();
         ReportPolicyStore.StoredDefinition stored;
         try {
@@ -1360,7 +1397,8 @@ public class ReportRenderService {
         }
         return pagelessInternal(tenant, user, groups,
                 stored.definition(), parameters, request, true,
-                reportKey);
+                reportKey,
+                tableQueries == null ? Map.of() : tableQueries);
     }
 
     private PagelessResult pagelessInternal(
@@ -1368,7 +1406,8 @@ public class ReportRenderService {
             Map<String, Object> definition,
             Map<String, Object> parameters,
             ReportDatasetResolver.PageRequest request,
-            boolean stored, String aclReportKey) {
+            boolean stored, String aclReportKey,
+            Map<String, TableQuery> tableQueries) {
         long started = System.nanoTime();
         String reportKey = aclReportKey != null && !aclReportKey.isBlank()
                 ? aclReportKey : reportKey(definition);
@@ -1434,10 +1473,20 @@ public class ReportRenderService {
             // their own source under the same READ gate.
             Map<String, TablePage> tableRows =
                     new java.util.LinkedHashMap<>();
+            int queriedTables = 0;
             for (Map<String, Object> table
                     : ReportTableSemantics.tables(definition)) {
-                if (!ReportTableSemantics.hasOwnDataset(table)) {
+                TableQuery query = tableQueries.get(
+                        String.valueOf(table.get("key")));
+                boolean queried = query != null && query.active();
+                if (!ReportTableSemantics.hasOwnDataset(table)
+                        && !queried) {
                     continue;
+                }
+                if (queried && ++queriedTables > 16) {
+                    throw new RenderRefused(
+                            "Quá nhiều bảng lọc cùng lúc",
+                            Kind.INVALID);
                 }
                 Map<String, Object> scoped =
                         ReportTableSemantics.scopedDefinition(
@@ -1447,8 +1496,17 @@ public class ReportRenderService {
                                 bound.values(), bound.filters(),
                                 new ReportDatasetResolver
                                         .PageRequest(null, 200,
-                                                null, List.of(),
-                                                null, null, true));
+                                                queried
+                                                        ? query.search()
+                                                        : null,
+                                                List.of(),
+                                                queried
+                                                        ? query.sortField()
+                                                        : null,
+                                                queried
+                                                        ? query.sortDirection()
+                                                        : null,
+                                                true));
                 tableRows.put(String.valueOf(table.get("key")),
                         new TablePage(tablePage.rows(),
                                 tablePage.totalCount(),

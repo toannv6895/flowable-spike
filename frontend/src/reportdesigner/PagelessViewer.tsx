@@ -7,9 +7,14 @@ import {
 } from "./columnLayout";
 import { Input } from "antd";
 import {
-  ArrowDownOutlined, ArrowUpOutlined,
-  PictureOutlined, SearchOutlined,
+  ArrowDownOutlined, ArrowUpOutlined, DownOutlined,
+  PictureOutlined, RightOutlined, SearchOutlined,
 } from "@ant-design/icons";
+import {
+  effectiveTableQuery, filterCollapsedPlan, freezeLeftOffsets,
+  groupToggleKey, interactiveOf, nextTableSort,
+  sortIndicesWithinGroups, type TableRuntimeQuery,
+} from "./tableInteractive";
 import {
   ReportBarcode, ReportImage, ReportQrCode,
 } from "./ReportMedia";
@@ -34,7 +39,7 @@ import {
   categoryTotals, parseRichText, pivotRowsDecimal, seriesTotals,
   type AggregateKind,
 } from "./elementRender";
-import { formatDecimalPattern } from "./decimal";
+import { formatDecimalPattern, patternScale } from "./decimal";
 import type { Expression } from "./reportTypes";
 import {
   lengthMm, rotationCss,
@@ -129,8 +134,16 @@ export default function PagelessViewer({ value, parameters = {},
   const rowCount = SAMPLE_ROWS;
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
-  const [sort, setSort] = useState<
+  const [sort] = useState<
     { field: string; direction: "ASC" | "DESC" } | null>(null);
+  // T2 per-table runtime state: each table element filters and
+  // sorts on its own; collapsed group instances by toggle key.
+  const [tableRuntime, setTableRuntime] = useState<
+    Record<string, TableRuntimeQuery>>({});
+  const [debouncedTableRuntime, setDebouncedTableRuntime] =
+    useState<Record<string, TableRuntimeQuery>>({});
+  const [collapsedGroups, setCollapsedGroups] =
+    useState<ReadonlySet<string>>(new Set());
   const [feedState, setFeedState] = useState<FeedState>(SAMPLE_STATE);
   const [loadingMore, setLoadingMore] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
@@ -163,6 +176,9 @@ export default function PagelessViewer({ value, parameters = {},
       .flatMap((e) => (e.table?.columns ?? []).map((c) => [
         c.key, c.footerExpression?.function ?? null,
         c.footerExpression?.args?.[0]?.ref ?? null]))),
+    interactive: value.bands.flatMap((b) => b.elements
+      .filter((e) => e.type === "TABLE")
+      .map((e) => [e.key, e.table?.interactive ?? null])),
   }), [value.dataset, value.bands, parameters]);
 
   useEffect(() => {
@@ -170,6 +186,42 @@ export default function PagelessViewer({ value, parameters = {},
       () => setDebouncedQuery(query.trim()), 300);
     return () => window.clearTimeout(timer);
   }, [query]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(
+      () => setDebouncedTableRuntime(tableRuntime), 300);
+    return () => window.clearTimeout(timer);
+  }, [tableRuntime]);
+
+  // Effective per-table queries sent to the feed: authored sort
+  // is the initial sort, the viewer's filter/sort for that one
+  // table overrides it; tables without either stay on the
+  // report-level feed.
+  const tableQueries = useMemo(() => {
+    const out: Record<string, {
+      search?: string;
+      sort?: { field: string; direction: "ASC" | "DESC" };
+    }> = {};
+    for (const band of value.bands) {
+      for (const element of band.elements) {
+        if (element.type !== "TABLE") continue;
+        const effective = effectiveTableQuery(
+          element.table?.interactive,
+          debouncedTableRuntime[element.key]);
+        if (effective.search || effective.sort) {
+          out[element.key] = {
+            ...(effective.search
+              ? { search: effective.search } : {}),
+            ...(effective.sort ? { sort: effective.sort } : {}),
+          };
+        }
+      }
+    }
+    return out;
+    // value identity changes per edit; signature gates refetch.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signature, debouncedTableRuntime]);
+  const tableQueriesJson = JSON.stringify(tableQueries);
 
   useEffect(() => {
     if (!canReal || !feed) {
@@ -187,7 +239,7 @@ export default function PagelessViewer({ value, parameters = {},
       notice: null }));
     feed(value, parameters, {
       cursor: null, pageSize: PAGE_SIZE, search: debouncedQuery,
-      sort, includeTotals: true,
+      sort, includeTotals: true, tableQueries,
     }).then((page) => {
       if (requestToken.current !== token) return;
       setFeedState({
@@ -209,6 +261,7 @@ export default function PagelessViewer({ value, parameters = {},
     // value identity changes on every edit; signature gates refetch.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canReal, feed, signature, debouncedQuery, sort, retryNonce,
+    tableQueriesJson,
     hardErrors.length, hardErrors[0]?.message]);
 
   const sampleRows = useMemo(
@@ -237,6 +290,7 @@ export default function PagelessViewer({ value, parameters = {},
     feed(value, parameters, {
       cursor, pageSize: PAGE_SIZE,
       search: debouncedQuery, sort, includeTotals: false,
+      tableQueries,
     }).then((page) => {
       if (requestToken.current !== token) return;
       // Idempotent append: a duplicate in-flight page for the
@@ -374,12 +428,21 @@ export default function PagelessViewer({ value, parameters = {},
       feedState.rows[rowIndex]?.[field.key], value.timezone));
   };
 
-  const toggleSort = (fieldKey: string) => {
-    setSort((prev) => prev?.field !== fieldKey
-      ? { field: fieldKey, direction: "ASC" }
-      : prev.direction === "ASC"
-        ? { field: fieldKey, direction: "DESC" }
-        : null);
+  // T2: header click sorts only this table (inside its groups
+  // when grouped: server mergeGroupSort for real rows, client
+  // sortIndicesWithinGroups for sample rows).
+  const toggleTableSort = (element: ReportElement,
+      fieldKey: string) => {
+    setTableRuntime((prev) => {
+      const current = effectiveTableQuery(
+        element.table?.interactive, prev[element.key]).sort;
+      const authored = !(prev[element.key]
+        && "sort" in prev[element.key]);
+      return { ...prev, [element.key]: {
+        ...prev[element.key],
+        sort: nextTableSort(current, fieldKey, authored),
+      } };
+    });
   };
 
   // Rows shown to non-table elements: the real feed prefix or the
@@ -1435,6 +1498,11 @@ export default function PagelessViewer({ value, parameters = {},
       ?? band.elements.find((e) => e.type === "TABLE");
     const table = element?.table;
     const style = tableStyleOf(table);
+    // T2 interactive config + this table's effective query.
+    const interactive = interactiveOf(table);
+    const tableKey = element?.key ?? "pageless-fallback";
+    const effectiveQuery = effectiveTableQuery(
+      table?.interactive, debouncedTableRuntime[tableKey]);
     // PARITY28-B: own-dataset/own-group table reads its own
     // fields, groups, rows, masked set and totals.
     const ownFeed = element?.key
@@ -1457,7 +1525,8 @@ export default function PagelessViewer({ value, parameters = {},
       (g) => tIsMasked(g.field));
     const tElementRows: Record<string, unknown>[] = real
       ? tRows
-      : sampleRows.map((row) => Object.fromEntries(
+      : Array.from({ length: rowCount }, (_, row) =>
+          Object.fromEntries(
           fields.map((f) => [f.key, f.sensitive ? null
             : f.type === "BOOLEAN" ? row % 2 === 0
             : f.type === "NUMBER" || f.type === "MONEY"
@@ -1500,6 +1569,22 @@ export default function PagelessViewer({ value, parameters = {},
     const leaves = layout.leaves;
     const showStt = layout.rowNumberMm > 0;
     const percents = layoutPercents(layout);
+    // T2 frozen leading columns: px offsets from solved widths;
+    // the table takes its natural width and the wrap scrolls
+    // sideways so sticky left offsets line up with columns.
+    const freezeOffsets = freezeLeftOffsets(
+      leaves.map((leaf) => leaf.widthMm),
+      interactive.freezeColumns, layout.rowNumberMm);
+    const naturalWidthPx = Math.round(
+      (layout.rowNumberMm
+        + leaves.reduce((sum, leaf) => sum + leaf.widthMm, 0))
+      * 96 / 25.4);
+    const frozenStyle = (leafIndex: number):
+        React.CSSProperties => {
+      const left = freezeOffsets[leafIndex];
+      return left === null || left === undefined ? {}
+        : { left, position: "sticky" as const, zIndex: 2 };
+    };
     const hasFooter = leaves.some(
       (leaf) => leaf.column.footerExpression)
       && table?.footerMode !== "NONE";
@@ -1537,6 +1622,29 @@ export default function PagelessViewer({ value, parameters = {},
         {t('reportPanels.pagelessNoFields')}</div>;
     }
     const grouped = tGroups.length > 0 && !tMaskedGroup;
+    // T2 per-table sample filter: this table's own query over
+    // the sample set; other tables keep the report-level rows.
+    const tSampleBase = effectiveQuery.search
+      ? filterSampleRows(rowCount, effectiveQuery.search, fields,
+          (f, row) => sampleValue(f, row, value.locale))
+      : sampleRows;
+    const tSampleIndices = sortIndicesWithinGroups(
+      tSampleBase,
+      grouped ? tGroups.map((g) => g.field) : [],
+      (row, fieldKey) => {
+        const field = fields.find((f) => f.key === fieldKey);
+        if (!field || field.sensitive) return null;
+        const level = tGroups.findIndex(
+          (g) => g.field === fieldKey);
+        return sampleValue(field,
+          level >= 0
+            ? Math.floor(row / samplePeriod(level)) : row,
+          value.locale);
+      },
+      effectiveQuery.sort);
+    const tTotalRows = real
+      ? (ownFeed ? ownFeed.totalCount : totalRows)
+      : tSampleIndices.length;
     // Grouped rendering never window-slices: cutting between rows
     // of one group would break the rowspan and orphan the Cộng.
     // All loaded rows render; the cursor still loads more on scroll
@@ -1544,13 +1652,15 @@ export default function PagelessViewer({ value, parameters = {},
     const visibleIndices = grouped
       ? (real
         ? Array.from({ length: tRows.length }, (_, i) => i)
-        : sampleRows)
+        : tSampleIndices)
       : real
         ? (ownFeed
           ? Array.from({ length: tRows.length }, (_, i) => i)
           : Array.from({ length: win.end - win.start },
             (_, i) => win.start + i))
-        : sampleRows.slice(win.start, win.end);
+        : (effectiveQuery.search || effectiveQuery.sort
+          ? tSampleIndices
+          : sampleRows.slice(win.start, win.end));
     const alignClass = (leaf: typeof leaves[number]) =>
       leaf.numeric ? "num"
         : leaf.align === "CENTER" ? "center"
@@ -1702,8 +1812,11 @@ export default function PagelessViewer({ value, parameters = {},
             background: rowIndex % 2 === 0
               ? style.oddRowColor : style.evenRowColor,
           } : {}) }}>
-        {showStt && <td className="center">{rowIndex + 1}</td>}
-        {leaves.map((leaf) => {
+        {showStt && <td className="center"
+          style={interactive.freezeColumns > 0
+            ? { left: 0, position: "sticky", zIndex: 2 }
+            : undefined}>{rowIndex + 1}</td>}
+        {leaves.map((leaf, leafIndex) => {
           const cell = mergePlan?.[leaf.key];
           if (cell?.hidden) return null;
           const field = tFieldOf(
@@ -1740,6 +1853,7 @@ export default function PagelessViewer({ value, parameters = {},
                 ? "" : undefined}
               data-token-policy={leaf.column.tokenPolicy}
               style={{
+                ...frozenStyle(leafIndex),
                 ...tableCellCss(leaf.column, "cell", style),
                 ...numFontStyle(leaf, text),
                 ...(leaf.column.tokenPolicy === "BREAK_TOKEN"
@@ -1768,7 +1882,22 @@ export default function PagelessViewer({ value, parameters = {},
                   : leaf.verticalAlign.toLowerCase() as
                     "top" | "middle" | "bottom",
               }}>
-              {text}
+              {leaf.column.contentType === "IMAGE"
+                && !tIsMasked(leaf.column.expression.ref)
+                && typeof rawOf(rowIndex,
+                    leaf.column.expression.ref) === "string"
+                && /^data:image\/(png|jpeg|gif);base64,/.test(
+                    String(rawOf(rowIndex,
+                      leaf.column.expression.ref)).trim())
+                ? <img alt={leaf.column.label}
+                    src={String(rawOf(rowIndex,
+                      leaf.column.expression.ref)).trim()}
+                    style={{ maxWidth: "100%",
+                      maxHeight: "100%",
+                      objectFit: "contain",
+                      display: "block", margin: "0 auto" }} />
+                : leaf.column.contentType === "IMAGE"
+                  ? "" : text}
             </td>
           );
         })}
@@ -1821,7 +1950,8 @@ export default function PagelessViewer({ value, parameters = {},
             ? parseNumericValue(
                 evalRowValue(argExpr, tElementRows[i] ?? {}),
                 { canonical: true })
-            : numericRaw(i, ref)), fn);
+            : numericRaw(i, ref)), fn,
+          patternScale(leaf.column.format));
         return total === null ? "—"
           : formatCellValue(leaf.column.format,
               tFieldOf(leaf.column.expression.ref ?? leaf.key), total);
@@ -1845,12 +1975,13 @@ export default function PagelessViewer({ value, parameters = {},
                 : undefined }}>
             {label}
           </td>
-          {leaves.slice(labelSpan).map((leaf) => {
+          {leaves.slice(labelSpan).map((leaf, leafOffset) => {
             const text = totalText(leaf);
             return (
             <td key={leaf.key} data-col-key={leaf.key}
               className={cellClass(leaf)} title={text}
-              style={{ background: style.groupBackgroundColor ?? style.footerBackgroundColor,
+              style={{ ...frozenStyle(labelSpan + leafOffset),
+                background: style.groupBackgroundColor ?? style.footerBackgroundColor,
                 fontWeight: style.footerBold ? 700 : 400,
                 ...tableCellCss(leaf.column, "footerCell", style),
                 ...numFontStyle(leaf, text, style.footerBold),
@@ -1929,8 +2060,22 @@ export default function PagelessViewer({ value, parameters = {},
           </td>
         </tr>);
     };
+    const planToggleKey = (
+        row: typeof groupedPlan[number]) =>
+      groupToggleKey(tableKey, row.groupKey,
+        tGroups.slice(0, row.level + 1).map((g) =>
+          rawOf(row.rowIndices[0] ?? 0, g.field)));
+    const collapsedMap = new Map(groupedPlan
+      .filter((row) => row.kind === "MASTER_HEADER"
+        && collapsedGroups.has(planToggleKey(row)))
+      .map((row) => [planToggleKey(row), {
+        level: row.level, rows: new Set(row.rowIndices),
+      }]));
     const groupedRows = grouped
-      ? groupedPlan.filter((row) => !row.deferred)
+      ? filterCollapsedPlan(
+          groupedPlan.filter((row) => !row.deferred),
+          interactive.toggleGroups ? collapsedMap : new Map(),
+          planToggleKey)
           .map((row) => {
             const group = tGroups[row.level];
             const groupBandOf = (type: string) =>
@@ -1946,13 +2091,48 @@ export default function PagelessViewer({ value, parameters = {},
                   || `${tFieldOf(group.field)?.label
                       ?? group.label ?? ""}: `
                     + groupValueText(group, row.rowIndices[0] ?? 0);
+                const toggleKey = planToggleKey(row);
+                const collapsed = interactive.toggleGroups
+                  && collapsedGroups.has(toggleKey);
                 return (
                   <tr key={`gh-${group.key}-${row.rowIndices[0]}`}
                     className="rd-pl-group-header"
                     data-group-header={group.key}
                     data-group-level={row.level}
+                    data-collapsed={collapsed ? "" : undefined}
                     data-display-mode="MASTER_DETAIL">
-                    <td colSpan={colSpanAll}>{header}</td>
+                    <td colSpan={colSpanAll}>
+                      {interactive.toggleGroups ? (
+                        <button type="button"
+                          className="rd-pl-group-toggle"
+                          aria-expanded={!collapsed}
+                          aria-label={t(collapsed
+                            ? 'reportPanels.pagelessGroupExpand'
+                            : 'reportPanels.pagelessGroupCollapse',
+                            [header])}
+                          onClick={() => setCollapsedGroups(
+                            (prev) => {
+                              const next = new Set(prev);
+                              if (next.has(toggleKey)) {
+                                next.delete(toggleKey);
+                              } else {
+                                next.add(toggleKey);
+                              }
+                              return next;
+                            })}>
+                          {collapsed
+                            ? <RightOutlined aria-hidden />
+                            : <DownOutlined aria-hidden />}
+                          <span>{header}</span>
+                          <span className="rd-pl-group-count">
+                            {t('reportPanels.pagelessTableCount',
+                              [row.rowIndices.length
+                                .toLocaleString(
+                                  intlLocale(locale))])}
+                          </span>
+                        </button>
+                      ) : header}
+                    </td>
                   </tr>);
               }
               case "DETAIL":
@@ -1975,7 +2155,37 @@ export default function PagelessViewer({ value, parameters = {},
           })
       : null;
     return (
-      <div className="rd-pl-table-wrap" ref={tableWrapRef}>
+      <div className="rd-pl-table-wrap" ref={tableWrapRef}
+        style={interactive.freezeColumns > 0
+          ? { overflowX: "auto" } : undefined}>
+        {interactive.filter && (
+          <div className="rd-pl-table-tools">
+            <Input size="small" allowClear
+              className="rd-pl-table-filter"
+              data-table-filter={tableKey}
+              prefix={<SearchOutlined aria-hidden />}
+              aria-label={t(
+                'reportPanels.pagelessTableFilterLabel')}
+              placeholder={t(
+                'reportPanels.pagelessTableFilter')}
+              value={tableRuntime[tableKey]?.search ?? ""}
+              onChange={(event) => setTableRuntime((prev) => ({
+                ...prev,
+                [tableKey]: { ...prev[tableKey],
+                  search: event.target.value },
+              }))} />
+            {(effectiveQuery.search || ownFeed) && (
+              <span className="rd-pl-count" role="status">
+                {t('reportPanels.pagelessTableCount',
+                  [tTotalRows.toLocaleString(
+                    intlLocale(locale))])}
+                {ownFeed?.truncated
+                  ? t('reportPanels.pagelessTableTruncated')
+                  : ""}
+              </span>
+            )}
+          </div>
+        )}
         {tMaskedGroup && tGroups.length > 0 && (
           <div className="rd-pl-muted" role="status">
             {t('reportPanels.pagelessGroupMasked')}
@@ -1991,9 +2201,16 @@ export default function PagelessViewer({ value, parameters = {},
         <table className={`rd-pl-table border-${style.borderPreset.toLowerCase()}`}
           data-header-mode={headerMode}
           data-footer-mode={table?.footerMode ?? "SUMMARY"}
-          aria-rowcount={totalRows}
+          data-freeze-header={interactive.freezeHeader
+            ? "" : undefined}
+          data-freeze-columns={interactive.freezeColumns
+            || undefined}
+          aria-rowcount={tTotalRows}
           aria-busy={loadingMore || feedState.status === "loading"}
           style={{
+            ...(interactive.freezeColumns > 0
+              ? { width: naturalWidthPx }
+              : {}),
             ["--rd-border" as string]: tableBorderCss(style),
             ["--rd-head-rows" as string]: groupDepths + 1,
             ["--rd-cell-pad-x" as string]:
@@ -2061,7 +2278,7 @@ export default function PagelessViewer({ value, parameters = {},
                   {table?.rowNumber?.label ?? t('reportPanels.pagelessRowNumber')}
                 </th>
               )}
-              {leaves.map((leaf) => {
+              {leaves.map((leaf, leafIndex) => {
                 const field = tFieldOf(
                   leaf.column.expression.ref ?? leaf.key);
                 return (
@@ -2071,11 +2288,15 @@ export default function PagelessViewer({ value, parameters = {},
                     : leaf.headerAlign === "RIGHT" ? "num" : undefined,
                     leaf.headerWrapMode === "WRAP" ? "rd-cell-wrap"
                       : "rd-cell-ellipsis"].filter(Boolean).join(" ")}
-                  aria-sort={real && sort && sort.field === field?.key
-                    ? sort.direction === "ASC"
+                  aria-sort={effectiveQuery.sort
+                      && effectiveQuery.sort.field === field?.key
+                    ? effectiveQuery.sort.direction === "ASC"
                       ? "ascending" : "descending"
                     : undefined}
                   style={{ ...headStyle,
+                    ...frozenStyle(leafIndex),
+                    ...(freezeOffsets[leafIndex] !== null
+                      ? { zIndex: 4 } : {}),
                     ...tableCellCss(leaf.column, "headerCell", style),
                     top: groupRowTop(groupDepths),
                     textAlign: leaf.headerAlign.toLowerCase() as
@@ -2087,13 +2308,16 @@ export default function PagelessViewer({ value, parameters = {},
                       ? "normal" : "nowrap",
                     textOverflow: leaf.headerWrapMode === "CLIP"
                       ? "clip" : undefined }}>
-                  {real && field && tGroups.length === 0 ? (
+                  {interactive.sortable && field
+                      && !tIsMasked(field.key) && element ? (
                     <button type="button" className="rd-pl-sort"
+                      data-table-sort={field.key}
                       aria-label={t('reportPanels.pagelessSortByField', [leaf.column.label])}
-                      onClick={() => toggleSort(field.key)}>
+                      onClick={() => toggleTableSort(
+                        element, field.key)}>
                       {leaf.column.label}
-                      {sort?.field === field.key && (
-                        sort.direction === "ASC"
+                      {effectiveQuery.sort?.field === field.key && (
+                        effectiveQuery.sort.direction === "ASC"
                           ? <ArrowUpOutlined aria-hidden />
                           : <ArrowDownOutlined aria-hidden />)}
                     </button>
@@ -2136,7 +2360,7 @@ export default function PagelessViewer({ value, parameters = {},
                   style={{ height: win.bottomSpacer }} />
               </tr>
             )}
-            {totalRows === 0 && (
+            {tTotalRows === 0 && (
               <tr>
                 <td colSpan={leaves.length + (showStt ? 1 : 0)} className="rd-pl-empty-cell">
                   {t('reportPanels.pagelessNoMatchingRows')}
@@ -2144,7 +2368,7 @@ export default function PagelessViewer({ value, parameters = {},
               </tr>
             )}
           </tbody>
-          {hasFooter && (totalRows > 0 || real) && (
+          {hasFooter && (tTotalRows > 0 || real) && (
             <tfoot>
               <tr style={{
                 height: table?.rows?.footer?.minHeightMm
@@ -2170,6 +2394,7 @@ export default function PagelessViewer({ value, parameters = {},
                   </td>
                 ) : showStt && <td aria-hidden />}
                 {leaves.slice(footerSpan).map((leaf, leafIdx) => {
+                  const frozen = frozenStyle(footerSpan + leafIdx);
                   const text = leaf.column.footerExpression
                     ? real
                       ? formatCellValue(leaf.column.format,
@@ -2177,9 +2402,11 @@ export default function PagelessViewer({ value, parameters = {},
                             ?? leaf.key),
                           tTotals[leaf.key])
                       : pagelessFooterValue(fields,
-                        leaf.column.footerExpression, sampleRows,
+                        leaf.column.footerExpression,
+                        tSampleIndices,
                         (f, row) => sampleValue(f, row),
-                        undefined, leaf.column.expression)
+                        undefined, leaf.column.expression,
+                        leaf.column.format)
                     : leafIdx === 0 && footerSpan === 0
                       ? table?.footerLabel?.text
                         ?? t('reportPanels.pagelessGrandTotal') : "";
@@ -2187,6 +2414,7 @@ export default function PagelessViewer({ value, parameters = {},
                   <td key={leaf.key} data-col-key={leaf.key}
                     className={cellClass(leaf)} title={text}
                     style={{
+                      ...frozen,
                       background: style.footerBackgroundColor,
                       fontWeight: style.footerBold ? 700 : 400,
                       ...tableCellCss(leaf.column, "footerCell", style),

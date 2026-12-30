@@ -1812,6 +1812,10 @@ export type PageDatasource =
   | { type: 'static'; items: Record<string, unknown>[]; url?: string; parameters?: Record<string, unknown> }
   | { type: 'queryModel'; queryKey: string; sourceIndex?: string; url?: string; parameters?: Record<string, unknown> }
   | { type: 'registry'; sourceId: string; fields?: string[]; url?: string; parameters?: Record<string, unknown> };
+// Type lạ từ backend/version mới hơn: normalize giữ nguyên type + mọi
+// field ở runtime (cast qua union đóng này) và cảnh báo, không ép về
+// slaDefinitions; không khai variant type:string vì làm vỡ narrowing
+// ds.type === 'static'... ở mọi nơi dùng.
 
 export type PageDatasourceType = PageDatasource['type'];
 

@@ -19,15 +19,21 @@ import java.util.Set;
  * unchanged. Dependencies are: a chosen source or declared
  * fields/detail/sort/filters, groups, views, a FIELD expression
  * anywhere (element, printWhen, conditional style, variable,
- * band), a {{placeholder}} in text, or a data-bound element type
- * (table/matrix/crosstab/chart/sparkline/map/subreport/SPI).
- * Masking is untouched: with no fields there is nothing to mask,
- * and a definition that names a field is never literal-only.
+ * band, table column/footer/conditional), a {{placeholder}}
+ * in text, or a data-bound element type
+ * (matrix/crosstab/chart/sparkline/map/subreport/SPI).
+ * T1: a blank table (no own dataset/groups, every column a
+ * plain LITERAL expression) is static content like a text
+ * label, so a one-drag blank table saves/publishes/exports
+ * before a source is bound; binding any column to a FIELD
+ * brings every gate back. Masking is untouched: with no
+ * fields there is nothing to mask, and a definition that
+ * names a field is never literal-only.
  */
 public final class ReportLiteralOnly {
 
     private static final Set<String> DATA_BOUND_TYPES = Set.of(
-            "TABLE", "MATRIX", "CROSSTAB", "CHART", "SPARKLINE",
+            "MATRIX", "CROSSTAB", "CHART", "SPARKLINE",
             "MAP", "SUBREPORT", "SPI");
 
     private ReportLiteralOnly() {
@@ -93,12 +99,74 @@ public final class ReportLiteralOnly {
         return false;
     }
 
+    /** Mirror of designer isBlankTableElement: no own
+     * dataset/groups/carry-forward and every column a plain
+     * LITERAL with no footer/group/conditional FIELD. */
+    public static boolean isBlankTable(
+            Map<String, Object> element) {
+        if (element == null
+                || !"TABLE".equals(str(element.get("type")))) {
+            return false;
+        }
+        Map<String, Object> table = map(element.get("table"));
+        if (table == null) {
+            return false;
+        }
+        Map<String, Object> dataset = map(table.get("dataset"));
+        if (dataset != null) {
+            String sourceKey = str(dataset.get("sourceKey"));
+            if ((sourceKey != null && !sourceKey.isBlank())
+                    || !list(dataset.get("fields")).isEmpty()) {
+                return false;
+            }
+        }
+        if (!list(table.get("groups")).isEmpty()) {
+            return false;
+        }
+        Map<String, Object> carry =
+                map(table.get("carryForward"));
+        if (carry != null
+                && (Boolean.TRUE.equals(carry.get("pageTotal"))
+                        || Boolean.TRUE.equals(
+                                carry.get("broughtForward")))) {
+            return false;
+        }
+        List<Map<String, Object>> columns =
+                list(table.get("columns"));
+        if (columns.isEmpty()) {
+            return false;
+        }
+        for (Map<String, Object> column : columns) {
+            Map<String, Object> expression =
+                    map(column.get("expression"));
+            if (Boolean.TRUE.equals(column.get("dynamic"))
+                    || expression == null
+                    || !"LITERAL".equals(str(expression.get("kind")))
+                    || expressionUsesField(
+                            map(column.get("footerExpression")))
+                    || expressionUsesField(map(
+                            column.get("groupFooterExpression")))) {
+                return false;
+            }
+            Map<String, Object> conditional =
+                    map(column.get("conditionalStyle"));
+            if (conditional != null && expressionUsesField(
+                    map(conditional.get("expression")))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private static boolean elementIsLiteral(Map<String, Object> element) {
         if (element == null) {
             return false;
         }
         String type = str(element.get("type"));
         if (type == null || DATA_BOUND_TYPES.contains(type)) {
+            return false;
+        }
+        if ("TABLE".equals(type) && !isBlankTable(element)) {
             return false;
         }
         if (expressionUsesField(map(element.get("expression")))

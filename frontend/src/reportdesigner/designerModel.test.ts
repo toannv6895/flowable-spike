@@ -166,9 +166,16 @@ describe("designerModel", () => {
     expect(removed.bands[0].elements).toHaveLength(0);
   });
 
-  it("builds a table from dataset fields within printable width", () => {
+  it("palette TABLE is blank; wizard constructor binds fields", () => {
     const def = invoice();
-    const table = defaultElement("TABLE", def);
+    // T1: one-drag creation is a blank table, never auto-bound
+    // to the first dataset fields and never wizard-gated.
+    const blank = defaultElement("TABLE", def);
+    expect(blank.table?.columns).toHaveLength(3);
+    expect(blank.table?.columns.every(
+      (c) => c.expression.kind === "LITERAL")).toBe(true);
+    const table = buildTableElement(def,
+      def.dataset.fields.map((f) => f.key));
     expect(table.table?.columns).toHaveLength(4);
     expect(table.table?.columns[3].align).toBe("RIGHT");
     const withTable = addElement(def, "detail", table);
@@ -228,7 +235,8 @@ describe("designerModel", () => {
 
   it("addTotal grand writes footer, group writes column expression", () => {
     const base = invoice();
-    const table = defaultElement("TABLE", base);
+    const table = buildTableElement(base,
+      base.dataset.fields.map((f) => f.key));
     let def = addElement(base, "detail", table);
     def = addTotal(def, "detail", table.key,
       { fieldKey: "amount", aggregate: "AVERAGE", scope: "GRAND" });

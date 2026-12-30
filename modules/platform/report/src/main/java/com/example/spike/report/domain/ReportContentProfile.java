@@ -441,6 +441,16 @@ public final class ReportContentProfile {
             Set<String> maskedFieldKeys,
             List<Map<String, Object>> groups,
             Map<String, Map<String, Object>> variables) {
+        if ("IMAGE".equals(str(column.get("contentType")))) {
+            // Image cell: authored width is the contract; the
+            // data-URI payload must never be measured as text.
+            double authored = column.get("width") instanceof Map<?, ?> w
+                    && w.get("value") instanceof Number n
+                    ? n.doubleValue() : 25;
+            double desired = Math.max(10, authored);
+            return new ColumnContent(round1(desired),
+                    round1(Math.min(desired, 15)), false);
+        }
         String type = field == null ? null : str(field.get("type"));
         String format = str(column.get("format"));
         boolean numeric = "NUMBER".equals(type)

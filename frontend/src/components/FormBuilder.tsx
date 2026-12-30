@@ -13,6 +13,11 @@ import {
   builderDraftKey, clearBuilderDraft, decideBuilderDraft,
   readBuilderDraft, writeBuilderDraft,
 } from './formBuilderDraft';
+import {
+  ColumnExtraFieldsEditor, DatatableExtrasEditor, QueryDatasourceEditor,
+  RuleBadgeColorField, StaticItemsEditor,
+} from './ListViewPanelEditors';
+import { parsePollingInput } from '../formspike/listViewPanel';
 import { DS_TOKENS } from '../designSystem';
 import {
   CloseOutlined, DeleteOutlined, DesktopOutlined, MinusOutlined,
@@ -1521,7 +1526,19 @@ function PageDatasourceEditor({ identity, component, onPatch }: {
       <div className="field">
         <label>{tr('formBuilder.datasource')}</label>
         <SelectField aria-label={tr('formBuilder.pageDatasourceType')} value={ds.type}
-          onChange={(event) => patchDs({ type: event.target.value })}>
+          onChange={(event) => {
+            const type = event.target.value;
+            // Đổi sang static/query thì gieo mặc định canonical để
+            // panel sửa được ngay và deploy không thiếu items/query.
+            patchDs({
+              type,
+              ...(type === 'static' && !('items' in ds)
+                ? { items: [] } : {}),
+              ...(type === 'query' && !('query' in ds)
+                ? { query: { source: 'dataObject', filters: [] } }
+                : {}),
+            });
+          }}>
           {['tasks', 'cases', 'processes', 'slaDefinitions', 'masterData',
             'dataObject', 'serviceRegistry', 'query', 'static', 'queryModel',
             'registry'].map((type) => (
@@ -1576,6 +1593,14 @@ function PageDatasourceEditor({ identity, component, onPatch }: {
             <TextField value={'operationKey' in ds ? ds.operationKey : ''}
               onChange={(e) => patchDs({ operationKey: e.target.value })}  /></div>
         </div>
+      )}
+      {ds.type === 'static' && (
+        <StaticItemsEditor items={ds.items} resetKey={component.id}
+          onChange={(items) => patchDs({ items })} />
+      )}
+      {ds.type === 'query' && (
+        <QueryDatasourceEditor query={ds.query}
+          onChange={(query) => patchDs({ query })} />
       )}
       <div className="field">
         <label>{tr('common.parameters')} <Hint text={tr('formBuilder.jSONFieldValueOrExpressionEG')} /></label>
@@ -1644,11 +1669,16 @@ function PageDatasourceEditor({ identity, component, onPatch }: {
       )}
       <div className="grid-2">
         <CheckboxField className="builder-check" label={tr('common.exportCSV')} checked={Boolean(component.exportCsv)} onChange={(e) => onPatch({ exportCsv: e.target.checked || undefined })} />
-        <div className="field"><label>{tr('formBuilder.pollingS')}</label>
-          <TextField type="number" min={0} value={component.pollingSeconds ?? ''}
-            onChange={(e) => onPatch({
-              pollingSeconds: e.target.value ? Number(e.target.value) : undefined,
-            })}  /></div>
+        {component.type !== 'datatable' && (
+          <div className="field"><label>{tr('formBuilder.pollingS')}</label>
+            <TextField type="number" min={0} max={3600} step={5}
+              aria-label={tr('formBuilder.pollingS')}
+              value={component.pollingSeconds ?? ''}
+              onChange={(e) => onPatch({
+                // Sàn 5/trần 3600 như BE: nhập 1-4 canonical lên 5.
+                pollingSeconds: parsePollingInput(e.target.value),
+              })}  /></div>
+        )}
       </div>
     </div>
   );
@@ -3698,6 +3728,9 @@ function DatatableOptionsEditor({ component, onPatch }: {
               value={rule.color ?? ''}
               onChange={(e) => setRules(rules.map((r, i) => i === index
                 ? { ...r, color: e.target.value || undefined } : r))}  />
+            <RuleBadgeColorField rule={rule}
+              onChange={(next) => setRules(rules.map((r, i) => i === index
+                ? next : r))} />
             <DsIconBtn label={tr('formBuilder.deleteRule')} danger
               onClick={() => setRules(rules.filter((_, i) => i !== index))} icon={<DeleteOutlined />} dataIcon="trash" />
           </div>
@@ -3705,6 +3738,7 @@ function DatatableOptionsEditor({ component, onPatch }: {
         <DsIconBtn label={tr('common.addRule')} onClick={() => setRules([...rules,
           { field: 'status', operator: 'eq', value: '', background: DS_TOKENS.color.successBg }])} icon={<PlusOutlined />} dataIcon="plus" />
       </div>
+      <DatatableExtrasEditor component={component} onPatch={onPatch} />
     </div>
   );
 }
@@ -3818,6 +3852,9 @@ function ColumnsEditor({ component, onPatch }: {
                 ? { ...c, filterable: event.target.checked || undefined } : c))} />
           <CheckboxField className="builder-check" label={tr('common.sort')} checked={Boolean(column.sortable)} onChange={(event) => setColumns(columns.map((c, i) => i === index
                 ? { ...c, sortable: event.target.checked || undefined } : c))} />
+          <ColumnExtraFieldsEditor column={column}
+            onChange={(next) => setColumns(columns.map((c, i) => i === index
+              ? next : c))} />
           <DsIconBtn label={tr('formBuilder.deleteColumn')} danger
             onClick={() => setColumns(columns.filter((_, i) => i !== index))} icon={<DeleteOutlined />} dataIcon="trash" />
         </div>

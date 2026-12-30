@@ -117,6 +117,31 @@
       },
       "type": "object"
     },
+    "tableInteractive": {
+      "additionalProperties": false,
+      "description": "T2 interactive table (Pageless/runtime only; print ignores it): per-table filter, group toggle/drill, header sort inside groups, frozen header/columns, authored initial sort. Absent = filter/toggle/sortable/freezeHeader on, no frozen columns.",
+      "properties": {
+        "filter": { "default": true, "type": "boolean" },
+        "freezeColumns": { "default": 0, "maximum": 5, "minimum": 0, "type": "integer" },
+        "freezeHeader": { "default": true, "type": "boolean" },
+        "sort": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "direction": { "enum": ["ASC", "DESC"] },
+              "field": { "maxLength": 100, "type": "string" }
+            },
+            "required": ["field", "direction"],
+            "type": "object"
+          },
+          "maxItems": 3,
+          "type": "array"
+        },
+        "sortable": { "default": true, "type": "boolean" },
+        "toggleGroups": { "default": true, "type": "boolean" }
+      },
+      "type": "object"
+    },
     "conditionalStyle": {
       "additionalProperties": false,
       "description": "PARITY28-B: style applied only when the allowlist AST expression is true for the row (column) or first row (element).",
@@ -1560,6 +1585,14 @@
               "width": {
                 "$ref": "#/$defs/length"
               },
+              "contentType": {
+                "default": "TEXT",
+                "description": "Cell content type. IMAGE prints the row image (data:image base64 / IMAGE_REF field) in the detail cell; no footer aggregate or format.",
+                "enum": [
+                  "TEXT",
+                  "IMAGE"
+                ]
+              },
               "tokenPolicy": {
                 "default": "EXPAND_COLUMN",
                 "description": "PARITY28-B RG-TXT-004: single long token handling. EXPAND_COLUMN widens first, SCALE_FONT shrinks font, BREAK_TOKEN breaks inside the token. Never silent ellipsis.",
@@ -1681,6 +1714,9 @@
           "items": { "$ref": "#/$defs/group" },
           "maxItems": 5,
           "type": "array"
+        },
+        "interactive": {
+          "$ref": "#/$defs/tableInteractive"
         },
         "headerMode": {
           "default": "REPEAT",

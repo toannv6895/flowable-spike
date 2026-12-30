@@ -14,6 +14,9 @@ import {
   UnifiedPageSchema,
 } from './schema';
 import { legacyPageToUnified } from './pageUnify';
+import {
+  canonicalPageSizeOptions, canonicalPollingSeconds, canonicalSorts,
+} from './listViewPanel';
 import type { SlaWorkIndicator } from '../api/types';
 
 // Chuẩn hóa payload backend (definition bọc trong content/definition,
@@ -247,6 +250,9 @@ function normalizePageColumn(raw: unknown): PageColumn | null {
           })) as Record<string, LocalizedText> }
       : {}),
     ...(asString(raw.template) ? { template: asString(raw.template) } : {}),
+    // editable=false là cấu hình thật (cột chỉ đọc khi sửa batch):
+    // drop ở đây làm cột thành sửa được sau save/reload.
+    ...(typeof raw.editable === 'boolean' ? { editable: raw.editable } : {}),
     // Cột computed phải sống qua normalize, nếu không mở builder rồi
     // lưu lại sẽ mất công thức server tính.
     ...(typeof raw.computed === 'string' && raw.computed
@@ -307,8 +313,11 @@ export function normalizePageDefinition(
     ...(normalizePageSorts(record.sorts).length > 0
       ? { sorts: normalizePageSorts(record.sorts) }
       : {}),
-    ...(typeof record.pollingSeconds === 'number' && record.pollingSeconds > 0
-      ? { pollingSeconds: record.pollingSeconds }
+    ...(canonicalPollingSeconds(
+        typeof record.pollingSeconds === 'number'
+          ? record.pollingSeconds : undefined)
+      ? { pollingSeconds: canonicalPollingSeconds(
+          record.pollingSeconds as number) }
       : {}),
     ...(blocks.length > 0 ? { blocks } : {}),
     ...((unwrapped as Record<string, unknown> | null)?.favorite === true
@@ -356,63 +365,111 @@ export function normalizePageSorts(raw: unknown): PageSort[] {
 export function normalizePageDatasource(raw: unknown, dataUrl: string): PageDatasource {
   const record = isRecord(raw) ? raw : {};
   const type = asString(record.type) ?? asString(record.kind);
+  // parameters sống ở mọi kind (trước đây chỉ serviceRegistry giữ,
+  // 10/11 kind còn lại mất khi mở builder rồi lưu lại). Field lạ của
+  // từng kind cũng giữ qua spread để version mới không mất dữ liệu;
+  // chỉ alias cũ kind/rows/options bị loại sau khi đã chuyển đổi.
+  const { kind: _kind, rows: _rows, options: _options, ...rest } = record;
+  const parameters = isRecord(record.parameters)
+    ? { parameters: record.parameters } : {};
   switch (type) {
     case 'masterData':
       return {
+        ...rest,
         type: 'masterData',
         collectionKey: asString(record.collectionKey) ?? '',
+        ...parameters,
         url: dataUrl,
-      };
+      } as PageDatasource;
     case 'serviceRegistry':
       return {
+        ...rest,
         type: 'serviceRegistry',
         serviceKey: asString(record.serviceKey) ?? '',
         operationKey: asString(record.operationKey) ?? '',
-        ...(isRecord(record.parameters) ? { parameters: record.parameters } : {}),
+        ...parameters,
         url: dataUrl,
-      };
+      } as PageDatasource;
     case 'static': {
       const items = Array.isArray(record.items) ? record.items
         : Array.isArray(record.rows) ? record.rows
           : Array.isArray(record.options) ? record.options : [];
       return {
+        ...rest,
         type: 'static',
         items: items.filter(isRecord),
+        ...parameters,
         url: dataUrl,
-      };
+      } as PageDatasource;
     }
     case 'dataObject':
       return {
+        ...rest,
         type: 'dataObject',
         definitionKey: asString(record.definitionKey) ?? '',
         ...(asString(record.labelField) ? { labelField: asString(record.labelField) } : {}),
         ...(asString(record.valueField) ? { valueField: asString(record.valueField) } : {}),
+        ...parameters,
         url: dataUrl,
-      };
+      } as PageDatasource;
     case 'query': {
       const query = isRecord(record.query) ? record.query : {};
       return {
+        ...rest,
         type: 'query',
         query: {
+          ...query,
           source: query.source === 'processVariables' ? 'processVariables' : 'dataObject',
           ...(asString(query.definitionKey)
             ? { definitionKey: asString(query.definitionKey) } : {}),
           filters: Array.isArray(query.filters) ? query.filters.filter(isRecord)
             .map((f) => ({
+              ...f,
               field: asString(f.field) ?? '',
               operator: asString(f.operator) ?? 'eq',
               value: f.value,
             })) : [],
         },
+        ...parameters,
         url: dataUrl,
-      };
+      } as PageDatasource;
     }
+    case 'queryModel':
+      return {
+        ...rest,
+        type: 'queryModel',
+        queryKey: asString(record.queryKey) ?? '',
+        ...(asString(record.sourceIndex)
+          ? { sourceIndex: asString(record.sourceIndex) } : {}),
+        ...parameters,
+        url: dataUrl,
+      } as PageDatasource;
+    case 'registry':
+      return {
+        ...rest,
+        type: 'registry',
+        sourceId: asString(record.sourceId) ?? '',
+        ...(Array.isArray(record.fields)
+          ? { fields: record.fields.filter(
+              (f): f is string => typeof f === 'string') }
+          : {}),
+        ...parameters,
+        url: dataUrl,
+      } as PageDatasource;
+    case 'slaDefinitions':
     case 'tasks':
     case 'cases':
     case 'processes':
-      return { type, url: dataUrl };
+      return { ...rest, type, ...parameters, url: dataUrl } as PageDatasource;
+    case undefined:
+      // Không khai type: seed legacy mặc định slaDefinitions.
+      return { type: 'slaDefinitions', ...parameters, url: dataUrl };
     default:
-      return { type: 'slaDefinitions', url: dataUrl };
+      // Type lạ: giữ nguyên + cảnh báo, tuyệt đối không ép về
+      // slaDefinitions (mất datasource gốc khi lưu lại).
+      console.warn(
+        `[normalize] unknown page datasource type "${type}": kept as-is`);
+      return { ...record, type, ...parameters, url: dataUrl } as PageDatasource;
   }
 }
 
@@ -448,14 +505,32 @@ export function normalizePageBlocks(
       ...(item.exportCsv === true ? { exportCsv: true } : {}),
       ...(normalizePageSorts(item.sorts).length > 0
         ? { sorts: normalizePageSorts(item.sorts) } : {}),
-      ...(typeof item.pollingSeconds === 'number' && item.pollingSeconds > 0
-        ? { pollingSeconds: item.pollingSeconds } : {}),
+      ...(canonicalPollingSeconds(
+          typeof item.pollingSeconds === 'number'
+            ? item.pollingSeconds : undefined)
+        ? { pollingSeconds: canonicalPollingSeconds(
+            item.pollingSeconds as number) } : {}),
       ...(item.chartType === 'bar' || item.chartType === 'line' || item.chartType === 'pie'
         ? { chartType: item.chartType } : {}),
       ...(asString(item.labelField) ? { labelField: asString(item.labelField) } : {}),
       ...(asString(item.valueField) ? { valueField: asString(item.valueField) } : {}),
       ...(item.aggregate === 'count' || item.aggregate === 'sum' || item.aggregate === 'avg'
         ? { aggregate: item.aggregate } : {}),
+      // 5 field grid/ledger: drop ở đây làm mất cấu hình báo cáo
+      // RowDef/ColumnDef/CellDef khi mở builder rồi lưu lại.
+      ...(Array.isArray(item.rowDefs)
+        ? { rowDefs: item.rowDefs.filter(isRecord) as unknown as PageBlock['rowDefs'] } : {}),
+      ...(Array.isArray(item.columnDefs)
+        ? { columnDefs: item.columnDefs.filter(isRecord) as unknown as PageBlock['columnDefs'] } : {}),
+      ...(Array.isArray(item.cellDefs)
+        ? { cellDefs: item.cellDefs.filter(isRecord) as unknown as PageBlock['cellDefs'] } : {}),
+      ...(isRecord(item.params)
+        ? { params: Object.fromEntries(Object.entries(item.params)
+            .filter(([, v]) => ['string', 'number', 'boolean'].includes(typeof v),
+            )) as PageBlock['params'] }
+        : {}),
+      ...(isRecord(item.ledger)
+        ? { ledger: item.ledger as PageBlock['ledger'] } : {}),
     }];
   });
 }
@@ -838,7 +913,7 @@ const LEGACY_BLOCK_TYPES = new Set([
   'datatable', 'chart', 'kpi', 'list', 'detail', 'filterBar', 'heading', 'text',
 ]);
 
-function normalizeUnifiedComponent(raw: unknown): FormComponent | null {
+function normalizeUnifiedComponent(raw: unknown, pageKey = ''): FormComponent | null {
   if (!isRecord(raw) || typeof raw.type !== 'string') return null;
   const component = { ...raw } as unknown as FormComponent & Record<string, unknown>;
   if (Array.isArray(raw.columns)) {
@@ -848,15 +923,35 @@ function normalizeUnifiedComponent(raw: unknown): FormComponent | null {
   }
   // Datasource page cũ nằm ở `datasource`; hợp nhất chuyển sang pageDatasource
   // cho component dữ liệu (select/radio giữ datasource form).
-  if (isRecord(raw.datasource) && !component.pageDatasource
-      && ['datatable', 'kpi', 'chart', 'list', 'scopeDetail'].includes(raw.type)) {
+  if (isRecord(raw.pageDatasource)) {
+    // Chuẩn hóa cả pageDatasource đã hợp nhất: static options (contract
+    // backend) -> items (frontend), parameters/type lạ giữ nguyên.
     component.pageDatasource = normalizePageDatasource(
-      raw.datasource, pageDataUrl(''));
+      raw.pageDatasource, pageDataUrl(pageKey));
+  } else if (isRecord(raw.datasource)
+      && ['datatable', 'kpi', 'chart', 'list', 'scopeDetail', 'detail']
+        .includes(raw.type)) {
+    component.pageDatasource = normalizePageDatasource(
+      raw.datasource, pageDataUrl(pageKey));
+  }
+  const polling = canonicalPollingSeconds(
+    typeof raw.pollingSeconds === 'number' ? raw.pollingSeconds : undefined);
+  if (polling) component.pollingSeconds = polling;
+  else delete component.pollingSeconds;
+  if (raw.pageSizeOptions !== undefined) {
+    const options = canonicalPageSizeOptions(raw.pageSizeOptions);
+    if (options) component.pageSizeOptions = options;
+    else delete component.pageSizeOptions;
+  }
+  if (raw.sorts !== undefined) {
+    const sorts = canonicalSorts(raw.sorts);
+    if (sorts) component.sorts = sorts;
+    else delete component.sorts;
   }
   if (raw.type === 'detail') component.type = 'scopeDetail';
   if (Array.isArray(raw.components)) {
     component.components = raw.components
-      .map(normalizeUnifiedComponent)
+      .map((c) => normalizeUnifiedComponent(c, pageKey))
       .filter((c): c is FormComponent => c !== null);
   }
   for (const key of ['tabs', 'steps', 'sections'] as const) {
@@ -883,14 +978,14 @@ function normalizeUnifiedComponent(raw: unknown): FormComponent | null {
             ? { permissionGroups: section.permissionGroups } : {}),
           ...(section.closable === true ? { closable: true } : {}),
           components: (Array.isArray(section.components) ? section.components : [])
-            .map(normalizeUnifiedComponent)
+            .map((c) => normalizeUnifiedComponent(c, pageKey))
             .filter((c): c is FormComponent => c !== null),
         }));
     }
   }
   if (Array.isArray(raw.detailComponents)) {
     component.detailComponents = raw.detailComponents
-      .map(normalizeUnifiedComponent)
+      .map((c) => normalizeUnifiedComponent(c, pageKey))
       .filter((c): c is FormComponent => c !== null);
   }
   return component;
@@ -920,7 +1015,7 @@ export function normalizeUnifiedPageDefinition(
     modelType: 'page',
     schemaVersion: 2,
     components: components
-      .map(normalizeUnifiedComponent)
+      .map((c) => normalizeUnifiedComponent(c, key))
       .filter((c): c is FormComponent => c !== null),
     outcomes: [],
     ...(record.expressionSemanticsVersion === 1

@@ -361,6 +361,11 @@ export type TableColumn = {
   colSpan?: number;
   rowSpan?: number;
   format?: string;
+  /** Cell content: TEXT (default) or IMAGE (row image from an
+   *  IMAGE_REF/data-URI field; no footer aggregate/format).
+   *  Nested/subreport is not a cell type — use a SUBREPORT
+   *  element beside the table. */
+  contentType?: "TEXT" | "IMAGE";
   expression: Expression;
   footerExpression?: Expression;
   groupFooterExpression?: Expression;
@@ -400,6 +405,15 @@ export type TableCellProps = {
   borderColor?: string;
   borderWidthPt?: number;
 };
+
+/** Row min-height bounds, one shared source for every panel
+ * input: contracts/report/report-definition.schema.json
+ * tableRowDef.minHeightMm (minimum 3, maximum 40) and the
+ * server validator mirror. F3: the header/group/footer panel
+ * inputs once allowed 60, so an authored 41-60mm row was
+ * save-rejected; panel, schema and validator now agree. */
+export const TABLE_ROW_MIN_HEIGHT_MIN_MM = 3;
+export const TABLE_ROW_MIN_HEIGHT_MAX_MM = 40;
 
 /** Row contract per table role. */
 export type TableRowProps = {
@@ -571,8 +585,32 @@ export type TableFooterLabel = {
   align?: "LEFT" | "CENTER" | "RIGHT" | "JUSTIFY";
 };
 
+/** Authored initial sort for the interactive (Pageless) table;
+ * the viewer can re-sort by clicking a header. */
+export type TableSortKey = {
+  field: string;
+  direction: "ASC" | "DESC";
+};
+
+/** T2 interactive table (Pageless/runtime only; print ignores
+ * it): per-table filter box, group toggle/drill, header sort
+ * (inside groups when grouped) and frozen header/columns.
+ * Absent = filter/toggle/sortable/freezeHeader on, no frozen
+ * columns, no authored sort. */
+export type TableInteractive = {
+  filter?: boolean;
+  toggleGroups?: boolean;
+  sortable?: boolean;
+  freezeHeader?: boolean;
+  /** Leading leaf columns kept visible while scrolling
+   * sideways in Pageless (0-5). */
+  freezeColumns?: number;
+  sort?: TableSortKey[];
+};
+
 export type TableProps = {
   columns: TableColumn[];
+  interactive?: TableInteractive;
   repeatHeader: boolean;
   /** CONTENT (default): widths redistribute by measured data;
    *  AUTHORED: canvas widths print as authored. */

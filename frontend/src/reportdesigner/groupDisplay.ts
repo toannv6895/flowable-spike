@@ -424,6 +424,7 @@ export function aggregateGroupValues(
  *  2^53; Pageless rendering uses this string end to end. */
 export function aggregateGroupDecimal(
   values: readonly unknown[], aggregate: GroupAggregate,
+  displayScale?: number | null,
 ): string | null {
   if (aggregate === "DISTINCT_COUNT") {
     // Distinct over text codes too, not only numeric values.
@@ -432,7 +433,7 @@ export function aggregateGroupDecimal(
   }
   return aggregateDecimal(
     values.map((v) => parseNumericValue(v, { canonical: true })),
-    aggregate);
+    aggregate, displayScale);
 }
 
 /** Distinct note values in first-seen order (NFC equality). A group
