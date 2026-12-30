@@ -53,7 +53,6 @@ import {
   uniqueKey, uniqueKeyFrom, updateBand, updateElement, withChartType,
   validateLocal, type Aggregate, type ElementRef, type Guide,
   type LocalIssue, type ResizeHandle, type TemplateKey,
-  allDatasetFields,
 } from "./designerModel";
 import {
   AGGREGATION_LABEL, BAND_ADDABLE, BAND_LABEL, CHART_TYPE_LABEL,
@@ -5769,6 +5768,16 @@ export default function ReportDesigner({
                           cell: { ...selected.cell,
                             fontSizePt: undefined } })
                       : undefined } })}
+                {propRow(t('reportDesigner.headerCellFontSize'), (
+                  <InputNumber size="small" className="rd-grow"
+                    min={6} max={24} step={1} disabled={locked}
+                    aria-label={t('reportDesigner.headerCellFontSize')}
+                    value={selected.headerCell?.fontSizePt}
+                    placeholder={t("reportTable.auto")} addonAfter="pt"
+                    onChange={(v) => patchColumn(selectedIndex, {
+                      headerCell: { ...selected.headerCell,
+                        fontSizePt: v ?? undefined } })} />
+                ))}
                 {Math.max(selected.cell?.fontSizePt ?? 0, selected.headerCell?.fontSizePt ?? 0, selected.footerCell?.fontSizePt ?? 0, tStyle.fontSizePt ?? 0) >= 12 && (
                   <p className="rd-prop-warning" role="alert">
                     {t('reportDesigner.cellFontSizePageWarning')}
