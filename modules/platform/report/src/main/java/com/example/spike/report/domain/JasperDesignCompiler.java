@@ -3410,15 +3410,22 @@ public final class JasperDesignCompiler {
         int groupHeight = 0;
         for (int d = 0; d < groupDepth; d++) {
             depthY[d] = groupHeight;
-            depthHeight[d] = Math.max(1, depthLines[d])
-                    * groupRowHeight;
+            depthHeight[d] = Math.max(
+                    Math.max(1, depthLines[d])
+                            * ReportFlowLayout.tableRowLineHeightPt(
+                                    tableElement, "groupHeader"),
+                    ReportFlowLayout.rowMinHeightPt(
+                            tableElement, "groupHeader"));
             groupHeight += depthHeight[d];
         }
         int headerLines = parsed.result().leaves().stream()
                 .mapToInt(ReportColumnLayout.Leaf::headerLines).max()
                 .orElse(1);
-        int totalHeaderHeight = groupHeight
-                + headerLines * rowHeight;
+        int totalHeaderHeight = groupHeight + Math.max(
+                headerLines * ReportFlowLayout.tableRowLineHeightPt(
+                        tableElement, "header"),
+                ReportFlowLayout.rowMinHeightPt(
+                        tableElement, "header"));
         int broughtHeight = ReportTableSemantics
                 .broughtForward(tableElement)
                 ? rowHeightPt(tableElement, "footer") : 0;
@@ -6209,14 +6216,21 @@ public final class JasperDesignCompiler {
         int[] depthHeights = new int[groupDepth];
         int total = 0;
         for (int d = 0; d < groupDepth; d++) {
-            depthHeights[d] = Math.max(1, depthLines[d])
-                    * groupRowHeight;
+            depthHeights[d] = Math.max(
+                    Math.max(1, depthLines[d])
+                            * ReportFlowLayout.tableRowLineHeightPt(
+                                    table, "groupHeader"),
+                    ReportFlowLayout.rowMinHeightPt(
+                            table, "groupHeader"));
             total += depthHeights[d];
         }
         int headerLines = parsed.result().leaves().stream()
                 .mapToInt(ReportColumnLayout.Leaf::headerLines)
                 .max().orElse(1);
-        total += headerLines * rowHeightPt(table, "header");
+        total += Math.max(headerLines
+                        * ReportFlowLayout.tableRowLineHeightPt(
+                                table, "header"),
+                ReportFlowLayout.rowMinHeightPt(table, "header"));
         if (ReportTableSemantics.broughtForward(table)) {
             total += rowHeightPt(table, "footer");
         }

@@ -151,6 +151,46 @@ public final class ReportFlowLayout {
      * legacy 6mm row definition stays a floor, not a cap that
      * crushes a declared larger font.
      */
+    /** Authored row minimum in pt (0 when absent): a TOTAL row
+     *  height, never per wrapped line (G2 case 10/16: 32mm x 5
+     *  lines made a 160mm header and export died). */
+    public static int rowMinHeightPt(Map<String, Object> tableElement,
+                                     String role) {
+        Object minHeight = ReportTableLayout.rowDef(
+                map(tableElement.get("table")), role).get("minHeightMm");
+        return minHeight instanceof Number n
+                && Double.isFinite(n.doubleValue())
+                ? (int) Math.round(Math.max(3,
+                        Math.min(40, n.doubleValue())) * 72.0 / 25.4)
+                : 0;
+    }
+
+    /** One wrapped line height without the authored minimum. */
+    public static int tableRowLineHeightPt(
+            Map<String, Object> tableElement, String role) {
+        Map<String, Object> table = map(tableElement.get("table"));
+        double fontPt = DEFAULT_TABLE_FONT_PT;
+        for (Map<String, Object> column : list(table.get("columns"))) {
+            Map<String, Object> cell = ReportTableLayout.cellDef(column,
+                    switch (role) {
+                        case "header", "groupHeader" -> "headerCell";
+                        case "footer", "groupFooter" -> "footerCell";
+                        default -> "cell";
+                    });
+            if (cell.get("fontSizePt") instanceof Number n) {
+                fontPt = Math.max(fontPt,
+                        Math.max(6, Math.min(24, n.doubleValue())));
+            }
+        }
+        Map<String, Object> style = map(table.get("style"));
+        int padV = style.get("cellPaddingVerticalPt") instanceof Number n
+                ? (int) Math.round(Math.max(0,
+                        Math.min(8, n.doubleValue())))
+                : 2;
+        return Math.max(12,
+                (int) Math.ceil(fontPt * 1.35) + 2 * padV);
+    }
+
     public static int tableRowHeightPt(Map<String, Object> tableElement,
                                        String role) {
         Map<String, Object> table = map(tableElement.get("table"));
