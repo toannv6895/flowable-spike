@@ -88,6 +88,9 @@ import { definitionSourceText } from "./sourcePanelLogic";
 import {
   ReportBarcode, ReportImage, ReportQrCode,
 } from "./ReportMedia";
+import { modelT } from "./messages/modelT";
+import { captionPositionOf, qrErrorLevelOf }
+  from "./reportMediaLogic";
 import { buildGroupRowPlan, displayModeOf } from "./groupDisplay";
 import {
   addComputedTableColumn, addTableColumn, deleteTableColumn,
@@ -101,8 +104,7 @@ import {
   ELEMENT_GROUPS, filterCatalog,
 } from "./elementCatalog";
 import {
-  BARCODE_SYMBOLOGIES, CHART_TYPES, CROSSTAB_AGGREGATIONS,
-  FILTER_OPERATORS, MATRIX_AGGREGATIONS, PERMISSION_GROUPS_KEY,
+  BARCODE_SYMBOLOGIES, CHART_TYPES, CROSSTAB_AGGREGATIONS, FILTER_OPERATORS, MATRIX_AGGREGATIONS, PERMISSION_GROUPS_KEY,
   REPORT_FONT_FAMILIES, REPORT_PERMISSION_ACTIONS,
   VARIABLE_CALCULATIONS, VARIABLE_EVALUATION_TIMES,
   VARIABLE_SCOPES,
@@ -1317,6 +1319,9 @@ export default function ReportDesigner({
         return element.type === "QR_CODE" ? (
           <ReportQrCode value={raw} size={72}
             showText={element.barcode?.showText ?? false}
+            errorLevel={qrErrorLevelOf(element.barcode)}
+            captionPosition={captionPositionOf(
+              element.barcode, false)}
             label={t('reportPanels.pagelessQrCode')}
             invalidLabel={t('reportPanels.pagelessCodeInvalid')} />
         ) : (
@@ -1324,6 +1329,7 @@ export default function ReportDesigner({
             symbology={element.barcode?.symbology === "EAN13"
               ? "EAN13" : "CODE128"}
             showText={element.barcode?.showText ?? true}
+            captionPosition={captionPositionOf(element.barcode)}
             label={t('reportPanels.pagelessBarcode')}
             invalidLabel={t('reportPanels.pagelessCodeInvalid')} />
         );
@@ -6094,7 +6100,7 @@ export default function ReportDesigner({
             ))}
             {((primary.type === "DATE_TIME" && primary.expression)
               || primary.type === "BARCODE" || primary.type === "QR_CODE"
-              || primary.type === "GAUGE" || primary.type === "CHECKBOX")
+              || primary.type === "GAUGE")
               && expressionRow(t('reportDesigner.data'), primary.expression,
                 (expr) => patchPrimary({ expression: expr }))}
             {primary.type === "IMAGE" && (<>
@@ -6256,12 +6262,13 @@ export default function ReportDesigner({
                       });
                     }} />
                 ), undefined, { id: "amount-words.field",
-                  changed: !!primary.spi?.properties?.field })}
+                  changed: !!primary.spi?.properties?.field,
+                  menu: { bound: !!primary.spi?.properties?.field } })}
                 {propRow(t('reportDesigner.amountWordsFactor'), (
                   <Input size="small" className="rd-grow"
                     disabled={locked} inputMode="decimal"
                     aria-label={t('reportDesigner.amountWordsFactor')}
-                    placeholder="1"
+                    placeholder={t('reportDesigner.amountWordsFactorHint')}
                     key={`${primary.key}:${
                       primary.spi?.properties?.factor ?? ""}`}
                     defaultValue={typeof primary.spi?.properties?.factor
@@ -6319,6 +6326,51 @@ export default function ReportDesigner({
                     : undefined,
                 }, `qr-value:${primary.key}`)} />
             ))}
+            {primary.type === "QR_CODE" && (<>
+              {propRow(t('reportDesigner.qrErrorLevel'), (
+                <Select size="small" className="rd-grow" disabled={locked}
+                  aria-label={t('reportDesigner.qrErrorLevel')}
+                  data-qr-error-level=""
+                  value={qrErrorLevelOf(primary.barcode)}
+                  options={[
+                    { value: "L",
+                      label: t('reportDesigner.qrErrorLevelL') },
+                    { value: "M",
+                      label: t('reportDesigner.qrErrorLevelM') },
+                    { value: "Q",
+                      label: t('reportDesigner.qrErrorLevelQ') },
+                    { value: "H",
+                      label: t('reportDesigner.qrErrorLevelH') },
+                  ]}
+                  onChange={(errorLevel) => patchPrimary({
+                    barcode: { symbology: "QR",
+                      showText: primary.barcode?.showText ?? false,
+                      captionPosition: captionPositionOf(
+                        primary.barcode, false),
+                      errorLevel },
+                  })} />
+              ))}
+              {propRow(t('reportDesigner.codeCaption'), (
+                <Segmented size="small" block disabled={locked}
+                  aria-label={t('reportDesigner.codeCaption')}
+                  value={captionPositionOf(primary.barcode, false)}
+                  onChange={(captionPosition) => patchPrimary({
+                    barcode: { symbology: "QR",
+                      showText: captionPosition !== "NONE",
+                      errorLevel: qrErrorLevelOf(primary.barcode),
+                      captionPosition: captionPosition as
+                        "BELOW" | "ABOVE" | "NONE" },
+                  })}
+                  options={[
+                    { value: "BELOW",
+                      label: t('reportDesigner.codeCaptionBelow') },
+                    { value: "ABOVE",
+                      label: t('reportDesigner.codeCaptionAbove') },
+                    { value: "NONE",
+                      label: t('reportDesigner.codeCaptionNone') },
+                  ]} />
+              ))}
+            </>)}
             {primary.type === "BARCODE" && (
               <>
                 {propRow(t('reportDesigner.barcodeSymbology'), (
@@ -6331,22 +6383,84 @@ export default function ReportDesigner({
                       barcode: {
                         symbology,
                         showText: primary.barcode?.showText ?? true,
+                        captionPosition: captionPositionOf(
+                          primary.barcode),
                       },
                     })} />
                 ))}
-                <label className="rd-switch-row">
-                  <span>{t('reportDesigner.showTextUnderBarcode')}</span>
-                  <Switch size="small" disabled={locked} aria-label={t('reportDesigner.showTextUnderBarcode')} title={t('reportDesigner.showTextUnderBarcode')}
-                    checked={primary.barcode?.showText ?? true}
-                    onChange={(showText) => patchPrimary({
+                {propRow(t('reportDesigner.codeCaption'), (
+                  <Segmented size="small" block disabled={locked}
+                    aria-label={t('reportDesigner.codeCaption')}
+                    value={captionPositionOf(primary.barcode)}
+                    onChange={(captionPosition) => patchPrimary({
                       barcode: {
-                        symbology: primary.barcode?.symbology ?? "CODE128",
-                        showText,
+                        symbology: primary.barcode?.symbology
+                          ?? "CODE128",
+                        showText: captionPosition !== "NONE",
+                        captionPosition: captionPosition as
+                          "BELOW" | "ABOVE" | "NONE",
                       },
-                    })} />
-                </label>
+                    })}
+                    options={[
+                      { value: "BELOW",
+                        label: t('reportDesigner.codeCaptionBelow') },
+                      { value: "ABOVE",
+                        label: t('reportDesigner.codeCaptionAbove') },
+                      { value: "NONE",
+                        label: t('reportDesigner.codeCaptionNone') },
+                    ]} />
+                ))}
               </>
             )}
+            {primary.type === "CHECKBOX" && (<>
+              {propRow(t('reportDesigner.checkboxField'), (
+                <Select size="small" className="rd-grow" showSearch
+                  allowClear disabled={locked}
+                  aria-label={t('reportDesigner.checkboxField')}
+                  placeholder={t('reportDesigner.chooseField')}
+                  value={primary.expression?.kind === "FIELD"
+                    ? primary.expression.ref : undefined}
+                  options={value.dataset.fields
+                    .filter((f) => f.type === "BOOLEAN" && !f.sensitive)
+                    .map((f) => ({ value: f.key,
+                      label: fieldDisplayLabel(f) }))}
+                  onChange={(ref) => patchPrimary(ref ? {
+                    expression: { kind: "FIELD" as const, ref },
+                    checkbox: { label:
+                      !primary.checkbox?.label?.trim()
+                        || primary.checkbox.label
+                          === modelT(
+                            "reportDesigner.seedCheckboxLabel")
+                        ? fieldDisplayLabel(value.dataset.fields
+                            .find((f) => f.key === ref)!)
+                        : primary.checkbox.label },
+                  } : {
+                    expression: { kind: "LITERAL" as const,
+                      value: false },
+                  })} />
+              ), undefined, { id: "checkbox.field",
+                changed: primary.expression?.kind === "FIELD",
+                menu: { bound:
+                  primary.expression?.kind === "FIELD" } })}
+              {primary.expression?.kind !== "FIELD"
+                && propRow(t('reportDesigner.checkboxState'), (
+                <Segmented size="small" block disabled={locked}
+                  aria-label={t('reportDesigner.checkboxState')}
+                  value={primary.expression?.kind === "LITERAL"
+                    && primary.expression.value === true
+                    ? "ON" : "OFF"}
+                  onChange={(state) => patchPrimary({
+                    expression: { kind: "LITERAL" as const,
+                      value: state === "ON" },
+                  })}
+                  options={[
+                    { value: "ON",
+                      label: t('reportDesigner.checkboxChecked') },
+                    { value: "OFF",
+                      label: t('reportDesigner.checkboxUnchecked') },
+                  ]} />
+              ))}
+            </>)}
             {primary.type === "CHECKBOX" && propRow(t('reportDesigner.label'), (
               <Input size="small" className="rd-grow" disabled={locked}
                 value={primary.checkbox?.label ?? ""}
@@ -6486,6 +6600,52 @@ export default function ReportDesigner({
                       },
                     })} />
                 ))}
+                {propRow(t('reportDesigner.measureField'), (
+                  <Select size="small" className="rd-grow" showSearch
+                    disabled={locked}
+                    aria-label={t('reportDesigner.measureField')}
+                    value={primary.matrix?.valueExpression?.kind
+                        === "FIELD"
+                      ? primary.matrix.valueExpression.ref
+                      : undefined}
+                    placeholder={primary.matrix?.valueExpression
+                      ? expressionLabel(value,
+                          primary.matrix.valueExpression)
+                      : t('reportDesigner.chooseNumberField')}
+                    options={value.dataset.fields
+                      .filter((f) => (f.type === "NUMBER"
+                        || f.type === "MONEY") && !f.sensitive)
+                      .map((f) => ({ value: f.key,
+                        label: fieldDisplayLabel(f) }))}
+                    onChange={(ref) => patchPrimary({
+                      matrix: {
+                        rowField: primary.matrix?.rowField ?? "",
+                        colField: primary.matrix?.colField ?? "",
+                        valueExpression: { kind: "FIELD" as const,
+                          ref },
+                        aggregation: primary.matrix?.aggregation
+                          ?? "SUM",
+                        rowOrder: primary.matrix?.rowOrder,
+                        colOrder: primary.matrix?.colOrder,
+                      },
+                    })} />
+                ), fxButton(t('reportDesigner.value'),
+                  primary.matrix?.valueExpression,
+                  (expr) => patchPrimary({
+                    matrix: {
+                      rowField: primary.matrix?.rowField ?? "",
+                      colField: primary.matrix?.colField ?? "",
+                      valueExpression: expr,
+                      aggregation: primary.matrix?.aggregation
+                        ?? "SUM",
+                      rowOrder: primary.matrix?.rowOrder,
+                      colOrder: primary.matrix?.colOrder,
+                    },
+                  })),
+                { id: "matrix.measure",
+                  changed: !!primary.matrix?.valueExpression,
+                  menu: { bound:
+                    !!primary.matrix?.valueExpression } })}
                 {propRow(t('reportDesigner.aggregation'), (
                   <Select size="small" className="rd-grow" disabled={locked}
                     value={primary.matrix?.aggregation ?? "SUM"}
@@ -6498,19 +6658,11 @@ export default function ReportDesigner({
                         colField: primary.matrix?.colField ?? "",
                         valueExpression: primary.matrix?.valueExpression,
                         aggregation,
+                        rowOrder: primary.matrix?.rowOrder,
+                        colOrder: primary.matrix?.colOrder,
                       },
                     })} />
                 ))}
-                {expressionRow(t('reportDesigner.value'),
-                  primary.matrix?.valueExpression,
-                  (expr) => patchPrimary({
-                    matrix: {
-                      rowField: primary.matrix?.rowField ?? "",
-                      colField: primary.matrix?.colField ?? "",
-                      valueExpression: expr,
-                      aggregation: primary.matrix?.aggregation ?? "SUM",
-                    },
-                  }))}
               </>
             )}
             {primary.type === "CROSSTAB" && (
@@ -6847,7 +6999,27 @@ export default function ReportDesigner({
                     {t('reportDesigner.noPublishedSubreport')}
                   </span>
                 ))}
-                <div className="rd-prop-list">
+                <div className="rd-prop-list"
+                  data-subreport-params="">
+                  <div className="rd-prop-list-head">
+                    <span>{t('reportDesigner.subreportParams')}
+                      {" ["}
+                      {(primary.subreport?.parameters ?? []).length}
+                      {"]"}</span>
+                  </div>
+                  {(primary.subreport?.parameters ?? []).length === 0
+                    && (
+                    <p className="rd-muted" role="note">
+                      {primary.subreport?.placeholder
+                        || !primary.subreport?.reportKey
+                        ? t('reportDesigner.subreportParamsNeedReport')
+                        : (subreportOptions.find((o) => o.key
+                              === primary.subreport?.reportKey)
+                            ?.parameters ?? []).length === 0
+                          ? t('reportDesigner.subreportParamsNone')
+                          : t('reportDesigner.subreportParamsEmpty')}
+                    </p>
+                  )}
                   {(primary.subreport?.parameters ?? []).map((param, i) => (
                     <div key={i} className="rd-prop-list-row">
                       <Select size="small" className="rd-grow" showSearch
@@ -7078,16 +7250,6 @@ export default function ReportDesigner({
                 ]}
                 onChange={(shapeKind) => patchPrimary({ shapeKind })} />
             ))}
-            {primary.type === "QR_CODE" && (
-              <label className="rd-switch-row">
-                <span>{t('reportDesigner.showCodeText')}</span>
-                <Switch size="small" disabled={locked}
-                  aria-label={t('reportDesigner.showQrText')}
-                  checked={primary.barcode?.showText ?? false}
-                  onChange={(showText) => patchPrimary({
-                    barcode: { symbology: "QR", showText } })} />
-              </label>
-            )}
             {primary.type === "DATE_TIME" && propRow(t('reportDesigner.source'), (
               <Segmented size="small" block disabled={locked}
                 aria-label={t('reportDesigner.dateTimeSource')}
@@ -8213,6 +8375,12 @@ export default function ReportDesigner({
             // R6: text/chart basic dead 105/100 — sparse
             // spread like image/report; Advanced keeps
             // normal scroll flow (no space-evenly clip).
+            // R8Q-02 round9: full panels (SPI scroll 747>687,
+            // checkbox/matrix/crosstab/code/subreport) keep
+            // normal density instead of sparse pitch.
+            && !(primary && ["SPI", "CHECKBOX", "MATRIX",
+              "CROSSTAB", "BARCODE", "QR_CODE", "SUBREPORT"]
+              .includes(primary.type))
             ? " rd-prop-body--sparse" : ""}`}>
         {multiProps}
         {elementProps}

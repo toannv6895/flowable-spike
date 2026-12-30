@@ -23,6 +23,8 @@ export const BUSINESS_FIELD_LABELS: Record<string, string> = {
   "ngay lap": "Ngày lập", "thue gtgt": "Thuế GTGT",
   "tien thue": "Tiền thuế", "chiet khau": "Chiết khấu",
   "da thanh toan": "Đã thanh toán", "cong no": "Công nợ",
+  "da duyet": "Đã duyệt", "da ky": "Đã ký",
+  "kich hoat": "Kích hoạt", "hieu luc": "Hiệu lực",
   "so chung tu": "Số chứng từ", "dien giai": "Diễn giải",
   "tai khoan": "Tài khoản", "gia tri": "Giá trị",
   "ten khach hang": "Tên khách hàng",

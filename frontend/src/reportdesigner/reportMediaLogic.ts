@@ -14,6 +14,27 @@
 export const MAX_REPORT_IMAGE_BYTES = 5 * 1024 * 1024;
 export const MAX_BARCODE_VALUE_LENGTH = 2000;
 
+/** J-01/J-05b: normalise stored barcode props; legacy reports
+ *  without the new keys keep M level and showText caption. */
+export function qrErrorLevelOf(
+  barcode?: { errorLevel?: string } | null,
+): "L" | "M" | "Q" | "H" {
+  const level = barcode?.errorLevel;
+  return level === "L" || level === "Q" || level === "H"
+    ? level : "M";
+}
+export function captionPositionOf(
+  barcode?: { captionPosition?: string; showText?: boolean } | null,
+  fallbackShowText = true,
+): "BELOW" | "ABOVE" | "NONE" {
+  const pos = barcode?.captionPosition;
+  if (pos === "ABOVE" || pos === "BELOW" || pos === "NONE") {
+    return pos;
+  }
+  return (barcode?.showText ?? fallbackShowText)
+    ? "BELOW" : "NONE";
+}
+
 const IMAGE_MIMES = ["image/png", "image/jpeg", "image/gif"] as const;
 
 function sniffMime(bytes: Uint8Array): string | null {

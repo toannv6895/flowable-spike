@@ -13,6 +13,8 @@ import {
 import {
   ReportBarcode, ReportImage, ReportQrCode,
 } from "./ReportMedia";
+import { captionPositionOf, qrErrorLevelOf }
+  from "./reportMediaLogic";
 import {
   allDatasetFields, amountWordsVi, derivePagelessSections,
   resolveConditionalCellStyle,
@@ -1060,6 +1062,9 @@ export default function PagelessViewer({ value, parameters = {},
           ?? element.type === "BARCODE";
         return element.type === "QR_CODE" ? (
           <ReportQrCode value={raw} showText={showText}
+            errorLevel={qrErrorLevelOf(element.barcode)}
+            captionPosition={captionPositionOf(element.barcode,
+              false)}
             label={t('reportPanels.pagelessQrCode')}
             invalidLabel={t('reportPanels.pagelessCodeInvalid')} />
         ) : (
@@ -1067,6 +1072,7 @@ export default function PagelessViewer({ value, parameters = {},
             symbology={element.barcode?.symbology === "EAN13"
               ? "EAN13" : "CODE128"}
             showText={showText}
+            captionPosition={captionPositionOf(element.barcode)}
             label={t('reportPanels.pagelessBarcode')}
             invalidLabel={t('reportPanels.pagelessCodeInvalid')} />
         );

@@ -569,6 +569,25 @@ class ReportElementCatalogTest {
         assertNotNull(ReportBarcodeRenderer.render("INV-1", "CODE128", true));
         assertNotNull(ReportBarcodeRenderer.render("590123412345", "EAN13", true));
         assertNotNull(ReportBarcodeRenderer.render("https://example.com", "QR", false));
+        // J-01/J-05b round9: every QR level + caption position
+        // renders; unknown level/caption fail closed.
+        for (String level : new String[] {"L", "M", "Q", "H"}) {
+            assertNotNull(ReportBarcodeRenderer.render(
+                    "https://example.com/hoa-don", "QR", true,
+                    level, "ABOVE"));
+        }
+        assertNotNull(ReportBarcodeRenderer.render(
+                "INV-1", "CODE128", true, "M", "ABOVE"));
+        assertNotNull(ReportBarcodeRenderer.render(
+                "INV-1", "CODE128", false, "M", "NONE"));
+        assertTrue(assertThrows(IllegalArgumentException.class,
+                () -> ReportBarcodeRenderer.render(
+                        "x", "QR", true, "X", "BELOW"))
+                .getMessage().contains("REPORT_BARCODE_ERROR_LEVEL"));
+        assertTrue(assertThrows(IllegalArgumentException.class,
+                () -> ReportBarcodeRenderer.render(
+                        "x", "QR", true, "M", "SIDE"))
+                .getMessage().contains("REPORT_BARCODE_CAPTION"));
         assertEquals(null, ReportBarcodeRenderer.render(null, "CODE128", true));
         IllegalArgumentException ean = assertThrows(IllegalArgumentException.class,
                 () -> ReportBarcodeRenderer.render("5901234123450", "EAN13", true));

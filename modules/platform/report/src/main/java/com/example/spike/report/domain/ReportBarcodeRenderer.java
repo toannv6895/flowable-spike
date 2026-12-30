@@ -39,6 +39,17 @@ public final class ReportBarcodeRenderer {
      */
     public static BufferedImage render(Object value, String symbology,
                                        boolean showText) {
+        return render(value, symbology, showText, "M",
+                showText ? "BELOW" : "NONE");
+    }
+
+    /** J-01/J-05b round9: QR error-correction level (ZXing
+     *  ErrorCorrectionLevel L/M/Q/H) and caption position
+     *  (BELOW/ABOVE/NONE); unknown values fail closed. */
+    public static BufferedImage render(Object value, String symbology,
+                                       boolean showText,
+                                       String errorLevel,
+                                       String captionPosition) {
         if (value == null) {
             return null;
         }
@@ -62,13 +73,31 @@ public final class ReportBarcodeRenderer {
                     "REPORT_BARCODE_VALUE: giá trị mã vạch quá dài");
         }
         String kind = symbology == null ? "CODE128" : symbology;
+        String caption = captionPosition == null
+                ? (showText ? "BELOW" : "NONE") : captionPosition;
+        if (!caption.equals("BELOW") && !caption.equals("ABOVE")
+                && !caption.equals("NONE")) {
+            throw new IllegalArgumentException(
+                    "REPORT_BARCODE_CAPTION: vị trí chữ kèm mã không hỗ trợ: "
+                            + caption);
+        }
+        ErrorCorrectionLevel level = switch (
+                errorLevel == null ? "M" : errorLevel) {
+            case "L" -> ErrorCorrectionLevel.L;
+            case "M" -> ErrorCorrectionLevel.M;
+            case "Q" -> ErrorCorrectionLevel.Q;
+            case "H" -> ErrorCorrectionLevel.H;
+            default -> throw new IllegalArgumentException(
+                    "REPORT_BARCODE_ERROR_LEVEL: mức sửa lỗi QR không hỗ trợ: "
+                            + errorLevel);
+        };
         return switch (kind) {
-            case "CODE128" -> encode(text, BarcodeFormat.CODE_128, 800, 220, showText, text);
+            case "CODE128" -> encode(text, BarcodeFormat.CODE_128, 800, 220, caption, level, text);
             case "EAN13" -> {
                 String ean = normaliseEan13(text);
-                yield encode(ean, BarcodeFormat.EAN_13, 660, 240, showText, ean);
+                yield encode(ean, BarcodeFormat.EAN_13, 660, 240, caption, level, ean);
             }
-            case "QR" -> encode(text, BarcodeFormat.QR_CODE, 640, 640, showText, text);
+            case "QR" -> encode(text, BarcodeFormat.QR_CODE, 640, 640, caption, level, text);
             default -> throw new IllegalArgumentException(
                     "REPORT_BARCODE_SYMBOLOGY: loại mã không hỗ trợ: " + kind);
         };
@@ -95,14 +124,18 @@ public final class ReportBarcodeRenderer {
 
     private static BufferedImage encode(String text, BarcodeFormat format,
                                         int width, int height,
-                                        boolean showText, String label) {
+                                        String caption,
+                                        ErrorCorrectionLevel level,
+                                        String label) {
         Map<EncodeHintType, Object> hints = new EnumMap<>(EncodeHintType.class);
         hints.put(EncodeHintType.CHARACTER_SET, "UTF-8");
         hints.put(EncodeHintType.MARGIN, format == BarcodeFormat.QR_CODE ? 2 : 10);
         if (format == BarcodeFormat.QR_CODE) {
-            hints.put(EncodeHintType.ERROR_CORRECTION, ErrorCorrectionLevel.M);
+            hints.put(EncodeHintType.ERROR_CORRECTION, level);
         }
+        boolean showText = !"NONE".equals(caption);
         int labelHeight = showText ? 44 : 0;
+        int matrixTop = "ABOVE".equals(caption) ? labelHeight : 0;
         BitMatrix matrix;
         try {
             matrix = new MultiFormatWriter().encode(
@@ -122,7 +155,7 @@ public final class ReportBarcodeRenderer {
             for (int y = 0; y < matrix.getHeight(); y++) {
                 for (int x = 0; x < matrix.getWidth(); x++) {
                     if (matrix.get(x, y)) {
-                        graphics.fillRect(x, y, 1, 1);
+                        graphics.fillRect(x, y + matrixTop, 1, 1);
                     }
                 }
             }
@@ -135,7 +168,7 @@ public final class ReportBarcodeRenderer {
                         ? label.substring(0, 48) + "…" : label;
                 int labelWidth = metrics.stringWidth(shown);
                 graphics.drawString(shown, Math.max(0, (width - labelWidth) / 2),
-                        height - 10);
+                        "ABOVE".equals(caption) ? 34 : height - 10);
             }
         } finally {
             graphics.dispose();

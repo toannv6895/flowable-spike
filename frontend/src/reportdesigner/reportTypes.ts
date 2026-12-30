@@ -140,8 +140,19 @@ export type ImageProps = {
   altText?: string;
 };
 
+/** J-01/J-05b round9: QR error-correction level (ZXing
+ *  ErrorCorrectionLevel / antd QRCode errorLevel, both L/M/Q/H)
+ *  and caption position. showText stays as the legacy mirror
+ *  (NONE <=> showText false) so old reports render unchanged. */
+export type QrErrorLevel = "L" | "M" | "Q" | "H";
+export const QR_ERROR_LEVELS: QrErrorLevel[] = ["L", "M", "Q", "H"];
+export type CodeCaptionPosition = "BELOW" | "ABOVE" | "NONE";
+export const CODE_CAPTION_POSITIONS: CodeCaptionPosition[] =
+  ["BELOW", "ABOVE", "NONE"];
 export type BarcodeProps = {
   symbology: BarcodeSymbology | "QR"; showText: boolean;
+  errorLevel?: QrErrorLevel;
+  captionPosition?: CodeCaptionPosition;
 };
 
 export type MatrixProps = {

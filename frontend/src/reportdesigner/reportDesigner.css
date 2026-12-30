@@ -2341,9 +2341,83 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
    70, image dead 50) get a taller row/section pitch so real
    content fills the panel height; no flex-grow or metric
    gaming (vote V3). Advanced/search keep normal density. */
-.rd-prop-body--sparse { gap: 10px; }
+.rd-prop-body--sparse { gap: 12px; }
 .rd-prop-body--sparse .rd-row { min-height: 40px; }
 .rd-prop-body--sparse .rd-prop-summary { min-height: 40px; }
 .rd-prop-body--sparse > .rd-prop-section + .rd-prop-section {
   padding-top: 10px;
+}
+
+/* Team I round9: consensus Bold+Active (COVERAGE s7) label/
+   editor 12/400, radius 4, padding-left 10 (panel 360 and
+   editor-start kept); J-06 bound affordance always visible,
+   J-07 focus ring on button/segmented/toggle (antd overrides
+   the generic outline), J-08 folded section pitch 36+4=40,
+   R8Q-01 sparse pitch up (dead table 59/image 45),
+   R8Q-02 full panels keep normal density (SPI out of sparse
+   in ReportDesigner). */
+.rd-properties .rd-row > span:first-child { font-size: 12px; }
+.rd-properties .ant-input,
+.rd-properties .ant-input-number-input,
+.rd-properties .ant-select-selection-item,
+.rd-properties .ant-select-selection-placeholder,
+.rd-properties .ant-segmented-item-label {
+  font-size: 12px;
+}
+.rd-properties .ant-input,
+.rd-properties .ant-input-number,
+.rd-properties .ant-input-affix-wrapper,
+.rd-properties .ant-select .ant-select-selector,
+.rd-properties .ant-segmented {
+  border-radius: 4px;
+}
+.rd-properties .ant-input,
+.rd-properties .ant-input-affix-wrapper,
+.rd-properties .ant-select .ant-select-selector {
+  padding-left: 10px;
+}
+.rd-properties .ant-btn:focus,
+.rd-properties .ant-btn:focus-visible,
+.rd-properties button:focus-visible,
+.rd-properties .ant-segmented-item:focus-within,
+.rd-properties .ant-segmented-item:focus,
+.rd-properties .ant-segmented-item:focus-visible,
+.rd-properties .ant-segmented:focus-visible,
+.rd-properties summary:focus-visible,
+.rd-properties .ant-select-selector:focus-visible {
+  outline: 2px solid var(--ds-primary, #2563eb);
+  outline-offset: 1px;
+}
+.rd-properties .ant-switch:focus,
+.rd-properties .ant-switch:focus-visible {
+  outline: 2px solid var(--ds-primary, #2563eb);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 3px var(--ds-primary-tint, #dbeafe);
+}
+.rd-prop-body { gap: 4px; }
+.rd-prop-body > .rd-prop-section + .rd-prop-section {
+  padding-top: 0;
+}
+.rd-properties .rd-prop-summary {
+  min-height: 36px; height: 36px; box-sizing: border-box;
+}
+.rd-prop-section { gap: 4px; }
+.rd-prop-body--sparse { gap: 10px; }
+.rd-prop-body--sparse .rd-row { min-height: 48px; }
+.rd-prop-body--sparse .rd-prop-summary {
+  min-height: 40px; height: 40px;
+}
+.rd-prop-body--sparse > .rd-prop-section + .rd-prop-section {
+  padding-top: 14px;
+}
+.rd-row .rd-prop-menu.bound,
+.rd-switch-line .rd-prop-menu.bound { opacity: 1; }
+.rd-prop-list-head {
+  font-size: 12px; font-weight: 600; color: var(--ds-text);
+}
+
+/* R8Q-02: bound dot + long VN label wrapped in 104px column;
+   112 keeps editor-start ~38% (Bold 34/Active 36). */
+.rd-properties .rd-row {
+  grid-template-columns: 112px minmax(0, 1fr);
 }

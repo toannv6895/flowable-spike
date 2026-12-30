@@ -2913,8 +2913,23 @@ public final class ReportDefinitionValidator {
         // No barcode props yet (palette default): CODE128 / QR.
         String symbology = "QR_CODE".equals(type) ? "QR" : "CODE128";
         if (barcode != null) {
-            checkUnknownKeys(ctx, barcode, Set.of("symbology", "showText"),
+            checkUnknownKeys(ctx, barcode, Set.of("symbology", "showText",
+                    "errorLevel", "captionPosition"),
                     path + ".barcode", "REPORT_BARCODE_PROPS");
+            if (barcode.get("errorLevel") != null
+                    && !in(Set.of("L", "M", "Q", "H"),
+                            str(barcode.get("errorLevel")))) {
+                ctx.error("REPORT_BARCODE_PROPS",
+                        path + ".barcode.errorLevel",
+                        "Mức sửa lỗi QR phải là L, M, Q hoặc H");
+            }
+            if (barcode.get("captionPosition") != null
+                    && !in(Set.of("BELOW", "ABOVE", "NONE"),
+                            str(barcode.get("captionPosition")))) {
+                ctx.error("REPORT_BARCODE_PROPS",
+                        path + ".barcode.captionPosition",
+                        "Vị trí chữ kèm mã phải là BELOW, ABOVE hoặc NONE");
+            }
             if (barcode.get("symbology") != null) {
                 symbology = str(barcode.get("symbology"));
             }

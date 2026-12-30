@@ -1586,10 +1586,17 @@ public final class JasperDesignCompiler {
                         ? ("QR_CODE".equals(type) ? "QR" : "CODE128")
                         : str(barcode.get("symbology"));
                 boolean showText = !Boolean.FALSE.equals(barcode.get("showText"));
+                String errorLevel = str(barcode.get("errorLevel")) == null
+                        ? "M" : str(barcode.get("errorLevel"));
+                String caption = str(barcode.get("captionPosition")) == null
+                        ? (showText ? "BELOW" : "NONE")
+                        : str(barcode.get("captionPosition"));
                 group.accept(imageElement(ctx, element, x, y, width, height, style,
                         DOMAIN + "ReportBarcodeRenderer.render("
                                 + compileExpr(map(element.get("expression")))
-                                + ", \"" + symbology + "\", " + showText + ")",
+                                + ", \"" + symbology + "\", " + showText
+                                + ", \"" + errorLevel + "\", \""
+                                + caption + "\")",
                         "QR".equals(symbology)
                                 ? ScaleImageEnum.RETAIN_SHAPE
                                 : ScaleImageEnum.FILL_FRAME));

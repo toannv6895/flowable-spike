@@ -16,10 +16,11 @@ import {
  */
 
 export function ReportBarcode({ value, symbology, showText, label,
-  invalidLabel }: {
+  invalidLabel, captionPosition }: {
   value: unknown;
   symbology: "CODE128" | "EAN13";
   showText: boolean;
+  captionPosition?: "BELOW" | "ABOVE" | "NONE";
   label: string;
   invalidLabel: string;
 }) {
@@ -33,7 +34,10 @@ export function ReportBarcode({ value, symbology, showText, label,
     try {
       JsBarcode(ref.current, text, {
         format: symbology,
-        displayValue: showText,
+        displayValue: captionPosition
+          ? captionPosition !== "NONE" : showText,
+        textPosition: captionPosition === "ABOVE"
+          ? "top" : "bottom",
         width: 2,
         height: 44,
         margin: 4,
@@ -44,7 +48,7 @@ export function ReportBarcode({ value, symbology, showText, label,
     } catch {
       setFailed(true);
     }
-  }, [text, symbology, showText]);
+  }, [text, symbology, showText, captionPosition]);
   if (!text || failed) {
     return (
       <div className="rd-pl-code rd-pl-code-invalid" role="img"
@@ -62,9 +66,11 @@ export function ReportBarcode({ value, symbology, showText, label,
 }
 
 export function ReportQrCode({ value, showText, label, invalidLabel,
-  size = 112 }: {
+  size = 112, errorLevel = "M", captionPosition }: {
   value: unknown;
   showText: boolean;
+  errorLevel?: "L" | "M" | "Q" | "H";
+  captionPosition?: "BELOW" | "ABOVE" | "NONE";
   label: string;
   invalidLabel: string;
   size?: number;
@@ -79,11 +85,17 @@ export function ReportQrCode({ value, showText, label, invalidLabel,
     );
   }
   return (
-    <div className="rd-pl-qr-wrap" data-barcode="QR">
+    <div className="rd-pl-qr-wrap" data-barcode="QR"
+      data-qr-error-level={errorLevel}
+      data-caption-position={captionPosition
+        ?? (showText ? "BELOW" : "NONE")}>
+      {(captionPosition === "ABOVE") && (
+        <span className="rd-pl-code-text">{normalized.text}</span>
+      )}
       <QRCode type="svg" value={normalized.text} size={size}
-        bordered={false} errorLevel="M"
+        bordered={false} errorLevel={errorLevel}
         aria-label={`${label}: ${normalized.text}`} />
-      {showText && (
+      {(captionPosition ? captionPosition === "BELOW" : showText) && (
         <span className="rd-pl-code-text">{normalized.text}</span>
       )}
     </div>

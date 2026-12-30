@@ -185,6 +185,10 @@ function pickField(
  *  the deterministic default sort column and the only safe
  *  CODE128 default. Mirrors server ReportDatasetOrder. */
 export function isCodeLikeField(key: string): boolean {
+  // J-05a round9: so_luong/so_tien/so_du are quantity/money,
+  // not document numbers — barcode/QR auto-bound "Số lượng".
+  if (/^(so_luong|so_tien|so_du|so_ngay|so_gio|so_thang|so_nam)$/i
+      .test(key)) return false;
   return /(code|sku|barcode|businesskey|externalid)$/i.test(key)
     || /(ma|so)[_A-Z0-9]/.test(key)
     || /[_](ma|so)$/i.test(key)
@@ -651,7 +655,8 @@ export function defaultElement(
         ...base, width: w(64), height: mm(22),
         expression: codeField ? fieldExpr(codeField)
           : { kind: "LITERAL", value: "000000000000" },
-        barcode: { symbology: "CODE128", showText: true },
+        barcode: { symbology: "CODE128", showText: true,
+          captionPosition: "BELOW" },
       };
     }
     case "QR_CODE": {
@@ -662,7 +667,8 @@ export function defaultElement(
         ...base, width: w(32), height: mm(32),
         expression: qrField ? fieldExpr(qrField)
           : { kind: "LITERAL", value: "https://example.com" },
-        barcode: { symbology: "QR", showText: false },
+        barcode: { symbology: "QR", showText: false,
+          errorLevel: "M", captionPosition: "NONE" },
       };
     }
     case "CHECKBOX": {
@@ -671,7 +677,12 @@ export function defaultElement(
         ...base, width: w(56), height: mm(7),
         expression: boolField ? fieldExpr(boolField)
           : { kind: "LITERAL", value: false },
-        checkbox: { label: modelT("reportDesigner.seedCheckboxLabel") },
+        // J-03: label follows the bound boolean field; the
+        // unbound literal-false seed keeps a neutral label
+        // instead of "Đã duyệt" contradicting the unchecked box.
+        checkbox: { label: boolField
+          ? fieldLabel(def, boolField)
+          : modelT("reportDesigner.seedCheckboxLabel") },
       };
     }
     case "SIGNATURE":
@@ -1962,12 +1973,27 @@ function sampleNumberUncached(
       || /(tong|total|thanh tien|so tien|amount|don gia|unit price|price|luong|salary|phu cap|allowance|thuong|bonus|khau tru|deduction|bhxh|bao hiem|tam ung|thuc linh|thuc nhan|net|gross|chi phi|cost|doanh thu|revenue|gia tri|thanh toan|payment)/
         .test(text)
       || /(^| )tien( |$)/.test(text)) {
-    if (/(phu cap|allowance|thuong|bonus|khau tru|deduction|bhxh|bao hiem|tam ung)/
-        .test(text)) {
-      return pickOffset([500000, 750000, 300000, 1000000, 450000]);
+    // R8Q-03 round9: related money columns share one row cycle
+    // (no per-field seed offset) so a sample row adds up:
+    // don_gia x so_luong[2,5,3,8,4] = thanh_tien = tong_cong,
+    // luong + phu_cap - khau_tru ~= thuc_linh.
+    if (/(don gia|unit price)/.test(text)) {
+      return pick([250000, 180000, 320000, 150000, 210000]);
+    }
+    if (/(thanh tien|tong cong|tong tien|grand total)/.test(text)) {
+      return pick([500000, 900000, 960000, 1200000, 840000]);
+    }
+    if (/(thuc linh|thuc nhan|net pay|net salary)/.test(text)) {
+      return pick([14700000, 11950000, 18400000, 10100000, 20650000]);
+    }
+    if (/(khau tru|deduction|bhxh|bao hiem|tam ung)/.test(text)) {
+      return pick([800000, 800000, 1100000, 700000, 800000]);
+    }
+    if (/(phu cap|allowance|thuong|bonus)/.test(text)) {
+      return pick([500000, 750000, 1000000, 1000000, 450000]);
     }
     if (/(luong|salary)/.test(text)) {
-      return pickOffset(
+      return pick(
         [15000000, 12000000, 18500000, 9800000, 21000000]);
     }
     return pickOffset([1250000, 860000, 2400000, 475000, 990000]);
