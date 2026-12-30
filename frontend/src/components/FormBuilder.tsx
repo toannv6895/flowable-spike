@@ -309,9 +309,11 @@ export function FormBuilder({
   schemaRef.current = schema;
   const deployedVersionRef = useRef<unknown>(null);
   deployedVersionRef.current = deployedVersion;
+  const draftConflictRef = useRef(false);
   const saveDraftNow = useCallback((): boolean => {
     const ok = writeBuilderDraft(
-      draftStorageKey, schemaRef.current, deployedVersionRef.current);
+      draftStorageKey, schemaRef.current, deployedVersionRef.current,
+      draftConflictRef.current);
     if (ok) setDraftSavedAt(Date.now());
     return ok;
   }, [draftStorageKey]);
@@ -337,8 +339,20 @@ export function FormBuilder({
       setMessage(tr('formBuilder.draftDiscardedStale'));
     } else if (draft) {
       setDirty(true);
-      onSchemaChange(draft.schema, { dirty: true });
-      setMessage(tr('formBuilder.draftRestored'));
+      if (decision === 'restore-conflict') {
+        // Rebase nháp xung đột lên version mới: deploy lại là ghi đè có
+        // chủ đích sau khi người dùng đã thấy cảnh báo xung đột.
+        draftConflictRef.current = false;
+        onSchemaChange(
+          { ...draft.schema,
+            ...(typeof deployedVersion === 'number'
+              ? { version: deployedVersion } : {}) },
+          { dirty: true });
+        setMessage(tr('formBuilder.draftConflictRestored'));
+      } else {
+        onSchemaChange(draft.schema, { dirty: true });
+        setMessage(tr('formBuilder.draftRestored'));
+      }
     }
     // schema/onSchemaChange của lần tải sạch này là mốc so sánh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -348,7 +362,8 @@ export function FormBuilder({
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
       if (!dirtyRef.current) return;
       writeBuilderDraft(
-        draftStorageKey, schemaRef.current, deployedVersionRef.current);
+        draftStorageKey, schemaRef.current, deployedVersionRef.current,
+        draftConflictRef.current);
       event.preventDefault();
       event.returnValue = '';
     };
@@ -730,6 +745,7 @@ export function FormBuilder({
         : normalizeFormDefinition(body, schema.key)) ?? schema;
       const version = (body as { version?: unknown })?.version;
       undoStack.current = []; redoStack.current = []; syncHistoryCounts();
+      draftConflictRef.current = false;
       clearBuilderDraft(draftStorageKey);
       setDraftSavedAt(null);
       setDirty(false); setDeployedVersion(version ?? null);
@@ -742,7 +758,16 @@ export function FormBuilder({
       if (error instanceof FormApiError && error.problems.length > 0) {
         setProblems(error.problems);
       }
-      setMessage(tr('formBuilder.deployFailed', [describeError(error)]));
+      if (error instanceof FormApiError
+        && (error.status === 409 || error.errorCode === 'VERSION_CONFLICT')) {
+        // 409 recovery: giữ nháp kèm cờ xung đột để reload khôi phục
+        // được (rebase lên version mới), không mất việc lặng lẽ.
+        draftConflictRef.current = true;
+        saveDraftNow();
+        setMessage(tr('formBuilder.deployConflict'));
+      } else {
+        setMessage(tr('formBuilder.deployFailed', [describeError(error)]));
+      }
     } finally {
       setBusy(false);
     }

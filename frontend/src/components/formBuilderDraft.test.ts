@@ -53,6 +53,12 @@ describe("formBuilderDraft (Robert autosave seeded)", () => {
     expect(decideBuilderDraft(draft, base, 5)).toBe("discard-stale");
   });
 
+  it("nháp từng 409 base cũ -> restore-conflict, không bỏ việc", () => {
+    const draft = parseBuilderDraft(serializeBuilderDraft(edited, 2, 1, true));
+    expect(draft?.conflict).toBe(true);
+    expect(decideBuilderDraft(draft, base, 5)).toBe("restore-conflict");
+  });
+
   it("nháp trùng bản đã tải -> discard-same; khác key -> none", () => {
     const same = parseBuilderDraft(serializeBuilderDraft(base, 3, 1));
     expect(decideBuilderDraft(same, base, 3)).toBe("discard-same");

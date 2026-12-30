@@ -107,15 +107,23 @@ public class FormSubmissionValidator {
         private final List<String> attachmentFileIds = new ArrayList<>();
         /** Biến đã lưu của lần nộp trước cùng scope (append-only/stamp). */
         private final JsonNode previousVariables;
+        /** Ngữ nghĩa biểu thức của định nghĩa (1 cũ, 2 mặc định mới). */
+        private final int semanticsVersion;
 
         private State(AttachmentSubmissionValidator.Context attachmentContext) {
-            this(attachmentContext, null);
+            this(attachmentContext, null, 1);
         }
 
         private State(AttachmentSubmissionValidator.Context attachmentContext,
                       JsonNode previousVariables) {
+            this(attachmentContext, previousVariables, 1);
+        }
+
+        private State(AttachmentSubmissionValidator.Context attachmentContext,
+                      JsonNode previousVariables, int semanticsVersion) {
             this.attachmentContext = attachmentContext;
             this.previousVariables = previousVariables;
+            this.semanticsVersion = semanticsVersion;
         }
     }
 
@@ -219,6 +227,11 @@ public class FormSubmissionValidator {
         }
 
         Map<String, Object> context = toContext(submitted);
+        // Biến khai báo nhưng vắng mặt trong payload là null tường minh:
+        // ngữ nghĩa v2 null lan truyền (computed trống) thay vì lỗi
+        // trường không tồn tại, khớp scope phía frontend.
+        collectDeclaredVariables(definition.get(FormFields.COMPONENTS))
+                .forEach(variable -> context.putIfAbsent(variable, null));
         if (outcomeNode != null) {
             JsonNode visibleWhen = outcomeNode.get(FormFields.VISIBLE_WHEN);
             JsonNode enabledWhen = outcomeNode.get(FormFields.ENABLED_WHEN);
@@ -234,7 +247,8 @@ public class FormSubmissionValidator {
         boolean ignorePayload = outcomeNode != null
                 && outcomeNode.path(FormFields.IGNORE_PAYLOAD).asBoolean(false);
         ObjectNode cleaned = objectMapper.createObjectNode();
-        State state = new State(attachmentContext, previousVariables);
+        State state = new State(attachmentContext, previousVariables,
+                FormExpressions.semanticsVersion(definition));
         JsonNode components = definition.get(FormFields.COMPONENTS);
         if (components != null && components.isArray()) {
             cleanComponents(components, submitted, context, cleaned, problems, ignoreValidation,
@@ -378,14 +392,14 @@ public class FormSubmissionValidator {
             // fields are excluded: their value is rebuilt from stored
             // file metadata by the attachment validator.
             if (hiddenType) {
-                value = resolveDefaultValue(component, context, cleaned, actor);
+                value = resolveDefaultValue(component, context, cleaned, actor, state);
                 if (value == null) {
                     continue;
                 }
             } else if ((value == null || value.isNull())
                     && !ComponentTypes.FILE.equals(type)
                     && text(component, FormFields.COMPUTED) == null) {
-                JsonNode defaulted = resolveDefaultValue(component, context, cleaned, actor);
+                JsonNode defaulted = resolveDefaultValue(component, context, cleaned, actor, state);
                 if (defaulted != null) {
                     value = defaulted;
                 }
@@ -402,7 +416,7 @@ public class FormSubmissionValidator {
             if (computed != null && !computed.isBlank()) {
                 // Computed: the server value always wins over the client's.
                 JsonNode computedValue = computeValue(component, computed, context,
-                        cleaned, path, problems, ignoreValidation, actor);
+                        cleaned, path, problems, ignoreValidation, actor, state);
                 if (computedValue == null) {
                     if (required && problems.stream().noneMatch(problem ->
                             ProblemIds.COMPUTED_FAILED.equals(problem.problemId())
@@ -424,7 +438,7 @@ public class FormSubmissionValidator {
                         checkExistence(component, type, coerced, path, problems,
                                 context, state, enabled && !suppressRequired);
                         applyValidationRules(component, coerced, context, path,
-                                problems, actor);
+                                problems, actor, state);
                     }
                 }
                 continue;
@@ -441,7 +455,7 @@ public class FormSubmissionValidator {
                     cleaned.set(variable, attachment.value());
                     if (!ignoreValidation) {
                         applyValidationRules(component, attachment.value(),
-                                context, path, problems, actor);
+                                context, path, problems, actor, state);
                     }
                 }
                 continue;
@@ -508,7 +522,7 @@ public class FormSubmissionValidator {
                     checkExistence(component, type, coerced, path, problems,
                             context, state, enabled && !suppressRequired);
                     applyValidationRules(component, coerced, context, path,
-                            problems, actor);
+                            problems, actor, state);
                 }
             }
         }
@@ -635,7 +649,7 @@ public class FormSubmissionValidator {
      * already-cleaned values, like computed.
      */
     private JsonNode resolveDefaultValue(JsonNode component, Map<String, Object> context,
-                                         ObjectNode cleaned, String actor) {
+                                         ObjectNode cleaned, String actor, State state) {
         JsonNode defaultValue = component.get(FormFields.DEFAULT_VALUE);
         if (defaultValue == null || defaultValue.isNull()) {
             return null;
@@ -651,8 +665,9 @@ public class FormSubmissionValidator {
             String trimmed = template.trim();
             if (trimmed.startsWith("{{") && trimmed.endsWith("}}")
                     && trimmed.indexOf("}}") == trimmed.length() - 2) {
-                Object result = safeExpressions.evaluate(
-                        trimmed.substring(2, trimmed.length() - 2), effective, actor);
+                Object result = FormExpressions.evaluate(
+                        trimmed.substring(2, trimmed.length() - 2), effective, actor,
+                        state.semanticsVersion);
                 return result == null ? null : objectMapper.valueToTree(result);
             }
             StringBuilder resolved = new StringBuilder();
@@ -668,8 +683,9 @@ public class FormSubmissionValidator {
                     return null;
                 }
                 resolved.append(template, from, open);
-                Object result = safeExpressions.evaluate(
-                        template.substring(open + 2, close), effective, actor);
+                Object result = FormExpressions.evaluate(
+                        template.substring(open + 2, close), effective, actor,
+                        state.semanticsVersion);
                 resolved.append(result == null ? "" : String.valueOf(result));
                 from = close + 2;
             }
@@ -774,7 +790,7 @@ public class FormSubmissionValidator {
             }
             cleaned.set(variable, rows);
             if (!ignoreValidation) {
-                applyValidationRules(component, rows, context, path, problems, actor);
+                applyValidationRules(component, rows, context, path, problems, actor, state);
             }
         } else {
             if (!value.isObject()) {
@@ -792,7 +808,7 @@ public class FormSubmissionValidator {
                             ? previousValue : null);
             cleaned.set(variable, row);
             if (!ignoreValidation) {
-                applyValidationRules(component, row, context, path, problems, actor);
+                applyValidationRules(component, row, context, path, problems, actor, state);
             }
         }
     }
@@ -829,13 +845,14 @@ public class FormSubmissionValidator {
     private JsonNode computeValue(JsonNode component, String computed,
                                   Map<String, Object> context, ObjectNode cleaned,
                                   String path, List<ValidationProblem> problems,
-                                  boolean ignoreValidation, String actor) {
+                                  boolean ignoreValidation, String actor, State state) {
         Map<String, Object> effective = new LinkedHashMap<>(context);
         cleaned.properties().forEach(entry ->
                 effective.put(entry.getKey(), ConditionEvaluator.toJava(entry.getValue())));
         Object result;
         try {
-            result = safeExpressions.evaluate(computed, effective, actor);
+            result = FormExpressions.evaluate(computed, effective, actor,
+                    state.semanticsVersion);
         } catch (SafeExpressionEvaluator.ExpressionException e) {
             // Division by zero / empty-or-non-numeric operand: the
             // frontend shows an empty result and lets the user submit;
@@ -871,7 +888,8 @@ public class FormSubmissionValidator {
      */
     private void applyValidationRules(JsonNode component, JsonNode value,
                                       Map<String, Object> context, String path,
-                                      List<ValidationProblem> problems, String actor) {
+                                      List<ValidationProblem> problems, String actor,
+                                      State state) {
         JsonNode rules = component.get(FormFields.VALIDATIONS);
         if (rules == null || !rules.isArray() || isEmptyValue(value)) {
             return;
@@ -884,7 +902,7 @@ public class FormSubmissionValidator {
             if (type == null) {
                 continue;
             }
-            String failure = ruleFailure(rule, type, value, component, context, actor);
+            String failure = ruleFailure(rule, type, value, component, context, actor, state);
             if (failure != null) {
                 String message = customMessage(rule.get(FormFields.MESSAGE));
                 problems.add(ValidationProblem.ofVariable(ruleProblemId(type), path,
@@ -897,7 +915,7 @@ public class FormSubmissionValidator {
     /** Failure description suffix, or null when the rule passes. */
     private String ruleFailure(JsonNode rule, String type, JsonNode value,
                                JsonNode component, Map<String, Object> context,
-                               String actor) {
+                               String actor, State state) {
         return switch (type) {
             case ValidationActionTypes.RULE_PATTERN -> patternFailure(rule, value);
             case ValidationActionTypes.RULE_MIN -> {
@@ -939,7 +957,7 @@ public class FormSubmissionValidator {
             case ValidationActionTypes.RULE_URL ->
                     isUrl(stringValue(value)) ? null : "must be a valid http/https URL";
             case ValidationActionTypes.RULE_CUSTOM ->
-                    customFailure(rule, value, component, context, actor);
+                    customFailure(rule, value, component, context, actor, state);
             default -> null; // unknown rule type in a stored definition: skip
         };
     }
@@ -965,7 +983,7 @@ public class FormSubmissionValidator {
     }
 
     private String customFailure(JsonNode rule, JsonNode value, JsonNode component,
-                                 Map<String, Object> context, String actor) {
+                                 Map<String, Object> context, String actor, State state) {
         JsonNode condition = rule.get(FormFields.CONDITION);
         if (condition == null || condition.isNull()) {
             return null;
@@ -981,7 +999,8 @@ public class FormSubmissionValidator {
         if (condition.isString()) {
             try {
                 ok = SafeExpressionEvaluator.truthy(
-                        safeExpressions.evaluate(condition.asString(), effective, actor));
+                        FormExpressions.evaluate(condition.asString(), effective, actor,
+                                state.semanticsVersion));
             } catch (SafeExpressionEvaluator.ExpressionException e) {
                 return "could not be validated: " + e.getMessage();
             }
@@ -1735,6 +1754,45 @@ public class FormSubmissionValidator {
     private boolean isTrue(JsonNode value) {
         return value != null && ((value.isBoolean() && value.asBoolean())
                 || (value.isString() && "true".equalsIgnoreCase(value.asString().trim())));
+    }
+
+    private java.util.Set<String> collectDeclaredVariables(JsonNode components) {
+        java.util.Set<String> variables = new java.util.LinkedHashSet<>();
+        collectDeclaredVariables(components, variables);
+        return variables;
+    }
+
+    private void collectDeclaredVariables(JsonNode components,
+                                          java.util.Set<String> variables) {
+        if (components == null || !components.isArray()) {
+            return;
+        }
+        for (JsonNode component : components) {
+            if (component == null || !component.isObject()) {
+                continue;
+            }
+            String variable = text(component, FormFields.VARIABLE);
+            if (variable != null && !variable.isBlank()) {
+                variables.add(variable);
+            }
+            collectDeclaredVariables(component.get(FormFields.COMPONENTS),
+                    variables);
+            collectDeclaredVariables(
+                    component.get(FormFields.DETAIL_COMPONENTS), variables);
+            for (String field : java.util.List.of(FormFields.TABS,
+                    FormFields.STEPS, FormFields.SECTIONS)) {
+                JsonNode groups = component.get(field);
+                if (groups != null && groups.isArray()) {
+                    for (JsonNode group : groups) {
+                        if (group != null && group.isObject()) {
+                            collectDeclaredVariables(
+                                    group.get(FormFields.COMPONENTS),
+                                    variables);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private Map<String, Object> toContext(ObjectNode variables) {

@@ -39,11 +39,26 @@ public class ComponentContractValidator {
 
     private final SafeExpressionEvaluator expressions;
     private final Function<JsonNode, List<ContractProblem>> conditionChecker;
+    private final int semanticsVersion;
 
     public ComponentContractValidator(SafeExpressionEvaluator expressions,
                                       Function<JsonNode, List<ContractProblem>> conditionChecker) {
+        this(expressions, conditionChecker, 1);
+    }
+
+    ComponentContractValidator(SafeExpressionEvaluator expressions,
+                               Function<JsonNode, List<ContractProblem>> conditionChecker,
+                               int semanticsVersion) {
         this.expressions = expressions;
         this.conditionChecker = conditionChecker;
+        this.semanticsVersion = semanticsVersion;
+    }
+
+    /** Cùng validator, đọc biểu thức theo phiên bản ngữ nghĩa của định nghĩa. */
+    ComponentContractValidator withSemanticsVersion(int version) {
+        return version == semanticsVersion ? this
+                : new ComponentContractValidator(expressions,
+                        conditionChecker, version);
     }
 
     /** Minimum polling interval in seconds (0 = polling off). */
@@ -1269,7 +1284,7 @@ public class ComponentContractValidator {
         }
         if (condition.isString()) {
             // String form: safe expression over the variables plus `value`.
-            String error = expressions.validationError(condition.asString());
+            String error = FormExpressions.validationError(condition.asString(), semanticsVersion);
             if (error != null) {
                 problems.add(problem(ProblemIds.INVALID_EXPRESSION,
                         label + " custom condition expression is invalid: " + error));
@@ -1295,7 +1310,7 @@ public class ComponentContractValidator {
                 problems.add(problem(ProblemIds.INVALID_EXPRESSION,
                         "Component computed must be a non-blank expression string"));
             } else {
-                String error = expressions.validationError(computed.asString());
+                String error = FormExpressions.validationError(computed.asString(), semanticsVersion);
                 if (error != null) {
                     problems.add(problem(ProblemIds.INVALID_EXPRESSION,
                             "Component computed expression is invalid: " + error));
@@ -1519,7 +1534,7 @@ public class ComponentContractValidator {
                 return errors;
             }
             String inner = template.substring(open + 2, close);
-            String error = expressions.validationError(inner);
+            String error = FormExpressions.validationError(inner, semanticsVersion);
             if (error != null) {
                 errors.add("template expression {{" + inner + "}} is invalid: " + error);
             }
@@ -1543,7 +1558,7 @@ public class ComponentContractValidator {
                     label + " expression must be a non-blank string"));
             return;
         }
-        String error = expressions.validationError(value.asString());
+        String error = FormExpressions.validationError(value.asString(), semanticsVersion);
         if (error != null) {
             problems.add(problem(ProblemIds.INVALID_EXPRESSION,
                     label + " expression is invalid: " + error));

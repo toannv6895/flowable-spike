@@ -48,8 +48,24 @@ public class FormValidationServiceImpl implements FormValidationService {
     }
 
     @Override
+    public List<String> bindingProblems(JsonNode value, String field,
+                                        int semanticsVersion) {
+        return formValidator.bindingProblems(value, field, semanticsVersion);
+    }
+
+    @Override
     public List<ValidationProblem> contractProblems(JsonNode component) {
         return contractValidator.validateComponent(component).stream()
+                .map(problem -> ValidationProblem.of(problem.problemId(),
+                        problem.description()))
+                .toList();
+    }
+
+    @Override
+    public List<ValidationProblem> contractProblems(JsonNode component,
+                                                    int semanticsVersion) {
+        return contractValidator.withSemanticsVersion(semanticsVersion)
+                .validateComponent(component).stream()
                 .map(problem -> ValidationProblem.of(problem.problemId(),
                         problem.description()))
                 .toList();
@@ -80,5 +96,22 @@ public class FormValidationServiceImpl implements FormValidationService {
     public List<ValidationProblem> securityProblems(JsonNode component,
                                                     String type) {
         return formValidator.securityProblems(component, type);
+    }
+
+    @Override
+    public List<ValidationProblem> sharedComponentProblems(
+            JsonNode component, String type, int semanticsVersion) {
+        return formValidator.sharedComponentProblems(component, type,
+                semanticsVersion);
+    }
+
+    @Override
+    public List<ValidationProblem> layoutProblems(JsonNode component) {
+        return formValidator.layoutProblems(component);
+    }
+
+    @Override
+    public List<ValidationProblem> sharedDefinitionProblems(JsonNode content) {
+        return formValidator.sharedDefinitionProblems(content);
     }
 }

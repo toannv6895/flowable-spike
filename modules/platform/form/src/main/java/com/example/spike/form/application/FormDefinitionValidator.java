@@ -118,7 +118,8 @@ public class FormDefinitionValidator {
                         "components must contain at most " + MAX_COMPONENTS
                                 + " components in total"));
             }
-            validateComponents(components, problems, new HashSet<>(), new HashSet<>(), 0);
+            validateComponents(components, problems, new HashSet<>(), new HashSet<>(), 0,
+                    FormExpressions.semanticsVersion(content));
             validateComputedGraph(components, problems);
             validateConditionGraph(content, components, problems);
             validateSubformReferences(components, key, problems);
@@ -140,7 +141,8 @@ public class FormDefinitionValidator {
     }
 
     private void validateComponents(JsonNode components, List<ValidationProblem> problems,
-                                    Set<String> componentIds, Set<String> variables, int depth) {
+                                    Set<String> componentIds, Set<String> variables, int depth,
+                                    int semanticsVersion) {
         if (depth > MAX_COMPONENT_DEPTH) {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENTS,
                     "components are nested too deeply"));
@@ -153,7 +155,8 @@ public class FormDefinitionValidator {
                         "components[" + i + "] must be an object"));
                 continue;
             }
-            validateComponent(component, problems, componentIds, variables, depth);
+            validateComponent(component, problems, componentIds, variables, depth,
+                    semanticsVersion);
         }
     }
 
@@ -629,7 +632,7 @@ public class FormDefinitionValidator {
     }
 
     private void validateComponent(JsonNode component, List<ValidationProblem> problems,
-                                   Set<String> componentIds, Set<String> variables, int depth) {
+                                   Set<String> componentIds, Set<String> variables, int depth, int semanticsVersion) {
         String id = text(component, FormFields.ID);
         if (isBlank(id)) {
             problems.add(ValidationProblem.of(ProblemIds.MISSING_COMPONENT_ID,
@@ -670,9 +673,11 @@ public class FormDefinitionValidator {
         }
         if (display) {
             validateDisplayText(component, problems);
-            validateDisplayComponent(component, type, problems, componentIds, variables, depth);
+            validateDisplayComponent(component, type, problems, componentIds, variables, depth,
+                    semanticsVersion, true);
         } else if (container) {
-            validateContainer(component, type, problems, componentIds, variables, depth);
+            validateContainer(component, type, problems, componentIds, variables, depth,
+                    semanticsVersion, true);
         } else {
             JsonNode options = component.get(FormFields.OPTIONS);
             if (options != null && !options.isNull() && !options.isArray()) {
@@ -731,11 +736,12 @@ public class FormDefinitionValidator {
             }
         }
         validateLayout(component, problems);
-        validateBaseProps(component, problems);
+        validateBaseProps(component, problems, semanticsVersion);
         // Validation/event contract fields (validations, computed,
         // defaultValue, confirm, permissionGroups, responseMapping,
         // actions, onChange); absent fields keep old definitions valid.
-        contractValidator.validateComponent(component).forEach(problem ->
+        contractValidator.withSemanticsVersion(semanticsVersion)
+                .validateComponent(component).forEach(problem ->
                 problems.add(ValidationProblem.of(
                         problem.problemId(), problem.description())));
         ComponentStyling.problems(component, type).forEach(message ->
@@ -749,7 +755,8 @@ public class FormDefinitionValidator {
             }
         }
         if (ComponentTypes.SUBFORM.equals(type)) {
-            validateSubform(component, problems, componentIds, variables, depth);
+            validateSubform(component, problems, componentIds, variables, depth,
+                    semanticsVersion, true);
         }
     }
 
@@ -860,7 +867,8 @@ public class FormDefinitionValidator {
      * {@code tabIndex} a non-negative integer. {@code ignored} components
      * never enter the submission payload or stored variables.
      */
-    private void validateBaseProps(JsonNode component, List<ValidationProblem> problems) {
+    private void validateBaseProps(JsonNode component, List<ValidationProblem> problems,
+                                   int semanticsVersion) {
         for (String field : List.of(FormFields.DISABLED, FormFields.IGNORED)) {
             JsonNode value = component.get(field);
             if (value != null && !value.isNull() && !value.isBoolean()) {
@@ -877,7 +885,8 @@ public class FormDefinitionValidator {
             }
         }
         for (String field : List.of(FormFields.LABEL, FormFields.TEXT)) {
-            bindingProblems(component.get(field), field).forEach(message ->
+            bindingProblems(component.get(field), field, semanticsVersion)
+                    .forEach(message ->
                     problems.add(ValidationProblem.of(
                             ProblemIds.INVALID_COMPONENT, message)));
         }
@@ -1030,7 +1039,7 @@ public class FormDefinitionValidator {
     private void validateDisplayComponent(JsonNode component, String type,
                                           List<ValidationProblem> problems,
                                           Set<String> componentIds, Set<String> variables,
-                                          int depth) {
+                                          int depth, int semanticsVersion, boolean recurseChildren) {
         if (type == null) {
             return;
         }
@@ -1106,7 +1115,7 @@ public class FormDefinitionValidator {
                     ComponentTypes.MASTER_DETAIL, ComponentTypes.LIST,
                     ComponentTypes.DATA_OBJECT_TABLE, ComponentTypes.SERVICE_MODEL_TABLE,
                     ComponentTypes.ATTACHMENT_LIST, ComponentTypes.IMAGE_GALLERY ->
-                    validateParityDisplay(component, type, problems, componentIds, variables, depth);
+                    validateParityDisplay(component, type, problems, componentIds, variables, depth, semanticsVersion, recurseChildren);
             default -> {
                 // heading/label/divider/validationPanel: label/text shape already checked
             }
@@ -1130,7 +1139,7 @@ public class FormDefinitionValidator {
     private void validateParityDisplay(JsonNode component, String type,
                                        List<ValidationProblem> problems,
                                        Set<String> componentIds, Set<String> variables,
-                                       int depth) {
+                                       int depth, int semanticsVersion, boolean recurseChildren) {
         if (ComponentTypes.COLUMN_VALUES.contains(type)) {
             validateColumns(component.get(FormFields.COLUMNS), problems);
         }
@@ -1254,7 +1263,10 @@ public class FormDefinitionValidator {
                         problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENTS,
                                 "Master detail detailComponents must be an array"));
                     } else {
-                        validateComponents(detail, problems, componentIds, variables, depth + 1);
+                        if (recurseChildren) {
+                            validateComponents(detail, problems, componentIds, variables, depth + 1,
+                                    semanticsVersion);
+                        }
                     }
                 }
             }
@@ -2145,7 +2157,7 @@ public class FormDefinitionValidator {
      */
     private void validateContainer(JsonNode component, String type,
                                    List<ValidationProblem> problems,
-                                   Set<String> componentIds, Set<String> variables, int depth) {
+                                   Set<String> componentIds, Set<String> variables, int depth, int semanticsVersion, boolean recurseChildren) {
         if (ComponentTypes.PANEL.equals(type) || ComponentTypes.MODAL.equals(type)
                 || ComponentTypes.SIDE_PANEL.equals(type)) {
             if (ComponentTypes.MODAL.equals(type)) {
@@ -2161,7 +2173,10 @@ public class FormDefinitionValidator {
                 problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENTS,
                         type + " component requires a components array"));
             } else {
-                validateComponents(nested, problems, componentIds, variables, depth + 1);
+                if (recurseChildren) {
+                    validateComponents(nested, problems, componentIds, variables, depth + 1,
+                            semanticsVersion);
+                }
             }
             return;
         }
@@ -2217,7 +2232,10 @@ public class FormDefinitionValidator {
                 problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENTS,
                         field + "[" + i + "] requires a components array"));
             } else {
-                validateComponents(nested, problems, componentIds, variables, depth + 1);
+                if (recurseChildren) {
+                    validateComponents(nested, problems, componentIds, variables, depth + 1,
+                            semanticsVersion);
+                }
             }
         }
     }
@@ -2365,7 +2383,7 @@ public class FormDefinitionValidator {
         }
         if (isBlank(type) || !DatasourceTypes.VALUES.contains(type)) {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
-                    "Datasource type must be one of static, masterData, serviceRegistry, dataObject, dictionary, record"));
+                    "Datasource type must be one of static, masterData, serviceRegistry, dataObject, dictionary, record, registry"));
             return;
         }
         switch (type) {
@@ -2415,6 +2433,12 @@ public class FormDefinitionValidator {
                     validateStaticOptionValues("static datasource", options, problems, true);
                 }
             }
+            case DatasourceTypes.REGISTRY -> {
+                if (isBlank(text(datasource, "sourceId"))) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
+                            "registry datasource requires a sourceId"));
+                }
+            }
             default -> {
                 // unreachable: type checked above
             }
@@ -2430,14 +2454,17 @@ public class FormDefinitionValidator {
     }
 
     private void validateSubform(JsonNode component, List<ValidationProblem> problems,
-                                 Set<String> componentIds, Set<String> variables, int depth) {
+                                 Set<String> componentIds, Set<String> variables, int depth, int semanticsVersion, boolean recurseChildren) {
         JsonNode nested = component.get(FormFields.COMPONENTS);
         if (nested != null && !nested.isNull()) {
             if (!nested.isArray() || nested.isEmpty()) {
                 problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENTS,
                         "Subform components must be a non-empty array"));
             } else {
-                validateComponents(nested, problems, componentIds, variables, depth + 1);
+                if (recurseChildren) {
+                    validateComponents(nested, problems, componentIds, variables, depth + 1,
+                            semanticsVersion);
+                }
             }
         } else if (isBlank(text(component, FormFields.FORM_KEY))) {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
@@ -2682,20 +2709,218 @@ public class FormDefinitionValidator {
      * ({@code {{#if}}}) and row templates ({@code {{$item.x}}}) are not
      * label bindings and are left to their own renderers.
      */
+
+    /**
+     * Kiểm tra component dùng chung Page/Form (Robert 30/12/2026 vòng 2):
+     * cùng một JSON component phải cùng verdict ở hai bề mặt. Chạy các
+     * nhóm trước đây chỉ Form có (choice/slider/container/display/action/
+     * typed-select/datasource-kinds-Form/element/P1/base-props/condition
+     * tree/subform shape) nhưng không đệ quy con (Page tự đệ quy với kiểm
+     * tra riêng của Page) và không lặp contract/styling/attachment/P0/
+     * security mà Page đã gọi riêng. Type riêng của Page trả rỗng.
+     */
+    public List<ValidationProblem> sharedComponentProblems(
+            JsonNode component, String type, int semanticsVersion) {
+        List<ValidationProblem> problems = new ArrayList<>();
+        if (type == null || !ComponentTypes.VALUES.contains(type)) {
+            return problems;
+        }
+        boolean display = ComponentTypes.isDisplay(type);
+        boolean container = ComponentTypes.isContainer(type);
+        String variable = text(component, FormFields.VARIABLE);
+        if (!isBlank(variable) && !variable.matches(VARIABLE_GRAMMAR)) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                    "Component variable must be an identifier: " + variable));
+        }
+        Set<String> ids = new HashSet<>();
+        Set<String> vars = new HashSet<>();
+        if (display) {
+            validateDisplayText(component, problems);
+            validateDisplayComponent(component, type, problems, ids, vars, 0,
+                    semanticsVersion, false);
+        } else if (container) {
+            validateContainer(component, type, problems, ids, vars, 0,
+                    semanticsVersion, false);
+        } else {
+            JsonNode options = component.get(FormFields.OPTIONS);
+            if (options != null && !options.isNull() && !options.isArray()) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                        "Component options must be an array"));
+            }
+            validateChoiceOptions(component, type, problems);
+            if (ComponentTypes.DATA_OBJECT_SELECT.equals(type)
+                    || ComponentTypes.SERVICE_MODEL_SELECT.equals(type)) {
+                validateTypedSelect(component, type, problems);
+            } else {
+                JsonNode datasource = component.get(FormFields.DATASOURCE);
+                if (datasource != null && !datasource.isNull()
+                        && datasource.isObject()) {
+                    String kind = text(datasource, FormFields.TYPE);
+                    if (isBlank(kind)) {
+                        kind = text(datasource, FormFields.KIND);
+                    }
+                    // Kind riêng của Page (tasks/query/...) do Page tự
+                    // kiểm; kind dùng chung kiểm đúng như Form.
+                    if (kind != null && DatasourceTypes.VALUES.contains(kind)) {
+                        validateDatasource(datasource, problems);
+                    }
+                } else if (datasource != null && !datasource.isNull()) {
+                    validateDatasource(datasource, problems);
+                }
+            }
+            if (ComponentTypes.SLIDER.equals(type)) {
+                validateSlider(component, problems);
+            }
+            if (ComponentTypes.RICH_TEXT.equals(type)) {
+                new ElementConfigValidator().validateRichText(component, problems);
+            }
+            if (ComponentTypes.QUERY_BUILDER.equals(type)) {
+                new QueryBuilderValidator().validateDefinition(component, problems);
+            }
+            FormElementValidator.validateDefinition(component, type, problems);
+        }
+        FormP1WorkflowValidator.validateDefinition(component, type, problems);
+        FormP1VizValidator.validateDefinition(component, type, problems);
+        FormP1SupplementValidator.validateDefinition(component, type, problems);
+        if (display || container) {
+            FormP1bElementValidator.validateDefinition(component, type, problems);
+        }
+        if (FormP0GridValidator.isP0GridType(type)
+                && ComponentTypes.GRID_DATA.equals(type)) {
+            validateColumns(component.get(FormFields.COLUMNS), problems);
+            JsonNode gridQuery = component.get(FormFields.QUERY);
+            if (gridQuery != null && !gridQuery.isNull()) {
+                validateQuery(gridQuery, problems);
+            }
+        }
+        validateBaseProps(component, problems, semanticsVersion);
+        for (String field : List.of(FormFields.CONDITION,
+                FormFields.VISIBLE_WHEN, FormFields.REQUIRED_WHEN,
+                FormFields.ENABLED_WHEN)) {
+            JsonNode condition = component.get(field);
+            if (condition != null && !condition.isNull()) {
+                validateCondition(condition, problems, 0);
+            }
+        }
+        if (ComponentTypes.SUBFORM.equals(type)) {
+            validateSubform(component, problems, ids, vars, 0,
+                    semanticsVersion, false);
+        }
+        return problems;
+    }
+
+    /** Layout dùng chung (span mặc định 12, offset một mình vẫn bị chặn). */
+    public List<ValidationProblem> layoutProblems(JsonNode component) {
+        List<ValidationProblem> problems = new ArrayList<>();
+        validateLayout(component, problems);
+        return problems;
+    }
+
+    /**
+     * Kiểm tra cấp định nghĩa dùng chung Page/Form: trần tổng component,
+     * computed graph (self/cycle), subform tự tham chiếu, outcomes,
+     * condition tree cấp trên, variable bắt buộc/trùng trên toàn cây.
+     * Type riêng của Page không bị đòi variable.
+     */
+    public List<ValidationProblem> sharedDefinitionProblems(JsonNode content) {
+        List<ValidationProblem> problems = new ArrayList<>();
+        if (content == null || !content.isObject()) {
+            return problems;
+        }
+        JsonNode components = content.get(FormFields.COMPONENTS);
+        if (components != null && components.isArray()) {
+            if (countComponents(components) > MAX_COMPONENTS) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENTS,
+                        "components must contain at most " + MAX_COMPONENTS
+                                + " components in total"));
+            }
+            validateComputedGraph(components, problems);
+            validateSubformReferences(components,
+                    text(content, FormFields.KEY), problems);
+            collectVariableProblems(components, new HashSet<>(), problems);
+        }
+        JsonNode outcomes = content.get(FormFields.OUTCOMES);
+        if (outcomes != null && !outcomes.isNull()) {
+            if (!outcomes.isArray()) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_OUTCOMES,
+                        "outcomes must be an array"));
+            } else {
+                validateOutcomes(outcomes, problems);
+            }
+        }
+        JsonNode condition = content.get(FormFields.CONDITION);
+        if (condition != null && !condition.isNull()) {
+            validateCondition(condition, problems, 0);
+        }
+        return problems;
+    }
+
+    private void collectVariableProblems(JsonNode components,
+                                         Set<String> variables,
+                                         List<ValidationProblem> problems) {
+        if (components == null || !components.isArray()) {
+            return;
+        }
+        for (JsonNode component : components) {
+            if (component == null || !component.isObject()) {
+                continue;
+            }
+            String type = text(component, FormFields.TYPE);
+            if (type != null && ComponentTypes.VALUES.contains(type)
+                    && !ComponentTypes.isDisplay(type)
+                    && !ComponentTypes.isContainer(type)) {
+                String variable = text(component, FormFields.VARIABLE);
+                if (isBlank(variable)) {
+                    problems.add(ValidationProblem.of(
+                            ProblemIds.MISSING_COMPONENT_VARIABLE,
+                            "Every component requires a non-blank string variable"));
+                } else if (!variables.add(variable)) {
+                    problems.add(ValidationProblem.of(
+                            ProblemIds.DUPLICATE_VARIABLE,
+                            "Duplicate component variable: " + variable));
+                }
+            }
+            collectVariableProblems(component.get(FormFields.COMPONENTS),
+                    variables, problems);
+            collectVariableProblems(component.get(FormFields.DETAIL_COMPONENTS),
+                    variables, problems);
+            for (String field : List.of(FormFields.TABS, FormFields.STEPS,
+                    FormFields.SECTIONS)) {
+                JsonNode groups = component.get(field);
+                if (groups != null && groups.isArray()) {
+                    for (JsonNode group : groups) {
+                        if (group != null && group.isObject()) {
+                            collectVariableProblems(
+                                    group.get(FormFields.COMPONENTS),
+                                    variables, problems);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     public List<String> bindingProblems(JsonNode value, String field) {
+        return bindingProblems(value, field, 1);
+    }
+
+    public List<String> bindingProblems(JsonNode value, String field,
+                                        int semanticsVersion) {
         List<String> problems = new ArrayList<>();
-        collectBindingProblems(value, field, problems);
+        collectBindingProblems(value, field, problems, semanticsVersion);
         return problems;
     }
 
     private void collectBindingProblems(JsonNode value, String field,
-                                        List<String> problems) {
+                                        List<String> problems,
+                                        int semanticsVersion) {
         if (value == null || value.isNull()) {
             return;
         }
         if (value.isObject()) {
             for (String locale : List.of("vi", "en")) {
-                collectBindingProblems(value.get(locale), field, problems);
+                collectBindingProblems(value.get(locale), field, problems,
+                        semanticsVersion);
             }
             return;
         }
@@ -2718,7 +2943,7 @@ public class FormDefinitionValidator {
             String expression = text.substring(open + 2, close).trim();
             if (!expression.startsWith("#") && !expression.startsWith("/")
                     && !expression.startsWith("$item")
-                    && !safeExpressions.isValid(expression)) {
+                    && !FormExpressions.isValid(expression, semanticsVersion)) {
                 problems.add("Component " + field + " binding {{" + expression
                         + "}} is not a valid expression");
             }

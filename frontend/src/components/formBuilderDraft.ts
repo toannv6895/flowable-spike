@@ -8,6 +8,8 @@ export interface BuilderDraft {
   schema: FormSchema;
   baseVersion: unknown;
   savedAt: number;
+  /** Nháp từng bị deploy 409: khôi phục cả khi base cũ hơn bản đã tải. */
+  conflict?: boolean;
 }
 
 export function builderDraftKey(
@@ -18,8 +20,9 @@ export function builderDraftKey(
 
 export function serializeBuilderDraft(
   schema: FormSchema, baseVersion: unknown, savedAt: number,
+  conflict = false,
 ): string {
-  return JSON.stringify({ schema, baseVersion, savedAt });
+  return JSON.stringify({ schema, baseVersion, savedAt, conflict });
 }
 
 export function parseBuilderDraft(raw: string | null): BuilderDraft | null {
@@ -35,13 +38,14 @@ export function parseBuilderDraft(raw: string | null): BuilderDraft | null {
       schema,
       baseVersion: parsed.baseVersion ?? null,
       savedAt: typeof parsed.savedAt === "number" ? parsed.savedAt : 0,
+      conflict: parsed.conflict === true,
     };
   } catch {
     return null;
   }
 }
 
-export type DraftDecision = "restore" | "discard-stale" | "discard-same" | "none";
+export type DraftDecision = "restore" | "restore-conflict" | "discard-stale" | "discard-same" | "none";
 
 /**
  * Quyết định khôi phục khi builder vừa tải definition sạch (chưa sửa):
@@ -62,7 +66,10 @@ export function decideBuilderDraft(
   const base = draft.baseVersion;
   if (typeof base === "number" && typeof loadedVersion === "number"
     && base < loadedVersion) {
-    return "discard-stale";
+    // Nháp đã từng deploy bị 409: người dùng đã được báo xung đột, khôi
+    // phục để họ rà soát và deploy lại có chủ đích trên version mới,
+    // thay vì bỏ việc lặng lẽ lúc reload.
+    return draft.conflict ? "restore-conflict" : "discard-stale";
   }
   return "restore";
 }
@@ -78,10 +85,12 @@ export function readBuilderDraft(storageKey: string): BuilderDraft | null {
 /** Trả false khi storage đầy/bị chặn để UI không hứa an toàn giả. */
 export function writeBuilderDraft(
   storageKey: string, schema: FormSchema, baseVersion: unknown,
+  conflict = false,
 ): boolean {
   try {
     window.localStorage.setItem(
-      storageKey, serializeBuilderDraft(schema, baseVersion, Date.now()));
+      storageKey,
+      serializeBuilderDraft(schema, baseVersion, Date.now(), conflict));
     return true;
   } catch {
     return false;
