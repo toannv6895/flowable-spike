@@ -139,12 +139,33 @@ public final class ReportParameterPolicy {
                 }
                 continue;
             }
-            if ("".equals(raw)
-                    && Boolean.TRUE.equals(param.get("required"))
-                    && !Boolean.TRUE.equals(
-                            param.get("allowBlank"))) {
-                throw new InvalidParameter(
-                        "Thiếu tham số bắt buộc: " + key);
+            if ("".equals(raw)) {
+                // R10Q-01 blank semantics, one rule everywhere
+                // (policy, renderer re-bind, designer): blank is
+                // a value only for STRING/ENUM and bypasses the
+                // available-options closed set when allowBlank
+                // (or the parameter is optional); for typed
+                // parameters blank binds as absent. Required
+                // without allowBlank still fails closed.
+                if (Boolean.TRUE.equals(param.get("required"))
+                        && !Boolean.TRUE.equals(
+                                param.get("allowBlank"))) {
+                    throw new InvalidParameter(
+                            "Thiếu tham số bắt buộc: " + key);
+                }
+                String blankType = String.valueOf(
+                        param.get("type"));
+                if (!"STRING".equals(blankType)
+                        && !"ENUM".equals(blankType)) {
+                    // Explicit null keeps the blank marker for
+                    // the renderer re-bind; absent would read
+                    // as missing-required there.
+                    values.put(key, null);
+                    masked.add(key + "=" + (Boolean.TRUE.equals(
+                            param.get("sensitive"))
+                            ? "***" : "blank"));
+                    continue;
+                }
             }
             Object coerced = coerce(key, param, raw);
             values.put(key, coerced);
@@ -186,7 +207,11 @@ public final class ReportParameterPolicy {
         if ("".equals(value)
                 && !"STRING".equals(type)
                 && !"ENUM".equals(type)) {
-            return false;
+            // R10Q-01: a blank typed default is "no default"
+            // when blank is allowed or the parameter optional.
+            return Boolean.TRUE.equals(param.get("allowBlank"))
+                    || !Boolean.TRUE.equals(
+                            param.get("required"));
         }
         try {
             coerce(String.valueOf(param.get("key")), param, value);
@@ -263,9 +288,16 @@ public final class ReportParameterPolicy {
             // K-04 available values: a declared options list is
             // the closed value set for every type, not only
             // ENUM (which additionally requires the list).
-            if ("ENUM".equals(type)
-                    || (param.get("options") instanceof List<?> opts
-                        && !opts.isEmpty())) {
+            boolean blankBypassesOptions = "".equals(coerced)
+                    && (Boolean.TRUE.equals(
+                            param.get("allowBlank"))
+                        || !Boolean.TRUE.equals(
+                                param.get("required")));
+            if (!blankBypassesOptions
+                    && ("ENUM".equals(type)
+                        || (param.get("options")
+                                instanceof List<?> opts
+                            && !opts.isEmpty()))) {
                 requireOption(key, param, coerced);
             }
             return coerced;

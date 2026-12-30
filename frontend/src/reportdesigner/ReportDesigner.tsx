@@ -33,7 +33,7 @@ import {
   duplicateElements, elementDisplayName,
   elementStyle, expressionLabel, fieldLabel, moveElements,
   moveBand, normalizeSearch, patchElementStyle,
-  parameterValueIssues, parameterValueValid,
+  mapModeOf, parameterValueIssues, parameterValueValid,
   parseSampleJson, placementBandKey, placementNotice,
   previewExpression, removeBand,
   setPagelessEnabled,
@@ -493,8 +493,12 @@ export default function ReportDesigner({
     cancel?: () => void;
   } | null>(null);
   const [paramValues, setParamValues] = useState<Record<string, unknown>>(
+    // R10Q-01: blank and null are different values; an
+    // allowNull parameter with no default starts null, an
+    // allowBlank one starts blank.
     () => Object.fromEntries((value.parameters ?? [])
-      .map((p) => [p.key, p.defaultValue ?? ""])));
+      .map((p) => [p.key, p.defaultValue
+        ?? (p.allowNull && !p.allowBlank ? null : "")])));
   const clipboardRef = useRef<ReportElement[]>([]);
   const outlineDragRef = useRef<ElementRef | null>(null);
   const additivePointerRef = useRef<{
@@ -6167,7 +6171,7 @@ export default function ReportDesigner({
                   <Input.TextArea size="small" className="rd-full"
                     id={primary.type === "RICH_TEXT"
                       ? "rd-rich-text" : undefined}
-                    disabled={locked} rows={3} value={primary.text ?? ""}
+                    disabled={locked} rows={2} value={primary.text ?? ""}
                     placeholder={t('reportDesigner.enterContent')} aria-label={t('reportDesigner.content')}
                     onChange={(e) =>
                       patchPrimary({ text: e.target.value })} />
@@ -6996,7 +7000,7 @@ export default function ReportDesigner({
                 {propRow(t('reportDesigner.mode'), (
                   <Segmented size="small" block disabled={locked}
                     aria-label={t('reportDesigner.mapMode')}
-                    value={primary.map?.regionField ? "REGION" : "POINT"}
+                    value={mapModeOf(primary.map)}
                     onChange={(mode) => patchPrimary({
                       map: mode === "REGION"
                         ? { showLegend: primary.map?.showLegend,
@@ -7007,10 +7011,22 @@ export default function ReportDesigner({
                                 || f.type === "MONEY")?.key,
                             aggregation: "SUM" }
                         : { showLegend: primary.map?.showLegend,
+                            labelField: primary.map?.labelField,
                             latitudeField: value.dataset.fields
-                              .filter((f) => f.type === "NUMBER" || f.type === "MONEY")[0]?.key ?? "",
+                              .find((f) => (f.type === "NUMBER"
+                                || f.type === "MONEY")
+                                && /lat|vi_?do/i.test(f.key))?.key
+                              ?? value.dataset.fields
+                                .filter((f) => f.type === "NUMBER"
+                                  || f.type === "MONEY")[0]?.key ?? "",
                             longitudeField: value.dataset.fields
-                              .filter((f) => f.type === "NUMBER" || f.type === "MONEY")[1]?.key ?? "" },
+                              .find((f) => (f.type === "NUMBER"
+                                || f.type === "MONEY")
+                                && /lng|lon|kinh_?do/i
+                                  .test(f.key))?.key
+                              ?? value.dataset.fields
+                                .filter((f) => f.type === "NUMBER"
+                                  || f.type === "MONEY")[1]?.key ?? "" },
                     })}
                     options={[
                       { value: "POINT", label: t('reportDesigner.coordinates') },
@@ -7025,8 +7041,7 @@ export default function ReportDesigner({
                       map: { ...primary.map, showLegend } })} />
                 ), undefined, { id: "map.legend",
                   changed: primary.map?.showLegend === false })}
-                {primary.map?.regionField !== undefined
-                  && primary.map?.latitudeField === undefined ? (
+                {mapModeOf(primary.map) === "REGION" ? (
                   <>
                     {propRow(t('reportDesigner.regionField'), (
                       <Select size="small" className="rd-grow" showSearch
@@ -7036,7 +7051,12 @@ export default function ReportDesigner({
                         options={value.dataset.fields.map((f) => ({
                           value: f.key, label: fieldDisplayLabel(f) }))}
                         onChange={(regionField) => patchPrimary({
-                          map: { ...primary.map, regionField } })} />
+                          map: { showLegend:
+                              primary.map?.showLegend,
+                            regionField,
+                            valueField: primary.map?.valueField,
+                            aggregation:
+                              primary.map?.aggregation } })} />
                     ))}
                     {propRow(t('reportDesigner.valueField'), (
                       <Select size="small" className="rd-grow" showSearch
@@ -7049,7 +7069,12 @@ export default function ReportDesigner({
                             || f.type === "MONEY")
                           .map((f) => ({ value: f.key, label: fieldDisplayLabel(f) }))}
                         onChange={(valueField) => patchPrimary({
-                          map: { ...primary.map, valueField } })} />
+                          map: { showLegend:
+                              primary.map?.showLegend,
+                            regionField: primary.map?.regionField,
+                            valueField,
+                            aggregation:
+                              primary.map?.aggregation } })} />
                     ))}
                     {propRow(t('reportDesigner.aggregation'), (
                       <Select size="small" className="rd-grow"
@@ -7060,7 +7085,11 @@ export default function ReportDesigner({
                           { value: "COUNT", label: t('reportDesigner.count') },
                         ]}
                         onChange={(aggregation) => patchPrimary({
-                          map: { ...primary.map, aggregation } })} />
+                          map: { showLegend:
+                              primary.map?.showLegend,
+                            regionField: primary.map?.regionField,
+                            valueField: primary.map?.valueField,
+                            aggregation } })} />
                     ))}
                   </>
                 ) : (
@@ -7075,7 +7104,13 @@ export default function ReportDesigner({
                             || f.type === "MONEY")
                           .map((f) => ({ value: f.key, label: fieldDisplayLabel(f) }))}
                         onChange={(latitudeField) => patchPrimary({
-                          map: { ...primary.map, latitudeField } })} />
+                          map: { showLegend:
+                              primary.map?.showLegend,
+                            latitudeField,
+                            longitudeField:
+                              primary.map?.longitudeField,
+                            labelField:
+                              primary.map?.labelField } })} />
                     ))}
                     {propRow(t('reportDesigner.longitude'), (
                       <Select size="small" className="rd-grow" showSearch
@@ -7087,7 +7122,13 @@ export default function ReportDesigner({
                             || f.type === "MONEY")
                           .map((f) => ({ value: f.key, label: fieldDisplayLabel(f) }))}
                         onChange={(longitudeField) => patchPrimary({
-                          map: { ...primary.map, longitudeField } })} />
+                          map: { showLegend:
+                              primary.map?.showLegend,
+                            latitudeField:
+                              primary.map?.latitudeField,
+                            longitudeField,
+                            labelField:
+                              primary.map?.labelField } })} />
                     ))}
                     {propRow(t('reportDesigner.pointLabel'), (
                       <Select size="small" className="rd-grow" showSearch
@@ -7097,7 +7138,13 @@ export default function ReportDesigner({
                         options={value.dataset.fields.map((f) => ({
                           value: f.key, label: fieldDisplayLabel(f) }))}
                         onChange={(labelField) => patchPrimary({
-                          map: { ...primary.map, labelField } })} />
+                          map: { showLegend:
+                              primary.map?.showLegend,
+                            latitudeField:
+                              primary.map?.latitudeField,
+                            longitudeField:
+                              primary.map?.longitudeField,
+                            labelField } })} />
                     ))}
                   </>
                 )}
@@ -7127,7 +7174,7 @@ export default function ReportDesigner({
                 )}
                 {(primary.toc?.entries ?? []).some(
                   (entry) => !entry.anchorKey) && (
-                  <>
+                  <div className="rd-inline rd-toc-anchor-note">
                     <p className="rd-muted" role="note">
                       {t('reportDesigner.validateTocAnchor')}
                     </p>
@@ -7136,11 +7183,12 @@ export default function ReportDesigner({
                         value, primary.key))}>
                       {t('reportDesigner.tocAutoAnchor')}
                     </Button>
-                  </>
+                  </div>
                 )}
                 <div className="rd-prop-list">
                   {(primary.toc?.entries ?? []).map((entry, i) => (
-                    <div key={i} className="rd-prop-list-row">
+                    <div key={i}
+                      className="rd-prop-list-row rd-toc-entry-row">
                       <Input size="small" className="rd-grow"
                         disabled={locked}
                         aria-label={t('reportDesigner.tocEntryN', [i + 1])}
@@ -7155,7 +7203,8 @@ export default function ReportDesigner({
                         aria-label={t('reportDesigner.tocEntryLevel', [i + 1])}
                         value={entry.level ?? 1}
                         options={[1, 2, 3].map((n) => ({
-                          value: n, label: t('reportDesigner.levelN', [n]) }))}
+                          value: n, label: String(n),
+                          title: t('reportDesigner.levelN', [n]) }))}
                         onChange={(level) => patchPrimary({
                           toc: { maxLevel: primary.toc?.maxLevel ?? 3,
                             entries: (primary.toc?.entries ?? [])
@@ -7337,10 +7386,9 @@ export default function ReportDesigner({
             )}
             {primary.type === "CONTAINER" && (<>
               {frameBasicRows}
-              <p className="rd-muted">
-                {t('reportDesigner.childElementCount', [primary.container?.children?.length ?? 0])}
-              </p>
               <p className="rd-muted" role="note">
+                {t('reportDesigner.childElementCount', [primary.container?.children?.length ?? 0])}
+                {" · "}
                 {t('reportDesigner.containerNoNest')}
               </p>
               <div className="rd-prop-list">
@@ -7527,6 +7575,12 @@ export default function ReportDesigner({
                     pageBreak: { disabled } })} />
               ), undefined, { id: "page-break.disabled",
                 changed: !!primary.pageBreak?.disabled })}
+              {primaryBand?.type === "TITLE"
+                && !primary.pageBreak?.disabled && (
+                <p className="rd-muted" role="alert">
+                  {t('reportDesigner.pageBreakTitleWarning')}
+                </p>
+              )}
             </>)}
             {primary.type === "DATE_TIME" && propRow(t('reportDesigner.source'), (
               <Segmented size="small" block disabled={locked}
@@ -8420,7 +8474,9 @@ export default function ReportDesigner({
                     value: String(o.value), label: o.label,
                   }))}
                   onChange={(v) => setParamValues(
-                    (s) => ({ ...s, [param.key]: v ?? "" }))} />
+                    (s) => ({ ...s, [param.key]: v
+                      ?? (param.allowNull && !param.allowBlank
+                        ? null : "") }))} />
               ) : param.type === "DATE" || param.type === "DATETIME" ? (
                 <DatePicker size="small" className="rd-full"
                   placeholder={param.type === "DATE"
@@ -8435,7 +8491,9 @@ export default function ReportDesigner({
                     ...s,
                     [param.key]: date
                       ? date.format(param.type === "DATE"
-                        ? "YYYY-MM-DD" : "YYYY-MM-DDTHH:mm") : "",
+                        ? "YYYY-MM-DD" : "YYYY-MM-DDTHH:mm")
+                      : (param.allowNull && !param.allowBlank
+                        ? null : ""),
                   }))} />
               ) : param.type === "BOOLEAN" ? (
                 <Switch size="small" aria-label={param.label}
@@ -8455,7 +8513,9 @@ export default function ReportDesigner({
                       aria-label={t(
                         'reportDesigner.paramImageClear')}
                       onClick={() => setParamValues(
-                        (s) => ({ ...s, [param.key]: "" }))}>
+                        (s) => ({ ...s, [param.key]:
+                          param.allowNull && !param.allowBlank
+                            ? null : "" }))}>
                       {t('reportDesigner.paramImageClear')}
                     </Button>
                   </>) : (
@@ -8653,15 +8713,16 @@ export default function ReportDesigner({
               + (propMode === "basic" && !searching
                 ? " rd-prop-body--sparse" : "")
           : !searching && propMode === "basic"
-            // R6: text/chart basic dead 105/100 — sparse
-            // spread like image/report; Advanced keeps
-            // normal scroll flow (no space-evenly clip).
-            // R8Q-02 round9: full panels (SPI scroll 747>687,
-            // checkbox/matrix/crosstab/code/subreport) keep
-            // normal density instead of sparse pitch.
-            && !(primary && ["SPI", "CHECKBOX", "MATRIX",
-              "CROSSTAB", "BARCODE", "QR_CODE", "SUBREPORT"]
-              .includes(primary.type))
+            // R10Q-02/03 round11 density by measured Basic
+            // height (1600x1000, client 687): thin panels
+            // (QR/barcode/matrix/crosstab dead 181-323 at
+            // normal pitch) get sparse pitch + space-evenly;
+            // full panels (gauge/toc/container/link/rich
+            // scroll 698-813 at sparse pitch 48) keep normal
+            // pitch. Round9 had this classification inverted.
+            && !(primary && ["SPI", "CHECKBOX",
+              "GAUGE", "TOC", "HYPERLINK", "RICH_TEXT",
+              "CONTAINER"].includes(primary.type))
             ? " rd-prop-body--sparse" : ""}`}>
         {multiProps}
         {elementProps}

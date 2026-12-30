@@ -1332,10 +1332,23 @@ public final class ReportDefinitionValidator {
                 ctx.error("REPORT_ELEMENT_PLACEMENT", path,
                         "Số trang chỉ đặt ở Đầu trang hoặc Chân trang");
             } else if ("PAGE_BREAK".equals(type)
-                    && Set.of("DETAIL", "PAGE_HEADER", "PAGE_FOOTER",
-                            "NO_DATA").contains(bandType)) {
+                    && Set.of("TITLE", "DETAIL", "PAGE_HEADER",
+                            "PAGE_FOOTER", "NO_DATA")
+                            .contains(bandType)
+                    && !Boolean.TRUE.equals(
+                            map(element.get("pageBreak")) == null
+                                    ? null
+                                    : map(element.get("pageBreak"))
+                                            .get("disabled"))) {
+                // R10Q-05: a break inside the TITLE band makes
+                // Jasper drop the pre-break title content and
+                // the page-1 footer silently; fail closed and
+                // say where it belongs instead. A disabled
+                // break prints nothing, so it may stay.
                 ctx.error("REPORT_ELEMENT_PLACEMENT", path,
-                        "Ngắt trang không đặt ở dải này");
+                        "Ngắt trang không đặt ở dải Tiêu đề, Chi "
+                                + "tiết, Đầu trang hoặc Chân trang; "
+                                + "đặt ở dải Tổng kết hoặc dải nhóm");
             }
         }
         double x = lengthMm(map(element.get("x")));
@@ -3316,7 +3329,10 @@ public final class ReportDefinitionValidator {
                         "regionField", "valueField", "aggregation",
                         "showLegend"),
                 path + ".map", "REPORT_MAP_PROPS");
-        if (mapProps.get("regionField") != null) {
+        // R10Q-06: a blank regionField is absent (point mode),
+        // the same reading the designer panel uses.
+        if (str(mapProps.get("regionField")) != null
+                && !str(mapProps.get("regionField")).isBlank()) {
             if (!ctx.fields.contains(str(mapProps.get("regionField")))) {
                 ctx.error("REPORT_MAP_FIELDS", path + ".map.regionField",
                         "Trường vùng của bản đồ không tồn tại");

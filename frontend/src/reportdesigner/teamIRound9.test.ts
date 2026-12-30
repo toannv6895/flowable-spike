@@ -135,7 +135,7 @@ describe("R9 J-06/J-07/J-08 + consensus CSS", () => {
     expect(css).toContain("padding-left: 10px");
   });
   it("SPI out of sparse (R8Q-02), table/image stay sparse", () => {
-    expect(designer).toContain('"SPI", "CHECKBOX", "MATRIX"');
+    expect(designer).toContain('"SPI", "CHECKBOX",');
     expect(designer).toContain("rd-prop-body--table");
   });
 });

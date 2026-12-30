@@ -76,8 +76,7 @@ describe("R6 T7 subtotal same NHÓM path", () => {
 
 describe("R6 panel dead text/chart sparse Basic", () => {
   it("leaf basic sparse, advanced/searching normal", () => {
-    expect(designer).toContain(
-      'propMode === "basic"\n            // R6: text/chart');
+    expect(designer).toContain("R10Q-02/03 round11 density");
     expect(css).toContain(
       ".rd-prop-body--sparse {\n  justify-content: space-evenly;");
   });

@@ -623,8 +623,12 @@ export function defaultElement(
       const numberFields = def.dataset.fields.filter(
         (f) => f.type === "NUMBER" || f.type === "MONEY");
       // S11: never guess coordinates from the first numbers.
-      const lat = numberFields.find((f) => /lat/i.test(f.key))?.key ?? "";
-      const lng = numberFields.find((f) => f.key !== lat && /lng|lon/i.test(f.key))?.key ?? "";
+      // R10Q-06: Vietnamese coordinate keys (vi_do/kinh_do)
+      // are coordinates too, not a region map by default.
+      const lat = numberFields.find((f) =>
+        /lat|vi_?do/i.test(f.key))?.key ?? "";
+      const lng = numberFields.find((f) => f.key !== lat
+        && /lng|lon|kinh_?do/i.test(f.key))?.key ?? "";
       if (lat && lng) {
         return {
           ...base, width: w(130), height: mm(72),
@@ -805,11 +809,12 @@ export function placementBandKey(
       ?? "detail";
   }
   if (type === "PAGE_BREAK" && targetBand
-      && ["DETAIL", "PAGE_HEADER", "PAGE_FOOTER", "NO_DATA"]
-        .includes(targetBand.type)) {
+      && ["TITLE", "DETAIL", "PAGE_HEADER", "PAGE_FOOTER",
+        "NO_DATA"].includes(targetBand.type)) {
+    // R10Q-05: never land a break in the title band (Jasper
+    // drops pre-break title content + page-1 footer).
     return def.bands.find((b) => b.type === "SUMMARY")?.key
-      ?? def.bands.find((b) => b.type === "TITLE")?.key
-      ?? "summary";
+      ?? bandKey;
   }
   if (opts?.implicit && targetBand?.type === "DETAIL"
       && STATIC_ONCE_BAND[type]) {
@@ -4005,6 +4010,19 @@ export function parameterValueValid(
   }
 }
 
+/** R10Q-06 one map-mode reading for panel + validation: a
+ *  non-blank region field with no latitude is region mode;
+ *  anything else (blank region, coordinates present) is point
+ *  mode, so the segmented control and the picker rows can
+ *  never disagree. */
+export function mapModeOf(
+  map: { regionField?: string; latitudeField?: string }
+    | undefined,
+): "REGION" | "POINT" {
+  return map?.regionField?.trim() && !map?.latitudeField
+    ? "REGION" : "POINT";
+}
+
 /** Runtime parameter values supplied for preview/export/print:
  *  same type gate as defaults, sanitized messages naming the
  *  label only (never the raw value). An empty optional value is
@@ -4016,7 +4034,19 @@ export function parameterValueIssues(
 ): LocalIssue[] {
   const issues: LocalIssue[] = [];
   for (const param of def.parameters ?? []) {
-    if (!(param.key in values)) continue;
+    if (!(param.key in values)) {
+      // R10Q-01: missing reads as null; a declared default
+      // or allowNull satisfies a required parameter.
+      if (param.required && !param.allowNull
+          && param.defaultValue == null) {
+        issues.push({ code: "PARAM_VALUE_REQUIRED",
+          severity: "error", property: "parameters",
+          message: modelT(
+            "reportDesigner.validateParamValueRequired",
+            [param.label || param.key]) });
+      }
+      continue;
+    }
     const value = values[param.key];
     const empty = value == null
       || (typeof value === "string" && value.trim() === "");
@@ -4057,8 +4087,11 @@ export function stripEmptyParameterValues(
   def: ReportDefinition,
   values: Record<string, unknown>,
 ): Record<string, unknown> {
+  // R10Q-01: STRING/ENUM blank is a value and stays;
+  // typed blank (NUMBER/DATE/...) strips to absent.
   const typed = new Set((def.parameters ?? [])
-    .filter((p) => p.type !== "STRING").map((p) => p.key));
+    .filter((p) => p.type !== "STRING" && p.type !== "ENUM")
+    .map((p) => p.key));
   return Object.fromEntries(Object.entries(values).filter(
     ([key, value]) => !(typed.has(key)
       && typeof value === "string" && value.trim() === "")));
@@ -4697,8 +4730,9 @@ export function validateLocal(
           message: modelT("reportDesigner.validatePageNumberBand") });
       }
       if (element.type === "PAGE_BREAK"
-        && ["DETAIL", "PAGE_HEADER", "PAGE_FOOTER", "NO_DATA"]
-          .includes(band.type)) {
+        && !element.pageBreak?.disabled
+        && ["TITLE", "DETAIL", "PAGE_HEADER", "PAGE_FOOTER",
+          "NO_DATA"].includes(band.type)) {
         issues.push({ code: "ELEMENT_PLACEMENT", severity: "error", ...at,
           property: "band",
           message: modelT("reportDesigner.validatePageBreakBand") });

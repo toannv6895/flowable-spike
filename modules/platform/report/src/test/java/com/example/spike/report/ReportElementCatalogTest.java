@@ -2,6 +2,7 @@ package com.example.spike.report;
 
 import com.example.spike.report.api.ReportValidationError;
 import com.example.spike.report.application.JasperReportRenderer;
+import com.example.spike.report.application.ReportParameters;
 import com.example.spike.report.domain.JasperDesignCompiler;
 import com.example.spike.report.domain.ReportBarcodeRenderer;
 import com.example.spike.report.domain.ReportDefinitionValidator;
@@ -582,37 +583,60 @@ class ReportElementCatalogTest {
     // (CURRENT_TOTAL) prints the real page/total per page.
     @Test
     void pageBreakDisabledAndPageNumberToken() throws Exception {
+        // R10Q-05: an enabled break in the TITLE band is
+        // refused (Jasper drops pre-break title content and
+        // the page-1 footer); disabled may stay, and the
+        // enabled break lives in SUMMARY instead.
+        Map<String, Object> titleBreak = baseDef();
+        titleBreak.put("bands", List.of(
+                band("title", "TITLE", 20, List.of(
+                        el("t1", "TEXT", 0, 0, 80, 7,
+                                Map.of("text", "Trang mot")),
+                        el("brkOn", "PAGE_BREAK", 0, 8, 186, 4,
+                                Map.of("pageBreak",
+                                        Map.of("disabled",
+                                                false))))),
+                band("detail", "DETAIL", 7, List.of(
+                        el("dRegion", "FIELD", 0, 0, 60, 7,
+                                Map.of("expression",
+                                        ref("FIELD", "region")))))));
+        assertTrue(validator.validate(titleBreak).stream()
+                .map(ReportValidationError::code).toList()
+                .contains("REPORT_ELEMENT_PLACEMENT"),
+                validator.validate(titleBreak).toString());
         Map<String, Object> def = baseDef();
         def.put("bands", List.of(
-                band("title", "TITLE", 30, List.of(
+                band("title", "TITLE", 20, List.of(
                         el("t1", "TEXT", 0, 0, 80, 7,
                                 Map.of("text", "Trang mot",
                                         "name", "Tieu de 1")),
                         el("brkOff", "PAGE_BREAK", 0, 8, 186, 4,
                                 Map.of("pageBreak",
-                                        Map.of("disabled", true))),
-                        el("brkOn", "PAGE_BREAK", 0, 14, 186, 4,
-                                Map.of("pageBreak",
-                                        Map.of("disabled", false))),
-                        el("t2", "TEXT", 0, 20, 80, 7,
-                                Map.of("text", "Trang hai")))),
+                                        Map.of("disabled", true))))),
                 band("detail", "DETAIL", 7, List.of(
                         el("dRegion", "FIELD", 0, 0, 60, 7,
                                 Map.of("expression",
                                         ref("FIELD", "region"))))),
+                band("summary", "SUMMARY", 20, List.of(
+                        el("brkOn", "PAGE_BREAK", 0, 0, 186, 4,
+                                Map.of("pageBreak",
+                                        Map.of("disabled", false))),
+                        el("t2", "TEXT", 0, 8, 80, 7,
+                                Map.of("text", "Trang hai")))),
                 band("footer", "PAGE_FOOTER", 8, List.of(
                         el("pn", "PAGE_NUMBER", 140, 0, 46, 6,
                                 Map.of("pageNumber",
                                         Map.of("mode",
                                                 "CURRENT_TOTAL")))))));
-        assertEquals(List.of(), validator.validate(def));
+        assertEquals(List.of(), validator.validate(def),
+                validator.validate(def).toString());
         JasperPrint print = renderer.fill(def, rows(), params());
         assertEquals(2, print.getPages().size(),
                 "disabled break must not add a page");
         String text = allText(print, new int[1]);
-        // Title-band break: page 1 carries no footer in Jasper;
-        // page 2 footer proves CURRENT_TOTAL token + total.
+        assertTrue(text.contains("Trang 1"), text);
         assertTrue(text.contains("Trang 2"), text);
+        assertTrue(text.contains("Trang hai"), text);
         // Both breaks disabled: one page, token reads 1 / 1.
         Map<String, Object> onePage = baseDef();
         onePage.put("bands", List.of(
@@ -724,8 +748,8 @@ class ReportElementCatalogTest {
                         "required", true, "allowBlank", true,
                         "options", List.of(
                                 Map.of("value", "A", "label", "A"),
-                                Map.of("value", "", "label",
-                                        "Trong"))),
+                                Map.of("value", "B", "label",
+                                        "B"))),
                 Map.of("key", "p2", "label", "P2",
                         "type", "STRING", "required", true,
                         "allowNull", true)));
@@ -736,7 +760,7 @@ class ReportElementCatalogTest {
         assertThrows(RuntimeException.class, () ->
                 com.example.spike.report.domain
                         .ReportParameterPolicy.bind(def,
-                                Map.of("p1", "B")));
+                                Map.of("p1", "C")));
         Map<String, Object> strict = Map.of("parameters",
                 List.of(Map.of("key", "p1", "label", "P1",
                         "type", "STRING", "required", true)));
@@ -744,6 +768,114 @@ class ReportElementCatalogTest {
                 com.example.spike.report.domain
                         .ReportParameterPolicy.bind(strict,
                                 Map.of("p1", "")));
+    }
+
+    // R10Q-01 round11: blank/null/missing x options, policy
+    // and renderer re-bind agree; multivalue stays refused
+    // (BLOCKED, no fake field).
+    @Test
+    void parameterBlankNullOptionsRound11() {
+        var policy = com.example.spike.report.domain
+                .ReportParameterPolicy.class;
+        Map<String, Object> blankOptions = Map.of("parameters",
+                List.of(Map.of("key", "p1", "label", "P1",
+                        "type", "STRING", "required", true,
+                        "allowBlank", true,
+                        "options", List.of(
+                                Map.of("value", "A",
+                                        "label", "A"),
+                                Map.of("value", "B",
+                                        "label", "B")))));
+        assertEquals("", com.example.spike.report.domain
+                .ReportParameterPolicy.bind(blankOptions,
+                        Map.of("p1", "")).values().get("p1"));
+        assertEquals("", ReportParameters.bind(blankOptions,
+                Map.of("p1", "")).get("p1"));
+        assertThrows(RuntimeException.class, () ->
+                com.example.spike.report.domain
+                        .ReportParameterPolicy.bind(blankOptions,
+                                Map.of("p1", "C")));
+        assertThrows(RuntimeException.class, () ->
+                ReportParameters.bind(blankOptions,
+                        Map.of("p1", "C")));
+        Map<String, Object> nullAllowed = Map.of("parameters",
+                List.of(Map.of("key", "p1", "label", "P1",
+                        "type", "STRING", "required", true,
+                        "allowNull", true)));
+        Map<String, Object> explicitNull =
+                new LinkedHashMap<>();
+        explicitNull.put("p1", null);
+        assertTrue(com.example.spike.report.domain
+                .ReportParameterPolicy.bind(nullAllowed,
+                        explicitNull).values().isEmpty());
+        assertTrue(com.example.spike.report.domain
+                .ReportParameterPolicy.bind(nullAllowed,
+                        Map.of()).values().isEmpty());
+        assertTrue(ReportParameters.bind(nullAllowed,
+                explicitNull).isEmpty());
+        assertTrue(ReportParameters.bind(nullAllowed,
+                Map.of()).isEmpty());
+        Map<String, Object> strict = Map.of("parameters",
+                List.of(Map.of("key", "p1", "label", "P1",
+                        "type", "STRING", "required", true)));
+        assertThrows(RuntimeException.class, () ->
+                ReportParameters.bind(strict, explicitNull));
+        assertThrows(RuntimeException.class, () ->
+                ReportParameters.bind(strict, Map.of()));
+        assertThrows(RuntimeException.class, () ->
+                ReportParameters.bind(strict, Map.of("p1", "")));
+        // Typed blank binds as absent in both layers.
+        Map<String, Object> numberBlank = Map.of("parameters",
+                List.of(Map.of("key", "p1", "label", "P1",
+                        "type", "NUMBER", "required", true,
+                        "allowBlank", true)));
+        var numberBound = com.example.spike.report.domain
+                .ReportParameterPolicy.bind(numberBlank,
+                        Map.of("p1", ""));
+        assertTrue(numberBound.values().containsKey("p1")
+                && numberBound.values().get("p1") == null);
+        assertTrue(ReportParameters.bind(numberBlank,
+                numberBound.values()).isEmpty());
+        assertTrue(ReportParameters.bind(numberBlank,
+                Map.of("p1", "")).isEmpty());
+        // ENUM blank bypasses options too.
+        Map<String, Object> enumBlank = Map.of("parameters",
+                List.of(Map.of("key", "p1", "label", "P1",
+                        "type", "ENUM", "required", true,
+                        "allowBlank", true,
+                        "options", List.of(Map.of("value", "A",
+                                "label", "A")))));
+        assertEquals("", ReportParameters.bind(enumBlank,
+                Map.of("p1", "")).get("p1"));
+        // Multivalue remains refused, not silently coerced.
+        assertThrows(RuntimeException.class, () ->
+                com.example.spike.report.domain
+                        .ReportParameterPolicy.bind(strict,
+                                Map.of("p1",
+                                        List.of("A", "B"))));
+        assertTrue(policy != null);
+    }
+
+    // R10Q-06 round11: blank regionField reads as point mode
+    // in the validator (designer panel parity).
+    @Test
+    void mapBlankRegionIsPointMode() {
+        Map<String, Object> def = baseDef();
+        def.put("bands", List.of(
+                band("title", "TITLE", 80, List.of(
+                        el("map", "MAP", 0, 0, 90, 50,
+                                Map.of("map", Map.of(
+                                        "regionField", "",
+                                        "latitudeField", "lat",
+                                        "longitudeField",
+                                        "lon"))))),
+                band("detail", "DETAIL", 7, List.of(
+                        el("dRegion", "FIELD", 0, 0, 60, 7,
+                                Map.of("expression",
+                                        ref("FIELD",
+                                                "region")))))));
+        assertEquals(List.of(), validator.validate(def),
+                validator.validate(def).toString());
     }
 
     @Test

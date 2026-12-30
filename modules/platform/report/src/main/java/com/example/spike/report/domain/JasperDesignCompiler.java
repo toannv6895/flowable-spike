@@ -1628,7 +1628,10 @@ public final class JasperDesignCompiler {
                                     height, style));
             case "GAUGE" -> group.accept(gaugeElement(ctx, element, x, y, width, height, style));
             case "MAP" -> group.accept(
-                    map(element.get("map")).get("regionField") != null
+                    str(map(element.get("map"))
+                            .get("regionField")) != null
+                            && !str(map(element.get("map"))
+                                    .get("regionField")).isBlank()
                             ? hiddenImage(ctx, element, "__map_", x, y,
                                     width, height, style)
                             : mapElement(ctx, element, x, y, width, height,

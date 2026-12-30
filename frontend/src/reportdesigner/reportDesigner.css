@@ -2445,3 +2445,22 @@ label:has(> .rd-file-input:focus-visible) .rd-file-btn { outline: 2px solid var(
 .rd-properties .rd-row .ant-segmented-item-label {
   padding: 0 4px;
 }
+
+/* Team I round11 R10Q-02/03/04: folded sub-section pitch back
+   inside 36-40 (table closed sections measured 45 from
+   sub padding 8 + summary 36); TOC entry row gives the
+   anchor cell the widest track so its label is not cut,
+   level is a narrow number; TOC anchor note + action share
+   one row. */
+.rd-prop-body--table .rd-prop-sub { padding-top: 0; }
+.rd-prop-sub:not([open]) { padding-top: 0; }
+.rd-toc-entry-row {
+  display: grid; gap: 6px; align-items: center;
+  grid-template-columns: minmax(0, 1fr) 54px minmax(0, 1.35fr) 28px;
+}
+.rd-toc-entry-row .ant-select { min-width: 0; }
+.rd-toc-anchor-note {
+  display: flex; align-items: center; gap: 8px;
+}
+.rd-toc-anchor-note p { flex: 1 1 auto; margin: 0; }
+.rd-toc-anchor-note .ant-btn { flex: none; }

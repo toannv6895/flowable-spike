@@ -99,13 +99,50 @@ public final class ReportParameters {
             Object value = client.containsKey(key)
                     ? client.get(key) : parameter.get("defaultValue");
             if (value == null) {
-                if (Boolean.TRUE.equals(parameter.get("required"))) {
+                // R10Q-01: allowNull is the explicit escape
+                // from required, same rule as the policy bind
+                // (this re-bind used to refuse it, so preview
+                // failed after the policy had accepted).
+                // allowBlank also escapes here: the policy
+                // bind marks a typed blank as explicit null.
+                if (Boolean.TRUE.equals(parameter.get("required"))
+                        && !Boolean.TRUE.equals(
+                                parameter.get("allowNull"))
+                        && !Boolean.TRUE.equals(
+                                parameter.get("allowBlank"))) {
                     throw new Refused("Thiếu tham số bắt buộc: " + key);
                 }
                 continue;
             }
-            bound.put(key, coerce(key, String.valueOf(
-                    parameter.get("type")), value, parameter));
+            String type = String.valueOf(parameter.get("type"));
+            if ("".equals(value)) {
+                if (Boolean.TRUE.equals(parameter.get("required"))
+                        && !Boolean.TRUE.equals(
+                                parameter.get("allowBlank"))) {
+                    throw new Refused("Thiếu tham số bắt buộc: " + key);
+                }
+                if (!"STRING".equals(type)
+                        && !"ENUM".equals(type)) {
+                    continue;
+                }
+                bound.put(key, "");
+                continue;
+            }
+            Object coerced = coerce(key, type, value, parameter);
+            // Available values close the set for every type,
+            // not only ENUM (policy parity, defence in depth).
+            if (!"ENUM".equals(type)
+                    && parameter.get("options") instanceof List<?> options
+                    && !options.isEmpty()
+                    && options.stream().noneMatch(option ->
+                            option instanceof Map<?, ?> map
+                                    && String.valueOf(map.get("value"))
+                                            .equals(String.valueOf(
+                                                    coerced)))) {
+                throw new Refused(
+                        "Giá trị tham số ngoài danh sách: " + key);
+            }
+            bound.put(key, coerced);
         }
         return bound;
     }
