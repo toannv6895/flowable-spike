@@ -14,6 +14,9 @@ import {
   UnifiedPageSchema,
 } from './schema';
 import { legacyPageToUnified } from './pageUnify';
+import {
+  canonicalPageSizeOptions, canonicalPollingSeconds, canonicalSorts,
+} from './listViewPanel';
 import type { SlaWorkIndicator } from '../api/types';
 
 // Chuẩn hóa payload backend (definition bọc trong content/definition,
@@ -310,8 +313,11 @@ export function normalizePageDefinition(
     ...(normalizePageSorts(record.sorts).length > 0
       ? { sorts: normalizePageSorts(record.sorts) }
       : {}),
-    ...(typeof record.pollingSeconds === 'number' && record.pollingSeconds > 0
-      ? { pollingSeconds: record.pollingSeconds }
+    ...(canonicalPollingSeconds(
+        typeof record.pollingSeconds === 'number'
+          ? record.pollingSeconds : undefined)
+      ? { pollingSeconds: canonicalPollingSeconds(
+          record.pollingSeconds as number) }
       : {}),
     ...(blocks.length > 0 ? { blocks } : {}),
     ...((unwrapped as Record<string, unknown> | null)?.favorite === true
@@ -499,8 +505,11 @@ export function normalizePageBlocks(
       ...(item.exportCsv === true ? { exportCsv: true } : {}),
       ...(normalizePageSorts(item.sorts).length > 0
         ? { sorts: normalizePageSorts(item.sorts) } : {}),
-      ...(typeof item.pollingSeconds === 'number' && item.pollingSeconds > 0
-        ? { pollingSeconds: item.pollingSeconds } : {}),
+      ...(canonicalPollingSeconds(
+          typeof item.pollingSeconds === 'number'
+            ? item.pollingSeconds : undefined)
+        ? { pollingSeconds: canonicalPollingSeconds(
+            item.pollingSeconds as number) } : {}),
       ...(item.chartType === 'bar' || item.chartType === 'line' || item.chartType === 'pie'
         ? { chartType: item.chartType } : {}),
       ...(asString(item.labelField) ? { labelField: asString(item.labelField) } : {}),
@@ -924,6 +933,20 @@ function normalizeUnifiedComponent(raw: unknown, pageKey = ''): FormComponent | 
         .includes(raw.type)) {
     component.pageDatasource = normalizePageDatasource(
       raw.datasource, pageDataUrl(pageKey));
+  }
+  const polling = canonicalPollingSeconds(
+    typeof raw.pollingSeconds === 'number' ? raw.pollingSeconds : undefined);
+  if (polling) component.pollingSeconds = polling;
+  else delete component.pollingSeconds;
+  if (raw.pageSizeOptions !== undefined) {
+    const options = canonicalPageSizeOptions(raw.pageSizeOptions);
+    if (options) component.pageSizeOptions = options;
+    else delete component.pageSizeOptions;
+  }
+  if (raw.sorts !== undefined) {
+    const sorts = canonicalSorts(raw.sorts);
+    if (sorts) component.sorts = sorts;
+    else delete component.sorts;
   }
   if (raw.type === 'detail') component.type = 'scopeDetail';
   if (Array.isArray(raw.components)) {
