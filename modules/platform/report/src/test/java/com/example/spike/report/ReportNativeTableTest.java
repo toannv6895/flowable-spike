@@ -802,6 +802,53 @@ class ReportNativeTableTest {
         }
     }
 
+    /** FG2 case 10/14 seeded: footerLabel without colSpan
+     *  auto-spanned into the first column group (export
+     *  refused a valid definition), and equal-range nested
+     *  groups arrived deepest-first so header heights were
+     *  rejected by the table component. Both shapes render
+     *  native with the label and group headers intact. */
+    @Test
+    @SuppressWarnings("unchecked")
+    void footerAutoSpanAndEqualRangeNestedGroupsRender()
+            throws Exception {
+        Map<String, Object> def = nativeOf(columnGroupDef());
+        for (Map<String, Object> band
+                : (List<Map<String, Object>>) def.get("bands")) {
+            for (Map<String, Object> element
+                    : (List<Map<String, Object>>) band
+                            .get("elements")) {
+                if (!"TABLE".equals(element.get("type"))) {
+                    continue;
+                }
+                Map<String, Object> table =
+                        (Map<String, Object>) element.get("table");
+                table.put("footerLabel",
+                        Map.of("text", "Cộng"));
+                Map<String, Object> inner = new LinkedHashMap<>();
+                inner.put("key", "calcInner");
+                inner.put("label", "Chi tiết");
+                inner.put("children", List.of("qty", "amount"));
+                Map<String, Object> outer = new LinkedHashMap<>();
+                outer.put("key", "calc");
+                outer.put("label", "Tính toán");
+                outer.put("children", List.of(inner));
+                table.put("columnGroups", List.of(outer));
+            }
+        }
+        assertValid(def);
+        List<Map<String, Object>> rows = List.of(
+                row("Khách 1", "Máy in", "MI-01", "2",
+                        "300000", null),
+                row("Khách 1", "Bút bi", "BB-01", "3",
+                        "50000", null));
+        String all = allText(renderer.fill(def, rows, Map.of()));
+        assertTrue(all.contains("Cộng"), all);
+        assertTrue(all.contains("Tính toán"), all);
+        assertTrue(all.contains("Chi tiết"), all);
+        assertTrue(all.contains("350.000"), all);
+    }
+
     @Test
     void plChartAndTableNoOverlap() throws Exception {
         List<Map<String, Object>> rows = masterRows(4, 5);

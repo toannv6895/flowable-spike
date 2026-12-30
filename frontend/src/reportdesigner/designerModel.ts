@@ -38,6 +38,7 @@ import {
   type ReportPermissions,
   type ReportStyle,
   type ReportVariable,
+  type ColumnGroup,
   type TableColumn,
   type TableFooterLabel,
 } from "./reportTypes";
@@ -819,6 +820,7 @@ export function footerLabelSpan(
   columns: TableColumn[],
   label: TableFooterLabel | undefined,
   groupFooter = false,
+  columnGroups?: ColumnGroup[],
 ): number {
   if (!label?.text?.trim() || columns.length === 0) return 0;
   if (label.colSpan != null) {
@@ -827,8 +829,31 @@ export function footerLabelSpan(
   }
   const firstTotal = columns.findIndex((c) => groupFooter
     ? c.groupFooterExpression : c.footerExpression);
-  return firstTotal === -1 ? columns.length
+  const span = firstTotal === -1 ? columns.length
     : Math.max(1, firstTotal);
+  // FG2 case 10/14: an auto-span ending inside a top-level
+  // column group made the native export refuse a definition
+  // validate accepted. Shrink to the group boundary (0 when
+  // the first group starts at the first column; the server
+  // validator refuses that shape). Mirror of the server
+  // JasperDesignCompiler clamp.
+  const index = new Map(columns.map((c, i) => [c.key, i]));
+  const collect = (node: string | ColumnGroup,
+      keys: string[]) => {
+    if (typeof node === "string") keys.push(node);
+    else node.children.forEach((child) => collect(child, keys));
+  };
+  for (const group of columnGroups ?? []) {
+    const keys: string[] = [];
+    collect(group, keys);
+    const at = keys.map((key) => index.get(key))
+      .filter((i): i is number => i != null);
+    if (!at.length) continue;
+    const start = Math.min(...at);
+    const end = Math.max(...at) + 1;
+    if (start < span && span < end) return start;
+  }
+  return span;
 }
 
 /** G2 P1: single unbreakable header tokens wider than their

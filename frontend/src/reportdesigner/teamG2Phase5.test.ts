@@ -38,6 +38,27 @@ describe("G2 P2 footer label auto-span", () => {
       { text: "Tổng cộng (Total):" })).toBe(3);
   });
 
+  it("auto-span clamps to a column-group boundary "
+      + "(FG2 case 10/14 export refusal)", () => {
+    const wide = [col("c01", "STT", 10), col("c02", "Tên", 30),
+      col("c03", "Bậc", 16), col("c04", "Hệ số", 12),
+      col("c05", "Số SP", 14), col("c06", "Số tiền", 20, true)];
+    const groups = [{ key: "g1", label: "Lương sản phẩm",
+      children: ["c05", "c06"] }];
+    // Raw auto-span 5 cuts group [4,6): clamped to 4.
+    expect(footerLabelSpan(wide, { text: "Cộng" }, false,
+      groups)).toBe(4);
+    // Authored colSpan stays exact.
+    expect(footerLabelSpan(wide, { text: "Cộng", colSpan: 5 },
+      false, groups)).toBe(5);
+    // Group starting at the first column: 0.
+    expect(footerLabelSpan(
+      [col("sl", "SL", 14), col("tt", "Tiền", 20, true)],
+      { text: "Cộng" }, false,
+      [{ key: "g0", label: "Theo sổ",
+        children: ["sl", "tt"] }])).toBe(0);
+  });
+
   it("authored colSpan is kept exactly (clamped)", () => {
     expect(footerLabelSpan(cols, { text: "Cộng", colSpan: 1 }))
       .toBe(1);

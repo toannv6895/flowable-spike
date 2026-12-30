@@ -48,6 +48,58 @@ class ReportTeamG2Phase5Test {
                 "footerExpression"));
     }
 
+    /** FG2 case 10/14 seeded: footerLabel "Cong" with no
+     *  colSpan auto-spanned into the first column group and
+     *  the native export refused a valid definition. The
+     *  auto-span now shrinks to the group boundary. */
+    @Test
+    void autoSpanClampsToColumnGroupBoundary() {
+        var leaves = List.of(leaf("c01"), leaf("c02"),
+                leaf("c03"), leaf("c04"), leaf("c05"),
+                leaf("c06"));
+        Map<String, Map<String, Object>> byKey = Map.of(
+                "c01", Map.of("key", "c01"),
+                "c02", Map.of("key", "c02"),
+                "c03", Map.of("key", "c03"),
+                "c04", Map.of("key", "c04"),
+                "c05", Map.of("key", "c05"),
+                "c06", Map.of("key", "c06",
+                        "footerExpression",
+                        Map.of("kind", "FUNCTION")));
+        var groups = List.of(Map.of("key", "g1",
+                "label", "Luong san pham",
+                "children", List.of("c05", "c06")));
+        // Raw auto-span 5 cuts group [4,6): clamped to 4.
+        assertEquals(4, JasperDesignCompiler.footerLabelSpan(
+                leaves, byKey, Map.of("text", "Cộng"),
+                "footerExpression", groups));
+        // Authored colSpan stays exact (validator refuses).
+        assertEquals(5, JasperDesignCompiler.footerLabelSpan(
+                leaves, byKey,
+                Map.of("text", "Cộng", "colSpan", 5),
+                "footerExpression", groups));
+        org.junit.jupiter.api.Assertions.assertTrue(
+                JasperDesignCompiler.footerLabelCutsColumnGroup(
+                        5, leaves, groups));
+        org.junit.jupiter.api.Assertions.assertFalse(
+                JasperDesignCompiler.footerLabelCutsColumnGroup(
+                        4, leaves, groups));
+        // Group starting at the first leaf: no boundary
+        // before the first total, span 0 (validator error).
+        var headLeaves = List.of(leaf("sl"), leaf("tt"));
+        Map<String, Map<String, Object>> headByKey = Map.of(
+                "sl", Map.of("key", "sl"),
+                "tt", Map.of("key", "tt",
+                        "footerExpression",
+                        Map.of("kind", "FUNCTION")));
+        var headGroups = List.of(Map.of("key", "g0",
+                "label", "Theo so",
+                "children", List.of("sl", "tt")));
+        assertEquals(0, JasperDesignCompiler.footerLabelSpan(
+                headLeaves, headByKey, Map.of("text", "Cộng"),
+                "footerExpression", headGroups));
+    }
+
     @Test
     void authoredColSpanExactAndAbsentLabelZero() {
         assertEquals(1, JasperDesignCompiler.footerLabelSpan(

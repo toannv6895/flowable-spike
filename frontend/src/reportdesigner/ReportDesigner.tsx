@@ -1390,7 +1390,8 @@ export default function ReportDesigner({
           && element.table?.footerMode !== "NONE";
         const footerLabel = element.table?.footerLabel;
         const footerSpan = footerLabelSpan(
-          leaves.map((leaf) => leaf.column), footerLabel);
+          leaves.map((leaf) => leaf.column), footerLabel, false,
+          element.table?.columnGroups);
         const groupRows = layout.spans.length
           ? Math.max(...layout.spans.map((span) => span.depth)) + 1 : 0;
         const pct = (widthMm: number) =>
@@ -5971,7 +5972,8 @@ export default function ReportDesigner({
                     disabled={locked}
                     aria-label={t("reportTable.footerLabelSpan")}
                     value={footerLabelSpan(columns,
-                      primary.table.footerLabel)}
+                      primary.table.footerLabel, false,
+                      primary.table.columnGroups)}
                     onChange={(v) => patchTable({
                       footerLabel: {
                         ...primary.table!.footerLabel!,
@@ -6001,7 +6003,8 @@ export default function ReportDesigner({
                     disabled={locked}
                     aria-label={t("reportTable.footerLabelSpan")}
                     value={footerLabelSpan(columns,
-                      primary.table.groupFooterLabel, true)}
+                      primary.table.groupFooterLabel, true,
+                      primary.table.columnGroups)}
                     onChange={(v) => patchTable({
                       groupFooterLabel: {
                         ...primary.table!.groupFooterLabel!,

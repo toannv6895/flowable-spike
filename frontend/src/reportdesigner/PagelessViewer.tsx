@@ -1429,7 +1429,8 @@ export default function PagelessViewer({ value, parameters = {},
       && table?.footerMode !== "NONE";
     const footerLabel = table?.footerLabel;
     const footerSpan = footerLabelSpan(
-      leaves.map((leaf) => leaf.column), footerLabel);
+      leaves.map((leaf) => leaf.column), footerLabel, false,
+      table?.columnGroups);
     const headerMode = table?.headerMode
       ?? (table?.repeatHeader === false ? "FIRST" : "REPEAT");
     const groupDepths = layout.spans.length

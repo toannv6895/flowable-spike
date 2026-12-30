@@ -3677,7 +3677,9 @@ public final class JasperDesignCompiler {
         int labelSpan = footerLabelSpan(leaves, byKey,
                 footerLabel, groupFooter
                         ? "groupFooterExpression"
-                        : "footerExpression");
+                        : "footerExpression",
+                map(tableElement.get("table"))
+                        .get("columnGroups"));
         int height = rowHeight;
         // Subtotal label semantics: a bare generic label
         // ("Cộng" / "Subtotal") is indistinguishable from the
@@ -6014,7 +6016,15 @@ public final class JasperDesignCompiler {
                         || spanEnd > end) {
                     continue;
                 }
-                if (chosen == null || spanEnd > chosenEnd) {
+                // Equal-range nested groups (FG2 case 10:
+                // Chenh lech > Thua > Thieu over the same
+                // leaves) arrive post-order, deepest first;
+                // the tree level must match span depth or the
+                // table component rejects every header height.
+                if (chosen == null || spanEnd > chosenEnd
+                        || (spanEnd == chosenEnd
+                                && span.depth()
+                                        < chosen.depth())) {
                     chosen = span;
                     chosenStart = spanStart;
                     chosenEnd = spanEnd;
@@ -6574,6 +6584,99 @@ public final class JasperDesignCompiler {
             }
         }
         return leaves.size();
+    }
+
+    /** Top-level column-group leaf ranges [start, end) in
+     *  leaf order; nested children flatten to their leaves.
+     *  A group whose leaves are not contiguous still reports
+     *  its outer range (the native table cannot split it). */
+    public static java.util.List<int[]> topColumnGroupRanges(
+            java.util.List<ReportColumnLayout.Leaf> leaves,
+            Object columnGroups) {
+        java.util.List<int[]> ranges = new java.util.ArrayList<>();
+        if (!(columnGroups instanceof java.util.List<?> groups)) {
+            return ranges;
+        }
+        Map<String, Integer> index = new java.util.HashMap<>();
+        for (int i = 0; i < leaves.size(); i++) {
+            index.put(leaves.get(i).key(), i);
+        }
+        for (Object item : groups) {
+            java.util.List<String> keys = new java.util.ArrayList<>();
+            collectGroupLeafKeys(item, keys);
+            int start = Integer.MAX_VALUE;
+            int end = -1;
+            for (String key : keys) {
+                Integer i = index.get(key);
+                if (i != null) {
+                    start = Math.min(start, i);
+                    end = Math.max(end, i + 1);
+                }
+            }
+            if (end > start) {
+                ranges.add(new int[] {start, end});
+            }
+        }
+        return ranges;
+    }
+
+    private static void collectGroupLeafKeys(Object node,
+            java.util.List<String> keys) {
+        if (node instanceof String key) {
+            keys.add(key);
+        } else if (node instanceof Map<?, ?> group
+                && group.get("children")
+                        instanceof java.util.List<?> children) {
+            for (Object child : children) {
+                collectGroupLeafKeys(child, keys);
+            }
+        }
+    }
+
+    /** True when a label span ending at {@code span} cuts a
+     *  top-level column group in two (FG2 case 10/14: the
+     *  native table refused the whole export). */
+    public static boolean footerLabelCutsColumnGroup(int span,
+            java.util.List<ReportColumnLayout.Leaf> leaves,
+            Object columnGroups) {
+        for (int[] range : topColumnGroupRanges(leaves,
+                columnGroups)) {
+            if (range[0] < span && span < range[1]) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Auto-span clamped to a top-level column-group
+     *  boundary: an absent colSpan must never make export
+     *  refuse a definition validate accepted (FG2 case
+     *  10/14, footerLabel "Cong" auto-spanning into the
+     *  first column group). The label shrinks to the group
+     *  start, keeping the group header and every total
+     *  column intact; 0 when the first group starts at the
+     *  first leaf (validator refuses that shape). An
+     *  authored colSpan stays exact and is the validator's
+     *  to refuse when it cuts a group. Mirror of FE
+     *  footerLabelSpan. */
+    public static int footerLabelSpan(
+            java.util.List<ReportColumnLayout.Leaf> leaves,
+            Map<String, Map<String, Object>> byKey,
+            Map<String, Object> footerLabel, String totalProp,
+            Object columnGroups) {
+        int span = footerLabelSpan(leaves, byKey, footerLabel,
+                totalProp);
+        if (span <= 0 || footerLabel == null
+                || footerLabel.get("colSpan") instanceof Number) {
+            return span;
+        }
+        for (int[] range : topColumnGroupRanges(leaves,
+                columnGroups)) {
+            if (range[0] < span && span < range[1]) {
+                return range[0];
+            }
+        }
+        return span;
     }
 
     private int nativeFooterRowHeight(Ctx ctx,
@@ -7161,7 +7264,8 @@ public final class JasperDesignCompiler {
                 ? footerLabelSpan(parsed.result().leaves(),
                         columnsByKey(parsed),
                         map(tableSpec.get("footerLabel")),
-                        "footerExpression")
+                        "footerExpression",
+                        tableSpec.get("columnGroups"))
                 : ReportTableSemantics.pageTotal(table)
                         && ReportTableSemantics.carryOf(table)
                                 .get("pageTotal") instanceof Boolean
@@ -7170,7 +7274,8 @@ public final class JasperDesignCompiler {
                 ? footerLabelSpan(parsed.result().leaves(),
                         columnsByKey(parsed),
                         map(tableSpec.get("groupFooterLabel")),
-                        "groupFooterExpression")
+                        "groupFooterExpression",
+                        tableSpec.get("columnGroups"))
                 : 0;
         if (grandSpan == 0
                 && ReportTableSemantics.pageTotal(table)

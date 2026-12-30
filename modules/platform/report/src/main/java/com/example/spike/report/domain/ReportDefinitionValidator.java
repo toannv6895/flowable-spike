@@ -3020,11 +3020,36 @@ public final class ReportDefinitionValidator {
                 continue;
             }
             // Absent colSpan auto-spans before the first
-            // total column (G2 P2, mirror of compiler/FE).
+            // total column (G2 P2, mirror of compiler/FE),
+            // clamped to a column-group boundary so validate
+            // and export agree (FG2 case 10/14).
+            boolean authored = label.get("colSpan")
+                    instanceof Number;
             int colSpan = label.get("colSpan") instanceof Number n
                     ? n.intValue()
                     : JasperDesignCompiler.footerLabelSpan(
-                            leaves, byKey, label, spec[1]);
+                            leaves, byKey, label, spec[1],
+                            table.get("columnGroups"));
+            if (authored && JasperDesignCompiler
+                    .footerLabelCutsColumnGroup(colSpan, leaves,
+                            table.get("columnGroups"))) {
+                ctx.error("REPORT_TABLE_PROPS",
+                        path + ".table." + spec[0] + ".colSpan",
+                        "Nhãn chân bảng cắt ngang nhóm cột;"
+                                + " chọn số cột gộp trùng biên"
+                                + " nhóm cột");
+                continue;
+            }
+            if (!authored && colSpan == 0
+                    && str(label.get("text")) != null
+                    && !str(label.get("text")).isBlank()) {
+                ctx.error("REPORT_TABLE_PROPS",
+                        path + ".table." + spec[0],
+                        "Nhãn chân bảng không có cột nào ngoài"
+                                + " nhóm cột đầu tiên; bỏ nhóm cột"
+                                + " đầu hoặc đặt số cột gộp");
+                continue;
+            }
             if (colSpan > leaves.size()) {
                 ctx.error("REPORT_TABLE_PROPS",
                         path + ".table." + spec[0] + ".colSpan",
