@@ -18,11 +18,10 @@ import type {
   ConditionalRule, FormComponent, FormQuery, PageColumn, PageSort,
 } from '../formspike/schema';
 
-// Panel ListView/DataGrid tách riêng (T3) để integrator wiring vào
-// FormBuilder sau khi robert2 vòng2 xong (FormBuilder đang dirty ở
-// lane đó, không ghi đè). Mọi editor chỉ patch schema canonical qua
-// listViewPanel; nhãn dùng key i18n sẵn có (messages.ts cũng đang
-// dirty ở robert2 nên không thêm key ở slice này).
+// Panel ListView/DataGrid (T3, wiring T3b sau khi merge robert2
+// vòng2): FormBuilder gắn 5 editor này vào PageDatasourceEditor /
+// DatatableOptionsEditor / ColumnsEditor. Mọi editor chỉ patch
+// schema canonical qua listViewPanel, nhãn key i18n riêng listView*.
 
 type Patch = (patch: Partial<FormComponent>) => void;
 
@@ -43,8 +42,8 @@ export function StaticItemsEditor({ items, resetKey, onChange }: {
   }, [resetKey]);
   return (
     <div className="field">
-      <label>{tr('formBuilder.static')} {tr('common.items')}</label>
-      <TextAreaField aria-label={tr('common.items')}
+      <label>{tr('formBuilder.listViewStaticItems')}</label>
+      <TextAreaField aria-label={tr('formBuilder.listViewStaticItems')}
         rows={5} value={text}
         placeholder={'[{"name":"A","status":"open"}]'}
         onChange={(event) => {
@@ -58,8 +57,15 @@ export function StaticItemsEditor({ items, resetKey, onChange }: {
           }
         }} />
       {error
-        ? <p className="muted" role="alert">{error}</p>
-        : <p className="muted">{(items ?? []).length} {tr('common.items')}</p>}
+        ? <p className="muted" role="alert">{tr(
+            error === 'json'
+              ? 'formBuilder.listViewStaticInvalidJson'
+              : error === 'notArray'
+                ? 'formBuilder.listViewStaticNotArray'
+                : 'formBuilder.listViewStaticNotObjectRows')}</p>
+        : <p className="muted">{tr(
+            'formBuilder.listViewStaticItemCount',
+            [(items ?? []).length])}</p>}
     </div>
   );
 }
@@ -79,22 +85,25 @@ export function QueryDatasourceEditor({ query, onChange }: {
     <div>
       <div className="grid-2">
         <div className="field">
-          <label>{tr('common.source')}</label>
-          <SelectField aria-label={tr('common.source')}
+          <label>{tr('formBuilder.listViewQuerySource')}</label>
+          <SelectField aria-label={tr('formBuilder.listViewQuerySource')}
             value={current.source}
             onChange={(event) => patch({
               ...current,
               source: event.target.value as FormQuery['source'],
             })}>
-            <option value="dataObject">{tr('common.dataObject')}</option>
+            <option value="dataObject">
+              {tr('formBuilder.listViewQueryDataObject')}
+            </option>
             <option value="processVariables">
-              {tr('common.variables')}
+              {tr('formBuilder.listViewQueryProcessVariables')}
             </option>
           </SelectField>
         </div>
         <div className="field">
-          <label>{tr('common.definitionKey')}</label>
-          <TextField aria-label={tr('common.definitionKey')}
+          <label>{tr('formBuilder.listViewQueryDefinitionKey')}</label>
+          <TextField
+            aria-label={tr('formBuilder.listViewQueryDefinitionKey')}
             value={current.definitionKey ?? ''}
             onChange={(event) => patch({
               ...current, definitionKey: event.target.value,
@@ -102,16 +111,18 @@ export function QueryDatasourceEditor({ query, onChange }: {
         </div>
       </div>
       <div className="field">
-        <label>{tr('common.filter')}</label>
+        <label>{tr('formBuilder.listViewQueryFilters')}</label>
         {current.filters.map((filter, index) => (
           <div key={index} className="builder-option"
             style={{ marginTop: 6 }}>
-            <TextField aria-label={tr('formBuilder.filterField')}
+            <TextField
+              aria-label={tr('formBuilder.listViewQueryFilterField')}
               placeholder="field" value={filter.field}
               onChange={(event) => setFilters(current.filters.map(
                 (f, i) => i === index
                   ? { ...f, field: event.target.value } : f))} />
-            <SelectField aria-label={tr('formBuilder.filterOperator')}
+            <SelectField
+              aria-label={tr('formBuilder.listViewQueryFilterOperator')}
               value={filter.operator}
               onChange={(event) => setFilters(current.filters.map(
                 (f, i) => i === index
@@ -124,7 +135,8 @@ export function QueryDatasourceEditor({ query, onChange }: {
                 <option key={op} value={op}>{op}</option>
               ))}
             </SelectField>
-            <TextField aria-label={tr('common.filterValue')}
+            <TextField
+              aria-label={tr('formBuilder.listViewQueryFilterValue')}
               placeholder="value"
               value={formatQueryFilterValue(filter.value)}
               onChange={(event) => setFilters(current.filters.map(
@@ -132,14 +144,15 @@ export function QueryDatasourceEditor({ query, onChange }: {
                   ? { ...f, value: coerceQueryFilterValue(
                       event.target.value, f.operator) }
                   : f))} />
-            <DsIconBtn label={tr('formBuilder.deleteFilter')} danger
+            <DsIconBtn
+              label={tr('formBuilder.listViewQueryDeleteFilter')} danger
               onClick={() => setFilters(
                 current.filters.filter((_, i) => i !== index))}
               icon={<DeleteOutlined />} dataIcon="trash" />
           </div>
         ))}
         {current.filters.length < MAX_QUERY_FILTERS && (
-          <DsIconBtn label={tr('formBuilder.addFilter')}
+          <DsIconBtn label={tr('formBuilder.listViewQueryAddFilter')}
             onClick={() => setFilters([...current.filters,
               { field: '', operator: 'eq', value: '' }])}
             icon={<PlusOutlined />} dataIcon="plus" />
@@ -173,11 +186,11 @@ export function ColumnExtraFieldsEditor({ column, onChange }: {
   );
   return (
     <>
-      {num(`${tr('formBuilder.columnWidth')} min`, column.minWidth,
+      {num(tr('formBuilder.listViewColumnMinWidth'), column.minWidth,
         (minWidth) => onChange({ ...column, minWidth }))}
-      {num(`${tr('formBuilder.columnWidth')} max`, column.maxWidth,
+      {num(tr('formBuilder.listViewColumnMaxWidth'), column.maxWidth,
         (maxWidth) => onChange({ ...column, maxWidth }))}
-      <TextField aria-label={`${tr('common.label')} (valueLabels)`}
+      <TextField aria-label={tr('formBuilder.listViewColumnValueLabels')}
         placeholder="open=Mở|Open,closed=Đóng|Closed"
         value={labelsText}
         onChange={(event) => {
@@ -188,7 +201,7 @@ export function ColumnExtraFieldsEditor({ column, onChange }: {
           });
         }} />
       <CheckboxField className="builder-check"
-        label={tr('formBuilder.readOnly')}
+        label={tr('formBuilder.listViewColumnReadOnly')}
         checked={column.editable === false}
         onChange={(event) => onChange({
           ...column,
@@ -206,7 +219,7 @@ export function RuleBadgeColorField({ rule, onChange }: {
   onChange: (rule: ConditionalRule) => void;
 }) {
   return (
-    <TextField aria-label={tr('formBuilder.columnBadgeColor')}
+    <TextField aria-label={tr('formBuilder.listViewRuleBadgeColor')}
       placeholder="green" value={rule.badgeColor ?? ''}
       onChange={(event) => onChange(
         patchRuleBadgeColor(rule, event.target.value))} />
@@ -248,16 +261,17 @@ export function DatatableExtrasEditor({ component, onPatch }: {
     <div>
       <div className="grid-2">
         <div className="field">
-          <label>{tr('formBuilder.filterField')}</label>
-          <TextField aria-label={tr('formBuilder.filterField')}
+          <label>{tr('formBuilder.listViewFilterField')}</label>
+          <TextField aria-label={tr('formBuilder.listViewFilterField')}
             placeholder="keyword" value={component.filterField ?? ''}
             onChange={(event) => onPatch({
               filterField: event.target.value.trim() || undefined,
             })} />
         </div>
         <div className="field">
-          <label>{`${tr('formBuilder.pageSize')} options`}</label>
-          <TextField aria-label={`${tr('formBuilder.pageSize')} options`}
+          <label>{tr('formBuilder.listViewPageSizeOptions')}</label>
+          <TextField
+            aria-label={tr('formBuilder.listViewPageSizeOptions')}
             placeholder="5, 10, 20, 50" value={optionsText}
             onChange={(event) => {
               setOptionsText(event.target.value);
@@ -268,8 +282,9 @@ export function DatatableExtrasEditor({ component, onPatch }: {
             }} />
         </div>
         <div className="field">
-          <label>{tr('formBuilder.pollingS')}</label>
-          <TextField aria-label={tr('formBuilder.pollingS')}
+          <label>{tr('formBuilder.listViewPollingSeconds')}</label>
+          <TextField
+            aria-label={tr('formBuilder.listViewPollingSeconds')}
             type="number" min={0} max={POLLING_MAX_SECONDS}
             step={POLLING_MIN_SECONDS} value={pollingText}
             onChange={(event) => {
@@ -283,15 +298,16 @@ export function DatatableExtrasEditor({ component, onPatch }: {
         </div>
       </div>
       <div className="field">
-        <label>{tr('common.sort')}</label>
+        <label>{tr('formBuilder.listViewSorts')}</label>
         {sorts.map((sort, index) => (
           <div key={index} className="builder-option"
             style={{ marginTop: 6 }}>
-            <TextField aria-label={tr('common.sort')}
+            <TextField aria-label={tr('formBuilder.listViewSortField')}
               placeholder="field" value={sort.field}
               onChange={(event) => setSorts(sorts.map((s, i) =>
                 i === index ? { ...s, field: event.target.value } : s))} />
-            <SelectField aria-label={`${tr('common.sort')} asc/desc`}
+            <SelectField
+              aria-label={tr('formBuilder.listViewSortDirection')}
               value={sort.direction}
               onChange={(event) => setSorts(sorts.map((s, i) =>
                 i === index
@@ -300,7 +316,7 @@ export function DatatableExtrasEditor({ component, onPatch }: {
               <option value="asc">asc</option>
               <option value="desc">desc</option>
             </SelectField>
-            <DsIconBtn label={tr('common.delete')} danger
+            <DsIconBtn label={tr('formBuilder.listViewDeleteSort')} danger
               onClick={() => setSorts(
                 sorts.filter((_, i) => i !== index))}
               icon={<DeleteOutlined />} dataIcon="trash" />
@@ -310,7 +326,7 @@ export function DatatableExtrasEditor({ component, onPatch }: {
           <Btn variant="secondary" size="sm" className="builder-mini"
             onClick={() => setSorts([...sorts,
               { field: '', direction: 'asc' }])}>
-            {tr('editorDepth.addSort')}
+            {tr('formBuilder.listViewAddSort')}
           </Btn>
         )}
       </div>
