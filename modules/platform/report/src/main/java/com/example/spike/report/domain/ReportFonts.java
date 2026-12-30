@@ -31,6 +31,21 @@ import java.util.Set;
  * Georgia/Courier/Comic Sans) with no per-font redistribution
  * license, stale since 2019, ~5MB, and Comic Sans/Georgia/
  * Liberation Mono in that bundle lack 49 Vietnamese glyphs.
+ *
+ * <p>Arial (devH, 2026-12-30, Toàn chốt tự tìm/tải): Arial
+ * itself is proprietary Monotype and is never bundled. The
+ * catalogue shows "Arial" and definitions keep that name, but
+ * lowering maps it to the "Report Arial" set whose first
+ * family is Arimo — metric-compatible with Arial (same
+ * advance widths, no reflow), SIL OFL 1.1, bundled static
+ * instances (Regular/Bold/Italic/BoldItalic) instantiated
+ * from the google/fonts variable font, Vietnamese subset
+ * verified 137/137 codepoints per file (fontTools cmap).
+ * This is a metric equivalent, never claimed as real Arial.
+ * A tenant-uploaded licensed Arial (font upload) overrides
+ * the Arimo mapping at prepare time
+ * (ReportTenantFontRegistry). XLSX/DOCX/HTML export keeps
+ * the name "Arial" so viewers with a real Arial use it.
  */
 public final class ReportFonts {
 
@@ -38,6 +53,7 @@ public final class ReportFonts {
 
     public static final List<String> FAMILIES = List.of(
             DEFAULT,
+            "Arial",
             "DejaVu Sans",
             "DejaVu Serif",
             "DejaVu Sans Condensed",
@@ -115,7 +131,8 @@ public final class ReportFonts {
      *  last-resort guard for already-stored definitions. */
     private static final Set<String> SETS = Set.of(DEFAULT,
             "Report Mono", "Report Serif", "Report Sans Condensed",
-            "Report Serif Condensed", "Report CJK");
+            "Report Serif Condensed", "Report CJK",
+            "Report Arial");
 
     public static String resolve(String family) {
         if (isTenantInternal(family)
@@ -139,6 +156,7 @@ public final class ReportFonts {
         // Vietnamese detail rows vanished in PDF while the text
         // layer stayed correct).
         return switch (family) {
+            case "Arial" -> "Report Arial";
             case "DejaVu Sans Mono" -> "Report Mono";
             case "DejaVu Serif" -> "Report Serif";
             case "DejaVu Sans Condensed" -> "Report Sans Condensed";
@@ -168,6 +186,7 @@ public final class ReportFonts {
     private static List<Font> loadCoverageFonts() {
         String[] resources = {
             "net/sf/jasperreports/fonts/dejavu/DejaVuSans.ttf",
+            "fonts/report/Arimo-Regular.ttf",
             "fonts/report/NotoSansCJKsc-Subset.otf",
             "fonts/report/NotoEmoji.ttf",
         };
@@ -248,6 +267,7 @@ public final class ReportFonts {
             case "Report Sans Condensed" -> "DejaVu Sans Condensed";
             case "Report Serif Condensed" -> "DejaVu Serif Condensed";
             case "Report CJK" -> "Noto Sans CJK SC";
+            case "Report Arial" -> "Arial";
             case DEFAULT -> "DejaVu Sans";
             default -> resolve(family);
         };

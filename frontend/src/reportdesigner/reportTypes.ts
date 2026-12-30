@@ -795,7 +795,7 @@ export type ReportVariable = {
  *  Anything else is rejected by both validators: a free-form
  *  family would silently fall back at print time. */
 export const REPORT_FONT_FAMILIES = [
-  "Report Sans", "DejaVu Sans", "DejaVu Serif",
+  "Report Sans", "Arial", "DejaVu Sans", "DejaVu Serif",
   "DejaVu Sans Condensed", "DejaVu Serif Condensed",
   "DejaVu Sans Mono", "Noto Emoji",
 ] as const;
@@ -806,6 +806,14 @@ export const REPORT_FONT_FAMILIES = [
  *  Report Sans in report-fonts.xml) instead of tofu. */
 export function reportFontCss(family?: string): string {
   switch (family) {
+    case "Arial":
+      // devH: Arial is proprietary and never bundled; canvas
+      // and Pageless render the bundled Arimo metric
+      // equivalent (same advance widths as Arial, OFL 1.1,
+      // @font-face in styles.css) so on-screen metrics match
+      // the PDF. A tenant-uploaded licensed Arial overrides
+      // at print/prepare time on the server.
+      return `'Arimo', Arial, 'DejaVu Sans', 'Noto Sans CJK SC', 'Noto Emoji', Helvetica, sans-serif`;
     case "DejaVu Serif":
     case "DejaVu Serif Condensed":
       return `'${family}', 'DejaVu Sans', 'Noto Sans CJK SC', 'Times New Roman', Times, serif`;

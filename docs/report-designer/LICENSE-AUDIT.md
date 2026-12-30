@@ -58,3 +58,26 @@ Giới hạn đã biết: DataMatrix qua ZXing chỉ Latin-1 (không ECI/UTF-8)
 — chữ tiếng Việt fail-closed ở validator/renderer, dùng QR.
 CODE39 không có chữ thường: render chuẩn hoá hoa, nhãn in đúng dạng
 máy quét đọc lại.
+
+## Arial catalogue / Arimo metric equivalent (devH, 2026-12-30)
+
+Toàn chốt: tự tìm, kiểm tra, tải về. Arial là font độc quyền
+Monotype, không bundle/phân phối lại trong sản phẩm.
+Catalogue hiện "Arial", definition giữ tên Arial, nhưng
+render/export PDF/Pageless/canvas dùng Arimo — font mở
+metric-compatible với Arial (cùng advance width, không
+reflow), ghi rõ trong UI là "Arial (tương đương metric
+Arimo)", không claim Arial thật. Khách upload Arial có
+licence qua font upload thì file thật override Arimo ở
+prepare time. XLSX/DOCX/HTML giữ tên Arial cho viewer có
+Arial thật.
+
+| Thành phần | Nguồn | License | Kiểm chứng | Quyết định |
+|---|---|---|---|---|
+| Arimo variable `Arimo[wght].ttf` + Italic | google/fonts `ofl/arimo` (raw.githubusercontent) | SIL OFL 1.1 (`OFL-Arimo.txt` kèm repo) | sha256 e43898b1… / a80fc54f…; METADATA subsets có vietnamese | **Adopt**: static instance wght 400/700 bằng fontTools varLib.instancer, cmap tiếng Việt 137/137 codepoint cả 4 file |
+| Arial thật | Monotype proprietary | Độc quyền, không licence phân phối | — | **Không bundle**; chỉ qua tenant font upload có licence |
+| Liberation Sans | Croscore/URW | OFL | Glyph Việt bản cũ thiếu, metric Arial | Không chọn: Arimo subset Vietnamese rõ ràng hơn |
+
+Static files: Arimo-Regular/Bold/Italic/BoldItalic.ttf ở
+`fonts/report/` (BE, PDF embed) và `frontend/src/assets/fonts/`
+(canvas/Pageless @font-face), mỗi file ~320-347KB.
