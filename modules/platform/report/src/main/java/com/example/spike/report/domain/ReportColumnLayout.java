@@ -260,18 +260,32 @@ public final class ReportColumnLayout {
                                OverflowPolicy policy, double quantumMm,
                                double cellPaddingMm) {
         return solve(usableMm, landscapeUsableMm, columns, groups,
-                policy, quantumMm, cellPaddingMm, false);
+                policy, quantumMm, cellPaddingMm, false, FONT_PT);
     }
 
-    /** @param authoredMode panel-typed widths stand exactly:
-     *  no derived-floor raise, no flex surplus fill; a total
-     *  below usable stays leftover with a WIDTH_LEFTOVER
-     *  warning (FE mirror, RETEST3 C2). */
     public static Result solve(double usableMm, double landscapeUsableMm,
                                List<Column> columns, List<Group> groups,
                                OverflowPolicy policy, double quantumMm,
                                double cellPaddingMm,
                                boolean authoredMode) {
+        return solve(usableMm, landscapeUsableMm, columns, groups,
+                policy, quantumMm, cellPaddingMm, authoredMode,
+                FONT_PT);
+    }
+
+    /** @param authoredMode panel-typed widths stand exactly:
+     *  no derived-floor raise, no flex surplus fill; a total
+     *  below usable stays leftover with a WIDTH_LEFTOVER
+     *  warning (FE mirror, RETEST3 C2).
+     *  @param headerFontPt size headers actually print at
+     *  (table style); line estimation at the 9pt default
+     *  under-counted lines for 10-11pt tables (DEV-C). */
+    public static Result solve(double usableMm, double landscapeUsableMm,
+                               List<Column> columns, List<Group> groups,
+                               OverflowPolicy policy, double quantumMm,
+                               double cellPaddingMm,
+                               boolean authoredMode,
+                               double headerFontPt) {
         double paddingMm = cellPaddingMm > 0 && Double.isFinite(cellPaddingMm)
                 ? cellPaddingMm : CELL_PADDING_MM;
         List<Diagnostic> diagnostics = new ArrayList<>();
@@ -419,7 +433,16 @@ public final class ReportColumnLayout {
                         c.preferredMm() >= c.minMm() - 0.05
                         && c.preferredMm() >= (c.shrinkPriority() == 0
                                 ? c.contentMm()
-                                : c.contentFloorMm()) - 0.05);
+                                : c.contentFloorMm()) - 0.05
+                        // DEV-C: a feasible one-line header
+                        // (below the 45mm wrap cap) must also
+                        // fit authored, else redistribution
+                        // funds it from donors instead of the
+                        // header wrapping mid-token (G2 06/07).
+                        && (c.headerMm() <= 0
+                                || c.headerMm() >= 45 - EPS
+                                || c.preferredMm()
+                                        >= c.headerMm() - 0.05));
         if (keepAuthored) {
             base = authored.clone();
         }
@@ -654,7 +677,8 @@ public final class ReportColumnLayout {
                 x = 0;
             }
             Column column = visible.get(i);
-            int lines = headerLines(column.label(), width[i], paddingMm);
+            int lines = headerLines(column.label(), width[i],
+                    paddingMm, headerFontPt);
             // Header wrap is its own contract (headerWrapMode),
             // independent of the detail-cell wrapMode: a CLIP
             // header over wrapping detail cells stays one line,
@@ -686,7 +710,7 @@ public final class ReportColumnLayout {
         List<Span> spans = new ArrayList<>();
         if (groups != null && !groups.isEmpty()) {
             ok = buildSpans(groups, visible, byKey, spans, diagnostics,
-                    paddingMm) && ok;
+                    paddingMm, headerFontPt) && ok;
         }
         double total = effective == OverflowPolicy.SPLIT_HORIZONTAL
                 ? pages.stream().mapToDouble(page -> page.stream()
@@ -791,9 +815,27 @@ public final class ReportColumnLayout {
         double[] reclaimTarget = new double[n];
         for (int i = 0; i < n; i++) {
             Column column = visible.get(i);
-            if (column.fixed() || column.shrinkPriority() != 0
+            // DEV-C: a wrapping-text column whose feasible
+            // one-line header (<45mm cap) is underfunded is a
+            // reclaim recipient for the header width only, so
+            // "Khach hang" does not wrap mid-token while a
+            // donor column holds surplus (G2 case06).
+            boolean headerRecipient = column.shrinkPriority() != 0
+                    && column.headerMm() > base[i] + EPS
+                    && column.headerMm() < 45 - EPS;
+            if (column.fixed() || (column.shrinkPriority() != 0
+                    && !headerRecipient)
                     || column.contentMm() <= 0) {
                 reclaimTarget[i] = base[i];
+                continue;
+            }
+            if (headerRecipient) {
+                reclaimTarget[i] = Math.min(column.headerMm(),
+                        usableMm * 0.8);
+                if (column.maxMm() > 0) {
+                    reclaimTarget[i] = Math.min(reclaimTarget[i],
+                            column.maxMm());
+                }
                 continue;
             }
             double cap = Math.max(RECLAIM_READABLE_MM,
@@ -1043,7 +1085,8 @@ public final class ReportColumnLayout {
                                       Map<String, Leaf> byKey,
                                       List<Span> spans,
                                       List<Diagnostic> diagnostics,
-                                      double paddingMm) {
+                                      double paddingMm,
+                                      double headerFontPt) {
         Map<String, Integer> order = new LinkedHashMap<>();
         for (int i = 0; i < visible.size(); i++) {
             order.put(visible.get(i).key(), i);
@@ -1053,7 +1096,7 @@ public final class ReportColumnLayout {
         boolean ok = true;
         for (Group group : groups) {
             ok = span(group, 0, order, byKey, groupedLeaves, groupKeys,
-                    spans, diagnostics, paddingMm) && ok;
+                    spans, diagnostics, paddingMm, headerFontPt) && ok;
         }
         return ok;
     }
@@ -1064,7 +1107,8 @@ public final class ReportColumnLayout {
                                 Set<String> groupedLeaves,
                                 Set<String> groupKeys, List<Span> spans,
                                 List<Diagnostic> diagnostics,
-                                double paddingMm) {
+                                double paddingMm,
+                                double headerFontPt) {
         if (depth >= MAX_GROUP_DEPTH) {
             diagnostics.add(new Diagnostic("GROUP_DEPTH", -1, true,
                     "Nhóm cột lồng quá " + MAX_GROUP_DEPTH + " cấp"));
@@ -1104,7 +1148,8 @@ public final class ReportColumnLayout {
                 ? List.of() : group.children()) {
             if (child instanceof Group nested) {
                 ok = span(nested, depth + 1, order, byKey, groupedLeaves,
-                        groupKeys, spans, diagnostics, paddingMm) && ok;
+                        groupKeys, spans, diagnostics, paddingMm,
+                        headerFontPt) && ok;
             }
         }
         if (!leaves.isEmpty() && ok) {
@@ -1116,7 +1161,7 @@ public final class ReportColumnLayout {
                 if (leaf.page() != page) {
                     if (page >= 0) {
                         spans.add(spanOf(group, depth, startX, spanWidth,
-                                page, paddingMm));
+                                page, paddingMm, headerFontPt));
                     }
                     page = leaf.page();
                     startX = leaf.xMm();
@@ -1125,7 +1170,7 @@ public final class ReportColumnLayout {
                 spanWidth += leaf.widthMm();
             }
             spans.add(spanOf(group, depth, startX, spanWidth, page,
-                    paddingMm));
+                    paddingMm, headerFontPt));
         }
         return ok;
     }
@@ -1135,11 +1180,12 @@ public final class ReportColumnLayout {
      *  stay one line like leaf headers. */
     private static Span spanOf(Group group, int depth, double startX,
                                double spanWidth, int page,
-                               double paddingMm) {
+                               double paddingMm, double headerFontPt) {
         String mode = group.headerWrapMode() == null
                 ? "WRAP" : group.headerWrapMode();
         int lines = "WRAP".equals(mode)
-                ? headerLines(group.label(), spanWidth, paddingMm) : 1;
+                ? headerLines(group.label(), spanWidth, paddingMm,
+                        headerFontPt) : 1;
         return new Span(group.key(), group.label(), depth,
                 round(startX), round(spanWidth), page,
                 group.align() == null ? "CENTER" : group.align(),
@@ -1194,6 +1240,12 @@ public final class ReportColumnLayout {
 
     public static int headerLines(String label, double widthMm,
                                   double cellPaddingMm) {
+        return headerLines(label, widthMm, cellPaddingMm, FONT_PT);
+    }
+
+    public static int headerLines(String label, double widthMm,
+                                  double cellPaddingMm,
+                                  double headerFontPt) {
         if (label == null || label.isBlank()) {
             return 1;
         }
@@ -1205,21 +1257,26 @@ public final class ReportColumnLayout {
         int lines = 0;
         for (String paragraph : Normalizer.normalize(label,
                 Normalizer.Form.NFC).split("\\n", -1)) {
-            lines += paragraphLines(paragraph, available);
+            lines += paragraphLines(paragraph, available,
+                    headerFontPt);
         }
         return Math.max(1, lines);
     }
 
-    private static int paragraphLines(String paragraph, double available) {
+    private static int paragraphLines(String paragraph,
+                                      double available,
+                                      double headerFontPt) {
         String plain = paragraph.trim();
         if (plain.isEmpty()) {
             return 1;
         }
         int lines = 1;
         double lineMm = 0;
-        double spaceMm = ReportTextMetrics.widthMm(" ", true, FONT_PT);
+        double spaceMm = ReportTextMetrics.widthMm(" ", true,
+                headerFontPt);
         for (String word : plain.split("\\s+")) {
-            double wordMm = ReportTextMetrics.widthMm(word, true, FONT_PT);
+            double wordMm = ReportTextMetrics.widthMm(word, true,
+                    headerFontPt);
             if (wordMm > available + EPS) {
                 // Long unbreakable token: break by measured
                 // characters, the way the renderer breaks it.
@@ -1235,7 +1292,7 @@ public final class ReportColumnLayout {
                     while (i + take < cps.length) {
                         String ch = new String(cps, i + take, 1);
                         double chMm = ReportTextMetrics.widthMm(
-                                ch, true, FONT_PT);
+                                ch, true, headerFontPt);
                         if (take > 0 && takeMm + chMm > available + EPS) {
                             break;
                         }

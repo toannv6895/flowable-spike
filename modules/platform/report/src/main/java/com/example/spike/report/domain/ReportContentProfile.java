@@ -185,6 +185,13 @@ public final class ReportContentProfile {
         // narrower than its detail/group/grand values, instead
         // of ellipsising silently in Pageless.
         double paddingMm = ReportTableLayout.cellPaddingMm(table);
+        // DEV-C: measure at the font the table actually prints
+        // (style fontSizePt, header headerFontSizePt), not the
+        // 9pt default: builder cellSize 10/11 headers wrapped
+        // mid-token because the profile under-measured ~11-22%.
+        double fontPt = styleFontPt(table, "fontSizePt", FONT_PT);
+        double headerFontPt = styleFontPt(table,
+                "headerFontSizePt", fontPt);
         List<Map<String, Object>> columns =
                 list(table.get("columns"));
         // Same exclusion contract as ReportTableLayout: every FIELD
@@ -238,7 +245,8 @@ public final class ReportContentProfile {
                     leaf.put("expression", Map.of("kind", "FIELD",
                             "ref", key));
                     byColumn.put(key, measure(leaf, field, sample,
-                            paddingMm, masked, groups, variables));
+                            paddingMm, masked, groups, variables,
+                            fontPt, headerFontPt));
                 }
             } else {
                 Map<String, Object> expr =
@@ -248,7 +256,8 @@ public final class ReportContentProfile {
                         ? fieldByKey.get(str(expr.get("ref"))) : null;
                 byColumn.put(str(column.get("key")),
                         measure(column, field, sample, paddingMm,
-                                masked, groups, variables));
+                                masked, groups, variables,
+                                fontPt, headerFontPt));
             }
         }
         // Footer label geometry: "Cộng <group value>" wraps inside
@@ -270,7 +279,7 @@ public final class ReportContentProfile {
             if (masked.contains(field)) {
                 desired = ReportTextMetrics.widthMm(
                         (labelText == null ? "" : labelText + " ")
-                                + "***", true, FONT_PT)
+                                + "***", true, fontPt)
                         + paddingMm;
             } else {
                 for (Map<String, Object> row : sample) {
@@ -286,7 +295,7 @@ public final class ReportContentProfile {
                                     : labelText + " " + text;
                     desired = Math.max(desired,
                             ReportTextMetrics.widthMm(label, true,
-                                    FONT_PT) + paddingMm);
+                                    fontPt) + paddingMm);
                 }
             }
             if (desired > 0) {
@@ -435,12 +444,40 @@ public final class ReportContentProfile {
         return out;
     }
 
+    private static double cellFontPt(Map<String, Object> column,
+            String role, double fallback) {
+        Object raw = column.get(role);
+        if (raw instanceof Map<?, ?> map
+                && map.get("fontSizePt") instanceof Number n
+                && Double.isFinite(n.doubleValue())) {
+            return Math.max(6, Math.min(24, n.doubleValue()));
+        }
+        return fallback;
+    }
+
+    private static double styleFontPt(Map<String, Object> table,
+            String key, double fallback) {
+        Object style = table.get("style");
+        if (style instanceof Map<?, ?> map
+                && map.get(key) instanceof Number n
+                && Double.isFinite(n.doubleValue())) {
+            return Math.max(6, Math.min(24, n.doubleValue()));
+        }
+        return fallback;
+    }
+
     private static ColumnContent measure(
             Map<String, Object> column, Map<String, Object> field,
             List<Map<String, Object>> rows, double paddingMm,
             Set<String> maskedFieldKeys,
             List<Map<String, Object>> groups,
-            Map<String, Map<String, Object>> variables) {
+            Map<String, Map<String, Object>> variables,
+            double fontPt, double headerFontPt) {
+        // DEV-C: per-column cell/headerCell font overrides the
+        // table style (wizard stamps cell 10 / header 9).
+        fontPt = cellFontPt(column, "cell", fontPt);
+        headerFontPt = cellFontPt(column, "headerCell",
+                headerFontPt);
         if ("IMAGE".equals(str(column.get("contentType")))) {
             // Image cell: authored width is the contract; the
             // data-URI payload must never be measured as text.
@@ -482,7 +519,7 @@ public final class ReportContentProfile {
                 variables, refs, 0);
         if (refs.stream().anyMatch(maskedFieldKeys::contains)) {
             double masked = ReportTextMetrics.widthMm("***", false,
-                    FONT_PT) + columnPadding;
+                    fontPt) + columnPadding;
             return new ColumnContent(masked, masked, numeric);
         }
         Map<String, Object> expression =
@@ -504,7 +541,7 @@ public final class ReportContentProfile {
                 continue;
             }
             texts.add(text);
-            widths.add(ReportTextMetrics.widthMm(text, false, FONT_PT)
+            widths.add(ReportTextMetrics.widthMm(text, false, fontPt)
                     + columnPadding);
         }
         // Computed columns have no bound field type: infer the
@@ -520,8 +557,8 @@ public final class ReportContentProfile {
         // contract: one-line maximum, wrapping p95, header cap.
         ReportIntrinsicSizing.ColumnIntrinsic intrinsic =
                 ReportIntrinsicSizing.profileColumn(texts,
-                        str(column.get("label")), true, FONT_PT,
-                        columnPadding, oneLine);
+                        str(column.get("label")), true, fontPt,
+                        headerFontPt, columnPadding, oneLine);
         if (widths.isEmpty()) {
             double floor = Math.max(5,
                     Math.min(intrinsic.desiredMm(), 45));
@@ -547,7 +584,7 @@ public final class ReportContentProfile {
             desired = Math.max(desired, aggregateWidth(
                     map(column.get("footerExpression")), scopes,
                     format, type, columnPadding, maskedFieldKeys,
-                    variables));
+                    variables, fontPt));
         }
         if (column.get("groupFooterExpression") != null) {
             List<List<Map<String, Object>>> scopes =
@@ -561,7 +598,7 @@ public final class ReportContentProfile {
             desired = Math.max(desired, aggregateWidth(
                     map(column.get("groupFooterExpression")), scopes,
                     format, type, columnPadding, maskedFieldKeys,
-                    variables));
+                    variables, fontPt));
         }
         // Footer aggregates above may widen desired past the
         // intrinsic profile; the floor follows the final desired
@@ -624,7 +661,8 @@ public final class ReportContentProfile {
             Map<String, Object> expression,
             List<List<Map<String, Object>>> scopes, String format,
             String type, double paddingMm, Set<String> masked,
-            Map<String, Map<String, Object>> variables) {
+            Map<String, Map<String, Object>> variables,
+            double fontPt) {
         double desired = 0;
         for (List<Map<String, Object>> scope : scopes) {
             Object value = evaluateAggregate(expression, scope,
@@ -632,7 +670,7 @@ public final class ReportContentProfile {
             String text = formatValue(value, format, type);
             if (text != null) {
                 desired = Math.max(desired, ReportTextMetrics
-                        .widthMm(text, true, FONT_PT) + paddingMm);
+                        .widthMm(text, true, fontPt) + paddingMm);
             }
         }
         return desired;

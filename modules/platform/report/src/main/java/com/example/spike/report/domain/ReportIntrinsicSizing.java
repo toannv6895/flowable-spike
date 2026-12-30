@@ -174,8 +174,20 @@ public final class ReportIntrinsicSizing {
             List<String> formattedValues, String headerLabel,
             boolean boldHeader, double fontPt, double paddingMm,
             boolean oneLine) {
-        Intrinsic header = measure(headerLabel, boldHeader, fontPt,
-                paddingMm, false);
+        return profileColumn(formattedValues, headerLabel,
+                boldHeader, fontPt, fontPt, paddingMm, oneLine);
+    }
+
+    /** DEV-C: header may print larger than body cells (table
+     *  style fontSizePt/headerFontSizePt); measuring the header
+     *  at the 9pt default while print uses 10-11pt funded a
+     *  one-line header that wrapped mid-token in the PDF. */
+    public static ColumnIntrinsic profileColumn(
+            List<String> formattedValues, String headerLabel,
+            boolean boldHeader, double fontPt, double headerFontPt,
+            double paddingMm, boolean oneLine) {
+        Intrinsic header = measure(headerLabel, boldHeader,
+                headerFontPt, paddingMm, false);
         List<Double> maxWidths = new ArrayList<>();
         double minContent = header.minContentMm();
         double maxContent = header.maxContentMm();
@@ -223,11 +235,14 @@ public final class ReportIntrinsicSizing {
                 : Math.max(MIN_FLOOR_MM,
                         Math.min(MAX_FLOOR_MM,
                                 Math.min(minContent, desired)));
+        // DEV-C: header widths ceil to 0.1mm: rounding down
+        // funded an exact-fit header 0.04mm short and print
+        // wrapped it (Thanh tien 23.5mm, headerLines=2).
         return new ColumnIntrinsic(round1(minContent),
                 round1(maxContent), round1(p95), round1(floor),
-                round1(desired), oneLine,
-                round1(headerDesired),
-                round1(header.minContentMm() + HEADER_SAFETY_MM));
+                ceil1(desired), oneLine,
+                ceil1(headerDesired),
+                ceil1(header.minContentMm() + HEADER_SAFETY_MM));
     }
 
     /** Sum of column floors: when this exceeds the usable width
@@ -243,6 +258,10 @@ public final class ReportIntrinsicSizing {
             }
         }
         return round1(total);
+    }
+
+    private static double ceil1(double value) {
+        return Math.ceil(value * 10.0) / 10.0;
     }
 
     private static double round1(double value) {

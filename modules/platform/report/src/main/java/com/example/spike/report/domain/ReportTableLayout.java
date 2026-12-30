@@ -93,8 +93,16 @@ public final class ReportTableLayout {
         Map<String, Object> table = map(tableElement.get("table"));
         boolean authoredMode = "AUTHORED".equals(
                 str(table.get("widthMode")));
+        // DEV-C: AUTHORED geometry stands for content/money,
+        // but a feasible one-line header is still funded from
+        // donor surplus (desired' = max(header, authored), so
+        // no column releases below authored and money never
+        // redistributes). Typed widths from the wizard stamp
+        // AUTHORED, so without this every builder table kept
+        // wrapping headers mid-token (G2 06/07).
         Map<String, ReportContentProfile.ColumnContent> solveContent =
-                authoredMode ? Map.of() : content;
+                authoredMode ? headerOnlyContent(table, content)
+                        : content;
         double usableMm = usableOverrideMm > 0 ? usableOverrideMm
                 : lengthMm(map(tableElement.get("width")));
         double cellPaddingMm = cellPaddingMm(table);
@@ -278,7 +286,7 @@ public final class ReportTableLayout {
                 usableMm,
                 Math.max(0, landscapeUsableMm - rowNumberMm),
                 specs, groups, policy, quantumMm, cellPaddingMm,
-                authoredMode);
+                authoredMode, headerFontPt(table));
         // Intrinsic floor diagnostic (slice E totalFloorMm, wired
         // by integrator): when the measured min-content floors
         // alone exceed the usable width, print must scale/wrap
@@ -561,6 +569,58 @@ public final class ReportTableLayout {
 
     /** Total horizontal cell padding (mm) from table style; the
      *  compiler prints exactly this, the solver estimates with it. */
+    private static Map<String, ReportContentProfile.ColumnContent>
+            headerOnlyContent(Map<String, Object> table,
+                    Map<String, ReportContentProfile.ColumnContent>
+                            content) {
+        if (content == null || content.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, ReportContentProfile.ColumnContent> out =
+                new LinkedHashMap<>();
+        for (Map<String, Object> column : list(table.get("columns"))) {
+            String key = str(column.get("key"));
+            ReportContentProfile.ColumnContent c = content.get(key);
+            if (c == null) {
+                continue;
+            }
+            double authored = column.get("preferredWidth") != null
+                    ? lengthMm(map(column.get("preferredWidth")))
+                    : lengthMm(map(column.get("width")));
+            double desired = Math.max(authored,
+                    Math.min(c.headerMm(), 45));
+            out.put(key, new ReportContentProfile.ColumnContent(
+                    desired, Math.min(c.floorMm(), authored),
+                    c.numeric(), c.headerMm(), c.headerFloorMm()));
+        }
+        return out;
+    }
+
+    /** DEV-C: header print size from table style (headerFontSizePt
+     *  else fontSizePt else the 9pt default), clamped like the
+     *  compiler's cell font. */
+    public static double headerFontPt(Map<String, Object> table) {
+        Map<String, Object> style = map(table.get("style"));
+        double font = ReportFlowLayout.DEFAULT_TABLE_FONT_PT;
+        for (String key : List.of("headerFontSizePt", "fontSizePt")) {
+            if (style.get(key) instanceof Number n
+                    && Double.isFinite(n.doubleValue())) {
+                font = Math.max(6, Math.min(24, n.doubleValue()));
+                break;
+            }
+        }
+        for (Map<String, Object> column : list(table.get("columns"))) {
+            Object raw = cellDef(column, "headerCell")
+                    .get("fontSizePt");
+            if (raw instanceof Number n
+                    && Double.isFinite(n.doubleValue())) {
+                font = Math.max(font,
+                        Math.max(6, Math.min(24, n.doubleValue())));
+            }
+        }
+        return font;
+    }
+
     public static double cellPaddingMm(Map<String, Object> table) {
         Map<String, Object> style = map(table.get("style"));
         Object raw = style.get("cellPaddingPt");

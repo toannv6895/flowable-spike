@@ -1,0 +1,160 @@
+package com.example.spike.report;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.Test;
+
+import com.example.spike.report.domain.ReportContentProfile;
+import com.example.spike.report.domain.ReportTableLayout;
+
+/** DEV-C 2026-12-30: G2 case07 header wrap (SL theo chung tu
+ *  22mm authored, cell font 10pt) must fund a one-line header
+ *  from donor columns instead of wrapping mid-token in print. */
+class ReportFg2DevCHeaderTest {
+
+    private static Map<String, Object> mm(double v) {
+        return Map.of("value", v, "unit", "mm");
+    }
+
+    private static Map<String, Object> def(String[][] spec) {
+        List<Map<String, Object>> fields = new ArrayList<>();
+        List<Map<String, Object>> columns = new ArrayList<>();
+        for (String[] s : spec) {
+            fields.add(Map.of("key", s[0], "label", s[1], "type", s[3]));
+            Map<String, Object> col = new LinkedHashMap<>();
+            col.put("key", s[0]);
+            col.put("label", s[1]);
+            col.put("width", mm(Double.parseDouble(s[2])));
+            col.put("expression", Map.of("kind", "FIELD", "ref", s[0]));
+            columns.add(col);
+        }
+        Map<String, Object> table = new LinkedHashMap<>();
+        table.put("repeatHeader", true);
+        table.put("columns", columns);
+        table.put("style", Map.of("fontSizePt", 10,
+                "cellPaddingPt", 2));
+        Map<String, Object> element = new LinkedHashMap<>();
+        element.put("key", "t");
+        element.put("type", "TABLE");
+        element.put("x", mm(0));
+        element.put("y", mm(0));
+        element.put("width", mm(186));
+        element.put("height", mm(60));
+        element.put("table", table);
+        Map<String, Object> def = new LinkedHashMap<>();
+        def.put("key", "fg2devc07");
+        def.put("dataset", Map.of("fields", fields));
+        def.put("bands", List.of(Map.of("type", "DETAIL",
+                "elements", List.of(element))));
+        return def;
+    }
+
+    @Test
+    void case07HeaderFundsOneLine() {
+        Map<String, Object> def = def(new String[][] {
+            {"stt", "STT", "18", "NUMBER"},
+            {"ten", "Tên, nhãn hiệu, quy cách, phẩm chất vật tư, dụng cụ sản phẩm, hàng hóa", "52", "STRING"},
+            {"maso", "Mã số", "16", "STRING"},
+            {"dvt", "ĐVT", "14", "STRING"},
+            {"theo", "SL theo chứng từ", "22", "NUMBER"},
+            {"thuc", "SL thực nhập", "22", "NUMBER"},
+            {"dongia", "Đơn giá", "20", "MONEY"},
+            {"thanhtien", "Thành tiền", "22", "MONEY"}});
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (int i = 0; i < 10; i++) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("stt", i + 1);
+            row.put("ten", "Vật tư mẫu số " + (i + 1));
+            row.put("maso", "VT-00" + i);
+            row.put("dvt", "cái");
+            row.put("theo", 100);
+            row.put("thuc", 98);
+            row.put("dongia", 150000);
+            row.put("thanhtien", 14700000);
+            rows.add(row);
+        }
+        Map<String, ReportContentProfile.ColumnContent> profile =
+                ReportContentProfile.profile(def, rows, java.util.Set.of())
+                        .getOrDefault("t", Map.of());
+        profile.forEach((k, v) -> System.out.println("PROFILE " + k
+                + " desired=" + v.desiredMm() + " floor=" + v.floorMm()
+                + " header=" + v.headerMm()
+                + " headerFloor=" + v.headerFloorMm()
+                + " numeric=" + v.numeric()));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> element = (Map<String, Object>) ((List<?>)
+                ((Map<?, ?>) ((List<?>) def.get("bands")).get(0))
+                        .get("elements")).get(0);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> fields = (List<Map<String, Object>>)
+                ((Map<String, Object>) def.get("dataset")).get("fields");
+        ReportTableLayout.Parsed parsed = ReportTableLayout.parse(
+                element, fields, 273, 0, 0, profile);
+        parsed.result().leaves().forEach(leaf -> System.out.println(
+                "LEAF " + leaf.key() + " w=" + leaf.widthMm()
+                + " headerLines=" + leaf.headerLines()));
+        System.out.println("DIAG " + parsed.result().diagnostics());
+        var theo = parsed.result().leaves().stream()
+                .filter(l -> l.key().equals("theo")).findFirst()
+                .orElseThrow();
+        assertEquals(1, theo.headerLines(),
+                "SL theo chung tu one line, w=" + theo.widthMm());
+        for (String key : List.of("thuc", "dongia", "thanhtien")) {
+            var leaf = parsed.result().leaves().stream()
+                    .filter(l -> l.key().equals(key)).findFirst()
+                    .orElseThrow();
+            assertEquals(1, leaf.headerLines(),
+                    key + " header one line, w=" + leaf.widthMm());
+        }
+    }
+
+    @Test
+    void case06TextHeadersFundOneLine() {
+        Map<String, Object> def = def(new String[][] {
+            {"thoigian", "Thời gian", "34", "DATETIME"},
+            {"mahd", "Mã hóa đơn", "28", "STRING"},
+            {"khach", "Khách hàng", "34", "STRING"},
+            {"doanhthu", "Doanh thu", "32", "MONEY"},
+            {"giatritra", "Giá trị trả", "26", "MONEY"},
+            {"thuan", "Doanh thu thuần", "32", "MONEY"}});
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (int i = 0; i < 10; i++) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("thoigian", "05/10/2025 22:33");
+            row.put("mahd", "HD-20251005-00" + i);
+            row.put("khach", "Khách hàng mẫu " + i);
+            row.put("doanhthu", 1605000);
+            row.put("giatritra", 100000);
+            row.put("thuan", 1505000);
+            rows.add(row);
+        }
+        Map<String, ReportContentProfile.ColumnContent> profile =
+                ReportContentProfile.profile(def, rows, java.util.Set.of())
+                        .getOrDefault("t", Map.of());
+        profile.forEach((k, v) -> System.out.println("C06 PROFILE "
+                + k + " desired=" + v.desiredMm()
+                + " header=" + v.headerMm()));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> element = (Map<String, Object>) ((List<?>)
+                ((Map<?, ?>) ((List<?>) def.get("bands")).get(0))
+                        .get("elements")).get(0);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> fields = (List<Map<String, Object>>)
+                ((Map<String, Object>) def.get("dataset")).get("fields");
+        ReportTableLayout.Parsed parsed = ReportTableLayout.parse(
+                element, fields, 273, 0, 0, profile);
+        parsed.result().leaves().forEach(leaf -> System.out.println(
+                "C06 LEAF " + leaf.key() + " w=" + leaf.widthMm()
+                + " headerLines=" + leaf.headerLines()));
+        for (var leaf : parsed.result().leaves()) {
+            assertEquals(1, leaf.headerLines(),
+                    leaf.key() + " header one line w="
+                            + leaf.widthMm());
+        }
+    }
+}
