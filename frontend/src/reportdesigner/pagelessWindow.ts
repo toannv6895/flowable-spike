@@ -3,7 +3,8 @@ import { liveArray, modelT } from "./messages/modelT";
 import { modelMessages } from "./messages/modelMessages";
 import type { DatasetField, Expression } from "./reportTypes";
 import { aggregateDecimal, formatDecimalPattern } from "./decimal";
-import { evalRowValue } from "./columnLayout";
+import { evalRowValue, reportDateParts,
+  DEFAULT_REPORT_TIMEZONE } from "./columnLayout";
 
 /** Pure windowing/filter/footer math for the pageless (continuous scroll)
  * viewer. Kept free of React/DOM so the large-data behaviour (bounded DOM
@@ -237,6 +238,7 @@ export function formatPagelessCell(
   value: unknown,
   masked = false,
   locale = intlLocale(),
+  timezone = DEFAULT_REPORT_TIMEZONE,
 ): string {
   if (masked) return "•••";
   if (value == null || value === "") return "—";
@@ -246,18 +248,13 @@ export function formatPagelessCell(
       return formatDecimalLocale(value, locale);
     case "DATE":
     case "DATETIME": {
-      const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/
-        .exec(String(value));
-      if (!m) return String(value);
-      const date = new Date(Date.UTC(
-        Number(m[1]), Number(m[2]) - 1, Number(m[3]),
-        Number(m[4] ?? 0), Number(m[5] ?? 0)));
-      const day = new Intl.DateTimeFormat(locale, {
-        day: "2-digit", month: "2-digit", year: "numeric",
-        timeZone: "UTC",
-      }).format(date);
+      const parts = reportDateParts(value, timezone);
+      if (!parts) return String(value);
+      const day = locale.startsWith("en")
+        ? `${parts.mo}/${parts.d}/${parts.y}`
+        : `${parts.d}/${parts.mo}/${parts.y}`;
       return field?.type === "DATETIME"
-        ? day + " " + m[4] + ":" + m[5] : day;
+        ? day + " " + parts.h + ":" + parts.mi : day;
     }
     case "BOOLEAN": {
       const yes = value === true || value === "true";

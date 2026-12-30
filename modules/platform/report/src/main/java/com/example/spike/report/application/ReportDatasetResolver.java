@@ -2429,6 +2429,12 @@ public final class ReportDatasetResolver {
     }
 
     private Object coerce(DatasetField field, Object value) {
+        return coerce(field, value,
+                com.example.spike.report.domain.ReportMath.DEFAULT_ZONE);
+    }
+
+    private Object coerce(DatasetField field, Object value,
+            java.time.ZoneId zone) {
         if (value == null) {
             return null;
         }
@@ -2451,15 +2457,18 @@ public final class ReportDatasetResolver {
                         ReportParameters.decimalValue(field.key(), value);
                 case "BOOLEAN" ->
                         ReportParameters.booleanValue(field.key(), value);
+                // robert4: an Instant is a point in time; the
+                // report zone decides its wall date/time. The
+                // old UTC naive conversion printed 7h early in
+                // Asia/Ho_Chi_Minh and the wrong date at midnight.
                 case "DATE" -> value instanceof Instant instant
-                        ? LocalDateTime.ofInstant(instant,
-                                ZoneOffset.UTC).toLocalDate()
-                        : ReportParameters.dateValue(field.key(), value);
+                        ? LocalDateTime.ofInstant(instant, zone)
+                                .toLocalDate()
+                        : ReportParameters.dateValue(field.key(), value, zone);
                 case "DATETIME" -> value instanceof Instant instant
-                        ? LocalDateTime.ofInstant(instant,
-                                ZoneOffset.UTC)
+                        ? LocalDateTime.ofInstant(instant, zone)
                         : ReportParameters.dateTimeValue(
-                                field.key(), value);
+                                field.key(), value, zone);
                 default -> throw new Refused("Kiểu trường không hỗ"
                         + " trợ: " + field.type());
             };

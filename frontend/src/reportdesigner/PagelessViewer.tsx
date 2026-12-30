@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   cellClassOf, contentProfileFromRows, evalRowValue, fitFontSizePt,
   formatCellValue, groupRowCells, layoutPercents, measureTextMm,
+  reportDateParts,
   solveTableLayout,
 } from "./columnLayout";
 import { Input } from "antd";
@@ -370,7 +371,7 @@ export default function PagelessViewer({ value, parameters = {},
       return "•••";
     }
     return sanitizeDisplayText(formatCellValue(format, field,
-      feedState.rows[rowIndex]?.[field.key]));
+      feedState.rows[rowIndex]?.[field.key], value.timezone));
   };
 
   const toggleSort = (fieldKey: string) => {
@@ -501,14 +502,11 @@ export default function PagelessViewer({ value, parameters = {},
             return args.find((v) => v != null && v !== "");
           case "FORMAT_DATE": {
             if (inner == null || inner === "") return undefined;
-            const m = String(inner).match(
-              /^(\d{4})-(\d{2})-(\d{2})/);
-            if (!m) return String(inner);
-            return new Intl.DateTimeFormat(intlLocale(locale), {
-              day: "2-digit", month: "2-digit", year: "numeric",
-              timeZone: "UTC",
-            }).format(new Date(Date.UTC(
-              Number(m[1]), Number(m[2]) - 1, Number(m[3]))));
+            const parts = reportDateParts(inner, value.timezone);
+            if (!parts) return String(inner);
+            return intlLocale(locale).startsWith("en")
+              ? `${parts.mo}/${parts.d}/${parts.y}`
+              : `${parts.d}/${parts.mo}/${parts.y}`;
           }
           case "FORMAT_NUMBER": {
             const n = Number(inner);
