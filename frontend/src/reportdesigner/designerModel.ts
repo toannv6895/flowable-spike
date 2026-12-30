@@ -912,7 +912,7 @@ export function addElement(
           : "SUMMARY") as ReportBand["type"],
         height: mm(12), elements: [],
       }] });
-  return mapBand(withBand, placedBandKey, (b) => {
+  const placedDef = mapBand(withBand, placedBandKey, (b) => {
     // Shelf-pack beside existing content before stacking below
     // it (Q3-05): palette clicks author at (0,0), and always
     // stacking below grew SUMMARY past the page (509mm in QA
@@ -971,6 +971,40 @@ export function addElement(
       elements: [...b.elements, placed],
     };
   });
+  return fillTocAnchors(placedDef);
+}
+
+/** TOC default entries (Tổng quan/Chi tiết/Tổng kết) anchor to
+ *  the first element of TITLE/DETAIL/SUMMARY. When the TOC tile
+ *  is added before those bands have content the anchor is empty
+ *  forever and no page number prints (paired C6); fill missing
+ *  anchors as soon as each band gains its first element. Only
+ *  the three default slots are auto-filled, authored anchors
+ *  and extra entries are untouched. */
+export function fillTocAnchors(
+  def: ReportDefinition,
+): ReportDefinition {
+  const bandTypes = ["TITLE", "DETAIL", "SUMMARY"] as const;
+  const anchorOf = (type: string) => def.bands
+    .find((band) => band.type === type)
+    ?.elements.find((e) => e.type !== "TOC"
+      && e.type !== "PAGE_BREAK")?.key;
+  let changed = false;
+  const bands = def.bands.map((band) => ({
+    ...band,
+    elements: band.elements.map((element) => {
+      if (element.type !== "TOC" || !element.toc) return element;
+      const entries = (element.toc.entries ?? []).map((entry, i) => {
+        if (entry.anchorKey || i >= bandTypes.length) return entry;
+        const anchorKey = anchorOf(bandTypes[i]);
+        if (!anchorKey || anchorKey === element.key) return entry;
+        changed = true;
+        return { ...entry, anchorKey };
+      });
+      return { ...element, toc: { ...element.toc, entries } };
+    }),
+  }));
+  return changed ? { ...def, bands } : def;
 }
 
 /** Placeholder shown until the user uploads a logo or binds an
@@ -3909,12 +3943,10 @@ export function validateLocal(
       }
     }
   }
+  // Literal-only (static text/logo/codes) needs no source and
+  // is not an issue at all: a permanent warning made every
+  // static report show "1 vấn đề" (paired C5).
   const literalOnly = isLiteralOnlyReport(def);
-  if (literalOnly) {
-    issues.push({ code: "DATASET_LITERAL_ONLY", severity: "warning",
-      message: modelT("reportDesigner.validateLiteralOnly"),
-      property: "dataset" });
-  }
   // C7 S3: font 14 + padding blew a 45-row table to 9 pages
   // with no warning. Warn (never block) from 13pt up.
   for (const band of def.bands) {

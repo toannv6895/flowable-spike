@@ -560,8 +560,13 @@
   border: 1px solid var(--ds-border-subtle);
   border-radius: var(--ds-radius); background: var(--ds-surface-2);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-size: 12px;
+  font-size: 12px; font: inherit; text-align: left; cursor: pointer;
 }
+.rd-expr-chip:hover:not(:disabled) { border-color: var(--ds-primary); }
+.rd-expr-chip:focus-visible {
+  outline: 2px solid var(--ds-primary); outline-offset: 1px;
+}
+.rd-expr-chip:disabled { cursor: default; opacity: .6; }
 .rd-expr-chip.empty { color: var(--ds-text-muted); }
 .rd-fx-btn { width: 32px; flex: none; color: var(--ds-primary); }
 

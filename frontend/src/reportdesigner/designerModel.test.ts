@@ -184,10 +184,10 @@ describe("designerModel", () => {
     };
     const issues = validateLocal(addElement(def, "title", wide));
     expect(issues.map((i) => i.code)).toContain("ELEMENT_OVERFLOW");
-    // Literal-only (text only, no field): no hard dataset
-    // error, just the static-content notice.
-    expect(issues.map((i) => i.code)).not.toContain("DATASET_SOURCE");
-    expect(issues.map((i) => i.code)).toContain("DATASET_LITERAL_ONLY");
+    // Literal-only (text only, no field): no dataset issue
+    // at all (paired C5: static report showed 1 vấn đề).
+    expect(issues.filter((i) => i.code.startsWith("DATASET_")))
+      .toEqual([]);
     const overflow = issues.find((i) => i.code === "ELEMENT_OVERFLOW");
     expect(overflow?.bandKey).toBe("title");
     expect(overflow?.elementKey).toBe(wide.key);

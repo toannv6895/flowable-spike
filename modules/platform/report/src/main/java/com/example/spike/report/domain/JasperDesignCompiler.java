@@ -1576,18 +1576,58 @@ public final class JasperDesignCompiler {
         // Composes with the conditional-style wrapper above:
         // both mutate the emitted element before the sink.
         Map<String, Object> bookmark = map(element.get("bookmark"));
+        if ((bookmark == null || str(bookmark.get("anchor")) == null)
+                && str(element.get("key")) != null) {
+            // TOC outline: anchored element carries the entry
+            // label as PDF bookmark/anchor (Bold TOC 1/2/3 +
+            // document map). Authored bookmark wins above.
+            Map<String, Object> tocEntry = tocBookmarks(
+                    ctx.definition()).get(str(element.get("key")));
+            if (tocEntry != null
+                    && str(tocEntry.get("label")) != null) {
+                bookmark = Map.of("anchor",
+                        str(tocEntry.get("label")),
+                        "level", tocEntry.get("level") instanceof Number
+                                ? tocEntry.get("level") : 1);
+            }
+        }
         if (bookmark != null && str(bookmark.get("anchor")) != null) {
             java.util.function.Consumer<JRDesignElement> inner = group;
+            Map<String, Object> bookmarkFinal = bookmark;
+            boolean[] bookmarkPlaced = {false};
             group = emitted -> {
-                int level = bookmark.get("level") instanceof Number n
+                int level = bookmarkFinal.get("level") instanceof Number n
                         ? Math.max(1, Math.min(3, n.intValue())) : 1;
                 // Jasper 7: bookmark/anchor live on text fields.
-                if (emitted instanceof JRDesignTextField text) {
+                if (emitted instanceof JRDesignTextField text
+                        && !bookmarkPlaced[0]) {
                     text.setBookmarkLevel(level);
                     text.setAnchorNameExpression(expression(
-                            literal(str(bookmark.get("anchor")))));
+                            literal(str(bookmarkFinal.get("anchor")))));
+                    bookmarkPlaced[0] = true;
                 }
                 inner.accept(emitted);
+                if (!bookmarkPlaced[0]) {
+                    // Native table/chart component cannot carry a
+                    // bookmark: a 1pt white label at the element
+                    // origin carries outline + anchor instead.
+                    JRDesignTextField mark = new JRDesignTextField();
+                    mark.setExpression(expression(literal(
+                            str(bookmarkFinal.get("anchor")))));
+                    mark.setX(emitted.getX());
+                    mark.setY(emitted.getY());
+                    mark.setWidth(1);
+                    mark.setHeight(1);
+                    mark.setFontSize(1f);
+                    mark.setForecolor(Color.WHITE);
+                    mark.setBookmarkLevel(level);
+                    mark.setAnchorNameExpression(expression(
+                            literal(str(bookmarkFinal.get("anchor")))));
+                    mark.setKey("toc-bookmark:"
+                            + str(element.get("key")));
+                    inner.accept(mark);
+                    bookmarkPlaced[0] = true;
+                }
             };
         }
         // Element rotation (lane D): 90/270 lower to the native
@@ -1916,12 +1956,15 @@ public final class JasperDesignCompiler {
                         / Math.max(1, entries.size()));
                 int lineY = y;
                 String tocParam = "__toc_" + str(element.get("key"));
-                for (Map<String, Object> entry : entries) {
+                for (int entryIndex = 0; entryIndex < entries.size();
+                        entryIndex++) {
+                    Map<String, Object> entry = entries.get(entryIndex);
                     int level = entry.get("level") instanceof Number n
                             ? Math.max(1, Math.min(3, n.intValue())) : 1;
                     String label = str(entry.get("label")) == null
                             ? "" : str(entry.get("label"));
-                    String anchor = str(entry.get("anchorKey"));
+                    String anchor = tocAnchorKey(ctx.definition(),
+                            entry, entryIndex);
                     JRDesignTextField line;
                     if (anchor == null) {
                         line = stretchText(label,
@@ -1943,6 +1986,13 @@ public final class JasperDesignCompiler {
                                 lineHeight, style, null, null,
                                 element);
                         line.setBold(level == 1);
+                        // Clickable TOC: local anchor named by
+                        // the entry label, set as bookmark on
+                        // the anchored element (see wrapper).
+                        line.setHyperlinkType(
+                                HyperlinkTypeEnum.LOCAL_ANCHOR);
+                        line.setHyperlinkAnchorExpression(
+                                expression(literal(label)));
                     }
                     group.accept(line);
                     lineY += lineHeight;
@@ -5134,6 +5184,63 @@ public final class JasperDesignCompiler {
                 collectElements(children, out);
             }
         }
+    }
+
+    /**
+     * Anchor key for one TOC entry. Authored anchorKey wins;
+     * the three default entries (overview/detail/summary) fall
+     * back to the first element of TITLE/DETAIL/SUMMARY so a
+     * TOC tile added before those bands had content still
+     * prints real page numbers (paired C6: panel showed
+     * "Không mốc" for every entry, PDF had no numbers).
+     */
+    public static String tocAnchorKey(Map<String, Object> definition,
+                                      Map<String, Object> entry,
+                                      int index) {
+        String authored = str(entry.get("anchorKey"));
+        if (authored != null && !authored.isBlank()) {
+            return authored;
+        }
+        String[] bandTypes = {"TITLE", "DETAIL", "SUMMARY"};
+        if (index < 0 || index >= bandTypes.length) {
+            return null;
+        }
+        for (Map<String, Object> band : list(definition.get("bands"))) {
+            if (!bandTypes[index].equals(str(band.get("type")))) {
+                continue;
+            }
+            for (Map<String, Object> element
+                    : list(band.get("elements"))) {
+                String type = str(element.get("type"));
+                if (!"TOC".equals(type) && !"PAGE_BREAK".equals(type)
+                        && str(element.get("key")) != null) {
+                    return str(element.get("key"));
+                }
+            }
+        }
+        return null;
+    }
+
+    /** TOC entries keyed by anchored element key: label+level
+     *  for the PDF outline (bookmark) on the anchored element. */
+    public static Map<String, Map<String, Object>> tocBookmarks(
+            Map<String, Object> definition) {
+        Map<String, Map<String, Object>> out = new LinkedHashMap<>();
+        for (Map<String, Object> element : allElements(definition)) {
+            if (!"TOC".equals(str(element.get("type")))) {
+                continue;
+            }
+            List<Map<String, Object>> entries =
+                    list(map(element.get("toc")).get("entries"));
+            for (int i = 0; i < entries.size(); i++) {
+                String anchor = tocAnchorKey(definition,
+                        entries.get(i), i);
+                if (anchor != null) {
+                    out.putIfAbsent(anchor, entries.get(i));
+                }
+            }
+        }
+        return out;
     }
 
     /** Background watermark band (page.watermark / forced sample mark). */

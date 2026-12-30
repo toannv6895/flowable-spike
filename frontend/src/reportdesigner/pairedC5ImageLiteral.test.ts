@@ -116,8 +116,8 @@ describe("paired C5 literal-only", () => {
     const issues = validateLocal(def);
     expect(issues.filter((i) => i.severity === "error"))
       .toEqual([]);
-    expect(issues.some(
-      (i) => i.code === "DATASET_LITERAL_ONLY")).toBe(true);
+    expect(issues.filter(
+      (i) => i.code.startsWith("DATASET_"))).toEqual([]);
   });
 
   it("field element brings back the dataset hard errors", () => {
