@@ -849,6 +849,39 @@ class ReportNativeTableTest {
         assertTrue(all.contains("350.000"), all);
     }
 
+    /** FG5-F C2/FG3 seeded: wizard grand total without an
+     *  authored footerLabel printed the number alone while
+     *  canvas/Pageless promised TỔNG CỘNG. Absent label now
+     *  defaults on both engines; group label stays absent. */
+    @Test
+    @SuppressWarnings("unchecked")
+    void absentFooterLabelDefaultsGrandTotalLabel()
+            throws Exception {
+        for (Map<String, Object> def : List.of(columnGroupDef(),
+                nativeOf(columnGroupDef()))) {
+            for (Map<String, Object> band
+                    : (List<Map<String, Object>>) def.get("bands")) {
+                for (Map<String, Object> element
+                        : (List<Map<String, Object>>) band
+                                .get("elements")) {
+                    if ("TABLE".equals(element.get("type"))) {
+                        ((Map<String, Object>) element
+                                .get("table"))
+                                .remove("footerLabel");
+                    }
+                }
+            }
+            assertValid(def);
+            List<Map<String, Object>> rows = List.of(
+                    row("Khách 1", "Máy in", "MI-01", "2",
+                            "300000", null));
+            String all = allText(renderer.fill(def, rows,
+                    Map.of()));
+            assertTrue(all.contains("TỔNG CỘNG"), all);
+            assertTrue(all.contains("300.000"), all);
+        }
+    }
+
     @Test
     void plChartAndTableNoOverlap() throws Exception {
         List<Map<String, Object>> rows = masterRows(4, 5);

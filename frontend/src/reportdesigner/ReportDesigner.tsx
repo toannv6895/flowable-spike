@@ -1814,7 +1814,8 @@ export default function ReportDesigner({
                       textAlign: (footerLabel?.align ?? "LEFT")
                         .toLowerCase() as "left" | "center" | "right",
                     }}>
-                    {footerLabel?.text}
+                    {footerLabel?.text
+                      ?? t('reportDesigner.grandTotalLabel')}
                     {element.table?.footerMode === "PAGE" && (
                       <span className="rd-footer-repeat">
                         {t("reportTable.footerPage")}

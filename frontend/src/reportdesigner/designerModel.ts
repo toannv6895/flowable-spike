@@ -822,8 +822,15 @@ export function footerLabelSpan(
   groupFooter = false,
   columnGroups?: ColumnGroup[],
 ): number {
-  if (!label?.text?.trim() || columns.length === 0) return 0;
-  if (label.colSpan != null) {
+  if (columns.length === 0) return 0;
+  // Absent grand label defaults (canvas/Pageless promise
+  // TỔNG CỘNG; server prints the same default). A present
+  // but blank label is an explicit opt-out; group subtotal
+  // has no default.
+  if (label == null) {
+    if (groupFooter) return 0;
+  } else if (!label.text?.trim()) return 0;
+  if (label?.colSpan != null) {
     return Math.max(1, Math.min(columns.length,
       Math.floor(label.colSpan)));
   }

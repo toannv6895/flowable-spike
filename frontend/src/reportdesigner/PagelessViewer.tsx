@@ -2083,7 +2083,8 @@ export default function PagelessViewer({ value, parameters = {},
                         ? `${table.rows.footer.minHeightMm}mm`
                         : undefined,
                     }}>
-                    {footerLabel?.text}
+                    {footerLabel?.text
+                      ?? t('reportPanels.pagelessGrandTotal')}
                   </td>
                 ) : showStt && <td aria-hidden />}
                 {leaves.slice(footerSpan).map((leaf, leafIdx) => {

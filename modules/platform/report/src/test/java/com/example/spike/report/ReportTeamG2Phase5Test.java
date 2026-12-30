@@ -106,8 +106,22 @@ class ReportTeamG2Phase5Test {
                 LEAVES, BY_KEY,
                 Map.of("text", "Cộng", "colSpan", 1),
                 "footerExpression"));
-        assertEquals(0, JasperDesignCompiler.footerLabelSpan(
+        // Absent grand label defaults (FG5-F C2/FG3);
+        // absent group label and blank text stay 0.
+        assertEquals(3, JasperDesignCompiler.footerLabelSpan(
                 LEAVES, BY_KEY, null, "footerExpression"));
+        assertEquals(0, JasperDesignCompiler.footerLabelSpan(
+                LEAVES, BY_KEY, null,
+                "groupFooterExpression"));
+        assertEquals(0, JasperDesignCompiler.footerLabelSpan(
+                LEAVES, BY_KEY, Map.of("text", "  "),
+                "footerExpression"));
+        assertEquals("TỔNG CỘNG",
+                JasperDesignCompiler.defaultGrandTotalLabel(
+                        Map.of("locale", "vi-VN")));
+        assertEquals("Grand total",
+                JasperDesignCompiler.defaultGrandTotalLabel(
+                        Map.of("locale", "en-US")));
         assertEquals(4, JasperDesignCompiler.footerLabelSpan(
                 LEAVES, BY_KEY, Map.of("text", "Cộng"),
                 "groupFooterExpression"));

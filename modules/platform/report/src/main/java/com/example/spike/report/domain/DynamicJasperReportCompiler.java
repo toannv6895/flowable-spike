@@ -845,7 +845,9 @@ public final class DynamicJasperReportCompiler {
         FooterRowGeometry grand = footerRowGeometry(table,
                 tableElement, parsed, columns, columnByKey,
                 "footerLabel", "footerExpression", "footer",
-                null, null, false);
+                null, null, false,
+                JasperDesignCompiler.defaultGrandTotalLabel(
+                        definition));
         List<Map<String, Object>> groups =
                 list(definition.get("groups"));
         Map<String, GroupFooterGeometry> groupGeometries =
@@ -861,7 +863,7 @@ public final class DynamicJasperReportCompiler {
                     tableElement, parsed, columns, columnByKey,
                     "groupFooterLabel", "groupFooterExpression",
                     "groupFooter", str(group.get("key")), profile,
-                    groups.size() > 1);
+                    groups.size() > 1, null);
             if (suppress) {
                 row = new FooterRowGeometry(0, row.labelColumns(),
                         row.labelAlign(), row.valueColumns(),
@@ -882,6 +884,11 @@ public final class DynamicJasperReportCompiler {
         }
         String grandLabel = hasGrand && grand.hasLabel()
                 ? str(map(table.get("footerLabel")).get("text"))
+                        == null
+                        ? JasperDesignCompiler
+                                .defaultGrandTotalLabel(definition)
+                        : str(map(table.get("footerLabel"))
+                                .get("text"))
                 : null;
         return new FooterGeometry(List.copyOf(columns), totalWidth,
                 spacing, Map.copyOf(groupGeometries), grand,
@@ -898,7 +905,7 @@ public final class DynamicJasperReportCompiler {
             String labelKey, String expressionKey, String role,
             String groupKey,
             Map<String, ReportContentProfile.ColumnContent> profile,
-            boolean multiLevel) {
+            boolean multiLevel, String defaultLabel) {
         int offset = rowNumberEnabled(table) ? 1 : 0;
         Set<Integer> values = new LinkedHashSet<>();
         List<ReportColumnLayout.Leaf> leaves =
@@ -913,9 +920,21 @@ public final class DynamicJasperReportCompiler {
         }
         Map<String, Object> labelMap = map(table.get(labelKey));
         String labelText = str(labelMap.get("text"));
+        // Absent grand label defaults like the native/flatten
+        // compilers (FG5-F C2/FG3); present-but-blank opts out.
+        boolean defaulted = labelText == null
+                && labelMap.isEmpty() && defaultLabel != null
+                && !values.isEmpty();
+        if (defaulted) {
+            labelText = defaultLabel;
+        }
         int span = labelMap.get("colSpan") instanceof Number n
                 ? Math.max(0, Math.min(leaves.size(), n.intValue()))
-                : labelText == null ? 0 : 1;
+                : labelText == null ? 0
+                : defaulted ? values.stream()
+                        .mapToInt(v -> v - offset).min()
+                        .orElse(0)
+                : 1;
         if (!values.isEmpty()) {
             int firstValueLeaf = values.stream()
                     .mapToInt(v -> v - offset).min().orElse(0);
@@ -1191,7 +1210,9 @@ public final class DynamicJasperReportCompiler {
             return;
         }
         Map<String, Object> labelMap = map(table.get("footerLabel"));
-        String label = str(labelMap.get("text"));
+        String label = str(labelMap.get("text")) == null
+                ? geometry.grandLabelText()
+                : str(labelMap.get("text"));
         if (label != null && geometry.grand().hasLabel()) {
             builder.setGrandTotalLegend(literal(label));
         }

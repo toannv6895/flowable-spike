@@ -3689,6 +3689,10 @@ public final class JasperDesignCompiler {
         // ("Cộng chứng từ") is left exactly as authored.
         String labelText = footerLabel == null ? null
                 : str(footerLabel.get("text"));
+        if (labelText == null && !groupFooter) {
+            labelText = defaultGrandTotalLabel(
+                    ctx.definition());
+        }
         if (!groupFooter
                 && ReportTableSemantics.pageTotal(tableElement)
                 && ReportTableSemantics.carryOf(tableElement)
@@ -3841,15 +3845,21 @@ public final class JasperDesignCompiler {
                             labelText == null ? "" : labelText,
                             cell.x(), spacing, cell.width(), height,
                             "base",
-                            str(footerLabel.get("align")) == null
+                            footerLabel == null
+                                    || str(footerLabel
+                                            .get("align")) == null
                                     ? "LEFT"
-                                    : str(footerLabel.get("align")),
+                                    : str(footerLabel
+                                            .get("align")),
                             null, style.footerBold())
                     : textField(labelExpression, cell.x(), spacing,
                             cell.width(), height, "base", null,
-                            str(footerLabel.get("align")) == null
+                            footerLabel == null
+                                    || str(footerLabel
+                                            .get("align")) == null
                                     ? "LEFT"
-                                    : str(footerLabel.get("align")),
+                                    : str(footerLabel
+                                            .get("align")),
                             null);
             if (labelExpression != null) {
                 label.setBold(style.footerBold());
@@ -6557,6 +6567,16 @@ public final class JasperDesignCompiler {
         return cell;
     }
 
+    /** Default grand-total label when footerLabel is absent;
+     *  mirror of FE grandTotalLabel messages. */
+    public static String defaultGrandTotalLabel(
+            Map<String, Object> definition) {
+        String locale = definition == null ? null
+                : str(definition.get("locale"));
+        return locale != null && locale.startsWith("en")
+                ? "Grand total" : "TỔNG CỘNG";
+    }
+
     /** G2 P2 mirror of FE footerLabelSpan: authored colSpan
      *  is exact; absent colSpan auto-spans leading columns
      *  before the first total column (never trapped in the
@@ -6567,12 +6587,25 @@ public final class JasperDesignCompiler {
             java.util.List<ReportColumnLayout.Leaf> leaves,
             Map<String, Map<String, Object>> byKey,
             Map<String, Object> footerLabel, String totalProp) {
-        if (footerLabel == null || leaves.isEmpty()
-                || str(footerLabel.get("text")) == null
+        if (leaves.isEmpty()) {
+            return 0;
+        }
+        if (footerLabel == null || footerLabel.isEmpty()) {
+            // Canvas/Pageless promise a default grand-total
+            // label when the author never set footerLabel
+            // (wizard total, FG5-F C2/FG3: PDF printed the
+            // number alone). Group subtotal has no such
+            // promise and stays label-less.
+            if (!"footerExpression".equals(totalProp)) {
+                return 0;
+            }
+        } else if (str(footerLabel.get("text")) == null
                 || str(footerLabel.get("text")).isBlank()) {
             return 0;
         }
-        if (footerLabel.get("colSpan") instanceof Number n) {
+        if (footerLabel != null
+                && footerLabel.get("colSpan")
+                        instanceof Number n) {
             return Math.max(1, Math.min(leaves.size(),
                     n.intValue()));
         }
@@ -6666,8 +6699,9 @@ public final class JasperDesignCompiler {
             Object columnGroups) {
         int span = footerLabelSpan(leaves, byKey, footerLabel,
                 totalProp);
-        if (span <= 0 || footerLabel == null
-                || footerLabel.get("colSpan") instanceof Number) {
+        if (span <= 0 || (footerLabel != null
+                && footerLabel.get("colSpan")
+                        instanceof Number)) {
             return span;
         }
         for (int[] range : topColumnGroupRanges(leaves,
@@ -6699,6 +6733,10 @@ public final class JasperDesignCompiler {
                             ? "groupFooterLabel" : "footerLabel"));
             String labelText = footerLabel == null ? null
                     : str(footerLabel.get("text"));
+            if (labelText == null && !groupFooter) {
+                labelText = defaultGrandTotalLabel(
+                        ctx.definition());
+            }
             double labelWidthMm = labelWidthPt * 25.4 / 72.0;
             String estimate = (labelText == null ? "" : labelText)
                     + (groupFooter ? " 12345678901234567890" : "");
@@ -6803,6 +6841,10 @@ public final class JasperDesignCompiler {
                         ? "groupFooterLabel" : "footerLabel"));
         String labelText = footerLabel == null ? null
                 : str(footerLabel.get("text"));
+        if (labelText == null && !groupFooter) {
+            labelText = defaultGrandTotalLabel(
+                    ctx.definition());
+        }
         if (!groupFooter
                 && ReportTableSemantics.pageTotal(table)
                 && ReportTableSemantics.carryOf(table)
