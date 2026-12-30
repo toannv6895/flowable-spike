@@ -57,6 +57,7 @@ import {
   liveArray, liveRecord, modelT, type ModelMessageKey,
 } from "./messages/modelT";
 import { amountWordsVi } from "./messages/amountWordsVi";
+import { groupBandAvailable } from "./reportLimits";
 import { BUSINESS_FIELD_LABELS } from "./messages/businessFieldLabels";
 
 export { amountWordsVi };
@@ -1191,13 +1192,23 @@ export function updateBand(
 export function addBand(def: ReportDefinition, type: BandType): ReportDefinition {
   if (type !== "GROUP_HEADER" && type !== "GROUP_FOOTER"
     && def.bands.some((b) => b.type === type)) return def;
+  // A35: a group band seeds only onto a group that has no band of
+  // this type yet; with no group (or all taken) it is not authored
+  // at all instead of seeding groupKey: undefined / a duplicate.
+  const group = type === "GROUP_HEADER" || type === "GROUP_FOOTER"
+    ? (def.groups ?? []).find((g) => !def.bands.some(
+        (b) => b.type === type && b.groupKey === g.key))
+    : undefined;
+  if ((type === "GROUP_HEADER" || type === "GROUP_FOOTER")
+    && (!group || !groupBandAvailable(def.groups ?? [], def.bands, type))) {
+    return def;
+  }
   const band: ReportBand = {
     key: uniqueKey(def, nextKey(type.toLowerCase())),
     type,
     height: mm(10),
     elements: [],
-    ...(type === "GROUP_HEADER" || type === "GROUP_FOOTER"
-      ? { groupKey: def.groups?.[0]?.key } : {}),
+    ...(group ? { groupKey: group.key } : {}),
   };
   return orderBands({ ...def, bands: [...def.bands, band] });
 }

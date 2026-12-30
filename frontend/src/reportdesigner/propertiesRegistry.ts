@@ -160,6 +160,12 @@ export function styleBookmarkApplies(type: ElementType): boolean {
   return TEXT_BEARING_TYPES.includes(type);
 }
 
+/** A25: bookmark switch only where the validator accepts one
+ *  (six text types); TOC/PAGE_NUMBER/CHECKBOX/GAUGE/SPI keep the
+ *  style picker but must not author a bookmark. Source of truth:
+ *  reportLimits.BOOKMARK_TYPES. */
+export { bookmarkApplies } from "./reportLimits";
+
 export function displaySectionApplies(type: ElementType): boolean {
   // R6: chart/image have no live text block (UX28-05) — their
   // background/border live in the folded "Khung" (frame) section.

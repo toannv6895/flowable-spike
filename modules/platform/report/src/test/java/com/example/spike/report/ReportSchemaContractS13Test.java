@@ -2,6 +2,7 @@ package com.example.spike.report;
 
 import com.example.spike.report.api.ReportValidationError;
 import com.example.spike.report.domain.ReportDefinitionValidator;
+import com.example.spike.report.domain.ReportLimits;
 import com.example.spike.report.domain.ReportParameterPolicy;
 import com.example.spike.report.domain.ReportSchemaShapeValidator;
 import com.example.spike.report.domain.ReportTableEngine;
@@ -328,8 +329,13 @@ class ReportSchemaContractS13Test {
         assertRequired(schemaRequired(schema),
                 feRequired(fe, "ReportDefinition"),
                 Set.of("locale"), "root");
+        // FE-stricter: designer writes repeatHeader beside
+        // headerMode; stored canonical definitions carry
+        // headerMode only (Robert-1d normalisation), so the
+        // schema keeps repeatHeader optional legacy input.
         assertRequired(schemaRequired(defNode(schema, "table")),
-                feRequired(fe, "TableProps"), Set.of(), "table");
+                feRequired(fe, "TableProps"),
+                Set.of("repeatHeader"), "table");
         assertRequired(schemaRequired(defNode(schema, "element")),
                 feRequired(fe, "ReportElement"), Set.of(),
                 "element");
@@ -517,4 +523,46 @@ class ReportSchemaContractS13Test {
         assertTrue(feTypes().contains("sortable?: boolean"));
     }
 
+    @Test
+    void schemaCopiesByteEqualAndCapsMatchReportLimits()
+            throws Exception {
+        // One schema source (Robert-1d, ledger B20): the
+        // contracts file and the classpath resource the runtime
+        // validates against must be the same bytes, and the
+        // caps the validator enforces from ReportLimits must be
+        // the caps the schema declares.
+        byte[] contracts = Files.readAllBytes(repoFile(
+                "contracts/report/report-definition.schema.json"));
+        byte[] resource = Files.readAllBytes(repoFile(
+                "modules/platform/report/src/main/resources/report/"
+                        + "report-definition.schema.json"));
+        assertTrue(java.util.Arrays.equals(contracts, resource),
+                "contracts schema and module resource diverged");
+        Map<String, Object> schema = schema();
+        Map<String, Object> chart = defNode(schema, "chart",
+                "properties");
+        assertEquals(ReportLimits.MAX_CHART_AXIS_TITLE_CHARS,
+                ((Number) map(chart.get("categoryAxisTitle"))
+                        .get("maxLength")).intValue());
+        assertEquals(ReportLimits.MAX_CHART_AXIS_TITLE_CHARS,
+                ((Number) map(chart.get("valueAxisTitle"))
+                        .get("maxLength")).intValue());
+        assertEquals(ReportLimits.MAX_CHART_TITLE_CHARS,
+                ((Number) map(chart.get("title"))
+                        .get("maxLength")).intValue());
+        Map<String, Object> gauge = defNode(schema, "gauge",
+                "properties");
+        assertEquals(ReportLimits.MAX_GAUGE_LABEL_CHARS,
+                ((Number) map(gauge.get("label"))
+                        .get("maxLength")).intValue());
+        Map<String, Object> container = defNode(schema,
+                "container", "properties");
+        assertEquals(ReportLimits.MAX_CONTAINER_CHILDREN,
+                ((Number) map(container.get("children"))
+                        .get("maxItems")).intValue());
+        assertEquals(ReportLimits.MAX_CONTAINER_CHILDREN,
+                ((Number) map(container.get("elements"))
+                        .get("maxItems")).intValue(),
+                "legacy elements bag capped like children");
+    }
 }

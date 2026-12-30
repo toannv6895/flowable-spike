@@ -1548,6 +1548,16 @@ public final class JasperDesignCompiler {
         return Map.of();
     }
 
+    /** Canonical align is the named style's; a legacy
+     * per-element align still wins until normalisation folds it
+     * into a cloned style at the load/save boundary. */
+    private String alignOf(Ctx ctx,
+                           Map<String, Object> element) {
+        String align = str(element.get("align"));
+        return align != null ? align
+                : str(styleOf(ctx, element).get("align"));
+    }
+
     private void addElement(Ctx ctx,
                             java.util.function.Consumer<JRDesignElement> group,
                             Map<String, Object> element) {
@@ -1694,12 +1704,12 @@ public final class JasperDesignCompiler {
                                             : "$F{" + placeholderField
                                                     + "}"),
                             x, y, width, height, style, null,
-                            str(element.get("align")), element);
+                            alignOf(ctx, element), element);
                     group.accept(field);
                 } else {
                     group.accept(stretchText(text, x, y, width,
                             height, style,
-                            str(element.get("align")), element,
+                            alignOf(ctx, element), element,
                             false));
                 }
             }
@@ -1749,11 +1759,11 @@ public final class JasperDesignCompiler {
                                         element.get("expression")))),
                         x, y, width, height, style,
                         str(element.get("format")),
-                        str(element.get("align")) == null
+                        alignOf(ctx, element) == null
                                 && str(element.get("format")) != null
                                 && !DATE_FORMATS.contains(
                                         str(element.get("format")))
-                                ? "RIGHT" : str(element.get("align")),
+                                ? "RIGHT" : alignOf(ctx, element),
                         element);
                 applyEvaluationTime(ctx, field,
                         map(element.get("expression")));

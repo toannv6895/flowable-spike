@@ -744,6 +744,11 @@ public final class ReportFlowLayout {
         layout.put("version", LAYOUT_VERSION);
         layout.put("mode", "FLOW");
         out.put("layout", layout);
+        // Legacy duplicate spellings collapse to one canonical
+        // form at this save/render/import boundary
+        // (ReportLegacyNormalizer): container children, table
+        // headerMode, style align, checkbox label, image sizing.
+        ReportLegacyNormalizer.normalizeInPlace(out);
         // Native capability gate, read once on the authored
         // shape: an absent table engine stamps NATIVE only when
         // the table component can express the definition, else
@@ -834,11 +839,9 @@ public final class ReportFlowLayout {
             table.put("engine", "FLATTEN");
         }
         table.putIfAbsent("widthMode", "CONTENT");
-        // Schema-required (S13): absent repeatHeader already
-        // means repeat in every lowering; stamp it so a legacy
-        // definition migrates into the canonical shape instead
-        // of failing shape validation at save/render/export.
-        table.putIfAbsent("repeatHeader", true);
+        // headerMode is canonical (ReportLegacyNormalizer ran
+        // above): absent legacy repeatHeader already converted
+        // to headerMode=REPEAT, so no repeatHeader stamp here.
         Map<String, Object> style = new LinkedHashMap<>(
                 map(table.get("style")));
         style.putIfAbsent("borderPreset", "GRID");
