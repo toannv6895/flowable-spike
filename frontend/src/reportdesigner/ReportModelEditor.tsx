@@ -291,7 +291,8 @@ export function ReportModelEditor({ identity, model, saveTabId,
     // the report store and show a generic invalid-data toast
     // while the state said "Da luu" - contradictory signals.
     // Nothing to persist: answer specifically, state stands.
-    if (!dirty && !definition.dataset.sourceKey) {
+    if (!dirty && !definition.dataset.sourceKey
+        && !isLiteralOnlyReport(definition)) {
       toastWarning(t('reportPanels.modelDraftNoSource'));
       return;
     }
@@ -326,12 +327,14 @@ export function ReportModelEditor({ identity, model, saveTabId,
         const draft = await saveReportDraft(identity, definition);
         draftWarnings = draft.warnings;
       } catch (e) {
-        if (definition.dataset.sourceKey) throw e;
+        if (definition.dataset.sourceKey
+            || isLiteralOnlyReport(definition)) throw e;
       }
       await syncAcl(definition);
       setVersion(saved.version);
       setSavedJson(JSON.stringify(definition));
-      if (!definition.dataset.sourceKey) {
+      if (!definition.dataset.sourceKey
+          && !isLiteralOnlyReport(definition)) {
         toastWarning(t('reportPanels.modelDraftNoSource'));
       } else if (strict.length > 0) {
         // Draft saved with layout issues: say so, never a plain

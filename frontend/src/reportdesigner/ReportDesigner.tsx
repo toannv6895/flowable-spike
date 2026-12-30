@@ -4392,11 +4392,23 @@ export default function ReportDesigner({
   const expressionRow = (label: string,
     expr: Expression | null | undefined,
     apply: (next: Expression | undefined) => void,
-    allowAggregate = false) => propRow(label, (
-    <span className={`rd-expr-chip${expr ? "" : " empty"}`}
-      title={expressionLabel(value, expr)}>
-      {expressionLabel(value, expr)}
-    </span>
+    allowAggregate = false, emptyLabel?: string) => propRow(label, (
+    <button type="button"
+      className={`rd-expr-chip${expr ? "" : " empty"}`}
+      disabled={locked}
+      aria-label={`${t('reportDesigner.editExpressionFor',
+        [label.toLowerCase()])}: ${expr
+        ? expressionLabel(value, expr)
+        : (emptyLabel ?? expressionLabel(value, expr))}`}
+      title={expr ? expressionLabel(value, expr)
+        : (emptyLabel ?? expressionLabel(value, expr))}
+      onClick={() => setExprTarget({
+        title: t('reportDesigner.editExpressionFor',
+          [label.toLowerCase()]),
+        initial: expr, allowAggregate, apply })}>
+      {expr ? expressionLabel(value, expr)
+        : (emptyLabel ?? expressionLabel(value, expr))}
+    </button>
   ), undefined, { id: `data.expr-${label}`, expression: !!expr,
     menu: { bound: !!expr,
       onExpression: () => setExprTarget({
@@ -4829,7 +4841,7 @@ export default function ReportDesigner({
                 if (!result.ok) return;
                 emit(result.def);
                 if (result.columnKey) {
-                  setTableColumnKey(result.columnKey);
+                  setTableColumnKey(result.columnKey ?? null);
                 }
               };
               const switchRow = (label: string, checked: boolean,
@@ -5039,7 +5051,8 @@ export default function ReportDesigner({
                           'reportDesigner.computedColumnRefused'));
                         return;
                       }
-                      runColumnOp(result);
+                      // Escape/cancel must not leave the column
+                      // behind: only emit on modal OK below.
                       const created = result.def.bands
                         .find((b) => b.key === primaryRef!.bandKey)
                         ?.elements.find(
@@ -5053,6 +5066,7 @@ export default function ReportDesigner({
                           initial: created.expression,
                           apply: (expr) => {
                             if (!expr) return;
+                            setTableColumnKey(result.columnKey ?? null);
                             emit(updateElement(result.def,
                               primaryRef!.bandKey, primary.key, {
                                 table: {
@@ -6155,7 +6169,8 @@ export default function ReportDesigner({
               {propRow(t('reportDesigner.imageSource'), (
                 <Segmented size="small" block disabled={locked}
                   aria-label={t('reportDesigner.imageSource')}
-                  value={primary.expression ? "DATA" : "UPLOAD"}
+                  value={primary.expression?.kind === "FIELD"
+                    ? "DATA" : "UPLOAD"}
                   onChange={(mode) => patchPrimary({
                     expression: mode === "UPLOAD" ? undefined
                       : { kind: "FIELD",
@@ -6170,17 +6185,23 @@ export default function ReportDesigner({
                       label: t('reportDesigner.imageSourceData') },
                   ]} />
               ))}
-              {primary.expression
+              {primary.expression?.kind === "FIELD"
                 && expressionRow(t('reportDesigner.data'),
                   primary.expression,
                   (expr) => patchPrimary({ expression: expr }))}
             </>)}
-            {primary.type === "IMAGE" && !primary.expression && (
+            {primary.type === "IMAGE"
+              && primary.expression?.kind !== "FIELD" && (
               <label className="rd-row">
                 <span>{t('reportDesigner.uploadLogo')}</span>
-                <span className="rd-file-btn">
+                <button type="button" className="rd-file-btn"
+                  disabled={locked}
+                  onClick={(e) => e.currentTarget.parentElement
+                    ?.querySelector<HTMLInputElement>(
+                      "input[type=file]")?.click()}
+                  aria-label={t('reportDesigner.uploadLogo')}>
                   <UploadOutlined aria-hidden />
-                  {t('reportDesigner.uploadLogo')}</span>
+                  {t('reportDesigner.uploadLogo')}</button>
                 <input type="file" className="rd-file-input"
                   disabled={locked}
                   aria-label={t('reportDesigner.uploadLogo')}
@@ -7663,7 +7684,8 @@ export default function ReportDesigner({
             }, `image-alt:${primary.key}`)} />
         ))}
         {expressionRow(t('reportDesigner.printWhen'), primary.printWhen,
-          (expr) => patchPrimary({ printWhen: expr }))}
+          (expr) => patchPrimary({ printWhen: expr }), false,
+          t('reportDesigner.printWhenAlways'))}
         {propRow(t('reportDesigner.layerOrder'), (
           <>
             <Button size="small" disabled={locked}
@@ -7771,7 +7793,8 @@ export default function ReportDesigner({
           </div>
           {expressionRow(t('reportDesigner.printWhen'), selectedBand.printWhen,
             (expr) => emit(updateBand(value, selectedBand.key,
-              { printWhen: expr })))}
+              { printWhen: expr })), false,
+            t('reportDesigner.printWhenAlways'))}
       </PropSection>
       {selectedBand.elements.length > 0 && (
         <PropSection id="band-elements" searching={searching} query={propQuery} mode={propMode}

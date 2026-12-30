@@ -873,10 +873,10 @@ public final class JasperReportRenderer {
             if (!"TOC".equals(String.valueOf(element.get("type")))) {
                 continue;
             }
-            for (Map<String, Object> entry
-                    : tocEntries(element)) {
-                if (entry.get("anchorKey") instanceof String a
-                        && !a.isBlank()) {
+            List<Map<String, Object>> entries = tocEntries(element);
+            for (int i = 0; i < entries.size(); i++) {
+                if (JasperDesignCompiler.tocAnchorKey(
+                        definition, entries.get(i), i) != null) {
                     return true;
                 }
             }
@@ -908,10 +908,11 @@ public final class JasperReportRenderer {
                 continue;
             }
             Map<String, Integer> pages = new HashMap<>();
-            for (Map<String, Object> entry : tocEntries(element)) {
-                if (entry.get("anchorKey") instanceof String anchor
-                        && !anchor.isBlank()
-                        && !pages.containsKey(anchor)) {
+            List<Map<String, Object>> entries = tocEntries(element);
+            for (int i = 0; i < entries.size(); i++) {
+                String anchor = JasperDesignCompiler.tocAnchorKey(
+                        definition, entries.get(i), i);
+                if (anchor != null && !pages.containsKey(anchor)) {
                     int page = findAnchorPage(print, anchor);
                     if (page > 0) {
                         pages.put(anchor, page);
@@ -946,7 +947,11 @@ public final class JasperReportRenderer {
             String key = element.getKey();
             if (anchor.equals(key)
                     || ("native-table:" + anchor).equals(key)
-                    || ("summary:" + anchor).equals(key)) {
+                    || ("summary:" + anchor).equals(key)
+                    // FLATTEN table cells carry no table key;
+                    // the toc-bookmark marker (compiler) and
+                    // cell keys are the only trace.
+                    || ("toc-bookmark:" + anchor).equals(key)) {
                 return true;
             }
             if (element instanceof JRPrintFrame frame
@@ -1124,7 +1129,7 @@ public final class JasperReportRenderer {
         for (JRPrintElement element : elements) {
             String key = element.getKey();
             if (key != null && (key.startsWith("summary:")
-                    || key.startsWith("tfooter:")
+                    || key.startsWith("tfoot:")
                     || summaryKeys.contains(key))) {
                 flags[0] = true;
             }
